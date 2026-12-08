@@ -81,7 +81,7 @@ for (const [role, grants] of Object.entries(overviewRoles)) {
 
 test('signed-out root stays at / and shows sign-in', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByRole('button', { name: 'Đăng Nhập', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Đăng nhập', exact: true })).toBeVisible();
   await expect(page).toHaveURL(/\/$/);
 });
 
@@ -117,7 +117,7 @@ test('explicit logout revokes only the current session and clears browser authen
   await expect(page.getByRole('button', { name: 'Đang đăng xuất' })).toBeDisabled();
   await expect.poll(() => revoked).toEqual([currentSessionId]);
   release();
-  await expect(page.getByRole('button', { name: 'Đăng Nhập', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Đăng nhập', exact: true })).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
   expect(revoked).toEqual([currentSessionId]);
 });
@@ -132,7 +132,7 @@ test('explicit logout clears browser authentication when server revocation canno
   await page.goto('/');
   await page.locator('summary').click();
   await page.getByRole('button', { name: 'Đăng xuất', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Đăng Nhập', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Đăng nhập', exact: true })).toBeVisible();
   const notice = page.getByRole('alert').filter({
     hasText: 'Chưa xác nhận máy chủ đã thu hồi phiên này',
   });
@@ -195,7 +195,7 @@ for (const width of [1440, 390]) {
 
     await action.click();
     await expect(page).toHaveURL(/\/orders\/new$/);
-    await expect(page.getByRole('heading', { name: 'Tạo đơn thủ công' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Tạo đơn', exact: true })).toBeVisible();
     await expect(page.getByLabel('Mã đơn nguồn')).toBeVisible();
     expect(errors).toEqual([]);
   });
@@ -480,6 +480,22 @@ test('desktop navigation, palette keyboard controls, focus return and persisted 
   await screenshot(page, info, 'user-menu');
   await page.keyboard.press('Escape');
   await expect(page.getByRole('link', { name: 'Hồ sơ cá nhân', exact: true })).toBeHidden();
+});
+
+test('command palette scrolls inside a short viewport and opens a result', async ({ page }) => {
+  const viewport = { width: 1280, height: 220 };
+  await page.setViewportSize(viewport);
+  await session(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: /Chuyển đến trang/ }).click();
+
+  const palette = page.getByRole('dialog', { name: 'Chuyển đến trang', exact: true });
+  const bottom = await palette.evaluate((dialog) => dialog.getBoundingClientRect().bottom);
+  expect(bottom).toBeLessThanOrEqual(viewport.height);
+
+  await palette.getByRole('button', { name: /Hồ sơ shop/ }).click();
+  await expect(palette).toHaveCount(0);
+  await expect(page).toHaveURL(/\/settings\/shop$/);
 });
 
 test('360px sheet traps focus, closes with Escape and keeps the primary action reachable', async ({

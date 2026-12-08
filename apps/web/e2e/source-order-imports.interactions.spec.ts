@@ -104,14 +104,15 @@ test('profiles text/csv without storing, stages revision with query file_name, a
     { match: API_MATCH }
   );
 
-  await page.getByRole('button', { name: 'Kiểm tra chất lượng (không lưu)' }).click();
+  await page.locator('#source-import-csv').fill('source_order_id,expected_cod_vnd\nDH-1,550000');
+  await page.getByRole('button', { name: 'Xem trước' }).click();
   await expect(page.getByText(/550\.000\s*[₫đ]/)).toBeVisible();
   await expect(page.getByText('DATA_INCOMPLETE')).toBeVisible();
   expect(sawTextCsv).toBe(true);
 
-  await page.getByRole('button', { name: 'Lưu phiên bản nhập (Stage)' }).click();
-  await expect(page.getByText(/Đã lưu phiên bản #1 — STAGED/)).toBeVisible();
-  expect(sawFileNameQuery).toBe('orders-2026-12.csv');
+  await page.getByRole('button', { name: 'Lưu phiên bản' }).click();
+  await expect(page.getByText(/Đã lưu phiên bản #1/)).toBeVisible();
+  expect(sawFileNameQuery).toBe('orders.csv');
 
   const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
   expect(axe.violations).toEqual([]);
@@ -121,7 +122,8 @@ test('shows safe 403 panel without echoing raw server text', async ({ page }) =>
   allow(page, 403);
   await serve(page, () => failure(403, 'FORBIDDEN'), { match: API_MATCH });
 
-  await page.getByRole('button', { name: 'Kiểm tra chất lượng (không lưu)' }).click();
+  await page.locator('#source-import-csv').fill('source_order_id,expected_cod_vnd\nDH-1,550000');
+  await page.getByRole('button', { name: 'Xem trước' }).click();
   await expect(page.getByText(/order:view_create/)).toBeVisible();
   await expect(page.getByText(SECRET)).toHaveCount(0);
 });
@@ -130,7 +132,26 @@ test('401 ends the session cleanly without echoing raw server text', async ({ pa
   allow(page, 401);
   await serve(page, () => failure(401, 'SESSION_INVALID'), { match: API_MATCH });
 
-  await page.getByRole('button', { name: 'Kiểm tra chất lượng (không lưu)' }).click();
+  await page.locator('#source-import-csv').fill('source_order_id,expected_cod_vnd\nDH-1,550000');
+  await page.getByRole('button', { name: 'Xem trước' }).click();
   await expect(page.getByTestId('signed-out')).toBeVisible();
   await expect(page.getByText(SECRET)).toHaveCount(0);
+});
+
+test('editing a previewed CSV requires a new preview before saving', async ({ page }) => {
+  await serve(
+    page,
+    () => ({ status: 200, json: { data: PROFILE_DATA, meta: { correlation_id: CID } } }),
+    { match: API_MATCH }
+  );
+  const save = page.getByRole('button', { name: /Lưu phiên bản/ });
+  await expect(save).toBeDisabled();
+  await page.locator('#source-import-csv').fill('source_order_id,expected_cod_vnd\nDH-1,550000');
+  await page.getByRole('button', { name: 'Xem trước' }).click();
+  await expect(save).toBeEnabled();
+  await expect(page.locator('[aria-current="step"]')).toHaveText('4. Xác nhận');
+  await page.locator('#source-import-csv').fill('source_order_id,expected_cod_vnd\nDH-3,1000');
+  await expect(save).toBeDisabled();
+  await expect(page.locator('[aria-current="step"]')).toHaveText('2. Xem trước');
+  await expect(page.getByText('DATA_INCOMPLETE')).toHaveCount(0);
 });

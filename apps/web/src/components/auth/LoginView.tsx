@@ -8,6 +8,7 @@ import {
   MFA_CHALLENGE_EXPIRED_TITLE,
 } from './mfa-challenge-terminal';
 import { AuthLayout } from './AuthLayout';
+import { loginErrorCopy, noteSignIn } from './landing';
 import {
   Mail,
   Lock,
@@ -41,7 +42,17 @@ const STATUS_TITLE: Record<string, string> = {
   AUTH_PENDING_VERIFICATION: 'Tài khoản chưa xác thực',
   AUTH_ACCOUNT_SUSPENDED: 'Tài khoản đã bị tạm ngưng',
   AUTH_ACCOUNT_DISABLED: 'Tài khoản đã bị vô hiệu hóa',
-  AUTH_INVITATION_PENDING: 'Lời mời tham gia cửa hàng chưa được chấp nhận',
+  AUTH_INVITATION_PENDING: 'Lời mời chưa được chấp nhận',
+};
+
+// H1 per step, at most three words.
+const MODE_TITLE: Record<LoginMode, string> = {
+  CREDENTIALS: 'Đăng nhập',
+  OTP_IDENTIFIER: 'Nhận mã OTP',
+  OTP_CODE: 'Nhập mã OTP',
+  MFA_CHALLENGE: 'Xác thực 2 lớp',
+  MFA_RECOVERY: 'Mã dự phòng',
+  MFA_ENROLLMENT_NOTICE: 'Bật xác thực 2 lớp',
 };
 
 const formatRetry = (seconds: number): string => {
@@ -89,6 +100,7 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
   const accountRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
   const codeRef = useRef<HTMLInputElement>(null);
+  const mfaCodeRef = useRef<HTMLInputElement>(null);
   const returningToCredentials = useRef(false);
 
   // MFA state
@@ -169,8 +181,8 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
     resetMessages();
 
     const nextField: { account?: string; password?: string } = {};
-    if (!account.trim()) nextField.account = 'Vui lòng nhập email hoặc số điện thoại.';
-    if (!password) nextField.password = 'Vui lòng nhập mật khẩu.';
+    if (!account.trim()) nextField.account = 'Nhập email hoặc số điện thoại đã đăng ký.';
+    if (!password) nextField.password = 'Nhập mật khẩu của tài khoản.';
     if (nextField.account || nextField.password) {
       setFieldError(nextField);
       (nextField.account ? accountRef : passwordRef).current?.focus();
@@ -179,7 +191,7 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
     setFieldError(null);
     const res = await runRequest(() => login(account.trim(), password, rememberMe), setLoading);
 
-    if (res.success) return; // Session applied by AuthContext; the app shell re-renders.
+    if (res.success) return noteSignIn(); // AuthContext applied the session.
 
     if (res.mfaRequired && res.challengeId) {
       activeChallengeRef.current = res.challengeId;
@@ -207,7 +219,13 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
       setErrorMsg(`${res.error || 'Bạn đã thử đăng nhập quá nhiều lần.'}${retry}`);
       return;
     }
-    setErrorMsg(res.error || 'Đăng nhập không thành công. Vui lòng kiểm tra lại tài khoản.');
+    setErrorMsg(
+      loginErrorCopy(res.code, res.error || 'Chưa đăng nhập được. Kiểm tra tài khoản rồi thử lại.')
+    );
+    if (res.code === 'INVALID_CREDENTIALS') {
+      setPassword('');
+      passwordRef.current?.focus();
+    }
   };
 
   const handleStartOtp = () => {
@@ -225,7 +243,7 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
     resetMessages();
 
     if (!account.trim()) {
-      setFieldError({ account: 'Vui lòng nhập email hoặc số điện thoại.' });
+      setFieldError({ account: 'Nhập email hoặc số điện thoại đã đăng ký.' });
       accountRef.current?.focus();
       return;
     }
@@ -243,7 +261,7 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
       return;
     }
     if (res.code === 'AUTH_OTP_LOGIN_DISABLED') {
-      setErrorMsg(res.error || 'Đăng nhập bằng mã OTP hiện không được kích hoạt.');
+      setErrorMsg(loginErrorCopy(res.code, res.error || ''));
       return;
     }
     if (res.code === 'RATE_LIMITED') {
@@ -253,7 +271,9 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
       setErrorMsg(`${res.error || 'Bạn đã yêu cầu mã OTP quá nhiều lần.'}${retry}`);
       return;
     }
-    setErrorMsg(res.error || 'Không gửi được mã OTP. Vui lòng thử lại.');
+    setErrorMsg(
+      loginErrorCopy(res.code, res.error || 'Chưa gửi được mã OTP. Bấm Gửi mã để thử lại.')
+    );
   };
 
   const handleVerifyOtp = async (e: React.FormEvent) => {
@@ -262,14 +282,14 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
     resetMessages();
 
     if (!/^\d{6}$/.test(otpCode.trim())) {
-      setFieldError({ otp: 'Mã OTP gồm 6 chữ số.' });
+      setFieldError({ otp: 'Nhập đủ 6 chữ số của mã OTP.' });
       codeRef.current?.focus();
       return;
     }
     setFieldError(null);
     const res = await runRequest(() => verifyLoginOtp(account.trim(), otpCode.trim()), setLoading);
 
-    if (res.success) return; // Session applied by AuthContext; the app shell re-renders.
+    if (res.success) return noteSignIn(); // AuthContext applied the session.
 
     if (res.mfaRequired && res.challengeId) {
       activeChallengeRef.current = res.challengeId;
@@ -295,10 +315,10 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
       res.code === 'OTP_EXPIRED' ||
       res.code === 'OTP_MAX_ATTEMPTS_EXCEEDED'
     ) {
-      setErrorMsg(res.error || 'Mã OTP không còn hiệu lực. Vui lòng yêu cầu mã mới.');
+      setErrorMsg(res.error || 'Mã OTP đã hết hiệu lực. Bấm Gửi lại mã để nhận mã mới.');
       return;
     }
-    setFieldError({ otp: res.error || 'Mã OTP không đúng. Vui lòng thử lại.' });
+    setFieldError({ otp: res.error || 'Mã OTP không đúng. Kiểm tra mã mới nhất rồi nhập lại.' });
     codeRef.current?.focus();
   };
 
@@ -307,11 +327,12 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
     resetMessages();
 
     if (!/^\d{6}$/.test(mfaTotpCode.trim())) {
-      setFieldError({ otp: 'Mã xác thực gồm 6 chữ số.' });
+      setFieldError({ otp: 'Nhập đủ 6 chữ số trong ứng dụng xác thực.' });
+      mfaCodeRef.current?.focus();
       return;
     }
     if (!mfaChallengeId) {
-      setErrorMsg('Phiên xác thực đã hết hạn. Vui lòng đăng nhập lại.');
+      setErrorMsg('Phiên xác thực đã hết hạn. Đăng nhập lại để nhận phiên mới.');
       setMode('CREDENTIALS');
       return;
     }
@@ -321,7 +342,7 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
     const res = await verifyMfaChallenge(mfaChallengeId, mfaTotpCode.trim());
     setLoading(false);
 
-    if (res.success) return;
+    if (res.success) return noteSignIn();
 
     if (res.challengeTerminal) {
       // A late answer for a challenge the user already left must not end a newer one.
@@ -340,12 +361,13 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
       res.code === 'CHALLENGE_CONSUMED' ||
       res.code === 'CHALLENGE_INVALIDATED'
     ) {
-      setErrorMsg('Phiên xác thực đã hết hạn. Vui lòng đăng nhập lại.');
+      setErrorMsg('Phiên xác thực đã hết hạn. Đăng nhập lại để nhận phiên mới.');
       setMode('CREDENTIALS');
       return;
     }
 
-    setFieldError({ otp: res.error || 'Mã xác thực không chính xác. Vui lòng thử lại.' });
+    setFieldError({ otp: res.error || 'Mã không đúng. Nhập mã đang hiện trong ứng dụng.' });
+    mfaCodeRef.current?.focus();
   };
 
   const handleVerifyMfaRecovery = async (e: React.FormEvent) => {
@@ -354,11 +376,12 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
 
     const cleanCode = mfaRecoveryCode.trim().toUpperCase();
     if (!cleanCode) {
-      setFieldError({ otp: 'Vui lòng nhập mã dự phòng.' });
+      setFieldError({ otp: 'Nhập một mã dự phòng bạn đã lưu.' });
+      mfaCodeRef.current?.focus();
       return;
     }
     if (!mfaChallengeId) {
-      setErrorMsg('Phiên xác thực đã hết hạn. Vui lòng đăng nhập lại.');
+      setErrorMsg('Phiên xác thực đã hết hạn. Đăng nhập lại để nhận phiên mới.');
       setMode('CREDENTIALS');
       return;
     }
@@ -368,7 +391,7 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
     const res = await verifyMfaRecovery(mfaChallengeId, cleanCode);
     setLoading(false);
 
-    if (res.success) return;
+    if (res.success) return noteSignIn();
 
     if (res.challengeTerminal) {
       if (activeChallengeRef.current === mfaChallengeId) restartAfterTerminalChallenge();
@@ -386,12 +409,13 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
       res.code === 'CHALLENGE_CONSUMED' ||
       res.code === 'CHALLENGE_INVALIDATED'
     ) {
-      setErrorMsg('Phiên xác thực đã hết hạn. Vui lòng đăng nhập lại.');
+      setErrorMsg('Phiên xác thực đã hết hạn. Đăng nhập lại để nhận phiên mới.');
       setMode('CREDENTIALS');
       return;
     }
 
-    setFieldError({ otp: res.error || 'Mã dự phòng không chính xác hoặc đã được sử dụng.' });
+    setFieldError({ otp: res.error || 'Mã dự phòng sai hoặc đã dùng. Thử một mã khác.' });
+    mfaCodeRef.current?.focus();
   };
 
   const handleResendOtp = async () => {
@@ -416,7 +440,7 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
       setErrorMsg(res.error || 'Vui lòng đợi trước khi yêu cầu mã mới.');
       return;
     }
-    setErrorMsg(res.error || 'Không gửi được mã OTP mới.');
+    setErrorMsg(res.error || 'Chưa gửi được mã mới. Đợi giây lát rồi bấm Gửi lại mã.');
   };
 
   const handleResendVerification = async () => {
@@ -428,7 +452,7 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
       setInfoMsg(`Đã gửi lại liên kết xác thực đến ${account.trim()}.`);
       return;
     }
-    setErrorMsg(res.error || 'Không gửi lại được email xác thực.');
+    setErrorMsg(res.error || 'Chưa gửi được email xác thực. Đợi giây lát rồi thử lại.');
   };
 
   const handleBackToCredentials = () => {
@@ -445,17 +469,11 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
   };
 
   const methodLocked = resendBusy || (loading && !mode.startsWith('MFA_'));
-  const otpCopy =
-    mode === 'OTP_IDENTIFIER'
-      ? { title: 'Nhận mã đăng nhập', subtitle: 'Nhập email hoặc số điện thoại đã đăng ký.' }
-      : mode === 'OTP_CODE'
-        ? { title: 'Nhập mã đăng nhập', subtitle: 'Mã OTP gồm 6 chữ số.' }
-        : null;
+  const title = statusBlock ? 'Đăng nhập' : MODE_TITLE[mode];
 
   return (
     <AuthLayout
-      title={otpCopy?.title ?? 'Đăng Nhập Ship Dễ'}
-      subtitle={otpCopy?.subtitle ?? 'Dùng email hoặc số điện thoại đã đăng ký.'}
+      title={title}
       footer={
         <>
           Chưa có tài khoản?{' '}
@@ -509,7 +527,7 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
             disabled={resendBusy}
             className="text-xs text-slate-500 font-semibold hover:text-slate-700 hover:underline"
           >
-            ← Quay lại đăng nhập
+            Quay lại đăng nhập
           </button>
         </div>
       ) : (
@@ -560,7 +578,7 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
                     htmlFor="login-account"
                     className="text-sm font-semibold text-slate-800 block mb-1.5"
                   >
-                    Email hoặc số điện thoại
+                    Email hoặc SĐT
                   </label>
                   <div className="relative">
                     <Mail
@@ -687,7 +705,7 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
                     </span>
                   ) : (
                     <>
-                      <span>Đăng Nhập</span>
+                      <span>Đăng nhập</span>
                       <ArrowRight className="w-4 h-4" />
                     </>
                   )}
@@ -721,7 +739,7 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
                   htmlFor="login-otp-account"
                   className="text-sm font-semibold text-slate-800 block mb-1.5"
                 >
-                  Email hoặc số điện thoại nhận mã
+                  Email hoặc SĐT
                 </label>
                 <div className="relative">
                   <Mail
@@ -766,7 +784,7 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
                     Đang gửi mã…
                   </span>
                 ) : (
-                  'Gửi Mã OTP'
+                  'Gửi mã'
                 )}
               </button>
               <button
@@ -853,7 +871,7 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
                   </span>
                 ) : (
                   <>
-                    <span>Xác Nhận &amp; Đăng Nhập</span>
+                    <span>Xác nhận mã</span>
                     <ArrowRight className="w-4 h-4" />
                   </>
                 )}
@@ -869,7 +887,7 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
                     ? 'Đang gửi lại...'
                     : resendCooldown > 0
                       ? `Gửi lại sau ${resendCooldown} giây`
-                      : 'Gửi lại mã OTP'}
+                      : 'Gửi lại mã'}
                 </button>
                 <button
                   type="button"
@@ -878,53 +896,91 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
                   className={`inline-flex min-h-9 items-center gap-1.5 rounded-sm text-sm font-semibold text-slate-600 hover:underline disabled:opacity-50 ${focusRing}`}
                 >
                   <ArrowLeft className="size-3.5" aria-hidden="true" />
-                  Dùng tài khoản khác
+                  Đổi tài khoản
                 </button>
               </div>
             </form>
           )}
 
-          {mode === 'MFA_CHALLENGE' && (
+          {(mode === 'MFA_CHALLENGE' || mode === 'MFA_RECOVERY') && (
             <form
-              onSubmit={handleVerifyMfaChallenge}
-              className="space-y-4 text-xs"
-              data-testid="mfa-challenge-form"
+              key={mode}
+              onSubmit={
+                mode === 'MFA_CHALLENGE' ? handleVerifyMfaChallenge : handleVerifyMfaRecovery
+              }
+              className="grid gap-4 text-sm"
+              data-testid={mode === 'MFA_CHALLENGE' ? 'mfa-challenge-form' : 'mfa-recovery-form'}
             >
-              <div className="p-3.5 rounded-xl bg-orange-50 border border-orange-200 text-[11px] text-orange-950 leading-relaxed flex items-start gap-2.5">
-                <ShieldCheck className="w-5 h-5 text-[#c23807] shrink-0 mt-0.5" />
-                <div>
-                  <p className="font-bold text-slate-900 mb-0.5">Xác thực hai yếu tố (2FA)</p>
-                  <p className="text-slate-600">
-                    Nhập mã 6 chữ số từ ứng dụng xác thực (Google Authenticator, Microsoft
-                    Authenticator) trên điện thoại của bạn.
-                  </p>
-                </div>
-              </div>
-
               <div>
                 <label
-                  htmlFor="mfa-totp-code"
-                  className="text-xs font-bold text-slate-700 block mb-1.5"
+                  htmlFor={mode === 'MFA_CHALLENGE' ? 'mfa-totp-code' : 'mfa-recovery-code'}
+                  className="mb-1.5 flex items-center gap-1.5 font-semibold text-slate-800"
                 >
-                  Mã Xác Thực (TOTP)
+                  {mode === 'MFA_CHALLENGE' ? 'Mã 6 số' : 'Mã dự phòng'}
+                  <span
+                    className="text-slate-500"
+                    title={
+                      mode === 'MFA_CHALLENGE'
+                        ? 'Mã trong ứng dụng xác thực (Google, Microsoft Authenticator).'
+                        : 'Một mã khôi phục đã lưu khi bật 2 lớp. Mỗi mã dùng một lần.'
+                    }
+                  >
+                    <ShieldCheck className="size-4" aria-hidden="true" />
+                  </span>
                 </label>
                 <div className="relative">
-                  <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
-                  <input
-                    id="mfa-totp-code"
-                    type="text"
-                    inputMode="numeric"
-                    autoComplete="one-time-code"
-                    maxLength={6}
-                    value={mfaTotpCode}
-                    onChange={(e) => setMfaTotpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                    placeholder="••••••"
-                    autoFocus
-                    className="modern-input pl-10 h-11 text-sm font-medium tracking-[0.4em]"
-                  />
+                  {mode === 'MFA_CHALLENGE' ? (
+                    <Lock
+                      className="absolute left-3.5 top-3.5 size-4 text-slate-500"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <KeyRound
+                      className="absolute left-3.5 top-3.5 size-4 text-slate-500"
+                      aria-hidden="true"
+                    />
+                  )}
+                  {mode === 'MFA_CHALLENGE' ? (
+                    <input
+                      id="mfa-totp-code"
+                      ref={mfaCodeRef}
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      maxLength={6}
+                      value={mfaTotpCode}
+                      onChange={(e) =>
+                        setMfaTotpCode(e.target.value.replace(/\D/g, '').slice(0, 6))
+                      }
+                      placeholder="••••••"
+                      autoFocus
+                      aria-invalid={Boolean(fieldError?.otp)}
+                      aria-describedby={fieldError?.otp ? 'mfa-code-error' : undefined}
+                      className={`${loginInput} font-mono tracking-[0.4em]`}
+                    />
+                  ) : (
+                    <input
+                      id="mfa-recovery-code"
+                      ref={mfaCodeRef}
+                      type="text"
+                      autoCapitalize="characters"
+                      autoComplete="off"
+                      value={mfaRecoveryCode}
+                      onChange={(e) => setMfaRecoveryCode(e.target.value.toUpperCase())}
+                      placeholder="XXXX-XXXX-XXXX-XXXX"
+                      autoFocus
+                      aria-invalid={Boolean(fieldError?.otp)}
+                      aria-describedby={fieldError?.otp ? 'mfa-code-error' : undefined}
+                      className={`${loginInput} font-mono tracking-wider uppercase`}
+                    />
+                  )}
                 </div>
                 {fieldError?.otp && (
-                  <p role="alert" className="text-[11px] text-rose-600 font-semibold mt-1.5">
+                  <p
+                    id="mfa-code-error"
+                    role="alert"
+                    className="mt-1.5 text-xs font-semibold text-rose-700"
+                  >
                     {fieldError.otp}
                   </p>
                 )}
@@ -933,159 +989,64 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
               <button
                 type="submit"
                 disabled={loading}
-                className="btn-primary w-full justify-center text-sm py-3 font-bold"
+                className={`btn-primary h-11 w-full justify-center ${focusRing}`}
               >
                 {loading ? (
                   <span className="flex items-center gap-2">
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    Đang Xác Thực...
+                    <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                    Đang xác thực…
                   </span>
                 ) : (
                   <>
-                    <span>Xác Nhận Đăng Nhập</span>
-                    <ArrowRight className="w-4 h-4" />
+                    <span>Xác nhận mã</span>
+                    <ArrowRight className="size-4" aria-hidden="true" />
                   </>
                 )}
               </button>
 
-              <div className="flex flex-col gap-2 pt-2 text-center">
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                 <button
                   type="button"
                   onClick={() => {
                     resetMessages();
                     setFieldError(null);
-                    setMode('MFA_RECOVERY');
+                    setMode(mode === 'MFA_CHALLENGE' ? 'MFA_RECOVERY' : 'MFA_CHALLENGE');
                   }}
-                  className="text-xs text-[#c23807] font-semibold hover:underline"
+                  className={`min-h-9 rounded-sm font-semibold text-(--primary) hover:underline ${focusRing}`}
                 >
-                  Không mang theo điện thoại? Sử dụng mã dự phòng
+                  {mode === 'MFA_CHALLENGE' ? 'Dùng mã dự phòng' : 'Dùng ứng dụng xác thực'}
                 </button>
                 <button
                   type="button"
                   onClick={handleBackToCredentials}
-                  className="text-xs text-slate-500 font-semibold hover:text-slate-700 hover:underline"
+                  className={`inline-flex min-h-9 items-center gap-1.5 rounded-sm font-semibold text-slate-600 hover:underline ${focusRing}`}
                 >
-                  ← Quay lại đăng nhập bằng tài khoản khác
-                </button>
-              </div>
-            </form>
-          )}
-
-          {mode === 'MFA_RECOVERY' && (
-            <form
-              onSubmit={handleVerifyMfaRecovery}
-              className="space-y-4 text-xs"
-              data-testid="mfa-recovery-form"
-            >
-              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-700 leading-relaxed flex items-start gap-2.5">
-                <KeyRound className="w-5 h-5 text-slate-700 shrink-0 mt-0.5" />
-                <div>
-                  <p className="font-bold text-slate-900 mb-0.5">Sử dụng mã dự phòng</p>
-                  <p className="text-slate-600">
-                    Nhập một trong các mã khôi phục bạn đã lưu khi kích hoạt 2FA. Mỗi mã chỉ dùng
-                    được một lần.
-                  </p>
-                </div>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="mfa-recovery-code"
-                  className="text-xs font-bold text-slate-700 block mb-1.5"
-                >
-                  Mã dự phòng
-                </label>
-                <div className="relative">
-                  <KeyRound className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
-                  <input
-                    id="mfa-recovery-code"
-                    type="text"
-                    autoCapitalize="characters"
-                    autoComplete="off"
-                    value={mfaRecoveryCode}
-                    onChange={(e) => setMfaRecoveryCode(e.target.value.toUpperCase())}
-                    placeholder="XXXX-XXXX-XXXX-XXXX"
-                    autoFocus
-                    className="modern-input pl-10 h-11 text-sm font-mono tracking-wider uppercase"
-                  />
-                </div>
-                {fieldError?.otp && (
-                  <p role="alert" className="text-[11px] text-rose-600 font-semibold mt-1.5">
-                    {fieldError.otp}
-                  </p>
-                )}
-              </div>
-
-              <button
-                type="submit"
-                disabled={loading}
-                className="btn-primary w-full justify-center text-sm py-3 font-bold"
-              >
-                {loading ? (
-                  <span className="flex items-center gap-2">
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    Đang Xác Thực...
-                  </span>
-                ) : (
-                  <>
-                    <span>Xác Nhận Bằng Mã Dự Phòng</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </>
-                )}
-              </button>
-
-              <div className="flex flex-col gap-2 pt-2 text-center">
-                <button
-                  type="button"
-                  onClick={() => {
-                    resetMessages();
-                    setFieldError(null);
-                    setMode('MFA_CHALLENGE');
-                  }}
-                  className="text-xs text-[#c23807] font-semibold hover:underline"
-                >
-                  ← Sử dụng mã từ ứng dụng xác thực
-                </button>
-                <button
-                  type="button"
-                  onClick={handleBackToCredentials}
-                  className="text-xs text-slate-500 font-semibold hover:text-slate-700 hover:underline"
-                >
-                  Quay lại đăng nhập
+                  <ArrowLeft className="size-3.5" aria-hidden="true" />
+                  Đổi tài khoản
                 </button>
               </div>
             </form>
           )}
 
           {mode === 'MFA_ENROLLMENT_NOTICE' && (
-            <div className="space-y-4 text-center" data-testid="mfa-enrollment-notice">
-              <div className="w-12 h-12 rounded-2xl mx-auto flex items-center justify-center bg-amber-50 text-amber-600">
-                <ShieldCheck className="w-6 h-6" />
+            <div className="grid gap-4 text-center" data-testid="mfa-enrollment-notice">
+              <div className="mx-auto grid size-12 place-items-center rounded-2xl bg-amber-50 text-amber-600">
+                <ShieldCheck className="size-6" aria-hidden="true" />
               </div>
-              <div className="space-y-1.5">
-                <h2 className="text-base font-bold text-slate-900">
-                  Bắt buộc thiết lập xác thực hai yếu tố
-                </h2>
-                <p className="text-xs text-slate-600 leading-relaxed">
-                  Tài khoản Chủ cửa hàng hoặc Quản lý tài chính bắt buộc phải kích hoạt bảo mật hai
-                  lớp trước khi truy cập hệ thống Ship Dễ.
-                </p>
-              </div>
-
+              <p className="text-sm text-slate-700">Vai trò của bạn cần xác thực 2 lớp.</p>
               <Link
                 href="/settings/security"
-                className="btn-primary w-full justify-center text-sm py-3 font-bold inline-flex items-center gap-2"
+                className={`btn-primary h-11 w-full justify-center ${focusRing}`}
               >
-                <span>Kích Hoạt Bảo Mật 2FA Ngay</span>
-                <ArrowRight className="w-4 h-4" />
+                <span>Bật xác thực 2 lớp</span>
+                <ArrowRight className="size-4" aria-hidden="true" />
               </Link>
-
               <button
                 type="button"
                 onClick={handleBackToCredentials}
-                className="text-xs text-slate-500 font-semibold hover:text-slate-700 hover:underline block mx-auto"
+                className={`mx-auto min-h-9 rounded-sm text-sm font-semibold text-slate-600 hover:underline ${focusRing}`}
               >
-                ← Quay lại đăng nhập
+                Quay lại đăng nhập
               </button>
             </div>
           )}

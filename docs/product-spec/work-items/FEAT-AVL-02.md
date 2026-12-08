@@ -158,6 +158,7 @@ A1 writer receipt, 2026-12-03, from `apps/api`: `npx tsx --tsconfig tsconfig.jso
 | AC-AVL-02-08 | `apps/web/src/tests/shipment-recovery.test.ts` | RED with duplicate actions accepted: pass 2, fail 1. GREEN: pass 3. |
 | AC-AVL-02-08 | `apps/web/e2e/shipment-recovery.interactions.spec.ts` | RED with unsupported wording on an outage and with a 401 signing out a newer token: 6 passed, 2 failed. GREEN: 8 passed, 0 failed, 0 skipped; axe clean. |
 | AC-AVL-02-08 | `apps/web/e2e/shipment-recovery.interactions.spec.ts` (round 1) | RED on `ed48ef88` with MANUAL_CARRIER linking to the capabilities screen, a code-less loading state and a 403 whose body stalls: 6 passed, 4 failed. GREEN: 10 passed, 0 failed, 0 skipped. |
+| AC-AVL-02-08 | `apps/web/e2e/shipment-recovery.interactions.spec.ts`, current-session 401 | RED on `1bc34ce52`: 1 of 3 focused Chromium runs timed out waiting for the heading after the 401 had already signed the session out. GREEN: 8 of 8 after holding the response until the recovery panel is visible. Draft-retention, token removal, and sign-in navigation assertions still run. |
 
 ## Verification commands
 

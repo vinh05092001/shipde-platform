@@ -46,7 +46,7 @@ test('production documents use distinct nonces and the sign-in flow hydrates', a
   await expect(page).toHaveURL(new URL('/', baseURL).href);
   await page.locator('input[autocomplete="username"]').fill('owner@example.invalid');
   await page.locator('input[autocomplete="current-password"]').fill('synthetic-demo-only');
-  await page.getByRole('button', { name: 'Đăng Nhập', exact: true }).click();
+  await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
   await expect(page.getByTestId('mfa-challenge-form')).toBeVisible();
   expect(signIns).toBe(1);
 
