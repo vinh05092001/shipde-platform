@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
-import { ShellPermissions } from '@/components/shell/AppShell';
+import { ShellPermissions, ShellTargets } from '@/components/shell/AppShell';
 import { LoginView } from '@/components/auth/LoginView';
 import { RegisterView } from '@/components/auth/RegisterView';
 import { UIExceptionItem, UIDiscrepancyItem, UIClaimItem } from '@/components/types';
@@ -12,6 +12,7 @@ import {
   MASTER_EXCEPTIONS,
   MASTER_DISCREPANCIES,
   MASTER_CLAIMS,
+  getUnifiedMetrics,
   type UnifiedShipment,
 } from '@/services/unifiedDataStore';
 
@@ -30,7 +31,21 @@ import { CreateOrderModal } from '@/components/CreateOrderModal';
 import { GlobalSearchModal } from '@/components/GlobalSearchModal';
 import { OrderIngestionHandoffLink } from '@/features/order-ingestion/OrderIngestionHandoffLink';
 
-import { Search, Settings, ShieldCheck, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  Database,
+  DollarSign,
+  FileText,
+  Key,
+  LayoutDashboard,
+  Package,
+  RotateCcw,
+  Search,
+  Settings,
+  ShieldCheck,
+  TrendingUp,
+  X,
+} from 'lucide-react';
 
 export interface SearchActivationActions {
   setActiveTab: (tab: string) => void;
@@ -108,7 +123,92 @@ export default function ShipDeConsoleApp() {
 
   const searchParams = useSearchParams();
   const pathname = usePathname();
-  const routeTab = searchParams.get('view') || 'dashboard';
+  const currentRole = user?.role || 'OWNER';
+  const targets = React.useContext(ShellTargets);
+  const metrics = getUnifiedMetrics();
+
+  // Role-based Navigation Tabs (Max 4-5 items per role)
+  const getTabsForRole = (role: string) => {
+    switch (role) {
+      case 'OPS_CSKH':
+        return [
+          { id: 'dashboard', label: 'Tổng Quan CSKH', icon: LayoutDashboard },
+          {
+            id: 'exceptions',
+            label: 'Hộp Việc Cứu Đơn',
+            icon: AlertTriangle,
+            count: metrics.openExceptionsCount,
+            countType: 'risk',
+          },
+          { id: 'shipments', label: 'Tra Cứu Vận Đơn', icon: Package },
+          {
+            id: 'claims',
+            label: 'Khiếu Nại Giao Hàng',
+            icon: FileText,
+            count: metrics.urgentClaimsCount,
+            countType: 'warn',
+          },
+        ];
+      case 'ACCOUNTANT':
+        return [
+          { id: 'dashboard', label: 'Tổng Quan Đối Soát', icon: LayoutDashboard },
+          {
+            id: 'reconciliation',
+            label: 'Đối Soát COD & Cước',
+            icon: DollarSign,
+            count: metrics.openDiscrepanciesCount,
+            countType: 'risk',
+          },
+          { id: 'shipments', label: 'Tra Cứu Vận Đơn', icon: Package },
+          { id: 'three_ledgers', label: 'Báo Cáo Ba Sổ', icon: TrendingUp },
+          {
+            id: 'claims',
+            label: 'Hồ Sơ Bồi Thường',
+            icon: FileText,
+            count: metrics.urgentClaimsCount,
+            countType: 'warn',
+          },
+        ];
+      case 'WAREHOUSE':
+        return [
+          { id: 'returns', label: 'Tiếp Nhận Hàng Hoàn', icon: RotateCcw },
+          { id: 'shipments', label: 'Tra Cứu Vận Đơn Kho', icon: Package },
+          { id: 'claims', label: 'Báo Cáo Hàng Hư Hỏng', icon: FileText },
+        ];
+      case 'BACKOFFICE':
+        return [
+          { id: 'settings', label: 'Tích Hợp & Cổng Hãng', icon: Key },
+          { id: 'admin_matrix', label: 'Ma Trận Năng Lực Hãng', icon: Settings },
+          { id: 'admin_unmapped', label: 'Hàng Chờ Trạng Thái Lạ', icon: Database },
+        ];
+      case 'OWNER':
+      default:
+        return [
+          { id: 'dashboard', label: 'Bàn Điều Khiển & 3 Sổ', icon: LayoutDashboard },
+          { id: 'shipments', label: 'Quản Lý Vận Đơn', icon: Package },
+          {
+            id: 'exceptions',
+            label: 'Hộp Việc Cứu Đơn',
+            icon: AlertTriangle,
+            count: metrics.openExceptionsCount,
+            countType: 'risk',
+          },
+          {
+            id: 'reconciliation',
+            label: 'Đối Soát COD & Cước',
+            icon: DollarSign,
+            count: metrics.openDiscrepanciesCount,
+            countType: 'risk',
+          },
+          { id: 'returns', label: 'Quản Lý Nhập Hoàn', icon: RotateCcw },
+        ];
+    }
+  };
+
+  const defaultTab = getTabsForRole(currentRole).find(({ id }) =>
+    targets.some(({ href }) => href === '/?view=' + id)
+  );
+  const routeTab = searchParams.get('view') || defaultTab?.id || 'dashboard';
   const [activeTab, setActiveTabState] = useState<string>(routeTab);
   useEffect(() => {
     // Existing tab content follows links, command selection and browser history.
@@ -183,7 +283,6 @@ export default function ShipDeConsoleApp() {
     return () => window.removeEventListener('keydown', handleKey);
   }, [noConsoleAccess]);
 
-  const currentRole = user?.role || 'OWNER';
   const hasServerPerms = shellPermissions && shellPermissions.length > 0;
   const canViewTab = (required: string[]): boolean =>
     !hasServerPerms || required.some((perm) => shellPermissions.includes(perm));

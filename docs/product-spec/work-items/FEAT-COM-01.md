@@ -242,5 +242,5 @@ bash "$heavy" bun run build &&
 - Task. Keep shop operations available only after the shell resolves the session's grants.
 - Layout. Keep the shell recovery and account menu in place. Hide the console toolbar and sample dashboard when grants are unavailable.
 - Visual treatment. Use the existing text and spacing tokens for the sample data notice.
-- States. Preserve login, navigation loading, 403 and network recovery. Restore the toolbar after a successful retry with grants.
+- States. Preserve login, navigation loading, 403 and network recovery. Restore the toolbar after a successful retry with grants. When the URL omits a view, prefer a legacy tab that matches both the existing role list and the shell menu.
 - Controls. Remove the role simulation picker from the authenticated console. Keep the shell's “Thử lại” and “Đăng xuất” actions.
