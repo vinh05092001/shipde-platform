@@ -161,3 +161,7 @@ git diff --check
 ## Residual limitations
 
 A1 audits one shipment per run with the FEAT-AUD-01 base-freight rule only; results stay non-authoritative until approved rate versions exist. Runs have no QUEUED/RUNNING/FAILED/OFFICIAL states yet (they are synchronous and complete when stored). Deleting a shop or shipment still removes its runs (cascade). The HTTP + PostgreSQL suite was not executed locally.
+
+### Follow-up receipt (2026-12-08)
+
+- `2026-12-08` (`fix/feat-aud-08-bind-session-token`): Bound `createShipmentAuditRun` and `fetchAuditRun` to the active `SessionScreen` token instead of re-reading `localStorage` on each call, with Chromium Playwright cross-tab token regression coverage.

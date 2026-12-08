@@ -234,6 +234,39 @@ test('401 ends the session cleanly without echoing raw server details', async ({
   await expect(page.getByText(SECRET)).toHaveCount(0);
 });
 
+test('uses the active screen session token even if localStorage token changes in another tab', async ({
+  page,
+}) => {
+  const authHeaders: string[] = [];
+  await serve(
+    page,
+    (url, route) => {
+      if (
+        route.request().method() === 'POST' &&
+        url.pathname === `/api/v1/shipments/${SHIPMENT_ID}/audit-runs`
+      ) {
+        authHeaders.push(route.request().headers().authorization ?? '');
+        return {
+          status: 201,
+          json: { data: makeRun(1, 28000, null), meta: { correlation_id: 'corr-token-bind' } },
+        };
+      }
+      return failure(404, 'RESOURCE_NOT_FOUND');
+    },
+    { match: API_MATCH }
+  );
+
+  const originalToken = await page.evaluate(() => window.localStorage.getItem('shipde_token'));
+  await page.evaluate(() => {
+    window.localStorage.setItem('shipde_token', 'other-tab-account-token');
+  });
+
+  await page.getByLabel('Mã vận đơn (UUID)').fill(SHIPMENT_ID);
+  await page.getByRole('button', { name: 'Chạy kiểm toán' }).click();
+
+  await expect.poll(() => authHeaders).toEqual([`Bearer ${originalToken}`]);
+});
+
 test('runs the audit and passes axe at 390px', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await serve(

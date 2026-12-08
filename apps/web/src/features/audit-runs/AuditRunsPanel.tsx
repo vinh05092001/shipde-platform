@@ -155,7 +155,8 @@ function AuditRunsContent({
         const res = await createShipmentAuditRun(
           validated.shipmentId,
           validated.idempotencyKey,
-          ctrl.signal
+          ctrl.signal,
+          token
         );
         if (!isCurrentSession(session)) return;
         recordRun(res.run);
@@ -214,7 +215,7 @@ function AuditRunsContent({
       setView({ kind: 'loading', label: 'Đang tải bản ghi kiểm toán bất biến...' });
 
       try {
-        const res = await fetchAuditRun(cleanId, ctrl.signal);
+        const res = await fetchAuditRun(cleanId, ctrl.signal, token);
         if (!isCurrentSession(session)) return;
         recordRun(res.run);
         setView({
