@@ -559,9 +559,10 @@ export interface CreateAuditRunResult {
 export async function createShipmentAuditRun(
   shipmentId: string,
   idempotencyKey: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  sessionToken?: string
 ): Promise<CreateAuditRunResult> {
-  const token = storedSessionToken();
+  const token = sessionToken ?? storedSessionToken();
   if (!token) throw new AuditRunError('session', null);
 
   const requestId = clientRequestId();
@@ -603,9 +604,10 @@ export async function createShipmentAuditRun(
 
 export async function fetchAuditRun(
   runId: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  sessionToken?: string
 ): Promise<{ run: AuditRun; correlationId: string }> {
-  const token = storedSessionToken();
+  const token = sessionToken ?? storedSessionToken();
   if (!token) throw new AuditRunError('session', null);
 
   const requestId = clientRequestId();
