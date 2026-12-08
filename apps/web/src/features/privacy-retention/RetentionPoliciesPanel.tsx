@@ -2,7 +2,8 @@
 
 import type { RetentionPolicy } from '@shipde/contracts';
 import { AlertTriangle, CheckCircle2, Lock, RefreshCw, Shield } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { ShellPermissions } from '@/components/shell/AppShell';
 import {
   CorrelationId,
   ErrorPanel,
@@ -81,6 +82,9 @@ export function RetentionPoliciesPanel({
     EVIDENCE_MEDIA: '',
   });
   const [savingClass, setSavingClass] = useState<RetentionDataClass | null>(null);
+  // PUT needs iam:shop_config; a view-only role (iam:shop_view) would only get a 403.
+  const canEdit = useContext(ShellPermissions)?.includes('iam:shop_config') ?? true;
+  const locked = savingClass !== null || !canEdit;
   const [feedback, setFeedback] = useState<Feedback | null>(null);
 
   const savingRef = useRef(false);
@@ -295,6 +299,16 @@ export function RetentionPoliciesPanel({
             </div>
           </div>
 
+          {!canEdit && (
+            <p
+              data-testid="retention-read-only"
+              className="flex items-center gap-1.5 text-xs text-(--text-secondary)"
+            >
+              <Lock aria-hidden="true" className="h-3.5 w-3.5" />
+              Chỉ xem. Cần quyền cấu hình cửa hàng để đổi thời hạn.
+            </p>
+          )}
+
           <div className="grid gap-4 md:grid-cols-2">
             {state.policies.map((policy) => {
               const meta = CLASS_META[policy.data_class];
@@ -346,7 +360,7 @@ export function RetentionPoliciesPanel({
                         max={MAX_RETENTION_DAYS}
                         step={1}
                         value={raw}
-                        disabled={savingClass !== null}
+                        disabled={locked}
                         placeholder="Không giới hạn"
                         onChange={(e) =>
                           setDrafts((prev) => ({ ...prev, [policy.data_class]: e.target.value }))
@@ -358,7 +372,7 @@ export function RetentionPoliciesPanel({
                           <button
                             key={days}
                             type="button"
-                            disabled={savingClass !== null}
+                            disabled={locked}
                             onClick={() =>
                               setDrafts((prev) => ({
                                 ...prev,
@@ -385,7 +399,7 @@ export function RetentionPoliciesPanel({
                         <button
                           type="button"
                           className="btn-secondary text-xs"
-                          disabled={savingClass !== null}
+                          disabled={locked}
                           onClick={() => handleSave(policy.data_class, null)}
                         >
                           Tắt tự động xóa
@@ -394,7 +408,7 @@ export function RetentionPoliciesPanel({
                       <button
                         type="button"
                         className="btn-primary text-xs"
-                        disabled={savingClass !== null || !parsed.ok}
+                        disabled={locked || !parsed.ok}
                         aria-busy={isSaving}
                         onClick={() => handleSave(policy.data_class)}
                       >

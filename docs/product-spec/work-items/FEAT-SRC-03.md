@@ -164,6 +164,10 @@ git diff --check origin/main...HEAD
 
 Since A2, `createOrder` requires the acknowledgement; a client can still skip the validate call, and create does not repeat its warnings. Every client of `POST /orders` must now send `prohibited_goods_acknowledged: true` (the SCR-ORD-02 form of FEAT-SRC-01 Slice B and Slice B here). The similar-order warning reaches only callers with `pii:unmask` (D13). The acknowledgement is a shop declaration, not a goods classifier.
 
+## Empty order code verification
+
+The panel used to post a fully empty form to `/orders/validate`. An empty source order code now shows "Nhập mã đơn hàng nguồn." under the field (`role=alert`, `aria-invalid`, `aria-describedby`), moves focus to the field and sends nothing. Other fields still go to the server, so it returns every remaining issue in one answer. A new Chromium case asserts the inline error, focus and accessible description, zero requests, then one request after a code is typed. The denial and 401 cases now type a code first, and the 401 case answers the sign-out session revoke.
+
 ## Permission gate verification
 
 `/orders/validate` calls `POST /api/v1/orders/validate`, which needs `order:view_create`. Opened by URL, the screen used to send that request for an accountant or Platform Admin only to get 403. The page is now wrapped in the shared `PermissionGate`. A shop role without the permission sees the forbidden state with a link to its first screen. Platform Admin has no shop and sees "Không áp dụng cho quản trị nền tảng" with a link to `/admin`. Neither sends a request. Outside the shell, where no permissions are known, the screen renders and the API decides. `useOptionalAuth` reads the session without requiring an `AuthProvider`, so static renders keep working. `apps/web/e2e/permission-gate.interactions.spec.ts` covers the denied accountant, Platform Admin and a permitted role, and `order-validate.interactions.spec.ts` now runs as a permitted role. Typecheck and targeted lint and format passed. The other gated screens follow in their own Work Items.

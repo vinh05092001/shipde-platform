@@ -102,6 +102,7 @@ test('AC6 month, aggregate navigation, coverage, failed switch, retry and sessio
   await expect(page.getByText('Chưa có dòng sử dụng trong kỳ')).toBeVisible();
   await page.getByRole('button', { name: 'Xem tháng trước' }).click();
   await expect(input).toHaveValue('2101-02');
+  await expect(page.getByText('Chưa có giá')).toBeVisible();
   status = 503;
   await input.fill('2101-04');
   await expect(page.getByRole('alert')).toContainText('Chưa tải được');
