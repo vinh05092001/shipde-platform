@@ -215,3 +215,7 @@ bash "$heavy" env WAREHOUSE_PRODUCTION_PROOF=1 bun x playwright test -c "$config
 The create-modal assertion failed against the original host at the missing pickup picker. With the integration, the warehouse state suite passed all 17 groups and the address-field suite passed all three tests. Git Bash stopped before acquiring a heavy slot (`CreateFileMapping`, Win32 error 5). The coordinator completed UI audit with zero violations, a production Next build and all five serial Chromium cases. The inspected 1440 and 390 px production captures are in `shipde-ops/shots/20261207-wh01-pickup-verified/`. The helper text distinguishes checking without a district from the district required to save a warehouse.
 
 The web typecheck, scoped Biome checks, direct Gitleaks scans, documentation validation and strict Work Item validation passed. Local verification used cached dependencies and the pinned Prisma engines because the offline install was incomplete. The repository hardcode and secret-scan wrappers could not resolve Git history in the sandbox.
+
+## Keyboard dialog verification
+
+The warehouse create and edit dialog focuses a control inside the form when it opens, wraps keyboard focus in both directions, and restores the opener on Escape. The dialog remains open during a save. Chromium reproduced focus outside after opening on the base and passed both paths after the fix. All 17 warehouse state checks, typecheck, targeted lint and UI audit passed.
