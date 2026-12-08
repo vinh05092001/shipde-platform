@@ -5,9 +5,10 @@ import React, { useContext } from 'react';
 import { landingPathForRole } from '@/components/auth/landing';
 import { ForbiddenPanel } from '@/components/notifications/StatePanels';
 import { useOptionalAuth } from '@/context/AuthContext';
-import { ShellPermissions, ShellTargets } from './AppShell';
+import { ShellGrantsKnown, ShellPermissions, ShellTargets } from './AppShell';
 
 export const PLATFORM_ADMIN_NOT_APPLICABLE = 'Không áp dụng cho quản trị nền tảng';
+export const GRANTS_PENDING = 'Đang kiểm tra quyền…';
 
 /**
  * Event audit 08/12 (P2): a shop screen opened by a role the API will refuse renders a clear
@@ -15,6 +16,9 @@ export const PLATFORM_ADMIN_NOT_APPLICABLE = 'Không áp dụng cho quản trị
  * - Platform Admin has no shop: shop-only screens say they do not apply and link to /admin.
  * - `permission`: a shop role without it gets the forbidden state. Outside the shell
  *   (`ShellPermissions` is null) the screen renders and the API decides.
+ * - While the shell could not load /me or /roles (`ShellGrantsKnown` is false) its `[]` is a
+ *   placeholder, not a denial: the gate shows a neutral pending state, mounts nothing and sends
+ *   nothing until the shell's own retry succeeds.
  */
 export function PermissionGate({
   title,
@@ -29,10 +33,13 @@ export function PermissionGate({
 }) {
   const auth = useOptionalAuth();
   const permissions = useContext(ShellPermissions);
+  const grantsKnown = useContext(ShellGrantsKnown);
   const home = useContext(ShellTargets)[0]?.href ?? '/dashboard';
   const platformAdmin = String(auth?.user?.role ?? '') === 'PLATFORM_ADMIN';
-  const missing = !!permission && permissions !== null && !permissions.includes(permission);
-  if (!platformAdmin && !missing) return <>{children}</>;
+  const pending = !platformAdmin && !!permission && permissions !== null && !grantsKnown;
+  const missing =
+    !!permission && permissions !== null && grantsKnown && !permissions.includes(permission);
+  if (!platformAdmin && !pending && !missing) return <>{children}</>;
   return (
     <main className="mx-auto max-w-3xl space-y-4 px-4 py-8 sm:px-6">
       <h1 className="text-2xl font-bold">{title}</h1>
@@ -46,6 +53,14 @@ export function PermissionGate({
           <Link href={landingPathForRole('PLATFORM_ADMIN')} className="btn-secondary inline-flex">
             Về trang quản trị
           </Link>
+        </section>
+      ) : pending ? (
+        <section
+          role="status"
+          data-testid="state-grants-pending"
+          className="modern-card p-6 text-center text-muted-foreground"
+        >
+          <p>{GRANTS_PENDING}</p>
         </section>
       ) : (
         <ForbiddenPanel

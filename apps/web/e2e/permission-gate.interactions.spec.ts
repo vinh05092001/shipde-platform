@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { registerLedgerHarness, serve } from './cod-ledger-harness';
+import { allow, registerLedgerHarness, serve } from './cod-ledger-harness';
 import {
   gatedPagesApp,
   PLATFORM_ME,
@@ -47,4 +47,45 @@ test('Platform Admin sees "không áp dụng" with a link to /admin and no reque
 test('still opens for a role with order:view_create', async ({ page }) => {
   await serve(page, () => undefined, { at, match, permissions: ['order:view_create'] });
   await expect(page.getByRole('button', { name: 'Kiểm tra hợp lệ đơn hàng' })).toBeVisible();
+});
+
+test('a permitted role is not denied while /roles fails, and the screen opens after retry', async ({
+  page,
+}) => {
+  allow(page, 500);
+  const calls = screenCalls(page);
+  await serve(page, () => undefined, {
+    at,
+    match,
+    permissions: ['order:view_create'],
+    rolesFailures: 1,
+  });
+  await expect(page.getByRole('alert')).toContainText('Không thể tải điều hướng');
+  await expect(page.getByTestId('state-grants-pending')).toHaveText('Đang kiểm tra quyền…');
+  await expect(page.getByTestId('state-forbidden')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Kiểm tra hợp lệ đơn hàng' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Thử lại' }).click();
+  await expect(page.getByRole('button', { name: 'Kiểm tra hợp lệ đơn hàng' })).toBeVisible();
+  await expect(page.getByTestId('state-grants-pending')).toHaveCount(0);
+  await expect(page.getByTestId('state-forbidden')).toHaveCount(0);
+  expect(calls).toEqual([]);
+});
+
+test('with grants known after a /roles retry, a role without the permission is denied', async ({
+  page,
+}) => {
+  allow(page, 500);
+  const calls = screenCalls(page);
+  await serve(page, () => undefined, {
+    at,
+    match,
+    permissions: ['reconciliation:run_review_audit'],
+    rolesFailures: 1,
+  });
+  await expect(page.getByTestId('state-grants-pending')).toBeVisible();
+  await expect(page.getByTestId('state-forbidden')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Thử lại' }).click();
+  await expect(page.getByTestId('state-forbidden')).toContainText('Cần quyền tạo đơn hàng');
+  await expect(page.getByTestId('state-grants-pending')).toHaveCount(0);
+  expect(calls).toEqual([]);
 });
