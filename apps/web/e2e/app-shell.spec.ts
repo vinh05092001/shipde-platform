@@ -468,7 +468,7 @@ test('360px sheet traps focus, closes with Escape and keeps the primary action r
   await sheet.getByRole('link', { name: 'Quản lý vận đơn', exact: true }).click();
   await expect(sheet).toBeHidden();
   await expect(page).toHaveURL(/view=shipments/);
-  const create = page.getByRole('button', { name: '+ Tạo Vận Đơn', exact: true });
+  const create = page.getByRole('button', { name: 'Tạo vận đơn', exact: true });
   await expect(create).toBeInViewport();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
   await screenshot(page, info, 'mobile-primary-action');

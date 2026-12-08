@@ -446,9 +446,11 @@ async function runGlobalSearchTestSuite() {
     missingOrderTabHtml.includes('Quay lại danh sách'),
     'ShipmentListTab not-found banner must offer recovery action'
   );
+  // The legacy list reads only sample and in-session shipments, so a "Thử lại" button would
+  // re-run nothing; the banner offers the one action that changes the outcome (FEAT-COM-01).
   assert.ok(
-    missingOrderTabHtml.includes('Thử lại'),
-    'ShipmentListTab not-found banner must offer retry action'
+    !missingOrderTabHtml.includes('Thử lại'),
+    'ShipmentListTab not-found banner must not offer a retry that fetches nothing'
   );
   assert.ok(
     !missingOrderTabHtml.includes('data-selected="true"'),

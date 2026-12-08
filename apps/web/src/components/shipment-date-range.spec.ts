@@ -78,11 +78,14 @@ for (const width of [1440, 390]) {
   }, info) => {
     await page.setViewportSize({ width, height: width === 1440 ? 900 : 844 });
     await page.clock.setFixedTime(new Date('2026-08-16T17:00:00Z'));
-    await page.goto(url, { waitUntil: 'domcontentloaded' });
+    await page.goto(width === 390 ? new URL('/shipments', url).href : url, {
+      waitUntil: 'domcontentloaded',
+    });
     const date = dateControl(page);
     const rows = visibleCodes(page);
     await expect(date).toHaveValue('30d');
     await date.selectOption('today');
+    await expect(rows).toHaveText(codes(onAugust17));
     const today = await rows.allTextContents();
     await date.selectOption('90d');
     await expect(rows).toHaveText(codes(MASTER_SHIPMENTS.slice(0, 20)));
@@ -103,9 +106,7 @@ for (const width of [1440, 390]) {
     await expect(page.getByRole('button', { name: 'Trang Trước' })).toBeDisabled();
     await expect(page.getByText(`Hiển thị 1 – 1 trên tổng 1 bưu kiện`)).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
-    await page
-      .getByRole('heading', { name: 'Danh Sách & Tra Cứu Vận Đơn' })
-      .scrollIntoViewIfNeeded();
+    await page.getByRole('heading', { name: 'Vận đơn', exact: true }).scrollIntoViewIfNeeded();
     await page.screenshot({
       path: info.outputPath(`shipments-${width}.png`),
       mask: [page.locator('tbody td:nth-child(3)')],
@@ -116,12 +117,9 @@ for (const width of [1440, 390]) {
     const downloads: string[] = [];
     page.on('download', (download) => downloads.push(download.suggestedFilename()));
     await carrier.selectOption('GHN');
-    await expect(
-      page.getByText('Không tìm thấy bưu kiện nào phù hợp với bộ lọc hiện tại.')
-    ).toBeVisible();
-    await page.getByRole('button', { name: 'Xuất CSV' }).click();
-    await expect(page.getByText('Không có vận đơn nào phù hợp để xuất.')).toBeVisible();
-    await page.getByRole('button', { name: 'Xóa toàn bộ bộ lọc', exact: true }).click();
+    await expect(page.getByText('Không có vận đơn phù hợp.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Xuất CSV' })).toBeDisabled();
+    await page.getByRole('button', { name: 'Xóa bộ lọc', exact: true }).last().click();
     await expect(date).toHaveValue('30d');
     await expect(carrier).toHaveValue('ALL');
     await expect(rows).toHaveText(codes(MASTER_SHIPMENTS.slice(0, 20)));
@@ -134,11 +132,32 @@ for (const width of [1440, 390]) {
         row.created_at < '2026-08-17T17:00:00Z'
     );
     await expect(rows).toHaveText(codes(expected.slice(0, 20)));
+    await page.reload();
+    await expect(date).toHaveValue('7d');
+    await expect(carrier).toHaveValue('GHN');
     expect(await exportedCodes(page)).toEqual(codes(expected));
     await date.selectOption('90d');
     await carrier.selectOption('ALL');
     expect(await exportedCodes(page)).toEqual(codes(MASTER_SHIPMENTS));
-    expect(downloads).toHaveLength(2);
+    await page
+      .getByRole('checkbox', { name: 'Chọn ' + MASTER_SHIPMENTS[0].tracking_code, exact: true })
+      .check();
+    const bulk = page.getByRole('region', { name: 'Thao tác hàng loạt' });
+    await expect(bulk).toContainText('Đã chọn 1');
+    const done = page.waitForEvent('download');
+    await bulk.getByRole('button', { name: 'Xuất đã chọn' }).click();
+    const content = await readFile((await (await done).path())!, 'utf8');
+    expect(
+      content
+        .split('\r\n')
+        .slice(1)
+        .map((row) => row.split(',')[0])
+    ).toEqual(codes(MASTER_SHIPMENTS.slice(0, 1)));
+    await bulk.getByRole('button', { name: 'Bỏ chọn' }).click();
+    await expect(bulk).toBeHidden();
+    await page.goBack();
+    await expect(carrier).toHaveValue('GHN');
+    expect(downloads).toHaveLength(3);
   });
 }
 
@@ -156,10 +175,12 @@ test('future fixture days stay outside the window until Vietnam midnight', async
   await page.clock.install({ time: new Date('2026-07-31T16:59:00Z') });
   await page.clock.pauseAt(new Date('2026-07-31T16:59:59.999Z'));
   await page.goto(url, { waitUntil: 'domcontentloaded' });
-  await dateControl(page).selectOption('90d');
-  await expect(
-    page.getByText('Không tìm thấy bưu kiện nào phù hợp với bộ lọc hiện tại.')
-  ).toBeVisible();
+  // The unfiltered empty state offers one action: widen the default 30 days to 90.
+  await expect(page.getByText('Không có vận đơn phù hợp.')).toBeVisible();
+  await page.getByRole('button', { name: 'Xem 90 ngày', exact: true }).click();
+  await expect(dateControl(page)).toHaveValue('90d');
+  await expect(page).toHaveURL(/period=90d/);
+  await expect(page.getByText('Không có vận đơn phù hợp.')).toBeVisible();
   await page.clock.fastForward(1);
   const firstDay = MASTER_SHIPMENTS.filter((row) => row.created_at.startsWith('2026-08-01'));
   await expect(visibleCodes(page)).toHaveText(codes(firstDay));
@@ -181,8 +202,27 @@ for (const [range, lastDay] of [
     await expect(visibleCodes(page)).toHaveText(codes(onAugust17));
     await page.clock.fastForward(1);
     await expect(visibleCodes(page)).toHaveCount(0);
-    await expect(
-      page.getByText('Không tìm thấy bưu kiện nào phù hợp với bộ lọc hiện tại.')
-    ).toBeVisible();
+    await expect(page.getByText('Không có vận đơn phù hợp.')).toBeVisible();
   });
 }
+
+test('warehouse and period persist from a direct link, clear together and return on Back', async ({
+  page,
+}) => {
+  await page.goto(new URL('/shipments?period=7d&warehouse=store_02', url).href);
+  await expect(dateControl(page)).toHaveValue('7d');
+  await page.getByRole('button', { name: 'Lọc thêm' }).click();
+  const warehouse = page.getByRole('combobox', { name: 'Kho xuất' });
+  await expect(warehouse).toHaveValue('store_02');
+  await warehouse.selectOption('store_03');
+  await expect(page).toHaveURL(/warehouse=store_03/);
+  await page.reload();
+  await page.getByRole('button', { name: 'Lọc thêm' }).click();
+  await expect(warehouse).toHaveValue('store_03');
+  await page.getByRole('button', { name: 'Xóa bộ lọc', exact: true }).first().click();
+  await expect(dateControl(page)).toHaveValue('30d');
+  await expect(warehouse).toHaveValue('ALL');
+  await page.goBack();
+  await expect(dateControl(page)).toHaveValue('7d');
+  await expect(warehouse).toHaveValue('store_03');
+});
