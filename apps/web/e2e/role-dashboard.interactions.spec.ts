@@ -54,6 +54,19 @@ test('AC-DASH-01-07: owner view renders all authorized sections, scope, alerts, 
 
   const drillDown = page.getByTestId('role-dashboard-exceptions-drill-down');
   await expect(drillDown).toHaveAttribute('href', '/exceptions');
+  const ready = page.getByTestId('role-dashboard-ready');
+  await expect(ready.getByRole('link')).toHaveCount(1);
+  await expect(ready.getByRole('heading', { level: 2 })).toHaveText([
+    'Ngoại lệ giao hàng',
+    'Hàng hoàn',
+    'Đơn hàng mới',
+  ]);
+  await expect(ready.getByRole('region', { name: 'Ngoại lệ giao hàng' }).locator('dt')).toHaveText([
+    'Quá hạn xử lý',
+    'Đến hạn trong 4 giờ',
+    'Đang mở',
+    'Phát sinh hôm nay',
+  ]);
   await expect(page.getByTestId('role-dashboard-orders-drill-down')).toHaveCount(0);
   await expect(page.getByTestId('role-dashboard-returns-drill-down')).toHaveCount(0);
 
@@ -82,6 +95,9 @@ test('AC-DASH-01-08: partial permissions omit null sections without zeroes or 40
   );
   await expect(page.getByTestId('role-dashboard-section-orders')).toBeVisible();
   await expect(page.getByTestId('role-dashboard-section-returns')).toBeVisible();
+  await expect(
+    page.getByTestId('role-dashboard-ready').getByRole('heading', { level: 2 })
+  ).toHaveText(['Hàng hoàn', 'Đơn hàng mới']);
   await expect(page.getByTestId('role-dashboard-section-exceptions')).toHaveCount(0);
   await expect(page.getByTestId('role-dashboard-exceptions-drill-down')).toHaveCount(0);
   await expect(page.getByTestId('state-forbidden')).toHaveCount(0);

@@ -155,6 +155,8 @@ No UI in A1. Slice B (D9-D13) adds the confirm dialog to SCR-CASE-01 at `/claims
 
 ## Verify & RED
 
+AC-CLM-03-08, AC-CLM-03-10 and AC-CLM-03-12 use the product name “Ship Dễ” in the submission instructions, confirmation sheet, manual filing reminder and expired deadline notice. The earlier spelling failed the Chromium assertion for the instructions. The case route passed the submitted and expired flows on the production build at 1440px and 390px, with no Axe violations.
+
 Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/claim-submissions/claim-submissions.unit.spec.ts`.
 
 | AC | Test location | Observed evidence |

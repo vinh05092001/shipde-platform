@@ -9,14 +9,14 @@
 | Status | `IN_PROGRESS` |
 | Delivery order | 36, S02, EPIC-CAR |
 | Dependencies | `TASK-FOUND-04` (MERGED). Consumes the merged FEAT-CAR-02 Slice A1 account model and scope (#709). |
-| Assigned author | `CLAUDE` (Plan + Slice A1 and Slice A2, 2026-12-02; Slice B, 2026-12-04; under the Operator's standing authorization) |
+| Assigned author | `CLAUDE` (Plan, A1, A2 and B); `CODEX` (health metrics follow-up, 2026-12-07) |
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | `MEDIUM` — tenant-owned operational data; no credential, payload, money or carrier side effect |
 | Allowed paths | Listed under Author boundary. |
 | Reviewer | Codex — fresh independent cross-family review of the exact implementation head |
-| Branch | `feat/feat-car-07-b` |
-| Pull Request | A1 merged as #722 (`10c316ce`). A2 merged as #743 (`2aaac0b7`). B not yet opened; proposed title `[FEAT-CAR-07] Slice B: see each carrier account's health and last successful call`. |
+| Branch | `feat/feat-car-07-health-metrics` |
+| Pull Request | A1 merged as #722 (`10c316ce`). A2 merged as #743 (`2aaac0b7`). B merged as #936 (`da0a90b4`). Health metrics follow-up pending. |
 
 A1 was authored in `.worktrees/car07-a1` on base `7beca86c`. A2 was authored in `.worktrees/car07-a2` on base `10c316ce`. B is authored in `.worktrees/car07b` on base `1b380748` (origin/main).
 
@@ -57,6 +57,7 @@ No `[NEEDS CLARIFICATION]` marker remains. The sources leave the following open;
 11. **D11 — Slice B status source.** The health column shows the status and the last successful call of the same `GET /carrier-health` row, so both come from one evaluation. Until that row is loaded, or when the read fails or an account has no row, the status falls back to the `health` field of the account list (A2 computes it with the same policy). Rationale: one source per row avoids a status that contradicts its own timestamp.
 12. **D12 — Slice B labels.** HEALTHY "Hoạt động tốt", DEGRADED "Chậm hoặc lỗi một phần", DOWN "Gián đoạn", STALE "Lâu chưa gọi thành công", UNKNOWN "Chưa có dữ liệu". Each chip carries its text, so colour never carries meaning alone. The last successful call is shown in business time (Asia/Ho_Chi_Minh) through the existing `formatOccurredAt` helper; null reads "Chưa có lần gọi thành công trong 7 ngày qua".
 13. **D13 — Slice B health read failures.** The account list keeps its CAR-02 loading, empty, forbidden, expired and 503 states. A failed health read does not hide the list: a polite status notice above the rows names the cause (forbidden, expired with a sign-in link, unavailable or unreadable with a retry button) and the correlation ID, and each row says its last successful call could not be loaded. Rationale: the health read is supplementary to the list; a second alert would compete with the list's own alerts. The read is skipped while the list is empty; a malformed 200 is treated as unreadable. Pages of 200 rows are read until a short page, at most 50 pages.
+14. **D14 — Health metrics.** The row disclosure shows the error rate with the failed and total calls, p50 and p95 latency, elapsed time since the last success at evaluation, and the last failure in Vietnam time. It uses the same authorized health row as the status and last success. A missing row has no disclosure. A present row distinguishes missing observations from zero errors.
 
 ## Author boundary
 
@@ -81,6 +82,11 @@ B paths:
 - `apps/web/src/tests/carrier-health.test.ts` and `apps/web/e2e/carrier-health.interactions.spec.ts`.
 - This Work Item, its register row and the FEAT-CAR-07 row of `TRACEABILITY.md`.
 
+Health metrics follow-up paths:
+
+- `apps/web/src/features/carriers/accounts/{health.ts,AccountHealth.tsx}`, `apps/web/src/tests/carrier-health.test.ts`, and `apps/web/e2e/carrier-health.interactions.spec.ts`.
+- This Work Item, its register row and the FEAT-CAR-07 row of `TRACEABILITY.md`.
+
 ## Slice sizing rule
 
 A1 is about 360 hand-written production lines in the new module plus migration, schema and wiring; generated contracts and OpenAPI are outside the estimate. A2 is about 330 production lines for AC-06, AC-07 and AC-08 together, so no A3 split was needed. Each file stays under 300 lines. B is about 250 production lines in two new files plus a small panel edit; it covers AC-09 and AC-10 together.
@@ -92,6 +98,8 @@ A1: the recorder (validated, tenant-bound, append-only), the guarded read with p
 A2: the `GET /carrier-accounts` health field from the same evaluation, the outage incident with its `EVT-COM-09-04` active and resolution outbox rows, bounded retention, and the 60-second maintenance timer.
 
 B: on SCR-CAR-01 Accounts, a Vietnamese health cell per account (text status chip and last successful call in business time) read from `GET /carrier-health`, with explicit loading and failure states for that read (D11–D13). Error rate, latency and freshness figures stay in the API; a detail view is not in this slice.
+
+Health metrics follow-up: a native disclosure in the existing health cell displays observations already returned by the read (D14).
 
 ## Out of scope
 
@@ -144,6 +152,7 @@ Slice B on SCR-CAR-01: loading, empty (no accounts), UNKNOWN shown as "Chưa có
 | AC-CAR-07-08 | A2. Retention runs over events older than the lookback | Old events deleted in bounded batches; health within the lookback unchanged | integration, PostgreSQL |
 | AC-CAR-07-09 | B. Owner opens SCR-CAR-01 with accounts in each status | Accessible Vietnamese health column with last successful call from the live API | e2e, browser + live API |
 | AC-CAR-07-10 | B. Loading, empty, forbidden, expired and 503 states | Each state explicit with recovery and correlation ID | integration, component states |
+| AC-CAR-07-11 | Owner opens health details by keyboard for a measured and an idle account | The measured row shows its rate, latency, freshness and last error. The idle row describes missing observations. The disclosure fits desktop and mobile viewport widths. | Unit decoder, browser interaction and responsive Axe evidence |
 
 ## Task breakdown
 
@@ -152,6 +161,7 @@ Slice B on SCR-CAR-01: loading, empty (no accounts), UNKNOWN shown as "Chưa có
 - [x] `T03` A2: failing tests for AC-06–08, then list join, outage producer and retention.
 - [x] `T04` [P] B: failing component and journey tests for AC-09–10.
 - [x] `T05` B: health column on SCR-CAR-01; unit tests run locally, browser spec runs in CI.
+- [x] `T06` Add the read-only health detail disclosure and verify the scoped API projection and browser interaction (AC-11).
 
 ## Author checklist
 
@@ -206,6 +216,13 @@ B unit, from `apps/web`: `bun src/tests/carrier-health.test.ts` (AC-09 labels, s
 
 B browser: `e2e/carrier-health.interactions.spec.ts` (AC-09 five statuses with chip text and last success; AC-10 empty, loading, 503 with retry, 403, 401). Stubbed transport; runs in CI (no Playwright in the writer environment).
 
+AC-11 local verification (2026-12-07):
+
+- RED on `c6faca6cc`: the paged response projection dropped the seven health metrics fields. GREEN: `bun src/tests/carrier-health.test.ts` passed, including zero errors, nullable observations and rejection of malformed stats.
+- `carrier-health.interactions.spec.ts` passed 3/3 with one Chromium worker, including the keyboard disclosure and scoped Axe check.
+- The built Next.js route passed 2/2 at 1440×900 and 390×844. The local browser harness used synthetic contract-validated health responses; both rendered captures were inspected. Axe reported zero violations and no horizontal overflow at either width.
+- Focused Biome and oxlint, strict Work Item and docs checks, and `ui-audit.mjs` passed.
+
 Supertest: `tsx --tsconfig tsconfig.json --test src/carrier-health/carrier-health.supertest.spec.ts` with an injected `DATABASE_URL`. Not run by the author (no Docker in the writer environment); the controller runs it in the isolated gate. Expected RED on the base: 404 for every GET where 200 is expected, and `carrierCallEvent` undefined for AC-05.
 
 ## Codex review record
@@ -223,10 +240,9 @@ Supertest: `tsx --tsconfig tsconfig.json --test src/carrier-health/carrier-healt
 
 ## Residual limitations
 
-- No producer records events yet, so every account reads UNKNOWN until CAR-04, tracking or quoting call `CarrierCallRecorder`. Owner: those Work Items. Risk: low; UNKNOWN is truthful.
-- Slice B shows status and last successful call only; error rate, latency and freshness are not yet shown on screen. Owner: a later CAR-07 or CAR-08 slice. Risk: low.
-- The B browser spec runs against stubbed transport in CI, not the live API; the live-API journey for AC-09 waits for a producer that records calls.
+- The tracking poller records outcomes through `CarrierCallRecorder`. An account without recorded calls reads UNKNOWN. Coverage across other producers remains with their respective Work Items.
+- Browser fixtures use synthetic transport responses. Live-API end-to-end evidence is separate from browser rendering and API integration evidence.
 - The aggregate still reads up to seven days of events per account; retention now bounds the table, but a very high-volume account may need a rollup. Owner: FEAT-CAR-08 or a later performance item. Risk: low until live producers exist.
 - The sweep runs in every API instance; the advisory lock and the unique index make it idempotent, but each instance spends one candidate query per minute. Moving it to a single scheduler is left to the platform. Risk: low.
-- Outage notices reach `OPS_CSKH` and custom roles with `carrier.health.view` per FEAT-COM-09 D4. No producer records calls yet, so no outage can occur until CAR-04, tracking or quoting call the recorder.
+- Outage notices reach `OPS_CSKH` and custom roles with `carrier.health.view` per FEAT-COM-09 D4.
 - Supertests (A1 and A2) were written but not executed by the author; the isolated gate result is pending.

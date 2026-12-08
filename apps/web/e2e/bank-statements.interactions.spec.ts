@@ -1,5 +1,8 @@
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { resolve } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 import { allow, failure, registerLedgerHarness, SECRET, serve } from './cod-ledger-harness';
 
 test.describe.configure({ mode: 'serial' });
@@ -30,6 +33,16 @@ window.mountLedger = () => {
 };`;
 
 registerLedgerHarness(APP);
+
+let styles: string;
+test.beforeAll(async () => {
+  const require = createRequire(resolve('package.json'));
+  const tailwind = require('@tailwindcss/postcss');
+  const postcss = createRequire(require.resolve('@tailwindcss/postcss'))('postcss');
+  const from = resolve('src/app/globals.css');
+  const source = readFileSync(from, 'utf8').replace(/^@import url\([^)]*\);/m, '');
+  styles = (await postcss([tailwind({ base: process.cwd() })]).process(source, { from })).css;
+});
 
 const IMPORT_SUMMARY = {
   id: IMPORT_ID,
@@ -102,6 +115,169 @@ const LINES_ALL = [
 ];
 
 const API_MATCH = /\/api\/v1\/bank-statements\/imports/;
+
+const SECOND = {
+  ...IMPORT_SUMMARY,
+  id: '44444444-4444-4444-8444-444444444444',
+  revision: 2,
+  file_name: 'fixture-b.csv',
+};
+
+function deferred() {
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { wait, release };
+}
+
+function reply(data: unknown, status = 200) {
+  return { status, json: { data, meta: { correlation_id: CID } } };
+}
+
+async function servePair(page: Page, override: (path: string, method: string) => unknown) {
+  return serve(
+    page,
+    async (url, route) => {
+      const path = url.pathname.split('/bank-statements/imports')[1];
+      const method = route.request().method();
+      const custom = await override(path, method);
+      if (custom) return custom;
+      if (method === 'GET') {
+        if (path === '') return reply({ items: [IMPORT_SUMMARY, SECOND], next_cursor: null });
+        for (const summary of [IMPORT_SUMMARY, SECOND]) {
+          if (path === `/${summary.id}`) return reply({ ...IMPORT_DETAIL, ...summary });
+          if (path === `/${summary.id}/lines`) {
+            return reply({ import_id: summary.id, items: LINES_ALL, next_cursor: null });
+          }
+        }
+      }
+      throw new Error(`Unexpected fixture request ${method} ${path}`);
+    },
+    { match: API_MATCH }
+  );
+}
+
+for (const viewport of [
+  { width: 1440, height: 900 },
+  { width: 390, height: 844 },
+]) {
+  test(`promotes only the selected import across loading and retry at ${viewport.width}px`, async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize(viewport);
+    await page.addStyleTag({ content: styles });
+    const detail = deferred();
+    const save = deferred();
+    const posts: string[] = [];
+    allow(page, 409);
+    await servePair(page, async (path, method) => {
+      if (method === 'GET' && path === `/${SECOND.id}`) await detail.wait;
+      if (method === 'POST' && path.endsWith('/promotion')) {
+        posts.push(path);
+        if (posts.length === 1) return failure(409, 'CONFLICT');
+        await save.wait;
+        return reply({
+          import_id: SECOND.id,
+          revision: 2,
+          raw_source_file_id: null,
+          transaction_count: 1,
+          credit_transaction_count: 1,
+          debit_transaction_count: 0,
+          duplicate_line_count: 1,
+          promoted_by: USER_ID,
+          promoted_at: SECOND.created_at,
+        });
+      }
+    });
+    const open = page.getByRole('button', { name: 'Xem chi tiết' });
+    const promote = page.getByRole('button', { name: 'Chốt sang giao dịch ngân hàng' });
+    await open.first().press('Enter');
+    await expect(promote).toBeEnabled();
+    await open.last().press('Enter');
+    await expect(page.getByText('Đang tải chi tiết bản nhập...')).toBeVisible();
+    // On the broken panel this sends A's POST while B's detail is still held.
+    if ((await promote.isVisible()) && (await promote.isEnabled())) {
+      await Promise.all([page.waitForResponse(/\/promotion$/), promote.press('Enter')]);
+    }
+    expect(posts).toEqual([]);
+    await expect(promote).toBeHidden();
+    await expect(open.last()).toHaveAttribute('aria-current', 'true');
+    detail.release();
+    await expect(page.getByRole('heading', { name: /Chi tiết phiên bản #2/ })).toBeVisible();
+    await page.keyboard.press('Tab');
+    await expect(promote).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('alert')).toContainText('Xung đột đồng thời');
+    await expect(promote).toBeEnabled();
+    await page.getByRole('alert').scrollIntoViewIfNeeded();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      viewport.width
+    );
+    await page.screenshot({ path: testInfo.outputPath(`bank-retry-${viewport.width}.png`) });
+    const axe = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+      .analyze();
+    expect(axe.violations).toEqual([]);
+    await promote.press('Enter');
+    await expect(page.getByRole('button', { name: 'Đang chốt giao dịch...' })).toBeDisabled();
+    expect(posts).toEqual([`/${SECOND.id}/promotion`, `/${SECOND.id}/promotion`]);
+    await open.first().press('Enter');
+    await expect(page.getByRole('heading', { name: /Chi tiết phiên bản #1/ })).toBeVisible();
+    await expect(promote).toBeDisabled();
+    const finished = page.waitForResponse(/\/promotion$/);
+    save.release();
+    await (await finished).finished();
+    await expect(promote).toBeEnabled();
+    await expect(page.getByText(/Phiên bản #2 đã được chốt trước đó/)).toBeHidden();
+    await expect(page.getByRole('alert')).toBeHidden();
+  });
+}
+
+test('drops superseded detail errors and line pages after switching imports', async ({ page }) => {
+  const lines = deferred();
+  const detail = deferred();
+  let firstVisit = true;
+  allow(page, 404);
+  await servePair(page, async (path) => {
+    if (path === `/${IMPORT_ID}/lines`) {
+      await lines.wait;
+      return reply({ import_id: IMPORT_ID, items: [], next_cursor: 'obsolete' });
+    }
+    if (path === `/${IMPORT_ID}`) {
+      if (!firstVisit) {
+        await detail.wait;
+        return failure(404, 'RESOURCE_NOT_FOUND');
+      }
+      firstVisit = false;
+    }
+  });
+  const open = page.getByRole('button', { name: 'Xem chi tiết' });
+  await Promise.all([page.waitForRequest(/\/lines\?/), open.first().click()]);
+  await Promise.all([
+    page.waitForRequest((r) => r.url().endsWith(IMPORT_ID)),
+    open.first().click(),
+  ]);
+  await open.last().click();
+  const heading = page.getByRole('heading', { name: /Chi tiết phiên bản #2/ });
+  const rows = page.getByRole('region', { name: 'Các dòng sao kê ngân hàng' });
+  await expect(heading).toBeVisible();
+  await expect(rows).toBeVisible();
+  const lateLines = page.waitForResponse((r) => r.url().includes(`${IMPORT_ID}/lines`));
+  const lateDetail = page.waitForResponse((r) => r.url().endsWith(IMPORT_ID));
+  lines.release();
+  detail.release();
+  await Promise.all([lateLines, lateDetail].map(async (response) => (await response).finished()));
+  // Allow the fetch continuations and React's render to finish before asserting absence.
+  await page.evaluate(
+    () =>
+      new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())))
+  );
+  await expect(heading).toBeVisible();
+  await expect(rows).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Tải thêm dòng' })).toBeHidden();
+  await expect(page.getByRole('alert')).toBeHidden();
+});
 
 test('uploads, inspects masked lines with filters, promotes body-free, and passes axe', async ({
   page,
@@ -186,6 +362,14 @@ test('uploads, inspects masked lines with filters, promotes body-free, and passe
 
   await page.getByRole('button', { name: 'Nạp sao kê ngân hàng' }).click();
   await expect(page.getByText(/Đã nạp phiên bản #1 \(STAGED\)/)).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Lịch sử nhập sao kê ngân hàng' })).toHaveAttribute(
+    'tabindex',
+    '0'
+  );
+  await expect(page.getByRole('region', { name: 'Các dòng sao kê ngân hàng' })).toHaveAttribute(
+    'tabindex',
+    '0'
+  );
   await expect(page.getByRole('cell', { name: 'G*** H*** N***' }).first()).toBeVisible();
   await expect(page.getByRole('cell', { name: /1\.500\.000\s*[₫đ]/ }).first()).toBeVisible();
 

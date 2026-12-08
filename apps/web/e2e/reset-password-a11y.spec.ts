@@ -169,6 +169,13 @@ for (const viewport of VIEWPORTS) {
       });
       const submitButton = page.getByRole('button', { name: 'Đặt lại mật khẩu', exact: true });
 
+      const main = page.getByRole('main');
+      await expect(
+        main.getByRole('heading', { level: 1, name: 'Đặt lại mật khẩu' })
+      ).toBeInViewport();
+      await expect(page.getByText('Tổng quan đối soát hôm nay', { exact: true })).toHaveCount(0);
+      await expect(main.getByText('Ship Dễ', { exact: true })).toBeVisible();
+      await expect(submitButton).toBeInViewport();
       await expect(newPasswordInput).toBeVisible();
       await expect(confirmPasswordInput).toBeVisible();
       await expect(submitButton).toBeDisabled();

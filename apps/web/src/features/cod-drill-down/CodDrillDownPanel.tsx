@@ -266,7 +266,12 @@ function CodDrillDownContent({
                 Chưa có dòng bảng kê nào của cửa hàng được liên kết với vận đơn này.
               </p>
             ) : (
-              <div className="mt-4 overflow-x-auto rounded-lg border border-slate-200">
+              <div
+                role="region"
+                aria-label="Bảng đối chiếu dòng nguồn COD"
+                tabIndex={0}
+                className="mt-4 overflow-x-auto rounded-lg border border-slate-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--border-focus)"
+              >
                 <table className="min-w-max w-full divide-y divide-slate-200 text-sm">
                   <thead className="bg-slate-50 text-left text-xs font-semibold text-slate-600">
                     <tr>
@@ -333,7 +338,7 @@ export function CodDrillDownPanel({ shipmentId }: { shipmentId: string }) {
   return (
     <SessionScreen
       title="Truy xuất nguồn dòng sổ COD"
-      intro="Từ số liệu tổng hợp của vận đơn về đúng dòng bảng kê hãng, quy tắc áp dụng (FEAT-COD-01/D5) và bằng chứng SHA-256 của tệp nhập."
+      intro="Từ số liệu tổng hợp của vận đơn về đúng dòng bảng kê hãng, quy tắc áp dụng và bằng chứng SHA-256 của tệp nhập."
     >
       {(token, onSessionInvalid) => (
         <CodDrillDownContent

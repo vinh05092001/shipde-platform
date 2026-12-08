@@ -56,6 +56,8 @@ All decisions were taken by the author (Claude) on 2026-12-03 under the Operator
     4. *Record, then print.* The dialog opens only after a 200 whose body decodes: every item is closed per the contract, in request order, its `shipment_id` equal to the id sent at that position, its label decoded with the FEAT-LBL-01 decoder. The screen then shows each label's print number, a "In lại" badge when `reprint` is true, paper size and its source, dpi and printer. "Mở lại hộp thoại in" reopens the dialog for the same recorded batch without a new request; "In nhãn" again records new print numbers (reprints). An answer that does not decode prints nothing and is the unavailable state, since the print may already be recorded.
     5. *Refusals, decided on the error envelope's code, never on server text.* 401 signs out only the session that asked (FEAT-LBL-01 D9.2 binding, reused); 403 is the forbidden state; 404 names the shipment at `shipment_ids[i]`; 409 is read by `error.code`: `LABEL_NOT_AVAILABLE` names the shipment at `shipment_ids[i]` with the FEAT-LBL-01 reason text (an unknown field code, such as a reason a later slice adds, gives the generic no-label text), `PRINT_IN_PROGRESS` offers a retry, and any other 409 code is shown as that code with no retry; 400 and 413 are the invalid-selection state; 5xx, network and off-contract answers are unavailable with a retry that warns a retry may record a reprint. Nothing is printed on any refusal, and every state shows the lookup code.
 
+8. **Bulk-create handoff (2026-12-08).** In the authenticated FEAT-SHP-03 result, operators with `shipment:print_handover` can select up to 50 confirmed `CREATED` rows with a persisted `shipment_id`. The existing AppShell session permissions control the selection and link without an extra request. Operators without that grant still see all row outcomes. Use those IDs in the original row order to open SCR-LABEL-01. The operator confirms printing there, where D1 and D5 enforce shop, permission and shipment scope. Scope adds `apps/web/src/features/shipment-bulk-create/{BulkCreatePanel,BulkRows}.tsx` and `apps/web/e2e/{shipment-bulk-create.interactions.spec,shipment-bulk-create-fixtures}.ts`. General shipment-list selection remains deferred under D7.
+
 ## Author boundary and scope
 
 In scope: the print operation, the print-number table and migration, OpenAPI and generated types, unit and HTTP + PostgreSQL tests.
@@ -172,3 +174,10 @@ git diff --check
 Labels are printed from structured data by the screen; device bytes are later work. The print-number retry is proven with a simulated unique violation in unit tests; the HTTP + PostgreSQL suite and real concurrency were not executed locally.
 
 Slice B: the browser cannot pick the device, so the warehouse printer name and dpi are shown for the user to choose in the dialog, and a dialog cancelled after the print was recorded still counts as a print ("Mở lại hộp thoại in" reprints the same record without a new number). A network failure after the request was sent may leave a recorded print the screen never saw; the next print is then numbered as a reprint. Selecting shipments from a shipment list waits for that list screen; until then any screen links to `/shipments/labels?ids=`. The Playwright interaction specs were not run locally.
+
+## UI follow-up — Guide users from label printing to shipment lookup (2026-12-08)
+
+- Scope. Bulk label screen empty entry and the existing label interaction suite.
+- Acceptance. Explain the empty selection and provide an accessible path to shipment lookup. Keep invalid-ID and valid-print behavior separate.
+- Evidence. Fifteen focused unit tests, twelve Chromium interactions and two shell checks passed. At both widths Tab reached the link, Enter opened shipment lookup, and the label content passed Axe.
+- Verification limits. Shipment selection to bulk printing remains a separate slice. Browser tests used synthetic responses.

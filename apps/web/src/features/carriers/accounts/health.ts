@@ -1,6 +1,7 @@
 /** FEAT-CAR-07 Slice B: the SCR-CAR-01 health read (A1 `GET /carrier-health`) and its labels. */
 
 import { formatOccurredAt } from '@/features/branch-activity/format';
+import type { CarrierHealth } from '@shipde/contracts';
 import {
   API_BASE,
   type CarrierAccountSummary,
@@ -16,12 +17,19 @@ import {
 export type HealthStatus = CarrierAccountSummary['health'];
 const STATUSES: readonly HealthStatus[] = ['HEALTHY', 'DEGRADED', 'DOWN', 'STALE', 'UNKNOWN'];
 
-/** The fields of a `CarrierHealth` row this screen shows; the rest stay in the API. */
-export interface AccountHealthRow {
-  carrier_account_id: string;
-  status: HealthStatus;
-  last_success_at: string | null;
-}
+export type AccountHealthRow = Pick<
+  CarrierHealth,
+  | 'carrier_account_id'
+  | 'status'
+  | 'calls'
+  | 'failures'
+  | 'error_rate'
+  | 'latency_p50_ms'
+  | 'latency_p95_ms'
+  | 'last_success_at'
+  | 'last_failure_at'
+  | 'data_freshness_seconds'
+>;
 
 /** D12: every chip carries its own text; the tone only repeats it. */
 export const HEALTH_LABEL: Record<HealthStatus, string> = {
@@ -43,13 +51,26 @@ export const HEALTH_TONE: Record<HealthStatus, 'ok' | 'warn' | 'risk' | 'info'> 
 const RFC3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
 const isTime = (v: unknown) =>
   typeof v === 'string' && RFC3339.test(v) && !Number.isNaN(Date.parse(v));
+const isCount = (v: unknown): v is number =>
+  typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
+const isOptionalCount = (v: unknown) => v === null || isCount(v);
+const isRate = (v: unknown) => typeof v === 'number' && v >= 0 && v <= 1;
 
 /** A row the column cannot fully explain makes the whole page unreadable, as for the list. */
 const isHealth = (v: unknown) =>
   isObject(v) &&
   isUuid(v.carrier_account_id) &&
   oneOf(v.status, STATUSES) &&
-  (v.last_success_at === null || isTime(v.last_success_at));
+  isCount(v.calls) &&
+  isCount(v.failures) &&
+  v.failures <= v.calls &&
+  (v.calls === 0 ? v.error_rate === null : isRate(v.error_rate)) &&
+  isOptionalCount(v.latency_p50_ms) &&
+  isOptionalCount(v.latency_p95_ms) &&
+  (v.last_success_at === null
+    ? v.data_freshness_seconds === null
+    : isTime(v.last_success_at) && isCount(v.data_freshness_seconds)) &&
+  (v.last_failure_at === null || isTime(v.last_failure_at));
 
 export const PAGE_SIZE = 200;
 /** D13: 50 pages of 200 rows; an account beyond that keeps the list status. */
@@ -72,7 +93,14 @@ export async function listHealth(
       rows.set(r.carrier_account_id, {
         carrier_account_id: r.carrier_account_id,
         status: r.status,
+        calls: r.calls,
+        failures: r.failures,
+        error_rate: r.error_rate,
+        latency_p50_ms: r.latency_p50_ms,
+        latency_p95_ms: r.latency_p95_ms,
         last_success_at: r.last_success_at,
+        last_failure_at: r.last_failure_at,
+        data_freshness_seconds: r.data_freshness_seconds,
       });
     if (result.data.length < PAGE_SIZE) break;
   }
@@ -97,6 +125,40 @@ export function cellOf(account: CarrierAccountSummary, state: HealthState) {
     lastSuccess = `Gọi thành công gần nhất: ${formatOccurredAt(row.last_success_at)}`;
   else lastSuccess = 'Chưa có lần gọi thành công trong 7 ngày qua.';
   return { status, label: HEALTH_LABEL[status], tone: HEALTH_TONE[status], lastSuccess };
+}
+
+const number = new Intl.NumberFormat('vi-VN');
+const percent = new Intl.NumberFormat('vi-VN', {
+  style: 'percent',
+  maximumFractionDigits: 2,
+});
+
+function formatFreshness(seconds: number | null) {
+  if (seconds === null) return 'Chưa có dữ liệu thành công';
+  if (seconds < 60) return `${number.format(seconds)} giây trước`;
+  if (seconds < 3600) return `${number.format(Math.floor(seconds / 60))} phút trước`;
+  if (seconds < 86400) return `${number.format(Math.floor(seconds / 3600))} giờ trước`;
+  return `${number.format(Math.floor(seconds / 86400))} ngày trước`;
+}
+
+const formatLatency = (value: number | null) =>
+  value === null ? 'Chưa có mẫu độ trễ' : `${number.format(value)} ms`;
+
+export function metricsOf(accountId: string, state: HealthState) {
+  const row = state.phase === 'ready' ? state.rows.get(accountId) : undefined;
+  if (!row) return null;
+  return {
+    errorRate:
+      row.error_rate === null
+        ? 'Chưa có cuộc gọi trong kỳ đo'
+        : `${percent.format(row.error_rate)} (${number.format(row.failures)}/${number.format(row.calls)} lỗi)`,
+    latencyP50: formatLatency(row.latency_p50_ms),
+    latencyP95: formatLatency(row.latency_p95_ms),
+    freshness: formatFreshness(row.data_freshness_seconds),
+    lastFailure: row.last_failure_at
+      ? formatOccurredAt(row.last_failure_at)
+      : 'Không ghi nhận lỗi trong 7 ngày qua',
+  };
 }
 
 /** D13: what a failed health read means and how to recover; server text is never shown. */

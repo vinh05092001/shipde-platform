@@ -17,6 +17,7 @@ import {
   statusQuery,
   type ImportStatus,
   type StatusGroupRow,
+  type StatementStatus,
 } from './statement-status';
 import { WAYBILL_NORMALIZATION_VERSION } from './waybill-match';
 import { MATCH_PERMISSION } from './waybill-match.service';
@@ -29,14 +30,32 @@ const forbidden = (): never => {
  * D8: a STAGED statement's waybills from its stored match results and active manual links. A line's
  * shipment is its active link, else its MATCHED automatic result; every join is bound to the shop.
  */
-export function stagedGroups(merchantId: string, importId: string, after: number, limit: number) {
+export function stagedGroups(
+  merchantId: string,
+  importId: string,
+  after: number,
+  limit: number,
+  status: StatementStatus | null = null
+) {
+  const shipment = Prisma.sql`COALESCE(m.shipment_id,
+    CASE WHEN r.status = 'MATCHED' THEN r.shipment_id END)`;
+  const ambiguous = Prisma.sql`count(*) FILTER (WHERE m.id IS NULL AND r.status = 'AMBIGUOUS')`;
+  const shipmentCount = Prisma.sql`count(DISTINCT ${shipment})`;
+  // Use the D8 classification on complete groups before applying the page limit.
+  const filter =
+    status === null
+      ? Prisma.empty
+      : Prisma.sql`
+    AND (CASE
+      WHEN ${ambiguous} > 0 OR ${shipmentCount} > 1 THEN 'AMBIGUOUS'
+      WHEN ${shipmentCount} = 1 THEN 'MATCHED'
+      ELSE 'CARRIER_ONLY'
+    END) = ${status}`;
   return Prisma.sql`
     SELECT r.waybill, min(r.row_number)::int AS first_row, count(*)::int AS line_count,
-           count(*) FILTER (WHERE m.id IS NULL AND r.status = 'AMBIGUOUS')::int AS ambiguous_lines,
-           count(DISTINCT COALESCE(m.shipment_id,
-             CASE WHEN r.status = 'MATCHED' THEN r.shipment_id END))::int AS shipment_count,
-           min(COALESCE(m.shipment_id,
-             CASE WHEN r.status = 'MATCHED' THEN r.shipment_id END)::text) AS shipment_id
+           ${ambiguous}::int AS ambiguous_lines,
+           ${shipmentCount}::int AS shipment_count,
+           min(${shipment}::text) AS shipment_id
     FROM waybill_match_results r
     JOIN carrier_statement_import_lines l
       ON l.import_id = r.import_id AND l.row_number = r.row_number AND l.merchant_id = r.merchant_id
@@ -44,7 +63,7 @@ export function stagedGroups(merchantId: string, importId: string, after: number
       ON m.line_id = l.id AND m.merchant_id = l.merchant_id AND m.status = 'LINKED'
     WHERE r.import_id = ${importId}::uuid AND r.merchant_id = ${merchantId}::uuid
     GROUP BY r.waybill
-    HAVING min(r.row_number) > ${after}
+    HAVING min(r.row_number) > ${after} ${filter}
     ORDER BY first_row
     LIMIT ${limit + 1}`;
 }
@@ -105,7 +124,7 @@ export class StatementStatusService {
         });
         if (!statement) return importNotFound();
         const status = statement.status as ImportStatus;
-        const binding = statusBinding(actor.merchantId, statement.id);
+        const binding = statusBinding(actor.merchantId, statement.id, query.status);
         const after = decodeCursor(query.cursor, binding) ?? 0;
         if (status === 'STAGED') {
           const any = await tx.waybillMatchResult.findFirst({
@@ -114,10 +133,18 @@ export class StatementStatusService {
           });
           if (!any) matchNotRun();
         }
-        const groups = status === 'STAGED' ? stagedGroups : blockedGroups;
-        const rows = await tx.$queryRaw<StatusGroupRow[]>(
-          groups(actor.merchantId, statement.id, after, query.limit)
-        );
+        const matchesImport =
+          query.status === null ||
+          (status === 'BLOCKED'
+            ? query.status === 'DATA_INCOMPLETE'
+            : query.status !== 'DATA_INCOMPLETE');
+        const rows = matchesImport
+          ? await tx.$queryRaw<StatusGroupRow[]>(
+              status === 'STAGED'
+                ? stagedGroups(actor.merchantId, statement.id, after, query.limit, query.status)
+                : blockedGroups(actor.merchantId, statement.id, after, query.limit)
+            )
+          : [];
         const page = rows.slice(0, query.limit);
         const reader = { ...actor, role, customRoleId: custom_role_id };
         const ids = matchedShipments(status, page);

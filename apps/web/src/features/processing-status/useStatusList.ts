@@ -2,7 +2,13 @@
 
 import type { StatementWaybillProcessingStatus } from '@shipde/contracts';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { type Continuation, type ImportStatus, readStatusPage, StatusError } from './api';
+import {
+  type Continuation,
+  type ImportStatus,
+  type ProcessingStatus,
+  readStatusPage,
+  StatusError,
+} from './api';
 
 export type StatusView =
   | { phase: 'loading' }
@@ -34,7 +40,12 @@ export const continuationOf = (view: Ready): Continuation => ({
  * D14: one statement's statuses, page by page. Mount with `key` = token, so no page of one session
  * is shown in another; the request starts in the effect and state only changes when it answers.
  */
-export function useStatusList(importId: string, token: string, onStatus: (s: number) => void) {
+export function useStatusList(
+  importId: string,
+  token: string,
+  onStatus: (s: number) => void,
+  status: ProcessingStatus | null
+) {
   const [view, setView] = useState<StatusView>({ phase: 'loading' });
   const inFlight = useRef<AbortController | null>(null);
 
@@ -45,7 +56,7 @@ export function useStatusList(importId: string, token: string, onStatus: (s: num
       inFlight.current = controller;
       const cursor = prior?.nextCursor ?? null;
       const after = prior ? continuationOf(prior) : null;
-      readStatusPage(token, importId, cursor, after, onStatus, controller.signal).then(
+      readStatusPage(token, importId, cursor, after, onStatus, controller.signal, status).then(
         ({ page, correlationId }) => {
           if (controller.signal.aborted) return;
           setView({
@@ -66,7 +77,7 @@ export function useStatusList(importId: string, token: string, onStatus: (s: num
         }
       );
     },
-    [importId, token, onStatus]
+    [importId, token, onStatus, status]
   );
 
   useEffect(() => {

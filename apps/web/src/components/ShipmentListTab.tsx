@@ -270,7 +270,7 @@ export const ShipmentListTab: React.FC<Props> = ({
             </p>
           </div>
 
-          <div className="flex items-center gap-2 self-stretch md:self-auto">
+          <div className="flex flex-wrap items-center gap-2 self-stretch md:self-auto">
             {onCreateOrder && (
               <button type="button" onClick={onCreateOrder} className="btn-primary text-xs">
                 <span>+ Tạo Vận Đơn</span>
@@ -280,15 +280,52 @@ export const ShipmentListTab: React.FC<Props> = ({
             <button
               type="button"
               onClick={() => {
-                setToast(
-                  `Đã xuất file Excel ${totalCount} vận đơn theo đúng tiêu chí lọc hiện hành.`
+                if (!filtered.length) {
+                  setToast('Không có vận đơn nào phù hợp để xuất.');
+                  setTimeout(() => setToast(null), 4000);
+                  return;
+                }
+                const escapeCsv = (val: unknown) => {
+                  const s = String(val ?? '');
+                  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+                };
+                const headers = [
+                  'Mã vận đơn',
+                  'Mã đơn hàng',
+                  'Hãng vận chuyển',
+                  'Người nhận',
+                  'Trạng thái',
+                  'Tiền COD (VND)',
+                ];
+                const rows = filtered.map((s) =>
+                  [
+                    s.tracking_code,
+                    s.order_code,
+                    s.carrier_code,
+                    s.recipient_name,
+                    s.status,
+                    s.cod_amount,
+                  ]
+                    .map(escapeCsv)
+                    .join(',')
                 );
+                const csv = `\uFEFF${[headers.join(','), ...rows].join('\r\n')}`;
+                const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `shipde-van-don-${new Date().toISOString().slice(0, 10)}.csv`;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                URL.revokeObjectURL(url);
+                setToast(`Đã tải CSV gồm ${filtered.length} vận đơn theo bộ lọc.`);
                 setTimeout(() => setToast(null), 4000);
               }}
               className="btn-secondary text-xs"
             >
               <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
-              <span>Xuất Excel</span>
+              <span>Xuất CSV</span>
             </button>
 
             <button
@@ -609,33 +646,32 @@ export const ShipmentListTab: React.FC<Props> = ({
 
                     {/* Column 7: Actionable Open Case Links */}
                     <td>
-                      {shipment.has_open_exception && (
-                        <button
-                          type="button"
-                          onClick={() => onNavigateToTab && onNavigateToTab('exceptions')}
-                          className="badge-risk text-xs cursor-pointer hover:bg-rose-100 transition inline-flex items-center gap-1"
-                          title="Bấm để chuyển sang Hộp việc cứu đơn xử lý ngay"
-                        >
-                          <AlertTriangle className="w-3.5 h-3.5 text-rose-600" />
-                          <span>Cần cứu đơn</span>
-                          <ExternalLink className="w-3 h-3" />
-                        </button>
-                      )}
+                      <div className="flex flex-wrap items-center gap-1">
+                        {shipment.has_open_exception && (
+                          <button
+                            type="button"
+                            onClick={() => onNavigateToTab && onNavigateToTab('exceptions')}
+                            className="badge-risk text-xs cursor-pointer hover:bg-rose-100 transition inline-flex items-center gap-1"
+                            title="Mở hộp việc ngoại lệ để xử lý vận đơn này"
+                          >
+                            <AlertTriangle className="w-3.5 h-3.5 text-rose-600" />
+                            <span>Cần xử lý</span>
+                            <ExternalLink className="w-3 h-3" />
+                          </button>
+                        )}
 
-                      {shipment.has_open_discrepancy && !shipment.has_open_exception && (
-                        <button
-                          type="button"
-                          onClick={() => onNavigateToTab && onNavigateToTab('reconciliation')}
-                          className="badge-warn text-xs cursor-pointer hover:bg-amber-100 transition inline-flex items-center gap-1"
-                        >
-                          <DollarSign className="w-3.5 h-3.5 text-amber-600" />
-                          <span>Lệch cước/COD</span>
-                        </button>
-                      )}
+                        {shipment.has_open_discrepancy && (
+                          <button
+                            type="button"
+                            onClick={() => onNavigateToTab && onNavigateToTab('reconciliation')}
+                            className="badge-warn text-xs cursor-pointer hover:bg-amber-100 transition inline-flex items-center gap-1"
+                          >
+                            <DollarSign className="w-3.5 h-3.5 text-amber-600" />
+                            <span>Lệch cước/COD</span>
+                          </button>
+                        )}
 
-                      {shipment.has_open_claim &&
-                        !shipment.has_open_exception &&
-                        !shipment.has_open_discrepancy && (
+                        {shipment.has_open_claim && (
                           <button
                             type="button"
                             onClick={() => onNavigateToTab && onNavigateToTab('claims')}
@@ -646,14 +682,15 @@ export const ShipmentListTab: React.FC<Props> = ({
                           </button>
                         )}
 
-                      {!shipment.has_open_exception &&
-                        !shipment.has_open_discrepancy &&
-                        !shipment.has_open_claim && (
-                          <span className="text-slate-400 text-xs flex items-center gap-1 font-medium">
-                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                            <span>Bình thường</span>
-                          </span>
-                        )}
+                        {!shipment.has_open_exception &&
+                          !shipment.has_open_discrepancy &&
+                          !shipment.has_open_claim && (
+                            <span className="text-slate-600 text-xs flex items-center gap-1 font-medium">
+                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                              <span>Bình thường</span>
+                            </span>
+                          )}
+                      </div>
                     </td>
 
                     {/* Column 8: Details CTA */}

@@ -14,7 +14,7 @@
 | Assigned author | `GEMINI` |
 | Risk            | `HIGH` |
 | Risk domains    | `tenant isolation`, `rbac`, `pii masking`, `cross-domain search`, `audit` |
-| Allowed paths   | `docs/product-spec/work-items/FEAT-COM-01.md`, `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/index.ts`, `packages/contracts/src/openapi.ts`, `apps/api/src/search/*`, `apps/api/src/app.module.ts`, `apps/web/src/components/GlobalSearchModal.tsx`, `apps/web/src/components/ui/OperationalComponents.tsx`, `apps/web/src/tests/global-search-states.test.ts`, `apps/web/src/tests/search-results-fixture.ts`, `apps/web/e2e/search.spec.ts`, `apps/web/src/components/*`, `apps/web/src/components/data-table/lib/data-table-utils.ts`, `apps/web/src/app/*`, `prisma/schema.prisma`, `prisma/migrations/*` |
+| Allowed paths   | `docs/product-spec/work-items/FEAT-COM-01.md`, `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/index.ts`, `packages/contracts/src/openapi.ts`, `apps/api/src/search/*`, `apps/api/src/app.module.ts`, `apps/web/src/components/GlobalSearchModal.tsx`, `apps/web/src/components/ui/OperationalComponents.tsx`, `apps/web/src/tests/global-search-states.test.ts`, `apps/web/src/tests/search-results-fixture.ts`, `apps/web/e2e/search.spec.ts`, `apps/web/e2e/app-shell.spec.ts`, `apps/web/src/components/*`, `apps/web/src/components/data-table/lib/data-table-utils.ts`, `apps/web/src/app/*`, `prisma/schema.prisma`, `prisma/migrations/*` |
 | Reviewer        | Codex — fresh independent task |
 | Branch          | `feat/feat-com-01` |
 | Pull Request    | #464 |
@@ -157,17 +157,22 @@ Any authenticated merchant user can perform unified global search across primary
 
 ## WHERE
 
+- Slice B5 follow-up (`ControlTowerTab.tsx`, `app/page.tsx`, `e2e/app-shell.spec.ts`) — restore the primary dashboard action for signed-in users with the server-resolved `order:view_create` grant. “Tạo đơn thủ công” opens the existing source-order form at `/orders/new`. The Control Tower no longer offers the prototype modal that simulated creating a shipment and dispatching it to a carrier.
+
 - `apps/web/src/components/ExceptionWorkboxTab.tsx:114` — replaces blocking `window.alert` dialogs with inline `toastFeedback` banners on call-note validation and phone update.
 - `apps/web/src/components/ReconciliationTab.tsx:139` — replaces blocking `window.alert` dialogs with inline `toastMessage` banners on maker-checker denial and period-close guard.
 - `apps/web/src/components/data-table/lib/data-table-utils.ts:93` — removes unused `oxlint-disable-next-line` directive.
 - Slice B3 (`CreateOrderModal.tsx:167`, `GlobalSearchModal.tsx:759`, `ShopSettingsModal.tsx:48`, `UnifiedTrackingModal.tsx:46`, `UploadStatementModal.tsx:57`, `ControlTowerTab.tsx:41`, `MobileSimulatorTab.tsx:115`) — removes all remaining `backdrop-blur` and decorative `bg-gradient-to-` classes across `@shipde/web`.
 - Slice B4 (`AdminSystemTab.tsx:62`, `ApiIntegrationsTab.tsx:209`, `ClaimCasesTab.tsx:102`, `SettingsWorkspace.tsx:148`, `ShipmentListTab.tsx:248`) — removes all 32 remaining raw UI checkmark/close glyphs across `@shipde/web` components and adds accessible `aria-label` close buttons with Lucide `X`.
+- Slice B5 (`globals.css:24`, `sidebar.tsx:100`, `AppShell.tsx:56`, `navigation.ts:40`, `page.tsx:323`, `SettingsWorkspace.tsx:188`, `RoleDashboardPanel.tsx:203`, plus 27 feature/settings panels) — upgrades AppShell contrast with a dark slate sidebar (`#0f172a`) and warm stone canvas (`#f3f2ef`), makes sidebar groups collapsible with `Nhân sự & Phân quyền` promoted to top level, removes duplicate header branding and clipped role selector, and strips all leaked internal `(SCR-*)`, `(FEAT-*)`, `(BR-*)`, `(DEC-*)` spec IDs and technical jargon from visible Vietnamese UI copy.
+- Slice B6 (`navigation.ts`, `page.tsx`, `warehouses/page.tsx`, `UserManagementTab.tsx`, `ShipmentListTab.tsx`, `ClaimCasesTab.tsx`, `globals.css`, `auth/AuthLayout.tsx`, `auth/LoginView.tsx`, `auth/RegisterView.tsx`, `auth/ForgotPasswordView.tsx`, `auth/ResetPasswordView.tsx`) — aligns sidebar and root-view RBAC grants with backend permissions (`/shipments/labels`, `/tracking`, `/reconciliation/billing/events`, `/settings/address-mappings`, `/settings/privacy`, warehouse edit permission, custom-role user management, and strict Platform Admin gating on backoffice views), replaces fake shipment Excel toast with real CSV download and multi-flag row display, corrects Claim 48h warning badge, strengthens input border contrast and reduced-motion handling, and unifies all 4 public Auth flows in a modern split-screen `AuthLayout` with explicit `htmlFor`/`id`/`aria-describedby` bindings and clean Vietnamese copy.
 
 ## Verify & RED
 
 - RED: Browser-blocking `window.alert(...)` calls existed in `ExceptionWorkboxTab.tsx` (lines 115, 349) and `ReconciliationTab.tsx` (lines 140, 266), and `data-table-utils.ts:93` emitted an unused `oxlint-disable` warning.
 - Command: `bun run lint && bun run typecheck && bun test apps/web/src/tests/global-search-states.test.ts`
 - GREEN: Zero `window.alert` calls remain in `apps/web/src/`, `@shipde/web` lint warnings reduced, and all 12 Turbo typecheck + lint tasks pass.
+- Slice B5 dashboard follow-up: On the production web build, `e2e/app-shell.spec.ts` opens the real source-order form from Control Tower at 1440px and 390px, confirms no horizontal overflow, and hides the link and old modal shortcut when a signed-in owner lacks `order:view_create` (3/3). UI craft audit, web typecheck, and functional preservation smoke (10/10) passed.
 
 ## Residual limitations
 
@@ -195,3 +200,10 @@ bash "$heavy" bun run build &&
   bash "$heavy" bun src/tests/global-search-states.test.ts &&
   bash "$heavy" bun run test:a11y e2e/search.spec.ts --project=chromium --workers=1
 ```
+
+## UI follow-up — Export shipments within the applied filters (2026-12-08)
+
+- Scope. ShipmentListTab export action in the existing console list.
+- Acceptance. Export the current filtered set before pagination, report the same total and skip a download for an empty result. Preserve columns and serialization.
+- Evidence. Chromium with synthetic data reproduced the out-of-scope row on the base and verified one matching row, no download when empty, and two when filters are cleared at 1440 and 390 px.
+- Verification limits. Legacy list data source and CSV serialization are outside this slice. Browser fixture contained two rows.

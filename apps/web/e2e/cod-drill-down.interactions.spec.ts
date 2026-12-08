@@ -123,6 +123,11 @@ test('renders SHORT summary, FEAT-COD-01/D5 rule counts, exact vs excluded fuzzy
   await expect(page.getByText('Đã tính vào tổng')).toBeVisible();
   await expect(page.getByText('Loại trừ (chỉ lưu bằng chứng)')).toBeVisible();
   await expect(page.getByText(FILE_SHA).first()).toBeVisible();
+  const sourceTable = page.getByRole('region', { name: 'Bảng đối chiếu dòng nguồn COD' });
+  await expect(sourceTable.getByRole('table')).toBeVisible();
+  await page.getByRole('button', { name: 'Tải lại dữ liệu nguồn' }).focus();
+  await page.keyboard.press('Tab');
+  await expect(sourceTable).toBeFocused();
   expect(seen).toHaveLength(1);
 
   const a11y = await new AxeBuilder({ page }).analyze();

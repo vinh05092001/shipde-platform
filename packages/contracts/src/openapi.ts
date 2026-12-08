@@ -7459,6 +7459,11 @@ export interface components {
        * @enum {string}
        */
       health: 'HEALTHY' | 'DEGRADED' | 'DOWN' | 'STALE' | 'UNKNOWN';
+      /**
+       * Format: date-time
+       * @description Declared expiry of the current credential. Null for revoked accounts, accounts without a single current credential, or when no expiry was declared.
+       */
+      credential_expires_at: string | null;
       /** Format: date-time */
       created_at: string;
     };
@@ -24024,8 +24029,10 @@ export interface operations {
     parameters: {
       query?: {
         limit?: number;
-        /** @description next_cursor of the previous page of the same import; any other value is 400 INVALID_CURSOR. */
+        /** @description next_cursor of the previous page of the same import and status filter; any other value is 400 INVALID_CURSOR. */
         cursor?: string;
+        /** @description Include only complete waybill groups with this status, before pagination. */
+        status?: 'MATCHED' | 'CARRIER_ONLY' | 'AMBIGUOUS' | 'DATA_INCOMPLETE';
       };
       header?: never;
       path: {

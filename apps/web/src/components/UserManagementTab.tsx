@@ -35,6 +35,7 @@ import {
 } from 'lucide-react';
 import { RoleItem, UserListItem } from '@shipde/contracts';
 import { useAuth } from '@/context/AuthContext';
+import { ShellPermissions } from '@/components/shell/AppShell';
 import { Sheet } from '@/components/ui/sheet';
 import {
   DEFAULT_QUERY,
@@ -317,12 +318,15 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
   const [cancelInviteId, setCancelInviteId] = useState<string | null>(null);
 
+  const shellPermissions = React.useContext(ShellPermissions);
   const isForbidden =
     props.initialForbidden !== undefined
       ? props.initialForbidden
-      : user
-        ? isManageUsersForbidden(user.role)
-        : false;
+      : shellPermissions && shellPermissions.length > 0
+        ? !shellPermissions.includes('iam:manage_users')
+        : user
+          ? isManageUsersForbidden(user.role)
+          : false;
 
   const fetchInvitations = useCallback(async () => {
     if (isForbidden) return;
@@ -530,6 +534,9 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
   const [display, setDisplay] = useState<{ token: string; columns: UserColumn[] } | null>(null);
   const customColumns = display && display.token === token ? display.columns : null;
   const tableColumns = customColumns ?? DEFAULT_USER_COLUMNS;
+  const showRoleWithIdentity =
+    tableColumns.some((column) => column === 'identity') && tableColumns.includes('role');
+  const roleColumnClass = showRoleWithIdentity ? 'hidden md:table-cell' : '';
   const changeColumns = (columns: UserColumn[] | null) =>
     setDisplay(columns && token ? { token, columns } : null);
 
@@ -816,7 +823,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
       code: 'reconciliation:approve_rate_policy',
       name: 'Phê duyệt chính sách đối soát',
       feature: 'Phê duyệt chính sách đối soát',
-      rule: 'BR-12 · Tách quyền SoD Maker-Checker (Checker phê duyệt chính sách)',
+      rule: 'Phê duyệt 2 lớp (người duyệt tách biệt người tạo)',
     },
     {
       id: 'p_close_period',
@@ -919,7 +926,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
   const handleRevokeDevice = (deviceId: string, userName: string) => {
     setDeviceSessions((prev) => prev.filter((d) => d.id !== deviceId));
     setToastMessage(
-      `[BR-08]: Đã thu hồi quyền truy cập của thiết bị [${userName}]. Mọi lệnh quét offline từ máy này sẽ bị từ chối với mã 401 device_revoked.`
+      `Đã thu hồi quyền truy cập của thiết bị [${userName}]. Mọi lệnh quét ngoại tuyến từ máy này sẽ bị từ chối.`
     );
     setTimeout(() => setToastMessage(null), 5000);
   };
@@ -974,13 +981,13 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
               <Shield className="w-5 h-5 text-blue-600 shrink-0" />
-              Trung Tâm Phân Quyền & Quản Trị Cửa Hàng (Multi-Store RBAC)
+              Quản lý nhân sự & phân quyền cửa hàng
             </h2>
-            <span className="badge-ok text-xs">Chuẩn Tách Quyền BR-12</span>
+            <span className="badge-ok text-xs">Phê duyệt 2 lớp</span>
           </div>
           <p className="text-xs text-slate-500 mt-1">
             Phân quyền chi tiết theo từng người dùng, giới hạn phạm vi truy cập theo chi nhánh/kho,
-            và thu hồi thiết bị từ xa (BR-08)
+            và thu hồi thiết bị từ xa
           </p>
         </div>
 
@@ -1017,7 +1024,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
           },
           {
             id: 'invitations',
-            label: '2. Lời Mời Đội Ngũ (FEAT-USR-01)',
+            label: '2. Lời mời đội ngũ',
             icon: Mail,
             count: invitations.length,
           },
@@ -1027,10 +1034,10 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
             icon: Store,
             count: stores.length,
           },
-          { id: 'matrix', label: '4. Ma Trận Quyền Nghiệp Vụ (RBAC)', icon: Sliders },
+          { id: 'matrix', label: '4. Ma trận quyền nghiệp vụ', icon: Sliders },
           {
             id: 'devices',
-            label: '5. Phiên Thiết Bị & Thu Hồi Từ Xa (BR-08)',
+            label: '5. Phiên thiết bị & thu hồi từ xa',
             icon: Smartphone,
             count: deviceSessions.length,
           },
@@ -1291,13 +1298,13 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
             <div className="modern-card overflow-hidden">
               <div className="overflow-x-auto">
                 <table
-                  className="w-full text-left border-collapse text-xs"
+                  className="modern-table w-full text-left border-collapse text-xs"
                   data-testid="users-table"
                 >
                   <thead>
-                    <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-600 font-bold uppercase text-[11px] tracking-wider">
+                    <tr className="bg-slate-100/90 border-b border-slate-300 text-slate-700 font-semibold text-xs">
                       {bulkOn && (
-                        <th className="py-3 px-4">
+                        <th className="py-3 px-3.5 w-10 text-center">
                           <input
                             type="checkbox"
                             className="h-4 w-4"
@@ -1315,11 +1322,23 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                         </th>
                       )}
                       {tableColumns.map((column) => (
-                        <th key={column} scope="col" className="py-3 px-4">
+                        <th
+                          key={column}
+                          scope="col"
+                          className={`py-3 px-3 whitespace-nowrap ${
+                            column === 'identity'
+                              ? 'sticky left-0 z-20 bg-slate-100 border-r border-slate-200'
+                              : column === 'role'
+                                ? roleColumnClass
+                                : ''
+                          }`}
+                        >
                           {USER_TABLE_LABELS[column]}
                         </th>
                       ))}
-                      <th className="py-3 px-4 text-right">Thao Tác</th>
+                      <th className="py-3 px-3 text-left whitespace-nowrap sticky right-0 z-20 bg-slate-100 border-l border-slate-200">
+                        Thao tác
+                      </th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -1347,19 +1366,28 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                         activeOwnersCount <= 1;
 
                       const normalizedStatus = (u.status || 'ACTIVE').toUpperCase();
+                      const roleLabel = userRoleLabel(String(u.role), u.custom_role?.name);
 
                       const cells = {
                         identity: (
-                          <td key="identity" className="py-3.5 px-4">
-                            <div className="flex items-center gap-3">
-                              <div className="w-8 h-8 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center font-bold text-xs shrink-0">
+                          <td
+                            key="identity"
+                            className="py-3 px-3 sticky left-0 z-10 bg-white group-hover:bg-orange-50 border-r border-slate-200 md:whitespace-nowrap"
+                          >
+                            <div className="flex w-32 items-center gap-2.5 md:w-auto md:min-w-44">
+                              <div className="hidden w-8 h-8 rounded-full bg-orange-50 border border-orange-200 text-orange-700 items-center justify-center font-bold text-xs shrink-0 md:flex">
                                 {u.full_name ? u.full_name.charAt(0).toUpperCase() : '?'}
                               </div>
-                              <div>
-                                <strong className="text-slate-900 text-xs block">
+                              <div className="min-w-0 wrap-anywhere">
+                                <strong className="text-slate-900 text-xs font-semibold block">
                                   {u.full_name}
                                 </strong>
-                                <span className="font-mono text-[11px] text-slate-500">
+                                {showRoleWithIdentity && (
+                                  <span className="block text-xs font-medium text-slate-700 md:hidden">
+                                    {roleLabel}
+                                  </span>
+                                )}
+                                <span className="font-mono text-xs text-slate-500">
                                   {u.email || u.phone || 'Chưa cập nhật'}
                                 </span>
                               </div>
@@ -1367,39 +1395,42 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                           </td>
                         ),
                         role: (
-                          <td key="role" className="py-3.5 px-4">
+                          <td
+                            key="role"
+                            className={`py-3.5 px-4 whitespace-nowrap ${roleColumnClass}`}
+                          >
                             <span
-                              className={`badge-muted text-[11px] font-bold ${
+                              className={`inline-flex items-center px-2.5 py-1 rounded-full border text-xs font-semibold whitespace-nowrap ${
                                 String(u.role) === 'OWNER'
                                   ? 'bg-purple-50 text-purple-700 border-purple-200'
                                   : String(u.role) === 'ACCOUNTANT'
                                     ? 'bg-blue-50 text-blue-700 border-blue-200'
                                     : String(u.role) === 'OPS_CSKH'
                                       ? 'bg-amber-50 text-amber-700 border-amber-200'
-                                      : 'bg-slate-100 text-slate-700'
+                                      : 'bg-slate-100 text-slate-700 border-slate-200'
                               }`}
                             >
-                              {userRoleLabel(String(u.role), u.custom_role?.name)}
+                              {roleLabel}
                             </span>
                           </td>
                         ),
                         store_scopes: (
-                          <td key="store_scopes" className="py-3.5 px-4">
+                          <td key="store_scopes" className="py-3.5 px-4 whitespace-nowrap">
                             <div className="flex flex-wrap gap-1">
                               {isAllStores ? (
-                                <span className="px-2 py-0.5 rounded-md bg-indigo-50 border border-indigo-200 text-indigo-700 font-bold text-[10px] flex items-center gap-1">
+                                <span className="px-2 py-0.5 rounded-md bg-indigo-50 border border-indigo-200 text-indigo-700 font-semibold text-xs inline-flex items-center gap-1 whitespace-nowrap">
                                   <Building2 className="w-3 h-3" />
                                   <span>Toàn Hệ Thống (*)</span>
                                 </span>
                               ) : !userStores.length ? (
-                                <span className="text-[10px] text-slate-600">
+                                <span className="text-xs text-slate-500 italic whitespace-nowrap">
                                   không gán phạm vi
                                 </span>
                               ) : (
                                 userStores.map((s) => (
                                   <span
                                     key={s}
-                                    className="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-slate-700 font-medium text-[10px] flex items-center gap-1"
+                                    className="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-slate-700 font-medium text-xs inline-flex items-center gap-1 whitespace-nowrap"
                                   >
                                     <Store className="w-3 h-3 text-slate-400" />
                                     <span>{s}</span>
@@ -1410,22 +1441,22 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                           </td>
                         ),
                         warehouse_scopes: (
-                          <td key="warehouse_scopes" className="py-3.5 px-4">
+                          <td key="warehouse_scopes" className="py-3.5 px-4 whitespace-nowrap">
                             <div className="flex flex-wrap gap-1">
                               {isAllWarehouses ? (
-                                <span className="px-2 py-0.5 rounded-md bg-purple-50 border border-purple-200 text-purple-700 font-bold text-[10px] flex items-center gap-1">
+                                <span className="px-2 py-0.5 rounded-md bg-purple-50 border border-purple-200 text-purple-700 font-semibold text-xs inline-flex items-center gap-1 whitespace-nowrap">
                                   <Warehouse className="w-3 h-3" />
                                   <span>Tất Cả Kho (*)</span>
                                 </span>
                               ) : !userWarehouses.length ? (
-                                <span className="text-[10px] text-slate-600">
+                                <span className="text-xs text-slate-500 italic whitespace-nowrap">
                                   không gán phạm vi
                                 </span>
                               ) : (
                                 userWarehouses.map((w) => (
                                   <span
                                     key={w}
-                                    className="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-slate-700 font-medium text-[10px] flex items-center gap-1"
+                                    className="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-slate-700 font-medium text-xs inline-flex items-center gap-1 whitespace-nowrap"
                                   >
                                     <Warehouse className="w-3 h-3 text-slate-400" />
                                     <span>{w}</span>
@@ -1436,21 +1467,24 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                           </td>
                         ),
                         carrier_account_scopes: (
-                          <td key="carrier_account_scopes" className="py-3.5 px-4">
+                          <td
+                            key="carrier_account_scopes"
+                            className="py-3.5 px-4 whitespace-nowrap"
+                          >
                             <div className="flex flex-wrap gap-1">
                               {isAllCarriers ? (
-                                <span className="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 font-bold text-[10px] flex items-center gap-1">
+                                <span className="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 font-semibold text-xs inline-flex items-center gap-1 whitespace-nowrap">
                                   <span>Tất Cả TK Vận Chuyển (*)</span>
                                 </span>
                               ) : !userCarriers.length ? (
-                                <span className="text-[10px] text-slate-600">
+                                <span className="text-xs text-slate-500 italic whitespace-nowrap">
                                   không gán phạm vi
                                 </span>
                               ) : (
                                 userCarriers.map((c) => (
                                   <span
                                     key={c}
-                                    className="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-slate-700 font-medium text-[10px] flex items-center gap-1"
+                                    className="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-slate-700 font-medium text-xs inline-flex items-center gap-1 whitespace-nowrap"
                                   >
                                     <span>{c}</span>
                                   </span>
@@ -1462,53 +1496,57 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                         last_active_at: (
                           <td
                             key="last_active_at"
-                            className="py-3.5 px-4 font-mono text-[11px] text-slate-500"
+                            className="py-3.5 px-4 font-mono text-xs text-slate-600 whitespace-nowrap"
                           >
-                            {u.last_active_at
-                              ? new Date(u.last_active_at).toLocaleString('vi-VN')
-                              : 'Chưa hoạt động'}
+                            {u.last_active_at ? (
+                              new Date(u.last_active_at).toLocaleString('vi-VN')
+                            ) : (
+                              <span className="font-sans text-slate-500 italic">
+                                Chưa hoạt động
+                              </span>
+                            )}
                           </td>
                         ),
                         status: (
-                          <td key="status" className="py-3.5 px-4">
+                          <td key="status" className="py-3.5 px-4 whitespace-nowrap">
                             {normalizedStatus === 'ACTIVE' ? (
                               <span
-                                className="badge-ok text-[10px] bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                className="badge-ok inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap bg-emerald-50 text-emerald-700 border border-emerald-200"
                                 data-testid={`status-badge-${u.id}`}
                               >
                                 Hoạt động
                               </span>
                             ) : normalizedStatus === 'SUSPENDED' ? (
                               <span
-                                className="badge-warn text-[10px] bg-amber-50 text-amber-700 border border-amber-200"
+                                className="badge-warn inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap bg-amber-50 text-amber-700 border border-amber-200"
                                 data-testid={`status-badge-${u.id}`}
                               >
                                 Tạm ngưng
                               </span>
                             ) : normalizedStatus === 'DISABLED' ? (
                               <span
-                                className="badge-danger text-[10px] bg-rose-50 text-rose-700 border border-rose-200"
+                                className="badge-danger inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap bg-rose-50 text-rose-700 border border-rose-200"
                                 data-testid={`status-badge-${u.id}`}
                               >
                                 Vô hiệu hóa
                               </span>
                             ) : normalizedStatus === 'PENDING_VERIFICATION' ? (
                               <span
-                                className="badge-muted text-xs"
+                                className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap bg-slate-100 text-slate-600 border border-slate-200"
                                 data-testid={`status-badge-${u.id}`}
                               >
                                 Chờ xác thực
                               </span>
                             ) : normalizedStatus === 'INVITED' ? (
                               <span
-                                className="badge-muted text-xs"
+                                className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap bg-sky-50 text-sky-700 border border-sky-200"
                                 data-testid={`status-badge-${u.id}`}
                               >
                                 Đã mời
                               </span>
                             ) : (
                               <span
-                                className="badge-muted text-[10px]"
+                                className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap bg-slate-100 text-slate-600 border border-slate-200"
                                 data-testid={`status-badge-${u.id}`}
                               >
                                 {normalizedStatus}
@@ -1538,7 +1576,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                       return (
                         <tr
                           key={u.id}
-                          className="hover:bg-slate-50/80 transition"
+                          className="group hover:bg-orange-50/60 transition"
                           data-testid={`user-row-${u.id}`}
                         >
                           {bulkOn && (
@@ -1558,32 +1596,36 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                           )}
                           {tableColumns.map((column) => cells[column])}
 
-                          <td className="py-3.5 px-4 text-right">
-                            <div className="flex items-center justify-end gap-1.5">
+                          <td className="py-2.5 px-3 text-left whitespace-nowrap sticky right-0 z-10 bg-white group-hover:bg-orange-50 border-l border-slate-200">
+                            <div className="grid w-32 grid-cols-4 items-center gap-0.5 [&>button]:max-w-full md:inline-flex md:w-auto md:gap-1">
                               <button
                                 type="button"
                                 onClick={() => handleOpenEdit(u)}
-                                className="btn-secondary text-xs py-1 px-2.5 text-blue-600 hover:text-blue-700"
-                                title="Chỉnh sửa thông tin &amp; phân quyền"
+                                className="col-span-full inline-flex min-h-8 items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap bg-orange-50 hover:bg-orange-100 text-orange-700 border border-orange-200 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-700 md:min-h-0 md:justify-start"
+                                aria-label={`Phân quyền cho ${u.full_name || u.email || u.id}`}
+                                title="Chỉnh sửa thông tin & phân quyền"
                                 data-testid={`edit-btn-${u.id}`}
                               >
-                                <Sliders className="w-3.5 h-3.5" />
-                                <span>Phân Quyền</span>
+                                <Sliders className="w-3.5 h-3.5 shrink-0" />
+                                <span>Phân quyền</span>
                               </button>
 
                               <button
                                 type="button"
                                 data-testid={`edit-scopes-btn-${u.id}`}
                                 onClick={() => handleOpenEdit(u)}
-                                className="btn-secondary text-xs py-1 px-2.5 text-indigo-600 hover:text-indigo-700 inline-flex items-center gap-1"
+                                aria-label={`Gán phạm vi cho ${u.full_name || u.email || u.id}`}
+                                title="Gán phạm vi chi nhánh, kho & hãng vận chuyển"
+                                className="w-8 h-8 rounded-lg inline-flex items-center justify-center border border-transparent text-indigo-600 hover:bg-indigo-50 hover:border-indigo-200 transition-colors cursor-pointer"
                               >
-                                <span>Gán Phạm Vi</span>
+                                <Building2 className="w-4 h-4 shrink-0" />
                               </button>
 
                               {normalizedStatus === 'ACTIVE' && (
                                 <button
                                   type="button"
                                   disabled={isCurrentActor || isSoleActiveOwner}
+                                  aria-label={`Tạm dừng ${u.full_name || u.email || u.id}`}
                                   title={
                                     isCurrentActor
                                       ? 'Bạn không thể tự tạm dừng tài khoản của chính mình'
@@ -1592,15 +1634,14 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                                         : 'Tạm dừng tài khoản người dùng'
                                   }
                                   onClick={() => handleOpenSuspend(u)}
-                                  className={`btn-secondary text-xs py-1 px-2.5 text-amber-600 hover:text-amber-700 ${
+                                  className={`w-8 h-8 rounded-lg inline-flex items-center justify-center border border-transparent text-amber-600 hover:bg-amber-50 hover:border-amber-200 transition-colors ${
                                     isCurrentActor || isSoleActiveOwner
-                                      ? 'opacity-40 cursor-not-allowed'
-                                      : ''
+                                      ? 'opacity-35 cursor-not-allowed hover:bg-transparent hover:border-transparent'
+                                      : 'cursor-pointer'
                                   }`}
                                   data-testid={`suspend-btn-${u.id}`}
                                 >
-                                  <ShieldAlert className="w-3.5 h-3.5" />
-                                  <span>Tạm Dừng</span>
+                                  <ShieldAlert className="w-4 h-4 shrink-0" />
                                 </button>
                               )}
 
@@ -1608,12 +1649,12 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                                 <button
                                   type="button"
                                   onClick={() => handleOpenActivate(u)}
-                                  className="btn-secondary text-xs py-1 px-2.5 text-emerald-600 hover:text-emerald-700"
+                                  aria-label={`Kích hoạt ${u.full_name || u.email || u.id}`}
+                                  className="w-8 h-8 rounded-lg inline-flex items-center justify-center border border-transparent text-emerald-600 hover:bg-emerald-50 hover:border-emerald-200 transition-colors cursor-pointer"
                                   title="Kích hoạt lại tài khoản người dùng"
                                   data-testid={`activate-btn-${u.id}`}
                                 >
-                                  <RotateCcw className="w-3.5 h-3.5" />
-                                  <span>Kích Hoạt</span>
+                                  <RotateCcw className="w-4 h-4 shrink-0" />
                                 </button>
                               )}
 
@@ -1621,6 +1662,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                                 <button
                                   type="button"
                                   disabled={isCurrentActor || isSoleActiveOwner}
+                                  aria-label={`Vô hiệu hóa ${u.full_name || u.email || u.id}`}
                                   title={
                                     isCurrentActor
                                       ? 'Bạn không thể tự vô hiệu hóa tài khoản của chính mình'
@@ -1629,15 +1671,14 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                                         : 'Vô hiệu hóa vĩnh viễn tài khoản người dùng'
                                   }
                                   onClick={() => handleOpenDeactivate(u)}
-                                  className={`btn-secondary text-xs py-1 px-2.5 text-rose-600 hover:text-rose-700 ${
+                                  className={`w-8 h-8 rounded-lg inline-flex items-center justify-center border border-transparent text-rose-600 hover:bg-rose-50 hover:border-rose-200 transition-colors ${
                                     isCurrentActor || isSoleActiveOwner
-                                      ? 'opacity-40 cursor-not-allowed'
-                                      : ''
+                                      ? 'opacity-35 cursor-not-allowed hover:bg-transparent hover:border-transparent'
+                                      : 'cursor-pointer'
                                   }`}
                                   data-testid={`deactivate-btn-${u.id}`}
                                 >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                  <span>Vô Hiệu Hóa</span>
+                                  <Trash2 className="w-4 h-4 shrink-0" />
                                 </button>
                               )}
 
@@ -1645,10 +1686,11 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                                 <button
                                   type="button"
                                   disabled={!!mfaReset.locked}
+                                  aria-label={`Đặt lại MFA cho ${u.full_name || u.email || u.id}`}
                                   title={
                                     mfaReset.locked
                                       ? 'Đặt lại MFA đã bị khóa trong phiên này'
-                                      : 'Đặt lại xác thực hai yếu tố của người dùng'
+                                      : 'Đặt lại xác thực hai yếu tố (MFA)'
                                   }
                                   onClick={() =>
                                     mfaReset.open({
@@ -1656,11 +1698,14 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                                       name: String(u.full_name || u.email || u.id),
                                     })
                                   }
-                                  className="btn-secondary text-xs py-1 px-2.5"
+                                  className={`w-8 h-8 rounded-lg inline-flex items-center justify-center border border-transparent text-slate-600 hover:bg-slate-100 hover:border-slate-200 transition-colors ${
+                                    mfaReset.locked
+                                      ? 'opacity-35 cursor-not-allowed'
+                                      : 'cursor-pointer'
+                                  }`}
                                   data-testid={`mfa-reset-btn-${u.id}`}
                                 >
-                                  <Key className="w-3.5 h-3.5" />
-                                  <span>Đặt lại MFA</span>
+                                  <Key className="w-4 h-4 shrink-0" />
                                 </button>
                               )}
                             </div>
@@ -2034,8 +2079,8 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
               </div>
               <p className="text-slate-600 text-[11px] leading-relaxed">
                 Hệ thống thực thi nguyên tắc phân chia trách nhiệm (Segregation of Duties). Quy tắc{' '}
-                <strong>Maker-Checker (BR-12)</strong> khóa cứng không cho phép vai trò CSKH tự
-                duyệt sai lệch đối soát tài chính nhằm phòng ngừa gian lận.
+                <strong>Phê duyệt 2 lớp</strong> khóa cứng không cho phép vai trò CSKH tự duyệt sai
+                lệch đối soát tài chính nhằm phòng ngừa gian lận.
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -2109,7 +2154,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                     Mô hình phân quyền hoạt động:
                   </span>
                   <span className="badge-ok text-[11px]">
-                    Live RBAC: {liveRoles.length} vai trò (
+                    Vai trò đang hoạt động: {liveRoles.length} vai trò (
                     {liveRoles.filter((r) => !r.is_system).length} tùy chỉnh)
                   </span>
                 </div>
@@ -2195,7 +2240,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
           <div className="modern-card p-4 bg-slate-50/70 text-xs space-y-1">
             <h4 className="font-bold text-slate-900 flex items-center gap-2">
               <Smartphone className="w-4 h-4 text-blue-600" />
-              <span>Cơ Chế Thu Hồi Quyền Thiết Bị Từ Xa (CN-25 · BR-08)</span>
+              <span>Thu hồi quyền thiết bị từ xa</span>
             </h4>
             <p className="text-slate-600 text-[11px]">
               Khi thiết bị PDA của nhân viên kho bị thất lạc, Chủ Shop có thể thu hồi phiên tức thì.
@@ -2485,7 +2530,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                       <input
                         type="text"
                         data-testid="carrier-scopes-input"
-                        placeholder="UUID tài khoản vận chuyển phân cách bởi dấu phẩy"
+                        placeholder="Mã tài khoản vận chuyển, phân cách bằng dấu phẩy"
                         value={editCarrierScopes.join(', ')}
                         onChange={(e) => {
                           const val = e.target.value;
@@ -2498,7 +2543,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                         className="modern-input w-full text-xs font-mono"
                       />
                       <span className="text-[10px] text-slate-400 block">
-                        Nhập UUID tài khoản vận chuyển (vd: c0000000-0000-0000-0000-000000000001)
+                        Nhập mã tài khoản vận chuyển (ví dụ: c0000000-0000-0000-0000-000000000001)
                       </span>
                     </div>
                   )}

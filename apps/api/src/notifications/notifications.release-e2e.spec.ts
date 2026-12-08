@@ -12,6 +12,7 @@ import { MockVerificationDeliveryAdapter } from '@shipde/testkit';
 import { RoleEnum, SessionStatusEnum } from '@prisma/client';
 import { signAccessToken, resolveAccessTokenSecret } from '../auth/token.util';
 import { generateTotpCode } from '../auth/totp.util';
+import { RbacService } from '../rbac/rbac.service';
 
 /**
  * FEAT-COM-09 Slice A — HTTP leg of the combined D5 recovery acceptance path.
@@ -119,6 +120,11 @@ async function main(): Promise<void> {
   try {
     const token = await openOwnerSession();
     if (input.inviteEmail) {
+      // Invitation authorization depends on the platform seed, which starts in the background.
+      const rbac = app.get(RbacService);
+      await rbac.seedPromise;
+      rbac.assertPlatformSeedReady();
+
       // The per-IP limits are shared through Redis: do not inherit another run's count.
       const clientIp = `10.${randomInt(256)}.${randomInt(256)}.${randomInt(1, 255)}`;
       const send = (path: string, body: object, bearer?: string) => {

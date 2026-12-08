@@ -1,4 +1,5 @@
 import { serverFieldErrors, type FieldErrors } from './form';
+import { isDateTime } from '../connection-test/api';
 
 export const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 const URL_PATH = `${API_BASE}/api/v1/carrier-accounts`;
@@ -12,6 +13,8 @@ export interface CarrierAccountSummary {
   scope: { shop_id: string; warehouse_id: string | null };
   status: string;
   health: 'HEALTHY' | 'DEGRADED' | 'DOWN' | 'STALE' | 'UNKNOWN';
+  /** Older API replicas can omit the newly added field during rollout. */
+  credential_expires_at?: string | null;
   created_at: string;
 }
 
@@ -109,6 +112,9 @@ const isAccount = (v: unknown) =>
   (v.scope.warehouse_id === null || isUuid(v.scope.warehouse_id)) &&
   typeof v.status === 'string' &&
   oneOf(v.health, ['HEALTHY', 'DEGRADED', 'DOWN', 'STALE', 'UNKNOWN']) &&
+  (v.credential_expires_at == null ||
+    (isDateTime(v.credential_expires_at) &&
+      Number.isFinite(Date.parse(v.credential_expires_at)))) &&
   typeof v.created_at === 'string';
 /** A1 accepts a connect with 202 and a PENDING command; nothing else counts as queued. */
 const isAccepted = (v: unknown) =>

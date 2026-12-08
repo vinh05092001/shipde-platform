@@ -81,35 +81,42 @@ export function DraftVersions({
       )}
       {current?.page && (
         <>
-          <table className="modern-table w-full text-sm">
-            <thead>
-              <tr>
-                <th scope="col">Phiên bản</th>
-                <th scope="col">Lưu lúc</th>
-                <th scope="col">Khối lượng</th>
-                <th scope="col">COD</th>
-                <th scope="col">Khai báo</th>
-                <th scope="col">Người trả phí</th>
-              </tr>
-            </thead>
-            <tbody>
-              {current.page.versions.map((v) => (
-                <tr key={v.version}>
-                  <td className="tabular-nums">
-                    {v.version}
-                    {v.version === current.page?.currentVersion && ' (hiện tại)'}
-                  </td>
-                  <td className="tabular-nums">
-                    {formatDateTime(v.created_at) ?? 'Không rõ thời gian'}
-                  </td>
-                  <td className="tabular-nums">{vnd.format(v.weight_gram)} g</td>
-                  <td className="tabular-nums">{vnd.format(v.cod_vnd)} ₫</td>
-                  <td className="tabular-nums">{vnd.format(v.declared_value_vnd)} ₫</td>
-                  <td>{PAYER_LABEL[v.fee_payer]}</td>
+          <div
+            role="region"
+            aria-label="Lịch sử phiên bản bản nháp"
+            tabIndex={0}
+            className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--border-focus)"
+          >
+            <table className="modern-table w-full min-w-lg text-sm">
+              <thead>
+                <tr>
+                  <th scope="col">Phiên bản</th>
+                  <th scope="col">Lưu lúc</th>
+                  <th scope="col">Khối lượng</th>
+                  <th scope="col">COD</th>
+                  <th scope="col">Khai báo</th>
+                  <th scope="col">Người trả phí</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {current.page.versions.map((v) => (
+                  <tr key={v.version}>
+                    <td className="tabular-nums">
+                      {v.version}
+                      {v.version === current.page?.currentVersion && ' (hiện tại)'}
+                    </td>
+                    <td className="tabular-nums">
+                      {formatDateTime(v.created_at) ?? 'Không rõ thời gian'}
+                    </td>
+                    <td className="tabular-nums">{vnd.format(v.weight_gram)} g</td>
+                    <td className="tabular-nums">{vnd.format(v.cod_vnd)} ₫</td>
+                    <td className="tabular-nums">{vnd.format(v.declared_value_vnd)} ₫</td>
+                    <td>{PAYER_LABEL[v.fee_payer]}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
           {pages > 1 && (
             <div className="flex items-center gap-2 text-sm">
               <button

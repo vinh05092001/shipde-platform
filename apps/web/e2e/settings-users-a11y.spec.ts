@@ -277,6 +277,31 @@ for (const viewport of VIEWPORTS) {
 
       await captureEvidence(page, testInfo, `users-list-${viewport.name}`);
 
+      if (viewport.width === 390) {
+        const staffRow = page.getByTestId(`user-row-${STAFF_ID}`);
+        const staffName = staffRow.getByText('Trần Thị Hoa', { exact: true });
+        await staffRow.scrollIntoViewIfNeeded();
+        // Visibility alone does not catch text covered by the sticky action column.
+        await expect
+          .poll(() =>
+            staffName.evaluate((element) => {
+              const { left, right, top, height } = element.getBoundingClientRect();
+              return [left + 1, right - 1].every((x) =>
+                element.contains(document.elementFromPoint(x, top + height / 2))
+              );
+            })
+          )
+          .toBe(true);
+        await expect(
+          staffRow.getByText('CSKH / Vận hành', { exact: true }).filter({ visible: true })
+        ).toBeVisible();
+        await staffRow.getByRole('button', { name: 'Phân quyền cho Trần Thị Hoa' }).click();
+        await expect(
+          page.getByText('Trần Thị Hoa (hoa.cskh@example.test)', { exact: true })
+        ).toBeVisible();
+        await page.getByRole('button', { name: 'Đóng hộp thoại phân quyền' }).click();
+      }
+
       // Search matching staff member.
       await page.getByTestId('user-search-input').fill('Hoa');
       await page.getByTestId('user-search-submit').click();
@@ -299,9 +324,7 @@ for (const viewport of VIEWPORTS) {
 
       // Valid FEAT-USR-01 invitation entry action.
       await page.getByRole('button', { name: '+ Mời Thành Viên Mới' }).click();
-      await expect(
-        page.getByRole('heading', { name: 'Mời Thành Viên Mới (FEAT-USR-01)' })
-      ).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Mời thành viên mới' })).toBeVisible();
       await captureEvidence(page, testInfo, `users-invite-modal-${viewport.name}`);
 
       await page.locator('#invite-email').fill('moi.nhanvien@example.test');

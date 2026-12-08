@@ -482,6 +482,12 @@ Base `99068917d7d75ce2bd39737d9bb3de446847ba12`. This worker slice covers dispat
 
 PostgreSQL and authenticated Redis passed all four notification enqueue integration cases, including the held-row claim, and both notification worker unit cases. Worker typecheck and touched-file lint passed.
 
+### Live invitation fixture readiness (2026-12-07)
+
+Hosted application CI for #1263 reproduced `TEST-COM-09-01` returning HTTP statuses `[503, 400, 200, 200]` after #1261 enabled the RBAC guard on invitation creation. On base `c6faca6cc`, the native PostgreSQL and Redis fixture reproduced the same statuses. The guard returned `SERVICE_UNAVAILABLE` while RBAC was initializing, so the accept request had no invitation token and returned `VALIDATION_ERROR`.
+
+The HTTP fixture now waits for the real RBAC seed and checks readiness before sending the invitation. All 31 tests in `bun run test:notifications-integration` passed on native PostgreSQL 16 and Redis 7.4.2, including the four HTTP producers, their outbox records, and recipient delivery checks.
+
 ## Start handoff
 
 Status is READY_FOR_AUTHOR with G1–G6 recorded as D1–D6 (Operator approval 2026-10-31). Continue Work Item FEAT-COM-09 on branch `feat/feat-com-09`, dedicated path `docs/product-spec/work-items/FEAT-COM-09.md`, assigned author CLAUDE (Operator decision, 2026-12-01). Revalidate the exact branch/base and the frozen allowed-file list before editing, and implement Slice A before Slice B. Planning and later independent review must remain separate tasks.

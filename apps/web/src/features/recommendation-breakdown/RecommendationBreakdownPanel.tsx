@@ -250,9 +250,7 @@ function RecommendationBreakdownContent({
         aria-label="Nhập tuyến và kiện hàng để giải thích điểm"
         className="modern-card space-y-4 p-5"
       >
-        <h2 className="text-lg font-semibold">
-          So sánh &amp; giải thích lý do xếp hạng (SCR-QUOTE-01)
-        </h2>
+        <h2 className="text-lg font-semibold">So sánh &amp; giải thích lý do xếp hạng</h2>
         <form onSubmit={handleCompare} className="space-y-4">
           <div className="grid gap-3 md:grid-cols-3">
             <div className="space-y-1">

@@ -264,7 +264,12 @@ export function CodLedgerList({
           )}
         </section>
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-(--border-subtle) bg-(--bg-card)">
+        <div
+          role="region"
+          aria-label="Bảng sổ COD theo vận đơn"
+          tabIndex={0}
+          className="relative overflow-x-auto rounded-xl border border-(--border-subtle) bg-(--bg-card) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--border-focus)"
+        >
           <table className="modern-table" data-testid="ledger-table">
             <caption className="sr-only">Sổ COD theo vận đơn, trang {page}</caption>
             <thead>

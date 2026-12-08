@@ -2,7 +2,7 @@
 
 import type { StatementWaybillProcessingStatus } from '@shipde/contracts';
 import Link from 'next/link';
-import React, { useCallback } from 'react';
+import React, { useCallback, useState } from 'react';
 import {
   CorrelationId,
   ErrorPanel,
@@ -10,7 +10,7 @@ import {
   LoadingPanel,
 } from '@/components/notifications/StatePanels';
 import { RISK, WARN } from '../shipment-drafts/DraftOutcome';
-import type { StatusError } from './api';
+import { PROCESSING_STATUSES, type ProcessingStatus, type StatusError } from './api';
 import {
   BLOCKED_NOTICE,
   FAILURE_TEXT,
@@ -31,9 +31,60 @@ export function ProcessingStatusPanel(props: {
   onExpired: () => void;
 }) {
   const { importId, token, onExpired } = props;
-  const onStatus = useCallback((status: number) => status === 401 && onExpired(), [onExpired]);
-  const { view, reload, loadMore } = useStatusList(importId, token, onStatus);
-  return <StatusBody importId={importId} view={view} onRetry={reload} onMore={loadMore} />;
+  const [status, setStatus] = useState<ProcessingStatus | null>(null);
+  return (
+    <div className="space-y-4">
+      <label className="block max-w-xs space-y-1 text-sm font-semibold">
+        <span>Trạng thái vận đơn</span>
+        <select
+          className="block w-full rounded-lg border border-(--border-subtle) bg-(--bg-card) px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-(--border-focus)"
+          value={status ?? ''}
+          onChange={(event) => {
+            const value = event.currentTarget.value;
+            setStatus(PROCESSING_STATUSES.find((candidate) => candidate === value) ?? null);
+          }}
+        >
+          <option value="">Tất cả trạng thái</option>
+          {PROCESSING_STATUSES.map((value) => (
+            <option key={value} value={value}>
+              {STATUS_TEXT[value].label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <StatusResults
+        key={`${importId}:${status ?? ''}`}
+        importId={importId}
+        token={token}
+        onExpired={onExpired}
+        status={status}
+      />
+    </div>
+  );
+}
+
+function StatusResults({
+  importId,
+  token,
+  onExpired,
+  status,
+}: {
+  importId: string;
+  token: string;
+  onExpired: () => void;
+  status: ProcessingStatus | null;
+}) {
+  const onStatus = useCallback((code: number) => code === 401 && onExpired(), [onExpired]);
+  const { view, reload, loadMore } = useStatusList(importId, token, onStatus, status);
+  return (
+    <StatusBody
+      importId={importId}
+      view={view}
+      onRetry={reload}
+      onMore={loadMore}
+      status={status}
+    />
+  );
 }
 
 /** Every state of the screen, from the view alone (D15). */
@@ -42,8 +93,9 @@ export function StatusBody(props: {
   view: StatusView;
   onRetry: () => void;
   onMore: () => void;
+  status?: ProcessingStatus | null;
 }) {
-  const { importId, view, onRetry, onMore } = props;
+  const { importId, view, onRetry, onMore, status } = props;
   if (view.phase === 'loading') return <LoadingPanel label="Đang tải trạng thái xử lý…" />;
   if (view.phase === 'failed')
     return <Failure importId={importId} error={view.error} onRetry={onRetry} />;
@@ -63,7 +115,9 @@ export function StatusBody(props: {
       <CorrelationId value={view.correlationId} />
       {view.items.length === 0 ? (
         <p className="modern-card p-5 text-sm" data-testid="status-empty">
-          Bảng kê này không có dòng nào mang mã vận đơn.
+          {status
+            ? 'Không có vận đơn nào ở trạng thái đã chọn.'
+            : 'Bảng kê này không có dòng nào mang mã vận đơn.'}
         </p>
       ) : (
         <div className="overflow-x-auto">

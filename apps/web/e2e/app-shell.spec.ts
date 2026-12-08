@@ -48,6 +48,42 @@ async function screenshot(page: Page, info: TestInfo, name: string) {
   await info.attach(name, { path, contentType: 'image/png' });
 }
 
+for (const width of [1440, 390]) {
+  test(`Control Tower opens manual order creation at ${width}px`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: width === 1440 ? 900 : 844 });
+    await session(page, ['order:view_create']);
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
+    await page.route('**/api/v1/warehouses?**', (route) =>
+      route.fulfill({ json: { data: [{ id: 'shell-warehouse', code: 'HCM', name: 'Kho HCM' }] } })
+    );
+    await page.goto('/?view=dashboard');
+    const action = page.getByRole('main').getByRole('link', { name: 'Tạo đơn thủ công' });
+    await expect(action).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    await screenshot(page, info, `control-tower-${width}`);
+
+    await action.click();
+    await expect(page).toHaveURL(/\/orders\/new$/);
+    await expect(page.getByRole('heading', { name: 'Tạo đơn thủ công' })).toBeVisible();
+    await expect(page.getByLabel('Mã đơn nguồn')).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+}
+
+test('Control Tower hides manual order creation when the signed-in owner lacks the grant', async ({
+  page,
+}) => {
+  await session(page, ['order:view']);
+  await page.goto('/?view=dashboard');
+  await expect(page.getByText('Điều hành thời gian thực')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Tạo đơn thủ công' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Tạo đơn hàng/ })).toHaveCount(0);
+});
+
 const importsPath = '/settings/imports';
 const importsLabel = 'Nhập dữ liệu';
 
@@ -230,20 +266,20 @@ test('desktop navigation, palette keyboard controls, focus return and persisted 
     await nav.getByRole('link').count()
   );
   await page.getByLabel('Tìm trang', { exact: true }).fill('don');
-  await expect(palette.getByRole('button', { name: /Quản Lý Vận Đơn/ })).toBeVisible();
+  await expect(palette.getByRole('button', { name: /Quản lý vận đơn/ })).toBeVisible();
   await page.getByLabel('Tìm trang', { exact: true }).fill('zzzz');
   await expect(palette.getByRole('status')).toContainText('Không tìm thấy');
   await screenshot(page, info, 'palette-no-results');
   await page.getByLabel('Tìm trang', { exact: true }).fill('hoan');
   await screenshot(page, info, 'palette-search');
   await page.keyboard.press('ArrowDown');
-  await expect(palette.getByRole('button', { name: /Quản Lý Nhập Hoàn/ })).toBeFocused();
+  await expect(palette.getByRole('button', { name: /Quản lý nhập hoàn/ })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/view=returns/);
   await expect(palette).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Quản lý nhập hoàn' })).toBeFocused();
   await expect(page.getByRole('navigation', { name: 'Đường dẫn trang' })).toContainText(
-    'Quản Lý Nhập Hoàn'
+    'Quản lý nhập hoàn'
   );
   await trigger.focus();
   await page.keyboard.press('Meta+k');
@@ -276,10 +312,10 @@ test('360px sheet traps focus, closes with Escape and keeps the primary action r
   await expect(sheet).toBeHidden();
   await expect(trigger).toBeFocused();
   await trigger.click();
-  await sheet.getByRole('link', { name: 'Quản Lý Vận Đơn', exact: true }).click();
+  await sheet.getByRole('link', { name: 'Quản lý vận đơn', exact: true }).click();
   await expect(sheet).toBeHidden();
   await expect(page).toHaveURL(/view=shipments/);
-  const create = page.getByRole('button', { name: '+ Tạo Đơn Hàng', exact: true });
+  const create = page.getByRole('button', { name: '+ Tạo Vận Đơn', exact: true });
   await expect(create).toBeInViewport();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
   await screenshot(page, info, 'mobile-primary-action');

@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { CorrelationId, ErrorPanel, ForbiddenPanel } from '@/components/notifications/StatePanels';
 import { SessionScreen, type SessionInvalid } from '@/features/cod-ledger/SessionScreen';
 import { beginLedgerSession, isCurrentSession } from '@/features/cod-ledger/session-end';
@@ -83,6 +83,8 @@ function BankStatementsWorkspace({
   } | null>(null);
 
   // Selected import detail + lines + promotion state
+  const activeSelection = useRef<{ id: string } | null>(null);
+  const latestLineRequest = useRef(0);
   const [selectedImportId, setSelectedImportId] = useState<string | null>(null);
   const [selectedImport, setSelectedImport] = useState<BankStatementImport | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -99,7 +101,7 @@ function BankStatementsWorkspace({
   const [issueCodeFilter, setIssueCodeFilter] = useState('');
   const [filterError, setFilterError] = useState<string | null>(null);
 
-  const [promoting, setPromoting] = useState(false);
+  const [promotingId, setPromotingId] = useState<string | null>(null);
   const [promotionResult, setPromotionResult] = useState<{
     data: BankStatementPromotion;
     replayed: boolean;
@@ -200,6 +202,26 @@ function BankStatementsWorkspace({
     return () => controller.abort();
   }, [onSessionInvalid, reloadNonce, token]);
 
+  const selectImport = useCallback((id: string, detail: BankStatementImport | null) => {
+    // A new visit to the same ID also supersedes reads from the previous visit.
+    const selection = { id };
+    activeSelection.current = selection;
+    setSelectedImportId(id);
+    setSelectedImport(detail);
+    setDetailLoading(detail === null);
+    setDetailError(null);
+    setLines([]);
+    setNextLinesCursor(null);
+    setLinesLoading(false);
+    setPromotionResult(null);
+    setPromotionError(null);
+    setStatusFilter('');
+    setDirectionFilter('');
+    setIssueCodeFilter('');
+    setFilterError(null);
+    return selection;
+  }, []);
+
   const loadLines = useCallback(
     async (
       importId: string,
@@ -211,6 +233,11 @@ function BankStatementsWorkspace({
         append: boolean;
       }
     ) => {
+      const selection = activeSelection.current;
+      if (selection?.id !== importId) return;
+      const request = ++latestLineRequest.current;
+      const isLatest = () =>
+        activeSelection.current === selection && latestLineRequest.current === request;
       const session = beginLedgerSession(token);
       setLinesLoading(true);
       try {
@@ -222,24 +249,37 @@ function BankStatementsWorkspace({
           cursor: opts.cursor,
         });
         if (!isCurrentSession(session)) return;
+        if (!res.ok && res.kind === 'unauthorized') {
+          onSessionInvalid(session, res.correlationId);
+          return;
+        }
+        if (!res.ok && res.kind === 'forbidden') {
+          setListError({ kind: 'forbidden', correlationId: res.correlationId });
+          return;
+        }
+        if (!isLatest()) return;
         if (!res.ok) {
-          if (res.kind === 'unauthorized') {
-            onSessionInvalid(session, res.correlationId);
-            return;
-          }
           setDetailError({
             message:
               res.kind === 'not_found'
                 ? 'Không tìm thấy bản nhập sao kê yêu cầu.'
-                : describeErrorCode(res.kind === 'forbidden' ? null : res.code, res.kind),
+                : describeErrorCode(res.code, res.kind),
             correlationId: res.correlationId,
           });
           return;
         }
+        if (res.data.import_id !== importId) {
+          setDetailError({
+            message: 'Các dòng trả về không thuộc bản nhập đã chọn. Vui lòng mở lại chi tiết.',
+            correlationId: res.correlationId,
+          });
+          return;
+        }
+        setDetailError(null);
         setLines((prev) => (opts.append ? [...prev, ...res.data.items] : res.data.items));
         setNextLinesCursor(res.data.next_cursor);
       } finally {
-        if (isCurrentSession(session)) setLinesLoading(false);
+        if (isCurrentSession(session) && isLatest()) setLinesLoading(false);
       }
     },
     [onSessionInvalid, token]
@@ -248,30 +288,32 @@ function BankStatementsWorkspace({
   const openImportDetail = useCallback(
     async (importId: string) => {
       const session = beginLedgerSession(token);
-      setSelectedImportId(importId);
-      setDetailLoading(true);
-      setDetailError(null);
-      setPromotionResult(null);
-      setPromotionError(null);
-      setStatusFilter('');
-      setDirectionFilter('');
-      setIssueCodeFilter('');
-      setFilterError(null);
+      const selection = selectImport(importId, null);
       try {
         const res = await getBankStatementImport(token, importId);
         if (!isCurrentSession(session)) return;
+        if (!res.ok && res.kind === 'unauthorized') {
+          onSessionInvalid(session, res.correlationId);
+          return;
+        }
+        if (!res.ok && res.kind === 'forbidden') {
+          setListError({ kind: 'forbidden', correlationId: res.correlationId });
+          return;
+        }
+        if (activeSelection.current !== selection) return;
         if (!res.ok) {
-          if (res.kind === 'unauthorized') {
-            onSessionInvalid(session, res.correlationId);
-            return;
-          }
-          setSelectedImport(null);
-          setLines([]);
           setDetailError({
             message:
               res.kind === 'not_found'
                 ? 'Không tìm thấy bản nhập sao kê trong phạm vi shop.'
-                : describeErrorCode(res.kind === 'forbidden' ? null : res.code, res.kind),
+                : describeErrorCode(res.code, res.kind),
+            correlationId: res.correlationId,
+          });
+          return;
+        }
+        if (res.data.id !== importId) {
+          setDetailError({
+            message: 'Chi tiết trả về không thuộc bản nhập đã chọn. Vui lòng mở lại chi tiết.',
             correlationId: res.correlationId,
           });
           return;
@@ -285,10 +327,11 @@ function BankStatementsWorkspace({
           append: false,
         });
       } finally {
-        if (isCurrentSession(session)) setDetailLoading(false);
+        if (isCurrentSession(session) && activeSelection.current === selection)
+          setDetailLoading(false);
       }
     },
-    [loadLines, onSessionInvalid, token]
+    [loadLines, onSessionInvalid, selectImport, token]
   );
 
   async function handleUpload(event: React.FormEvent) {
@@ -308,6 +351,7 @@ function BankStatementsWorkspace({
     }
 
     const session = beginLedgerSession(token);
+    const selectionAtUpload = activeSelection.current;
     setUploading(true);
     setUploadNotice(null);
     try {
@@ -344,18 +388,21 @@ function BankStatementsWorkspace({
             : `Phiên bản #${created.revision} bị chặn (BLOCKED) với ${created.error_line_count} dòng lỗi.`,
         correlationId: res.correlationId,
       });
-      setSelectedImportId(created.id);
-      setSelectedImport(created);
-      setPromotionResult(null);
-      setPromotionError(null);
-      await loadImports(null, false);
-      await loadLines(created.id, {
-        status: '',
-        direction: '',
-        issueCode: '',
-        cursor: null,
-        append: false,
-      });
+      if (activeSelection.current === selectionAtUpload) {
+        selectImport(created.id, created);
+        await Promise.all([
+          loadImports(null, false),
+          loadLines(created.id, {
+            status: '',
+            direction: '',
+            issueCode: '',
+            cursor: null,
+            append: false,
+          }),
+        ]);
+      } else {
+        await loadImports(null, false);
+      }
     } finally {
       if (isCurrentSession(session)) setUploading(false);
     }
@@ -380,12 +427,21 @@ function BankStatementsWorkspace({
   }
 
   async function handlePromote() {
-    if (!selectedImport) return;
+    const selection = activeSelection.current;
+    if (
+      !selection ||
+      selection.id !== selectedImportId ||
+      selectedImport?.id !== selection.id ||
+      selectedImport.status !== 'STAGED' ||
+      promotingId !== null
+    )
+      return;
     const session = beginLedgerSession(token);
-    setPromoting(true);
+    setPromotingId(selection.id);
+    setPromotionResult(null);
     setPromotionError(null);
     try {
-      const res = await promoteBankStatementImport(token, selectedImport.id);
+      const res = await promoteBankStatementImport(token, selection.id);
       if (!isCurrentSession(session)) return;
       if (!res.ok) {
         if (res.kind === 'unauthorized') {
@@ -396,11 +452,21 @@ function BankStatementsWorkspace({
           setListError({ kind: 'forbidden', correlationId: res.correlationId });
           return;
         }
+        if (activeSelection.current !== selection) return;
         setPromotionError({
           message:
             res.kind === 'not_found'
               ? 'Không tìm thấy bản nhập sao kê để chốt.'
               : describeErrorCode(res.code, res.kind),
+          correlationId: res.correlationId,
+        });
+        return;
+      }
+      if (activeSelection.current !== selection) return;
+      if (res.data.import_id !== selection.id) {
+        setPromotionError({
+          message:
+            'Chưa xác định được kết quả chốt của bản nhập đã chọn. Vui lòng kiểm tra lại phiên bản.',
           correlationId: res.correlationId,
         });
         return;
@@ -411,7 +477,7 @@ function BankStatementsWorkspace({
         correlationId: res.correlationId,
       });
     } finally {
-      if (isCurrentSession(session)) setPromoting(false);
+      if (isCurrentSession(session)) setPromotingId(null);
     }
   }
 
@@ -566,7 +632,12 @@ function BankStatementsWorkspace({
         ) : imports.length === 0 ? (
           <p className="mt-4 text-sm text-slate-600">Chưa có bản nhập sao kê ngân hàng nào.</p>
         ) : (
-          <div className="mt-4 overflow-x-auto">
+          <div
+            role="region"
+            aria-label="Lịch sử nhập sao kê ngân hàng"
+            tabIndex={0}
+            className="mt-4 overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--border-focus)"
+          >
             <table className="w-full border-collapse text-left text-sm">
               <thead>
                 <tr className="border-b border-slate-200 text-xs uppercase text-slate-500">
@@ -612,6 +683,7 @@ function BankStatementsWorkspace({
                     <td className="py-2.5">
                       <button
                         type="button"
+                        aria-current={selectedImportId === item.id ? 'true' : undefined}
                         onClick={() => void openImportDetail(item.id)}
                         className="rounded-md border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-800 hover:bg-slate-100"
                       >
@@ -653,17 +725,21 @@ function BankStatementsWorkspace({
             {selectedImport ? (
               <button
                 type="button"
-                disabled={promoting || selectedImport.status !== 'STAGED'}
+                disabled={promotingId !== null || selectedImport.status !== 'STAGED'}
                 onClick={() => void handlePromote()}
                 className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-50"
               >
-                {promoting ? 'Đang chốt giao dịch...' : 'Chốt sang giao dịch ngân hàng'}
+                {promotingId === selectedImport.id
+                  ? 'Đang chốt giao dịch...'
+                  : 'Chốt sang giao dịch ngân hàng'}
               </button>
             ) : null}
           </div>
 
           {detailLoading ? (
-            <p className="text-sm text-slate-600">Đang tải chi tiết bản nhập...</p>
+            <p role="status" className="text-sm text-slate-600">
+              Đang tải chi tiết bản nhập...
+            </p>
           ) : null}
 
           {detailError ? (
@@ -816,7 +892,12 @@ function BankStatementsWorkspace({
                   Không có dòng sao kê phù hợp bộ lọc hiện tại.
                 </p>
               ) : (
-                <div className="overflow-x-auto">
+                <div
+                  role="region"
+                  aria-label="Các dòng sao kê ngân hàng"
+                  tabIndex={0}
+                  className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--border-focus)"
+                >
                   <table className="w-full border-collapse text-left text-sm">
                     <thead>
                       <tr className="border-b border-slate-200 text-xs uppercase text-slate-500">
