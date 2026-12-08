@@ -481,17 +481,30 @@ function AdminShopsPageContent() {
     return qs ? `${pathname}?${qs}` : pathname;
   };
   // The URL we last asked for, until the router catches up: quick successive filter changes and
-  // a late search debounce must build on it instead of on stale params.
+  // a late search debounce build on it instead of on stale params. Timers read both refs when they
+  // fire, never a closure from the render where the user typed.
   const pendingQuery = useRef<string | null>(null);
   const paramsKey = params.toString();
+  const latestParamsKey = useRef(paramsKey);
   useEffect(() => {
+    latestParamsKey.current = paramsKey;
     if (pendingQuery.current === paramsKey) pendingQuery.current = null;
   }, [paramsKey]);
+  useEffect(() => {
+    // Back/forward replaces whatever we had asked for.
+    const dropPending = () => {
+      pendingQuery.current = null;
+    };
+    window.addEventListener('popstate', dropPending);
+    return () => window.removeEventListener('popstate', dropPending);
+  }, []);
+  const currentParams = () => new URLSearchParams(pendingQuery.current ?? latestParamsKey.current);
   const go = (next: URLSearchParams, mode: 'push' | 'replace') => {
-    pendingQuery.current = next.toString();
+    const key = next.toString();
+    if (key === currentParams().toString()) return;
+    pendingQuery.current = key;
     router[mode](hrefFor(next), { scroll: false });
   };
-  const currentParams = () => new URLSearchParams(pendingQuery.current ?? paramsKey);
   const setParam = (key: string, value: string) => {
     const next = currentParams();
     if (value && value !== 'all') next.set(key, value);

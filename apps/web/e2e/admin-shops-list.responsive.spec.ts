@@ -114,17 +114,6 @@ for (const viewport of [
     await expect(search).toHaveValue('');
     await expect(search).toBeFocused();
     await expect(rows(page)).toHaveCount(2);
-
-    // Clearing inside the search debounce must not restore the old params.
-    await tile(page, /Tạm khóa/).click();
-    await expect(page).toHaveURL(/status=suspended/);
-    await search.fill('Cửa');
-    await page.getByRole('combobox', { name: 'Kỳ tạo' }).selectOption('7d');
-    await expect(page.getByTestId('state-empty')).toBeVisible();
-    await page.getByRole('button', { name: 'Xóa bộ lọc' }).click();
-    await page.waitForTimeout(600);
-    await expect(page).toHaveURL(listPath);
-    await expect(search).toHaveValue('');
   });
 }
 
@@ -152,4 +141,45 @@ test('a partial page says the filters only cover the loaded rows', async ({ page
   await expect(page.getByTestId('state-empty')).toContainText(
     'Không có cửa hàng khớp bộ lọc trong 2 dòng đã tải'
   );
+});
+
+const urlParams = (page: Page) => Object.fromEntries(new URL(page.url()).searchParams);
+
+test('a pending search never overwrites later filter changes', async ({ page }) => {
+  await page.clock.install();
+  await openList(page);
+  await page.goto(listPath);
+  await expect(rows(page)).toHaveCount(2);
+  const search = page.getByRole('searchbox', { name: 'Tìm cửa hàng' });
+  const period = page.getByRole('combobox', { name: 'Kỳ tạo' });
+
+  // A no-op tile click, then Back, must not leave a stale requested URL behind.
+  await tile(page, /Tổng/).click();
+  await tile(page, /Tạm khóa/).click();
+  await expect(page).toHaveURL(/status=suspended/);
+  await page.goBack();
+  await expect(page).toHaveURL(listPath);
+  await period.selectOption('7d');
+  await expect.poll(() => urlParams(page)).toEqual({ period: '7d' });
+  await page.goBack();
+  await expect(page).toHaveURL(listPath);
+
+  // Freeze time so the 300 ms search debounce only fires when the test says so.
+  await tile(page, /Tạm khóa/).click();
+  await expect(page).toHaveURL(/status=suspended/);
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1_000));
+  await search.fill('Cửa');
+  await period.selectOption('7d');
+  await expect.poll(() => urlParams(page)).toEqual({ status: 'suspended', period: '7d' });
+  await page.clock.runFor(400);
+  await expect.poll(() => urlParams(page)).toEqual({ status: 'suspended', period: '7d', q: 'Cửa' });
+
+  // Clearing while a search is still pending cancels it.
+  await search.fill('zzz');
+  await page.getByRole('button', { name: 'Xóa bộ lọc' }).click();
+  await expect(page).toHaveURL(listPath);
+  await page.clock.runFor(1_000);
+  await expect(page).toHaveURL(listPath);
+  await expect(search).toHaveValue('');
+  await expect(search).toBeFocused();
 });
