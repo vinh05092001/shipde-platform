@@ -301,11 +301,12 @@ export function ReturnIssuePanel() {
   }
   return (
     <section data-testid="issue-panel" className="modern-card space-y-4 p-4 text-sm">
-      <h2 className="text-base font-semibold">Trường hợp thiếu, sai hoặc hư hỏng hàng hoàn</h2>
-      <p className="text-(--text-secondary)">
-        Mở một trường hợp cho hàng hoàn đã nhận về kho. Hệ thống ghi một chênh lệch cho vận đơn và
-        giữ lại các ảnh bằng chứng đã tải, làm căn cứ đối soát và khiếu nại hãng vận chuyển.
-      </p>
+      <h2
+        className="text-base font-semibold"
+        title="Ghi chênh lệch cho vận đơn, giữ ảnh bằng chứng làm căn cứ đối soát và khiếu nại hãng."
+      >
+        Hoàn thiếu / hỏng
+      </h2>
       <IssueStep key={token} token={token} onSessionEnded={onSessionEnded} />
     </section>
   );

@@ -161,11 +161,12 @@ export function ReturnEvidencePanel() {
 
   return (
     <section data-testid="evidence-panel" className="modern-card space-y-4 p-4 text-sm">
-      <h2 className="text-base font-semibold">Tệp bằng chứng hàng hoàn</h2>
-      <p className="text-(--text-secondary)">
-        Gắn ảnh PNG, JPEG, WebP hoặc PDF tĩnh (tối đa 10 MB) vào hồ sơ theo mã vận đơn hoặc mã hồ
-        sơ. Tệp được lưu riêng tư và có mã SHA-256 để đối chiếu khi khiếu nại.
-      </p>
+      <h2
+        className="text-base font-semibold"
+        title="PNG, JPEG, WebP hoặc PDF tĩnh, tối đa 10 MB. Lưu riêng tư, có SHA-256 để đối chiếu."
+      >
+        Tải bằng chứng
+      </h2>
       <form onSubmit={onSubmit} noValidate className="space-y-3">
         <fieldset disabled={!editable} className="grid gap-3 md:grid-cols-2">
           <label className="block space-y-1">
@@ -181,13 +182,13 @@ export function ReturnEvidencePanel() {
             />
           </label>
           <label className="block space-y-1">
-            <span className="font-semibold">Tệp bằng chứng (PNG, JPEG, WebP, PDF)</span>
+            <span className="font-semibold">Tệp bằng chứng</span>
             <span className="modern-input relative flex w-full min-w-0 items-center gap-2 focus-within:ring-2">
               <span aria-hidden="true" className="shrink-0 font-medium">
                 Chọn tệp
               </span>
               <span aria-hidden="true" className="min-w-0 truncate text-(--text-secondary)">
-                {file?.name ?? 'Chưa chọn tệp'}
+                {file?.name ?? 'PNG, JPEG, WebP hoặc PDF · ≤10 MB'}
               </span>
               <input
                 ref={fileInput}

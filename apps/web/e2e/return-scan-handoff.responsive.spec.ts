@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
 
-const linkName = 'Mở bàn quét nhập hàng hoàn';
+const linkName = 'Quét hàng hoàn';
 test.use({ serviceWorkers: 'block' });
 
 async function openReturns(page: Page, permissions: string[]) {
