@@ -82,6 +82,18 @@
     --motion-base: 0ms;
     --motion-slow: 0ms;
   }
+  /* Safety net: every CSS animation and transition (hard-coded durations and Tailwind
+     transition utilities included) ends at once; state still changes, without movement. */
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    animation-delay: 0ms !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 /* Skeleton placeholder: same box as the content it stands in for; shimmer only with motion */
@@ -428,9 +440,39 @@ th {
   .modern-table td {
     padding: 14px 16px;
   }
+  /* Touch: 44px targets on phones and coarse pointers; desktop keeps the 40px geometry above. */
+  @media (max-width: 640px), (pointer: coarse) {
+    .btn-primary,
+    .btn-secondary,
+    .btn-danger,
+    .modern-input,
+    .input {
+      min-height: 44px;
+    }
+  }
 }
 
 /* Operational Badges & Code Blocks */
+/* TrackingCode "Sao chép mã" icon (title "Sao chép mã" / "Đã sao chép mã"): an invisible pad
+   widens the hit area to 32px on desktop and 44px on touch without moving the layout. */
+button[title$='chép mã'] {
+  position: relative;
+}
+button[title$='chép mã']::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 32px;
+  height: 32px;
+  transform: translate(-50%, -50%);
+}
+@media (max-width: 640px), (pointer: coarse) {
+  button[title$='chép mã']::before {
+    width: 44px;
+    height: 44px;
+  }
+}
 .tracking-badge {
   font-family: var(--font-mono);
   font-weight: 600;
@@ -700,6 +742,12 @@ th {
   padding: 8px;
   border-radius: 8px;
   cursor: pointer;
+}
+@media (max-width: 640px), (pointer: coarse) {
+  .shell-icon-button {
+    min-height: 44px;
+    min-width: 44px;
+  }
 }
 .shell-frame :is(a, button, summary, select):focus-visible,
 .shell-modal :is(button, input):focus-visible {
