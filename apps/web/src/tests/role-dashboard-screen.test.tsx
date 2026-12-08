@@ -5,6 +5,14 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { deriveBreadcrumbs, getNavigation } from '@/components/shell/navigation';
 import { RoleDashboardError, type RoleDashboardPayload } from '@/features/role-dashboard/api';
 import { RoleDashboardBody } from '@/features/role-dashboard/RoleDashboardPanel';
+import { hrefWithPeriod, parsePeriod } from '@/features/role-dashboard/period';
+
+/** The opening tag carrying a data-testid, whatever the attribute order. */
+function tagOf(html: string, testId: string): string {
+  const tag = new RegExp(`<[a-z]+ [^>]*data-testid="${testId}"[^>]*>`).exec(html)?.[0];
+  assert.ok(tag, `no element with data-testid="${testId}"`);
+  return tag;
+}
 
 const FULL_PAYLOAD: RoleDashboardPayload = {
   data: {
@@ -19,25 +27,61 @@ const FULL_PAYLOAD: RoleDashboardPayload = {
   evaluatedAt: '2026-12-05T05:30:00.000Z',
 };
 
-test('AC-DASH-01-07: ready view renders all authorized sections, scope, alerts and /exceptions drill-down', () => {
+test('AC-DASH-01-07: ready view renders one header row, clickable KPI tiles, alerts and no lookup id', () => {
   const html = renderToStaticMarkup(
     <RoleDashboardBody view={{ phase: 'ready', dashboard: FULL_PAYLOAD }} onReload={() => {}} />
   );
   assert.match(html, /data-testid="role-dashboard-ready"/);
-  assert.match(html, /05\/12\/2026/);
-  assert.match(html, /Phạm vi: Toàn shop/);
-  assert.match(html, /Giờ Việt Nam/);
-  assert.match(html, /corr-full-1/);
-  assert.match(html, /data-testid="role-dashboard-section-orders"/);
-  assert.match(html, /data-testid="role-dashboard-section-exceptions"/);
-  assert.match(html, /data-testid="role-dashboard-section-returns"/);
-  assert.match(html, /Cần xử lý ngay/);
-  assert.match(html, /Sắp đến hạn/);
-  assert.match(html, /href="\/exceptions"/);
+  assert.equal(html.match(/<h1/g)?.length, 1);
+  assert.match(html, /<h1[^>]*>Tổng quan<\/h1>/);
+  assert.match(html, /data-testid="role-dashboard-scope"[^>]*>Toàn shop/);
+  assert.match(html, /datetime="2026-12-05T05:30:00.000Z"/i);
+  assert.match(html, /Cập nhật <\/span>12:30/);
+  // Success hides the lookup id (kept on error states only)
+  assert.doesNotMatch(html, /corr-full-1|Mã tra cứu/);
+  // Four tiles in order Đơn → Ngoại lệ → Hoàn, each a link to its list
+  const tiles = [...html.matchAll(/data-testid="role-dashboard-tile-([a-z-]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(tiles, ['orders', 'exceptions-open', 'exceptions-overdue', 'returns']);
+  // Each tile is one link: label, final figure for assistive tech, then its footnote
+  assert.match(html, />Đơn hôm nay<\/span><span class="sr-only"> 14. <\/span>.*>7 ngày: 120</);
+  assert.match(html, />Quá hạn<.*<span class="sr-only"> 2. <\/span>.*>Hạn &lt; 4 giờ: 1</);
+  // Orders stay unlinked until a real source-order list exists (no mock-data drill-down)
+  const orders = tagOf(html, 'role-dashboard-tile-orders');
+  assert.doesNotMatch(orders, /href=/);
+  assert.match(orders, /role="group"/);
+  assert.match(orders, /aria-label="Đơn hôm nay: 14. 7 ngày: 120"/);
+  const open = tagOf(html, 'role-dashboard-tile-exceptions-open');
+  assert.match(open, /href="\/exceptions"/);
+  const overdue = tagOf(html, 'role-dashboard-tile-exceptions-overdue');
+  assert.match(overdue, /href="\/exceptions"/);
+  // Overdue tile carries the risk border; the next action is offered while cases are open
+  assert.match(overdue, /border-\(--status-risk-text\)/);
+  const returns = tagOf(html, 'role-dashboard-tile-returns');
+  assert.match(returns, /href="\/returns\/expected"/);
+  assert.match(tagOf(html, 'role-dashboard-exceptions-drill-down'), /href="\/exceptions"/);
   assert.doesNotMatch(html, /data-testid="role-dashboard-empty"/);
-  // No fabricated drill-downs for missing /orders or /returns routes
-  assert.doesNotMatch(html, /data-testid="role-dashboard-orders-drill-down"/);
-  assert.doesNotMatch(html, /data-testid="role-dashboard-returns-drill-down"/);
+  // No "Tạo đơn" without order:view_create
+  assert.doesNotMatch(html, /role-dashboard-create-order/);
+});
+
+test('AC-DASH-01-07: period chips switch the orders tile between today and 7 days', () => {
+  const week = renderToStaticMarkup(
+    <RoleDashboardBody
+      view={{ phase: 'ready', dashboard: FULL_PAYLOAD }}
+      onReload={() => {}}
+      period="7d"
+    />
+  );
+  assert.match(tagOf(week, 'role-dashboard-period-7d'), /aria-pressed="true"/);
+  assert.match(tagOf(week, 'role-dashboard-period-today'), /aria-pressed="false"/);
+  assert.match(week, /aria-label="Đơn 7 ngày: 120. Hôm nay: 14"/);
+  assert.match(week, /data-testid="role-dashboard-orders-created_last_7_days">120</);
+  assert.equal(parsePeriod('?period=7d'), '7d');
+  assert.equal(parsePeriod('?period=30d'), 'today');
+  assert.equal(parsePeriod(''), 'today');
+  const at = { pathname: '/dashboard', search: '?x=1', hash: '' };
+  assert.equal(hrefWithPeriod(at, '7d'), '/dashboard?x=1&period=7d');
+  assert.equal(hrefWithPeriod({ ...at, search: '?period=7d' }, 'today'), '/dashboard');
 });
 
 test('AC-DASH-01-08: null sections are omitted completely and navigation registers /dashboard under order:view', () => {
@@ -53,10 +97,10 @@ test('AC-DASH-01-08: null sections are omitted completely and navigation registe
   const html = renderToStaticMarkup(
     <RoleDashboardBody view={{ phase: 'ready', dashboard: ordersOnly }} onReload={() => {}} />
   );
-  assert.match(html, /Phạm vi: Kho &amp; chi nhánh được cấp quyền/);
-  assert.match(html, /data-testid="role-dashboard-section-orders"/);
-  assert.doesNotMatch(html, /data-testid="role-dashboard-section-exceptions"/);
-  assert.doesNotMatch(html, /data-testid="role-dashboard-section-returns"/);
+  assert.match(html, /data-testid="role-dashboard-scope"[^>]*>Chi nhánh được cấp/);
+  assert.match(html, /data-testid="role-dashboard-tile-orders"/);
+  assert.doesNotMatch(html, /role-dashboard-tile-exceptions/);
+  assert.doesNotMatch(html, /role-dashboard-tile-returns/);
   assert.doesNotMatch(html, /href="\/exceptions"/);
 
   // Navigation keeps existing Control Tower and adds /dashboard only for order:view holders
@@ -65,14 +109,14 @@ test('AC-DASH-01-08: null sections are omitted completely and navigation registe
   assert.ok(withOrderView.some((t) => t.id === 'dashboard' && t.href === '/?view=dashboard'));
   assert.deepEqual(
     deriveBreadcrumbs('/dashboard', '', withOrderView).map((c) => c.label),
-    ['Ship Dễ', 'Tổng quan', 'Tổng quan theo vai trò']
+    ['Ship Dễ', 'Tổng quan']
   );
 
   const withoutOrderView = getNavigation(['reconciliation:run_review_audit']);
   assert.ok(!withoutOrderView.some((t) => t.id === 'role-dashboard'));
 });
 
-test('AC-DASH-01-09: quiet day renders empty status banner naming only authorized sections and omits zero alert badges', () => {
+test('AC-DASH-01-09: quiet day shows one line with "Tạo đơn" and omits zero alerts', () => {
   const quiet: RoleDashboardPayload = {
     ...FULL_PAYLOAD,
     data: {
@@ -83,13 +127,19 @@ test('AC-DASH-01-09: quiet day renders empty status banner naming only authorize
     },
   };
   const html = renderToStaticMarkup(
-    <RoleDashboardBody view={{ phase: 'ready', dashboard: quiet }} onReload={() => {}} />
+    <RoleDashboardBody
+      view={{ phase: 'ready', dashboard: quiet }}
+      onReload={() => {}}
+      canCreateOrder
+    />
   );
   assert.match(html, /data-testid="role-dashboard-empty"/);
-  assert.match(html, /không có ngoại lệ đang mở/);
-  assert.doesNotMatch(html, /không có hàng hoàn đang chờ/);
-  assert.doesNotMatch(html, /Cần xử lý ngay/);
-  assert.doesNotMatch(html, /Sắp đến hạn/);
+  assert.match(html, /Chưa có việc cần xử lý/);
+  // One primary CTA: the empty state carries "Tạo đơn", the header does not repeat it
+  assert.equal(html.match(/role-dashboard-create-order/g)?.length, 1);
+  assert.match(tagOf(html, 'role-dashboard-create-order'), /href="\/orders\/new"/);
+  assert.match(html, /href="\/orders\/source-imports"[^>]*>Nhập Excel/);
+  assert.doesNotMatch(html, /status-risk-text|role-dashboard-exceptions-drill-down/);
 });
 
 test('AC-DASH-01-10 & AC-DASH-01-11: loading, forbidden, expired, busy and unavailable states render cleanly', () => {
@@ -97,6 +147,8 @@ test('AC-DASH-01-10 & AC-DASH-01-11: loading, forbidden, expired, busy and unava
     <RoleDashboardBody view={{ phase: 'loading' }} onReload={() => {}} />
   );
   assert.match(loadingHtml, /Đang tải số liệu tổng quan hôm nay/);
+  assert.match(loadingHtml, /aria-busy="true"/);
+  assert.match(tagOf(loadingHtml, 'role-dashboard-reload'), /disabled=""/);
 
   const forbiddenHtml = renderToStaticMarkup(
     <RoleDashboardBody

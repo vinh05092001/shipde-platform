@@ -520,7 +520,7 @@ test('360px sheet traps focus, closes with Escape and keeps the primary action r
   await sheet.getByRole('link', { name: 'Quản lý vận đơn', exact: true }).click();
   await expect(sheet).toBeHidden();
   await expect(page).toHaveURL(/view=shipments/);
-  const create = page.getByRole('button', { name: '+ Tạo Vận Đơn', exact: true });
+  const create = page.getByRole('button', { name: 'Tạo vận đơn', exact: true });
   await expect(create).toBeInViewport();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
   await screenshot(page, info, 'mobile-primary-action');
@@ -528,6 +528,15 @@ test('360px sheet traps focus, closes with Escape and keeps the primary action r
   await expect(
     page.getByRole('heading', { name: 'Tạo Vận Đơn Mới & So Sánh Cước Phí', exact: true })
   ).toBeVisible();
+});
+
+test('direct shipment routes respect the current navigation grants', async ({ page }) => {
+  await session(page, ['shipment:receive_return']);
+  await page.goto('/shipments?period=7d');
+  await expect(page.getByRole('heading', { name: 'Thiếu quyền', exact: true })).toBeVisible();
+  await page.goto('/?view=shipments&period=7d');
+  await expect(page.getByRole('heading', { name: 'Không có quyền xem vận đơn' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Vận đơn', exact: true })).toHaveCount(0);
 });
 
 test('loading, zero-permission and forbidden shells retain recovery', async ({ page }, info) => {
