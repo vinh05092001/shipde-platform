@@ -275,7 +275,11 @@ export function ShopProfileForm({
   // 1. Loading Skeleton State
   if (loading) {
     return (
-      <div className="space-y-6 motion-safe:animate-pulse" data-testid="shop-profile-loading" aria-busy="true">
+      <div
+        className="space-y-6 motion-safe:animate-pulse"
+        data-testid="shop-profile-loading"
+        aria-busy="true"
+      >
         {/* Same footprint as the header card and the three-column view grid. */}
         <div className="h-24 bg-slate-200 rounded-2xl w-full" />
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
