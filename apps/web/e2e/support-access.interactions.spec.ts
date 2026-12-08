@@ -161,6 +161,9 @@ test('a non-owner role sees grant and revoke disabled and sends no POST', async 
   await expect(page.getByRole('button', { name: 'Cấp quyền hỗ trợ' })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Thu hồi quyền đang hoạt động' })).toBeDisabled();
   await expect(page.getByLabel('Mục đích hỗ trợ')).toBeDisabled();
-  await page.getByLabel(/Thời lượng cấp quyền/).press('Enter').catch(() => {});
+  await page
+    .getByLabel(/Thời lượng cấp quyền/)
+    .press('Enter')
+    .catch(() => {});
   expect(methods).toEqual([]);
 });
