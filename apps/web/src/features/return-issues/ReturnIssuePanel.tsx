@@ -1,5 +1,7 @@
 'use client';
 
+import { InfoHint } from '@/components/ui/InfoHint';
+
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import {
@@ -293,12 +295,12 @@ export function ReturnIssuePanel() {
   }
   return (
     <section data-testid="issue-panel" className="modern-card space-y-4 p-4 text-sm">
-      <h2
-        className="text-base font-semibold"
-        title="Ghi chênh lệch cho vận đơn, giữ ảnh bằng chứng làm căn cứ đối soát và khiếu nại hãng."
+      <InfoHint
+        label="Hoàn thiếu / hỏng"
+        hint="Ghi chênh lệch cho vận đơn, giữ ảnh bằng chứng làm căn cứ đối soát và khiếu nại hãng."
       >
-        Hoàn thiếu / hỏng
-      </h2>
+        <h2 className="text-base font-semibold">Hoàn thiếu / hỏng</h2>
+      </InfoHint>
       <IssueStep key={token} token={token} onSessionEnded={onSessionEnded} />
     </section>
   );

@@ -1,5 +1,7 @@
 'use client';
 
+import { InfoHint } from '@/components/ui/InfoHint';
+
 import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import type { ReturnScanReceipt } from '@shipde/contracts';
@@ -188,14 +190,15 @@ export function ReturnScanPanel({
         aria-labelledby="return-scan-heading"
         className="modern-card space-y-4 p-4 sm:p-5"
       >
-        <h2
-          id="return-scan-heading"
-          title="Kiểm tra quyền kho, chặn quét trùng, đóng dấu giờ máy chủ."
-          className="flex items-center gap-2 font-semibold"
+        <InfoHint
+          label="Quét vận đơn"
+          hint="Kiểm tra quyền kho, chặn quét trùng, đóng dấu giờ máy chủ."
         >
-          <ScanBarcode aria-hidden="true" className="h-5 w-5 text-(--status-ok-text)" />
-          Quét vận đơn
-        </h2>
+          <h2 id="return-scan-heading" className="flex items-center gap-2 font-semibold">
+            <ScanBarcode aria-hidden="true" className="h-5 w-5 text-(--status-ok-text)" />
+            Quét vận đơn
+          </h2>
+        </InfoHint>
 
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
           <div className="min-w-0 flex-1 space-y-1.5">

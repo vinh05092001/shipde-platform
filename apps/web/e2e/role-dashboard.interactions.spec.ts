@@ -134,14 +134,14 @@ test('KPI numbers count up with motion', async ({ page }) => {
   const seen = await recordOrdersValue(page);
   h.answers = [dashboardOk({ orders: { created_today: 900, created_last_7_days: 1200 } })];
   await openPage(page, script, h);
-  // Rises through in-between values within the 400 ms count-up and settles on the figure
+  // Rises through in-between values within the count-up and settles on the figure
   await expect
     .poll(async () => (await seen()).some((v) => Number(v) > 0 && Number(v) < 900))
     .toBe(true);
   await expect.poll(async () => (await seen()).at(-1)).toBe('900');
   const values = (await seen()).map(Number);
-  const rising = values.slice(values.findIndex((v) => v < 900));
-  expect(rising).toEqual([...rising].sort((a, b) => a - b));
+  expect(values[0]).toBe(0);
+  expect(values).toEqual([...values].sort((a, b) => a - b));
 });
 
 test('KPI numbers land at once under reduced motion', async ({ page }) => {

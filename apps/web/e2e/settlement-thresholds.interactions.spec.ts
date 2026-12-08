@@ -1,6 +1,9 @@
+import { checkInfoHint } from './info-hint';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import { allow, failure, registerLedgerHarness, SECRET, serve } from './cod-ledger-harness';
+
+test.use({ hasTouch: true });
 
 test.describe.configure({ mode: 'serial' });
 
@@ -93,6 +96,15 @@ test('creates draft, approves draft, queries effective version, and passes axe',
   );
 
   await expect(page.getByText('HĐ GHN 2026 Điều 4.1')).toBeVisible();
+  const rule = page.getByRole('button', { name: 'Cách áp dụng' });
+  await rule.tap();
+  await expect(rule).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByText(/Kiểm tra một lần theo tài khoản hãng/)).toBeVisible();
+  await rule.tap();
+  await expect(rule).toHaveAttribute('aria-expanded', 'false');
+  await checkInfoHint(page, 'Thông tin: Tạo bản nháp', /Bản nháp chỉ có hiệu lực/);
+  await checkInfoHint(page, 'Thông tin: Ngưỡng hiệu lực', /Phiên bản đã duyệt gần nhất/);
+  await checkInfoHint(page, 'Thông tin: Phiên bản', /Theo tài khoản hãng, phiên bản mới nhất/);
   await expect(page.getByText(/500\.000\s*[₫đ]/).first()).toBeVisible();
 
   await page.getByRole('button', { name: 'Phê duyệt' }).click();

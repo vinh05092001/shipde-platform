@@ -1,3 +1,4 @@
+import { checkInfoHint } from './info-hint';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import type { ReturnScanReceipt } from '@shipde/contracts';
@@ -60,6 +61,7 @@ test('scans waybill with Idempotency-Key, lists receipt with next-step links and
 
   const submit = page.getByRole('button', { name: 'Xác nhận nhập hoàn' });
   await expect(submit).toBeDisabled();
+  await checkInfoHint(page, 'Thông tin: Quét vận đơn', /Kiểm tra quyền kho, chặn quét trùng/);
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 
   await page.getByLabel('Mã vận đơn hoàn').fill('ghn001234');

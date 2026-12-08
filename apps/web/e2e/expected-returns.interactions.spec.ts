@@ -70,12 +70,33 @@ test('renders expected returns queue, paginates cleanly and passes a11y', async 
     'Trang 2/2 · 55 kiện chờ nhập hoàn'
   );
   await expect(page.getByRole('row', { name: /RET000003/ })).toBeVisible();
-  expect(seen.map((u) => u.search)).toEqual(['?page=1&page_size=50', '?page=2&page_size=50']);
+  await expect(page).toHaveURL(/\?page=2$/);
+  await page.goBack();
+  await expect(page.getByTestId('expected-returns-summary')).toHaveText(
+    'Trang 1/2 · 55 kiện chờ nhập hoàn'
+  );
+  expect(seen.map((u) => u.search)).toEqual([
+    '?page=1&page_size=50',
+    '?page=2&page_size=50',
+    '?page=1&page_size=50',
+  ]);
 });
 
 test('shows empty state when queue has zero parcels', async ({ page }) => {
   await serve(page, () => pageReply([], 1, 50, 0), options);
-  await expect(page.getByTestId('expected-returns-empty')).toBeVisible();
+  const empty = page.getByTestId('expected-returns-empty');
+  await expect(empty).toBeVisible();
+  await expect(empty.getByRole('link', { name: 'Quét hàng hoàn' })).toHaveCount(0);
+});
+
+test('offers scanning when the session grants shipment:receive_return', async ({ page }) => {
+  await serve(page, () => pageReply([], 1, 50, 0), {
+    ...options,
+    permissions: ['shipment:receive_return'],
+  });
+  await expect(
+    page.getByTestId('expected-returns-empty').getByRole('link', { name: 'Quét hàng hoàn' })
+  ).toHaveAttribute('href', '/returns/scan');
 });
 
 test('drops malformed row and recovers cleanly on retry', async ({ page }) => {

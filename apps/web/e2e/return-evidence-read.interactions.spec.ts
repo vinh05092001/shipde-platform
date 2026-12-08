@@ -1,3 +1,4 @@
+import { checkInfoHint } from './info-hint';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -373,6 +374,11 @@ test('browses paginated RETURN list, filters by return ref, inspects metadata vi
 
   // Trigger reload so custom multi-page stub is used.
   await expect(page.getByTestId('evidence-read-panel')).toBeVisible();
+  await checkInfoHint(
+    page,
+    'Thông tin: Bằng chứng đã lưu',
+    /Trong phạm vi kho và chi nhánh của bạn/
+  );
   await page.getByTestId('evidence-refresh').click();
   await expect(page.getByTestId('evidence-list-summary')).toContainText('1 / 21');
   await expect(page.getByTestId('evidence-list-summary')).toContainText('Trang 1 / 2');

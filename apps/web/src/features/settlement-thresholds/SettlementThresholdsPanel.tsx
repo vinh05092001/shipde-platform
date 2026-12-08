@@ -1,7 +1,8 @@
 'use client';
 
+import { InfoHint } from '@/components/ui/InfoHint';
+
 import type { SettlementThreshold } from '@shipde/contracts';
-import { Info } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   CorrelationId,
@@ -327,13 +328,11 @@ function SettlementThresholdsContent({
           aria-labelledby="create-threshold-heading"
           className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs"
         >
-          <h2
-            id="create-threshold-heading"
-            title="Bản nháp chỉ có hiệu lực khi người khác phê duyệt."
-            className="text-base font-semibold text-slate-900"
-          >
-            Tạo bản nháp
-          </h2>
+          <InfoHint label="Tạo bản nháp" hint="Bản nháp chỉ có hiệu lực khi người khác phê duyệt.">
+            <h2 id="create-threshold-heading" className="text-base font-semibold text-slate-900">
+              Tạo bản nháp
+            </h2>
+          </InfoHint>
           <form onSubmit={handleCreateSubmit} className="mt-4 space-y-3" noValidate>
             <div>
               <label
@@ -424,13 +423,14 @@ function SettlementThresholdsContent({
           aria-labelledby="effective-threshold-heading"
           className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs"
         >
-          <h2
-            id="effective-threshold-heading"
-            title="Phiên bản đã duyệt gần nhất, có hiệu lực từ ngày tra cứu trở về trước."
-            className="text-base font-semibold text-slate-900"
+          <InfoHint
+            label="Ngưỡng hiệu lực"
+            hint="Phiên bản đã duyệt gần nhất, có hiệu lực từ ngày tra cứu trở về trước."
           >
-            Ngưỡng hiệu lực
-          </h2>
+            <h2 id="effective-threshold-heading" className="text-base font-semibold text-slate-900">
+              Ngưỡng hiệu lực
+            </h2>
+          </InfoHint>
           <form onSubmit={handleEffectiveLookup} className="mt-4 space-y-3" noValidate>
             <div>
               <label
@@ -511,13 +511,14 @@ function SettlementThresholdsContent({
       >
         <div className="flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 pb-4">
           <div>
-            <h2
-              id="threshold-versions-heading"
-              title="Theo tài khoản hãng, phiên bản mới nhất trước."
-              className="text-base font-semibold text-slate-900"
-            >
-              Phiên bản
-            </h2>
+            <InfoHint label="Phiên bản" hint="Theo tài khoản hãng, phiên bản mới nhất trước.">
+              <h2
+                id="threshold-versions-heading"
+                className="text-base font-semibold text-slate-900"
+              >
+                Phiên bản
+              </h2>
+            </InfoHint>
           </div>
           <form
             onSubmit={handleFilterSubmit}
@@ -662,14 +663,10 @@ export function SettlementThresholdsPanel() {
     <SessionScreen
       title="Ngưỡng chuyển khoản"
       navigation={
-        <p
-          role="note"
-          title="BR-MIS-01: kiểm tra một lần theo tài khoản hãng, trên tổng đợt cộng số dư chuyển kỳ. 0 ₫ = không giữ lại."
-          className="inline-flex items-center gap-1.5 text-xs text-(--text-secondary)"
-        >
-          <Info aria-hidden="true" className="h-3.5 w-3.5" />
-          Áp dụng theo tài khoản hãng
-        </p>
+        <InfoHint
+          label="Cách áp dụng"
+          hint="Kiểm tra một lần theo tài khoản hãng, trên tổng đợt cộng số dư chuyển kỳ. 0 ₫ = không giữ lại."
+        />
       }
     >
       {(token, onSessionInvalid) => (

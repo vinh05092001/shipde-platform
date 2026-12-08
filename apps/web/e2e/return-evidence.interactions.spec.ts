@@ -1,3 +1,4 @@
+import { checkInfoHint } from './info-hint';
 import { createHash } from 'node:crypto';
 import { test, expect, type Route } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
@@ -27,6 +28,11 @@ test('uploads one PNG once with its checksum; Enter and clicks are ignored while
   page,
 }) => {
   await expect(page.getByTestId('evidence-panel')).toBeVisible();
+  await checkInfoHint(
+    page,
+    'Thông tin: Tải bằng chứng',
+    /PNG, JPEG, WebP hoặc PDF tĩnh, tối đa 10 MB/
+  );
   const axe = await new AxeBuilder({ page }).include('[data-testid="evidence-panel"]').analyze();
   expect(axe.violations).toEqual([]);
   await submit(page);
