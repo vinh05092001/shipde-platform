@@ -1008,3 +1008,53 @@ test('AC-IMP-04-26: StatementResult batches and row issues stay readable at 390p
   const desktopAxe = await new AxeBuilder({ page }).include('main').analyze();
   expect(desktopAxe.violations).toEqual([]);
 });
+
+test('event audit 08/12: a double activation of "Mở bản" and "Xem thêm" sends one read each', async ({
+  page,
+}) => {
+  let listReads = 0;
+  let openReads = 0;
+  const page1 = {
+    items: [makeSummaryPayload('STAGED', { id: IMPORT_1, revision: 2 })],
+    next_cursor: 'cursor-2',
+  };
+  const page2 = {
+    items: [makeSummaryPayload('STAGED', { id: IMPORT_2, revision: 1 })],
+    next_cursor: null,
+  };
+  h.listImports = [
+    async (route) => {
+      listReads += 1;
+      const more = new URL(route.request().url()).searchParams.has('cursor');
+      await route.fulfill({
+        json: { data: more ? page2 : page1, meta: { correlation_id: 'corr-hist' } },
+      });
+    },
+  ];
+  h.getImports = [
+    async (route) => {
+      openReads += 1;
+      await route.fulfill({
+        json: {
+          data: makeImportPayload('STAGED', { id: IMPORT_1, revision: 2 }),
+          meta: { correlation_id: 'corr-open' },
+        },
+      });
+    },
+  ];
+  await openPage(page, h);
+  const hist = historyRegion(page);
+  await hist.getByLabel('Mã tài khoản hãng (UUID)').fill(ACCOUNT);
+  await hist.getByRole('button', { name: 'Xem lịch sử' }).click();
+  await expect(hist.getByTestId('history-row')).toHaveCount(1);
+  const twice = (button: HTMLButtonElement) => {
+    button.click();
+    button.click();
+  };
+  await hist.getByTestId('history-more').evaluate(twice);
+  await expect(hist.getByTestId('history-row')).toHaveCount(2);
+  expect(listReads).toBe(2);
+  await hist.getByRole('button', { name: 'Mở bản 2' }).evaluate(twice);
+  await expect(hist.getByTestId('statement-promotion-section')).toBeVisible();
+  expect(openReads).toBe(1);
+});
