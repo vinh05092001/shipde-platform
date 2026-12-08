@@ -6,7 +6,7 @@
 |---|---|
 | Work Item ID | FEAT-ADM-FINANCE |
 | Feature ID | FEAT-ADM-FINANCE |
-| Status | READY_FOR_AUTHOR |
+| Status | READY_FOR_CODEX |
 | Delivery order | 413 |
 | Dependencies | FEAT-BIL-01, FEAT-BIL-02 |
 | Assigned author | Codex, local author delegated by operator |
@@ -34,8 +34,11 @@ Base 6c0786f09a7d314e91d258fac3ce5e10acb5e4d4 in 1208-ui-admin-finance. Reuse ap
 
 ## Verify & RED
 
-Run `bun test ./src/admin-finance/preview.supertest.spec.ts` from apps/api with a migrated disposable PostgreSQL database. The unimplemented route returns 404. Run the admin-finance interaction spec before adding the page.
+Before implementation, `bun test ./src/admin-finance/preview.supertest.spec.ts` returned 404 for the expected 401 and 200 cases against migrated PostgreSQL. The unit suite could not import the presenter. The Playwright journey could not resolve the finance page.
 
 ## Verification
 
-Focused unit/HTTP/PostgreSQL and Playwright suites, before/after desktop and mobile captures, contract generation and drift check, affected typechecks and lint, diff and secret scans. Independent review follows local author handoff.
+- API and BIL compatibility: 12 passing tests across the two finance and two usage-statement suites. Reconciliation covered a change in price between original charge and waiver, a blocked reader during concurrent reinstatement, an excluded shop, zero and missing prices, and a bank-backed carrier transfer. The injected database failure returned a redacted, retryable 503.
+- Browser: four passing Chromium journeys using `bun run test:interactions admin-finance.interactions --workers=1`. The shell obtained its finance entry from the live operator profile. Fixtures covered loading, coverage states, failure and retry, keyboard focus, URL history, empty-month recovery, and replacement or expiry of the session.
+- Visual proof: `C:/Users/gumac/AI/shipde-ops/shots/1208-wave/admin-finance/{before,after}-{1440,390}.png`. Before captures show the absent route on the reference preview. After captures used this checkout's Next app, Nest API and an isolated PostgreSQL database with synthetic usage. Both widths passed the overflow check and the WCAG A/AA Axe scan.
+- The OpenAPI contract generated and checked cleanly. Local author handoff is on the assigned branch. Independent review and CI follow publication by the operator.

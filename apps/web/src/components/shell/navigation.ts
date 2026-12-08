@@ -498,7 +498,17 @@ export interface RoleConfiguration {
   is_system: boolean;
   permissions: { code: string }[];
 }
+export const platformFinanceTarget: NavTarget = {
+  id: 'admin-finance',
+  label: 'Tài chính',
+  href: '/admin/finance',
+  group: 'Quản trị Ship Dễ',
+  icon: Banknote,
+  permissions: [],
+};
 export interface ShellProfile {
+  merchant_id?: string | null;
+  status?: string;
   role: string;
   custom_role_id?: string | null;
 }
