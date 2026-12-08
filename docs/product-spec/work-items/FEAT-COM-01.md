@@ -223,4 +223,3 @@ bash "$heavy" bun run build &&
 ### Follow-up receipt (2026-12-08)
 
 - `2026-12-08` (PR #1300): Added spreadsheet formula injection neutralization (`sanitizeCsvFormula`, `escapeCsvCell`, `buildShipmentsCsv`) to `ShipmentListTab.tsx` CSV export with unit tests.
-
