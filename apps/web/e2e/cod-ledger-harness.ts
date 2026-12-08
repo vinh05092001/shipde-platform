@@ -198,11 +198,19 @@ export function registerLedgerHarness(app = LEDGER_APP) {
 export async function serve(
   page: Page,
   answer: (url: URL, route: Route) => unknown,
-  options: { list?: string; at?: string; match?: RegExp } = {}
+  options: {
+    list?: string;
+    at?: string;
+    match?: RegExp;
+    /** The shell role's permission codes (default: the accountant's review permission). */
+    permissions?: string[];
+    /** The shell's /me profile (default: an ACCOUNTANT). */
+    me?: Record<string, unknown>;
+  } = {}
 ) {
   const seen: URL[] = [];
   await page.route(`${ORIGIN}/api/v1/me`, (route) =>
-    route.fulfill({ json: { data: { role: 'ACCOUNTANT' } } })
+    route.fulfill({ json: { data: options.me ?? { role: 'ACCOUNTANT' } } })
   );
   await page.route(`${ORIGIN}/api/v1/roles`, (route) =>
     route.fulfill({
@@ -213,7 +221,9 @@ export async function serve(
               id: 'r1',
               code: 'ACCOUNTANT',
               is_system: true,
-              permissions: [{ code: 'reconciliation:run_review_audit' }],
+              permissions: (options.permissions ?? ['reconciliation:run_review_audit']).map(
+                (code) => ({ code })
+              ),
             },
           ],
         },
