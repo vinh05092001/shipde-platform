@@ -198,3 +198,7 @@ Review record:
 ## Residual limitations
 
 Since A2 the bank leg shows what confirmed allocations prove; a shipment in a partly paid batch shows no received amount until the batch is fully evidenced, and per-carrier bank figures are not given. Batch rows carry the statement's stored processing status, not a carrier transfer status (FEAT-BAT-02). The HTTP + PostgreSQL suite was not executed locally.
+
+## Carrier filter and URL verification
+
+The 08/12 UI cross-check found that choosing a carrier on `/reconciliation/cod-dashboard` sent no request until "Xem số liệu" was pressed, and that the window and carrier were lost on reload, Back and Forward. Choosing a carrier now applies at once through the existing `carrier_code` parameter of `GET /api/v1/cod-ledger/dashboard` (server-side filter; typed dates still wait for "Xem số liệu"). An answered query is written to the URL as `from`, `to` and `carrier_code`, unrelated parameters are kept, invalid dates and unknown carriers open as empty, Back/Forward restore the query, and "Xóa bộ lọc" appears while any filter is set. `apps/web/e2e/cod-dashboard.interactions.spec.ts` covers the carrier choice, Back/Forward, clearing and opening a filtered URL with invalid and unrelated parameters (CI Chromium); `apps/web/src/tests/cod-dashboard-decode.test.ts` covers the URL reader and writer (8 pass). Web typecheck and targeted lint/format passed locally.

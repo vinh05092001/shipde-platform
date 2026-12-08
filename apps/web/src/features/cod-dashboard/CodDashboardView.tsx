@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import {
   CorrelationId,
@@ -33,12 +33,15 @@ export function CodDashboardView({
   token: string;
   onSessionInvalid: (session: LedgerSession, correlationId: string | null) => void;
 }) {
-  const { query, apply, reset, retry, loading, data, failure } = useCodDashboard(
-    token,
-    onSessionInvalid
-  );
   // Inputs show the user's edits over the answered window, so the server default fills them (D10).
   const [draft, setDraft] = useState<Draft>(UNTOUCHED);
+  // Back/Forward restore the query from the URL, so the inputs drop their edits.
+  const clearDraft = useCallback(() => setDraft(UNTOUCHED), []);
+  const { query, apply, reset, retry, loading, data, failure } = useCodDashboard(
+    token,
+    onSessionInvalid,
+    clearDraft
+  );
   const dashboard = data?.dashboard ?? null;
   const from = draft.from ?? dashboard?.from ?? query.from;
   const to = draft.to ?? dashboard?.to ?? query.to;
@@ -60,6 +63,14 @@ export function CodDashboardView({
     setDraft(UNTOUCHED);
     reset();
   };
+  const filtered = Boolean(
+    query.from ||
+      query.to ||
+      query.carrier ||
+      draft.from !== null ||
+      draft.to !== null ||
+      draft.carrier !== null
+  );
 
   return (
     <div className="space-y-6">
@@ -94,9 +105,12 @@ export function CodDashboardView({
           <select
             className="modern-input"
             value={carrier}
-            onChange={(event) =>
-              setDraft({ ...draft, carrier: event.target.value as CarrierFilter })
-            }
+            onChange={(event) => {
+              // A carrier choice applies at once; dates still wait for "Xem số liệu" (typing).
+              const next = event.target.value as CarrierFilter;
+              setDraft({ ...draft, carrier: next });
+              apply({ from: draft.from ?? query.from, to: draft.to ?? query.to, carrier: next });
+            }}
           >
             <option value="">Tất cả hãng</option>
             {CARRIERS.map((code) => (
@@ -109,6 +123,11 @@ export function CodDashboardView({
         <button type="submit" className="btn-primary" disabled={loading}>
           Xem số liệu
         </button>
+        {filtered && (
+          <button type="button" className="btn-secondary" onClick={resetWindow}>
+            Xóa bộ lọc
+          </button>
+        )}
       </form>
 
       {loading ? (
