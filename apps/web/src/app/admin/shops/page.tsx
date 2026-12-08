@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/context/AuthContext';
 import {
@@ -169,6 +169,7 @@ export function AdminShopsView({
   onRefresh,
   onCreateSubmit,
 }: AdminShopsViewProps) {
+  const searchInputRef = useRef<HTMLInputElement>(null);
   // AC-ADMIN-15: Signed-out or non-admin users reach the forbidden state immediately on first paint
   // before any loading skeleton or in-flight state
   if (!isAuthenticated || !user || !isPlatformAdmin) {
@@ -509,7 +510,8 @@ export function AdminShopsView({
               </div>
             </div>
             <button
-              onClick={() => onRefresh && onRefresh()}
+              type="button"
+              onClick={onRefresh}
               className="text-xs font-semibold px-3 py-1.5 bg-red-100 text-red-800 hover:bg-red-200 rounded-md transition-colors"
             >
               Thử lại
@@ -522,7 +524,9 @@ export function AdminShopsView({
           <div className="relative flex-1">
             <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
+              ref={searchInputRef}
               type="text"
+              aria-label="Tìm cửa hàng theo tên hoặc mã"
               value={searchQuery}
               onChange={(e) => setSearchQuery && setSearchQuery(e.target.value)}
               placeholder="Tìm kiếm theo tên cửa hàng hoặc mã cửa hàng..."
@@ -534,7 +538,8 @@ export function AdminShopsView({
         {/* Shop List Section */}
         {isLoading ? (
           /* Loading State */
-          <div data-testid="state-loading" className="space-y-4">
+          <div data-testid="state-loading" role="status" className="space-y-4">
+            <span className="sr-only">Đang tải danh sách cửa hàng</span>
             {[1, 2, 3].map((i) => (
               <div
                 key={i}
@@ -558,18 +563,42 @@ export function AdminShopsView({
               <Store className="w-8 h-8" />
             </div>
             <h3 className="text-base font-semibold text-slate-900 mb-1">
-              Chưa có cửa hàng nào được khởi tạo
+              {searchQuery.trim()
+                ? 'Không tìm thấy cửa hàng phù hợp'
+                : 'Chưa có cửa hàng nào được khởi tạo'}
             </h3>
-            <p className="text-sm text-slate-500 max-w-sm mx-auto mb-6">
-              Hệ thống chưa có shop nào. Bấm nút bên dưới để khởi tạo tài khoản cửa hàng đầu tiên.
-            </p>
-            <button
-              onClick={() => setShowCreateModal && setShowCreateModal(true)}
-              className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-sm transition-colors"
-            >
-              <Plus className="w-4 h-4" />
-              Khởi tạo cửa hàng ngay
-            </button>
+            {searchQuery.trim() ? (
+              <>
+                <p className="text-sm text-slate-500 max-w-sm mx-auto mb-6">
+                  Thử tên hoặc mã khác, hoặc xóa từ khóa để xem danh sách cửa hàng.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery?.('');
+                    searchInputRef.current?.focus();
+                  }}
+                  className="inline-flex items-center gap-2 rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  Xóa tìm kiếm
+                </button>
+              </>
+            ) : (
+              <>
+                <p className="text-sm text-slate-500 max-w-sm mx-auto mb-6">
+                  Hệ thống chưa có shop nào. Bấm nút bên dưới để khởi tạo tài khoản cửa hàng đầu
+                  tiên.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setShowCreateModal?.(true)}
+                  className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-sm transition-colors"
+                >
+                  <Plus className="w-4 h-4" />
+                  Khởi tạo cửa hàng ngay
+                </button>
+              </>
+            )}
           </div>
         ) : (
           /* Shop Cards / Table (Success State) */
@@ -667,16 +696,37 @@ export function AdminShopsView({
   );
 }
 
+type ShopListRequest = {
+  token: string;
+  adminId: string;
+  revision: number;
+};
+
+type ShopListResult = ShopListRequest &
+  ({ status: 'success'; shops: ShopRecord[] } | { status: 'error' | 'forbidden' });
+
 export default function AdminShopsPage() {
   const { user, token, isAuthenticated, isHydrating } = useAuth();
 
   const isPlatformAdmin = Boolean(user && (user.role as string) === 'PLATFORM_ADMIN');
-
+  const adminId = isAuthenticated && isPlatformAdmin ? user?.id : undefined;
   const [showCreateModal, setShowCreateModal] = useState(false);
-  const [shops, setShops] = useState<ShopRecord[]>([]);
-  const [isLoading, setIsLoading] = useState(false);
-  const [listError, setListError] = useState<string | null>(null);
-  const [searchQuery, setSearchQuery] = useState('');
+  const [listResult, setListResult] = useState<ShopListResult | null>(null);
+  const [{ query: searchQuery, revision }, setListRequest] = useState({ query: '', revision: 0 });
+  const currentListResult =
+    listResult?.token === token &&
+    listResult?.adminId === adminId &&
+    listResult.revision === revision
+      ? listResult
+      : null;
+
+  const refreshShops = () => {
+    setListRequest((current) => ({ ...current, revision: current.revision + 1 }));
+  };
+
+  const updateSearch = (query: string) => {
+    setListRequest((current) => ({ query, revision: current.revision + 1 }));
+  };
 
   const [merchantName, setMerchantName] = useState('');
   const [fullName, setFullName] = useState('');
@@ -688,39 +738,43 @@ export default function AdminShopsPage() {
   const [createError, setCreateError] = useState<string | null>(null);
   const [createdSuccess, setCreatedSuccess] = useState<CreatedShopSuccessData | null>(null);
 
-  const fetchShops = useCallback(async () => {
-    setIsLoading(true);
-    setListError(null);
-    try {
-      const res = await fetch(`/api/admin/shops?search=${encodeURIComponent(searchQuery)}`, {
-        headers: {
-          Accept: 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-      });
-
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        throw new Error(
-          errData?.error?.message || `Lỗi tải danh sách cửa hàng (HTTP ${res.status})`
-        );
-      }
-
-      const json = await res.json();
-      setShops(json?.data?.shops || []);
-    } catch (err: any) {
-      setListError(err.message || 'Không thể kết nối đến máy chủ');
-    } finally {
-      setIsLoading(false);
-    }
-  }, [searchQuery, token]);
-
   useEffect(() => {
-    if (isAuthenticated && user && isPlatformAdmin) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- initial fetch
-      void fetchShops();
-    }
-  }, [isAuthenticated, user, isPlatformAdmin, fetchShops]);
+    if (!token || !adminId) return;
+
+    const controller = new AbortController();
+    const { signal } = controller;
+    const request = { token, adminId, revision };
+    const loadShops = async () => {
+      try {
+        const params = new URLSearchParams({ search: searchQuery });
+        const response = await fetch('/api/admin/shops?' + params, {
+          headers: { Accept: 'application/json', Authorization: 'Bearer ' + token },
+          signal,
+        });
+        if (response.status === 401 || response.status === 403) {
+          if (!signal.aborted) setListResult({ ...request, status: 'forbidden' });
+          return;
+        }
+        if (!response.ok) {
+          if (!signal.aborted) setListResult({ ...request, status: 'error' });
+          return;
+        }
+
+        const json = await response.json();
+        if (signal.aborted) return;
+        const shops = json?.data?.shops;
+        setListResult(
+          Array.isArray(shops)
+            ? { ...request, status: 'success', shops }
+            : { ...request, status: 'error' }
+        );
+      } catch {
+        if (!signal.aborted) setListResult({ ...request, status: 'error' });
+      }
+    };
+    void loadShops();
+    return () => controller.abort();
+  }, [adminId, revision, searchQuery, token]);
 
   const handleCreateShop = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -772,7 +826,7 @@ export default function AdminShopsPage() {
       setPassword('');
       setFormErrors({});
 
-      void fetchShops();
+      refreshShops();
     } catch (err: any) {
       setCreateError(err.message || 'Lỗi khi khởi tạo cửa hàng');
     } finally {
@@ -784,13 +838,17 @@ export default function AdminShopsPage() {
     <AdminShopsView
       isAuthenticated={isAuthenticated}
       user={user}
-      isPlatformAdmin={isPlatformAdmin}
+      isPlatformAdmin={Boolean(adminId) && currentListResult?.status !== 'forbidden'}
       isHydrating={isHydrating}
-      shops={shops}
-      isLoading={isLoading}
-      listError={listError}
+      shops={currentListResult?.status === 'success' ? currentListResult.shops : []}
+      isLoading={!currentListResult}
+      listError={
+        currentListResult?.status === 'error'
+          ? 'Không tải được danh sách cửa hàng. Hãy thử lại.'
+          : null
+      }
       searchQuery={searchQuery}
-      setSearchQuery={setSearchQuery}
+      setSearchQuery={updateSearch}
       showCreateModal={showCreateModal}
       setShowCreateModal={setShowCreateModal}
       merchantName={merchantName}
@@ -807,7 +865,7 @@ export default function AdminShopsPage() {
       formErrors={formErrors}
       createError={createError}
       createdSuccess={createdSuccess}
-      onRefresh={fetchShops}
+      onRefresh={refreshShops}
       onCreateSubmit={handleCreateShop}
     />
   );
