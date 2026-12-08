@@ -117,7 +117,7 @@ test('explicit logout revokes only the current session and clears browser authen
   await expect(page.getByRole('button', { name: 'Đang đăng xuất' })).toBeDisabled();
   await expect.poll(() => revoked).toEqual([currentSessionId]);
   release();
-  await expect(page.getByRole('button', { name: 'Đăng Nhập', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Đăng nhập', exact: true })).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
   expect(revoked).toEqual([currentSessionId]);
 });
@@ -132,7 +132,7 @@ test('explicit logout clears browser authentication when server revocation canno
   await page.goto('/');
   await page.locator('summary').click();
   await page.getByRole('button', { name: 'Đăng xuất', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Đăng Nhập', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Đăng nhập', exact: true })).toBeVisible();
   const notice = page.getByRole('alert').filter({
     hasText: 'Chưa xác nhận máy chủ đã thu hồi phiên này',
   });

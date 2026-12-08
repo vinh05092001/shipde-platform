@@ -162,7 +162,7 @@ async function openChallenge(page: Page) {
 
 async function openRecovery(page: Page) {
   await openChallenge(page);
-  await page.getByRole('button', { name: /Sử dụng mã dự phòng/ }).focus();
+  await page.getByRole('button', { name: 'Dùng mã dự phòng' }).focus();
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('mfa-recovery-form')).toBeVisible();
   await expect(page.locator('#mfa-recovery-code')).toBeFocused();

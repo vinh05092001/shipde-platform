@@ -33,7 +33,7 @@ test('AC-COM-09-09: a setup-only session sees no notices or count, only the way 
   await page.getByPlaceholder('email@cuahang.vn hoặc 09xx.xxx.xxx').fill('setup@example.test');
   await page.getByPlaceholder('••••••••').fill('fixture-password');
   const login = page.waitForResponse(/\/auth\/login$/);
-  await page.getByRole('button', { name: 'Đăng Nhập', exact: true }).click();
+  await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
   await login;
   await expect
     .poll(() => page.evaluate(() => localStorage.getItem('shipde_token')))

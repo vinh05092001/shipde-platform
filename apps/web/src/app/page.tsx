@@ -7,6 +7,7 @@ import { ShellPermissions, ShellTargets } from '@/components/shell/AppShell';
 import { overviewEntryRedirect } from '@/components/overview-entry';
 import { LoginView } from '@/components/auth/LoginView';
 import { RegisterView } from '@/components/auth/RegisterView';
+import { landingPathForRole, takeSignIn } from '@/components/auth/landing';
 import { UIExceptionItem, UIDiscrepancyItem, UIClaimItem } from '@/components/types';
 import {
   MASTER_SHIPMENTS,
@@ -124,9 +125,23 @@ export default function ShipDeConsoleApp() {
 
   const searchParams = useSearchParams();
   const pathname = usePathname();
-  const currentRole = user?.role || 'OWNER';
-  const targets = React.useContext(ShellTargets);
   const router = useRouter();
+  const currentRole = user?.role || 'OWNER';
+  const platformAdmin = isAuthenticated && String(user?.role) === 'PLATFORM_ADMIN';
+
+  // A sign-in on this route opens the role's first page. Platform Admin has no shop
+  // console here, so it always moves to the admin area instead of a 403 navigation.
+  const targets = React.useContext(ShellTargets);
+  useEffect(() => {
+    if (isHydrating || !isAuthenticated) return;
+    const signedIn = takeSignIn();
+    if (platformAdmin) {
+      router.replace(landingPathForRole(user?.role));
+      return;
+    }
+    // A shop role only moves after sign-in when its shell actually grants /dashboard.
+    if (signedIn && targets.some(({ href }) => href === '/dashboard')) router.replace('/dashboard');
+  }, [isHydrating, isAuthenticated, platformAdmin, user?.role, router, targets]);
   // FEAT-COM-01: signed-in overview entry points open the scoped /dashboard; signed-out stays at /.
   const overviewTarget =
     pathname === '/' ? overviewEntryRedirect(searchParams.get('view'), targets) : null;
@@ -347,7 +362,7 @@ export default function ShipDeConsoleApp() {
   }
 
   // The shell owns recovery when navigation is unavailable or has no grants.
-  if (noConsoleAccess) return null;
+  if (noConsoleAccess || platformAdmin) return null;
   // Do not flash the fixture-backed legacy overview while /dashboard loads.
   if (overviewTarget) return null;
 
