@@ -8,6 +8,7 @@ import {
   Param,
   Post,
   Req,
+  Header,
   HttpCode,
   HttpStatus,
   UseGuards,
@@ -28,6 +29,7 @@ export class SessionController {
 
   /** GET /api/v1/sessions — List active sessions for current user */
   @Get()
+  @Header('Cache-Control', 'private, no-store')
   async list(@Req() req: any) {
     const userId = req.userId as string;
     const merchantId = req.merchantId as string;
@@ -38,6 +40,7 @@ export class SessionController {
 
   /** DELETE /api/v1/sessions/:sessionId — Revoke a single session */
   @Delete(':sessionId')
+  @Header('Cache-Control', 'private, no-store')
   @HttpCode(HttpStatus.OK)
   async revoke(@Param('sessionId', SessionIdPipe) sessionId: string, @Req() req: any) {
     const userId = req.userId as string;
@@ -49,6 +52,7 @@ export class SessionController {
 
   /** POST /api/v1/sessions/revoke-all — Revoke all sessions (logout everywhere) */
   @Post('revoke-all')
+  @Header('Cache-Control', 'private, no-store')
   @HttpCode(HttpStatus.OK)
   async revokeAll(@Body() dto: RevokeAllDto, @Req() req: any) {
     const userId = req.userId as string;
@@ -68,6 +72,7 @@ export class SessionController {
 
   /** PATCH /api/v1/sessions/:sessionId/heartbeat — Update last activity */
   @Patch(':sessionId/heartbeat')
+  @Header('Cache-Control', 'private, no-store')
   async heartbeat(@Param('sessionId', SessionIdPipe) sessionId: string, @Req() req: any) {
     const userId = req.userId as string;
     const merchantId = req.merchantId as string;
