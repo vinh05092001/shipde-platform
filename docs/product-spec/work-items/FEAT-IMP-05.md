@@ -273,4 +273,3 @@ Imports and lines can be read (A2). A3 promotes a STAGED import into `bank_trans
 ### Follow-up receipt (2026-12-08)
 
 - `2026-12-08` (PR #1298): Bound Load More pagination in `BankStatementsPanel.tsx` to `appliedFilters` instead of unsubmitted draft form inputs, with Chromium Playwright regression coverage.
-
