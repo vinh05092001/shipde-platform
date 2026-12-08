@@ -190,3 +190,8 @@ AC-SESS-22 follow-up: the original shell failed the browser case for pending ser
 1. **Canonical Error Catalog Alignment:** `docs/product-spec/docs/05-api-integrations/ERROR-IDEMPOTENCY-RETRY.md` does not catalog `SESSION_NOT_FOUND`, `SESSION_NOT_ACTIVE`, or `SESSION_INVALID`. While implemented and tested in OpenAPI contracts, formal catalog inclusion requires product sign-off.
 2. **UI Surface Specification:** `docs/product-spec/docs/03-ux/SCREEN-SPECIFICATIONS.md` does not define a dedicated `SCR-SESS-*` screen specification. Remote device sessions currently exist only as an in-memory prototype subtab in `apps/web/src/components/UserManagementTab.tsx`. Product guidance is required on whether `FEAT-AUTH-06` delivers a standalone `/settings/sessions` route or defers the UI surface to `FEAT-USR-01`.
 3. **Explicit Refresh Token Endpoint:** Current specs use heartbeat to update `last_active_at`, but whether a sliding token exchange (`POST /sessions/refresh`) is required alongside the compact stateless access token is not specified in `openapi.yaml`.
+
+### Follow-up receipt (2026-12-08)
+
+- `2026-12-08` (PR #1301): Added `@Header('Cache-Control', 'private, no-store')` directly on all four `SessionController` origin endpoints with unit test coverage.
+
