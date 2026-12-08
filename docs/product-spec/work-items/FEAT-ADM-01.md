@@ -8,15 +8,15 @@
 | Feature ID | `FEAT-ADM-01` |
 | Status | `READY_FOR_CODEX` |
 | Delivery order | 130, S11, EPIC-REPORT (Reporting, billing and administration) |
-| Dependencies | `TASK-FOUND-04` (MERGED). Uses the merged carrier catalog tables (`FEAT-CAR-01`), sessions (`FEAT-AUTH-06`) and the PLATFORM_ADMIN role (`FEAT-AUTH-02`). Depends on no open branch. |
-| Assigned author | `CODEX` (A3 assigned 2026-12-06; platform overview assigned 2026-12-08) |
+| Dependencies | `TASK-FOUND-04` (MERGED). Uses the merged carrier catalog tables (`FEAT-CAR-01`), sessions (`FEAT-AUTH-06`) and the PLATFORM_ADMIN role (`FEAT-AUTH-02`). The finance usage slice reads the billing ledger of `FEAT-BIL-01` and `FEAT-BIL-02`. Depends on no open branch. |
+| Assigned author | `CODEX` (A3 assigned 2026-12-06; platform overview and finance usage assigned 2026-12-08) |
 | Difficulty | `L4` |
 | Reuse Decision | `IN_REPO` |
-| Risk | `HIGH` — this slice reads counts across the platform and requires an active, shopless administrator |
-| Allowed paths | Slice A3 paths under Author boundary and the platform overview slice below |
+| Risk | `HIGH` — the platform slices read counts and recorded billing usage across all shops and require an active, shopless administrator |
+| Allowed paths | Slice A3 paths under Author boundary and the platform overview and finance usage slices below |
 | Reviewer | Fresh independent high-tier cross-family review of the exact implementation head |
-| Branch | `feat/feat-adm-admin-overview` |
-| Pull Request | A1 #775, B #956, A2 #916, and B2 #1126 merged. A3 was authored on `feat/feat-adm-01-a3-catalog-publish`. Platform overview is local authoring. |
+| Branch | `feat/feat-adm-finance-usage-preview` |
+| Pull Request | A1 #775, B #956, A2 #916, and B2 #1126 merged. A3 was authored on `feat/feat-adm-01-a3-catalog-publish`. Platform overview #1316 merged from `feat/feat-adm-admin-overview`. Finance usage is #1319. |
 
 A1 was authored on `feat/feat-adm-01-a1` in `.worktrees/adm01-a1` at `3144d33b`, A2 in `.worktrees/adm01a2` at `0577cae1`, and B on `feat/feat-adm-01-b` in `.worktrees/adm01b` at `9fd7da06`.
 
@@ -37,6 +37,30 @@ Local verification from this checkout:
 - `bun test ./src/auth/admin-overview.supertest.spec.ts` in `apps/api` against a private migrated PostgreSQL 16 instance. Before the route existed the request returned 404 instead of the expected 401. After implementation the HTTP fixture suite passed, including pagination and the local-date boundaries.
 - `bun run playwright test e2e/feat-auth-02-admin-root-production.spec.ts --workers=1` in `apps/web` against the production build. Six cases cover KPIs, filters, paging, pending, empty, retry and denial. Both viewports pass the accessibility and horizontal overflow assertions. The suite saves screenshots in its test output.
 - API and web TypeScript checks, production web build, shell navigation test, OpenAPI generation/drift check and focused lint pass locally. Independent review and hosted CI are pending.
+
+## Platform finance usage slice — operator decision 2026-12-08
+
+Codex authored this slice on `feat/feat-adm-finance-usage-preview` in `.worktrees/1208-ui-admin-finance` from `6c0786f09a7d314e91d258fac3ce5e10acb5e4d4`. It was first registered as a separate `FEAT-ADM-FINANCE` item. That ID is not in the master feature catalog, so the slice belongs here as a platform administration read. The operator decision of 2026-12-08 authorizes an active shopless PLATFORM_ADMIN session to read recorded billing usage for all active shops, one Vietnam calendar month per request. The operator excluded export and tenant drill-down. The authority for the aggregate and UI is `8570cd792:docs/ai-audit/platform-admin-finance-preview.md`. DEC-009/010/012/015 and BR-BIL-01…03 govern ledger separation and billing grain.
+
+Allowed paths are `apps/api/src/admin-finance/**`, `apps/api/src/app.module.ts`, `apps/api/test-manifest/*-admin-finance.txt`, `apps/web/src/app/admin/finance/**`, the shell `AppShell.tsx` and `navigation.ts` with the shell navigation test, `apps/web/e2e/admin-finance.interactions.spec.ts`, additive OpenAPI and generated contracts, this item and its register entry.
+
+| Acceptance | Evidence |
+|---|---|
+| Authorize before validation, bind all joins to the active population, audit safely and disable caching. | HTTP and PostgreSQL fixtures, including denial and an excluded shop. |
+| Use half-open Vietnam months, original charge prices and deduplicated ledger identities. | Window boundary checks and a price change between original charge and waiver. |
+| Reconcile component amounts and signed units against A/B merchant statements. | Reconciliation fixtures against the usage statement. |
+| Distinguish empty, complete, partial and unpriced coverage. Bound numeric output and fail closed. Read consistently during concurrent adjustments. | Zero and missing prices, a blocked reader during concurrent reinstatement, and a redacted retryable 503 on database failure. |
+| Only billing sources contribute. Revenue, adjustments, costs and profit keep their unavailable reasons. | A bank-backed carrier transfer is excluded. Accounting figures return null with `SOURCE_ABSENT`. |
+| Admin navigation and month history reach a read-only Vietnamese summary with distinct pending, success, empty, session, forbidden and retry states. | Chromium journeys and Axe at 1440 and 390 pixels. |
+
+The read endpoint is `GET /api/v1/admin/finance/usage-preview`. The platform menu lists overview, shops, carrier catalog, background jobs and finance for an active shopless administrator.
+
+Local verification from this checkout:
+
+- `bun test ./src/admin-finance/preview.supertest.spec.ts` returned 404 for the expected 401 and 200 cases before implementation. Afterwards 12 tests passed across the two finance and two usage-statement suites against migrated PostgreSQL.
+- `bun run test:interactions admin-finance.interactions --workers=1` ran four passing Chromium journeys. They cover loading, coverage states, failure and retry, keyboard focus, URL history, empty-month recovery, and replacement or expiry of the session.
+- Screenshots are in `C:/Users/gumac/AI/shipde-ops/shots/1208-wave/admin-finance/{before,after}-{1440,390}.png`. Both widths passed the overflow check and the WCAG A/AA Axe scan.
+- The OpenAPI contract generated and checked without drift after the merge with #1316.
 
 ## Business outcome
 

@@ -558,11 +558,14 @@ export function AppShell({
           ? (await profileResponse.json()).data
           : undefined;
         if (profile?.role === 'PLATFORM_ADMIN') {
+          // Only an active, shopless platform session gets the platform menu; the API still decides.
+          const platformSession =
+            profile.merchant_id === null && profile.status?.trim().toLowerCase() === 'active';
           if (!abort.signal.aborted)
             setNavigation({
               token,
               permissions: [],
-              targets: profile.merchant_id === null ? getNavigation([], profile.role) : [],
+              targets: platformSession ? getNavigation([], profile.role) : [],
             });
           return;
         }
