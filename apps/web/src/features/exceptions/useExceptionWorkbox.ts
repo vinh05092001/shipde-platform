@@ -1,8 +1,14 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { RANGE_KEYS, readWorkboxFilters, workboxParams } from './filter-query';
 import type { Access } from './access-check';
-import type { WorkboxError, WorkboxFilters, WorkboxPage } from './exceptions-api';
+import {
+  PAGE_SIZE,
+  type WorkboxError,
+  type WorkboxFilters,
+  type WorkboxPage,
+} from './exceptions-api';
 import type { Lookup } from './session-end';
 import { type DenialHandlers, type Locked, checkAccess, nextLock, sendList } from './status-line';
 
@@ -11,6 +17,33 @@ export const NO_FILTERS: WorkboxFilters = { type: '', status: '' };
 interface Query {
   filters: WorkboxFilters;
   page: number;
+}
+function locationQuery(): Query {
+  const params = new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search);
+  const page = Number(params.get('page'));
+  return {
+    filters: readWorkboxFilters(params),
+    page: Number.isSafeInteger(page) && page > 0 ? page : 1,
+  };
+}
+function navigate(query: Query) {
+  const url = new URL(window.location.href);
+  for (const key of [
+    'page',
+    'type',
+    'status',
+    'carrier_code',
+    'warehouse_id',
+    'assigned_to',
+    'due_state',
+    ...RANGE_KEYS,
+  ])
+    url.searchParams.delete(key);
+  const params = workboxParams(query.filters, query.page, PAGE_SIZE);
+  params.delete('page_size');
+  if (query.page === 1) params.delete('page');
+  params.forEach((v, k) => url.searchParams.set(k, v));
+  if (url.href !== window.location.href) window.history.pushState(null, '', url);
 }
 type Result = { query: Query; page: WorkboxPage | null; error: WorkboxError | null };
 
@@ -34,7 +67,16 @@ export function useExceptionWorkbox(
     userId: string | null;
   } | null>(null);
   const access = checked?.attempt === accessAttempt ? checked.answer : null;
-  const [query, setQuery] = useState<Query>({ filters: NO_FILTERS, page: 1 });
+  const [query, setQuery] = useState<Query>(locationQuery);
+  const [historyVersion, setHistoryVersion] = useState(0);
+  useEffect(() => {
+    const restore = () => {
+      setQuery(locationQuery());
+      setHistoryVersion((n) => n + 1);
+    };
+    window.addEventListener('popstate', restore);
+    return () => window.removeEventListener('popstate', restore);
+  }, []);
   const [result, setResult] = useState<Result | null>(null);
   const [locked, setLocked] = useState<Locked | null>(null);
   const sessionInvalid = useRef(onSessionInvalid);
@@ -78,8 +120,12 @@ export function useExceptionWorkbox(
   }, [token, access, query, handlers]);
 
   const current = result?.query === query ? result : null;
-  const setFilters = useCallback((filters: WorkboxFilters) => setQuery({ filters, page: 1 }), []);
-  const setPage = useCallback((page: number) => setQuery((prev) => ({ ...prev, page })), []);
+  const changeQuery = (next: Query) => {
+    navigate(next);
+    setQuery(next);
+  };
+  const setFilters = (filters: WorkboxFilters) => changeQuery({ filters, page: 1 });
+  const setPage = (page: number) => changeQuery({ ...query, page });
   const retry = useCallback(() => {
     if (access === 'allowed') setQuery((prev) => ({ ...prev }));
     else setAccessAttempt((n) => n + 1);
@@ -88,6 +134,7 @@ export function useExceptionWorkbox(
   return {
     access,
     /** The access check's failure with its lookup code (review round 6). */
+    historyVersion,
     accessError: access !== null ? (checked?.error ?? null) : null,
     locked: locked?.error ?? null,
     /** The signed-in user's id once access is allowed, for the "Tôi phụ trách" owner filter. */

@@ -14,6 +14,7 @@ import {
   draftOf,
   isFiltered,
   parseRanges,
+  readWorkboxFilters,
   workboxParams,
 } from '@/features/exceptions/filter-query';
 import { ME_BODY, rolesBody } from './exception-access-fixtures';
@@ -74,6 +75,39 @@ test('AC-EXC-02-12: every applied filter is sent once under its D12 name, in D18
   assert.deepEqual(
     draftOf({ ...NONE, cod_min: 0, max_attempts: 3 }),
     draft({ cod_min: '0', max_attempts: '3' })
+  );
+});
+
+test('FEAT-COM-01: filters survive a shared link; unknown or invalid URL values are dropped', () => {
+  const all: WorkboxFilters = {
+    type: 'DELIVERY_FAIL',
+    status: 'OPEN',
+    carrier_code: 'GHN',
+    warehouse_id: '44444444-4444-4444-8444-444444444444',
+    assigned_to: UNASSIGNED,
+    due_state: 'OVERDUE',
+    max_age_hours: 168,
+    cod_min: 0,
+  };
+  assert.deepEqual(readWorkboxFilters(workboxParams(all, 3, 50)), all);
+  assert.deepEqual(readWorkboxFilters(new URLSearchParams('')), NONE);
+  assert.deepEqual(
+    readWorkboxFilters(
+      new URLSearchParams(
+        'type=NOPE&status=open&carrier_code=XYZ&due_state=LATE&warehouse_id=WH-1&assigned_to=bob'
+      )
+    ),
+    NONE
+  );
+  // An inverted or malformed range applies no range at all, as the form would refuse it.
+  assert.deepEqual(
+    readWorkboxFilters(new URLSearchParams('cod_min=5&cod_max=4&max_age_hours=24')),
+    NONE
+  );
+  assert.deepEqual(readWorkboxFilters(new URLSearchParams('max_age_hours=1e3')), NONE);
+  assert.deepEqual(
+    readWorkboxFilters(new URLSearchParams('assigned_to=' + SELF.toUpperCase())).assigned_to,
+    SELF.toLowerCase()
   );
 });
 

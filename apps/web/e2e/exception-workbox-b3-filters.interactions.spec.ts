@@ -26,10 +26,10 @@ test('applies lowercase warehouse_id and custom owner UUID filters, rejects inva
   await expect(page.getByTestId(`exception-row-${item(1).id}`)).toBeVisible();
   const countBeforeInvalid = seen.length;
 
-  await page.getByText('Kho, tuổi và số lần giao thất bại', { exact: true }).click();
+  await page.getByText('Thêm điều kiện', { exact: true }).click();
   await page.getByLabel('Mã kho').fill('WH-NOT-UUID');
   await page.getByLabel('Người xử lý', { exact: true }).selectOption('OTHER');
-  await page.getByRole('button', { name: 'Áp dụng lọc nâng cao', exact: true }).click();
+  await page.getByRole('button', { name: 'Áp dụng lọc', exact: true }).click();
   await expect(page.getByLabel('Mã người xử lý')).toBeFocused();
   await expect(page.getByLabel('Mã người xử lý')).toHaveAccessibleDescription(
     'Nhập đúng mã định danh người xử lý.'
@@ -46,7 +46,7 @@ test('applies lowercase warehouse_id and custom owner UUID filters, rejects inva
   await expect
     .poll(() => seen.at(-1)?.searchParams.toString())
     .toBe(`page=1&page_size=50&warehouse_id=${WH_ID}&assigned_to=${OTHER_OPERATOR_ID}`);
-  await expect(page.getByTestId(`exception-row-${item(1).id}`)).toContainText(OTHER_OPERATOR_ID);
+  await expect(page.getByTestId(`exception-row-${item(1).id}`)).toContainText('Đã phân công');
 
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 

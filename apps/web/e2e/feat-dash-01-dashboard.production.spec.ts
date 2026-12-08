@@ -222,9 +222,7 @@ for (const viewport of VIEWPORTS) {
 
       await page.keyboard.press('Enter');
       await expect(page).toHaveURL(/\/exceptions$/);
-      await expect(
-        page.getByRole('heading', { name: 'Hộp việc ngoại lệ giao hàng' })
-      ).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Ngoại lệ', exact: true })).toBeVisible();
       await expect(
         page.getByTestId('exception-row-00000000-0000-4000-8000-000000000001')
       ).toBeVisible();

@@ -138,7 +138,10 @@ async function openExceptions(page: Page, baseURL: string, opts: SetupOptions = 
       }
       if (
         url.origin === origin &&
-        (path === ROUTE_PATH || path.startsWith('/_next/static/') || request.headers().rsc === '1')
+        (path === ROUTE_PATH ||
+          path === '/__nextjs_font/geist-latin.woff2' ||
+          path.startsWith('/_next/static/') ||
+          request.headers().rsc === '1')
       ) {
         return route.continue();
       }
@@ -278,9 +281,7 @@ for (const viewport of [
       test.setTimeout(90_000);
       const { listQueries, problems } = await openExceptions(page, baseURL!);
 
-      await expect(
-        page.getByRole('heading', { name: 'Hộp việc ngoại lệ giao hàng' })
-      ).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Ngoại lệ', exact: true })).toBeVisible();
       const firstRow = page.getByTestId(`exception-row-${DEFAULT_ITEMS[0].id}`);
       await expect(firstRow).toContainText('Quá hạn');
       await expect(firstRow).toContainText('GHN882300001');
@@ -322,6 +323,16 @@ for (const viewport of [
           .toBeLessThan(scrolledLeft);
       }
 
+      const period = page.getByRole('combobox', { name: 'Tuổi ngoại lệ', exact: true });
+      await period.selectOption('168');
+      await expect(firstRow).toBeVisible();
+      await page.reload();
+      await expect(firstRow).toBeVisible();
+      await expect(period).toHaveValue('168');
+      expect(listQueries.at(-1)?.searchParams.get('max_age_hours')).toBe('168');
+      await period.selectOption('');
+      await expect(firstRow).toBeVisible();
+      if (viewport.width === 390) await page.getByRole('button', { name: 'Bộ lọc' }).click();
       // Filter by type -> 50 rows on page 1 -> paginate to page 2 -> back to page 1.
       await page.getByLabel('Loại ngoại lệ').selectOption('DELIVERY_FAIL');
       await expect(page.getByTestId('exception-table').locator('tbody tr')).toHaveCount(50);

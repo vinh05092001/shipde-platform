@@ -45,13 +45,13 @@ test('lists open cases by urgency with COD, age and owner; filters and pages', a
   await expect(first).toContainText('Vận đơn: Đang giao');
   await expect(first).toContainText('2 ngày 1 giờ');
   await expect(first).toContainText('1.250.000 ₫');
-  await expect(first).toContainText('Chưa có người xử lý');
+  await expect(first).toContainText('Chưa phân công');
   await expect(first).toContainText('03/12/2026');
   const second = page.getByTestId(`exception-row-${item(2).id}`);
   await expect(second).toContainText('Sắp đến hạn');
   await expect(second).toContainText('Viettel Post');
   await expect(second).toContainText('0 ₫');
-  await expect(second).toContainText('22222222-2222-4222-8222-222222222222');
+  await expect(second).toContainText('Đã phân công');
   await expect(page.getByText(SECRET)).toHaveCount(0);
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   expect(seen[0].searchParams.toString()).toBe('page=1&page_size=50');
@@ -68,7 +68,7 @@ test('lists open cases by urgency with COD, age and owner; filters and pages', a
 
   await page.getByLabel('Loại ngoại lệ').selectOption({ value: '' });
   await expect(first).toBeVisible();
-  await page.getByLabel('Trạng thái xử lý').selectOption('RESCUED');
+  await page.getByLabel('Trạng thái').selectOption('RESCUED');
   await expect(page.getByTestId(`exception-row-${item(7).id}`)).toContainText('Đã cứu đơn');
   expect(seen.at(-1)?.searchParams.get('status')).toBe('RESCUED');
   expect(seen.at(-1)?.searchParams.has('type')).toBe(false);
@@ -261,13 +261,13 @@ test('400 offers clearing the filters; empty state names the next step', async (
   });
   const empty = page.getByTestId('state-empty');
   await expect(empty).toContainText('Không có ngoại lệ nào đang mở');
-  await empty.getByRole('button', { name: 'Tải lại hộp việc' }).click();
+  await empty.getByRole('button', { name: 'Tải ngoại lệ' }).click();
   await expect.poll(() => seen.length).toBe(2);
   await expect(page.getByTestId('state-empty')).toBeVisible();
   await page.getByLabel('Loại ngoại lệ').selectOption('STATUS_MISMATCH');
   const panel = page.getByTestId('state-validation');
   await expect(panel).toContainText('corr-400');
-  await panel.getByRole('button', { name: 'Xoá bộ lọc và tải lại' }).click();
+  await panel.getByRole('button', { name: 'Xoá bộ lọc' }).click();
   await expect(page.getByTestId('state-empty')).toBeVisible();
   expect(seen.at(-1)?.searchParams.has('type')).toBe(false);
 });
@@ -285,4 +285,32 @@ test('an unreadable /me shows an access error; retry checks again', async ({ pag
   await expect(panel).toContainText('corr-503');
   await panel.getByRole('button', { name: 'Thử lại' }).click();
   await expect(page.getByTestId(`exception-row-${item(1).id}`)).toBeVisible();
+});
+
+test('a dispatcher opens a case, restores focus and keeps filters through history', async ({
+  page,
+}) => {
+  await serve(page, { list: () => list([item(1)]) });
+  const carrier = page.getByLabel('Hãng vận chuyển');
+  const type = page.getByLabel('Loại ngoại lệ');
+  await carrier.selectOption('GHN');
+  await expect(page.getByTestId('exception-table')).toBeVisible();
+  await type.selectOption('DELIVERY_FAIL');
+  await expect(page).toHaveURL(/carrier_code=GHN/);
+  const trigger = page.getByRole('button', { name: item(1).tracking_code });
+  await trigger.click();
+  const detail = page.getByRole('dialog');
+  await expect(detail.getByRole('link', { name: 'Xem hành trình' })).toHaveAttribute(
+    'href',
+    '/shipments/' + item(1).shipment_id + '/tracking'
+  );
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+  await page.getByRole('button', { name: 'Xoá bộ lọc' }).first().click();
+  await expect(page).not.toHaveURL(/carrier_code=/);
+  await expect(page.getByTestId('exception-table')).toBeVisible();
+  await page.goBack();
+  await expect(page.getByTestId('exception-table')).toBeVisible();
+  await expect(carrier).toHaveValue('GHN');
+  await expect(type).toHaveValue('DELIVERY_FAIL');
 });

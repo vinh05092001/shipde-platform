@@ -137,7 +137,7 @@ export function FilterControls({
         : filters.assigned_to === userId
           ? 'SELF'
           : 'OTHER';
-  const owners: Item[] = [{ value: UNASSIGNED, name: 'Chưa có người xử lý' }];
+  const owners: Item[] = [{ value: UNASSIGNED, name: 'Chưa phân công' }];
   if (userId) owners.push({ value: 'SELF', name: 'Tôi phụ trách' });
   owners.push({ value: 'OTHER', name: 'Người xử lý khác' });
 
@@ -186,7 +186,7 @@ export function FilterControls({
   return (
     <div className="space-y-3">
       <fieldset className="min-w-0">
-        <legend className="mb-2 text-sm font-semibold">Lọc ngay</legend>
+        <legend className="sr-only">Lọc ngay</legend>
         <div className="grid grid-cols-12 gap-2 sm:grid-cols-3 lg:grid-cols-5">
           <Select
             selectRef={firstSelect}
@@ -197,8 +197,8 @@ export function FilterControls({
             onChange={(type) => onChange({ ...filters, type: type as WorkboxFilters['type'] })}
           />
           <Select
-            label="Trạng thái xử lý"
-            all="Đang xử lý (mặc định)"
+            label="Trạng thái"
+            all="Đang xử lý"
             value={filters.status}
             options={items(STATUSES, STATUS_LABEL)}
             onChange={(status) =>
@@ -235,7 +235,6 @@ export function FilterControls({
         onSubmit={apply}
         noValidate
       >
-        <h2 className="basis-full text-sm font-semibold">Lọc nâng cao</h2>
         <div className="grid w-full gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-end">
           {customOwnerMode && (
             <div className="flex w-full flex-col gap-1 text-sm font-semibold sm:w-72">
@@ -244,7 +243,7 @@ export function FilterControls({
                 id={customOwnerInputId}
                 className="modern-input font-mono text-xs font-normal"
                 autoComplete="off"
-                placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+                placeholder="Mã nhân viên"
                 value={customOwnerDraft}
                 aria-invalid={customOwnerInvalid || undefined}
                 aria-describedby={customOwnerInvalid ? `${customOwnerInputId}-error` : undefined}
@@ -264,7 +263,7 @@ export function FilterControls({
         </div>
         <details className="w-full sm:w-auto sm:open:w-full">
           <summary className="w-fit cursor-pointer rounded-sm py-1 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-(--border-focus) sm:py-2.5">
-            Kho, tuổi và số lần giao thất bại
+            Thêm điều kiện
           </summary>
           <div className="grid gap-3 py-2 sm:grid-cols-3">
             <div className="flex min-w-0 flex-col gap-1 text-sm font-semibold">
@@ -273,7 +272,7 @@ export function FilterControls({
                 id={warehouseInputId}
                 className="modern-input font-mono text-xs font-normal"
                 autoComplete="off"
-                placeholder="Để trống để lọc mọi kho"
+                placeholder="Mã kho"
                 value={warehouseDraft}
                 aria-invalid={warehouseInvalid || undefined}
                 aria-describedby={warehouseInvalid ? `${warehouseInputId}-error` : undefined}
@@ -293,7 +292,7 @@ export function FilterControls({
         </details>
         <div className="flex flex-wrap gap-2">
           <button type="submit" className="btn-primary">
-            Áp dụng lọc nâng cao
+            Áp dụng lọc
           </button>
           {(isFiltered(filters) ||
             warehouseDraft !== '' ||

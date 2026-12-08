@@ -8,7 +8,7 @@ registerWorkboxHarness();
 
 const SELF = ME_BODY.data.id;
 const box = (page: Page, name: string) => page.getByRole('textbox', { name, exact: true });
-const more = (page: Page) => page.getByText('Kho, tuổi và số lần giao thất bại', { exact: true });
+const more = (page: Page) => page.getByText('Thêm điều kiện', { exact: true });
 
 test('clearing the empty result with Enter restores defaults and focuses the first select', async ({
   page,
@@ -87,7 +87,7 @@ test('carrier, due state, owner and ranges are sent as D12 filters; clearing sen
   await expect
     .poll(last)
     .toBe(`page=1&page_size=50&carrier_code=GHN&assigned_to=${SELF}&due_state=OVERDUE`);
-  await expect(row).toContainText(SELF);
+  await expect(row).toContainText('Đã phân công');
 
   await more(page).focus();
   await page.keyboard.press('Space');
@@ -104,7 +104,7 @@ test('carrier, due state, owner and ranges are sent as D12 filters; clearing sen
   await expect(row).toBeVisible();
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 
-  await page.getByLabel('Người xử lý').selectOption({ label: 'Chưa có người xử lý' });
+  await page.getByLabel('Người xử lý').selectOption({ label: 'Chưa phân công' });
   await expect.poll(last).toContain('assigned_to=UNASSIGNED');
   await page.getByRole('button', { name: 'Xoá bộ lọc' }).first().click();
   await expect.poll(last).toBe('page=1&page_size=50');
@@ -124,7 +124,7 @@ test('an invalid range is marked and sends nothing; a row outside the filters is
   await box(page, 'Số lần giao thất bại từ (lần)').fill('3');
   await box(page, 'Số lần giao thất bại đến (lần)').fill('1');
   await box(page, 'COD từ (₫)').fill('-5');
-  await page.getByRole('button', { name: 'Áp dụng lọc nâng cao', exact: true }).click();
+  await page.getByRole('button', { name: 'Áp dụng lọc', exact: true }).click();
   await expect(box(page, 'Số lần giao thất bại đến (lần)')).toHaveAttribute('aria-invalid', 'true');
   await expect(page.getByText('Phải lớn hơn hoặc bằng giá trị "Từ".')).toBeVisible();
   await expect(box(page, 'COD từ (₫)')).toHaveAttribute('aria-invalid', 'true');

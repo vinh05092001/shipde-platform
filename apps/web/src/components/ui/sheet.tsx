@@ -16,7 +16,7 @@ export function Sheet({
   onOpenChange: (open: boolean) => void;
   title: string;
   children: React.ReactNode;
-  variant?: 'sheet' | 'command';
+  variant?: 'sheet' | 'command' | 'detail';
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -32,7 +32,11 @@ export function Sheet({
   return (
     <dialog
       ref={ref}
-      className={'shell-modal shell-modal-' + variant}
+      className={
+        variant === 'detail'
+          ? 'shell-modal m-0 ml-auto h-dvh w-sm max-w-[94vw]'
+          : 'shell-modal shell-modal-' + variant
+      }
       aria-label={title}
       onKeyDown={(event) => {
         if (event.key !== 'Tab') return;

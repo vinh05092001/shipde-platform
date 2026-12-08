@@ -1,4 +1,5 @@
 import type { ExceptionWorkItem } from '@shipde/contracts';
+import { CARRIERS, DUE_STATES, STATUSES, TYPES } from './labels';
 import type { WorkboxFilters } from './exceptions-api';
 
 /** `assigned_to` for cases nobody owns (D12). */
@@ -116,4 +117,27 @@ export function matchesFilters(item: ExceptionWorkItem, filters: WorkboxFilters)
     within(item.cod_amount, filters.cod_min, filters.cod_max) &&
     within(item.failed_attempts, filters.min_attempts, filters.max_attempts)
   );
+}
+
+export function readWorkboxFilters(params: URLSearchParams): WorkboxFilters {
+  const pick = <T extends string>(key: string, allowed: readonly T[]) =>
+    allowed.find((value) => value === params.get(key));
+  const filters: WorkboxFilters = {
+    type: pick('type', TYPES) ?? '',
+    status: pick('status', STATUSES) ?? '',
+  };
+  const carrier = pick('carrier_code', CARRIERS);
+  if (carrier) filters.carrier_code = carrier;
+  const due = pick('due_state', DUE_STATES as ExceptionWorkItem['due_state'][]);
+  if (due) filters.due_state = due;
+  for (const key of ['warehouse_id', 'assigned_to'] as const) {
+    const raw = params.get(key) ?? '';
+    const value = parseOptionalUuidFilter(raw);
+    if (value && value !== 'INVALID') filters[key] = value;
+    if (key === 'assigned_to' && raw === UNASSIGNED) filters[key] = UNASSIGNED;
+  }
+  const draft = { ...EMPTY_DRAFT };
+  for (const key of RANGE_KEYS) draft[key] = params.get(key) ?? '';
+  const { ranges, invalid } = parseRanges(draft);
+  return { ...filters, ...(invalid.length ? {} : ranges) };
 }
