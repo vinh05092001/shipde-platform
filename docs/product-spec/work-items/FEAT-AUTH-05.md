@@ -233,6 +233,11 @@ The independent review checked the lock order, scope and session ceilings, idemp
 
 ## Verify & RED
 
+### Account security status (AC-AUTH-05-17)
+
+- Production Chromium reproduced an enabled MFA setup button on the original page after a signed-out 401 and a synthetic 403, at both 1440×900 and 390×844. The fixed page shows the sign-in or retry action and keeps the MFA controls hidden until status loads successfully.
+- Eight Chromium cases passed against the fixed Next production build. At both widths an enrolled owner could regenerate codes by keyboard and acknowledge their receipt, and a staff member without MFA could open and cancel setup. The four refusal cases sent zero write requests. The run used synthetic sessions and transport responses, with zero Axe findings or horizontal document overflow in the captured states.
+
 From `apps/web`: `pnpm test:interactions --workers=1` (admin MFA reset 7 + carrier catalog 17).
 
 - RED (2026-12-02), each mutation reverted afterwards: retry builds a new command → the lost-or-malformed-answer test fails; a 403 ignored once the dialog closed → the late-403 test fails; body read before status → the late-403 and 401 tests fail; pending guard removed → the Enter-while-pending test fails; open schema (extra keys, other target) → the malformed-answer test fails; no abort on session end → the session-end test fails.
