@@ -202,9 +202,7 @@ function AcceptInvitationContent() {
       void verifyToken(resolved);
     } else {
       setVerifying(false);
-      setVerifyError(
-        'Mã lời mời không tồn tại trong đường dẫn. Vui lòng kiểm tra lại liên kết trong email hoặc tin nhắn của bạn.'
-      );
+      setVerifyError('Liên kết thiếu mã mời. Mở lại liên kết trong email hoặc tin nhắn.');
     }
   }, [verifyToken]);
 
@@ -222,13 +220,13 @@ function AcceptInvitationContent() {
 
     const clientErrors: Record<string, string> = {};
     if (!fullName.trim()) {
-      clientErrors.full_name = 'Vui lòng nhập họ và tên của bạn';
+      clientErrors.full_name = 'Nhập họ tên của bạn.';
     }
     if (!rules.length || !rules.upper || !rules.lower || !rules.digit || !rules.special) {
-      clientErrors.password = 'Mật khẩu chưa đáp ứng đủ các tiêu chuẩn bảo mật';
+      clientErrors.password = 'Mật khẩu chưa đạt đủ các điều kiện bên dưới.';
     }
     if (password !== passwordConfirm) {
-      clientErrors.password_confirm = 'Mật khẩu xác nhận không trùng khớp';
+      clientErrors.password_confirm = 'Hai mật khẩu chưa khớp. Nhập lại ô này.';
     }
 
     if (Object.keys(clientErrors).length > 0) {
@@ -273,119 +271,104 @@ function AcceptInvitationContent() {
   const getRoleLabel = (r: string) => {
     switch (r) {
       case 'OWNER':
-        return 'Chủ Cửa Hàng (OWNER)';
+        return 'Chủ cửa hàng';
       case 'OPS_CSKH':
-        return 'Vận Hành & CSKH (OPS_CSKH)';
+        return 'Vận hành & CSKH';
       case 'WAREHOUSE':
-        return 'Quản Lý Kho Hàng (WAREHOUSE)';
+        return 'Kho hàng';
       case 'ACCOUNTANT':
-        return 'Kế Toán & Đối Soát (ACCOUNTANT)';
+        return 'Kế toán';
       default:
         return r;
     }
   };
 
+  const field = (error?: string) =>
+    `modern-input h-11 w-full text-base! ${error ? 'border-rose-500 bg-rose-50/20' : ''}`;
+
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col justify-center py-12 sm:px-6 lg:px-8">
+    <div className="auth-form-pane min-h-dvh flex flex-col justify-center px-4 py-10 sm:px-6">
       <meta name="referrer" content="no-referrer" />
-      <div className="sm:mx-auto sm:w-full sm:max-w-md text-center">
-        <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-blue-600 text-white shadow-lg mb-4">
-          <Shield className="w-6 h-6" />
-        </div>
-        <h2 className="text-2xl font-black text-slate-900 tracking-tight">Ship Dễ Platform</h2>
-        <p className="mt-1 text-xs text-slate-500 font-medium">
-          Nền tảng vận hành & kiểm soát vận chuyển cho Shop Online
-        </p>
+      <div className="mx-auto flex w-full max-w-md items-center gap-3 px-1">
+        <span
+          aria-hidden="true"
+          className="grid size-10 place-items-center rounded-xl bg-(--primary) text-lg font-bold text-white"
+        >
+          S
+        </span>
+        <span className="text-lg font-bold tracking-tight text-slate-900">Ship Dễ</span>
       </div>
 
-      <div className="mt-6 sm:mx-auto sm:w-full sm:max-w-md">
-        <div className="bg-white py-8 px-6 shadow-xl rounded-2xl border border-slate-200 sm:px-10">
+      <div className="mt-5 mx-auto w-full max-w-md">
+        <div className="bg-white p-5 sm:p-9 shadow-sm rounded-2xl border border-(--border-subtle)">
           {verifying ? (
-            <div className="py-12 text-center space-y-3">
-              <Loader2 className="w-8 h-8 text-blue-600 animate-spin mx-auto" />
-              <p className="text-sm font-semibold text-slate-700">
-                Đang xác thực liên kết lời mời...
-              </p>
-              <p className="text-xs text-slate-400">Vui lòng chờ trong giây lát</p>
+            <div role="status" className="py-12 text-center space-y-3">
+              <Loader2
+                aria-hidden="true"
+                className="w-8 h-8 text-(--primary) animate-spin mx-auto"
+              />
+              <p className="text-sm font-semibold text-slate-700">Đang kiểm tra lời mời…</p>
             </div>
           ) : verifyError ? (
             <div className="text-center py-6 space-y-4">
               <div className="w-12 h-12 rounded-full bg-red-50 text-red-600 flex items-center justify-center mx-auto">
-                <AlertCircle className="w-6 h-6" />
+                <AlertCircle aria-hidden="true" className="w-6 h-6" />
               </div>
               <div>
-                <h3 className="font-bold text-base text-slate-900">
-                  Liên Kết Không Hợp Lệ Hoặc Đã Hết Hạn
-                </h3>
-                <p className="text-xs text-slate-600 mt-2 leading-relaxed">{verifyError}</p>
+                <h1 className="font-bold text-2xl text-slate-900">Lời mời không hợp lệ</h1>
+                <p className="text-sm text-slate-600 mt-2 leading-relaxed">{verifyError}</p>
               </div>
               <div className="pt-4 border-t border-slate-100 flex flex-col gap-2">
                 {token && (
                   <button
                     type="button"
                     onClick={() => void verifyToken(token)}
-                    className="w-full py-2.5 px-4 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-sm"
+                    className="btn-primary h-11 w-full justify-center"
                   >
-                    <RefreshCw className="w-3.5 h-3.5" />
+                    <RefreshCw aria-hidden="true" className="w-3.5 h-3.5" />
                     <span>Thử lại</span>
                   </button>
                 )}
-                <Link
-                  href="/"
-                  className="w-full py-2.5 px-4 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-sm"
-                >
-                  <span>Quay về trang đăng nhập</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
+                <Link href="/" className="btn-secondary h-11 w-full justify-center">
+                  <span>Về đăng nhập</span>
+                  <ArrowRight aria-hidden="true" className="w-3.5 h-3.5" />
                 </Link>
               </div>
             </div>
           ) : success ? (
             <div className="text-center py-6 space-y-4 animate-in fade-in">
               <div className="w-14 h-14 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto shadow-sm">
-                <CheckCircle2 className="w-8 h-8" />
+                <CheckCircle2 aria-hidden="true" className="w-8 h-8" />
               </div>
               <div>
-                <h3 className="font-black text-lg text-slate-900">
-                  Kích Hoạt Tài Khoản Thành Công!
-                </h3>
-                <p className="text-xs text-slate-600 mt-2 leading-relaxed">
-                  Chào mừng <strong>{fullName}</strong> đã gia nhập đội ngũ{' '}
-                  <strong>{invitation?.tenant_name}</strong>. Bạn có thể đăng nhập ngay với mật khẩu
-                  vừa tạo.
+                <h1 className="font-bold text-2xl text-slate-900">Đã kích hoạt</h1>
+                <p role="status" className="text-sm text-slate-600 mt-2 leading-relaxed">
+                  <strong>{fullName}</strong> đã vào <strong>{invitation?.tenant_name}</strong>.
                 </p>
               </div>
               <div className="pt-4 border-t border-slate-100">
-                <Link
-                  href="/"
-                  className="w-full py-2.5 px-4 bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-white rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-sm"
-                >
-                  <span>Đăng Nhập Ngay</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
+                <Link href="/" className="btn-primary h-11 w-full justify-center">
+                  <span>Đăng nhập</span>
+                  <ArrowRight aria-hidden="true" className="w-3.5 h-3.5" />
                 </Link>
               </div>
             </div>
           ) : invitation ? (
             <div className="space-y-5">
+              <h1 className="text-2xl font-bold tracking-tight text-slate-900">Nhận lời mời</h1>
               {/* Invitation Overview */}
-              <div className="p-4 bg-blue-50/60 border border-blue-100 rounded-xl space-y-2">
+              <div className="p-4 bg-(--primary-subtle) border border-(--primary-border) rounded-xl space-y-2 text-sm">
                 <div className="flex items-center gap-2">
-                  <Building2 className="w-4 h-4 text-blue-600 shrink-0" />
-                  <span className="text-xs font-bold text-slate-800">
-                    Cửa hàng: {invitation.tenant_name}
-                  </span>
+                  <Building2 aria-hidden="true" className="w-4 h-4 text-(--primary) shrink-0" />
+                  <span className="font-bold text-slate-900">{invitation.tenant_name}</span>
                 </div>
-                <div className="flex items-center gap-2 text-xs text-slate-600">
-                  <User className="w-4 h-4 text-slate-500 shrink-0" />
-                  <span>
-                    Tài khoản: <strong>{invitation.identifier}</strong>
-                  </span>
+                <div className="flex items-center gap-2 text-slate-700">
+                  <User aria-hidden="true" className="w-4 h-4 text-slate-500 shrink-0" />
+                  <span>{invitation.identifier}</span>
                 </div>
-                <div className="flex items-center gap-2 text-xs text-slate-600">
-                  <Shield className="w-4 h-4 text-slate-500 shrink-0" />
-                  <span>
-                    Vai trò:{' '}
-                    <strong className="text-blue-700">{getRoleLabel(invitation.role)}</strong>
-                  </span>
+                <div className="flex items-center gap-2 text-slate-700">
+                  <Shield aria-hidden="true" className="w-4 h-4 text-slate-500 shrink-0" />
+                  <strong>{getRoleLabel(invitation.role)}</strong>
                 </div>
 
                 {(invitation.store_scopes && invitation.store_scopes.length > 0) ||
@@ -422,10 +405,13 @@ function AcceptInvitationContent() {
                 </div>
               )}
 
-              <form onSubmit={handleSubmit} className="space-y-4 text-xs">
+              <form onSubmit={handleSubmit} className="space-y-4 text-sm">
                 <div>
-                  <label htmlFor="accept-name" className="font-bold text-slate-700 block mb-1">
-                    Họ và Tên Của Bạn:
+                  <label
+                    htmlFor="accept-name"
+                    className="font-semibold text-slate-800 block mb-1.5"
+                  >
+                    Họ tên
                   </label>
                   <input
                     id="accept-name"
@@ -434,20 +420,24 @@ function AcceptInvitationContent() {
                     onChange={(e) => setFullName(e.target.value)}
                     placeholder="Nguyễn Văn A"
                     disabled={submitting}
-                    className={`w-full px-3 py-2 border rounded-xl outline-none transition ${
-                      fieldErrors.full_name
-                        ? 'border-red-400 focus:ring-1 focus:ring-red-500'
-                        : 'border-slate-200 focus:border-blue-500'
-                    }`}
+                    autoComplete="name"
+                    aria-invalid={Boolean(fieldErrors.full_name)}
+                    aria-describedby={fieldErrors.full_name ? 'accept-name-error' : undefined}
+                    className={field(fieldErrors.full_name)}
                   />
                   {fieldErrors.full_name && (
-                    <p className="text-red-700 text-[11px] mt-1">{fieldErrors.full_name}</p>
+                    <p id="accept-name-error" className="text-rose-700 text-xs font-semibold mt-1">
+                      {fieldErrors.full_name}
+                    </p>
                   )}
                 </div>
 
                 <div>
-                  <label htmlFor="accept-password" className="font-bold text-slate-700 block mb-1">
-                    Thiết Lập Mật Khẩu:
+                  <label
+                    htmlFor="accept-password"
+                    className="font-semibold text-slate-800 block mb-1.5"
+                  >
+                    Mật khẩu
                   </label>
                   <div className="relative">
                     <input
@@ -457,30 +447,38 @@ function AcceptInvitationContent() {
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="••••••••••••"
                       disabled={submitting}
-                      className={`w-full px-3 py-2 border rounded-xl outline-none pr-9 transition ${
+                      autoComplete="new-password"
+                      aria-invalid={Boolean(fieldErrors.password)}
+                      aria-describedby={
                         fieldErrors.password
-                          ? 'border-red-400 focus:ring-1 focus:ring-red-500'
-                          : 'border-slate-200 focus:border-blue-500'
-                      }`}
+                          ? 'accept-password-error accept-password-rules'
+                          : 'accept-password-rules'
+                      }
+                      className={`${field(fieldErrors.password)} pr-10`}
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword(!showPassword)}
                       aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiển thị mật khẩu'}
-                      className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600"
+                      className="absolute right-3 top-3.5 text-slate-500 hover:text-slate-700"
                     >
                       {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
                   </div>
                   {fieldErrors.password && (
-                    <p className="text-red-700 text-[11px] mt-1">{fieldErrors.password}</p>
+                    <p
+                      id="accept-password-error"
+                      className="text-rose-700 text-xs font-semibold mt-1"
+                    >
+                      {fieldErrors.password}
+                    </p>
                   )}
 
                   {/* Password checklist */}
-                  <div className="mt-2 p-2.5 bg-slate-50 border border-slate-100 rounded-lg space-y-1 text-[11px]">
-                    <div className="font-semibold text-slate-600 mb-1">
-                      Tiêu chuẩn mật khẩu an toàn:
-                    </div>
+                  <div
+                    id="accept-password-rules"
+                    className="mt-2 grid grid-cols-1 gap-1 p-2.5 bg-slate-50 border border-slate-100 rounded-lg text-xs sm:grid-cols-2"
+                  >
                     <div
                       className={`flex items-center gap-1.5 ${rules.length ? 'text-emerald-600 font-semibold' : 'text-[var(--text-secondary)]'}`}
                     >
@@ -489,23 +487,22 @@ function AcceptInvitationContent() {
                     <div
                       className={`flex items-center gap-1.5 ${rules.upper ? 'text-emerald-600 font-semibold' : 'text-[var(--text-secondary)]'}`}
                     >
-                      <PasswordRuleIcon met={rules.upper} /> Chứa ít nhất 1 chữ in hoa (A-Z)
+                      <PasswordRuleIcon met={rules.upper} /> 1 chữ hoa (A-Z)
                     </div>
                     <div
                       className={`flex items-center gap-1.5 ${rules.lower ? 'text-emerald-600 font-semibold' : 'text-[var(--text-secondary)]'}`}
                     >
-                      <PasswordRuleIcon met={rules.lower} /> Chứa ít nhất 1 chữ in thường (a-z)
+                      <PasswordRuleIcon met={rules.lower} /> 1 chữ thường (a-z)
                     </div>
                     <div
                       className={`flex items-center gap-1.5 ${rules.digit ? 'text-emerald-600 font-semibold' : 'text-[var(--text-secondary)]'}`}
                     >
-                      <PasswordRuleIcon met={rules.digit} /> Chứa ít nhất 1 chữ số (0-9)
+                      <PasswordRuleIcon met={rules.digit} /> 1 chữ số (0-9)
                     </div>
                     <div
                       className={`flex items-center gap-1.5 ${rules.special ? 'text-emerald-600 font-semibold' : 'text-[var(--text-secondary)]'}`}
                     >
-                      <PasswordRuleIcon met={rules.special} /> Chứa ít nhất 1 ký tự đặc biệt
-                      (!@#$%...)
+                      <PasswordRuleIcon met={rules.special} /> 1 ký tự đặc biệt (!@#…)
                     </div>
                   </div>
                 </div>
@@ -513,9 +510,9 @@ function AcceptInvitationContent() {
                 <div>
                   <label
                     htmlFor="accept-password-confirm"
-                    className="font-bold text-slate-700 block mb-1"
+                    className="font-semibold text-slate-800 block mb-1.5"
                   >
-                    Nhập Lại Mật Khẩu:
+                    Nhập lại mật khẩu
                   </label>
                   <input
                     id="accept-password-confirm"
@@ -524,19 +521,24 @@ function AcceptInvitationContent() {
                     onChange={(e) => setPasswordConfirm(e.target.value)}
                     placeholder="••••••••••••"
                     disabled={submitting}
-                    className={`w-full px-3 py-2 border rounded-xl outline-none transition ${
-                      fieldErrors.password_confirm
-                        ? 'border-red-400 focus:ring-1 focus:ring-red-500'
-                        : 'border-slate-200 focus:border-blue-500'
-                    }`}
+                    autoComplete="new-password"
+                    aria-invalid={Boolean(fieldErrors.password_confirm)}
+                    aria-describedby={
+                      fieldErrors.password_confirm ? 'accept-confirm-error' : undefined
+                    }
+                    className={field(fieldErrors.password_confirm)}
                   />
                   {fieldErrors.password_confirm && (
-                    <p className="text-red-700 text-[11px] mt-1">{fieldErrors.password_confirm}</p>
+                    <p
+                      id="accept-confirm-error"
+                      className="text-rose-700 text-xs font-semibold mt-1"
+                    >
+                      {fieldErrors.password_confirm}
+                    </p>
                   )}
                   {passwordConfirm && rules.match && (
-                    <p className="text-emerald-600 text-[11px] mt-1 flex items-center gap-1">
-                      <Check aria-hidden="true" className="size-3 shrink-0" /> Mật khẩu xác nhận
-                      khớp
+                    <p className="text-emerald-700 text-xs mt-1 flex items-center gap-1">
+                      <Check aria-hidden="true" className="size-3 shrink-0" /> Đã khớp
                     </p>
                   )}
                 </div>
@@ -545,12 +547,10 @@ function AcceptInvitationContent() {
                   <button
                     type="submit"
                     disabled={submitting}
-                    className="w-full py-2.5 px-4 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs shadow-md transition disabled:opacity-50 flex items-center justify-center gap-2"
+                    className="btn-primary h-11 w-full justify-center disabled:opacity-50"
                   >
-                    {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
-                    <span>
-                      {submitting ? 'Đang kích hoạt...' : 'Kích Hoạt Tài Khoản & Bắt Đầu'}
-                    </span>
+                    {submitting && <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" />}
+                    <span>{submitting ? 'Đang kích hoạt…' : 'Kích hoạt tài khoản'}</span>
                   </button>
                 </div>
               </form>
@@ -564,10 +564,10 @@ function AcceptInvitationContent() {
 
 function AcceptInvitationFallback() {
   return (
-    <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
-      <div className="flex items-center gap-2 text-sm text-slate-500">
-        <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
-        <span>Đang kiểm tra liên kết lời mời...</span>
+    <div className="auth-form-pane min-h-dvh flex items-center justify-center p-6">
+      <div role="status" className="flex items-center gap-2 text-sm text-slate-600">
+        <Loader2 aria-hidden="true" className="w-4 h-4 animate-spin text-(--primary)" />
+        <span>Đang kiểm tra lời mời…</span>
       </div>
     </div>
   );

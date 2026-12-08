@@ -112,7 +112,7 @@ for (const viewport of VIEWPORTS) {
       const passwordInput = page.locator('#accept-password');
       const togglePasswordButton = page.getByRole('button', { name: 'Hiển thị mật khẩu' });
       const confirmInput = page.locator('#accept-password-confirm');
-      const activateButton = page.getByRole('button', { name: 'Kích Hoạt Tài Khoản & Bắt Đầu' });
+      const activateButton = page.getByRole('button', { name: 'Kích hoạt tài khoản' });
 
       await nameInput.focus();
       await expect(nameInput).toBeFocused();
@@ -126,11 +126,9 @@ for (const viewport of VIEWPORTS) {
       await expect(activateButton).toBeFocused();
       await page.keyboard.press('Enter');
 
+      await expect(page.getByText('Nhập họ tên của bạn.', { exact: true })).toBeVisible();
       await expect(
-        page.getByText('Vui lòng nhập họ và tên của bạn', { exact: true })
-      ).toBeVisible();
-      await expect(
-        page.getByText('Mật khẩu chưa đáp ứng đủ các tiêu chuẩn bảo mật', { exact: true })
+        page.getByText('Mật khẩu chưa đạt đủ các điều kiện bên dưới.', { exact: true })
       ).toBeVisible();
       expect(acceptRequests).toHaveLength(0);
 
@@ -143,7 +141,7 @@ for (const viewport of VIEWPORTS) {
       await confirmInput.fill(`${credential}x`);
       await confirmInput.press('Enter');
       await expect(
-        page.getByText('Mật khẩu xác nhận không trùng khớp', { exact: true })
+        page.getByText('Hai mật khẩu chưa khớp. Nhập lại ô này.', { exact: true })
       ).toBeVisible();
       expect(acceptRequests).toHaveLength(0);
 
@@ -158,10 +156,8 @@ for (const viewport of VIEWPORTS) {
       // Normal acceptance succeeds and routes to login without forging a client session token.
       acceptMode = 'success';
       await activateButton.click();
-      await expect(
-        page.getByRole('heading', { name: 'Kích Hoạt Tài Khoản Thành Công!' })
-      ).toBeVisible();
-      await expect(page.getByRole('link', { name: 'Đăng Nhập Ngay' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Đã kích hoạt' })).toBeVisible();
+      await expect(page.getByRole('link', { name: 'Đăng nhập' })).toBeVisible();
       expect(acceptRequests).toHaveLength(2);
       expect(acceptRequests[1]).toEqual({
         body: {
@@ -202,9 +198,7 @@ for (const viewport of VIEWPORTS) {
       const response = await page.goto('/invite/accept#token=expired-fixture');
       expect(response?.ok(), `GET /invite/accept returned ${response?.status()}`).toBeTruthy();
 
-      await expect(
-        page.getByRole('heading', { name: 'Liên Kết Không Hợp Lệ Hoặc Đã Hết Hạn' })
-      ).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Lời mời không hợp lệ' })).toBeVisible();
       await expect(
         page.getByText('Liên kết lời mời không hợp lệ hoặc đã hết hạn.', { exact: true })
       ).toBeVisible();
@@ -225,14 +219,10 @@ for (const viewport of VIEWPORTS) {
         queryResponse?.ok(),
         `GET /invite/accept?token=... returned ${queryResponse?.status()}`
       ).toBeTruthy();
-      await expect(
-        page.getByRole('heading', { name: 'Liên Kết Không Hợp Lệ Hoặc Đã Hết Hạn' })
-      ).toBeVisible();
-      await expect(
-        page.getByText('Mã lời mời không tồn tại trong đường dẫn.', { exact: false })
-      ).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Lời mời không hợp lệ' })).toBeVisible();
+      await expect(page.getByText('Liên kết thiếu mã mời.', { exact: false })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Thử lại', exact: true })).toHaveCount(0);
-      await expect(page.getByRole('link', { name: 'Quay về trang đăng nhập' })).toBeVisible();
+      await expect(page.getByRole('link', { name: 'Về đăng nhập' })).toBeVisible();
       expect(verifyPayloads).toHaveLength(2);
 
       await captureEvidence(page, testInfo, `invite-refusal-missing-${viewport.name}`);
