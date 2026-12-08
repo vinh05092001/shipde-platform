@@ -341,3 +341,38 @@ test('AC-DASH-02-07: an impossible date in the URL loads the default window', as
   await expect(page.getByTestId('carrier-performance-from')).toHaveValue('2026-11-06');
   expect(h.requests).toEqual([{ from: null, to: null }]);
 });
+
+test('AC-DASH-02-07: a date window accepted after retry is restored on reload', async ({
+  page,
+}) => {
+  h.answers = [
+    reportOk([GHN_ROW], { from: '2026-11-01', to: '2026-11-10', cid: 'corr-before' }),
+    reportFailure(503, 'SERVICE_UNAVAILABLE'),
+    reportOk([GHTK_ROW], { from: '2026-11-11', to: '2026-11-20', cid: 'corr-after-retry' }),
+  ];
+  await openPage(page, script, h, { search: '?tab=x&from=2026-11-01&to=2026-11-10' });
+  await expect(page.getByTestId('carrier-row-GHN')).toBeVisible();
+
+  await page.getByTestId('carrier-performance-from').fill('2026-11-11');
+  await page.getByTestId('carrier-performance-to').fill('2026-11-20');
+  await page.getByTestId('carrier-performance-apply').click();
+  const busy = page.getByTestId('carrier-performance-error-busy');
+  await expect(busy).toBeVisible();
+  await expect(page).toHaveURL(/\/reports\?tab=x&from=2026-11-01&to=2026-11-10$/);
+
+  await busy.getByRole('button', { name: 'Thử lại' }).click();
+  await expect(page.getByTestId('carrier-row-GHTK')).toBeVisible();
+  await expect(page).toHaveURL(/\/reports\?tab=x&from=2026-11-11&to=2026-11-20$/);
+
+  await page.reload();
+  await page.addScriptTag({ content: script });
+  await expect(page.getByTestId('carrier-row-GHTK')).toBeVisible();
+  await expect(page.getByTestId('carrier-performance-from')).toHaveValue('2026-11-11');
+  await expect(page.getByTestId('carrier-performance-to')).toHaveValue('2026-11-20');
+  expect(h.requests).toEqual([
+    { from: '2026-11-01', to: '2026-11-10' },
+    { from: '2026-11-11', to: '2026-11-20' },
+    { from: '2026-11-11', to: '2026-11-20' },
+    { from: '2026-11-11', to: '2026-11-20' },
+  ]);
+});

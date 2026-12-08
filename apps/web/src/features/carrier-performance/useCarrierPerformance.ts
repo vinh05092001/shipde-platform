@@ -93,7 +93,10 @@ export function useCarrierPerformance(token: string, onExpired: () => void) {
 
   const inFlight = useRef<AbortController | null>(null);
   const requestSeq = useRef(0);
-  const activeWindowRef = useRef<RequestedWindow | null>(null);
+  const activeRequest = useRef<{ window: RequestedWindow | null; recordInUrl: boolean }>({
+    window: null,
+    recordInUrl: false,
+  });
 
   const startFetch = useCallback(
     (asked: RequestedWindow | null, syncInputsOnSuccess: boolean, recordInUrl = false) => {
@@ -102,7 +105,7 @@ export function useCarrierPerformance(token: string, onExpired: () => void) {
       inFlight.current = controller;
       requestSeq.current += 1;
       const seq = requestSeq.current;
-      activeWindowRef.current = asked;
+      activeRequest.current = { window: asked, recordInUrl };
 
       const onStatus = (status: number) => {
         if (status === 401) onExpired();
@@ -127,6 +130,7 @@ export function useCarrierPerformance(token: string, onExpired: () => void) {
             const url = new URL(window.location.href);
             url.search = reportWindowParams(asked, url.search).toString();
             if (url.href !== window.location.href) window.history.pushState(null, '', url);
+            activeRequest.current.recordInUrl = false;
           }
           if (syncInputsOnSuccess) {
             setDraftFrom(report.data.from);
@@ -199,9 +203,9 @@ export function useCarrierPerformance(token: string, onExpired: () => void) {
 
   const retry = useCallback(() => {
     setClientIssues([]);
-    const asked = activeWindowRef.current;
+    const { window: asked, recordInUrl } = activeRequest.current;
     setView({ phase: 'loading' });
-    startFetch(asked, isOpenWindow(asked));
+    startFetch(asked, isOpenWindow(asked), recordInUrl);
   }, [startFetch]);
 
   const staleDraft = isDraftWindowStale(view, draftFrom, draftTo);
