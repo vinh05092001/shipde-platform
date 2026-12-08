@@ -35,6 +35,23 @@ interface Props {
   onClearSelection?: () => void;
 }
 
+type CaseFilter = 'ALL' | 'MINE' | 'UNASSIGNED' | 'EXPIRING';
+
+function matchesFilter(item: UIExceptionItem, filter: CaseFilter) {
+  switch (filter) {
+    case 'MINE':
+      return Boolean(item.assigned_to?.includes('Hoa'));
+    case 'UNASSIGNED':
+      return !item.assigned_to;
+    case 'EXPIRING':
+      return (
+        item.hours_remaining !== undefined && item.hours_remaining > 0 && item.hours_remaining < 4
+      );
+    case 'ALL':
+      return true;
+  }
+}
+
 export const ExceptionWorkboxTab: React.FC<Props> = ({
   exceptions: caseList = MASTER_EXCEPTIONS,
   carrierGhnTier = 'L2',
@@ -47,43 +64,46 @@ export const ExceptionWorkboxTab: React.FC<Props> = ({
 
   const [dismissedCaseId, setDismissedCaseId] = useState<string | null>(null);
   const [prevPropSelectedCaseId, setPrevPropSelectedCaseId] = useState(propSelectedCaseId);
+  const [filterType, setFilterType] = useState<CaseFilter>('ALL');
 
   if (prevPropSelectedCaseId !== propSelectedCaseId) {
     setPrevPropSelectedCaseId(propSelectedCaseId);
     setDismissedCaseId(null);
+    if (propSelectedCaseId) setFilterType('ALL');
   }
 
   const effectivePropCaseId =
     propSelectedCaseId && propSelectedCaseId !== dismissedCaseId ? propSelectedCaseId : null;
 
-  const [selectedCaseId, setSelectedCaseId] = useState<string>(
-    effectivePropCaseId || caseList[0]?.id || ''
+  const filteredCases = caseList
+    .filter((item) => matchesFilter(item, filterType))
+    .sort(
+      (a, b) =>
+        (a.hours_remaining ?? Infinity) - (b.hours_remaining ?? Infinity) ||
+        a.id.localeCompare(b.id)
+    );
+  const [selectedCaseId, setSelectedCaseId] = useState<string | null>(
+    effectivePropCaseId ?? filteredCases[0]?.id ?? null
   );
-  const [filterType, setFilterType] = useState<'ALL' | 'MINE' | 'UNASSIGNED' | 'EXPIRING'>('ALL');
   const [callNote, setCallNote] = useState('');
   const [newPhone, setNewPhone] = useState('');
   const [toastFeedback, setToastFeedback] = useState<string | null>(null);
   const [showTechnicalDetails, setShowTechnicalDetails] = useState(false);
 
-  const isCaseActivated = Boolean(effectivePropCaseId);
-  const matchedCase = isCaseActivated ? caseList.find((e) => e.id === effectivePropCaseId) : null;
-  const isCaseNotFound = isCaseActivated && !matchedCase;
+  const selectedCase = filteredCases.find(
+    (item) => item.id === (effectivePropCaseId ?? selectedCaseId)
+  );
+  const isCaseNotFound = Boolean(effectivePropCaseId && !selectedCase);
+  const [draftCaseId, setDraftCaseId] = useState(selectedCase?.id);
+  if (draftCaseId !== selectedCase?.id) {
+    setDraftCaseId(selectedCase?.id);
+    setCallNote('');
+    setNewPhone('');
+    setShowTechnicalDetails(false);
+    setToastFeedback(null);
+  }
 
-  const activeCaseId = effectivePropCaseId || selectedCaseId || caseList[0]?.id || '';
-  const selectedCase = isCaseNotFound
-    ? null
-    : matchedCase || caseList.find((e) => e.id === activeCaseId) || caseList[0] || null;
-
-  const handleRecoverException = () => {
-    if (propSelectedCaseId) {
-      setDismissedCaseId(propSelectedCaseId);
-    }
-    const firstId = caseList[0]?.id || '';
-    setSelectedCaseId(firstId);
-    onClearSelection?.();
-  };
-
-  const handleSelectCase = (id: string) => {
+  const handleSelectCase = (id: string | null) => {
     if (propSelectedCaseId) {
       setDismissedCaseId(propSelectedCaseId);
     }
@@ -91,19 +111,11 @@ export const ExceptionWorkboxTab: React.FC<Props> = ({
     onClearSelection?.();
   };
 
-  const myCasesCount = caseList.filter((e) => e.assigned_to?.includes('Hoa')).length;
-  const unassignedCount = caseList.filter((e) => !e.assigned_to).length;
-  const expiringCount = caseList.filter(
-    (e) => (e.hours_remaining ?? 6) <= 4 && (e.hours_remaining ?? 6) > 0
-  ).length;
-
-  const filteredCases = caseList.filter((e) => {
-    if (filterType === 'MINE') return e.assigned_to?.includes('Hoa');
-    if (filterType === 'UNASSIGNED') return !e.assigned_to;
-    if (filterType === 'EXPIRING')
-      return (e.hours_remaining ?? 6) <= 4 && (e.hours_remaining ?? 6) > 0;
-    return true;
-  });
+  const handleRecoverException = () => handleSelectCase(filteredCases[0]?.id ?? null);
+  const handleFilter = (filter: CaseFilter) => {
+    setFilterType(filter);
+    handleSelectCase(selectedCase && matchesFilter(selectedCase, filter) ? selectedCase.id : null);
+  };
 
   const handleLogContact = (e: React.FormEvent) => {
     e.preventDefault();
@@ -176,34 +188,37 @@ export const ExceptionWorkboxTab: React.FC<Props> = ({
               Phân Loại Sự Cố
             </span>
 
-            {[
-              { id: 'ALL', label: 'Tất cả sự cố', count: caseList.length, color: 'text-slate-900' },
-              { id: 'MINE', label: 'Việc của tôi', count: myCasesCount, color: 'text-[#c23807]' },
-              {
-                id: 'UNASSIGNED',
-                label: 'Chưa phân công',
-                count: unassignedCount,
-                color: 'text-slate-600',
-              },
-              {
-                id: 'EXPIRING',
-                label: 'Sắp hết hạn xử lý (<4h)',
-                count: expiringCount,
-                color: 'text-amber-700',
-              },
-            ].map((f) => (
+            {(
+              [
+                { id: 'ALL', label: 'Tất cả sự cố', color: 'text-slate-900' },
+                { id: 'MINE', label: 'Việc của tôi', color: 'text-(--primary)' },
+                {
+                  id: 'UNASSIGNED',
+                  label: 'Chưa phân công',
+                  color: 'text-slate-600',
+                },
+                {
+                  id: 'EXPIRING',
+                  label: 'Sắp hết hạn xử lý (<4h)',
+                  color: 'text-amber-700',
+                },
+              ] as const
+            ).map((f) => (
               <button
                 key={f.id}
                 type="button"
-                onClick={() => setFilterType(f.id as any)}
-                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
+                onClick={() => handleFilter(f.id)}
+                aria-pressed={filterType === f.id}
+                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold transition cursor-pointer focus-visible:outline-2 focus-visible:outline-(--border-focus) ${
                   filterType === f.id
-                    ? 'bg-[#FFF5F0] text-[#c23807] font-bold border border-[#FDDDD0]'
+                    ? 'bg-(--primary-subtle) text-(--primary) font-bold border border-(--primary-border)'
                     : 'text-slate-600 hover:bg-slate-50'
                 }`}
               >
                 <span>{f.label}</span>
-                <span className={`font-mono text-xs font-bold ${f.color}`}>{f.count}</span>
+                <span className={`font-mono text-xs font-bold ${f.color}`}>
+                  {caseList.filter((item) => matchesFilter(item, f.id)).length}
+                </span>
               </button>
             ))}
           </div>
@@ -230,22 +245,33 @@ export const ExceptionWorkboxTab: React.FC<Props> = ({
 
           <div className="overflow-y-auto flex-1 divide-y divide-slate-100 max-h-[calc(100vh-250px)] custom-scrollbar">
             {filteredCases.map((c) => {
-              const isSelected = !isCaseNotFound && c.id === selectedCase?.id;
-              const hrs = c.hours_remaining ?? 6;
-              const isExpiring = hrs <= 4;
+              const isSelected = c.id === selectedCase?.id;
+              const hrs = c.hours_remaining;
+              const isAtRisk = matchesFilter(c, 'EXPIRING') || (hrs !== undefined && hrs <= 0);
 
               return (
                 <div
                   key={c.id}
-                  onClick={() => handleSelectCase(c.id)}
-                  className={`p-4 cursor-pointer transition ${
-                    isSelected ? 'bg-[#FFF5F0] border-l-4 border-l-[#c23807]' : 'hover:bg-slate-50'
+                  className={`group relative p-4 transition ${
+                    isSelected
+                      ? 'bg-(--primary-subtle) border-l-4 border-l-(--primary)'
+                      : 'hover:bg-slate-50'
                   }`}
                 >
-                  <div className="flex justify-between items-start">
+                  <button
+                    type="button"
+                    aria-label={`Mở hồ sơ ${c.tracking_code}`}
+                    aria-pressed={isSelected}
+                    onClick={() => handleSelectCase(c.id)}
+                    className="absolute inset-0 cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--border-focus)"
+                  />
+                  <div className="pointer-events-none relative flex justify-between items-start">
                     <div className="space-y-1">
                       <div className="flex items-center gap-2">
-                        <TrackingCode code={c.tracking_code} />
+                        <TrackingCode
+                          code={c.tracking_code}
+                          className="[&_button]:pointer-events-auto"
+                        />
                         <span className="text-xs font-bold text-slate-500">{c.carrier_code}</span>
                       </div>
                       <div className="font-bold text-slate-900 text-xs">
@@ -266,8 +292,12 @@ export const ExceptionWorkboxTab: React.FC<Props> = ({
                     </div>
 
                     <div className="text-right space-y-1.5 shrink-0">
-                      <span className={isExpiring ? 'badge-risk text-xs' : 'badge-warn text-xs'}>
-                        Còn {hrs}h
+                      <span className={isAtRisk ? 'badge-risk text-xs' : 'badge-warn text-xs'}>
+                        {hrs === undefined
+                          ? 'Chưa rõ hạn'
+                          : hrs < 0
+                            ? `Quá hạn ${-hrs}h`
+                            : `Còn ${hrs}h`}
                       </span>
                       <div className="text-xs text-slate-500 font-medium">
                         {c.assigned_to ? c.assigned_to.split(' ')[0] : 'Chưa nhận'}
@@ -277,11 +307,21 @@ export const ExceptionWorkboxTab: React.FC<Props> = ({
                 </div>
               );
             })}
+            {filteredCases.length === 0 && (
+              <p className="p-4 text-xs text-(--text-secondary)">
+                Không có sự cố trong danh sách này.
+              </p>
+            )}
           </div>
         </div>
 
         {/* Right Column (5 cols): Operational Action Drawer */}
-        {selectedCase && !isCaseNotFound && (
+        {!selectedCase && !isCaseNotFound && filteredCases.length > 0 && (
+          <p className="lg:col-span-5 p-4 text-sm text-(--text-secondary)">
+            Chọn một sự cố trong danh sách để mở hồ sơ.
+          </p>
+        )}
+        {selectedCase && (
           <div
             data-testid="selected-exception-drawer"
             data-selected-case-id={selectedCase.id}
