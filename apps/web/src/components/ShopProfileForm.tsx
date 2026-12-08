@@ -275,16 +275,15 @@ export function ShopProfileForm({
   // 1. Loading Skeleton State
   if (loading) {
     return (
-      <div className="space-y-6 animate-pulse" data-testid="shop-profile-loading">
-        <div className="h-20 bg-slate-200 rounded-2xl w-full" />
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <div className="h-64 bg-slate-200 rounded-2xl" />
-          <div className="h-64 bg-slate-200 rounded-2xl" />
+      <div className="space-y-6 motion-safe:animate-pulse" data-testid="shop-profile-loading" aria-busy="true">
+        {/* Same footprint as the header card and the three-column view grid. */}
+        <div className="h-24 bg-slate-200 rounded-2xl w-full" />
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div className="h-92 bg-slate-200 rounded-2xl" />
+          <div className="h-92 bg-slate-200 rounded-2xl" />
+          <div className="h-92 bg-slate-200 rounded-2xl" />
         </div>
-        <div className="h-48 bg-slate-200 rounded-2xl w-full" />
-        <div className="text-center text-xs font-semibold text-slate-600">
-          Đang tải hồ sơ cửa hàng...
-        </div>
+        <span className="sr-only">Đang tải hồ sơ cửa hàng...</span>
       </div>
     );
   }
@@ -298,7 +297,7 @@ export function ShopProfileForm({
             <Store className="w-6 h-6" />
           </div>
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-lg font-bold text-slate-900" data-testid="shop-name-title">
                 {profile?.name || formState.name || 'Cửa hàng'}
               </h1>
@@ -307,13 +306,12 @@ export function ShopProfileForm({
                   {profile.code}
                 </span>
               )}
-              <span className="text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-md">
-                {profile?.status === 'active' ? 'Đang hoạt động' : profile?.status || 'Active'}
-              </span>
+              {profile?.status && (
+                <span className="text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-md">
+                  {profile.status === 'active' ? 'Đang hoạt động' : profile.status}
+                </span>
+              )}
             </div>
-            <p className="text-xs text-slate-500 mt-1">
-              Hồ sơ pháp lý doanh nghiệp, tài khoản nhận đối soát COD và cấu hình giao vận mặc định.
-            </p>
           </div>
         </div>
 
@@ -373,13 +371,7 @@ export function ShopProfileForm({
           data-testid="shop-profile-forbidden-banner"
         >
           <ShieldAlert className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
-          <div>
-            <h4 className="text-xs font-bold text-amber-900">Giới hạn quyền cấu hình cửa hàng</h4>
-            <p className="text-xs text-amber-700 mt-0.5">
-              Tài khoản của bạn chỉ có quyền xem thông tin. Vui lòng liên hệ Chủ Shop để được cấp
-              quyền thực hiện thay đổi hồ sơ tổ chức.
-            </p>
-          </div>
+          <p className="text-xs font-semibold text-amber-900">Chỉ xem. Chủ shop mới sửa được.</p>
         </div>
       )}
 
