@@ -8,6 +8,8 @@ import type { Stub } from './shipment-draft-fixtures';
 export const JOB = '55555555-6666-4777-8888-999999999999';
 export const DRAFT_B = '66666666-7777-4888-8999-aaaaaaaaaaaa';
 export const DRAFT_C = '77777777-8888-4999-8aaa-bbbbbbbbbbbb';
+export const SHIPMENT_A = '44444444-5555-4666-8777-888888888888';
+export const SHIPMENT_C = '88888888-9999-4aaa-8bbb-cccccccccccc';
 export const ROWS = [
   { draft_id: ID, version: 3, carrier_account_id: ACCOUNT },
   { draft_id: DRAFT_B, version: 2, carrier_account_id: ACCOUNT },
@@ -105,7 +107,7 @@ export const resolved = (): Stub => {
     index: 2,
     draft_id: DRAFT_C,
     outcome: 'COMMAND',
-    command: { ...created, draft_id: DRAFT_C },
+    command: { ...created, draft_id: DRAFT_C, shipment_id: SHIPMENT_C },
     error: null,
   };
   Object.assign(data, { next_action: null });
