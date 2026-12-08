@@ -6,7 +6,7 @@
  */
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
 import {
@@ -52,6 +52,12 @@ export const ShellPermissions = React.createContext<readonly string[] | null>(nu
  * `[]` as a placeholder, which is not proof of denial: gates and redirects must wait.
  */
 export const ShellGrantsKnown = React.createContext<boolean>(true);
+
+/**
+ * Reloads /me and /roles like the navigation retry, keeping the current page mounted. Gates use
+ * it so a role granted mid-session can be re-checked without a full page reload.
+ */
+export const ShellRefreshGrants = React.createContext<() => void>(() => {});
 
 export function ShellSkeleton() {
   return (
@@ -368,11 +374,13 @@ function ShellChrome({
   children,
   onLogout,
   logoutPending,
+  onRefreshGrants,
 }: {
   targets: NavTarget[];
   children: React.ReactNode;
   onLogout: () => void;
   logoutPending: boolean;
+  onRefreshGrants: () => void;
 }) {
   const { user } = useAuth();
   const pathname = usePathname();
@@ -480,7 +488,9 @@ function ShellChrome({
         </header>
         <ShellSectionTabs targets={targets} activeHref={currentHref(pathname, query)} />
         <div id="shell-content" tabIndex={-1} className="min-w-0">
-          {children}
+          <ShellRefreshGrants.Provider value={onRefreshGrants}>
+            {children}
+          </ShellRefreshGrants.Provider>
         </div>
       </div>
       {paletteOpen && <CommandPalette targets={targets} onClose={() => setPaletteOpen(false)} />}
@@ -533,6 +543,7 @@ export function AppShell({
     retrying?: boolean;
   } | null>(null);
   const [retry, setRetry] = useState(0);
+  const refreshGrants = useCallback(() => setRetry((value) => value + 1), []);
   const publicRoute = [
     '/register',
     '/forgot-password',
@@ -642,6 +653,7 @@ export function AppShell({
         targets={navigation.targets}
         onLogout={() => void handleLogout()}
         logoutPending={logoutPending}
+        onRefreshGrants={refreshGrants}
       >
         {navigation.error && (
           <section role="alert" className="m-4 modern-card p-4">

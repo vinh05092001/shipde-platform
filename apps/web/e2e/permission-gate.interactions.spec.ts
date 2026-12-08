@@ -24,7 +24,7 @@ test('an accountant without order:view_create gets the forbidden state and no PO
     permissions: ['reconciliation:run_review_audit'],
   });
   await expect(page.getByTestId('state-forbidden')).toContainText('Cần quyền tạo đơn hàng');
-  await expect(page.getByRole('button', { name: /Kiểm tra/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Kiểm tra hợp lệ đơn hàng' })).toHaveCount(0);
   expect(calls).toEqual([]);
 });
 
@@ -87,5 +87,26 @@ test('with grants known after a /roles retry, a role without the permission is d
   await page.getByRole('button', { name: 'Thử lại' }).click();
   await expect(page.getByTestId('state-forbidden')).toContainText('Cần quyền tạo đơn hàng');
   await expect(page.getByTestId('state-grants-pending')).toHaveCount(0);
+  expect(calls).toEqual([]);
+});
+
+test('a permission granted mid-session opens the screen after "Kiểm tra lại quyền", no reload', async ({
+  page,
+}) => {
+  const calls = screenCalls(page);
+  // Same session token throughout; the served role gains order:view_create after the first read.
+  const options = { at, match, permissions: ['reconciliation:run_review_audit'] };
+  await serve(page, () => undefined, options);
+  await expect(page.getByTestId('state-forbidden')).toContainText('Cần quyền tạo đơn hàng');
+  await page.evaluate(() => {
+    (window as unknown as { gateMarker: string }).gateMarker = 'same-document';
+  });
+  options.permissions = ['reconciliation:run_review_audit', 'order:view_create'];
+  await page.getByRole('button', { name: 'Kiểm tra lại quyền' }).click();
+  await expect(page.getByRole('button', { name: 'Kiểm tra hợp lệ đơn hàng' })).toBeVisible();
+  await expect(page.getByTestId('state-forbidden')).toHaveCount(0);
+  expect(await page.evaluate(() => (window as unknown as { gateMarker?: string }).gateMarker)).toBe(
+    'same-document'
+  );
   expect(calls).toEqual([]);
 });
