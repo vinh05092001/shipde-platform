@@ -190,32 +190,36 @@ for (const viewport of VIEWPORTS) {
 
       await expect(page.getByTestId('role-dashboard-ready')).toBeVisible();
       await expect(page.getByTestId('role-dashboard-scope')).toContainText('Toàn shop');
-      await expect(page.getByTestId('role-dashboard-business-date')).toContainText('05/12/2026');
+      await expect(page.getByTestId('role-dashboard-evaluated-at')).toHaveAttribute(
+        'datetime',
+        '2026-12-05T05:30:00.000Z'
+      );
       await expect(page.getByTestId('role-dashboard-orders-created_today')).toHaveText('14');
-      await expect(page.getByTestId('role-dashboard-orders-created_last_7_days')).toHaveText('120');
       await expect(page.getByTestId('role-dashboard-exceptions-open')).toHaveText('6');
       await expect(page.getByTestId('role-dashboard-exceptions-overdue')).toHaveText('2');
-      await expect(page.getByTestId('role-dashboard-exceptions-due_soon')).toHaveText('1');
-      await expect(page.getByTestId('role-dashboard-exceptions-opened_today')).toHaveText('3');
       await expect(page.getByTestId('role-dashboard-returns-expected')).toHaveText('4');
-      await expect(page.getByTestId('role-dashboard-returns-received_today')).toHaveText('1');
-      await expect(page.getByTestId('role-dashboard-ready').getByRole('link')).toHaveCount(1);
-      await expect(page.getByTestId('role-dashboard-exceptions-overdue')).toBeInViewport();
-      await expect(page.getByTestId('role-dashboard-exceptions-due_soon')).toBeInViewport();
+      await expect(page.getByTestId('role-dashboard-tile-exceptions-overdue')).toContainText(
+        'Hạn < 4 giờ: 1'
+      );
+      await expect(page.getByText('corr-prod-shop-1')).toHaveCount(0);
+      // Three linked KPI tiles (orders stay unlinked) plus the next action, all above the fold
+      await expect(page.getByTestId('role-dashboard-ready').getByRole('link')).toHaveCount(4);
+      await expect(page.getByTestId('role-dashboard-tile-returns')).toBeInViewport();
       await expect(page.getByTestId('role-dashboard-exceptions-drill-down')).toBeInViewport();
-      await expect(page.getByTestId('role-dashboard-orders-drill-down')).toHaveCount(0);
-      await expect(page.getByTestId('role-dashboard-returns-drill-down')).toHaveCount(0);
       const overview = info.outputPath(`dashboard-overview-${size}.png`);
       await page.screenshot({ path: overview });
       await info.attach(`dashboard-overview-${size}`, { path: overview, contentType: 'image/png' });
 
-      // Keyboard traversal: skip link -> main -> Tải lại -> Mở hộp việc ngoại lệ (/exceptions)
+      // Keyboard traversal: skip link -> main -> period chips -> Tải lại -> 3 tiles -> Xử lý ngoại lệ
       await page.keyboard.press('Tab');
       await expect(page.getByRole('link', { name: 'Đến nội dung chính' })).toBeFocused();
       await page.keyboard.press('Enter');
       await page.keyboard.press('Tab');
-      await expect(page.getByTestId('role-dashboard-reload')).toBeFocused();
+      await expect(page.getByTestId('role-dashboard-period-today')).toBeFocused();
       await page.keyboard.press('Tab');
+      await page.keyboard.press('Tab');
+      await expect(page.getByTestId('role-dashboard-reload')).toBeFocused();
+      for (let i = 0; i < 4; i += 1) await page.keyboard.press('Tab');
       const drillDown = page.getByTestId('role-dashboard-exceptions-drill-down');
       await expect(drillDown).toHaveAttribute('href', EXCEPTIONS_ROUTE);
       await auditViewport(page, info, `dashboard-shop-ready-${size}`, drillDown);
@@ -269,13 +273,11 @@ for (const viewport of VIEWPORTS) {
       });
 
       await page.goto(DASHBOARD_ROUTE);
-      await expect(page.getByTestId('role-dashboard-scope')).toContainText(
-        'Kho & chi nhánh được cấp quyền'
-      );
-      await expect(page.getByTestId('role-dashboard-empty')).toBeVisible();
-      await expect(page.getByTestId('role-dashboard-section-orders')).toBeVisible();
-      await expect(page.getByTestId('role-dashboard-section-returns')).toBeVisible();
-      await expect(page.getByTestId('role-dashboard-section-exceptions')).toHaveCount(0);
+      await expect(page.getByTestId('role-dashboard-scope')).toContainText('Chi nhánh được cấp');
+      await expect(page.getByTestId('role-dashboard-empty')).toHaveText('Chưa có việc cần xử lý');
+      await expect(page.getByTestId('role-dashboard-tile-orders')).toBeVisible();
+      await expect(page.getByTestId('role-dashboard-tile-returns')).toBeVisible();
+      await expect(page.getByTestId('role-dashboard-tile-exceptions-open')).toHaveCount(0);
       await expect(page.getByTestId('role-dashboard-exceptions-drill-down')).toHaveCount(0);
       await expect(page.getByTestId('state-forbidden')).toHaveCount(0);
       await auditViewport(page, info, `dashboard-granted-empty-${size}`);
@@ -309,11 +311,14 @@ for (const viewport of VIEWPORTS) {
       await page.keyboard.press('Tab');
       await expect(page.getByRole('link', { name: 'Đến nội dung chính' })).toBeFocused();
       await page.keyboard.press('Enter');
-      await page.keyboard.press('Tab');
+      // The header row (two period chips, Tải lại) stays above the error panel
+      for (let i = 0; i < 4; i += 1) await page.keyboard.press('Tab');
       await auditViewport(page, info, `dashboard-error-${size}`, retry);
       await page.keyboard.press('Enter');
       await expect(page.getByTestId('role-dashboard-orders-created_today')).toHaveText('14');
+      // Orders-only scope: the orders tile is not a link, so nothing links
       await expect(page.getByTestId('role-dashboard-ready').getByRole('link')).toHaveCount(0);
+      await expect(page.getByTestId('role-dashboard-tile-orders')).toHaveAttribute('role', 'group');
       expect(trace.dashboardRequests).toEqual([DASHBOARD_PATH, DASHBOARD_PATH]);
       expect(trace.problems).toEqual([]);
     });
