@@ -181,3 +181,7 @@ B: the checklist opens from the accounts tab only; no browser journey runs again
 
 
 Until CAR-04 moves accounts to ACTIVE, every GHN and GHTK action capability reads "not verified": that is the true state, not a defect. Evidence is the documented matrix, not a per-account registry. Breaker and health inputs and the checklist UI are B.
+
+## One read per repeated checklist open (2026-12-09)
+
+"Phương án thủ công" sent a second fallback GET when activated twice before React re-rendered. The action now keeps an in-flight flag per token and ignores a repeat while the read is pending; closing the sheet, a token change or unmount clears it, so a later open reads again. `apps/web/e2e/carrier-fallback.interactions.spec.ts` activates the button twice in one task and asserts one read.
