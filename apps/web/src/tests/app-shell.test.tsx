@@ -40,7 +40,11 @@ assert.deepEqual(
   getNavigation([], 'PLATFORM_ADMIN').map((t) => t.href),
   ['/admin', '/admin/shops', '/admin/catalog', '/admin/jobs', '/admin/finance']
 );
-assert(!getNavigation(['iam:shop_config', 'audit:view'], 'OWNER').some((t) => t.href === '/admin/finance'));
+assert(
+  !getNavigation(['iam:shop_config', 'audit:view'], 'OWNER').some(
+    (t) => t.href === '/admin/finance'
+  )
+);
 assert(!getNavigation(['iam:shop_config'], 'OWNER').some((t) => t.href === '/admin'));
 const nav = renderToStaticMarkup(<ShellNavigation targets={targets} activeHref="/?view=returns" />);
 assert(nav.includes('aria-current="page"'));
