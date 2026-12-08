@@ -382,7 +382,7 @@ for (const viewport of [
 
     await page.goto('/onboarding');
     const shell = page.locator('#shell-content');
-    await expect(page.getByRole('heading', { level: 1, name: 'Thiết lập ban đầu' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Thiết lập shop' })).toBeVisible();
     await expect(page.getByTestId('onboarding-container')).toBeVisible();
 
     // Vietnamese copy check: no leaked screen/AC codes or English parentheticals
@@ -391,12 +391,20 @@ for (const viewport of [
       expect(bodyText).not.toContain(leaked);
     }
 
+    await expect(page.getByTestId('step-card-CARRIER_ACCOUNT').getByRole('link')).toHaveAttribute(
+      'href',
+      '/settings/carriers'
+    );
+    // Warehouse is still missing, so the single first-order CTA is present but disabled.
+    await expect(page.getByTestId('first-order-cta')).toBeDisabled();
+    await expect(page.getByTestId('step-card-TEST_ORDER')).toContainText('Chờ điều kiện');
     // Never emulate manual TEST_ORDER completion
     await expect(page.getByTestId('complete-step-TEST_ORDER')).toHaveCount(0);
     await expect(page.getByRole('link', { name: 'Đi đến Tạo đơn thử nghiệm' })).toHaveCount(0);
-    await expect(page.getByTestId('test-order-evidence-note')).toContainText(
-      'Cần kiểm tra vùng phục vụ, nhận báo giá và có đơn thử được hệ thống phê duyệt.'
-    );
+    const conditions = page.getByText('Xem điều kiện', { exact: true });
+    await conditions.click();
+    await expect(page.getByText(/Cần hoàn thành bước "Kho hàng đầu tiên"/)).toBeVisible();
+    await conditions.click();
 
     // Zero horizontal overflow inside AppShell at both 1440px and 390px
     expect(await shell.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
@@ -409,7 +417,7 @@ for (const viewport of [
     await page.keyboard.press('Enter');
     await expect(page.getByTestId('inline-warehouse-form')).toBeVisible();
 
-    const submitWhBtn = page.getByRole('button', { name: 'Lưu kho & hoàn thành bước' });
+    const submitWhBtn = page.getByRole('button', { name: 'Lưu kho' });
     await submitWhBtn.click();
     await expect(page.locator('#wh-name')).toBeFocused();
     await expect(page.locator('#wh-name')).toHaveAttribute('aria-invalid', 'true');
@@ -431,32 +439,31 @@ for (const viewport of [
     await page.locator('#wh-district').fill('Quận 5');
     await submitWhBtn.click();
 
-    await expect(page.getByTestId('onboarding-success-banner')).toContainText(
-      'Đã đánh dấu hoàn thành bước "Kho hàng đầu tiên".'
-    );
+    await expect(page.getByTestId('onboarding-success-banner')).toContainText('Đã lưu kho.');
     await expect(
       page.getByRole('progressbar', { name: 'Tiến độ thiết lập ban đầu' })
     ).toHaveAttribute('aria-valuenow', '50');
 
     // Keyboard skip optional step INVITE_USERS
+    await page.getByText('Thiết lập thêm', { exact: true }).click();
     const skipInviteBtn = page.getByTestId('skip-step-INVITE_USERS');
     await skipInviteBtn.focus();
     await expect(skipInviteBtn).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(page.getByTestId('onboarding-success-banner')).toContainText(
-      'Đã bỏ qua bước "Mời thành viên & Phân quyền".'
+      'Đã bỏ qua mời thành viên.'
     );
     await expect(page.getByTestId('step-card-INVITE_USERS')).toContainText('Đã bỏ qua');
 
     // Keyboard Reset Confirmation modal: open via Enter, Tab trap, Escape restores focus, then confirm
-    const resetTrigger = page.getByRole('button', { name: 'Khởi tạo lại toàn bộ quy trình' });
+    const resetTrigger = page.getByRole('button', { name: 'Đặt lại tiến độ' });
     await resetTrigger.focus();
     await page.keyboard.press('Enter');
-    const dialog = page.getByRole('dialog', { name: 'Khởi tạo lại quy trình thiết lập?' });
+    const dialog = page.getByRole('dialog', { name: 'Đặt lại tiến độ?' });
     await expect(dialog).toBeVisible();
     await expect(page.locator('html')).toHaveCSS('overflow-y', 'hidden');
     const cancelResetBtn = dialog.getByRole('button', { name: 'Hủy bỏ' });
-    const confirmResetBtn = dialog.getByRole('button', { name: 'Xác nhận đặt lại' });
+    const confirmResetBtn = dialog.getByRole('button', { name: 'Đặt lại tiến độ' });
     await expect(cancelResetBtn).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(confirmResetBtn).toBeFocused();
@@ -470,9 +477,9 @@ for (const viewport of [
     await expect(page.locator('html')).not.toHaveCSS('overflow-y', 'hidden');
 
     await page.keyboard.press('Enter');
-    await dialog.getByRole('button', { name: 'Xác nhận đặt lại' }).click();
+    await dialog.getByRole('button', { name: 'Đặt lại tiến độ' }).click();
     await expect(page.getByTestId('onboarding-success-banner')).toContainText(
-      'Đã khởi tạo lại tiến trình thiết lập ban đầu thành công!'
+      'Đã đặt lại tiến độ.'
     );
     await expect(
       page.getByRole('progressbar', { name: 'Tiến độ thiết lập ban đầu' })
@@ -483,26 +490,22 @@ for (const viewport of [
     await page.getByRole('button', { name: 'Làm mới tiến trình thiết lập' }).click();
     await expect(page.getByTestId('onboarding-completed-banner')).toBeVisible();
     await expect(page.getByTestId('onboarding-completed-banner')).toContainText(
-      'Chúc mừng! Cửa hàng đã sẵn sàng vận hành'
+      'Sẵn sàng gửi hàng'
     );
     expect(await shell.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
     await runAxeAndAttach(page, info, 'onboarding-completed', viewport.width);
 
     await page.getByRole('button', { name: 'Đóng hướng dẫn thiết lập' }).click();
     await expect(page.getByTestId('onboarding-completed-banner')).toHaveCount(0);
-    await expect(page.getByTestId('onboarding-success-banner')).toContainText(
-      'Đã đóng hướng dẫn thiết lập ban đầu!'
-    );
+    await expect(page.getByTestId('onboarding-success-banner')).toContainText('Đã đóng hướng dẫn.');
 
     // Server-authoritative view-only state (can_edit: false)
     currentState = makeInProgressState(false);
     await page.getByRole('button', { name: 'Làm mới tiến trình thiết lập' }).click();
-    await expect(page.getByTestId('onboarding-forbidden-banner')).toContainText('Chế độ chỉ xem');
+    await expect(page.getByTestId('onboarding-forbidden-banner')).toContainText('Chỉ xem tiến độ');
     await expect(page.getByTestId('onboarding-forbidden-banner')).not.toContainText('View-Only');
     await expect(page.getByTestId('skip-step-INVITE_USERS')).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Khởi tạo lại toàn bộ quy trình' })).toHaveCount(
-      0
-    );
+    await expect(page.getByRole('button', { name: 'Đặt lại tiến độ' })).toHaveCount(0);
     await runAxeAndAttach(page, info, 'onboarding-view-only', viewport.width);
 
     // 403 error banner and retry recovery
@@ -516,7 +519,7 @@ for (const viewport of [
     returnForbiddenOnGet = false;
     currentState = makeInProgressState(true);
     await page.getByRole('button', { name: 'Thử lại tải dữ liệu' }).click();
-    await expect(page.getByRole('heading', { name: 'Hồ sơ Cửa hàng & Pháp lý' })).toBeVisible();
+    await expect(page.getByText('Hồ sơ shop', { exact: true })).toBeVisible();
 
     expect(mutations).toEqual(['complete:WAREHOUSE', 'skip:INVITE_USERS', 'reset', 'dismiss']);
     expect(problems).toEqual([]);
