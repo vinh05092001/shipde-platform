@@ -159,19 +159,27 @@ test('applies Vietnam date and carrier filters, then resets the period', async (
   await filters.getByLabel('Từ ngày').fill('2026-11-01');
   await filters.getByLabel('Đến ngày').fill('2026-11-30');
   expect(requests.map((url) => url.search)).toEqual(['']);
-  // Typed dates wait for "Áp dụng bộ lọc"; choosing a carrier applies the form at once.
+  const apply = filters.getByRole('button', { name: 'Áp dụng bộ lọc' });
+  await apply.click();
+  await expect(page).toHaveURL(/\?from=2026-11-01&to=2026-11-30$/);
+  await filters.getByLabel('Từ ngày').fill('2026-12-01');
+  // The draft currently reverses the range. Selecting a carrier uses the last accepted dates.
   await filters.getByLabel('Hãng vận chuyển').selectOption('VIETTEL_POST');
   await expect(evidence.getByText('63.000 ₫', { exact: true })).toBeVisible();
-  expect(requests[1]?.search).toBe('?from=2026-11-01&to=2026-11-30&carrier_code=VIETTEL_POST');
+  expect(requests[2]?.search).toBe('?from=2026-11-01&to=2026-11-30&carrier_code=VIETTEL_POST');
   await expect(page).toHaveURL(/\?from=2026-11-01&to=2026-11-30&carrier_code=VIETTEL_POST$/);
+  await expect(filters.getByLabel('Từ ngày')).toHaveValue('2026-12-01');
+  await filters.getByLabel('Đến ngày').fill('2026-12-15');
+  await apply.click();
+  await expect(page).toHaveURL(/\?from=2026-12-01&to=2026-12-15&carrier_code=VIETTEL_POST$/);
   await page.goBack();
-  await expect(evidence.getByText('240.000 ₫', { exact: true })).toBeVisible();
-  await expect(filters.getByLabel('Từ ngày')).toHaveValue('');
-  await expect(filters.getByLabel('Hãng vận chuyển')).toHaveValue('');
-  await page.goForward();
   await expect(evidence.getByText('63.000 ₫', { exact: true })).toBeVisible();
   await expect(filters.getByLabel('Từ ngày')).toHaveValue('2026-11-01');
   await expect(filters.getByLabel('Đến ngày')).toHaveValue('2026-11-30');
+  await page.goForward();
+  await expect(evidence.getByText('63.000 ₫', { exact: true })).toBeVisible();
+  await expect(filters.getByLabel('Từ ngày')).toHaveValue('2026-12-01');
+  await expect(filters.getByLabel('Đến ngày')).toHaveValue('2026-12-15');
   await expect(filters.getByLabel('Hãng vận chuyển')).toHaveValue('VIETTEL_POST');
   await filters.getByRole('button', { name: 'Xóa bộ lọc' }).click();
   await expect(evidence.getByText('240.000 ₫', { exact: true })).toBeVisible();
@@ -179,11 +187,50 @@ test('applies Vietnam date and carrier filters, then resets the period', async (
   await expect(page).toHaveURL(new RegExp(`${options.at}$`));
   expect(requests.map((url) => url.search)).toEqual([
     '',
+    '?from=2026-11-01&to=2026-11-30',
     '?from=2026-11-01&to=2026-11-30&carrier_code=VIETTEL_POST',
-    '',
+    '?from=2026-12-01&to=2026-12-15&carrier_code=VIETTEL_POST',
     '?from=2026-11-01&to=2026-11-30&carrier_code=VIETTEL_POST',
+    '?from=2026-12-01&to=2026-12-15&carrier_code=VIETTEL_POST',
     '',
   ]);
+});
+
+test('a successful retry records the previously failed filter in history', async ({ page }) => {
+  allow(page, 503);
+  let firstFiltered = true;
+  let failRestored = false;
+  const requests = await serve(
+    page,
+    (url) => {
+      if (url.searchParams.has('carrier_code') && firstFiltered) {
+        firstFiltered = false;
+        return failure(503, 'SERVICE_UNAVAILABLE');
+      }
+      if (failRestored && !url.search) {
+        failRestored = false;
+        return failure(503, 'SERVICE_UNAVAILABLE');
+      }
+      return reply(dashboard());
+    },
+    options
+  );
+  await expect(page.getByText('240.000 ₫', { exact: true })).toBeVisible();
+  await page.getByLabel('Hãng vận chuyển').selectOption('GHN');
+  await expect(page.getByTestId('state-error')).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`${options.at}$`));
+  await page.getByRole('button', { name: 'Thử lại' }).click();
+  await expect(page.getByText('240.000 ₫', { exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\?carrier_code=GHN$/);
+  expect(requests.map((url) => url.search)).toEqual(['', '?carrier_code=GHN', '?carrier_code=GHN']);
+
+  failRestored = true;
+  await page.goBack();
+  await expect(page.getByTestId('state-error')).toBeVisible();
+  await page.getByRole('button', { name: 'Thử lại' }).click();
+  await expect(page.getByText('240.000 ₫', { exact: true })).toBeVisible();
+  await page.goForward();
+  await expect(page).toHaveURL(/\?carrier_code=GHN$/);
 });
 
 test('opens a filter URL with one scoped summary request and ignores unrelated query parameters', async ({

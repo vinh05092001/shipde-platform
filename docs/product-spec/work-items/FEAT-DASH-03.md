@@ -209,4 +209,6 @@ git -c safe.directory=* diff --check
 
 ## Carrier select verification
 
-The 08/12 UI cross-check reported that choosing a carrier on `/reconciliation/audit-dashboard` sent no request and changed nothing. After #1334 the carrier was applied only by "Áp dụng bộ lọc", so choosing it alone still did nothing. Choosing a carrier now applies the form at once through the existing `carrier_code` parameter of `GET /api/v1/audit-dashboard` (server-side filter, D10) and writes the URL as #1334 does; typed dates still wait for "Áp dụng bộ lọc". `apps/web/e2e/audit-dashboard.interactions.spec.ts` now checks that typed dates send nothing and the carrier choice sends one filtered request, then Back/Forward and "Xóa bộ lọc" (CI Chromium). Web typecheck and targeted lint/format passed locally.
+The 08/12 UI cross-check found that choosing a carrier on `/reconciliation/audit-dashboard` had no effect until the user pressed "Áp dụng bộ lọc". Choosing a carrier now sends one read with the last accepted dates and the existing `carrier_code` parameter (D10). Date edits stay in the form until the user presses "Áp dụng bộ lọc". A successful retry records a submitted filter in the URL. Retrying a restored browser entry preserves its forward history.
+
+Local Chromium reproduced both failures on the original code. It sent the draft start date with the carrier and kept the old URL after a successful retry. All 10 `audit-dashboard.interactions.spec.ts` cases passed with the fix, including an invalid draft, Back/Forward and clearing filters.
