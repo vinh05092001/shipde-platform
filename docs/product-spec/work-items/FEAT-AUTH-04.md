@@ -42,6 +42,8 @@ Follow-up real application UI verification (`FEAT-AUTH-04` on `/reset-password`,
 
 - RED (source inspection before fix): `ResetPasswordView.tsx` valid-token password and confirm-password `<input>` elements had unassociated `<label>` tags (failing WCAG 2.1 A `label` and `getByLabel`), no `aria-invalid`/`aria-describedby` or `role="alert"` on `#reset-password-errors`, and `text-rose-600` on `bg-rose-50` (4.27:1 contrast < 4.5:1 AA).
 - GREEN (production build 8/8, 3/3 interaction scenarios, 4/4 production Chromium scenarios; both widths reviewed): run `bun run --cwd apps/web test:interactions -- e2e/reset-password.interactions.spec.ts` and after `bun run --cwd apps/web build` run `bun run --cwd apps/web test:a11y -- e2e/reset-password-a11y.spec.ts`.
+- AC-15 layout RED on base `ae83aa71249fb58691e472adf8f63dbe1941ac26`: the valid-token browser check found the reconciliation preview in the reset page at both viewport sizes.
+- AC-15 layout GREEN: the production build passed, all four responsive Chromium/Axe AA scenarios and all three interaction scenarios passed with synthetic loopback API responses, and screenshots at 1440×900 and 390×844 showed the heading and primary action in the initial viewport.
 
 ## Business Outcome
 
@@ -100,6 +102,7 @@ Enable users who have forgotten their password to securely recover access to the
 | AC-12 | Successful reset revokes all DeviceSession records | All sessions for user have `is_revoked = true` |
 | AC-13 | Forgot Password screen shows all required states | Loading, empty, validation, error, success, forbidden |
 | AC-14 | Reset Password screen shows all required states | Loading, invalid token, validation, error, success, forbidden |
+| AC-15 | Open a valid reset link at 1440×900 or 390×844 | The page displays the Ship Dễ brand. The “Đặt lại mật khẩu” heading and primary reset action appear in the first viewport without the reconciliation preview. |
 
 ## Data Model Changes
 

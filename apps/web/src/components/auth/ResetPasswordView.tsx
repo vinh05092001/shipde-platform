@@ -4,7 +4,6 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { AuthLayout } from './AuthLayout';
 import { Lock, AlertCircle, CheckCircle2, Loader2, Eye, EyeOff, ChevronLeft } from 'lucide-react';
 
 interface Props {
@@ -20,6 +19,51 @@ type ResetPasswordState =
   | 'SUCCESS'
   | 'FORBIDDEN'
   | 'ERROR';
+
+function ResetPasswordLayout({ children, onBackToLogin }: React.PropsWithChildren<Props>) {
+  return (
+    <main className="auth-brand-panel relative isolate flex min-h-dvh flex-col px-5 py-8 sm:justify-center sm:py-12">
+      <div aria-hidden="true" className="auth-brand-grid pointer-events-none absolute inset-0" />
+      <div className="relative mx-auto w-full max-w-md">
+        <div className="mb-5 flex items-center gap-2.5">
+          <span
+            aria-hidden="true"
+            className="grid size-8 place-items-center rounded-lg bg-(--primary) text-sm font-bold text-white"
+          >
+            S
+          </span>
+          <span className="text-base font-bold text-white">Ship Dễ</span>
+        </div>
+        <div className="rounded-2xl border border-(--border-subtle) bg-(--bg-card) text-(--text-primary) shadow-xl">
+          <div className="space-y-6 p-6 sm:p-8">
+            <header className="space-y-2 border-b border-(--border-subtle) pb-4">
+              <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Đặt lại mật khẩu</h1>
+              <p className="text-sm leading-relaxed text-slate-600">
+                Tạo mật khẩu mới để tiếp tục sử dụng tài khoản Ship Dễ của bạn.
+              </p>
+            </header>
+            {children}
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-x-5 rounded-b-2xl border-t border-(--border-subtle) bg-slate-50 px-4 py-2 text-sm">
+            <Link
+              href="/forgot-password"
+              className="inline-flex min-h-11 items-center rounded-md font-semibold text-(--primary) hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--primary)"
+            >
+              Yêu cầu liên kết mới
+            </Link>
+            <button
+              type="button"
+              onClick={onBackToLogin}
+              className="inline-flex min-h-11 cursor-pointer items-center rounded-md font-semibold text-slate-700 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--primary)"
+            >
+              Quay lại đăng nhập
+            </button>
+          </div>
+        </div>
+      </div>
+    </main>
+  );
+}
 
 export const ResetPasswordView: React.FC<Props> = ({ onBackToLogin }) => {
   const { verifyResetToken, resetPassword } = useAuth();
@@ -175,25 +219,7 @@ export const ResetPasswordView: React.FC<Props> = ({ onBackToLogin }) => {
   const formErrorId = 'reset-password-errors';
 
   return (
-    <AuthLayout
-      title="Đặt lại mật khẩu"
-      subtitle="Tạo mật khẩu mới để tiếp tục sử dụng tài khoản Ship Dễ của bạn."
-      footer={
-        <div className="flex flex-wrap items-center justify-center gap-4">
-          <Link href="/forgot-password" className="text-(--primary) font-semibold hover:underline">
-            Yêu cầu liên kết mới
-          </Link>
-          <span className="text-slate-300">·</span>
-          <button
-            type="button"
-            onClick={handleBackToLogin}
-            className="text-slate-700 font-semibold hover:underline cursor-pointer"
-          >
-            Quay lại đăng nhập
-          </button>
-        </div>
-      }
-    >
+    <ResetPasswordLayout onBackToLogin={handleBackToLogin}>
       {state === 'VERIFYING' && (
         <div
           role="status"
@@ -460,6 +486,6 @@ export const ResetPasswordView: React.FC<Props> = ({ onBackToLogin }) => {
           </button>
         </div>
       )}
-    </AuthLayout>
+    </ResetPasswordLayout>
   );
 };
