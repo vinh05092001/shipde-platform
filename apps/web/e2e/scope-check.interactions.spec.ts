@@ -96,6 +96,11 @@ test('validates empty form, checks authorized scope with wildcard & explicit val
   await page.getByTestId('scope-check-submit').click();
   await expect(page.getByTestId('scope-check-form-error')).toBeVisible();
   expect(sent).toHaveLength(0);
+  // Event audit 08/12: the first field is marked invalid, described by the message and focused.
+  const store = page.getByLabel('Mã chi nhánh / cửa hàng');
+  await expect(store).toHaveAttribute('aria-invalid', 'true');
+  await expect(store).toHaveAccessibleDescription(/ít nhất một mã chi nhánh/);
+  await expect(store).toBeFocused();
 
   // Fill warehouse & carrier and submit
   await page.getByLabel('Mã kho hàng').fill('wh_hn_01');

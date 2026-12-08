@@ -12,6 +12,14 @@ describe('validateScopeCheckForm (FEAT-RBAC-02 Slice B2)', () => {
   it('requires at least one non-empty target scope and trims whitespace', () => {
     const empty = validateScopeCheckForm({ storeId: ' ', warehouseId: '', carrierAccountId: '' });
     assert.equal(empty.ok, false);
+    // Event audit 08/12: the message names the field to mark invalid and focus.
+    assert.equal(!empty.ok && empty.field, 'storeId');
+    const longWarehouse = validateScopeCheckForm({
+      storeId: '',
+      warehouseId: 'w'.repeat(65),
+      carrierAccountId: '',
+    });
+    assert.equal(!longWarehouse.ok && longWarehouse.field, 'warehouseId');
 
     const valid = validateScopeCheckForm({
       storeId: ' store_hcm_01 ',
