@@ -3,10 +3,10 @@
 import React, { useState, useEffect } from 'react';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
-import { ShellPermissions } from '@/components/shell/AppShell';
+import { ShellPermissions, ShellTargets } from '@/components/shell/AppShell';
 import { LoginView } from '@/components/auth/LoginView';
 import { RegisterView } from '@/components/auth/RegisterView';
-import { ActiveRole, UIExceptionItem, UIDiscrepancyItem, UIClaimItem } from '@/components/types';
+import { UIExceptionItem, UIDiscrepancyItem, UIClaimItem } from '@/components/types';
 import {
   MASTER_SHIPMENTS,
   MASTER_EXCEPTIONS,
@@ -32,18 +32,18 @@ import { GlobalSearchModal } from '@/components/GlobalSearchModal';
 import { OrderIngestionHandoffLink } from '@/features/order-ingestion/OrderIngestionHandoffLink';
 
 import {
-  Package,
-  LayoutDashboard,
-  TrendingUp,
   AlertTriangle,
-  DollarSign,
-  RotateCcw,
-  FileText,
   Database,
+  DollarSign,
+  FileText,
+  Key,
+  LayoutDashboard,
+  Package,
+  RotateCcw,
   Search,
   Settings,
   ShieldCheck,
-  Key,
+  TrendingUp,
   X,
 } from 'lucide-react';
 
@@ -118,125 +118,13 @@ export function handleSearchResultActivation(
 }
 
 export default function ShipDeConsoleApp() {
-  const { user, isAuthenticated, isHydrating, switchRole } = useAuth();
+  const { user, isAuthenticated, isHydrating } = useAuth();
   const [authMode, setAuthMode] = useState<'LOGIN' | 'REGISTER'>('LOGIN');
 
   const searchParams = useSearchParams();
   const pathname = usePathname();
-  const routeTab = searchParams.get('view') || 'dashboard';
-  const [activeTab, setActiveTabState] = useState<string>(routeTab);
-  useEffect(() => {
-    // Existing tab content follows links, command selection and browser history.
-    if (pathname === '/') Promise.resolve().then(() => setActiveTabState(routeTab));
-  }, [pathname, routeTab]);
-  const setActiveTab = (tab: string) => {
-    setActiveTabState(tab);
-    window.history.pushState(null, '', '/?view=' + encodeURIComponent(tab));
-  };
-  const [carrierGhnTier, setCarrierGhnTier] = useState<'L2' | 'L1'>('L2');
-
-  const [exceptions, setExceptions] = useState<UIExceptionItem[]>(MASTER_EXCEPTIONS);
-  const [discrepancies, setDiscrepancies] = useState<UIDiscrepancyItem[]>(MASTER_DISCREPANCIES);
-  const [claims, setClaims] = useState<UIClaimItem[]>(MASTER_CLAIMS);
-
-  // Deep search result selections (FEAT-COM-01)
-  const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
-  const [selectedOrderCode, setSelectedOrderCode] = useState<string | null>(null);
-  const [selectedBatchId, setSelectedBatchId] = useState<string | null>(null);
-  const [selectedCaseId, setSelectedCaseId] = useState<string | null>(null);
-  const [selectedClaimId, setSelectedClaimId] = useState<string | null>(null);
-  const [selectedClaimCode, setSelectedClaimCode] = useState<string | null>(null);
-  const [selectedDiscrepancyId, setSelectedDiscrepancyId] = useState<string | null>(null);
-
-  // Modals
-  const [createOrderOpen, setCreateOrderOpen] = useState(false);
-  const [sessionCreatedShipments, setSessionCreatedShipments] = useState<{
-    ownerKey: string;
-    items: UnifiedShipment[];
-  }>({ ownerKey: '', items: [] });
-  const [uploadStatementOpen, setUploadStatementOpen] = useState(false);
-  const [globalSearchOpen, setGlobalSearchOpen] = useState(false);
-  const [selectedGlobalTracking, setSelectedGlobalTracking] = useState<string | null>(null);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
-  const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 4000);
-  };
-
-  const handleUpdateException = (updated: UIExceptionItem) => {
-    setExceptions((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
-  };
-
-  const handleUpdateDiscrepancy = (updated: UIDiscrepancyItem) => {
-    setDiscrepancies((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
-  };
-
-  const handleUpdateClaim = (updated: UIClaimItem) => {
-    setClaims((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
-  };
-
-  const currentOwnerKey = `${user?.id ?? ''}:${user?.merchant_id ?? ''}`;
-  const activeSessionShipments =
-    currentOwnerKey !== ':' && sessionCreatedShipments.ownerKey === currentOwnerKey
-      ? sessionCreatedShipments.items
-      : [];
-
-  // Ctrl/Cmd+K belongs to page navigation; preserve entity search on Shift+K.
-  useEffect(() => {
-    const handleKey = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'k') {
-        if (document.querySelector('dialog[open], [role="dialog"]')) return;
-        event.preventDefault();
-        setGlobalSearchOpen(true);
-      }
-    };
-    window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
-  }, []);
-
   const currentRole = user?.role || 'OWNER';
-  const shellPermissions = React.useContext(ShellPermissions);
-  const hasServerPerms = shellPermissions && shellPermissions.length > 0;
-  const canViewTab = (required: string[]): boolean =>
-    !hasServerPerms || required.some((perm) => shellPermissions.includes(perm));
-  const isPlatformAdmin = String(currentRole) === 'PLATFORM_ADMIN';
-  const viewForbiddenNotice = (() => {
-    if (activeTab === 'reconciliation' && !canViewTab(['reconciliation:run_review_audit'])) {
-      return {
-        title: 'Không có quyền truy cập đối soát',
-        body: 'Tài khoản hiện tại không có quyền xem hoặc duyệt chênh lệch COD và cước phí.',
-      };
-    }
-    if (activeTab === 'three_ledgers' && !canViewTab(['reconciliation:allocate_bank_receipt'])) {
-      return {
-        title: 'Không có quyền xem báo cáo ba sổ',
-        body: 'Vui lòng liên hệ Chủ cửa hàng để được cấp quyền đối soát ngân hàng.',
-      };
-    }
-    if (activeTab === 'claims' && !canViewTab(['claim:verify_submit'])) {
-      return {
-        title: 'Không có quyền quản lý khiếu nại',
-        body: 'Tài khoản hiện tại chưa được cấp quyền lập và gửi hồ sơ bồi thường.',
-      };
-    }
-    if (
-      activeTab === 'settings' &&
-      currentRole !== 'OWNER' &&
-      !canViewTab(['iam:shop_config', 'iam:connect_observe_token', 'iam:shop_view'])
-    ) {
-      return {
-        title: 'Không có quyền cài đặt cửa hàng',
-        body: 'Chỉ Chủ cửa hàng hoặc tài khoản được cấp quyền cấu hình mới có thể truy cập mục này.',
-      };
-    }
-    if ((activeTab === 'admin_matrix' || activeTab === 'admin_unmapped') && !isPlatformAdmin) {
-      return {
-        title: 'Khu vực chỉ dành cho quản trị hệ thống Ship Dễ',
-        body: 'Tài khoản cửa hàng không có quyền truy cập cấu hình quản trị nền tảng.',
-      };
-    }
-    return null;
-  })();
+  const targets = React.useContext(ShellTargets);
   const metrics = getUnifiedMetrics();
 
   // Role-based Navigation Tabs (Max 4-5 items per role)
@@ -317,15 +205,125 @@ export default function ShipDeConsoleApp() {
     }
   };
 
-  const handleRoleChange = (newRole: any) => {
-    switchRole(newRole);
-    const newTabs = getTabsForRole(newRole);
-    if (!newTabs.some((t) => t.id === activeTab)) {
-      setActiveTab(newTabs[0]?.id || 'dashboard');
-    }
-    showToast(`Đã chuyển vai trò: ${newRole}`);
+  const defaultTab = getTabsForRole(currentRole).find(({ id }) =>
+    targets.some(({ href }) => href === '/?view=' + id)
+  );
+  const routeTab = searchParams.get('view') || defaultTab?.id || 'dashboard';
+  const [activeTab, setActiveTabState] = useState<string>(routeTab);
+  useEffect(() => {
+    // Existing tab content follows links, command selection and browser history.
+    if (pathname === '/') Promise.resolve().then(() => setActiveTabState(routeTab));
+  }, [pathname, routeTab]);
+  const setActiveTab = (tab: string) => {
+    setActiveTabState(tab);
+    window.history.pushState(null, '', '/?view=' + encodeURIComponent(tab));
+  };
+  const [carrierGhnTier, setCarrierGhnTier] = useState<'L2' | 'L1'>('L2');
+
+  const [exceptions, setExceptions] = useState<UIExceptionItem[]>(MASTER_EXCEPTIONS);
+  const [discrepancies, setDiscrepancies] = useState<UIDiscrepancyItem[]>(MASTER_DISCREPANCIES);
+  const [claims, setClaims] = useState<UIClaimItem[]>(MASTER_CLAIMS);
+
+  // Deep search result selections (FEAT-COM-01)
+  const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
+  const [selectedOrderCode, setSelectedOrderCode] = useState<string | null>(null);
+  const [selectedBatchId, setSelectedBatchId] = useState<string | null>(null);
+  const [selectedCaseId, setSelectedCaseId] = useState<string | null>(null);
+  const [selectedClaimId, setSelectedClaimId] = useState<string | null>(null);
+  const [selectedClaimCode, setSelectedClaimCode] = useState<string | null>(null);
+  const [selectedDiscrepancyId, setSelectedDiscrepancyId] = useState<string | null>(null);
+
+  // Modals
+  const [createOrderOpen, setCreateOrderOpen] = useState(false);
+  const [sessionCreatedShipments, setSessionCreatedShipments] = useState<{
+    ownerKey: string;
+    items: UnifiedShipment[];
+  }>({ ownerKey: '', items: [] });
+  const [uploadStatementOpen, setUploadStatementOpen] = useState(false);
+  const [globalSearchOpen, setGlobalSearchOpen] = useState(false);
+  const [selectedGlobalTracking, setSelectedGlobalTracking] = useState<string | null>(null);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const showToast = (msg: string) => {
+    setToastMessage(msg);
+    setTimeout(() => setToastMessage(null), 4000);
   };
 
+  const handleUpdateException = (updated: UIExceptionItem) => {
+    setExceptions((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+  };
+
+  const handleUpdateDiscrepancy = (updated: UIDiscrepancyItem) => {
+    setDiscrepancies((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+  };
+
+  const handleUpdateClaim = (updated: UIClaimItem) => {
+    setClaims((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+  };
+
+  const currentOwnerKey = `${user?.id ?? ''}:${user?.merchant_id ?? ''}`;
+  const activeSessionShipments =
+    currentOwnerKey !== ':' && sessionCreatedShipments.ownerKey === currentOwnerKey
+      ? sessionCreatedShipments.items
+      : [];
+
+  const shellPermissions = React.useContext(ShellPermissions);
+  const noConsoleAccess = shellPermissions?.length === 0;
+
+  // Ctrl/Cmd+K belongs to page navigation; preserve entity search on Shift+K.
+  useEffect(() => {
+    if (noConsoleAccess) return;
+    const handleKey = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'k') {
+        if (document.querySelector('dialog[open], [role="dialog"]')) return;
+        event.preventDefault();
+        setGlobalSearchOpen(true);
+      }
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [noConsoleAccess]);
+
+  const hasServerPerms = shellPermissions && shellPermissions.length > 0;
+  const canViewTab = (required: string[]): boolean =>
+    !hasServerPerms || required.some((perm) => shellPermissions.includes(perm));
+  const isPlatformAdmin = String(currentRole) === 'PLATFORM_ADMIN';
+  const viewForbiddenNotice = (() => {
+    if (activeTab === 'reconciliation' && !canViewTab(['reconciliation:run_review_audit'])) {
+      return {
+        title: 'Không có quyền truy cập đối soát',
+        body: 'Tài khoản hiện tại không có quyền xem hoặc duyệt chênh lệch COD và cước phí.',
+      };
+    }
+    if (activeTab === 'three_ledgers' && !canViewTab(['reconciliation:allocate_bank_receipt'])) {
+      return {
+        title: 'Không có quyền xem báo cáo ba sổ',
+        body: 'Vui lòng liên hệ Chủ cửa hàng để được cấp quyền đối soát ngân hàng.',
+      };
+    }
+    if (activeTab === 'claims' && !canViewTab(['claim:verify_submit'])) {
+      return {
+        title: 'Không có quyền quản lý khiếu nại',
+        body: 'Tài khoản hiện tại chưa được cấp quyền lập và gửi hồ sơ bồi thường.',
+      };
+    }
+    if (
+      activeTab === 'settings' &&
+      currentRole !== 'OWNER' &&
+      !canViewTab(['iam:shop_config', 'iam:connect_observe_token', 'iam:shop_view'])
+    ) {
+      return {
+        title: 'Không có quyền cài đặt cửa hàng',
+        body: 'Chỉ Chủ cửa hàng hoặc tài khoản được cấp quyền cấu hình mới có thể truy cập mục này.',
+      };
+    }
+    if ((activeTab === 'admin_matrix' || activeTab === 'admin_unmapped') && !isPlatformAdmin) {
+      return {
+        title: 'Khu vực chỉ dành cho quản trị hệ thống Ship Dễ',
+        body: 'Tài khoản cửa hàng không có quyền truy cập cấu hình quản trị nền tảng.',
+      };
+    }
+    return null;
+  })();
   // During the single-tick localStorage restore, render nothing rather than a
   // login skeleton that could sit on screen while the user is not signed in.
   // BRAIN.md rule 4: a screen must never stay in a loading frame when the
@@ -339,6 +337,9 @@ export default function ShipDeConsoleApp() {
     }
     return <LoginView onSwitchToRegister={() => setAuthMode('REGISTER')} />;
   }
+
+  // The shell owns recovery when navigation is unavailable or has no grants.
+  if (noConsoleAccess) return null;
 
   return (
     <div className="min-h-screen bg-[#FDFCFB] text-slate-900 flex flex-col justify-between font-sans selection:bg-[#c23807] selection:text-white">
@@ -408,22 +409,6 @@ export default function ShipDeConsoleApp() {
                   <span>Cài đặt cửa hàng</span>
                 </button>
               )}
-
-              {/* Existing role preview changes display only; shell permissions come from the server. */}
-              <label className="flex items-center gap-2 text-xs">
-                <span className="sr-only">Chuyển Vai Trò Vận Hành</span>
-                <select
-                  aria-label="Chuyển Vai Trò Vận Hành"
-                  value={currentRole}
-                  onChange={(event) => handleRoleChange(event.target.value)}
-                  className="modern-input h-9 py-0 px-3 w-auto min-w-44 text-xs font-medium"
-                >
-                  <option value="OWNER">Chủ Shop (Owner)</option>
-                  <option value="OPS_CSKH">CSKH / Vận hành</option>
-                  <option value="ACCOUNTANT">Kế toán đối soát</option>
-                  <option value="WAREHOUSE">Thủ kho quét hoàn</option>
-                </select>
-              </label>
             </div>
           </div>
         </section>
@@ -440,6 +425,12 @@ export default function ShipDeConsoleApp() {
             </div>
           ) : (
             <>
+              {activeTab === 'dashboard' && (
+                <p className="mb-3 text-sm text-(--text-secondary)">
+                  Bảng tổng quan này hiển thị số liệu minh họa.
+                </p>
+              )}
+
               {activeTab === 'dashboard' && (
                 <ControlTowerTab
                   role={user?.role || 'OWNER'}

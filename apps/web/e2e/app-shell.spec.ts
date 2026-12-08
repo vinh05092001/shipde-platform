@@ -509,6 +509,8 @@ for (const status of [403, 503]) {
     await page.goto('/');
     const alert = page.getByRole('alert').filter({ hasText: /điều hướng/ });
     await expect(alert).toContainText(status === 403 ? 'không có quyền' : 'Không thể tải');
+    await expect(page.getByRole('region', { name: 'Thao tác vận hành' })).toHaveCount(0);
+    await expect(page.getByText('Tổng quan vận hành & đối soát COD')).toHaveCount(0);
     await screenshot(page, info, status === 403 ? 'shell-forbidden' : 'shell-error');
     await page.route('**/api/v1/roles', (route) =>
       route.fulfill({
@@ -528,6 +530,8 @@ for (const status of [403, 503]) {
     );
     await alert.getByRole('button', { name: 'Thử lại', exact: true }).click();
     await expect(alert).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Thao tác vận hành' })).toBeVisible();
+    await expect(page.getByRole('combobox', { name: 'Chuyển Vai Trò Vận Hành' })).toHaveCount(0);
     await expect(
       page
         .getByRole('navigation', { name: 'Điều hướng chính' })
