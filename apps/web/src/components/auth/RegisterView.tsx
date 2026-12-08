@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import { AuthLayout } from './AuthLayout';
-import { pendingVerificationContact } from './register-outcome';
+import { identifierChoiceError, pendingVerificationContact } from './register-outcome';
 import {
   Store,
   Phone,
@@ -91,6 +91,12 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin }) => {
     setRateLimitMessage(null);
     setDuplicateIdentifier(null);
     setFieldErrors({});
+
+    const identifierError = identifierChoiceError(email, phone);
+    if (identifierError) {
+      setFieldErrors({ phone: identifierError });
+      return;
+    }
 
     if (!termsAccepted) {
       focusInvalidField.current = true;

@@ -9,3 +9,10 @@ export function pendingVerificationContact(
 ): { email: string; phone: string } {
   return { email: data?.email || submitted.email, phone: data?.phone || submitted.phone };
 }
+
+/** The API accepts one identifier per registration (security review P1-b); say so before sending. */
+export function identifierChoiceError(email: string, phone: string): string | null {
+  return email.trim() && phone.trim()
+    ? 'Chỉ nhập email hoặc số điện thoại, không nhập cả hai'
+    : null;
+}

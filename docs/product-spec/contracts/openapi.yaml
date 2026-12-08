@@ -15224,6 +15224,7 @@ components:
           $ref: '#/components/schemas/Meta'
     RegisterRequest:
       type: object
+      description: Exactly one of `email` or `phone`. Sending both is 400 VALIDATION_ERROR (`phone`, `ONE_IDENTIFIER_ONLY`), so a registration cannot reveal whether the other identifier is taken.
       required: [merchant_name, full_name, password, terms_accepted, terms_version]
       properties:
         merchant_name:

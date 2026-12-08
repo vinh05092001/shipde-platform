@@ -6392,6 +6392,7 @@ export interface components {
       };
       meta?: components['schemas']['Meta'];
     };
+    /** @description Exactly one of `email` or `phone`. Sending both is 400 VALIDATION_ERROR (`phone`, `ONE_IDENTIFIER_ONLY`), so a registration cannot reveal whether the other identifier is taken. */
     RegisterRequest: {
       merchant_name: string;
       full_name: string;

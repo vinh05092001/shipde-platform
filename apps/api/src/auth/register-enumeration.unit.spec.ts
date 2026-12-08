@@ -3,7 +3,7 @@ import { it } from 'node:test';
 import type { AppConfig } from '@shipde/config';
 import type { VerificationMessage } from '@shipde/contracts';
 import type { PrismaService } from '../prisma/prisma.service';
-import { AuthService } from './auth.service';
+import { AuthService, CanonicalApiException } from './auth.service';
 import { RateLimitService } from './rate-limit.service';
 
 // Leak-scrape P1-2: registration must not reveal whether an email or phone already has an account.
@@ -18,9 +18,10 @@ type Existing = {
   phone_verified_at: Date | null;
 };
 
-function service(existing: Existing[]) {
+function service(existing: Existing[], failDelivery = false) {
   const sent: Omit<VerificationMessage, 'sentAt'>[] = [];
   const created: string[] = [];
+  const lookups: number[] = [];
   const tx = {
     merchant: { create: async () => ({ id: 'new-merchant' }) },
     user: {
@@ -36,7 +37,12 @@ function service(existing: Existing[]) {
     },
   };
   const prisma = {
-    user: { findMany: async () => existing },
+    user: {
+      findMany: async () => {
+        lookups.push(1);
+        return existing;
+      },
+    },
     verificationToken: { create: async () => ({}) },
     auditLog: { create: async () => ({}) },
     $transaction: async (fn: (t: typeof tx) => unknown) => fn(tx),
@@ -44,13 +50,14 @@ function service(existing: Existing[]) {
   const adapter = {
     sendVerification: async (message: Omit<VerificationMessage, 'sentAt'>) => {
       sent.push(message);
+      if (failDelivery) throw new Error('provider down');
       return { success: true, messageId: 'fixture' };
     },
   };
   const auth = new AuthService(prisma, new RateLimitService(), adapter, {
     FRONTEND_URL: 'https://console.example.test',
   } as AppConfig);
-  return { auth, sent, created };
+  return { auth, sent, created, lookups };
 }
 
 const body = (email: string) => ({
@@ -109,4 +116,52 @@ it('answers a pending account retry with the same body and no other contact', as
   const reply = await pending.auth.register(body('pending@example.test'), '192.0.2.1', 'c-1');
   assert.deepEqual(reply.data, { ...newReply.data, email: 'pending@example.test' });
   assert.equal(JSON.stringify(reply).includes('0912345678'), false, 'owner phone is not echoed');
+});
+
+// Security review P1-b bypass: an attacker-owned email plus a target phone must not reveal, through
+// the attacker's own inbox, whether the phone is taken. One identifier per registration closes it:
+// every mixed submission gets the same 400 before any lookup or delivery.
+const mixed = () => ({ ...body('attacker@example.test'), phone: '0912345678' });
+
+for (const [name, existing] of [
+  ['new phone', []],
+  ['active owner of the phone', [{ ...owner('victim@example.test', 'active', true) }]],
+  [
+    'pending owner of the phone',
+    [{ ...owner('victim@example.test', 'pending_verification', false) }],
+  ],
+] as const) {
+  it(`answers email + phone the same way for a ${name}`, async () => {
+    const s = service([...existing]);
+    await assert.rejects(s.auth.register(mixed(), '192.0.2.1', 'c-1'), (e: unknown) => {
+      assert.ok(e instanceof CanonicalApiException);
+      assert.equal(e.getStatus(), 400);
+      assert.deepEqual((e.getResponse() as { error: { fields: unknown } }).error.fields, [
+        {
+          field: 'phone',
+          code: 'ONE_IDENTIFIER_ONLY',
+          message: 'Chỉ nhập email hoặc số điện thoại, không nhập cả hai',
+        },
+      ]);
+      return true;
+    });
+    assert.deepEqual(s.sent, [], 'nothing reaches either channel');
+    assert.deepEqual(s.lookups, [], 'rejected before any account lookup');
+    assert.deepEqual(s.created, [], 'no account or shop is created');
+  });
+}
+
+it('a provider error on the account_exists notice does not change the reply', async () => {
+  const fresh = service([]);
+  const newReply = await fresh.auth.register(body('new@example.test'), '192.0.2.1', 'c-1');
+  const taken = service([owner('taken@example.test', 'active', true)], true);
+  const reply = await taken.auth.register(body('taken@example.test'), '192.0.2.1', 'c-1');
+  assert.deepEqual(reply.data, { ...newReply.data, email: 'taken@example.test' });
+  assert.equal(taken.sent.length, 1);
+});
+
+it('a provider error on a new registration does not change the reply either', async () => {
+  const failing = service([], true);
+  const reply = await failing.auth.register(body('new2@example.test'), '192.0.2.1', 'c-1');
+  assert.equal(reply.data.status, 'PENDING_VERIFICATION');
 });

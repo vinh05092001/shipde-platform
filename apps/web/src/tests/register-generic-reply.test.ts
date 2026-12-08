@@ -1,6 +1,9 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { pendingVerificationContact } from '@/components/auth/register-outcome';
+import {
+  identifierChoiceError,
+  pendingVerificationContact,
+} from '@/components/auth/register-outcome';
 
 // Leak-scrape P1-2: the API answers new and existing identifiers with the same body (no ids).
 const genericReply = {
@@ -26,4 +29,13 @@ test('falls back to what the user typed when the reply carries no contact', () =
 test('never needs account ids to continue', () => {
   const withoutIds = pendingVerificationContact(genericReply, { email: '', phone: '' });
   assert.equal(withoutIds.email, 'owner@example.test');
+});
+
+test('asks for one identifier when both email and phone are filled', () => {
+  assert.equal(
+    identifierChoiceError('owner@example.test', '0912345678'),
+    'Chỉ nhập email hoặc số điện thoại, không nhập cả hai'
+  );
+  assert.equal(identifierChoiceError('owner@example.test', ''), null);
+  assert.equal(identifierChoiceError('', '0912345678'), null);
 });
