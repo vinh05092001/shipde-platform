@@ -127,15 +127,23 @@ function IssueStep({ token, onSessionEnded }: { token: string; onSessionEnded: (
   const [returnId, setReturnId] = useState('');
   const [issueType, setIssueType] = useState<IssueType>('DAMAGED');
   const [invalid, setInvalid] = useState(false);
+  const pending = useRef<string | null>(null);
+  const listLoading = !!view?.loading;
+  useEffect(() => {
+    if (!listLoading) pending.current = null;
+  }, [listLoading]);
   const frozen = open.command;
   const loaded = view && !view.loading && view.list ? view.returnId : null;
 
   const onLoad = (event: React.FormEvent) => {
     event.preventDefault();
     const value = returnId.trim();
+    // A read for this same value is still in flight: a repeated submit sends no second GET.
+    if (value !== '' && pending.current === value) return;
     // D12, D20: a UUID loads that return; a waybill is looked up first; anything else is never sent.
     const waybill = !isUuid(value) && isWaybillInput(value);
     setInvalid(!isUuid(value) && !waybill);
+    if (isUuid(value) || waybill) pending.current = value;
     if (isUuid(value)) load(value);
     else if (waybill) find(value);
   };
