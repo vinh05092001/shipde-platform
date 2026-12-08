@@ -1,0 +1,2 @@
+# Platform shop registry overview (FEAT-ADM-01)
+bun test ./src/auth/admin-overview.supertest.spec.ts

@@ -196,7 +196,7 @@ async function runShopProfileWebTestSuite() {
     })
   );
   assert.ok(forbiddenMarkup.includes('data-testid="shop-profile-forbidden-banner"'));
-  assert.ok(forbiddenMarkup.includes('Chỉ xem. Chủ shop mới sửa được.'));
+  assert.ok(forbiddenMarkup.includes('Giới hạn quyền cấu hình cửa hàng'));
   assert.ok(!forbiddenMarkup.includes('data-testid="edit-shop-button"'));
   console.log('  PASS: Forbidden banner rendered, edit action suppressed.');
 
@@ -225,8 +225,8 @@ async function runShopProfileWebTestSuite() {
       })
     )
   );
-  // Navigation lives in the settings layout sub-menu; the page carries no back links.
-  assert.ok(!pageMarkup.includes('Quay lại Bảng Điều Khiển'));
+  assert.ok(pageMarkup.includes('Hồ sơ cửa hàng'));
+  assert.ok(pageMarkup.includes('Quay lại Bảng Điều Khiển'));
   assert.ok(pageMarkup.includes('Gumac Fashion Flagship'));
   console.log('  PASS: ShopSettingsPage full container verified.');
 

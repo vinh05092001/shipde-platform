@@ -14,7 +14,7 @@
 | Assigned author | `GEMINI` |
 | Risk            | `HIGH` |
 | Risk domains    | `tenant isolation`, `rbac`, `pii masking`, `cross-domain search`, `audit` |
-| Allowed paths   | `docs/product-spec/work-items/FEAT-COM-01.md`, `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/index.ts`, `packages/contracts/src/openapi.ts`, `apps/api/src/search/*`, `apps/api/src/app.module.ts`, `apps/web/src/components/GlobalSearchModal.tsx`, `apps/web/src/components/ui/OperationalComponents.tsx`, `apps/web/src/tests/global-search-states.test.ts`, `apps/web/src/tests/search-results-fixture.ts`, `apps/web/e2e/search.spec.ts`, `apps/web/e2e/app-shell.spec.ts`, `apps/web/src/components/*`, `apps/web/src/components/data-table/lib/data-table-utils.ts`, `apps/web/src/app/*`, `prisma/schema.prisma`, `prisma/migrations/*` |
+| Allowed paths   | `docs/product-spec/work-items/FEAT-COM-01.md`, `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/index.ts`, `packages/contracts/src/openapi.ts`, `apps/api/src/search/*`, `apps/api/src/app.module.ts`, `apps/web/src/components/GlobalSearchModal.tsx`, `apps/web/src/components/ui/OperationalComponents.tsx`, `apps/web/src/tests/global-search-states.test.ts`, `apps/web/src/tests/search-results-fixture.ts`, `apps/web/e2e/search.spec.ts`, `apps/web/e2e/app-shell.spec.ts`, `apps/web/src/components/*`, `apps/web/src/components/data-table/lib/data-table-utils.ts`, `apps/web/src/app/*`, `apps/web/src/tests/overview-entry.test.tsx`, `docs/ai-audit/shop-layout-by-role-20261208.md`, `prisma/schema.prisma`, `prisma/migrations/*` |
 | Reviewer        | Codex — fresh independent task |
 | Branch          | `feat/feat-com-01` |
 | Pull Request    | #464 |
@@ -244,3 +244,12 @@ bash "$heavy" bun run build &&
 - Visual treatment. Use the existing text and spacing tokens for the sample data notice.
 - States. Preserve login, navigation loading, 403 and network recovery. Restore the toolbar after a successful retry with grants. When the URL omits a view, prefer a legacy tab that matches both the existing role list and the shell menu.
 - Controls. Remove the role simulation picker from the authenticated console. Keep the shell's “Thử lại” and “Đăng xuất” actions.
+
+## UI follow-up — Shop layout P1 fixes (2026-12-08)
+
+- Source. Owner UI audit (agy14, 08/12) P1s. Branch `fix/feat-com-01-shop-layout-p1`.
+- Search links. Standalone search results open existing routes. A waybill opens `/shipments/{id}/tracking`, an exception case opens `/exceptions/{id}/assignment` and a discrepancy opens `/reconciliation/findings/{id}`, where the finding case is keyed by discrepancy id. The earlier links returned 404.
+- Overview entry. A signed-in user who opens the bare `/` route, the brand link or the home breadcrumb goes to `/dashboard` when the shell grants it (`order:view`). Signed-out access at `/` still shows sign-in. Explicit `?view=` tabs, including the Control Tower target `/?view=dashboard`, are unchanged until the navigation work in #1317 lands.
+- Honesty. The legacy Control Tower no longer shows the hardcoded 1,500,000 ₫ "Bồi thường đã thu hồi" tile, which claimed that money had reached the bank account.
+- Audit. `docs/ai-audit/shop-layout-by-role-20261208.md` records the sidebar, landing page and first-screen blocks for each role. It also proposes a daily-work sidebar order. This branch changes no sidebar code.
+- Evidence. Causal RED→GREEN covers `apps/api/src/search/search.unit.spec.ts` (3 RED → 30/30) and `apps/web/src/tests/overview-entry.test.tsx` (2 RED → 3/3). The new Chromium cases in `apps/web/e2e/app-shell.spec.ts` cover four roles at 1440 and 390 plus signed-out `/`. They run in CI and were not run locally because of memory limits.

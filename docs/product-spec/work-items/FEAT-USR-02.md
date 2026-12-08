@@ -253,6 +253,9 @@ Every acceptance requirement is proven by automated integration and unit test su
 
 Native verification on 2026-12-07: all 18 user lifecycle Supertest criteria passed against a dedicated loopback PostgreSQL database with 146 migrations. API build and source/spec typechecks passed. Sixteen focused locking and grant unit tests passed.
 
-### UI wave: settings and staff screens (2026-12-08)
+### Staff management UI — 2026-12-08
 
-The staff list (SCR-USR-01) now sits inside the shared settings layout, which has a left sub-menu built from server-granted shell targets and shows the current shop and role. The header reads "Nhân viên" with "Mời nhân viên" and the export button in one row. The forbidden state is one line. Three sub-tabs that showed placeholder data and are not backed by any API were removed: branch cards with a local-only "Thêm chi nhánh" form, the hard-coded permission matrix, and fake device sessions with a local-only revoke. Real equivalents are /settings/branches, the matrix on /settings/roles and /sessions. The suspend, activate and deactivate confirm dialogs are now labelled dialogs that keep focus, close on Escape and return focus to the row action. No API or contract change. Notes are in docs/ai-audit/ui-settings-users-20261208.md.
+- The header groups the staff title, export and invitation actions. The forbidden state is a single line. The staff page removes local-only branch management, sample role matrix and mock device sessions from its tabs. Those functions have existing dedicated routes.
+- The scope editor lists active branches and warehouses returned by the session-authorized APIs. It uses the actor's grantable identifiers and retains assignments missing from the displayed pages. Toggling a wildcard on and back off restores the prior selection. Failed directory reads show an inline recovery action.
+- The suspend, activate and deactivate confirmation dialogs have a programmatic name, retain keyboard focus and return it to the opener. API and authorization policy stay unchanged.
+- Focused Chromium coverage exercises the existing list filters and writes, and opening the scope editor with real contract-shaped directory data.

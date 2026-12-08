@@ -178,32 +178,7 @@ test('hydrates async shop profile, edits and saves via PATCH, and passes axe WCA
   expect(patchPayloads[0]?.name).toBe('Gumac Flagship HCM');
 });
 
-test('renders 403 as a dedicated forbidden state without an empty form', async ({ page }) => {
-  await page.evaluate(() => {
-    window.localStorage.setItem('shipde_token', 'test-accountant-token');
-  });
-  await page.route(PROFILE_URL, (route) =>
-    route.fulfill({
-      status: 403,
-      contentType: 'application/json',
-      body: JSON.stringify({ success: false, error: { code: 'FORBIDDEN', message: 'Forbidden' } }),
-    })
-  );
-
-  await page.addScriptTag({ content: script });
-  await page.evaluate(() => {
-    (window as unknown as { mountShopSettings: () => void }).mountShopSettings();
-  });
-
-  await expect(page.getByTestId('shop-profile-forbidden-state')).toContainText(
-    'Bạn không có quyền xem hồ sơ shop.'
-  );
-  await expect(page.getByRole('heading', { name: 'Hồ sơ shop', level: 1 })).toHaveCount(1);
-  await expect(page.getByTestId('shop-profile-container')).toHaveCount(0);
-  await expect(page.getByTestId('retry-error-button')).toHaveCount(0);
-});
-
-test('renders a server error banner and recovers on retry', async ({ page }) => {
+test('renders 403 error banner and recovers on retry', async ({ page }) => {
   let attempts = 0;
 
   await page.evaluate(() => {
@@ -214,11 +189,11 @@ test('renders a server error banner and recovers on retry', async ({ page }) => 
     attempts += 1;
     if (attempts === 1) {
       await route.fulfill({
-        status: 500,
+        status: 403,
         contentType: 'application/json',
         body: JSON.stringify({
           success: false,
-          error: { code: 'INTERNAL', message: 'Không thể tải hồ sơ shop' },
+          error: { code: 'FORBIDDEN', message: 'Forbidden' },
         }),
       });
       return;
@@ -236,7 +211,7 @@ test('renders a server error banner and recovers on retry', async ({ page }) => 
   });
 
   await expect(page.getByTestId('shop-profile-error-banner')).toContainText(
-    'Không thể tải hồ sơ shop'
+    'Bạn không có quyền truy cập cấu hình cửa hàng.'
   );
   await page.getByTestId('retry-error-button').click();
   await expect(page.getByTestId('shop-name-title')).toHaveText('Gumac Fashion Flagship');

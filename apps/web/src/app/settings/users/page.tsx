@@ -4,12 +4,14 @@ import React from 'react';
 import { UserManagementTab, UserManagementTabProps } from '@/components/UserManagementTab';
 import { UserExportLauncher } from '@/features/exports';
 
-/** Navigation lives in the settings sub-menu; the FEAT-COM-05 B2a export sits in the header row. */
+/** The FEAT-COM-05 user export sits beside the staff management actions. */
 export default function UsersSettingsPage(props?: UserManagementTabProps) {
   return (
-    <UserManagementTab
-      {...props}
-      headerActions={props?.initialForbidden ? undefined : <UserExportLauncher />}
-    />
+    <div className="mx-auto max-w-7xl px-4 py-5 sm:px-6">
+      <UserManagementTab
+        {...props}
+        headerActions={props?.initialForbidden ? undefined : <UserExportLauncher />}
+      />
+    </div>
   );
 }

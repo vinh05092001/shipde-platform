@@ -2,8 +2,8 @@ import { NewSupportRequest } from '@/features/support';
 
 export default function NewSupportRequestPage() {
   return (
-    <div>
+    <main className="p-6">
       <NewSupportRequest />
-    </div>
+    </main>
   );
 }

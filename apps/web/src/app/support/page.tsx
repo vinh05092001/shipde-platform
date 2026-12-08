@@ -2,8 +2,8 @@ import { SupportList } from '@/features/support';
 
 export default function SupportListPage() {
   return (
-    <div>
+    <main className="p-6">
       <SupportList />
-    </div>
+    </main>
   );
 }

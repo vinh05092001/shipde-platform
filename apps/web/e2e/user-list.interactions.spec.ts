@@ -340,3 +340,59 @@ test('403 locks on status line and closes edit modal; superseded 403 drops; 401 
   await expect(page).toHaveURL(`${ORIGIN}/`);
   expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
 });
+
+test('staff scope options load from the shop directory and restore the selection after wildcard', async ({
+  page,
+}) => {
+  await open(page);
+  const branchId = '40000000-0000-4000-8000-000000000001';
+  const merchantId = '40000000-0000-4000-8000-000000000002';
+  await page.route(ORIGIN + '/api/v1/branches?*', (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    expect(query.get('status')).toBe('ACTIVE');
+    expect(route.request().headers().authorization).toMatch(/^Bearer /);
+    return reply(route, 200, {
+      success: true,
+      data: {
+        can_edit: true,
+        branches: [
+          {
+            id: branchId,
+            merchant_id: merchantId,
+            code: 'BR-TEST',
+            name: 'Chi nhánh kiểm thử',
+            address: null,
+            phone: null,
+            is_default: false,
+            status: 'ACTIVE',
+            created_at: '2026-12-01T08:00:00Z',
+            updated_at: '2026-12-01T08:00:00Z',
+          },
+        ],
+      },
+      meta: { page: 1, limit: 100, total: 1, correlation_id: 'scope-branches' },
+    });
+  });
+  await page.route(ORIGIN + '/api/v1/warehouses?*', (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    expect(query.get('status')).toBe('active');
+    return reply(route, 200, {
+      success: true,
+      data: [],
+      meta: { page: 1, limit: 100, total: 0, correlation_id: 'scope-warehouses' },
+    });
+  });
+
+  await page.getByTestId('edit-scopes-btn-' + userId(2)).click();
+  const branch = page.getByRole('checkbox', { name: 'Chi nhánh kiểm thử (BR-TEST)' });
+  await expect(branch).toBeVisible();
+  await branch.check();
+  await expect(branch).toBeChecked();
+  await expect(page.getByText('Không có kho để cấp quyền.')).toBeVisible();
+  await expect(page.getByText('Kho Vận Tân Bình (HCM)', { exact: true })).toHaveCount(0);
+  const allBranches = page.getByTestId('store-scope-wildcard');
+  await allBranches.check();
+  await expect(branch).toHaveCount(0);
+  await allBranches.uncheck();
+  await expect(branch).toBeChecked();
+});

@@ -24,6 +24,7 @@ import {
   X,
 } from 'lucide-react';
 import { RoleItem, UserListItem } from '@shipde/contracts';
+import { StaffScopePicker } from '@/app/settings/users/StaffScopePicker';
 import { useAuth } from '@/context/AuthContext';
 import { ShellPermissions } from '@/components/shell/AppShell';
 import { Sheet } from '@/components/ui/sheet';
@@ -91,55 +92,6 @@ export const USER_DEACTIVATE_SUCCESS_TOAST = 'Đã vô hiệu hóa tài khoản 
 export const USER_UPDATE_SUCCESS_TOAST =
   'Đã cập nhật thông tin và phân quyền người dùng thành công';
 
-export const AVAILABLE_WAREHOUSES = [
-  { id: 'wh_tanbinh', name: 'Kho Vận Tân Bình (HCM)' },
-  { id: 'wh_hanoi', name: 'Kho Hà Nội' },
-  { id: 'wh_danang', name: 'Kho Đà Nẵng' },
-];
-
-export const DEFAULT_STORES: StoreItem[] = [
-  {
-    id: 'store_01',
-    code: 'HCM-Q3',
-    name: 'Chi Nhánh Quận 3 (Trụ Sở Chính)',
-    address: '128 Nguyễn Trãi, P.3, Q.5, TP. Hồ Chí Minh',
-    phone: '0901234567',
-    manager: 'Nguyễn Văn An',
-    active_orders_count: 1420,
-    status: 'ACTIVE',
-  },
-  {
-    id: 'store_02',
-    code: 'HCM-TB',
-    name: 'Kho Vận & Cửa Hàng Tân Bình',
-    address: '123 Cộng Hòa, P.12, Q. Tân Bình, TP. Hồ Chí Minh',
-    phone: '0909876543',
-    manager: 'Phạm Văn Kho',
-    active_orders_count: 890,
-    status: 'ACTIVE',
-  },
-  {
-    id: 'store_03',
-    code: 'HN-CG',
-    name: 'Chi Nhánh Hà Nội (Cầu Giấy)',
-    address: '45 Trần Thái Tông, Cầu Giấy, Hà Nội',
-    phone: '0903334444',
-    manager: 'Lê Minh Kế Toán',
-    active_orders_count: 650,
-    status: 'ACTIVE',
-  },
-  {
-    id: 'store_04',
-    code: 'DN-HC',
-    name: 'Chi Nhánh Đà Nẵng (Hải Châu)',
-    address: '88 Nguyễn Văn Linh, Hải Châu, Đà Nẵng',
-    phone: '0905556666',
-    manager: 'Trần Thị Hoa',
-    active_orders_count: 320,
-    status: 'ACTIVE',
-  },
-];
-
 export function isManageUsersForbidden(userRole?: string | null): boolean {
   if (!userRole) return true;
   return userRole !== 'OWNER' && userRole !== 'OPS_CSKH';
@@ -194,17 +146,6 @@ export function shouldDisplayInvitationsEmptyState(params: {
   itemCount: number;
 }): boolean {
   return !params.error && !params.loading && params.itemCount === 0;
-}
-
-export interface StoreItem {
-  id: string;
-  code: string;
-  name: string;
-  address: string;
-  phone: string;
-  manager: string;
-  active_orders_count: number;
-  status: 'ACTIVE' | 'INACTIVE';
 }
 
 // User with Store Scoping & Custom Overrides
@@ -419,7 +360,6 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
   });
   const [searchInput, setSearchInput] = useState<string>('');
   const [searchError, setSearchError] = useState<string | null>(null);
-  const [stores] = useState<StoreItem[]>(DEFAULT_STORES);
 
   // Modal edit user state
   const [editingUser, setEditingUser] = useState<any | null>(props.initialEditingUser ?? null);
@@ -1866,7 +1806,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
 
             <form onSubmit={handleSaveUserPermissions} className="space-y-4">
               <div>
-                <label className="font-bold text-slate-700 block mb-1">
+                <label htmlFor="staff-edit-name" className="font-bold text-slate-700 block mb-1">
                   Họ và Tên Nhân Viên <span className="text-rose-500">*</span>:
                 </label>
                 <input
@@ -1875,6 +1815,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                   onChange={(e) => setEditFullName(e.target.value)}
                   placeholder="Nhập họ và tên..."
                   className="modern-input w-full text-xs font-semibold"
+                  id="staff-edit-name"
                   data-testid="edit-fullname-input"
                 />
                 {fieldErrors.full_name && (
@@ -1885,78 +1826,39 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
               </div>
 
               <div>
-                <label className="font-bold text-slate-700 block mb-1">Vai Trò Phân Quyền:</label>
+                <label htmlFor="staff-edit-role" className="mb-1 block font-bold text-slate-700">
+                  Vai trò
+                </label>
                 <select
+                  id="staff-edit-role"
                   value={editRole}
-                  onChange={(e: any) => setEditRole(e.target.value)}
+                  onChange={(event) => setEditRole(event.target.value)}
                   className="modern-input w-full text-xs font-semibold"
                   data-testid="edit-role-select"
                 >
                   {EDIT_ROLE_OPTIONS.filter(
-                    (opt) =>
-                      opt.value !== 'OWNER' ||
+                    (option) =>
+                      option.value !== 'OWNER' ||
                       user?.role === 'OWNER' ||
                       editingUser.role === 'OWNER'
-                  ).map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
+                  ).map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
                     </option>
                   ))}
                 </select>
               </div>
 
               <div>
-                <label className="font-bold text-slate-700 block mb-1.5">
-                  Phạm Vi Cửa Hàng / Chi Nhánh Được Phép Truy Cập:
-                </label>
-                <div className="space-y-2 p-3 bg-slate-50 rounded-xl border border-slate-200">
-                  <label className="flex items-center gap-2 cursor-pointer font-bold text-slate-900 pb-1.5 border-b border-slate-200">
-                    <input
-                      type="checkbox"
-                      data-testid="store-scope-wildcard"
-                      checked={editStoreScopes.includes('*')}
-                      onChange={(e) => {
-                        if (e.target.checked) {
-                          setEditStoreScopes(['*']);
-                        } else {
-                          setEditStoreScopes(['store_01']);
-                        }
-                      }}
-                      className="rounded text-blue-600"
-                    />
-                    <span>Toàn Hệ Thống (Tất Cả Chi Nhánh)</span>
-                  </label>
-
-                  {!editStoreScopes.includes('*') && (
-                    <div className="space-y-1.5 pt-1">
-                      {stores.map((s) => {
-                        const isChecked = editStoreScopes.includes(s.id);
-                        return (
-                          <label
-                            key={s.id}
-                            className="flex items-center gap-2 text-slate-700 cursor-pointer"
-                          >
-                            <input
-                              type="checkbox"
-                              checked={isChecked}
-                              onChange={(e) => {
-                                let newStores = [...editStoreScopes];
-                                if (e.target.checked) {
-                                  newStores.push(s.id);
-                                } else {
-                                  newStores = newStores.filter((id) => id !== s.id);
-                                }
-                                setEditStoreScopes(newStores);
-                              }}
-                              className="rounded text-blue-600"
-                            />
-                            <span>{s.name}</span>
-                          </label>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
+                <StaffScopePicker
+                  key={token}
+                  kind="branch"
+                  token={token}
+                  selected={editStoreScopes}
+                  actorScopes={user?.store_scopes ?? []}
+                  isOwner={user?.role === 'OWNER'}
+                  onChange={setEditStoreScopes}
+                />
                 {fieldErrors.store_scopes && (
                   <p className="text-xs text-rose-600 mt-1" data-testid="field-error-store-scopes">
                     {fieldErrors.store_scopes}
@@ -1965,57 +1867,15 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
               </div>
 
               <div>
-                <label className="font-bold text-slate-700 block mb-1.5">
-                  Phạm Vi Kho Vận Được Phép Truy Cập:
-                </label>
-                <div className="space-y-2 p-3 bg-slate-50 rounded-xl border border-slate-200">
-                  <label className="flex items-center gap-2 cursor-pointer font-bold text-slate-900 pb-1.5 border-b border-slate-200">
-                    <input
-                      type="checkbox"
-                      data-testid="warehouse-scope-wildcard"
-                      checked={editWarehouseScopes.includes('*')}
-                      onChange={(e) => {
-                        if (e.target.checked) {
-                          setEditWarehouseScopes(['*']);
-                        } else {
-                          setEditWarehouseScopes(['wh_tanbinh']);
-                        }
-                      }}
-                      className="rounded text-blue-600"
-                    />
-                    <span>Tất Cả Kho Vận</span>
-                  </label>
-
-                  {!editWarehouseScopes.includes('*') && (
-                    <div className="space-y-1.5 pt-1">
-                      {AVAILABLE_WAREHOUSES.map((w) => {
-                        const isChecked = editWarehouseScopes.includes(w.id);
-                        return (
-                          <label
-                            key={w.id}
-                            className="flex items-center gap-2 text-slate-700 cursor-pointer"
-                          >
-                            <input
-                              type="checkbox"
-                              checked={isChecked}
-                              onChange={(e) => {
-                                let newWhs = [...editWarehouseScopes];
-                                if (e.target.checked) {
-                                  newWhs.push(w.id);
-                                } else {
-                                  newWhs = newWhs.filter((id) => id !== w.id);
-                                }
-                                setEditWarehouseScopes(newWhs);
-                              }}
-                              className="rounded text-blue-600"
-                            />
-                            <span>{w.name}</span>
-                          </label>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
+                <StaffScopePicker
+                  key={token}
+                  kind="warehouse"
+                  token={token}
+                  selected={editWarehouseScopes}
+                  actorScopes={user?.warehouse_scopes ?? []}
+                  isOwner={user?.role === 'OWNER'}
+                  onChange={setEditWarehouseScopes}
+                />
                 {fieldErrors.warehouse_scopes && (
                   <p
                     className="text-xs text-rose-600 mt-1"

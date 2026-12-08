@@ -185,7 +185,3 @@ The operator authorized local adoption of the interrupted agy03 changes in `2026
 None
 
 Native PostgreSQL 16 HTTP verification passed AC-ORG-01-01 through AC-ORG-01-14 on the finalized repair. AGY05 independently reviewed current capability and tenant ceilings with no P0/P1 findings.
-
-### UI wave: shop profile layout shift (2026-12-08)
-
-The baseline measured CLS 0.139 for the accountant on /settings/shop. The page used to render an empty form first, then a skeleton, then a read-only banner, an error banner and the empty form again. It now starts on a skeleton the same size as the content. A 403 renders its own one-line forbidden state with no form and no retry, which follows the apps/web rule that forbidden is a dedicated state. After the change, CLS is 0 for the owner, accountant and ops accounts at 1440 and 390 px. The read-only note is one line, and the status badge only appears when the API returns a status.

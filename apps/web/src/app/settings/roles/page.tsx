@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
+import Link from 'next/link';
 import { useAuth } from '@/context/AuthContext';
 import {
   Shield,
@@ -14,6 +15,7 @@ import {
   Check,
   Loader2,
   AlertTriangle,
+  ArrowLeft,
   RefreshCw,
   Search,
   CheckCircle2,
@@ -21,8 +23,6 @@ import {
   Sliders,
 } from 'lucide-react';
 import { PermissionItem, RoleItem, CanonicalPermissionCode } from '@shipde/contracts';
-import { RolePermissionMatrix } from '@/components/settings/RolePermissionMatrix';
-import { useDialogFocus } from '@/features/carriers/catalog/useDialogFocus';
 
 interface FormState {
   name: string;
@@ -357,21 +357,6 @@ export default function RolesSettingsPage({
     return matchesSearch;
   });
 
-  // Dialogs keep focus inside, close on Escape (not while saving) and return focus to the opener.
-  const closeRoleForm = () => {
-    setIsCreateOpen(false);
-    setEditingRole(null);
-  };
-  const viewDialogRef = useDialogFocus(!!viewingRole, () => setViewingRole(null));
-  const formDialogRef = useDialogFocus(isCreateOpen || !!editingRole, () => {
-    if (!submitting) closeRoleForm();
-  });
-  const deleteDialogRef = useDialogFocus(!!deletingRole, () => {
-    if (submitting) return;
-    setDeletingRole(null);
-    setDeleteModalError(null);
-  });
-
   const totalCustomRoles = roles.filter((r) => !r.is_system);
   const totalSystemRoles = roles.filter((r) => r.is_system);
   const customRoles = filteredRoles.filter((r) => !r.is_system);
@@ -381,7 +366,25 @@ export default function RolesSettingsPage({
     <div className="space-y-6">
       {/* Header & Navigation */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-        <h1 className="text-2xl font-bold text-slate-900">Vai trò</h1>
+        <div>
+          <div className="flex items-center gap-2 mb-1">
+            <Link
+              href="/settings"
+              className="text-xs text-slate-500 hover:text-slate-700 flex items-center gap-1 font-medium"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Cài đặt hệ thống</span>
+            </Link>
+          </div>
+          <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
+            <Shield className="w-5 h-5 text-blue-600" />
+            <span>Vai Trò & Phân Quyền (Roles & RBAC)</span>
+          </h1>
+          <p className="text-xs text-slate-500">
+            Quản lý vai trò mặc định của hệ thống và thiết lập các vai trò tùy chỉnh theo nguyên tắc
+            đặc quyền tối thiểu (Least Privilege).
+          </p>
+        </div>
 
         <div className="flex items-center gap-2.5">
           <button
@@ -389,10 +392,10 @@ export default function RolesSettingsPage({
             onClick={fetchData}
             disabled={loading}
             className="btn-secondary text-xs py-2 px-3 flex items-center gap-1.5"
-            title="Làm mới"
-            aria-label="Làm mới"
+            title="Làm mới dữ liệu"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <span>Làm mới</span>
           </button>
 
           {canManageRoles && (
@@ -402,7 +405,7 @@ export default function RolesSettingsPage({
               className="btn-primary text-xs py-2 px-3.5 flex items-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-semibold shadow-sm"
             >
               <Plus className="w-4 h-4" />
-              <span>Tạo vai trò</span>
+              <span>Tạo vai trò mới</span>
             </button>
           )}
         </div>
@@ -460,8 +463,10 @@ export default function RolesSettingsPage({
       {!loading && hasLoadedSuccessfully && !canManageRoles && (
         <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs flex items-center gap-2.5">
           <ShieldAlert className="w-4 h-4 text-amber-600 shrink-0" />
-          <span title="Cần quyền iam:manage_users">
-            Bạn chỉ có quyền <strong>xem</strong>.
+          <span>
+            Bạn chỉ có quyền <strong>xem</strong> danh mục vai trò. Thao tác tạo hoặc chỉnh sửa
+            quyền hạn yêu cầu quyền <strong>iam:manage_users</strong> hoặc tài khoản{' '}
+            <strong>Chủ Shop (Owner)</strong>.
           </span>
         </div>
       )}
@@ -513,7 +518,15 @@ export default function RolesSettingsPage({
                 <div className="w-10 h-10 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
                   <Shield className="w-5 h-5" />
                 </div>
-                <h3 className="text-sm font-bold text-slate-800">Chưa có vai trò tùy chỉnh nào</h3>
+                <div className="space-y-1">
+                  <h3 className="text-sm font-bold text-slate-800">
+                    Chưa có vai trò tùy chỉnh nào
+                  </h3>
+                  <p className="text-xs text-slate-500 max-w-md mx-auto">
+                    Cửa hàng của bạn hiện đang dùng các vai trò mặc định của hệ thống. Bạn có thể
+                    tạo vai trò tùy chỉnh mới để phân quyền chi tiết cho từng nghiệp vụ.
+                  </p>
+                </div>
                 {canManageRoles && (
                   <button
                     type="button"
@@ -521,7 +534,7 @@ export default function RolesSettingsPage({
                     className="btn-primary text-xs py-2 px-3.5 inline-flex items-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-semibold shadow-sm"
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    <span>Tạo vai trò</span>
+                    <span>Tạo vai trò tùy chỉnh đầu tiên</span>
                   </button>
                 )}
               </div>
@@ -680,16 +693,10 @@ export default function RolesSettingsPage({
         </div>
       )}
 
-      {!loading && hasLoadedSuccessfully && (
-        <RolePermissionMatrix roles={roles} permissions={permissions} categories={categories} />
-      )}
-
       {/* MODAL: VIEW ROLE DETAILS */}
       {viewingRole && (
         <div className="fixed inset-0 bg-slate-950/60 z-50 flex items-center justify-center p-4 animate-in fade-in">
           <div
-            ref={viewDialogRef}
-            tabIndex={-1}
             role="dialog"
             aria-modal="true"
             aria-labelledby="view-role-title"
@@ -794,8 +801,6 @@ export default function RolesSettingsPage({
       {(isCreateOpen || editingRole) && (
         <div className="fixed inset-0 bg-slate-950/60 z-50 flex items-center justify-center p-4 animate-in fade-in">
           <div
-            ref={formDialogRef}
-            tabIndex={-1}
             role="dialog"
             aria-modal="true"
             aria-labelledby="create-edit-role-title"
@@ -817,7 +822,10 @@ export default function RolesSettingsPage({
               </div>
               <button
                 type="button"
-                onClick={closeRoleForm}
+                onClick={() => {
+                  setIsCreateOpen(false);
+                  setEditingRole(null);
+                }}
                 aria-label="Đóng cửa sổ vai trò"
                 className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center font-bold text-xs"
               >
@@ -976,7 +984,10 @@ export default function RolesSettingsPage({
               <div className="pt-3 border-t border-slate-100 flex justify-end gap-2 sticky bottom-0 bg-white py-2">
                 <button
                   type="button"
-                  onClick={closeRoleForm}
+                  onClick={() => {
+                    setIsCreateOpen(false);
+                    setEditingRole(null);
+                  }}
                   className="btn-secondary text-xs py-2 px-4"
                   disabled={submitting}
                 >
@@ -1000,8 +1011,6 @@ export default function RolesSettingsPage({
       {deletingRole && (
         <div className="fixed inset-0 bg-slate-950/60 z-50 flex items-center justify-center p-4 animate-in fade-in">
           <div
-            ref={deleteDialogRef}
-            tabIndex={-1}
             role="dialog"
             aria-modal="true"
             aria-labelledby="delete-role-title"
@@ -1095,7 +1104,7 @@ export default function RolesSettingsPage({
                 className="btn-danger text-xs py-1.5 px-4 flex items-center gap-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg font-semibold disabled:opacity-50"
               >
                 {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                <span>Xóa vai trò</span>
+                <span>Xác nhận xóa</span>
               </button>
             </div>
           </div>
