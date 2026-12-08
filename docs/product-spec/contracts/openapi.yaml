@@ -14053,6 +14053,32 @@ paths:
               example:
                 error: { code: SERVICE_UNAVAILABLE, message: Yêu cầu không được xử lý, retryable: true }
                 meta: { correlation_id: 123e4567-e89b-12d3-a456-426614174000 }
+  /admin/finance/usage-preview:
+    get:
+      tags: [Admin]
+      operationId: getAdminFinanceUsagePreview
+      description: Monthly recorded billing usage across all active shops for an active, shopless platform administrator. Authorization and totals share a repeatable-read snapshot. Private, no-store.
+      parameters:
+        - name: period
+          in: query
+          required: true
+          schema: { type: string, pattern: '^[2-9][0-9]{3}-(0[1-9]|1[0-2])$' }
+      responses:
+        '200':
+          description: Recorded usage and price coverage for the Vietnam calendar month.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data, meta]
+                properties:
+                  data: { $ref: '#/components/schemas/AdminFinanceUsage' }
+                  meta: { $ref: '#/components/schemas/Meta' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
   /admin/jobs/outbox-events:
     get:
       tags: [Admin]
@@ -14384,6 +14410,40 @@ components:
           schema:
             $ref: '#/components/schemas/CommandResponse'
   schemas:
+    AbsentAccountingAmount:
+      type: object
+      additionalProperties: false
+      required: [value, reason]
+      properties: { value: { type: 'null' }, reason: { const: SOURCE_ABSENT } }
+    AdminFinanceUsage:
+      type: object
+      additionalProperties: false
+      required: [period, timezone, scope, coverage, audit_capture_coverage, observed_at, start_inclusive, end_exclusive, charges, waivers, reinstatements, total_lines, priced_lines, unpriced_lines, net_units, gross_charge_vnd, waiver_vnd, reinstatement_vnd, net_usage_vnd, gross_recognized_revenue_vnd, recognized_adjustments_vnd, net_recognized_revenue_vnd, direct_cost_vnd, gross_profit_vnd]
+      properties:
+        period: { type: string }
+        timezone: { const: Asia/Ho_Chi_Minh }
+        scope: { const: AUTHORIZED_AGGREGATE }
+        coverage: { enum: [EMPTY, COMPLETE, PARTIAL, UNPRICED] }
+        audit_capture_coverage: { const: UNKNOWN }
+        observed_at: { type: string, format: date-time }
+        start_inclusive: { type: string, format: date-time }
+        end_exclusive: { type: string, format: date-time }
+        charges: { type: integer, minimum: 0, maximum: 9007199254740991 }
+        waivers: { type: integer, minimum: 0, maximum: 9007199254740991 }
+        reinstatements: { type: integer, minimum: 0, maximum: 9007199254740991 }
+        total_lines: { type: integer, minimum: 0, maximum: 9007199254740991 }
+        priced_lines: { type: integer, minimum: 0, maximum: 9007199254740991 }
+        unpriced_lines: { type: integer, minimum: 0, maximum: 9007199254740991 }
+        net_units: { type: integer, minimum: -9007199254740991, maximum: 9007199254740991 }
+        gross_charge_vnd: { type: [integer, 'null'], minimum: 0, maximum: 9007199254740991 }
+        waiver_vnd: { type: [integer, 'null'], minimum: 0, maximum: 9007199254740991 }
+        reinstatement_vnd: { type: [integer, 'null'], minimum: 0, maximum: 9007199254740991 }
+        net_usage_vnd: { type: [integer, 'null'], minimum: -9007199254740991, maximum: 9007199254740991 }
+        gross_recognized_revenue_vnd: { $ref: '#/components/schemas/AbsentAccountingAmount' }
+        recognized_adjustments_vnd: { $ref: '#/components/schemas/AbsentAccountingAmount' }
+        net_recognized_revenue_vnd: { $ref: '#/components/schemas/AbsentAccountingAmount' }
+        direct_cost_vnd: { $ref: '#/components/schemas/AbsentAccountingAmount' }
+        gross_profit_vnd: { type: object, additionalProperties: false, required: [value, reason], properties: { value: { type: 'null' }, reason: { const: INPUTS_UNAVAILABLE } } }
     AddressNormalizeInput:
       type: object
       additionalProperties: false
