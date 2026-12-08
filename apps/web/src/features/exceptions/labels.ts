@@ -79,5 +79,5 @@ type Item = ExceptionWorkItem;
 export const TYPES = Object.keys(TYPE_LABEL) as Item['exception_type'][];
 export const STATUSES = Object.keys(STATUS_LABEL) as Item['status'][];
 export const SHIPMENT_STATUSES = Object.keys(SHIPMENT_STATUS_LABEL);
-export const CARRIERS = Object.keys(CARRIER_LABEL);
-export const DUE_STATES = Object.keys(DUE_BADGE);
+export const CARRIERS = Object.keys(CARRIER_LABEL) as Item['carrier_code'][];
+export const DUE_STATES = Object.keys(DUE_BADGE) as Item['due_state'][];

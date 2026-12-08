@@ -603,7 +603,7 @@ if (preview && process.env.TRK01_SHOTS) {
       await page.keyboard.press('Enter');
       await page.locator('input[autocomplete="username"]').fill('owner@example.invalid');
       await page.locator('input[autocomplete="current-password"]').fill('synthetic-demo-only');
-      await page.getByRole('button', { name: 'Đăng Nhập', exact: true }).click();
+      await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
       await expect(page.getByTestId('mfa-challenge-form')).toBeVisible();
       expect(h.sent.map((call) => call.op)).toEqual(['rotate', 'reveal']);
     });

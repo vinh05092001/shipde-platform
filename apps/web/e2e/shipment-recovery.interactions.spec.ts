@@ -231,8 +231,10 @@ test('403 locks the panel and 404 is its own state', async ({ page }) => {
 });
 
 test('401 signs out the current session', async ({ page }) => {
-  h.answers = [fail(401)];
+  const pending = hold();
+  h.answers = [pending.handler];
   await render(page);
+  pending.release(fail(401));
   await expect(page.getByTestId('recovery-signed-out')).toContainText(
     'Bản nháp vẫn được giữ nguyên'
   );

@@ -167,3 +167,9 @@ Password login, login OTP request and login OTP verification now await the rate 
 **Outage policy — requires product decision.** When shared readiness fails, login continues with its existing per-process counters and cooldown. Replicas have independent budgets during that interval. Changing admission during an outage requires a product owner decision.
 
 **Verification.** From `apps/api`, run `bun test ./src/auth/login-rate-limit.unit.spec.ts`. On base `99068917d`, six tests failed and the disabled-OTP gate passed. With the fix all seven passed. The fixtures use ordinary counter values through the documented limits, stop admitted requests at the first database lookup and assert that a limited request never reaches it. They cover shared reads and writes, cross-replica cooldown, one in-flight connection, and local cooldown enforcement followed by reconnection. With `TEST_DB=local`, `bun src/auth/auth.login.supertest.spec.ts` also passed AC-AUTH-01-01 through AC-AUTH-01-15 using the repository's isolated database and memory limiter.
+
+## Sign-in journey UI polish (2026-12-08 follow-up)
+
+UI and copy only; login, OTP and MFA requests, responses and checks are unchanged. After a sign-in on `/`, Platform Admin opens `/admin` and shop roles open `/dashboard`; later visits to `/` keep the console. The login, OTP and MFA steps use a short H1 per step, verb-object buttons, errors that state the fix, input-linked MFA errors with focus, and a 200 ms step fade that respects reduced motion. Review notes and per-role landing evidence: `docs/ai-audit/ui-auth-flow-20261208.md`.
+
+**Verification.** `apps/web`: `bun test ./src/components/auth/landing.test.ts`, the stubbed login form suite and terminal MFA 6/6 at 1440 and 390 px, typecheck, Biome and Oxlint.

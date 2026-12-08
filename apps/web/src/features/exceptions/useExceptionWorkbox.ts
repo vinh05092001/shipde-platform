@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Access } from './access-check';
 import type { WorkboxError, WorkboxFilters, WorkboxPage } from './exceptions-api';
+import { readWorkboxQuery, writeWorkboxSearch } from './filter-query';
 import type { Lookup } from './session-end';
 import { type DenialHandlers, type Locked, checkAccess, nextLock, sendList } from './status-line';
 
@@ -20,7 +21,7 @@ type Result = { query: Query; page: WorkboxPage | null; error: WorkboxError | nu
  * stale, never cancelled before its status line: a 403 locks the screen and a 401 ends the session
  * from the status line on, for a stale request exactly as for the current one (D9, D10). A stale
  * request's other answers are dropped. Mount with `key={token}`: nothing outlives the session it
- * was loaded for.
+ * was loaded for. Applied filters and paging use the URL as browser history.
  */
 export function useExceptionWorkbox(
   token: string,
@@ -35,12 +36,24 @@ export function useExceptionWorkbox(
   } | null>(null);
   const access = checked?.attempt === accessAttempt ? checked.answer : null;
   const [query, setQuery] = useState<Query>({ filters: NO_FILTERS, page: 1 });
+  const [historyRevision, setHistoryRevision] = useState(0);
   const [result, setResult] = useState<Result | null>(null);
   const [locked, setLocked] = useState<Locked | null>(null);
   const sessionInvalid = useRef(onSessionInvalid);
   useEffect(() => {
     sessionInvalid.current = onSessionInvalid;
   }, [onSessionInvalid]);
+
+  useEffect(() => {
+    // Read after hydration so direct links are available before the access check enables the list.
+    const restore = () => {
+      setQuery(readWorkboxQuery(window.location.search));
+      setHistoryRevision((revision) => revision + 1);
+    };
+    restore();
+    window.addEventListener('popstate', restore);
+    return () => window.removeEventListener('popstate', restore);
+  }, []);
 
   // A ref, not a dependency: locking must not supersede the request whose body names the lookup code.
   const lockedRef = useRef(false);
@@ -78,8 +91,15 @@ export function useExceptionWorkbox(
   }, [token, access, query, handlers]);
 
   const current = result?.query === query ? result : null;
-  const setFilters = useCallback((filters: WorkboxFilters) => setQuery({ filters, page: 1 }), []);
-  const setPage = useCallback((page: number) => setQuery((prev) => ({ ...prev, page })), []);
+  const navigate = useCallback((next: Query) => {
+    const { pathname, search, hash } = window.location;
+    const nextSearch = writeWorkboxSearch(search, next.filters, next.page);
+    // Commit page reset and applied filters to one same-document history entry.
+    if (nextSearch !== search) window.history.pushState(null, '', pathname + nextSearch + hash);
+    setQuery(next);
+  }, []);
+  const setFilters = (filters: WorkboxFilters) => navigate({ filters, page: 1 });
+  const setPage = (page: number) => navigate({ filters: query.filters, page });
   const retry = useCallback(() => {
     if (access === 'allowed') setQuery((prev) => ({ ...prev }));
     else setAccessAttempt((n) => n + 1);
@@ -92,6 +112,7 @@ export function useExceptionWorkbox(
     locked: locked?.error ?? null,
     /** The signed-in user's id once access is allowed, for the "Tôi phụ trách" owner filter. */
     userId: access === 'allowed' ? (checked?.userId ?? null) : null,
+    historyRevision,
     filters: query.filters,
     page: query.page,
     setFilters,

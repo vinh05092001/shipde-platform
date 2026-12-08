@@ -187,7 +187,7 @@ test.describe('AC-COM-09-12: notification center states', () => {
     await page.getByTestId('state-unauthenticated').getByRole('link').click();
     await page.getByPlaceholder('email@cuahang.vn hoặc 09xx.xxx.xxx').fill('b@example.test');
     await page.getByPlaceholder('••••••••').fill('fixture-password');
-    await page.getByRole('button', { name: 'Đăng Nhập', exact: true }).click();
+    await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
     await page.getByRole('link', { name: 'Thông báo', exact: true }).click();
     await expect(page.getByText('Dữ liệu shop B')).toBeVisible();
 

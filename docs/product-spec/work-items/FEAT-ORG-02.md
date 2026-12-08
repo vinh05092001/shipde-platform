@@ -207,3 +207,7 @@ Follow-up fix in branch `fix/feat-org-02-gate-atomic` (PR #474) addressing two o
 ## Residual limitations
 
 - None. Full vertical slice complete: Backend API, DB persistence, migrations, tenant scoping, store scoping, RBAC guards, audit logs, contract synchronization, and Web UI settings screen (`SCR-WH-01` / `/settings/branches`) with full AGENTS.md states implemented and verified.
+
+## Keyboard dialog verification
+
+The branch create and edit dialog focuses the first available control, confines Tab and Shift+Tab to the open dialog, and restores the initiating control on Escape. A pending save keeps the dialog open. In Chromium the original build left focus outside on opening with Enter. The updated implementation passed both create and edit cases, including one held save. The branch state check, typecheck, targeted lint and UI audit passed.

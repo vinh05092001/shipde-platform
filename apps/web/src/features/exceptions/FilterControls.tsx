@@ -109,6 +109,7 @@ export function FilterControls({
   const [customOwnerInvalid, setCustomOwnerInvalid] = useState(false);
   const warehouseInputId = useId();
   const customOwnerInputId = useId();
+  const rangeInputPrefix = useId();
   const firstSelect = useRef<HTMLSelectElement>(null);
   const advancedForm = useRef<HTMLFormElement>(null);
 
@@ -322,24 +323,25 @@ export function FilterControls({
             ] as const
           ).map(([key, side]) => {
             const wrong = invalid.includes(key);
+            const inputId = `${rangeInputPrefix}-${key}`;
             return (
               <div key={key} className="min-w-0 flex-1 space-y-1">
+                <label htmlFor={inputId} className="block text-xs text-(--text-secondary)">
+                  {side}
+                </label>
                 <input
+                  id={inputId}
                   className="modern-input w-full"
                   inputMode="numeric"
                   autoComplete="off"
                   aria-label={`${legend} ${side.toLowerCase()} (${unit})`}
-                  placeholder={side}
                   value={draft[key]}
                   aria-invalid={wrong || undefined}
-                  aria-describedby={wrong ? `exception-filter-${key}-error` : undefined}
+                  aria-describedby={wrong ? `${inputId}-error` : undefined}
                   onChange={(event) => setDraft({ ...draft, [key]: event.target.value })}
                 />
                 {wrong && (
-                  <p
-                    id={`exception-filter-${key}-error`}
-                    className="text-xs text-(--status-risk-text)"
-                  >
+                  <p id={`${inputId}-error`} className="text-xs text-(--status-risk-text)">
                     {problem(key, draft[key])}
                   </p>
                 )}
