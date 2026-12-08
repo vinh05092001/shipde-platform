@@ -2,7 +2,8 @@
 
 import type { SupportAccessGrant } from '@shipde/contracts';
 import { AlertTriangle, CheckCircle2, Lock, ShieldCheck, ShieldOff } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
+import { ShellPermissions } from '@/components/shell/AppShell';
 import { CorrelationId } from '@/components/notifications/StatePanels';
 import type { SessionInvalid } from '@/features/cod-ledger/SessionScreen';
 import { beginLedgerSession, isCurrentSession } from '@/features/cod-ledger/session-end';
@@ -79,12 +80,15 @@ export function SupportAccessPanel({
 
   useEffect(() => () => abortRef.current?.abort(), []);
 
+  // Grant and revoke need iam:shop_config (shop owner); other roles would only get a 403.
+  const canManage = useContext(ShellPermissions)?.includes('iam:shop_config') ?? true;
+  const locked = busyAction !== null || !canManage;
   const parsedDuration = parseDurationHours(durationRaw);
-  const canGrant = busyAction === null && parsedDuration !== null;
+  const canGrant = !locked && parsedDuration !== null;
 
   async function handleGrant(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busyRef.current || parsedDuration === null) return;
+    if (busyRef.current || !canManage || parsedDuration === null) return;
 
     busyRef.current = true;
     setBusyAction('grant');
@@ -224,6 +228,16 @@ export function SupportAccessPanel({
         </section>
       )}
 
+      {!canManage && (
+        <p
+          data-testid="support-access-owner-only"
+          className="flex items-center gap-1.5 text-sm text-(--text-secondary)"
+        >
+          <Lock aria-hidden="true" className="h-4 w-4" />
+          Chỉ Chủ cửa hàng được cấp hoặc thu hồi quyền hỗ trợ.
+        </p>
+      )}
+
       <div className="grid gap-6 lg:grid-cols-3">
         <form
           onSubmit={handleGrant}
@@ -248,7 +262,7 @@ export function SupportAccessPanel({
             <select
               id="support-access-purpose"
               value={purpose}
-              disabled={busyAction !== null}
+              disabled={locked}
               onChange={(event) => setPurpose(event.target.value as SupportAccessPurpose)}
               className="w-full rounded-lg border border-(--border-subtle) px-3 py-2 text-sm focus:border-(--border-focus) focus:outline-none"
             >
@@ -274,7 +288,7 @@ export function SupportAccessPanel({
                 max={MAX_DURATION_HOURS}
                 step={1}
                 value={durationRaw}
-                disabled={busyAction !== null}
+                disabled={locked}
                 onChange={(event) => setDurationRaw(event.target.value)}
                 className="w-28 rounded-lg border border-(--border-subtle) px-3 py-2 font-mono text-sm tabular-nums focus:border-(--border-focus) focus:outline-none"
               />
@@ -283,7 +297,7 @@ export function SupportAccessPanel({
                   <button
                     key={hours}
                     type="button"
-                    disabled={busyAction !== null}
+                    disabled={locked}
                     onClick={() => setDurationRaw(String(hours))}
                     className="btn-secondary px-2.5 py-1 text-xs"
                   >
@@ -329,7 +343,7 @@ export function SupportAccessPanel({
           <button
             type="button"
             className="btn-secondary w-full border-(--status-risk-border) text-(--status-risk-text)"
-            disabled={busyAction !== null}
+            disabled={locked}
             aria-busy={busyAction === 'revoke'}
             onClick={handleRevokeActive}
           >
