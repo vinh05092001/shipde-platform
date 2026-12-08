@@ -387,6 +387,111 @@ test('uploads, inspects masked lines with filters, promotes body-free, and passe
   expect(axe.violations).toEqual([]);
 });
 
+test('load more keeps the applied line filters instead of unsubmitted draft form edits', async ({
+  page,
+}) => {
+  const lineQueries: Array<{
+    status: string | null;
+    direction: string | null;
+    issue_code: string | null;
+    cursor: string | null;
+  }> = [];
+
+  allow(page);
+  await serve(
+    page,
+    (url, route) => {
+      const method = route.request().method();
+      if (url.pathname.endsWith('/bank-statements/imports') && method === 'GET') {
+        return {
+          status: 200,
+          json: {
+            data: { items: [IMPORT_SUMMARY], next_cursor: null },
+            meta: { correlation_id: CID },
+          },
+        };
+      }
+      if (url.pathname.endsWith(`/bank-statements/imports/${IMPORT_ID}`) && method === 'GET') {
+        return {
+          status: 200,
+          json: { data: IMPORT_DETAIL, meta: { correlation_id: CID } },
+        };
+      }
+      if (
+        url.pathname.endsWith(`/bank-statements/imports/${IMPORT_ID}/lines`) &&
+        method === 'GET'
+      ) {
+        const status = url.searchParams.get('status');
+        const direction = url.searchParams.get('direction');
+        const issueCode = url.searchParams.get('issue_code');
+        const cursor = url.searchParams.get('cursor');
+        lineQueries.push({ status, direction, issue_code: issueCode, cursor });
+
+        if (cursor === 'cursor-valid-page-2') {
+          if (status !== 'VALID' || direction !== null || issueCode !== null) {
+            return failure(400, 'INVALID_CURSOR');
+          }
+          return {
+            status: 200,
+            json: {
+              data: {
+                import_id: IMPORT_ID,
+                items: [
+                  {
+                    ...LINES_ALL[0],
+                    row_number: 3,
+                    transaction_id: 'FT20261206003',
+                    transfer_reference: 'GHN-BATCH-03',
+                  },
+                ],
+                next_cursor: null,
+              },
+              meta: { correlation_id: CID },
+            },
+          };
+        }
+
+        const isFilteredValid = status === 'VALID' && direction === null && issueCode === null;
+        return {
+          status: 200,
+          json: {
+            data: {
+              import_id: IMPORT_ID,
+              items: isFilteredValid ? [LINES_ALL[0]] : LINES_ALL,
+              next_cursor: isFilteredValid ? 'cursor-valid-page-2' : null,
+            },
+            meta: { correlation_id: CID },
+          },
+        };
+      }
+      return failure(404, 'RESOURCE_NOT_FOUND');
+    },
+    { match: API_MATCH }
+  );
+
+  await page.getByRole('button', { name: 'Xem chi tiết' }).click();
+  await expect(page.getByRole('cell', { name: 'FT20261206001' }).first()).toBeVisible();
+
+  await page.getByLabel('Trạng thái dòng').selectOption('VALID');
+  await page.getByRole('button', { name: 'Lọc dòng sao kê' }).click();
+  await expect(page.getByRole('button', { name: 'Tải thêm dòng' })).toBeVisible();
+
+  // Edit draft filter inputs without submitting, then click Load More
+  await page.getByLabel('Trạng thái dòng').selectOption('WARNING');
+  await page.getByLabel('Chiều giao dịch').selectOption('DEBIT');
+  await page.getByLabel('Mã vấn đề').fill('DUPLICATE_TRANSACTION');
+  await page.getByRole('button', { name: 'Tải thêm dòng' }).click();
+
+  await expect(page.getByRole('cell', { name: 'FT20261206003' })).toBeVisible();
+  const pagedRequest = lineQueries.find((q) => q.cursor === 'cursor-valid-page-2');
+  expect(pagedRequest).toEqual({
+    status: 'VALID',
+    direction: null,
+    issue_code: null,
+    cursor: 'cursor-valid-page-2',
+  });
+});
+
 test('shows safe 403 panel without echoing raw server text', async ({ page }) => {
   allow(page, 403);
   await serve(page, () => failure(403, 'FORBIDDEN'), { match: API_MATCH });
