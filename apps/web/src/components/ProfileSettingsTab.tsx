@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import { EmailUnusableNotice, ErrorPanel } from '@/components/notifications/StatePanels';
 import {
@@ -91,6 +91,8 @@ export const ProfileSettingsTab: React.FC<{
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const nameRef = useRef<HTMLInputElement>(null);
+  const phoneRef = useRef<HTMLInputElement>(null);
   /** The form is shown only with data from the server, so saving never sends stale preferences. */
   const [profileReady, setProfileReady] = useState(Boolean(initialProfile));
   const [emailUsable, setEmailUsable] = useState<boolean | undefined>(initialProfile?.email_usable);
@@ -197,6 +199,8 @@ export const ProfileSettingsTab: React.FC<{
     const validation = validateProfileForm(formData);
     if (!validation.isValid) {
       setFieldErrors(validation.errors);
+      // Event audit 08/12 (P2): move focus to the first invalid field.
+      (validation.errors.full_name ? nameRef : phoneRef).current?.focus();
       return;
     }
     setFieldErrors({});
@@ -327,12 +331,19 @@ export const ProfileSettingsTab: React.FC<{
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               {/* Họ và tên */}
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">
+                <label
+                  htmlFor="profile-full-name"
+                  className="block text-sm font-medium text-slate-700 mb-1"
+                >
                   Họ và tên <span className="text-rose-500">*</span>
                 </label>
                 <div className="relative">
                   <input
+                    ref={nameRef}
+                    id="profile-full-name"
                     type="text"
+                    aria-invalid={fieldErrors.full_name ? true : undefined}
+                    aria-describedby={fieldErrors.full_name ? 'profile-full-name-error' : undefined}
                     value={formData.full_name}
                     onChange={(e) => setFormData({ ...formData, full_name: e.target.value })}
                     placeholder="Nguyễn Văn A"
@@ -344,13 +355,22 @@ export const ProfileSettingsTab: React.FC<{
                   />
                 </div>
                 {fieldErrors.full_name && (
-                  <p className="mt-1 text-xs text-rose-600">{fieldErrors.full_name}</p>
+                  <p
+                    id="profile-full-name-error"
+                    role="alert"
+                    className="mt-1 text-xs text-rose-600"
+                  >
+                    {fieldErrors.full_name}
+                  </p>
                 )}
               </div>
 
               {/* Số điện thoại */}
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">
+                <label
+                  htmlFor="profile-phone"
+                  className="block text-sm font-medium text-slate-700 mb-1"
+                >
                   Số điện thoại
                 </label>
                 <div className="relative">
@@ -358,7 +378,11 @@ export const ProfileSettingsTab: React.FC<{
                     <Phone className="w-4 h-4" />
                   </div>
                   <input
+                    ref={phoneRef}
+                    id="profile-phone"
                     type="tel"
+                    aria-invalid={fieldErrors.phone ? true : undefined}
+                    aria-describedby={fieldErrors.phone ? 'profile-phone-error' : undefined}
                     value={formData.phone}
                     onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
                     placeholder="0901234567"
@@ -370,7 +394,9 @@ export const ProfileSettingsTab: React.FC<{
                   />
                 </div>
                 {fieldErrors.phone && (
-                  <p className="mt-1 text-xs text-rose-600">{fieldErrors.phone}</p>
+                  <p id="profile-phone-error" role="alert" className="mt-1 text-xs text-rose-600">
+                    {fieldErrors.phone}
+                  </p>
                 )}
               </div>
 
