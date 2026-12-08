@@ -172,6 +172,29 @@ function correlationOf(response: Response, body: unknown): string | null {
   return header && SAFE_ID.test(header) ? header : null;
 }
 
+/** Filters restored from the page address: a missing or malformed value means no filter. */
+export function readAuditFilters(search: string): AuditFilters {
+  const params = new URLSearchParams(search);
+  const read = (field: 'entity_type' | 'action') => {
+    const value = params.get(field)?.trim() ?? '';
+    return value && validFilter(value, field) ? value : null;
+  };
+  return { entityType: read('entity_type'), action: read('action') };
+}
+
+/** The page address for `filters`, keeping every unrelated parameter of `search`. */
+export function auditFilterParams(filters: AuditFilters, search = ''): URLSearchParams {
+  const params = new URLSearchParams(search);
+  for (const [key, value] of [
+    ['entity_type', filters.entityType],
+    ['action', filters.action],
+  ] as const) {
+    if (value) params.set(key, value);
+    else params.delete(key);
+  }
+  return params;
+}
+
 export function auditQuery(filters: AuditFilters, cursor: string | null): URLSearchParams {
   const params = new URLSearchParams({ limit: String(AUDIT_PAGE_SIZE) });
   if (filters.entityType) params.set('entity_type', filters.entityType);
