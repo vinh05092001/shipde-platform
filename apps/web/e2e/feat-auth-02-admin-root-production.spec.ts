@@ -2,7 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
 
 const adminPath = '/admin';
-const shopsPath = '/admin/shops';
+const overviewPath = '**/api/v1/admin/overview?*';
 const deniedHeading = 'Truy cập bị từ chối (403)';
 const viewports = [
   { width: 1440, height: 900 },
@@ -20,11 +20,17 @@ async function seedSession(page: Page, role: 'PLATFORM_ADMIN' | 'OWNER') {
     );
     localStorage.setItem(
       'shipde_merchant',
-      JSON.stringify({ id: 'admin-root-shop', name: 'Cửa hàng mẫu' })
+      JSON.stringify(
+        role === 'PLATFORM_ADMIN' ? null : { id: 'admin-root-shop', name: 'Cửa hàng mẫu' }
+      )
     );
     localStorage.setItem('shipde_token', 'admin-root-ui-fixture');
   }, role);
-  await page.route('**/api/v1/me', (route) => route.fulfill({ json: { data: { role } } }));
+  await page.route('**/api/v1/me', (route) =>
+    route.fulfill({
+      json: { data: { role, merchant_id: role === 'PLATFORM_ADMIN' ? null : 'admin-root-shop' } },
+    })
+  );
   await page.route('**/api/v1/roles', (route) => route.fulfill({ json: { data: { roles: [] } } }));
 }
 
@@ -56,38 +62,75 @@ async function captureAndAudit(page: Page, info: TestInfo, name: string, width: 
 for (const viewport of viewports) {
   const size = `${viewport.width}x${viewport.height}`;
 
-  test(`admin root announces the operator redirect at ${size}`, async ({ page }, info) => {
+  test(`platform totals and registration details at ${size}`, async ({ page }, info) => {
     await page.setViewportSize(viewport);
     await seedSession(page, 'PLATFORM_ADMIN');
-    await page.route('**/api/admin/shops?*', (route) =>
-      route.fulfill({ json: { data: { shops: [] } } })
-    );
-
-    // Keep the transient root state visible until the screenshot and audit finish.
-    const navigation = Promise.withResolvers<void>();
-    await page.route(
-      (url) => url.pathname === shopsPath,
-      async (route) => {
-        await navigation.promise;
-        await route.continue();
-      }
-    );
+    const pending = Promise.withResolvers<void>();
+    const seen: URLSearchParams[] = [];
+    await page.route(overviewPath, async (route) => {
+      const params = new URL(route.request().url()).searchParams;
+      seen.push(params);
+      await pending.promise;
+      const second = params.has('after');
+      await route.fulfill({
+        json: {
+          data: {
+            shops_by_status: { active: 2 },
+            users_by_role: { OWNER: 4, PLATFORM_ADMIN: 1 },
+            registrations: [{ start: params.get('from'), count: 2 }],
+            shops: [
+              {
+                id: second
+                  ? '40000000-0000-4000-8000-000000000002'
+                  : '40000000-0000-4000-8000-000000000001',
+                name: second ? 'Cửa hàng B' : 'Cửa hàng A',
+                users_by_role: second ? {} : { OWNER: 4 },
+              },
+            ],
+            next_after: second ? null : '40000000-0000-4000-8000-000000000001',
+          },
+        },
+      });
+    });
+    await openAdminRoot(page);
     try {
-      await openAdminRoot(page);
-      const main = page.getByRole('main');
-      await expect(main.getByRole('status')).toHaveText(
-        'Đang chuyển hướng tới Quản lý Cửa hàng...'
-      );
-      await expect(page).toHaveURL(adminPath);
-      await captureAndAudit(page, info, `admin-root-authorized-${size}`, viewport.width);
+      await expect(page.getByText('Đang tải tổng quan…')).toBeVisible();
     } finally {
-      navigation.resolve();
+      pending.resolve();
     }
-
-    await expect(page).toHaveURL(shopsPath);
+    await expect(page.getByText('Cửa hàng A', { exact: true })).toBeVisible();
     await expect(
-      page.getByRole('heading', { name: 'Quản lý Cửa hàng (Shop Accounts)' })
-    ).toBeVisible();
+      page
+        .locator('dl > div')
+        .filter({ has: page.getByText('Cửa hàng đã đăng ký', { exact: true }) })
+        .locator('dd')
+        .first()
+    ).toHaveText('2');
+    await expect(
+      page
+        .locator('dl > div')
+        .filter({ has: page.getByText('Tài khoản', { exact: true }) })
+        .locator('dd')
+        .first()
+    ).toHaveText('5');
+    await expect(page.getByText('Chưa có nguồn hạch toán')).toBeVisible();
+    await expect(page.getByText('0 ₫')).toHaveCount(0);
+    await page.getByText('Chi tiết đăng ký theo kỳ').click();
+    await expect(page.getByRole('columnheader', { name: 'Ngày đầu kỳ' })).toBeVisible();
+    await captureAndAudit(page, info, `admin-overview-${size}`, viewport.width);
+    await page.getByRole('button', { name: 'Trang tiếp' }).click();
+    await expect(page.getByText('Cửa hàng B', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Về trang đầu' }).click();
+    await expect(page.getByText('Cửa hàng A', { exact: true })).toBeVisible();
+    await page.getByLabel('Nhóm theo').selectOption('month');
+    await page.getByLabel('Kỳ đăng ký').selectOption('7');
+    await expect.poll(() => seen.at(-1)?.get('group')).toBe('month');
+    await expect
+      .poll(() => {
+        const q = seen.at(-1)!;
+        return Date.parse(q.get('to')!) - Date.parse(q.get('from')!);
+      })
+      .toBe(6 * 86400000);
   });
 
   test(`admin root denial returns to sign-in by keyboard at ${size}`, async ({ page }, info) => {
@@ -105,15 +148,49 @@ for (const viewport of viewports) {
     await expect(signIn).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL('/');
-    await expect(page.getByRole('heading', { name: 'Đăng Nhập Ship Dễ' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Đăng nhập' })).toBeVisible();
   });
 }
 
+test('failed read can recover to an empty registry and a later denial removes totals', async ({
+  page,
+}) => {
+  await seedSession(page, 'PLATFORM_ADMIN');
+  let reads = 0;
+  await page.route(overviewPath, (route) => {
+    reads++;
+    if (reads !== 2) return route.fulfill({ status: reads === 1 ? 503 : 403, json: {} });
+    return route.fulfill({
+      json: {
+        data: {
+          shops_by_status: {},
+          users_by_role: { PLATFORM_ADMIN: 1 },
+          registrations: [{ start: '2026-12-01', count: 0 }],
+          shops: [],
+          next_after: null,
+        },
+      },
+    });
+  });
+  await openAdminRoot(page);
+  await expect(page.getByRole('main').getByRole('alert')).toContainText('Không tải được số liệu');
+  await page.getByRole('button', { name: 'Tải lại số liệu' }).click();
+  await expect(page.getByText('Chưa có cửa hàng đăng ký.')).toBeVisible();
+  await page.getByLabel('Nhóm theo').selectOption('day');
+  await expect(page.getByRole('main').getByRole('alert')).toContainText('Bạn không có quyền');
+  await expect(page.getByText('Chưa có nguồn hạch toán')).toHaveCount(0);
+});
+
 test('admin root denies a signed-in shop owner', async ({ page }) => {
+  const reads: string[] = [];
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname === '/api/v1/admin/overview') reads.push(request.url());
+  });
   await seedSession(page, 'OWNER');
   await openAdminRoot(page);
   const main = page.getByRole('main');
   await expect(main.getByRole('heading', { name: deniedHeading })).toBeVisible();
   await expect(main.getByRole('link', { name: 'Đăng nhập ngay' })).toHaveAttribute('href', '/');
   await expect(page).toHaveURL(adminPath);
+  expect(reads).toEqual([]);
 });

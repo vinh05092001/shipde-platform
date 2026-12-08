@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AuthController } from './auth.controller';
+import { AdminOverviewService } from './admin-overview';
+import { AdminOverviewController } from './admin-overview.controller';
 import { AdminShopsController } from './admin-shops.controller';
 import { AuthService } from './auth.service';
 import { RateLimitService } from './rate-limit.service';
@@ -16,7 +18,7 @@ import { APP_CONFIG } from '../config.token';
 
 @Module({
   imports: [PrismaModule, UsersModule, SessionModule],
-  controllers: [AuthController, AdminShopsController],
+  controllers: [AuthController, AdminShopsController, AdminOverviewController],
   providers: [
     {
       provide: APP_CONFIG,
@@ -26,6 +28,7 @@ import { APP_CONFIG } from '../config.token';
     RateLimitService,
     AuthService,
     AdminAuthGuard,
+    AdminOverviewService,
     DefaultVerificationAdapter,
     {
       provide: VERIFICATION_ADAPTER,

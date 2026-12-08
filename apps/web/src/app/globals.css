@@ -768,6 +768,8 @@ th {
 }
 .shell-modal-command {
   margin: 10dvh auto auto;
+  max-height: 80dvh;
+  overflow-y: auto;
   width: min(560px, calc(100vw - 32px));
   border-radius: 12px;
 }

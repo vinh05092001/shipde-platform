@@ -188,13 +188,13 @@ export async function fillOrder(page: Page) {
   await form.getByRole('button', { name: 'Thêm dòng hàng' }).click();
   await form.getByLabel('Tên hàng 2').fill('Quần jean');
   await form.getByLabel('Khối lượng (gram)').fill('800');
-  await form.getByLabel('Giá trị khai báo (VND)').fill('450.000');
+  await form.getByLabel('Khai giá (VND)').fill('450.000');
   await form.getByLabel('Dài (cm)').fill('30');
   await form.getByLabel('Rộng (cm)').fill('20');
   await form.getByLabel('Cao (cm)').fill('10');
-  await form.getByLabel('Tiền thu hộ COD (VND)').fill('450000');
-  await form.getByLabel('Bên trả phí vận chuyển').selectOption('RECIPIENT');
-  await form.getByLabel('Ghi chú giao hàng').fill('Gọi trước khi giao');
+  await form.getByLabel('COD (VND)').fill('450000');
+  await form.getByLabel('Bên trả phí').selectOption('RECIPIENT');
+  await form.getByLabel('Ghi chú').fill('Gọi trước khi giao');
   await form.getByRole('checkbox', { name: /hàng cấm/ }).check();
   return form;
 }

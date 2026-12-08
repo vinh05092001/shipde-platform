@@ -14,7 +14,7 @@
 | Assigned author | `GEMINI` |
 | Risk            | `HIGH` |
 | Risk domains    | `tenant isolation`, `rbac`, `pii masking`, `cross-domain search`, `audit` |
-| Allowed paths   | `docs/product-spec/work-items/FEAT-COM-01.md`, `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/index.ts`, `packages/contracts/src/openapi.ts`, `apps/api/src/search/*`, `apps/api/src/app.module.ts`, `apps/web/src/components/GlobalSearchModal.tsx`, `apps/web/src/components/ui/OperationalComponents.tsx`, `apps/web/src/tests/global-search-states.test.ts`, `apps/web/src/tests/search-results-fixture.ts`, `apps/web/e2e/search.spec.ts`, `apps/web/e2e/app-shell.spec.ts`, `apps/web/src/components/*`, `apps/web/src/components/data-table/lib/data-table-utils.ts`, `apps/web/src/app/*`, `prisma/schema.prisma`, `prisma/migrations/*` |
+| Allowed paths   | `docs/product-spec/work-items/FEAT-COM-01.md`, `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/index.ts`, `packages/contracts/src/openapi.ts`, `apps/api/src/search/*`, `apps/api/src/app.module.ts`, `apps/web/src/components/GlobalSearchModal.tsx`, `apps/web/src/components/ui/OperationalComponents.tsx`, `apps/web/src/tests/global-search-states.test.ts`, `apps/web/src/tests/search-results-fixture.ts`, `apps/web/e2e/search.spec.ts`, `apps/web/e2e/app-shell.spec.ts`, `apps/web/src/components/*`, `apps/web/src/components/data-table/lib/data-table-utils.ts`, `apps/web/src/app/*`, `apps/web/src/tests/overview-entry.test.tsx`, `docs/ai-audit/shop-layout-by-role-20261208.md`, `prisma/schema.prisma`, `prisma/migrations/*` |
 | Reviewer        | Codex — fresh independent task |
 | Branch          | `feat/feat-com-01` |
 | Pull Request    | #464 |
@@ -244,3 +244,26 @@ bash "$heavy" bun run build &&
 - Visual treatment. Use the existing text and spacing tokens for the sample data notice.
 - States. Preserve login, navigation loading, 403 and network recovery. Restore the toolbar after a successful retry with grants. When the URL omits a view, prefer a legacy tab that matches both the existing role list and the shell menu.
 - Controls. Remove the role simulation picker from the authenticated console. Keep the shell's “Thử lại” and “Đăng xuất” actions.
+
+## UI follow-up — Shop layout P1 fixes (2026-12-08)
+
+- Source. Owner UI audit (agy14, 08/12) P1s. Branch `fix/feat-com-01-shop-layout-p1`.
+- Search links. Standalone search results open existing routes. A waybill opens `/shipments/{id}/tracking`, an exception case opens `/exceptions/{id}/assignment` and a discrepancy opens `/reconciliation/findings/{id}`, where the finding case is keyed by discrepancy id. The earlier links returned 404.
+- Overview entry. A signed-in user who opens the bare `/` route, the brand link or the home breadcrumb goes to `/dashboard` when the shell grants it (`order:view`). Signed-out access at `/` still shows sign-in. Explicit `?view=` tabs, including the Control Tower target `/?view=dashboard`, are unchanged until the navigation work in #1317 lands.
+- Honesty. The legacy Control Tower no longer shows the hardcoded 1,500,000 ₫ "Bồi thường đã thu hồi" tile, which claimed that money had reached the bank account.
+- Audit. `docs/ai-audit/shop-layout-by-role-20261208.md` records the sidebar, landing page and first-screen blocks for each role. It also proposes a daily-work sidebar order. This branch changes no sidebar code.
+- Evidence. Causal RED→GREEN covers `apps/api/src/search/search.unit.spec.ts` (3 RED → 30/30) and `apps/web/src/tests/overview-entry.test.tsx` (2 RED → 3/3). The new Chromium cases in `apps/web/e2e/app-shell.spec.ts` cover four roles at 1440 and 390 plus signed-out `/`. They run in CI and were not run locally because of memory limits.
+
+## UI follow-up — Section index routes and order entry screens (2026-12-08)
+
+- Scope. `/orders`, `/shipments`, `/returns` and `/reconciliation` returned 404 for every role. Each now forwards to the first section destination in the session's permission-filtered shell menu (`sectionDestination` in `navigation.ts`). A session without a matching destination sees a dedicated "Thiếu quyền" state. A signed-out visitor is sent to sign in.
+- Order entry. `/orders/new` is laid out as steps (Người nhận, Kiện hàng, COD, Gửi), with a summary beside the save button. A failed local or API check moves focus to the first invalid field. `/orders/source-imports` shows a four-step stepper. Editing the CSV clears the preview, and saving stays disabled until the current content has been previewed. Labels and buttons are shortened. API contracts are unchanged.
+- Ownership (operator decision 2026-12-08). Each change belongs to the Work Item that owns its path: shell navigation to FEAT-COM-01, the manual order form to FEAT-SRC-01, and source-order imports to FEAT-IMP-03. The PR contract allows only one Work Item file per PR, so this receipt lives here. The FEAT-SRC-01 and FEAT-IMP-03 entries follow in their own PRs.
+- Evidence. `navigation-routes.test.ts` failed on the base, where `sectionDestination` was missing, and passes 4/4 now. The Chromium interaction suites (`source-order`, `source-order-imports`) pass 15/15. Three new assertions failed on the base components: stale preview, focus after a local error and focus after an API error. After-screenshots for OWNER and warehouse at 1440 and 390 px are in the ops shots folder `1208-wave/orders-flow/after`.
+- Limits. The preview shop has no active warehouse, so screenshots of the filled form come from the stubbed harness. The other order screens in the audit (ingestions, validate, drafts, recovery, shipping options) are follow-ups.
+
+## UI follow-up — Command dialogs in short windows (2026-12-08)
+
+- Keep command dialog actions inside the viewport, including the retry action after an uncertain import response. The dialog scrolls internally if its content exceeds the available height.
+- Chromium confirmed that the command palette extended to 242 px in a 220 px viewport before the fix. On the production build, the palette stays inside the viewport and opens the selected destination when clicked. Three AppShell navigation and focus tests passed.
+- AC-COM-04-10f also passed at 1280×720 and 1280×600 with the compiled production CSS and stubbed API responses. The test reconciles the initial 500 response, then clicks retry and verifies the promoted result.

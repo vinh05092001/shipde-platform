@@ -218,6 +218,9 @@ export function AdminShopsView({
             </div>
           </div>
           <div className="flex items-center gap-3">
+            <Link href="/admin" className="text-sm font-medium underline">
+              Tổng quan nền tảng
+            </Link>
             <Link
               href="/"
               className="text-xs text-slate-500 hover:text-slate-800 font-medium px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 transition-colors"
