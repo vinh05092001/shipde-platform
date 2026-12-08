@@ -13,7 +13,12 @@ const allowMatch = /allowedHeaders:\s*\[([^\]]*)\]/.exec(corsSource);
 const ALLOWED = new Set(
   (allowMatch?.[1] ?? '')
     .split(',')
-    .map((s) => s.trim().replace(/^['"]|['"]$/g, '').toLowerCase())
+    .map((s) =>
+      s
+        .trim()
+        .replace(/^['"]|['"]$/g, '')
+        .toLowerCase()
+    )
     .filter(Boolean)
 );
 // Safelisted request headers never trigger a preflight check.

@@ -6,10 +6,7 @@ import { ExpectedReturnsPanel } from '@/features/expected-returns/ExpectedReturn
 
 export default function ExpectedReturnsPage() {
   return (
-    <SessionScreen
-      title="Hàng hoàn chờ nhập kho"
-      intro="Danh sách các vận đơn đang chuyển hoàn hoặc hãng đã báo hoàn nhưng kho chưa xác nhận nhận hàng."
-    >
+    <SessionScreen title="Hoàn chờ nhập">
       {(token, onSessionInvalid) => (
         <ExpectedReturnsPanel key={token} token={token} onSessionInvalid={onSessionInvalid} />
       )}

@@ -115,14 +115,14 @@ test('filters COD ledger by delivery period, renders bank-received column, batch
   await expect(page.getByTestId(`ledger-bank-${e1.shipment_id}`)).toContainText('Đã về ngân hàng');
   await expect(page.getByTestId(`ledger-bank-${e2.shipment_id}`)).toContainText('Chờ tiền về NH');
 
-  await page.getByLabel('Giao từ ngày (YYYY-MM-DD)').fill('2026-01-01');
-  await page.getByLabel('Giao đến ngày (YYYY-MM-DD)').fill('2026-06-01');
+  await page.getByLabel('Giao từ').fill('2026-01-01');
+  await page.getByLabel('Giao đến').fill('2026-06-01');
   await page.getByTestId('cod-period-apply').click();
   await expect(page.getByTestId('cod-period-error')).toContainText('92 ngày');
   expect(seen.length).toBe(1);
 
-  await page.getByLabel('Giao từ ngày (YYYY-MM-DD)').fill('2026-12-01');
-  await page.getByLabel('Giao đến ngày (YYYY-MM-DD)').fill('2026-12-06');
+  await page.getByLabel('Giao từ').fill('2026-12-01');
+  await page.getByLabel('Giao đến').fill('2026-12-06');
   await page.getByTestId('cod-period-apply').click();
 
   await expect(page.getByTestId('cod-ledger-summary')).toBeVisible();
