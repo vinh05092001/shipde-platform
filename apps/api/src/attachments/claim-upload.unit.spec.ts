@@ -626,3 +626,27 @@ test('AC-COM-06-A2c1 claim explicit warehouse/branch takes precedence over shipm
   assert.equal(res.branch_id, BR_A);
   assert.equal(f.audits[0].new_value.entity_type, 'CLAIM');
 });
+
+test('AC-COM-06-A2c1 CLAIM upload re-checks actor permission inside commit transaction and deletes orphan object on mid-upload revocation', async () => {
+  const livePermissions = ['claim:verify_submit'];
+  const f = claimFixture({
+    claimWarehouseId: WH_A,
+    claimBranchId: BR_A,
+    warehouseScopes: [WH_A],
+    storeScopes: [BR_A],
+    permissions: livePermissions,
+  });
+  const put = f.storage.putObject;
+  f.storage.putObject = async (key: string, bytes: Buffer) => {
+    await put(key, bytes);
+    // Simulate permission revoked after object write, before metadata commit
+    livePermissions.length = 0;
+  };
+  await assert.rejects(
+    f.upload(),
+    (e: unknown) =>
+      e instanceof CanonicalApiException && e.getStatus() === 403 && e.code === 'FORBIDDEN'
+  );
+  assert.equal(f.objects.size, 0);
+  assert.equal(f.attachments.length, 0);
+});

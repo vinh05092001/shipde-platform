@@ -135,3 +135,23 @@ test('AC-COM-06-01 writes only Attachment columns: the matched return ID never r
   assert.equal(f.createData[0].branch_id, 'branch');
   assert.equal(result.entity_id, body.entity_id);
 });
+
+test('AC-COM-06-24 RETURN upload re-checks actor scope inside commit transaction and deletes orphan object on mid-upload revocation', async () => {
+  const f = fixture();
+  const put = f.storage.putObject;
+  f.storage.putObject = async (key: string, bytes: Buffer) => {
+    await put(key, bytes);
+    // Simulate actor suspended/revoked after object storage write, before metadata commit
+    f.prisma.user.findFirst = async () => ({
+      status: 'suspended',
+      warehouse_scopes: [],
+      store_scopes: [],
+    });
+  };
+  await assert.rejects(
+    f.upload(),
+    (e: unknown) => e instanceof CanonicalApiException && e.getStatus() === 403
+  );
+  assert.equal(f.objects.size, 0);
+  assert.equal(f.createData.length, 0);
+});
