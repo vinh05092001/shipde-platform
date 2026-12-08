@@ -40,8 +40,8 @@ function isCanonicalPayload(payload: unknown): payload is { error: Record<string
  * App-wide last-resort filter (leak-scrape P2-2 / P1-c). Controller and method filters still take
  * precedence. Canonical `{error:{code,...}}` payloads pass through unchanged; every other error is
  * rebuilt from its status, so parser or framework text ("JSON Parse error…", "Cannot GET /x") never
- * reaches the client. Malformed JSON and runtime type errors from badly shaped input become a
- * canonical 400; anything else is a generic 500 that carries only the correlation id, with the error
+ * reaches the client. Malformed JSON (the body parser's 400) and DTO validation errors stay a
+ * canonical 400; anything else, including a runtime TypeError, is a generic 500 that carries only the correlation id, with the error
  * class and stack frames (not its message, which can echo request data) in the log.
  */
 @Catch()
@@ -87,10 +87,6 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       if (isCanonicalPayload(payload)) return send(status, payload);
       if (status >= 500) return this.internal(exception, correlationId, generic);
       return generic(status, status === 429);
-    }
-    if (exception instanceof TypeError) {
-      this.log('warn', 'Request rejected: input of an unexpected type', exception, correlationId);
-      return generic(HttpStatus.BAD_REQUEST);
     }
     return this.internal(exception, correlationId, generic);
   }

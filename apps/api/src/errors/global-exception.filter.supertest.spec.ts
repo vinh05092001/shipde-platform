@@ -17,6 +17,11 @@ class ProbeController {
   crash() {
     throw new Error('relation "users" leaked detail for 0912345678');
   }
+  @Get('type-error')
+  typeError() {
+    const missing = undefined as unknown as { value: string };
+    return missing.value;
+  }
   @Get('canonical')
   canonical() {
     throw new CanonicalApiException(429, 'RATE_LIMITED', 'Chậm lại', true, undefined, undefined, 7);
@@ -63,7 +68,7 @@ describe('global exception filter (P1-c)', () => {
     assert.doesNotMatch(JSON.stringify(res.body), /JSON|Parse|Unexpected|position/i);
   });
 
-  it('turns a wrongly typed field into a canonical 400, not a 500', async () => {
+  it('turns a wrongly typed auth field into a canonical 400 via DTO validation', async () => {
     const res = await http().post('/auth/register').send({
       merchant_name: 'Shop',
       full_name: 'Owner',
@@ -73,7 +78,15 @@ describe('global exception filter (P1-c)', () => {
       terms_version: '2026.1',
     });
     assertCanonical(res, 400, 'VALIDATION_ERROR');
+    assert.equal(res.body.error.fields[0].field, 'email');
+    assert.equal(res.body.error.fields[0].code, 'INVALID_TYPE');
     assert.doesNotMatch(JSON.stringify(res.body), /trim|is not a function/);
+  });
+
+  it('treats a runtime TypeError outside validation as an internal error', async () => {
+    const res = await http().get('/api/v1/probe/type-error');
+    assertCanonical(res, 500, 'INTERNAL_ERROR');
+    assert.doesNotMatch(JSON.stringify(res.body), /reading|undefined/);
   });
 
   it('answers unknown errors with a generic 500 carrying only the correlation id', async () => {
