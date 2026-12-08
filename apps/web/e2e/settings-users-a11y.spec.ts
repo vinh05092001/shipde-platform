@@ -229,6 +229,29 @@ for (const viewport of VIEWPORTS) {
             });
           }
 
+          // The mobile permission editor can load the active branch and warehouse directories.
+          if (
+            viewport.width === 390 &&
+            request.method() === 'GET' &&
+            (url.pathname === '/api/v1/branches' || url.pathname === '/api/v1/warehouses')
+          ) {
+            const isBranch = url.pathname === '/api/v1/branches';
+            expect(request.headers().authorization).toBe(`Bearer ${token}`);
+            expect(Object.fromEntries(url.searchParams)).toEqual({
+              page: '1',
+              limit: '100',
+              status: isBranch ? 'ACTIVE' : 'active',
+            });
+            return route.fulfill({
+              headers: corsHeaders,
+              json: {
+                success: true,
+                data: isBranch ? { branches: [], can_edit: true } : [],
+                meta: { correlation_id: 'corr-staff-scope', page: 1, limit: 100, total: 0 },
+              },
+            });
+          }
+
           if (url.pathname === '/api/v1/invitations' && request.method() === 'POST') {
             const body = request.postDataJSON() as Record<string, unknown>;
             invitePosts.push({ body, authHeader: request.headers().authorization });
