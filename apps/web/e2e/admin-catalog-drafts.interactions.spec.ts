@@ -102,3 +102,39 @@ test('401 ends the session cleanly without echoing raw server text', async ({ pa
   await expect(page.getByTestId('signed-out')).toBeVisible();
   await expect(page.getByText(SECRET)).toHaveCount(0);
 });
+
+test('a rejected draft code or row id marks and focuses its field without a request', async ({
+  page,
+}) => {
+  const sent: string[] = [];
+  await serve(
+    page,
+    (_url, route) => {
+      sent.push(route.request().method());
+      return { status: 404, json: {} };
+    },
+    { match: API_MATCH }
+  );
+
+  const create = page.getByLabel('Mã phiên bản nháp (CATALOG-YYYY-MM-DD)');
+  await page.getByRole('button', { name: 'Tạo bản nháp từ bản live' }).click();
+  await expect(create).toHaveAttribute('aria-invalid', 'true');
+  await expect(create).toHaveAttribute('aria-describedby', 'adm01-create-error');
+  await expect(page.locator('#adm01-create-error')).toHaveAttribute('role', 'alert');
+  await expect(create).toBeFocused();
+  await create.fill('CATALOG-2026-12-15');
+  await expect(create).not.toHaveAttribute('aria-invalid', 'true');
+
+  const revision = page.getByLabel('Mã phiên bản nháp', { exact: true });
+  const rowId = page.getByLabel('Mã dòng cần sửa (UUID)');
+  await revision.fill('CATALOG-2026-12-15');
+  await rowId.fill('not-a-uuid');
+  await page.getByRole('button', { name: 'Lưu chỉnh sửa dòng nháp' }).click();
+  await expect(rowId).toHaveAttribute('aria-invalid', 'true');
+  await expect(rowId).toHaveAttribute('aria-describedby', 'adm01-edit-error');
+  await expect(rowId).toBeFocused();
+  await expect(revision).not.toHaveAttribute('aria-invalid', 'true');
+  await rowId.fill(ROW_ID);
+  await expect(rowId).not.toHaveAttribute('aria-invalid', 'true');
+  expect(sent).toEqual([]);
+});

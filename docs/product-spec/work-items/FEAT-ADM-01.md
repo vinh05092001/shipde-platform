@@ -13,7 +13,7 @@
 | Difficulty | `L4` |
 | Reuse Decision | `IN_REPO` |
 | Risk | `HIGH` — the platform slices read counts and recorded billing usage across all shops and require an active, shopless administrator |
-| Allowed paths | Slice A3 paths under Author boundary and the platform overview and finance usage slices below |
+| Allowed paths | Slice A3 paths under Author boundary and the platform overview and finance usage slices below; field-error slice (09/12): `apps/web/src/features/admin-catalog-drafts/AdminCatalogDraftsPanel.tsx`, `apps/web/e2e/admin-catalog-drafts.interactions.spec.ts`, this Work Item |
 | Reviewer | Fresh independent high-tier cross-family review of the exact implementation head |
 | Branch | `feat/feat-adm-finance-usage-preview` |
 | Pull Request | A1 #775, B #956, A2 #916, and B2 #1126 merged. A3 was authored on `feat/feat-adm-01-a3-catalog-publish`. Platform overview #1316 merged from `feat/feat-adm-admin-overview`. Finance usage is #1319. |
@@ -289,3 +289,7 @@ A3 verification on Windows (2026-12-06), based on `5f88824bcc87a2eec8d66b8a975ab
 - B interaction specs run only in CI (no Playwright locally).
 - Each request counts rows across five catalog tables; the tables hold hundreds of rows per revision, served by the `catalog_revision` indexes.
 - Independent review and CI for the A2 merge commit are pending.
+
+## Field error verification
+
+On `/admin/catalog/drafts`, a rejected draft code in "Tạo bản nháp từ bản live" and a rejected draft code, row id or value in "Lưu chỉnh sửa dòng nháp" now mark that field `aria-invalid`, tie it to the `role="alert"` message through `aria-describedby` and move focus to it. Editing the field clears the mark. Nothing is sent. `apps/web/e2e/admin-catalog-drafts.interactions.spec.ts` covers an empty draft code and an invalid row id. Typecheck and targeted lint and format passed.
