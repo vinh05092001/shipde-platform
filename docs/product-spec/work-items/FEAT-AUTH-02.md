@@ -153,3 +153,13 @@ Platform operators are real users authenticated through the normal login/session
 ### Follow-up receipt (2026-12-08)
 
 - `2026-12-08` (PR #1302): Emitted `Cache-Control: private, no-store` at origin on all GET/POST responses in `/api/admin/shops` route bridge with acceptance assertions in `admin-shops.test.ts`.
+
+## Platform shop search follow-up — 2026-12-08
+
+The shop list is a read surface for the existing authenticated platform operator. Changing or clearing the name or code query invalidates older responses. The current admin session and request revision own the displayed rows, pending state and recovery state. The existing API still authorizes each list request.
+
+| Evidence | Result |
+|---|---|
+| Delayed old success, delayed old error and clear while an old query is pending | Reproduced on the base at 1440 and 390 px. The new request owns the result after the fix. |
+| Current read error, filtered empty response and denied access | The current error can be retried. Clearing the empty result returns keyboard focus to the search field. A denied operator sees the existing forbidden state. A tenant owner makes no platform shop list request. |
+| Browser verification | 14 Chromium checks passed using synthetic responses at 1440 and 390 px. Both widths were visually inspected with zero document overflow. |
