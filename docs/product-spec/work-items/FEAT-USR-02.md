@@ -252,3 +252,10 @@ Every acceptance requirement is proven by automated integration and unit test su
 2. **Two-Person Approval on Last Owner Transfer:** When transferring ownership or demoting an owner in a multi-owner shop, does the operation require two-person rule / maker-checker confirmation? Currently enforced via sole-owner check only; formal multi-owner transfer workflow is pending product specification.
 
 Native verification on 2026-12-07: all 18 user lifecycle Supertest criteria passed against a dedicated loopback PostgreSQL database with 146 migrations. API build and source/spec typechecks passed. Sixteen focused locking and grant unit tests passed.
+
+### Staff management UI — 2026-12-08
+
+- The header groups the staff title, export and invitation actions. The staff page keeps the established invitation action and access-denied heading. The invitation form continues to use the existing flow. The staff page removes local-only branch management, sample role matrix and mock device sessions from its tabs. Those functions have existing dedicated routes.
+- The scope editor lists active branches and warehouses returned by the session-authorized APIs. It uses the actor's grantable identifiers and retains assignments missing from the displayed pages. Toggling a wildcard on and back off restores the prior selection. Failed directory reads show an inline recovery action. If branch directory access is denied, staff managers can still grant only the branch identifiers or wildcard supplied by their own profile. The server continues to enforce the grant ceiling.
+- The suspend, activate and deactivate confirmation dialogs have a programmatic name, retain keyboard focus and return it to the opener. API and authorization policy stay unchanged.
+- Focused Chromium coverage exercises the existing list filters and writes, and opening the scope editor with real contract-shaped directory data.

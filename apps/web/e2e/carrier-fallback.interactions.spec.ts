@@ -224,3 +224,17 @@ test('401 asks to sign in again and clears the session first', async ({ page }) 
   await expired.getByRole('link', { name: 'Đăng nhập lại' }).click();
   await expect.poll(() => page.evaluate(() => sessionStorage.getItem('signedOut'))).toBe('1');
 });
+
+test('a double activation of the open button sends one read', async ({ page }) => {
+  const reply = deferred();
+  await open(page, reply.promise);
+  // Two clicks in the same task: the second must not start (and abort) another read.
+  await openButton(page).evaluate((button: HTMLButtonElement) => {
+    button.click();
+    button.click();
+  });
+  await expect(dialog(page).getByRole('status')).toContainText('Đang tải phương án');
+  reply.release(ok());
+  await expect(dialog(page).getByTestId('fallback-table')).toBeVisible();
+  expect(reads(page)).toBe(1);
+});
