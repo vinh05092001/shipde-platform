@@ -8,11 +8,43 @@ import { BANK_BADGE, TRANSFER_BADGE, formatDate } from './labels';
 /** FEAT-BAT-02 Slice B plugs its record actions in here, one cell per batch row (D21). */
 export type BatchActions = (batch: SettlementBatch) => React.ReactNode;
 
-function Badge({ badge, testId }: { badge: { label: string; className: string }; testId: string }) {
+function Badge({
+  badge,
+  testId,
+}: {
+  badge: { label: string; className: string };
+  testId?: string;
+}) {
   return (
     <span data-testid={testId} className={`rounded px-2 py-0.5 ${badge.className}`}>
       {badge.label}
     </span>
+  );
+}
+
+function TransferStatus({ batch, testId }: { batch: SettlementBatch; testId?: string }) {
+  return (
+    <>
+      <Badge badge={TRANSFER_BADGE[batch.carrier_transfer_status]} testId={testId} />
+      {batch.carrier_reported_on && (
+        <span className="ml-2 text-(--text-secondary) max-md:ml-0 max-md:mt-1 max-md:block">
+          {formatDate(batch.carrier_reported_on)}
+        </span>
+      )}
+    </>
+  );
+}
+
+function BankStatus({ batch, testId }: { batch: SettlementBatch; testId?: string }) {
+  return (
+    <>
+      <Badge badge={BANK_BADGE[batch.bank_status]} testId={testId} />
+      {batch.bank_received_amount_vnd !== null && (
+        <span className="ml-2 max-md:ml-0 max-md:mt-1 max-md:block max-md:whitespace-nowrap">
+          <Money amount={batch.bank_received_amount_vnd} />
+        </span>
+      )}
+    </>
   );
 }
 
@@ -27,9 +59,9 @@ export function PeriodTotals({ totals }: { totals: SettlementBatchPeriodTotals }
     ['Lô chưa có dữ liệu ngân hàng', totals.batches_without_bank_data],
   ];
   return (
-    <dl data-testid="period-totals" className="grid gap-3 text-sm sm:grid-cols-3">
+    <dl data-testid="period-totals" className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-3 sm:gap-3">
       {items.map(([label, value]) => (
-        <div key={label} className="rounded-lg bg-(--bg-subtle) p-3">
+        <div key={label} className="rounded-lg bg-(--bg-subtle) p-2 sm:p-3">
           <dt className="text-(--text-secondary)">{label}</dt>
           <dd className="font-semibold tabular-nums">{value}</dd>
         </div>
@@ -57,20 +89,24 @@ export function BatchTable({
       </p>
     );
   return (
-    <div className="overflow-x-auto">
+    <div className="relative overflow-x-auto">
       <table className="w-full text-sm">
         <caption className="sr-only">Lô đối soát của kỳ</caption>
         <thead>
           <tr className="text-left">
             <th scope="col">Mã lô của hãng</th>
-            <th scope="col" className="text-right">
+            <th scope="col" className="hidden text-right md:table-cell">
               Số tiền hãng báo
             </th>
-            <th scope="col" className="text-right">
+            <th scope="col" className="hidden text-right md:table-cell">
               Vận đơn hãng khai
             </th>
-            <th scope="col">Hãng chuyển tiền</th>
-            <th scope="col">Ngân hàng</th>
+            <th scope="col" className="hidden md:table-cell">
+              Hãng chuyển tiền
+            </th>
+            <th scope="col" className="hidden md:table-cell">
+              Ngân hàng
+            </th>
             <th scope="col">
               <span className="sr-only">Thao tác</span>
             </th>
@@ -78,37 +114,56 @@ export function BatchTable({
         </thead>
         <tbody>
           {batches.map((batch) => (
-            <tr key={batch.id} data-testid={`batch-row-${batch.id}`}>
-              <td className="font-mono">{batch.external_batch_ref}</td>
-              <td className="text-right">
+            <tr
+              key={batch.id}
+              data-testid={`batch-row-${batch.id}`}
+              className="max-md:border-t max-md:border-(--border-subtle)"
+            >
+              <td className="max-md:py-3 max-md:pr-3 max-md:align-top!">
+                <span className="font-mono max-md:break-all">{batch.external_batch_ref}</span>
+                <dl className="mt-2 space-y-2 text-xs md:hidden">
+                  <div>
+                    <dt className="text-(--text-secondary)">Số tiền hãng báo</dt>
+                    <dd>
+                      <Money amount={batch.carrier_reported_amount_vnd} />
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-(--text-secondary)">Vận đơn hãng khai</dt>
+                    <dd className="tabular-nums">
+                      {batch.carrier_reported_waybill_count ?? 'Không khai'}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-(--text-secondary)">Hãng chuyển tiền</dt>
+                    <dd className="mt-0.5">
+                      <TransferStatus batch={batch} />
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-(--text-secondary)">Ngân hàng</dt>
+                    <dd className="mt-0.5">
+                      <BankStatus batch={batch} />
+                    </dd>
+                  </div>
+                </dl>
+              </td>
+              <td className="hidden text-right md:table-cell">
                 <Money amount={batch.carrier_reported_amount_vnd} />
               </td>
-              <td className="text-right tabular-nums">
+              <td className="hidden text-right tabular-nums md:table-cell">
                 {batch.carrier_reported_waybill_count ?? (
                   <span className="text-(--text-muted)">Không khai</span>
                 )}
               </td>
-              <td>
-                <Badge
-                  badge={TRANSFER_BADGE[batch.carrier_transfer_status]}
-                  testId={`transfer-${batch.id}`}
-                />
-                {batch.carrier_reported_on && (
-                  <span className="ml-2 text-(--text-secondary)">
-                    {formatDate(batch.carrier_reported_on)}
-                  </span>
-                )}
+              <td className="hidden md:table-cell">
+                <TransferStatus batch={batch} testId={`transfer-${batch.id}`} />
               </td>
-              <td>
-                <Badge badge={BANK_BADGE[batch.bank_status]} testId={`bank-${batch.id}`} />
-                {batch.bank_received_amount_vnd !== null && (
-                  <span className="ml-2">
-                    <Money amount={batch.bank_received_amount_vnd} />
-                  </span>
-                )}
+              <td className="hidden md:table-cell">
+                <BankStatus batch={batch} testId={`bank-${batch.id}`} />
               </td>
-              <td>
-                <div className="flex flex-wrap justify-end gap-2">
+              <td className="max-md:w-36 max-md:py-3 max-md:align-top!">
+                <div className="flex flex-wrap justify-end gap-2 max-md:flex-col max-md:[&_button]:px-2">
                   {renderActions?.(batch)}
                   <button
                     type="button"

@@ -165,7 +165,12 @@ test('lists periods, renders batches with control totals, opens batch waybills, 
   await expect(page.locator('body')).toContainText('GHN-BATCH-202611');
   await expect(page.locator('body')).toContainText('corr-batches-ok');
 
-  await page.getByRole('button', { name: /Xem vận đơn|Vận đơn/i }).click();
+  const openBatch = page.getByRole('button', { name: 'Xem vận đơn của lô GHN-BATCH-202611' });
+  await expect(openBatch).toHaveAttribute('aria-pressed', 'false');
+  await openBatch.focus();
+  await expect(openBatch).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(openBatch).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('body')).toContainText('GHN-WB-001');
   await expect(page.locator('body')).toContainText('corr-waybills-ok');
 
