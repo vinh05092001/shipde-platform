@@ -134,6 +134,33 @@ function resultCopy(item: SearchResultItem) {
   return { title, subtitle, label };
 }
 
+const SEARCH_TYPES = new Set<string>(FILTER_TABS.map((tab) => tab.id));
+
+/** Reads `?q` and `?type` from a page query string; an unknown type falls back to ALL. */
+export function readSearchUrl(search: string): { query: string; type: SearchEntityType } {
+  const params = new URLSearchParams(search);
+  const rawType = params.get('type')?.trim().toUpperCase() ?? '';
+  return {
+    query: params.get('q') ?? '',
+    type: SEARCH_TYPES.has(rawType) ? (rawType as SearchEntityType) : 'ALL',
+  };
+}
+
+/** Writes the settled keyword and type into a query string, keeping unrelated parameters. */
+export function searchUrlParams(
+  query: string,
+  type: SearchEntityType,
+  search = ''
+): URLSearchParams {
+  const params = new URLSearchParams(search);
+  const trimmed = query.trim();
+  if (trimmed) params.set('q', trimmed);
+  else params.delete('q');
+  if (type !== 'ALL') params.set('type', type);
+  else params.delete('type');
+  return params;
+}
+
 export const GlobalSearchContent: React.FC<GlobalSearchProps> = ({
   onClose,
   onSelectResult,
@@ -342,6 +369,29 @@ export const GlobalSearchContent: React.FC<GlobalSearchProps> = ({
     return () => clearTimeout(timeout);
   }, [query, activeType, executeSearch, initialItems, initialError, initialForbidden]);
 
+  // Standalone /search page only: the settled keyword and type live in the page URL, so reload,
+  // Back and Forward restore them. The header modal never touches the address.
+  useEffect(() => {
+    if (!standalone) return;
+    const timeout = setTimeout(() => {
+      const url = new URL(window.location.href);
+      url.search = searchUrlParams(query, activeType, url.search).toString();
+      if (url.href !== window.location.href) window.history.pushState(null, '', url);
+    }, 250);
+    return () => clearTimeout(timeout);
+  }, [standalone, query, activeType]);
+
+  useEffect(() => {
+    if (!standalone) return;
+    const restore = () => {
+      const next = readSearchUrl(window.location.search);
+      setQuery(next.query);
+      setActiveType(next.type);
+    };
+    window.addEventListener('popstate', restore);
+    return () => window.removeEventListener('popstate', restore);
+  }, [standalone]);
+
   // Handle item click / enter activation
   const handleSelectItem = (item: SearchResultItem) => {
     if (onSelectResult) {
@@ -400,6 +450,12 @@ export const GlobalSearchContent: React.FC<GlobalSearchProps> = ({
     setIsForbidden(false);
     setForbiddenMsg(null);
     executeSearch(query, 'ALL');
+  };
+
+  // Clear both the keyword and the type filter (standalone page "Xóa bộ lọc")
+  const handleClearFilters = () => {
+    setActiveType('ALL');
+    handleClearQuery();
   };
 
   // Handle clear query
@@ -533,6 +589,16 @@ export const GlobalSearchContent: React.FC<GlobalSearchProps> = ({
               </button>
             );
           })}
+          {standalone && (query.trim() || activeType !== 'ALL') && (
+            <button
+              type="button"
+              data-testid="search-clear-filters"
+              onClick={handleClearFilters}
+              className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-slate-700 hover:bg-slate-100 underline underline-offset-2 transition cursor-pointer"
+            >
+              Xóa bộ lọc
+            </button>
+          )}
         </div>
       </div>
 
