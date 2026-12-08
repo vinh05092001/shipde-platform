@@ -59,7 +59,10 @@ export function PeriodTotals({ totals }: { totals: SettlementBatchPeriodTotals }
     ['Lô chưa có dữ liệu ngân hàng', totals.batches_without_bank_data],
   ];
   return (
-    <dl data-testid="period-totals" className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-3 sm:gap-3">
+    <dl
+      data-testid="period-totals"
+      className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-3 sm:gap-3"
+    >
       {items.map(([label, value]) => (
         <div key={label} className="rounded-lg bg-(--bg-subtle) p-2 sm:p-3">
           <dt className="text-(--text-secondary)">{label}</dt>

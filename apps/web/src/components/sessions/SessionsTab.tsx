@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '@/context/AuthContext';
+import { deleteSession, requestSessions } from './session-api';
 import {
   ShieldCheck,
   AlertTriangle,
@@ -141,12 +142,7 @@ export async function executeFetchSessions(options: {
     options.setValidationMessage(null);
     options.setActionError(null);
 
-    const res = await fetch(`${options.baseUrl}/api/v1/sessions`, {
-      headers: {
-        Authorization: `Bearer ${options.token}`,
-        Accept: 'application/json',
-      },
-    });
+    const res = await requestSessions(options.baseUrl, options.token);
 
     if (res.status === 401) {
       const errJson = await res.json().catch(() => null);
@@ -243,13 +239,7 @@ export async function executeRevokeSession(options: {
   options.setActionError(null);
 
   try {
-    const res = await fetch(`${options.baseUrl}/api/v1/sessions/${options.sessionId}`, {
-      method: 'DELETE',
-      headers: {
-        Authorization: `Bearer ${options.token}`,
-        Accept: 'application/json',
-      },
-    });
+    const res = await deleteSession(options.baseUrl, options.token, options.sessionId);
 
     if (res.status === 401) {
       const errJson = await res.json().catch(() => null);
