@@ -150,6 +150,7 @@ Unit rows, from `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/m
 | AC-MAT-03-09 | `apps/api/src/manual-matching/manual-queue.unit.spec.ts` | A2. RED with the visibility check removed from `queueItem` (`inScope = shipment_id !== null`): the LINKED page named a shipment outside the reader's warehouse scope (2 rows fail). GREEN: 7 of 7 pass. |
 | AC-MAT-03-08, -09 | `apps/api/src/manual-matching/manual-queue-http.unit.spec.ts` | A2. Real `applyBodyParsers` chain and controller, stand-in guards and service. RED with `registerManualQueueGuard` unregistered: `%FF` got Express's 400 instead of 401/403/404 and a GET body was not refused (2 of 3 fail). GREEN: 3 of 3 pass. |
 | AC-MAT-03-07…09 | `apps/api/src/manual-matching/manual-queue.supertest.spec.ts` | A2. Written and type-checked (`tsconfig.spec.json`), not run locally (no database by rule). Listed in `apps/api/test-manifest/1321-manual-match-queue.txt` for the isolated gate. |
+| AC-MAT-03-10 | `apps/web/e2e/manual-match.interactions.spec.ts` | RED on `1bc34ce52`: 1 of 8 focused Chromium runs reported the canceled OPEN queue read as a network failure. GREEN: 15 of 15 Chromium checks. The keyboard test holds that read, verifies Chromium reports `net::ERR_ABORTED` on ArrowRight, and checks focus, tab selection, and the final OPEN queue. |
 
 ## Verification commands
 
