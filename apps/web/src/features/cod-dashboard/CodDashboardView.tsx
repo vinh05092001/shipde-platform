@@ -106,10 +106,11 @@ export function CodDashboardView({
             className="modern-input"
             value={carrier}
             onChange={(event) => {
-              // A carrier choice applies at once; dates still wait for "Xem số liệu" (typing).
+              // A carrier choice applies at once over the last applied window; edited dates stay
+              // in the inputs as a draft until "Xem số liệu".
               const next = event.target.value as CarrierFilter;
               setDraft({ ...draft, carrier: next });
-              apply({ from: draft.from ?? query.from, to: draft.to ?? query.to, carrier: next });
+              apply({ from: query.from, to: query.to, carrier: next });
             }}
           >
             <option value="">Tất cả hãng</option>

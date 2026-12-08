@@ -28,7 +28,9 @@ export function useCodDashboard(
   const [query, setQuery] = useState<DashboardQuery>(() =>
     queryFromSearch(searchParams?.toString() ?? '')
   );
-  const pendingHistory = useRef<DashboardQuery | null>(null);
+  // The applied filters waiting for an answer, as their URL form: a retry is a new query object
+  // with the same filters, so its answer still writes the URL.
+  const pendingHistory = useRef<string | null>(null);
   const restored = useRef(onRestore);
   useEffect(() => {
     restored.current = onRestore;
@@ -52,7 +54,7 @@ export function useCodDashboard(
 
   useEffect(() => {
     // A rejected window stays editable on screen; only an answered query becomes history.
-    if (!data || pendingHistory.current !== query) return;
+    if (!data || pendingHistory.current !== querySearch(query).toString()) return;
     pendingHistory.current = null;
     const url = new URL(window.location.href);
     url.search = querySearch(query, url.search).toString();
@@ -61,7 +63,7 @@ export function useCodDashboard(
 
   const apply = useCallback((next: DashboardQuery) => {
     const applied = { ...next };
-    pendingHistory.current = applied;
+    pendingHistory.current = querySearch(applied).toString();
     setQuery(applied);
   }, []);
   const reset = useCallback(() => apply(DEFAULT_QUERY), [apply]);

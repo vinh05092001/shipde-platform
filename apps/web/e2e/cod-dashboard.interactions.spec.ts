@@ -192,6 +192,65 @@ test('AC-DASH-04-08: a carrier choice filters at once and Back/Forward restore i
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 });
 
+test('AC-DASH-04-08: a carrier choice keeps the applied window and leaves edited dates as a draft', async ({
+  page,
+}) => {
+  const seen = await serve(
+    page,
+    (url) => answer(url.searchParams.has('carrier_code') ? ghnWindow() : dashboard()),
+    {
+      ...onDashboard,
+      at: '/reconciliation/cod-dashboard?from=2026-11-05&to=2026-12-04',
+    }
+  );
+  await expect(page.getByTestId('totals')).toBeVisible();
+  await page.getByLabel('Giao từ ngày').fill('2026-11-01');
+  await page.getByLabel('Hãng vận chuyển').selectOption('GHN');
+  await expect(page.getByTestId('window')).toContainText('hãng GHN');
+  await expect(page.getByTestId('window')).toContainText('05/11/2026 đến 04/12/2026');
+  await expect(page.getByLabel('Giao từ ngày')).toHaveValue('2026-11-01');
+  await expect(page.getByLabel('Đến ngày')).toHaveValue('2026-12-04');
+  await expect(page).toHaveURL(/\?from=2026-11-05&to=2026-12-04&carrier_code=GHN$/);
+  expect(seen.map((url) => url.search)).toEqual([
+    '?from=2026-11-05&to=2026-12-04',
+    '?from=2026-11-05&to=2026-12-04&carrier_code=GHN',
+  ]);
+});
+
+test('AC-DASH-04-08: a filter answered only after a retry is still written to the URL', async ({
+  page,
+}) => {
+  allow(page, 503);
+  let ghnCalls = 0;
+  await serve(
+    page,
+    (url) => {
+      if (!url.searchParams.has('carrier_code')) return answer(dashboard());
+      ghnCalls += 1;
+      return ghnCalls === 1 ? failure(503, 'SERVICE_UNAVAILABLE') : answer(ghnWindow());
+    },
+    onDashboard
+  );
+  await expect(page.getByTestId('totals')).toBeVisible();
+  await page.getByLabel('Hãng vận chuyển').selectOption('GHN');
+  await expect(page.getByText('corr-503')).toBeVisible();
+  await expect(page).toHaveURL(/\/reconciliation\/cod-dashboard$/);
+  await page.getByRole('button', { name: /Thử lại/ }).click();
+  await expect(page.getByTestId('window')).toContainText('hãng GHN');
+  await expect(page).toHaveURL(/\/reconciliation\/cod-dashboard\?carrier_code=GHN$/);
+
+  // Reload: a fresh document mounted at the address the retry wrote.
+  const address = new URL(page.url());
+  await page.goto(address.origin + '/');
+  const reloaded = await serve(page, () => answer(ghnWindow()), {
+    ...onDashboard,
+    at: address.pathname + address.search,
+  });
+  await expect(page.getByTestId('window')).toContainText('hãng GHN');
+  await expect(page.getByLabel('Hãng vận chuyển')).toHaveValue('GHN');
+  expect(reloaded.map((url) => url.search)).toEqual(['?carrier_code=GHN']);
+});
+
 test('AC-DASH-04-08: a dashboard URL opens with its filters and ignores invalid or unrelated ones', async ({
   page,
 }) => {
