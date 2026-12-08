@@ -768,7 +768,7 @@ export class AuthService {
         });
       }
     } else if (channel === 'phone' && user.phone) {
-      const otp = Math.floor(100000 + Math.random() * 900000).toString();
+      const otp = randomInt(100000, 1000000).toString();
       const hashedOtp = this.hashSecret(otp);
       const phoneToken = randomBytes(16).toString('hex');
       const hashedToken = this.hashSecret(phoneToken);
@@ -2285,7 +2285,7 @@ export class AuthService {
     }
 
     if (phone) {
-      const rawOtp = Math.floor(100000 + Math.random() * 900000).toString();
+      const rawOtp = randomInt(100000, 1000000).toString();
       const hashedOtp = this.hashSecret(rawOtp);
       const rawPhoneToken = randomBytes(16).toString('hex');
       const hashedToken = this.hashSecret(rawPhoneToken);
