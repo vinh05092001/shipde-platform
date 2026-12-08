@@ -99,6 +99,11 @@ function BankStatementsWorkspace({
   const [statusFilter, setStatusFilter] = useState<BankLineStatusFilter>('');
   const [directionFilter, setDirectionFilter] = useState<BankLineDirectionFilter>('');
   const [issueCodeFilter, setIssueCodeFilter] = useState('');
+  const [appliedFilters, setAppliedFilters] = useState<{
+    status: BankLineStatusFilter;
+    direction: BankLineDirectionFilter;
+    issueCode: string;
+  }>({ status: '', direction: '', issueCode: '' });
   const [filterError, setFilterError] = useState<string | null>(null);
 
   const [promotingId, setPromotingId] = useState<string | null>(null);
@@ -218,6 +223,7 @@ function BankStatementsWorkspace({
     setStatusFilter('');
     setDirectionFilter('');
     setIssueCodeFilter('');
+    setAppliedFilters({ status: '', direction: '', issueCode: '' });
     setFilterError(null);
     return selection;
   }, []);
@@ -277,6 +283,13 @@ function BankStatementsWorkspace({
         }
         setDetailError(null);
         setLines((prev) => (opts.append ? [...prev, ...res.data.items] : res.data.items));
+        if (!opts.append) {
+          setAppliedFilters({
+            status: opts.status,
+            direction: opts.direction,
+            issueCode: opts.issueCode,
+          });
+        }
         setNextLinesCursor(res.data.next_cursor);
       } finally {
         if (isCurrentSession(session) && isLatest()) setLinesLoading(false);
@@ -964,9 +977,9 @@ function BankStatementsWorkspace({
                     disabled={linesLoading}
                     onClick={() =>
                       void loadLines(selectedImport.id, {
-                        status: statusFilter,
-                        direction: directionFilter,
-                        issueCode: issueCodeFilter,
+                        status: appliedFilters.status,
+                        direction: appliedFilters.direction,
+                        issueCode: appliedFilters.issueCode,
                         cursor: nextLinesCursor,
                         append: true,
                       })

@@ -269,3 +269,7 @@ Imports and lines can be read (A2). A3 promotes a STAGED import into `bank_trans
 - Acceptance. Bind the displayed detail, line data and promotion controls to the current selection and keep late responses from an obsolete request from updating the active panel.
 - Evidence. Six Chromium cases and two focused Bun tests passed. A two-revision case verified keyboard operation, delayed selection, and retry. Both viewports passed Axe and no-overflow checks.
 - Verification limits. Chromium used fixture responses. No deployment, schema or API contract change.
+
+### Follow-up receipt (2026-12-08)
+
+- `2026-12-08` (PR #1298): Bound Load More pagination in `BankStatementsPanel.tsx` to `appliedFilters` instead of unsubmitted draft form inputs, with Chromium Playwright regression coverage.
