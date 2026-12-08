@@ -23,6 +23,7 @@ import {
   logCorrelation,
 } from '../admin-jobs/admin-jobs-exception.filter';
 import { PrismaModule } from '../prisma/prisma.module';
+import { ThrottleBucket } from '../throttle/throttle.policy';
 import { SessionModule } from '../session/session.module';
 
 type FinanceRequest = Request & FinanceActor & { correlationId?: string };
@@ -74,6 +75,7 @@ class FinanceErrors implements ExceptionFilter {
 }
 
 @Controller('api/v1/admin/finance')
+@ThrottleBucket('admin')
 @UseGuards(AdminAuthGuard)
 @UseFilters(FinanceErrors)
 class FinanceController {

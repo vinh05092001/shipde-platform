@@ -41,6 +41,22 @@ function replica(counts = new Map<string, number>(), cooldowns = new Map<string,
     set(key: string, _value: string, _mode: string, seconds: number) {
       cooldowns.set(key, seconds);
     },
+    // consumeAttemptKey's reserve-then-count script, evaluated atomically like Redis does.
+    async eval(
+      _lua: string,
+      _keys: number,
+      key: string,
+      now: string,
+      _from: string,
+      limit: string
+    ) {
+      reads.push(key);
+      await Promise.resolve();
+      const count = counts.get(key) ?? 0;
+      if (count >= Number(limit)) return [0, count, Number(now)];
+      counts.set(key, count + 1);
+      return [1, count + 1, Number(now)];
+    },
     pipeline() {
       let countKey = '';
       let incrementKey = '';
@@ -195,5 +211,26 @@ it('checks the OTP feature gate before opening a connection', async () => {
     );
   }
   assert.equal(first.connections(), 0);
+  assert.equal(first.lookups(), 0);
+});
+
+it('reserves the login IP slot atomically, so a parallel burst cannot overshoot', async () => {
+  const first = replica(new Map([[ipKey, 8]]));
+  const results = await Promise.allSettled(Array.from({ length: 6 }, () => first.password()));
+  const admitted = results.filter(
+    (r) => r.status === 'rejected' && r.reason === first.admitted
+  ).length;
+  assert.equal(admitted, 2);
+  assert.equal(first.lookups(), 2);
+  assert.equal(first.counts.get(ipKey), 10);
+});
+
+it('fails closed for password login when Redis is configured but unusable', async () => {
+  const first = replica();
+  first.redis.connect = async () => {
+    first.redis.status = 'end';
+    throw new Error('Fixture connection unavailable');
+  };
+  await assert.rejects(first.password(), rateLimited);
   assert.equal(first.lookups(), 0);
 });

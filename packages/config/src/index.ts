@@ -370,7 +370,8 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
     .filter(Boolean);
   if (
     TRUSTED_PROXY_CIDRS.some(
-      (entry) => !/^(?:\d{1,3}(?:\.\d{1,3}){3}|[0-9a-fA-F:]*:[0-9a-fA-F:.]*)(?:\/\d{1,3})?$/.test(entry)
+      (entry) =>
+        !/^(?:\d{1,3}(?:\.\d{1,3}){3}|[0-9a-fA-F:]*:[0-9a-fA-F:.]*)(?:\/\d{1,3})?$/.test(entry)
     )
   ) {
     invalidFields.push('TRUSTED_PROXY_CIDRS (comma-separated IPv4/IPv6 addresses or CIDRs)');

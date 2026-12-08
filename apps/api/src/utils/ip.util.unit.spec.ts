@@ -21,7 +21,10 @@ describe('extractClientIp (P0-1 real client IP)', () => {
   });
 
   it('reads the single edge header only from a trusted proxy', () => {
-    assert.equal(extractClientIp(req('127.0.0.1', { 'x-real-ip': '198.51.100.7' })), '198.51.100.7');
+    assert.equal(
+      extractClientIp(req('127.0.0.1', { 'x-real-ip': '198.51.100.7' })),
+      '198.51.100.7'
+    );
     assert.equal(
       extractClientIp(req('::ffff:127.0.0.1', { 'x-real-ip': '2001:db8::1' })),
       '2001:db8::1'
@@ -56,10 +59,10 @@ describe('extractClientIp (P0-1 real client IP)', () => {
       S3_SECRET_KEY: 's',
     } as NodeJS.ProcessEnv;
     assert.deepEqual(validateConfig(env).TRUSTED_PROXY_CIDRS, ['127.0.0.1/32', '::1/128']);
-    assert.deepEqual(validateConfig({ ...env, TRUSTED_PROXY_CIDRS: '10.0.0.0/8, fd00::/8' }).TRUSTED_PROXY_CIDRS, [
-      '10.0.0.0/8',
-      'fd00::/8',
-    ]);
+    assert.deepEqual(
+      validateConfig({ ...env, TRUSTED_PROXY_CIDRS: '10.0.0.0/8, fd00::/8' }).TRUSTED_PROXY_CIDRS,
+      ['10.0.0.0/8', 'fd00::/8']
+    );
     assert.throws(() => validateConfig({ ...env, TRUSTED_PROXY_CIDRS: '10.0.0.0/8,evil.example' }));
   });
 });

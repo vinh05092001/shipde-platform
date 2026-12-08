@@ -17,6 +17,7 @@ import {
 import type { Response } from 'express';
 import { normalizeCorrelationId } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
+import { ThrottleBucket } from '../throttle/throttle.policy';
 import { PermissionsGuard, RbacSeedGuard, RequirePermissions } from '../rbac/rbac.guard';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
@@ -86,6 +87,7 @@ export class OrdersController {
 
   /** FEAT-SRC-01 A2. Sent with res.end and no-store, so no ETag (and no 304) is ever produced. */
   @Get()
+  @ThrottleBucket('list')
   @RequirePermissions(ORDER_VIEW)
   async list(@Req() req: ShopRequest, @Query() raw: Record<string, unknown>, @Res() res: Response) {
     const query = orderListQuery(raw);

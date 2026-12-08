@@ -1,4 +1,7 @@
 import { Module, MiddlewareConsumer, NestModule } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
+import { ThrottleGuard } from './throttle/throttle.guard';
+import { resolveThrottlePolicy, THROTTLE_POLICY } from './throttle/throttle.policy';
 import { HealthController } from './health/health.controller';
 import { HealthService } from './health/health.service';
 import { PrismaModule } from './prisma/prisma.module';
@@ -215,6 +218,13 @@ import { DetectionModule } from './exception-detection/detection.module';
       provide: APP_CONFIG,
       useFactory: (): AppConfig => validateConfig(),
     },
+    {
+      provide: THROTTLE_POLICY,
+      useFactory: (config: AppConfig) => resolveThrottlePolicy(config.NODE_ENV),
+      inject: [APP_CONFIG],
+    },
+    // P0-2: per-user / per-tenant / per-IP budgets ahead of every controller guard.
+    { provide: APP_GUARD, useClass: ThrottleGuard },
     RedisService,
     StorageService,
     HealthService,

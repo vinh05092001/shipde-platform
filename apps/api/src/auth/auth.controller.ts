@@ -34,8 +34,10 @@ import {
 import { CanonicalExceptionFilter } from './canonical-exception.filter';
 import { normalizeCorrelationId } from '@shipde/config';
 import { SessionGuard } from '../session/session.guard';
+import { ThrottleBucket } from '../throttle/throttle.policy';
 
 @Controller('auth')
+@ThrottleBucket('auth')
 @UseFilters(CanonicalExceptionFilter)
 export class AuthController {
   constructor(@Inject(AuthService) private readonly authService: AuthService) {}
