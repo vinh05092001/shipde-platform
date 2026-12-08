@@ -35,12 +35,12 @@ interface Props {
   onClearSelection?: () => void;
 }
 
-type CaseFilter = 'ALL' | 'MINE' | 'UNASSIGNED' | 'EXPIRING';
+type CaseFilter = 'ALL' | 'DEMO_ASSIGNEE' | 'UNASSIGNED' | 'EXPIRING';
 
 function matchesFilter(item: UIExceptionItem, filter: CaseFilter) {
   switch (filter) {
-    case 'MINE':
-      return Boolean(item.assigned_to?.includes('Hoa'));
+    case 'DEMO_ASSIGNEE':
+      return item.assigned_to === 'Trần Thị Hoa (CSKH)';
     case 'UNASSIGNED':
       return !item.assigned_to;
     case 'EXPIRING':
@@ -191,7 +191,11 @@ export const ExceptionWorkboxTab: React.FC<Props> = ({
             {(
               [
                 { id: 'ALL', label: 'Tất cả sự cố', color: 'text-slate-900' },
-                { id: 'MINE', label: 'Việc của tôi', color: 'text-(--primary)' },
+                {
+                  id: 'DEMO_ASSIGNEE',
+                  label: 'Giao cho Hoa (dữ liệu mẫu)',
+                  color: 'text-(--primary)',
+                },
                 {
                   id: 'UNASSIGNED',
                   label: 'Chưa phân công',

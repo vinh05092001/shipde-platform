@@ -227,3 +227,12 @@ bash "$heavy" bun run build &&
 - `2026-12-08` (PR #1300): Added spreadsheet formula injection neutralization (`sanitizeCsvFormula`, `escapeCsvCell`, `buildShipmentsCsv`) to `ShipmentListTab.tsx` CSV export with unit tests.
 - `2026-12-08` (`fix/feat-com-01-isolate-session-shipments`): Stopped mutating module-level `MASTER_SHIPMENTS` in `CreateOrderModal.tsx` and isolated session-created shipments in React state cleared on logout/account switch, preventing cross-account PII leakage in the same browser tab.
 - `2026-12-08` (`fix/feat-com-01-robots-noindex`): Added `apps/web/public/robots.txt` (`Disallow: /`) and global `X-Robots-Tag: noindex, nofollow` in `apps/web/next.config.mjs` to block search/AI crawler indexing.
+
+## UI follow-up — Repair shop console filters (2026-12-08)
+
+- Scope. The legacy console shell and the shipment and rescue tabs, with focused browser coverage.
+- Branch scope. Remove the common selector that only changed a label. Preserve the authorized session scope and existing per-view filters.
+- Shipment date range. Filter the demo and session list by creation day in Vietnam and reset to page one. Export the same filtered set. Keep explicit search activation of a historical shipment reachable.
+- Rescue queue. Sort cases by deadline, apply the strict under-four-hours boundary, and show case actions only for a visible selected case. Label the fixture assignee explicitly.
+- Evidence. Chromium fixtures compare branch scope and evidence requests, shipment list and CSV, midnight boundaries, and rescue selection and keyboard behavior at 1440 and 390 pixels.
+- Limits. This slice covers the legacy console and its current data sources. Each server-side API keeps its own existing authorization.
