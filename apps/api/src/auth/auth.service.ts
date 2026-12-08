@@ -483,6 +483,31 @@ export class AuthService {
     }
 
     const updatedUser = await this.prisma.$transaction(async (tx) => {
+      const currentUser = await tx.user.findUnique({
+        where: { id: tokenRecord.user_id },
+        select: { id: true, status: true },
+      });
+
+      if (!currentUser || currentUser.status === 'disabled') {
+        throw new CanonicalApiException(
+          HttpStatus.FORBIDDEN,
+          'AUTH_ACCOUNT_DISABLED',
+          'Tài khoản đã bị vô hiệu hóa.',
+          false,
+          'Liên hệ chủ cửa hàng hoặc CSKH Ship Dễ để biết thêm chi tiết'
+        );
+      }
+
+      if (currentUser.status === 'suspended') {
+        throw new CanonicalApiException(
+          HttpStatus.FORBIDDEN,
+          'AUTH_ACCOUNT_SUSPENDED',
+          'Tài khoản đã bị tạm ngưng. Vui lòng liên hệ bộ phận hỗ trợ Ship Dễ.',
+          false,
+          'Liên hệ CSKH Ship Dễ để được hỗ trợ kích hoạt lại tài khoản'
+        );
+      }
+
       await tx.verificationToken.update({
         where: { id: tokenRecord.id },
         data: { consumed_at: new Date() },
@@ -492,7 +517,7 @@ export class AuthService {
         where: { id: tokenRecord.user_id },
         data: {
           email_verified_at: new Date(),
-          status: 'active',
+          ...(currentUser.status === 'pending_verification' ? { status: 'active' } : {}),
         },
       });
     });
@@ -632,6 +657,31 @@ export class AuthService {
     await this.rateLimitService.resetOtpAttempts(phone);
 
     const updatedUser = await this.prisma.$transaction(async (tx) => {
+      const currentUser = await tx.user.findUnique({
+        where: { id: tokenRecord.user_id },
+        select: { id: true, status: true },
+      });
+
+      if (!currentUser || currentUser.status === 'disabled') {
+        throw new CanonicalApiException(
+          HttpStatus.FORBIDDEN,
+          'AUTH_ACCOUNT_DISABLED',
+          'Tài khoản đã bị vô hiệu hóa.',
+          false,
+          'Liên hệ chủ cửa hàng hoặc CSKH Ship Dễ để biết thêm chi tiết'
+        );
+      }
+
+      if (currentUser.status === 'suspended') {
+        throw new CanonicalApiException(
+          HttpStatus.FORBIDDEN,
+          'AUTH_ACCOUNT_SUSPENDED',
+          'Tài khoản đã bị tạm ngưng. Vui lòng liên hệ bộ phận hỗ trợ Ship Dễ.',
+          false,
+          'Liên hệ CSKH Ship Dễ để được hỗ trợ kích hoạt lại tài khoản'
+        );
+      }
+
       await tx.verificationToken.update({
         where: { id: tokenRecord.id },
         data: { consumed_at: new Date() },
@@ -641,7 +691,7 @@ export class AuthService {
         where: { id: tokenRecord.user_id },
         data: {
           phone_verified_at: new Date(),
-          status: 'active',
+          ...(currentUser.status === 'pending_verification' ? { status: 'active' } : {}),
         },
       });
     });
