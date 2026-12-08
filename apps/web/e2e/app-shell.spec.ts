@@ -482,6 +482,22 @@ test('desktop navigation, palette keyboard controls, focus return and persisted 
   await expect(page.getByRole('link', { name: 'Hồ sơ cá nhân', exact: true })).toBeHidden();
 });
 
+test('command palette scrolls inside a short viewport and opens a result', async ({ page }) => {
+  const viewport = { width: 1280, height: 220 };
+  await page.setViewportSize(viewport);
+  await session(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: /Chuyển đến trang/ }).click();
+
+  const palette = page.getByRole('dialog', { name: 'Chuyển đến trang', exact: true });
+  const bottom = await palette.evaluate((dialog) => dialog.getBoundingClientRect().bottom);
+  expect(bottom).toBeLessThanOrEqual(viewport.height);
+
+  await palette.getByRole('button', { name: /Hồ sơ shop/ }).click();
+  await expect(palette).toHaveCount(0);
+  await expect(page).toHaveURL(/\/settings\/shop$/);
+});
+
 test('360px sheet traps focus, closes with Escape and keeps the primary action reachable', async ({
   page,
 }, info) => {

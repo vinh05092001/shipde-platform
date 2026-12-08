@@ -261,3 +261,9 @@ bash "$heavy" bun run build &&
 - Ownership (operator decision 2026-12-08). Each change belongs to the Work Item that owns its path: shell navigation to FEAT-COM-01, the manual order form to FEAT-SRC-01, and source-order imports to FEAT-IMP-03. The PR contract allows only one Work Item file per PR, so this receipt lives here. The FEAT-SRC-01 and FEAT-IMP-03 entries follow in their own PRs.
 - Evidence. `navigation-routes.test.ts` failed on the base, where `sectionDestination` was missing, and passes 4/4 now. The Chromium interaction suites (`source-order`, `source-order-imports`) pass 15/15. Three new assertions failed on the base components: stale preview, focus after a local error and focus after an API error. After-screenshots for OWNER and warehouse at 1440 and 390 px are in the ops shots folder `1208-wave/orders-flow/after`.
 - Limits. The preview shop has no active warehouse, so screenshots of the filled form come from the stubbed harness. The other order screens in the audit (ingestions, validate, drafts, recovery, shipping options) are follow-ups.
+
+## UI follow-up — Command dialogs in short windows (2026-12-08)
+
+- Keep command dialog actions inside the viewport, including the retry action after an uncertain import response. The dialog scrolls internally if its content exceeds the available height.
+- Chromium confirmed that the command palette extended to 242 px in a 220 px viewport before the fix. On the production build, the palette stays inside the viewport and opens the selected destination when clicked. Three AppShell navigation and focus tests passed.
+- AC-COM-04-10f also passed at 1280×720 and 1280×600 with the compiled production CSS and stubbed API responses. The test reconciles the initial 500 response, then clicks retry and verifies the promoted result.
