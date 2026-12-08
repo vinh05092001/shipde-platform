@@ -226,7 +226,9 @@ test('an empty order code is flagged on the field and never posted', async ({ pa
   );
   const code = page.getByLabel('Mã đơn hàng nguồn');
   await page.getByRole('button', { name: 'Kiểm tra hợp lệ đơn hàng' }).click();
-  await expect(page.getByRole('alert').filter({ hasText: 'Nhập mã đơn hàng nguồn.' })).toBeVisible();
+  await expect(
+    page.getByRole('alert').filter({ hasText: 'Nhập mã đơn hàng nguồn.' })
+  ).toBeVisible();
   await expect(code).toHaveAttribute('aria-invalid', 'true');
   await expect(code).toBeFocused();
   await expect(code).toHaveAccessibleDescription('Nhập mã đơn hàng nguồn.');
