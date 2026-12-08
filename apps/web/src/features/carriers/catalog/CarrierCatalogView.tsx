@@ -34,6 +34,8 @@ export interface CarrierCatalogViewProps {
   initialError?: string | null;
   initialForbidden?: boolean;
   initialCorrelationId?: string | null;
+  /** Codes in the live catalog revision, reported after each successful list read. */
+  onCarriersLoaded?: (codes: string[]) => void;
 }
 
 export type CarrierCatalogUIState =
@@ -98,6 +100,7 @@ export const CarrierCatalogView: React.FC<CarrierCatalogViewProps> = ({
   initialError = null,
   initialForbidden = false,
   initialCorrelationId = null,
+  onCarriersLoaded,
 }) => {
   const [carriers, setCarriers] = useState<CarrierResponse[]>(initialCarriers || []);
   const [loading, setLoading] = useState<boolean>(
@@ -174,6 +177,7 @@ export const CarrierCatalogView: React.FC<CarrierCatalogViewProps> = ({
     try {
       const response = await fetchCarriers();
       setCarriers(response.data);
+      onCarriersLoaded?.(response.data.map((carrier) => carrier.code));
     } catch (err: any) {
       if (err.status === 403) {
         setIsForbidden(true);
@@ -189,7 +193,7 @@ export const CarrierCatalogView: React.FC<CarrierCatalogViewProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [isForbidden]);
+  }, [isForbidden, onCarriersLoaded]);
 
   const fetchStatusData = useCallback(async () => {
     setStatusLoading(true);
