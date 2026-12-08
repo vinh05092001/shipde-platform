@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { Activity, RefreshCw, ShieldCheck } from 'lucide-react';
 import { ErrorPanel, ForbiddenPanel, LoadingPanel } from '@/components/notifications/StatePanels';
@@ -8,12 +8,20 @@ import type { SessionInvalid } from '@/features/cod-ledger/SessionScreen';
 import { useSessionRequest } from '@/features/cod-ledger/useSessionRequest';
 import {
   CIRCUIT_STATE_LABELS,
+  DEFAULT_ISOLATION_PAGE_SIZE,
   ISOLATION_PAGE_SIZES,
+  isolationViewParams,
   loadCarrierCircuits,
+  readIsolationView,
   type CarrierCircuitState,
   type CarrierCircuitsPage,
   type IsolationPageSize,
+  type IsolationView,
 } from './carrier-isolation-api';
+
+function currentSearch(): string {
+  return typeof window === 'undefined' ? '' : window.location.search;
+}
 
 const countFmt = new Intl.NumberFormat('vi-VN');
 
@@ -216,10 +224,24 @@ export function CarrierIsolationPanel({
   token: string;
   onSessionInvalid: SessionInvalid;
 }) {
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<IsolationPageSize>(50);
+  const [view, setView] = useState<IsolationView>(() => readIsolationView(currentSearch()));
+  const { page, pageSize } = view;
   const [attempt, setAttempt] = useState(0);
   const query = useMemo(() => ({ page, pageSize, attempt }), [page, pageSize, attempt]);
+
+  useEffect(() => {
+    // Back and Forward restore the page and page size that were in the address.
+    const restore = () => setView(readIsolationView(window.location.search));
+    window.addEventListener('popstate', restore);
+    return () => window.removeEventListener('popstate', restore);
+  }, []);
+
+  const go = (next: IsolationView) => {
+    setView(next);
+    const url = new URL(window.location.href);
+    url.search = isolationViewParams(next, url.search).toString();
+    if (url.href !== window.location.href) window.history.pushState(null, '', url);
+  };
 
   const { loading, data, failure } = useSessionRequest(
     token,
@@ -248,10 +270,9 @@ export function CarrierIsolationPanel({
             id="isolation-page-size"
             value={pageSize}
             disabled={loading}
-            onChange={(event) => {
-              setPageSize(Number(event.target.value) as IsolationPageSize);
-              setPage(1);
-            }}
+            onChange={(event) =>
+              go({ page: 1, pageSize: Number(event.target.value) as IsolationPageSize })
+            }
             className="rounded-lg border border-(--border-subtle) px-2.5 py-1.5 text-sm tabular-nums"
           >
             {ISOLATION_PAGE_SIZES.map((size) => (
@@ -260,6 +281,16 @@ export function CarrierIsolationPanel({
               </option>
             ))}
           </select>
+          {pageSize !== DEFAULT_ISOLATION_PAGE_SIZE && (
+            <button
+              type="button"
+              className="text-(--text-secondary) underline"
+              disabled={loading}
+              onClick={() => go({ page: 1, pageSize: DEFAULT_ISOLATION_PAGE_SIZE })}
+            >
+              Xóa bộ lọc
+            </button>
+          )}
         </div>
 
         <button
@@ -277,8 +308,8 @@ export function CarrierIsolationPanel({
       {!loading && data && (
         <CircuitsView
           data={data}
-          onPrev={() => setPage((current) => Math.max(1, current - 1))}
-          onNext={() => setPage((current) => current + 1)}
+          onPrev={() => go({ page: Math.max(1, page - 1), pageSize })}
+          onNext={() => go({ page: page + 1, pageSize })}
         />
       )}
       {!loading && !data && failure && failure.error.kind === 'forbidden' && (
