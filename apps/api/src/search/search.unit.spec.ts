@@ -287,6 +287,7 @@ describe('FEAT-COM-01: Global Search Unit Test Suite', () => {
       assert.strictEqual(res.data.items[0].type, 'WAYBILL');
       assert.strictEqual(res.data.items[0].code, 'GHN88291042');
       assert.strictEqual(res.data.items[0].status, 'IN_TRANSIT');
+      assert.strictEqual(res.data.items[0].url, '/shipments/ship-1/tracking');
     });
 
     it('AC-COM-01-03: should search batches for actors with reconciliation capability', async () => {
@@ -359,7 +360,10 @@ describe('FEAT-COM-01: Global Search Unit Test Suite', () => {
 
       assert.strictEqual(res.success, true);
       assert.strictEqual(res.data.total, 2);
-      assert.ok(res.data.items.some((i) => i.code === 'GHTK77129031'));
+      assert.equal(
+        res.data.items.find((i) => i.code === 'GHTK77129031')?.url,
+        '/exceptions/exc-1/assignment'
+      );
       assert.equal(res.data.items.find((i) => i.code === 'TICKET-999')?.url, '/claims/cases/clm-1');
       assert.ok(!res.data.items.some((i) => i.id === 'clm-other-shop'));
     });
@@ -393,6 +397,7 @@ describe('FEAT-COM-01: Global Search Unit Test Suite', () => {
       assert.strictEqual(res.success, true);
       assert.strictEqual(res.data.total, 1);
       assert.strictEqual(res.data.items[0].type, 'TRANSACTION');
+      assert.strictEqual(res.data.items[0].url, '/reconciliation/findings/disc-1');
       assert.strictEqual(res.data.items[0].code, 'GHN88291042');
     });
 

@@ -16,7 +16,6 @@ import {
   AlertTriangle,
   Clock,
   DollarSign,
-  TrendingUp,
   ArrowRight,
   ShieldCheck,
   CheckCircle2,
@@ -75,8 +74,8 @@ export const ControlTowerTab: React.FC<Props> = ({ onNavigate }) => {
         </div>
       </div>
 
-      {/* 4 Unified Operational KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      {/* Unified Operational KPI Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {/* Metric 1: Active Shipments */}
         <div
           onClick={() => onNavigate('shipments')}
@@ -158,34 +157,6 @@ export const ControlTowerTab: React.FC<Props> = ({ onNavigate }) => {
             </div>
             <div className="flex items-center gap-1 text-xs font-semibold text-rose-700 group-hover:underline pt-2.5 border-t border-slate-100">
               <span>Duyệt đối soát chênh lệch</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </div>
-          </div>
-        </div>
-
-        {/* Metric 4: Rescued & Recovered Value */}
-        <div
-          onClick={() => onNavigate('three_ledgers')}
-          className="modern-card overflow-hidden cursor-pointer flex flex-col justify-between group"
-        >
-          <div className="h-1.5 w-full bg-emerald-500" />
-          <div className="p-5 flex-1 flex flex-col justify-between">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-slate-600">Bồi thường đã thu hồi</span>
-              <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 border border-emerald-100 flex items-center justify-center shrink-0">
-                <TrendingUp className="w-4 h-4" />
-              </div>
-            </div>
-            <div className="my-3">
-              <div className="text-3xl font-extrabold font-mono text-emerald-700">
-                <Money amount={1500000} state="confirmed" />
-              </div>
-              <div className="text-xs text-slate-500 mt-1">
-                Tiền bồi thường thực nhận đã về tài khoản
-              </div>
-            </div>
-            <div className="flex items-center gap-1 text-xs font-semibold text-emerald-700 group-hover:underline pt-2.5 border-t border-slate-100">
-              <span>Xem báo cáo đối soát</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </div>
           </div>
