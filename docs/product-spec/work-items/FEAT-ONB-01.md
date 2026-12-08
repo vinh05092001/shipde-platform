@@ -213,3 +213,7 @@ The following results are from the original merged delivery. The secure slice ha
 ## Residual limitations
 
 Positive completion awaits the three producer contracts above. Browser integration and production PostgreSQL concurrency verification are outside this local backend proof.
+
+## Completion prerequisite verification
+
+On `/onboarding`, "Hoàn thành" for the warehouse and carrier-account steps used to stay enabled before their evidence existed, and the API answered 400 (`VALIDATION_ERROR` without a warehouse, `CARRIER_VERIFICATION_REQUIRED` without a passed connection test). The server completes these two steps only from live evidence, so the button is now disabled until the step is completed, with a short reason tied through `aria-describedby`. The inline warehouse form still submits its data, other steps keep their button, and nothing is sent from a disabled button. `apps/web/e2e/onboarding.interactions.spec.ts` covers both steps; it failed on the original build. Typecheck, the onboarding unit states, Biome and Oxlint passed.
