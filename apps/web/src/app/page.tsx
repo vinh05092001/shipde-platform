@@ -1,9 +1,10 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { usePathname, useSearchParams } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { ShellPermissions, ShellTargets } from '@/components/shell/AppShell';
+import { overviewEntryRedirect } from '@/components/overview-entry';
 import { LoginView } from '@/components/auth/LoginView';
 import { RegisterView } from '@/components/auth/RegisterView';
 import { UIExceptionItem, UIDiscrepancyItem, UIClaimItem } from '@/components/types';
@@ -125,6 +126,13 @@ export default function ShipDeConsoleApp() {
   const pathname = usePathname();
   const currentRole = user?.role || 'OWNER';
   const targets = React.useContext(ShellTargets);
+  const router = useRouter();
+  // FEAT-COM-01: signed-in overview entry points open the scoped /dashboard; signed-out stays at /.
+  const overviewTarget =
+    pathname === '/' ? overviewEntryRedirect(searchParams.get('view'), targets) : null;
+  useEffect(() => {
+    if (isAuthenticated && overviewTarget) router.replace(overviewTarget);
+  }, [isAuthenticated, overviewTarget, router]);
   const metrics = getUnifiedMetrics();
 
   // Role-based Navigation Tabs (Max 4-5 items per role)
@@ -340,6 +348,8 @@ export default function ShipDeConsoleApp() {
 
   // The shell owns recovery when navigation is unavailable or has no grants.
   if (noConsoleAccess) return null;
+  // Do not flash the fixture-backed legacy overview while /dashboard loads.
+  if (overviewTarget) return null;
 
   return (
     <div className="min-h-screen bg-[#FDFCFB] text-slate-900 flex flex-col justify-between font-sans selection:bg-[#c23807] selection:text-white">

@@ -230,7 +230,7 @@ export class SearchService {
           subtitle: `Đơn gốc: ${ship.order_code} | Trạng thái: ${ship.current_status}`,
           code: ship.tracking_code,
           status: ship.current_status,
-          url: `/shipments/${ship.id}`,
+          url: `/shipments/${ship.id}/tracking`,
           metadata: {
             tracking_code: ship.tracking_code,
             order_code: ship.order_code,
@@ -310,7 +310,7 @@ export class SearchService {
           subtitle: `Vận đơn: ${exc.tracking_code} | Trạng thái: ${exc.status}`,
           code: exc.tracking_code,
           status: exc.status,
-          url: `/exceptions/${exc.id}`,
+          url: `/exceptions/${exc.id}/assignment`,
           metadata: {
             case_kind: 'EXCEPTION',
             tracking_code: exc.tracking_code,
@@ -382,7 +382,7 @@ export class SearchService {
           subtitle: `Vận đơn: ${disc.tracking_code} | Số tiền lệch: ${formatVnd(disc.amount)} | Trạng thái: ${disc.status}`,
           code: disc.tracking_code,
           status: disc.status,
-          url: `/discrepancies/${disc.id}`,
+          url: `/reconciliation/findings/${disc.id}`,
           metadata: {
             tracking_code: disc.tracking_code,
             discrepancy_type: disc.type,

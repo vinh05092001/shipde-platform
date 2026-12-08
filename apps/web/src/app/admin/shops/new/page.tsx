@@ -44,7 +44,7 @@ export interface AdminNewShopViewProps {
 
 function AdminNewShopForbidden({ refreshSession = false }: { refreshSession?: boolean }) {
   return (
-    <main className="flex min-h-[60vh] items-center justify-center p-4">
+    <main className="flex min-h-96 items-center justify-center p-4">
       <div
         data-testid="state-forbidden"
         className="modern-card w-full max-w-sm rounded-xl p-6 text-center"
@@ -132,8 +132,8 @@ export function AdminNewShopView({
         {createdSuccess ? (
           <motion.section
             data-testid="state-success"
-            initial={reduceMotion ? false : { opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
+            initial={reduceMotion ? false : { y: 8 }}
+            animate={{ y: 0 }}
             transition={{ duration: 0.32, ease: 'easeOut' }}
             className="modern-card rounded-xl p-6"
           >
@@ -146,7 +146,7 @@ export function AdminNewShopView({
                 Đã tạo {createdSuccess.merchant.name}
               </h2>
             </div>
-            <dl className="mb-5 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
+            <dl className="mb-5 grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
               <dt className="text-(--text-secondary)">Mã cửa hàng</dt>
               <dd className="font-mono font-semibold">{createdSuccess.merchant.code}</dd>
               <dt className="text-(--text-secondary)">Chủ shop</dt>

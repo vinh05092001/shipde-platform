@@ -99,7 +99,7 @@ import { registerStatusMappingPublishBodyReader } from './tracking-status-mappin
 import { registerStatusResolveBodyGuard } from './tracking-status-mapping/resolve-body-guard';
 import { registerWaybillLinkPathGuard } from './shipment-waybill-link/waybill-link-transport';
 import { registerSupportReplyBodyParser } from './support/support-body-parser';
-import { registerTrackingBodyGuard } from './tracking/tracking-body-guard';
+import { registerBodyFreeGuard, registerTrackingBodyGuard } from './tracking/tracking-body-guard';
 import { registerTrackingPathGuard } from './tracking/tracking-path-guard';
 import { registerTrackingReconcileGuard } from './tracking-poll/reconcile-http';
 import { registerCarrierPerformanceBodyGuard } from './carrier-performance/carrier-performance-body-guard';
@@ -283,6 +283,11 @@ export function applyBodyParsers(
   registerRawImportSupersedeReader(app);
   registerStatusResolveBodyGuard(app);
   registerStatusMappingPublishBodyReader(app);
+  registerBodyFreeGuard(
+    app,
+    /^\/api\/v1\/admin\/overview\/?$/i,
+    'Yêu cầu xem tổng quan không nhận nội dung'
+  );
   registerTrackingBodyGuard(app);
   registerDashboardBodyGuard(app);
   registerCodCheckGuard(app);

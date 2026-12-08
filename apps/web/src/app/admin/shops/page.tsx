@@ -166,7 +166,7 @@ export interface AdminShopsViewProps {
 
 export function AdminShopsForbidden() {
   return (
-    <main className="flex min-h-[60vh] items-center justify-center p-4">
+    <main className="flex min-h-96 items-center justify-center p-4">
       <div
         data-testid="state-forbidden"
         className="modern-card w-full max-w-sm rounded-xl p-6 text-center"
@@ -231,6 +231,9 @@ export function AdminShopsView({
     <main className="mx-auto max-w-7xl space-y-5 px-4 py-6 sm:px-6">
       <header className="flex flex-wrap items-center gap-3">
         <h1 className="mr-auto text-2xl font-bold tracking-tight">Cửa hàng</h1>
+        <Link href="/admin" className="btn-secondary">
+          Tổng quan nền tảng
+        </Link>
         <label className="relative w-full sm:w-64">
           <span className="sr-only">Tìm cửa hàng</span>
           <Search
@@ -364,7 +367,7 @@ export function AdminShopsView({
       ) : (
         <div data-testid="state-success" className="modern-card overflow-hidden rounded-xl">
           <div className="overflow-x-auto">
-            <table className="min-w-[640px] w-full text-sm">
+            <table className="min-w-160 w-full text-sm">
               <thead className="bg-slate-50 text-left text-xs font-semibold text-(--text-secondary)">
                 <tr>
                   <th scope="col" className="px-4 py-3">
