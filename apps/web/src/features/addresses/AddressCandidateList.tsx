@@ -68,7 +68,7 @@ export function AddressCandidateList({
                   <span className="block text-[var(--text-primary)]">
                     {candidateLabel(candidate)}
                   </span>
-                  <span className="block font-mono text-xs text-[var(--text-muted)]">
+                  <span className="block font-mono text-xs text-[var(--text-secondary)]">
                     {candidateCodes(candidate)}
                   </span>
                 </span>
