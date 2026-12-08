@@ -178,6 +178,62 @@ test('links an OPEN line, switches to LINKED tab, unlinks with reason, and passe
   expect(a11y.violations).toEqual([]);
 });
 
+test('supports arrow, Home, and End keyboard navigation across queue mode tabs', async ({
+  page,
+}) => {
+  const statesRequested: string[] = [];
+  allow(page);
+  await serve(
+    page,
+    (url) => {
+      const state = url.searchParams.get('state') ?? 'OPEN';
+      statesRequested.push(state);
+      return {
+        status: 200,
+        json: {
+          data: {
+            import_id: IMPORT_ID,
+            carrier_account_id: ACCOUNT_ID,
+            state,
+            items: [],
+            next_cursor: null,
+          },
+          meta: { correlation_id: `corr-tab-${state}` },
+        },
+      };
+    },
+    { match: API_MATCH }
+  );
+
+  const openTab = page.getByRole('tab', { name: 'Chờ khớp (OPEN)' });
+  const linkedTab = page.getByRole('tab', { name: 'Đã khớp thủ công (LINKED)' });
+
+  await expect(openTab).toHaveAttribute('aria-selected', 'true');
+  await expect(openTab).toHaveAttribute('tabindex', '0');
+  await expect(linkedTab).toHaveAttribute('tabindex', '-1');
+
+  await openTab.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(linkedTab).toBeFocused();
+  await expect(linkedTab).toHaveAttribute('aria-selected', 'true');
+  await expect(linkedTab).toHaveAttribute('tabindex', '0');
+  await expect(openTab).toHaveAttribute('tabindex', '-1');
+
+  await page.keyboard.press('ArrowLeft');
+  await expect(openTab).toBeFocused();
+  await expect(openTab).toHaveAttribute('aria-selected', 'true');
+
+  await page.keyboard.press('End');
+  await expect(linkedTab).toBeFocused();
+  await expect(linkedTab).toHaveAttribute('aria-selected', 'true');
+
+  await page.keyboard.press('Home');
+  await expect(openTab).toBeFocused();
+  await expect(openTab).toHaveAttribute('aria-selected', 'true');
+
+  expect(statesRequested).toContain('LINKED');
+});
+
 test('shows safe 409 IMPORT_NOT_STAGED banner without echoing raw server text', async ({
   page,
 }) => {

@@ -48,6 +48,8 @@ function ManualMatchQueueContent({
 }) {
   const validId = isUuid(importId);
   const [queueState, setQueueState] = useState<'OPEN' | 'LINKED'>('OPEN');
+  const openTabRef = useRef<HTMLButtonElement | null>(null);
+  const linkedTabRef = useRef<HTMLButtonElement | null>(null);
   const [cursor, setCursor] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
   const [view, setView] = useState<ViewState>(() =>
@@ -240,10 +242,22 @@ function ManualMatchQueueContent({
 
         <div className="flex items-center gap-2" role="tablist" aria-label="Chế độ hàng đợi">
           <button
+            ref={openTabRef}
             type="button"
             role="tab"
             aria-selected={queueState === 'OPEN'}
+            tabIndex={queueState === 'OPEN' ? 0 : -1}
             onClick={() => reloadQueue('OPEN', null)}
+            onKeyDown={(event) => {
+              if (event.key === 'ArrowRight' || event.key === 'ArrowLeft' || event.key === 'End') {
+                event.preventDefault();
+                linkedTabRef.current?.focus();
+                reloadQueue('LINKED', null);
+              } else if (event.key === 'Home') {
+                event.preventDefault();
+                openTabRef.current?.focus();
+              }
+            }}
             className={`rounded-lg px-3 py-1.5 text-xs font-medium ${
               queueState === 'OPEN'
                 ? 'bg-slate-900 text-white'
@@ -253,10 +267,22 @@ function ManualMatchQueueContent({
             Chờ khớp (OPEN)
           </button>
           <button
+            ref={linkedTabRef}
             type="button"
             role="tab"
             aria-selected={queueState === 'LINKED'}
+            tabIndex={queueState === 'LINKED' ? 0 : -1}
             onClick={() => reloadQueue('LINKED', null)}
+            onKeyDown={(event) => {
+              if (event.key === 'ArrowLeft' || event.key === 'ArrowRight' || event.key === 'Home') {
+                event.preventDefault();
+                openTabRef.current?.focus();
+                reloadQueue('OPEN', null);
+              } else if (event.key === 'End') {
+                event.preventDefault();
+                linkedTabRef.current?.focus();
+              }
+            }}
             className={`rounded-lg px-3 py-1.5 text-xs font-medium ${
               queueState === 'LINKED'
                 ? 'bg-slate-900 text-white'

@@ -181,3 +181,7 @@ Review record:
 ## Residual limitations
 
 The HTTP + PostgreSQL suite and the migration were not executed locally. A1 links lines by id; A2 supplies the queue those ids come from. The A2 HTTP + PostgreSQL suite was not executed locally either. Catch-all error logs reuse the FEAT-IMP-04 filter, whose log message names the statement import.
+
+### Follow-up receipt (2026-12-08)
+
+- `2026-12-08` (PR #1303): Added WAI-ARIA roving `tabIndex` and `ArrowLeft`/`ArrowRight`/`Home`/`End` keyboard navigation to `ManualMatchQueuePanel.tsx` queue mode tabs with Chromium Playwright coverage.
