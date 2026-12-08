@@ -1,5 +1,7 @@
 'use client';
 
+import { InfoHint } from '@/components/ui/InfoHint';
+
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -759,12 +761,12 @@ function ReadWorkspace({
 
   return (
     <section data-testid="evidence-read-panel" className="modern-card space-y-4 p-4 text-sm">
-      <h2
-        className="text-base font-semibold text-(--text-primary)"
-        title="Trong phạm vi kho và chi nhánh của bạn. Mọi lượt tải và xóa đều ghi nhật ký."
+      <InfoHint
+        label="Bằng chứng đã lưu"
+        hint="Trong phạm vi kho và chi nhánh của bạn. Mọi lượt tải và xóa đều ghi nhật ký."
       >
-        Bằng chứng đã lưu
-      </h2>
+        <h2 className="text-base font-semibold text-(--text-primary)">Bằng chứng đã lưu</h2>
+      </InfoHint>
 
       <form
         onSubmit={onFilterSubmit}

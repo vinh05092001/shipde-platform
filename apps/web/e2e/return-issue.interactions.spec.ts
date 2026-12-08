@@ -1,3 +1,4 @@
+import { checkInfoHint } from './info-hint';
 import { test, expect, type Route } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { contractErrors } from './openapi-response';
@@ -37,6 +38,7 @@ test('views a return, opens DAMAGED once while clicks are ignored, then shows th
   page,
 }) => {
   await expect(page.getByTestId('issue-panel')).toBeVisible();
+  await checkInfoHint(page, 'Thông tin: Hoàn thiếu / hỏng', /Ghi chênh lệch cho vận đơn/);
   const axe = await new AxeBuilder({ page }).include('[data-testid="issue-panel"]').analyze();
   expect(axe.violations).toEqual([]);
   // D12, D20: a waybill or a return UUID is sent; a value with a space is neither and sends nothing.

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import type { ExpectedReturn } from '@shipde/contracts';
 import { PackageCheck, RefreshCw, ScanLine } from 'lucide-react';
+import { ShellTargets } from '@/components/shell/AppShell';
 import { ErrorPanel, ForbiddenPanel, LoadingPanel } from '@/components/notifications/StatePanels';
 import type { SessionInvalid } from '@/features/cod-ledger/SessionScreen';
 import { useSessionRequest } from '@/features/cod-ledger/useSessionRequest';
@@ -59,6 +60,7 @@ function QueueTable({
   onPrev: () => void;
   onNext: () => void;
 }) {
+  const canReceive = React.useContext(ShellTargets).some((target) => target.id === 'returns');
   const totalPages = Math.max(1, Math.ceil(data.total / data.pageSize));
   const hasPrev = data.page > 1;
   const hasNext = data.page < totalPages;
@@ -72,10 +74,12 @@ function QueueTable({
       >
         <PackageCheck aria-hidden="true" className="mx-auto h-8 w-8 text-(--status-ok-text)" />
         <h2 className="font-semibold">Không có kiện hoàn chờ nhập</h2>
-        <Link href="/returns/scan" className="btn-primary inline-flex items-center gap-1.5">
-          <ScanLine aria-hidden="true" className="h-4 w-4" />
-          Quét hàng hoàn
-        </Link>
+        {canReceive && (
+          <Link href="/returns/scan" className="btn-primary inline-flex items-center gap-1.5">
+            <ScanLine aria-hidden="true" className="h-4 w-4" />
+            Quét hàng hoàn
+          </Link>
+        )}
       </section>
     );
   }

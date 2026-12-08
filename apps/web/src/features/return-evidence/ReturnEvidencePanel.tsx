@@ -1,5 +1,7 @@
 'use client';
 
+import { InfoHint } from '@/components/ui/InfoHint';
+
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import {
@@ -152,12 +154,12 @@ export function ReturnEvidencePanel() {
 
   return (
     <section data-testid="evidence-panel" className="modern-card space-y-4 p-4 text-sm">
-      <h2
-        className="text-base font-semibold"
-        title="PNG, JPEG, WebP hoặc PDF tĩnh, tối đa 10 MB. Lưu riêng tư, có SHA-256 để đối chiếu."
+      <InfoHint
+        label="Tải bằng chứng"
+        hint="PNG, JPEG, WebP hoặc PDF tĩnh, tối đa 10 MB. Lưu riêng tư, có SHA-256 để đối chiếu."
       >
-        Tải bằng chứng
-      </h2>
+        <h2 className="text-base font-semibold">Tải bằng chứng</h2>
+      </InfoHint>
       <form onSubmit={onSubmit} noValidate className="space-y-3">
         <fieldset disabled={!editable} className="grid gap-3 md:grid-cols-2">
           <label className="block space-y-1">

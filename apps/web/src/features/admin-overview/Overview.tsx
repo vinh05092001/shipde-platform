@@ -67,6 +67,41 @@ function breakdown(values: Record<string, number>, label: (key: string) => strin
     .join(' / ');
 }
 
+function OverviewTile({
+  title,
+  value,
+  note,
+  href,
+}: {
+  title: string;
+  value: number | string;
+  note?: string;
+  href?: string;
+}) {
+  const figure = typeof value === 'number' ? number.format(value) : value;
+  return (
+    <div className="modern-card space-y-2 p-4">
+      <dt>{title}</dt>
+      <dd
+        className={`${typeof value === 'number' ? 'text-kpi' : 'text-xl'} font-semibold tabular-nums`}
+      >
+        {href ? (
+          <a
+            href={href}
+            aria-label={`${figure} ${title.toLocaleLowerCase('vi')}`}
+            className="rounded-sm underline decoration-(--border-subtle) underline-offset-4 hover:decoration-current focus-visible:outline-2"
+          >
+            {figure}
+          </a>
+        ) : (
+          figure
+        )}
+      </dd>
+      {note && <dd className="text-sm text-(--text-secondary)">{note}</dd>}
+    </div>
+  );
+}
+
 type Result = { query: string; data: AdminOverview | null };
 
 export function Overview({ token }: { token: string }) {
@@ -107,7 +142,7 @@ export function Overview({ token }: { token: string }) {
   const pending = data === undefined;
   return (
     <main className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6">
-      <h1 className="text-2xl font-semibold">Tổng quan nền tảng</h1>
+      <h1 className="text-2xl font-semibold">Tổng quan</h1>
       {denied ? (
         <div role="alert">
           <p>
@@ -180,30 +215,22 @@ export function Overview({ token }: { token: string }) {
           ) : (
             <>
               <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                {[
-                  [
-                    'Cửa hàng đã đăng ký',
-                    number.format(sum(data.shops_by_status)),
-                    breakdown(data.shops_by_status, statusName),
-                  ],
-                  [
-                    'Tài khoản',
-                    number.format(sum(data.users_by_role)),
-                    breakdown(data.users_by_role, roleName),
-                  ],
-                  [
-                    'Cửa hàng mới',
-                    number.format(data.registrations.reduce((n, r) => n + r.count, 0)),
-                    `${days} ngày gần nhất`,
-                  ],
-                  ['Doanh thu', 'Chưa có nguồn hạch toán', ''],
-                ].map(([title, value, note]) => (
-                  <div key={title} className="modern-card space-y-2 p-4">
-                    <dt>{title}</dt>
-                    <dd className="text-xl font-semibold tabular-nums">{value}</dd>
-                    {note && <dd className="text-sm text-(--text-secondary)">{note}</dd>}
-                  </div>
-                ))}
+                <OverviewTile
+                  title="Cửa hàng đã đăng ký"
+                  value={sum(data.shops_by_status)}
+                  note={breakdown(data.shops_by_status, statusName)}
+                />
+                <OverviewTile
+                  title="Tài khoản"
+                  value={sum(data.users_by_role)}
+                  href="#accounts-by-shop"
+                />
+                <OverviewTile
+                  title="Cửa hàng mới"
+                  value={data.registrations.reduce((n, r) => n + r.count, 0)}
+                  note={`${days} ngày gần nhất`}
+                />
+                <OverviewTile title="Doanh thu" value="Chưa có nguồn hạch toán" />
               </dl>
               <details className="modern-card p-4">
                 <summary className="cursor-pointer font-medium">Chi tiết đăng ký theo kỳ</summary>
@@ -229,16 +256,26 @@ export function Overview({ token }: { token: string }) {
                 </table>
               </details>
               <section className="space-y-3">
-                <h2 className="text-lg font-semibold">Tài khoản theo cửa hàng</h2>
-                {data.shops.length ? (
+                <h2 id="accounts-by-shop" tabIndex={-1} className="text-lg font-semibold">
+                  Tài khoản theo cửa hàng
+                </h2>
+                <div className="overflow-x-auto">
                   <table className="w-full table-fixed text-left text-sm">
                     <thead>
                       <tr>
-                        <th scope="col">Cửa hàng</th>
-                        <th scope="col">Tài khoản theo vai trò</th>
+                        <th scope="col">Phạm vi</th>
+                        <th scope="col">Vai trò</th>
                       </tr>
                     </thead>
                     <tbody>
+                      <tr className="border-b border-(--border-subtle)">
+                        <th scope="row" className="py-3 pr-3 font-semibold">
+                          Toàn nền tảng
+                        </th>
+                        <td className="tabular-nums">
+                          {breakdown(data.users_by_role, roleName) || 'Chưa có tài khoản'}
+                        </td>
+                      </tr>
                       {data.shops.map((shop) => (
                         <tr key={shop.id} className="border-b border-(--border-subtle)">
                           <th scope="row" className="wrap-anywhere py-3 pr-3 font-medium">
@@ -251,7 +288,8 @@ export function Overview({ token }: { token: string }) {
                       ))}
                     </tbody>
                   </table>
-                ) : (
+                </div>
+                {!data.shops.length && (
                   <p>{after ? 'Hết danh sách cửa hàng.' : 'Chưa có cửa hàng đăng ký.'}</p>
                 )}
                 <div className="flex gap-2">

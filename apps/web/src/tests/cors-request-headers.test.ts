@@ -24,7 +24,17 @@ const ALLOWED = new Set(
 // Safelisted request headers never trigger a preflight check.
 for (const name of ['accept', 'accept-language', 'content-language']) ALLOWED.add(name);
 
+const customHeader = /['"](X-[A-Za-z-]+)['"]\s*:/gi;
+
 describe('web requests only use headers the API CORS policy allows', () => {
+  it('detects lowercase and mixed-case custom headers', () => {
+    const source = '{"x-example": 1, "X-ExAmPlE": 2}';
+    assert.deepEqual(
+      Array.from(source.matchAll(customHeader), (m) => m[1]),
+      ['x-example', 'X-ExAmPlE']
+    );
+  });
+
   it('reads the API allowlist', () => {
     assert.ok(ALLOWED.has('authorization'));
     assert.ok(ALLOWED.has('x-correlation-id'));
@@ -63,7 +73,7 @@ describe('web requests only use headers the API CORS policy allows', () => {
       const path = String(file);
       if (!/\.tsx?$/.test(path)) continue;
       const text = readFileSync(join(featuresDir, path), 'utf8');
-      for (const m of text.matchAll(/['"](X-[A-Za-z-]+)['"]\s*:/g)) {
+      for (const m of text.matchAll(customHeader)) {
         if (!ALLOWED.has(m[1].toLowerCase())) offenders.push(`${path}: ${m[1]}`);
       }
     }
