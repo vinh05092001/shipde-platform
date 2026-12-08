@@ -60,14 +60,10 @@ function Locked({ error, onSignIn }: { error: AuditLogError; onSignIn: () => voi
     <section role="alert" data-testid={`audit-${error.kind}`} className="modern-card space-y-2 p-5">
       <h2 className="flex items-center gap-2 font-semibold">
         <Lock aria-hidden="true" className="h-4 w-4 text-(--status-warn-text)" />
-        {session
-          ? 'Phiên đăng nhập không còn hiệu lực'
-          : 'Bạn không có quyền xem nhật ký kiểm toán'}
+        {session ? 'Phiên đăng nhập không còn hiệu lực' : 'Không có quyền xem nhật ký'}
       </h2>
       <p className="text-sm text-(--text-secondary)">
-        {session
-          ? 'Nhật ký đã được ẩn. Hãy đăng nhập lại để xem tiếp.'
-          : 'Cần quyền xem nhật ký (audit:view) trên toàn bộ cửa hàng. Nhật ký đã được ẩn; liên hệ chủ shop nếu bạn cần quyền này.'}
+        {session ? 'Đăng nhập lại để xem tiếp.' : 'Liên hệ chủ shop để được cấp quyền.'}
       </p>
       <CorrelationId value={error.correlationId} />
       {session ? (

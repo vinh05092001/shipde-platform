@@ -21,11 +21,7 @@ export default function AuditLogPage() {
   return (
     <main className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6">
       <header>
-        <h1 className="text-2xl font-bold">Nhật ký kiểm toán</h1>
-        <p className="mt-1 text-sm text-(--text-secondary)">
-          Ai đã làm gì, với đối tượng nào và khi nào trong cửa hàng. Nhật ký chỉ đọc, mới nhất
-          trước.
-        </p>
+        <h1 className="text-2xl font-bold tracking-tight">Nhật ký kiểm toán</h1>
       </header>
       {token ? (
         <AuditLogScreen key={token} token={token} onSignIn={signIn(token)} />

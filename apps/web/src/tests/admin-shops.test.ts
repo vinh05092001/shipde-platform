@@ -12,6 +12,9 @@ import { NextRequest } from 'next/server';
 import { GET, POST, verifyAdminAuthorization } from '../app/api/admin/shops/route';
 import {
   AdminShopsView,
+  filterShops,
+  parsePeriodFilter,
+  parseStatusFilter,
   validateShopForm,
   ShopRecord,
   CreatedShopSuccessData,
@@ -365,7 +368,6 @@ async function runAdminShopsFrontendSuite() {
       isLoading: false,
       listError: null,
       searchQuery: '',
-      showCreateModal: false,
     })
   );
   assert.ok(
@@ -373,8 +375,8 @@ async function runAdminShopsFrontendSuite() {
     'Signed-out view must render state-forbidden'
   );
   assert.ok(
-    forbiddenHtml.includes('Truy cập bị từ chối (403 Forbidden)'),
-    'Forbidden state must show 403 Forbidden heading'
+    forbiddenHtml.includes('Không có quyền truy cập'),
+    'Forbidden state must show the denial heading'
   );
 
   // Finding 1 / AC-ADMIN-15: Signed-out user during isHydrating=true must still render forbidden on first paint
@@ -388,7 +390,6 @@ async function runAdminShopsFrontendSuite() {
       isLoading: false,
       listError: null,
       searchQuery: '',
-      showCreateModal: false,
     })
   );
   assert.ok(
@@ -412,7 +413,6 @@ async function runAdminShopsFrontendSuite() {
       isLoading: false,
       listError: null,
       searchQuery: '',
-      showCreateModal: false,
     })
   );
   assert.ok(
@@ -431,7 +431,6 @@ async function runAdminShopsFrontendSuite() {
       isLoading: true,
       listError: null,
       searchQuery: '',
-      showCreateModal: false,
     })
   );
   assert.ok(loadingHtml.includes('data-testid="state-loading"'), 'Must render state-loading');
@@ -447,11 +446,14 @@ async function runAdminShopsFrontendSuite() {
       isLoading: false,
       listError: null,
       searchQuery: '',
-      showCreateModal: false,
     })
   );
   assert.ok(emptyHtml.includes('data-testid="state-empty"'), 'Must render state-empty');
-  assert.ok(emptyHtml.includes('Chưa có cửa hàng nào được khởi tạo'));
+  assert.ok(emptyHtml.includes('Chưa có cửa hàng'));
+  assert.ok(
+    emptyHtml.includes('href="/admin/shops/new"'),
+    'Empty state must link to the create route'
+  );
 
   // State 5: Error State (Upstream Failure Rendering)
   const errorHtml = renderToStaticMarkup(
@@ -464,7 +466,6 @@ async function runAdminShopsFrontendSuite() {
       isLoading: false,
       listError: 'Không thể kết nối đến máy chủ quản trị (HTTP 502)',
       searchQuery: '',
-      showCreateModal: false,
     })
   );
   assert.ok(errorHtml.includes('data-testid="state-error"'), 'Must render state-error');
@@ -478,7 +479,7 @@ async function runAdminShopsFrontendSuite() {
     'Error state must not also render state-empty'
   );
   assert.ok(
-    !errorHtml.includes('Chưa có cửa hàng nào được khởi tạo'),
+    !errorHtml.includes('Chưa có cửa hàng'),
     'Error state must not render empty shop guidance'
   );
 
@@ -507,7 +508,6 @@ async function runAdminShopsFrontendSuite() {
       isLoading: false,
       listError: null,
       searchQuery: '',
-      showCreateModal: false,
     })
   );
   assert.ok(
@@ -528,27 +528,73 @@ async function runAdminShopsFrontendSuite() {
     !successListHtml.includes('Chưa gán'),
     'Must not render Chưa gán when owner is provided by API payload'
   );
+  assert.ok(
+    successListHtml.includes('href="/admin/shops/m-shop-1/audit-logs"'),
+    'Each row must link to the shop audit log'
+  );
+  assert.ok(successListHtml.includes('Hoạt động'), 'Status badge must be Vietnamese');
 
-  // State 7: Validation State (Create Shop Modal)
-  const validationModalHtml = renderToStaticMarkup(
+  // Scope and period filters run over the API rows and drive the filtered-empty state.
+  const now = Date.parse('2026-12-08T00:00:00Z');
+  const oldShop = {
+    ...mockShopFromApi,
+    id: 'm-old',
+    status: 'suspended',
+    created_at: '2026-10-01T00:00:00Z',
+  };
+  const recentShop = { ...mockShopFromApi, created_at: '2026-12-05T00:00:00Z' };
+  assert.deepStrictEqual(
+    filterShops([recentShop, oldShop], 'suspended', 'all', now).map((s) => s.id),
+    ['m-old']
+  );
+  assert.deepStrictEqual(
+    filterShops([recentShop, oldShop], 'all', '7d', now).map((s) => s.id),
+    ['m-shop-1']
+  );
+  assert.strictEqual(filterShops([recentShop, oldShop], 'suspended', '30d', now).length, 0);
+  assert.strictEqual(parseStatusFilter('bogus'), 'all');
+  assert.strictEqual(parsePeriodFilter('30d'), '30d');
+  const filteredEmptyHtml = renderToStaticMarkup(
     React.createElement(AdminShopsView, {
       isAuthenticated: true,
       user: { role: 'PLATFORM_ADMIN', full_name: 'Platform Operator' },
       isPlatformAdmin: true,
       isHydrating: false,
-      shops: [],
+      shops: [mockShopFromApi],
       isLoading: false,
       listError: null,
       searchQuery: '',
-      showCreateModal: true,
+      statusFilter: 'suspended',
+    })
+  );
+  assert.ok(filteredEmptyHtml.includes('data-testid="state-empty"'));
+  assert.ok(
+    filteredEmptyHtml.includes('Xóa bộ lọc'),
+    'Filtered empty state must offer clearing filters'
+  );
+
+  // State 7: Validation State (create route)
+  const validationHtml = renderToStaticMarkup(
+    React.createElement(AdminNewShopView, {
+      isAuthenticated: true,
+      user: { role: 'PLATFORM_ADMIN' },
+      isPlatformAdmin: true,
+      merchantName: '',
+      fullName: '',
+      email: '',
+      phone: '',
+      password: '',
+      isSubmitting: false,
       formErrors: { merchant_name: 'Tên cửa hàng phải có ít nhất 2 ký tự' },
+      createError: null,
+      createdSuccess: null,
     })
   );
   assert.ok(
-    validationModalHtml.includes('data-testid="state-validation"'),
-    'Must render state-validation in modal'
+    validationHtml.includes('data-testid="state-validation"'),
+    'Must render state-validation on the create route'
   );
-  assert.ok(validationModalHtml.includes('Tên cửa hàng phải có ít nhất 2 ký tự'));
+  assert.ok(validationHtml.includes('Tên cửa hàng phải có ít nhất 2 ký tự'));
 
   // State 8: Creation Success State (Without Plaintext Password - BR-AUTH-05)
   const mockCreatedSuccess: CreatedShopSuccessData = {
@@ -573,22 +619,24 @@ async function runAdminShopsFrontendSuite() {
     password_is_temporary: true,
   };
   const creationSuccessHtml = renderToStaticMarkup(
-    React.createElement(AdminShopsView, {
+    React.createElement(AdminNewShopView, {
       isAuthenticated: true,
-      user: { role: 'PLATFORM_ADMIN', full_name: 'Platform Operator' },
+      user: { role: 'PLATFORM_ADMIN' },
       isPlatformAdmin: true,
-      isHydrating: false,
-      shops: [],
-      isLoading: false,
-      listError: null,
-      searchQuery: '',
-      showCreateModal: true,
+      merchantName: '',
+      fullName: '',
+      email: '',
+      phone: '',
+      password: '',
+      isSubmitting: false,
+      formErrors: {},
+      createError: null,
       createdSuccess: mockCreatedSuccess,
     })
   );
   assert.ok(
     creationSuccessHtml.includes('data-testid="state-success"'),
-    'Creation success modal must render state-success'
+    'Creation success must render state-success'
   );
   assert.ok(
     creationSuccessHtml.includes('Thiết lập mật khẩu lần đầu'),

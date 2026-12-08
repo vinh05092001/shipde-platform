@@ -86,7 +86,7 @@ for (const viewport of viewports) {
 
     await expect(page).toHaveURL(shopsPath);
     await expect(
-      page.getByRole('heading', { name: 'Quản lý Cửa hàng (Shop Accounts)' })
+      page.getByRole('heading', { level: 1, name: 'Cửa hàng', exact: true })
     ).toBeVisible();
   });
 
