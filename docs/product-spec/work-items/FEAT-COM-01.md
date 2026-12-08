@@ -14,7 +14,7 @@
 | Assigned author | `GEMINI` |
 | Risk            | `HIGH` |
 | Risk domains    | `tenant isolation`, `rbac`, `pii masking`, `cross-domain search`, `audit` |
-| Allowed paths   | `docs/product-spec/work-items/FEAT-COM-01.md`, `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/index.ts`, `packages/contracts/src/openapi.ts`, `apps/api/src/search/*`, `apps/api/src/app.module.ts`, `apps/web/src/components/GlobalSearchModal.tsx`, `apps/web/src/components/ui/OperationalComponents.tsx`, `apps/web/src/tests/global-search-states.test.ts`, `apps/web/src/tests/search-results-fixture.ts`, `apps/web/e2e/search.spec.ts`, `apps/web/e2e/app-shell.spec.ts`, `apps/web/src/components/*`, `apps/web/src/components/data-table/lib/data-table-utils.ts`, `apps/web/src/app/*`, `apps/web/src/tests/overview-entry.test.tsx`, `docs/ai-audit/shop-layout-by-role-20261208.md`, `prisma/schema.prisma`, `prisma/migrations/*` |
+| Allowed paths   | `docs/product-spec/work-items/FEAT-COM-01.md`, `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/index.ts`, `packages/contracts/src/openapi.ts`, `apps/api/src/search/*`, `apps/api/src/app.module.ts`, `apps/web/src/components/GlobalSearchModal.tsx`, `apps/web/src/components/ui/OperationalComponents.tsx`, `apps/web/src/tests/global-search-states.test.ts`, `apps/web/src/tests/search-results-fixture.ts`, `apps/web/e2e/search.spec.ts`, `apps/web/e2e/app-shell.spec.ts`, `apps/web/src/components/*`, `apps/web/src/components/data-table/lib/data-table-utils.ts`, `apps/web/src/app/*`, `apps/web/src/tests/overview-entry.test.tsx`, `docs/ai-audit/shop-layout-by-role-20261208.md`, `prisma/schema.prisma`, `prisma/migrations/*`, tracking code copy slice: `apps/web/e2e/tracking-code-copy.interactions.spec.ts` |
 | Reviewer        | Codex — fresh independent task |
 | Branch          | `feat/feat-com-01` |
 | Pull Request    | #464 |
@@ -277,3 +277,7 @@ bash "$heavy" bun run build &&
 - Use “Tính lại kỳ lọc” for the local date-window refresh. Allow CSV export from all filtered rows or selected rows with the existing spreadsheet sanitization. The list contains sample data and orders created in the session. A tenant-scoped live shipment list remains separate work.
 - `global-search-states.test.ts` reproduced a hidden historical in-session match before the fix and now passes all 13 scenarios.
 - The production build passed 10 shipment Chromium cases and three focused AppShell cases. Shipment screenshots at 1440 × 900 and 390 × 844 verified the visible filter controls, desktop action column and horizontal table scrolling on mobile. Recipient cells were masked in screenshots.
+
+## Tracking code copy verification
+
+"Sao chép mã" now waits for the clipboard write. It announces "Đã sao chép" through a polite live region, or "Chưa sao chép được" when the browser refuses the write. The button is named with its code, and the copy icon also shows on keyboard focus. Chromium failed both cases on the base and passed 2/2 after the fix. Typecheck and targeted lint passed.

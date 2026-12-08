@@ -163,3 +163,10 @@ The shop list is a read surface for the existing authenticated platform operator
 | Delayed old success, delayed old error and clear while an old query is pending | Reproduced on the base at 1440 and 390 px. The new request owns the result after the fix. |
 | Current read error, filtered empty response and denied access | The current error can be retried. Clearing the empty result returns keyboard focus to the search field. A denied operator sees the existing forbidden state. A tenant owner makes no platform shop list request. |
 | Browser verification | 14 Chromium checks passed using synthetic responses at 1440 and 390 px. Both widths were visually inspected with zero document overflow. |
+
+## Platform shop list and creation UI — 2026-12-08
+
+- The list and create pages remain platform-admin-only. The list links back to the platform overview and sends its search query to the existing authorized route.
+- Status and period filters work on the loaded rows. When the server total exceeds the loaded rows, both the controls and an inline message disclose that scope. Search, filters and browser history share the URL.
+- The dedicated create page owns validation, loading and submit recovery. The success panel preserves text contrast throughout its reduced-motion-aware transition.
+- Verification covers server-role refusal, list error recovery, filter/history composition, and the dedicated create form at desktop and mobile widths.

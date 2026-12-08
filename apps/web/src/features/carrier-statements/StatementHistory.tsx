@@ -101,6 +101,8 @@ export function StatementHistory({ token, onSignIn }: { token: string; onSignIn:
   const [opened, setOpened] = useState<Opened | null>(null);
   const [openDropped, setOpenDropped] = useState(false);
   const openSeq = useRef(0);
+  // The import being opened: a repeated "Mở bản" for it never sends a second GET.
+  const opening = useRef<string | null>(null);
   const valid = isAccountId(input);
 
   const start = (accountId: string) => {
@@ -108,6 +110,7 @@ export function StatementHistory({ token, onSignIn }: { token: string; onSignIn:
     setOpened(null);
     setOpenDropped(false);
     openSeq.current += 1;
+    opening.current = null;
     session.drop('import');
     void list.load((t) => listImports(t, accountId, null), false);
   };
@@ -116,11 +119,14 @@ export function StatementHistory({ token, onSignIn }: { token: string; onSignIn:
     if (account && cursor) void list.load((t) => listImports(t, account, cursor), true);
   };
   const open = async (id: string) => {
+    if (opening.current === id) return;
+    opening.current = id;
     const mine = ++openSeq.current;
     setOpened({ id, busy: true });
     setOpenDropped(false);
     const result = await session.run('import', (t) => getImport(t, id));
     if (mine !== openSeq.current) return;
+    opening.current = null;
     if (result === null) {
       setOpened(null);
       setOpenDropped(true);

@@ -192,3 +192,7 @@ The user scope assignment interface in `SCR-USR-01` (`/settings/users`) implemen
 ## Residual limitations
 
 None.
+
+## Rejected field verification
+
+On `/settings/users/check-scope`, `validateScopeCheckForm` now reports which field it rejected. The panel marks that input `aria-invalid`, ties it to the form error through `aria-describedby` and moves focus to it. An empty form marks the branch field. Resetting the form clears the mark. `apps/web/src/tests/scope-check-api.test.ts` checks the reported field for an empty form and an over-long warehouse code. `apps/web/e2e/scope-check.interactions.spec.ts` checks the mark and focus in Chromium. Typecheck, the unit test and targeted lint and format passed.

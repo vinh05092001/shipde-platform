@@ -12,6 +12,7 @@ const OWNER_ID = '22222222-2222-4222-8222-222222222222';
 const options = {
   list: `${SUPPORT_ACCESS_GRANTS_PATH}*`,
   at: '/settings/support-access',
+  permissions: ['iam:shop_view', 'iam:shop_config'],
 };
 
 registerLedgerHarness(`
@@ -144,4 +145,25 @@ test('ends session cleanly on 401', async ({ page }) => {
   await page.getByRole('button', { name: 'Thu hồi quyền đang hoạt động' }).click();
   await expect(page.getByTestId('signed-out')).toBeVisible();
   await expect(page.getByText('corr-401')).toBeVisible();
+});
+
+test('a non-owner role sees grant and revoke disabled and sends no POST', async ({ page }) => {
+  const methods: string[] = [];
+  await serve(
+    page,
+    (_url, route) => {
+      methods.push(route.request().method());
+      return failure(500, 'UNEXPECTED');
+    },
+    { ...options, permissions: ['iam:shop_view', 'reconciliation:run_review_audit'] }
+  );
+  await expect(page.getByTestId('support-access-owner-only')).toContainText('Chỉ Chủ cửa hàng');
+  await expect(page.getByRole('button', { name: 'Cấp quyền hỗ trợ' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Thu hồi quyền đang hoạt động' })).toBeDisabled();
+  await expect(page.getByLabel('Mục đích hỗ trợ')).toBeDisabled();
+  await page
+    .getByLabel(/Thời lượng cấp quyền/)
+    .press('Enter')
+    .catch(() => {});
+  expect(methods).toEqual([]);
 });

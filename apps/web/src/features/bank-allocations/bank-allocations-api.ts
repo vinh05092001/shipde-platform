@@ -459,7 +459,7 @@ export async function fetchBankAllocations(
       method: 'GET',
       headers: {
         Authorization: `Bearer ${token}`,
-        'X-Request-Id': requestId,
+        'X-Correlation-Id': requestId,
       },
       cache: 'no-store',
       signal,
@@ -509,7 +509,7 @@ export async function createBankAllocation(
       headers: {
         Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json',
-        'X-Request-Id': requestId,
+        'X-Correlation-Id': requestId,
       },
       body: JSON.stringify(input),
       cache: 'no-store',
@@ -562,7 +562,7 @@ export async function reverseBankAllocation(
       headers: {
         Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json',
-        'X-Request-Id': requestId,
+        'X-Correlation-Id': requestId,
       },
       body: JSON.stringify(input),
       cache: 'no-store',

@@ -112,22 +112,22 @@ export function CodLedgerList({
           </select>
         </label>
         <label className="flex flex-col gap-1 text-sm font-semibold">
-          Giao từ ngày (YYYY-MM-DD)
+          Giao từ
           <input
             type="text"
             className="modern-input w-40 tabular-nums"
-            placeholder="2026-12-01"
+            placeholder="YYYY-MM-DD"
             value={fromDraft}
             aria-invalid={periodError !== null}
             onChange={(event) => setFromDraft(event.target.value)}
           />
         </label>
         <label className="flex flex-col gap-1 text-sm font-semibold">
-          Giao đến ngày (YYYY-MM-DD)
+          Giao đến
           <input
             type="text"
             className="modern-input w-40 tabular-nums"
-            placeholder="2026-12-06"
+            placeholder="YYYY-MM-DD"
             value={toDraft}
             aria-invalid={periodError !== null}
             onChange={(event) => setToDraft(event.target.value)}
@@ -249,9 +249,6 @@ export function CodLedgerList({
       ) : items.length === 0 ? (
         <section data-testid="state-empty" className="modern-card space-y-3 p-6 text-center">
           <h2 className="font-semibold">{emptyTitle}</h2>
-          <p className="text-sm text-(--text-secondary)">
-            Mỗi dòng là một vận đơn đã giao có thu hộ, so COD dự kiến với số hãng báo trên bảng kê.
-          </p>
           {page > 1 && (
             <button type="button" className="btn-secondary" onClick={() => changePage(page - 1)}>
               Về trang trước

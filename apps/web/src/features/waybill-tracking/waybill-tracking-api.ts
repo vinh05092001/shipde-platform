@@ -270,7 +270,7 @@ export async function fetchTrackingByWaybill(
       headers: {
         Authorization: `Bearer ${token}`,
         Accept: 'application/json',
-        'X-Request-Id': requestId,
+        'X-Correlation-Id': requestId,
       },
       cache: 'no-store',
       signal,
@@ -317,7 +317,7 @@ export async function fetchOlderTrackingEvents(
       headers: {
         Authorization: `Bearer ${token}`,
         Accept: 'application/json',
-        'X-Request-Id': requestId,
+        'X-Correlation-Id': requestId,
       },
       cache: 'no-store',
       signal,
