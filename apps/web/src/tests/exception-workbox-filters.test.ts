@@ -14,7 +14,9 @@ import {
   draftOf,
   isFiltered,
   parseRanges,
+  readWorkboxQuery,
   workboxParams,
+  writeWorkboxSearch,
 } from '@/features/exceptions/filter-query';
 import { ME_BODY, rolesBody } from './exception-access-fixtures';
 
@@ -87,6 +89,27 @@ test('AC-EXC-02-12: ranges are read in canonical form; blank is no bound', () =>
     invalid: [],
   });
   assert.equal(workboxParams({ ...NONE, ...read.ranges }, 1, 50).get('min_age_hours'), '7');
+});
+
+test('applied filters round-trip without accepting ambiguous values or overwriting other URL keys', () => {
+  const allowed: WorkboxFilters = {
+    ...NONE,
+    type: 'DELIVERY_FAIL',
+    carrier_code: 'GHN',
+    assigned_to: UNASSIGNED,
+    cod_min: 0,
+  };
+  const stored = writeWorkboxSearch('?extra=keep&status=OPEN&page=3', allowed, 2);
+  assert.equal(
+    stored,
+    '?extra=keep&page=2&type=DELIVERY_FAIL&carrier_code=GHN&assigned_to=UNASSIGNED&cod_min=0'
+  );
+  assert.deepEqual(readWorkboxQuery(stored), { filters: allowed, page: 2 });
+  assert.equal(writeWorkboxSearch(stored, NONE, 1), '?extra=keep');
+  assert.deepEqual(
+    readWorkboxQuery('?type=OPEN&carrier_code=GHN&carrier_code=JT&page=100001&cod_max=-4'),
+    { filters: NONE, page: 1 }
+  );
 });
 
 test('AC-EXC-02-13: a value the API would refuse, or a min above its max, is never applied', () => {

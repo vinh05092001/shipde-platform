@@ -61,6 +61,13 @@ test('quick selects keep pending bounds out of the request and advanced Enter re
     .poll(() => seen.at(-1)?.search)
     .toBe('?page=1&page_size=50&carrier_code=GHN&cod_min=123');
   await expect(page.getByRole('caption')).toContainText('trang 1');
+  await expect(page).toHaveURL(/\/exceptions\?carrier_code=GHN&cod_min=123$/);
+  await page.goBack();
+  await expect(page.getByRole('caption')).toContainText('trang 2');
+  await expect(box(page, 'COD từ (₫)')).toHaveValue('');
+  await page.goForward();
+  await expect(page.getByRole('caption')).toContainText('trang 1');
+  await expect(box(page, 'COD từ (₫)')).toHaveValue('123');
   await page.getByRole('button', { name: 'Trang sau' }).click();
   await expect(page.getByRole('caption')).toContainText('trang 2');
   await page.getByRole('button', { name: 'Xoá bộ lọc' }).press('Enter');

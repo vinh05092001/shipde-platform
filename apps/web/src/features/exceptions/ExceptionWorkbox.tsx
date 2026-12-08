@@ -11,7 +11,7 @@ import {
 } from '@/components/notifications/StatePanels';
 import { PAGE_SIZE, WorkboxError } from './exceptions-api';
 import { FilterControls } from './FilterControls';
-import { isFiltered } from './filter-query';
+import { MAX_WORKBOX_PAGE, isFiltered } from './filter-query';
 import {
   CARRIER_LABEL,
   DUE_BADGE,
@@ -32,14 +32,14 @@ function Row({ item, evaluatedAt }: { item: ExceptionWorkItem; evaluatedAt: stri
   return (
     <tr data-testid={`exception-row-${item.id}`}>
       <td>
-        <span className={due.className}>{due.label}</span>
+        <span className={`${due.className} whitespace-nowrap`}>{due.label}</span>
         <span className="block text-xs text-(--text-secondary) tabular-nums">
           Hạn {formatDateTime(item.deadline_at)}
         </span>
       </td>
       <td>
         {/* The contract allows an empty code; a dash keeps the cell readable. */}
-        <span className="font-mono break-all">
+        <span className="font-mono whitespace-nowrap">
           {item.tracking_code.trim() === '' ? '—' : item.tracking_code}
         </span>
         <span className="block text-xs text-(--text-secondary)">
@@ -135,9 +135,9 @@ export function ExceptionWorkbox({
     data,
     error,
     userId,
+    historyRevision,
   } = useExceptionWorkbox(token, onSessionInvalid);
-  // Changed by every clear, so the filter inputs restart empty (FilterControls).
-  const [formKey, setFormKey] = useState(0);
+  const [cleared, setCleared] = useState({ count: 0, atRevision: -1 });
 
   if (locked || access === 'forbidden') {
     // A missing permission on two good answers is not an error and has no lookup code.
@@ -157,7 +157,7 @@ export function ExceptionWorkbox({
   const items = data?.items ?? [];
   const clearFilters = () => {
     setFilters(NO_FILTERS);
-    setFormKey((n) => n + 1);
+    setCleared(({ count }) => ({ count: count + 1, atRevision: historyRevision }));
   };
   let emptyTitle = 'Không có ngoại lệ nào đang mở';
   if (page > 1) emptyTitle = 'Trang này không còn ngoại lệ nào';
@@ -177,8 +177,8 @@ export function ExceptionWorkbox({
   return (
     <div className="space-y-4">
       <FilterControls
-        key={formKey}
-        focusAfterClear={formKey > 0}
+        key={`${historyRevision}:${cleared.count}`}
+        focusAfterClear={cleared.atRevision === historyRevision}
         filters={filters}
         userId={userId}
         onChange={setFilters}
@@ -202,11 +202,8 @@ export function ExceptionWorkbox({
       ) : error ? (
         <ErrorPanel title="Không tải được hộp việc ngoại lệ" error={error} onRetry={retry} />
       ) : items.length === 0 || !data ? (
-        <section data-testid="state-empty" className="modern-card space-y-3 p-6 text-center">
+        <section data-testid="state-empty" className="modern-card space-y-2 p-5 text-center">
           <h2 className="font-semibold">{emptyTitle}</h2>
-          <p className="text-sm text-(--text-secondary)">
-            Vận đơn chậm lấy, kẹt tuyến hoặc giao thất bại sẽ hiện ở đây, việc gấp nhất ở trên cùng.
-          </p>
           {page > 1 && (
             <button type="button" className="btn-secondary" onClick={() => setPage(page - 1)}>
               Về trang trước
@@ -247,7 +244,7 @@ export function ExceptionWorkbox({
         <button
           type="button"
           className="btn-secondary"
-          disabled={loading || items.length < PAGE_SIZE}
+          disabled={loading || page >= MAX_WORKBOX_PAGE || items.length < PAGE_SIZE}
           onClick={() => setPage(page + 1)}
         >
           Trang sau

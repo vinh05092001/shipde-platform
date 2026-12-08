@@ -1,5 +1,6 @@
 import type { ExceptionWorkItem } from '@shipde/contracts';
 import type { WorkboxFilters } from './exceptions-api';
+import { CARRIERS, DUE_STATES, STATUSES, TYPES } from './labels';
 
 /** `assigned_to` for cases nobody owns (D12). */
 export const UNASSIGNED = 'UNASSIGNED';
@@ -95,6 +96,70 @@ export function workboxParams(filters: WorkboxFilters, page: number, pageSize: n
     if (value !== undefined) query.set(key, String(value));
   }
   return query;
+}
+
+const FILTER_KEYS = [
+  'type',
+  'status',
+  'carrier_code',
+  'warehouse_id',
+  'assigned_to',
+  'due_state',
+  ...RANGE_KEYS,
+] as const;
+/** Inclusive pagination limit declared by listExceptionWorkbox. */
+export const MAX_WORKBOX_PAGE = 100000;
+
+function readOption<T extends string>(options: readonly T[], value: string | null): T | undefined {
+  return options.find((option) => option === value);
+}
+
+/** Read only contract parameters. Invalid URL values never reach the list API. */
+export function readWorkboxQuery(search: string): { filters: WorkboxFilters; page: number } {
+  const params = new URLSearchParams(search);
+  const one = (key: string) => {
+    const values = params.getAll(key);
+    return values.length === 1 ? values[0] : null;
+  };
+  const filters: WorkboxFilters = {
+    type: readOption(TYPES, one('type')) ?? '',
+    status: readOption(STATUSES, one('status')) ?? '',
+  };
+  const carrier = readOption(CARRIERS, one('carrier_code'));
+  const dueState = readOption(DUE_STATES, one('due_state'));
+  const warehouse = parseOptionalUuidFilter(one('warehouse_id') ?? '');
+  const owner = one('assigned_to');
+  const ownerId = owner === UNASSIGNED ? owner : parseOptionalUuidFilter(owner ?? '');
+  if (carrier) filters.carrier_code = carrier;
+  if (dueState) filters.due_state = dueState;
+  if (warehouse && warehouse !== 'INVALID') filters.warehouse_id = warehouse;
+  if (ownerId && ownerId !== 'INVALID') filters.assigned_to = ownerId;
+
+  const draft = { ...EMPTY_DRAFT };
+  for (const key of RANGE_KEYS) draft[key] = one(key) ?? '';
+  const { ranges, invalid } = parseRanges(draft);
+  for (const key of invalid) delete ranges[key];
+
+  const rawPage = one('page') ?? '';
+  const page = Number(rawPage);
+  return {
+    filters: { ...filters, ...ranges },
+    page: /^[1-9]\d*$/.test(rawPage) && page <= MAX_WORKBOX_PAGE ? page : 1,
+  };
+}
+
+/** Applied URL state leaves unrelated parameters and the hash available to the caller. */
+export function writeWorkboxSearch(search: string, filters: WorkboxFilters, page: number): string {
+  const params = new URLSearchParams(search);
+  const query = workboxParams(filters, page, 1);
+  for (const key of FILTER_KEYS) {
+    const value = query.get(key);
+    if (value === null) params.delete(key);
+    else params.set(key, value);
+  }
+  if (page === 1) params.delete('page');
+  else params.set('page', String(page));
+  return params.size > 0 ? `?${params}` : '';
 }
 
 const within = (value: number, low: number | undefined, high: number | undefined) =>
