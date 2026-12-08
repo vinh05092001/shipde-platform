@@ -467,9 +467,18 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
   // Modal deactivate user state
   const [deactivatingUser, setDeactivatingUser] = useState<UserListItem | null>(null);
   // Confirm dialogs keep focus inside, close on Escape and return focus to the row action.
-  const suspendDialogRef = useDialogFocus(!!suspendingUser, () => setSuspendingUser(null));
-  const activateDialogRef = useDialogFocus(!!activatingUser, () => setActivatingUser(null));
-  const deactivateDialogRef = useDialogFocus(!!deactivatingUser, () => setDeactivatingUser(null));
+  const suspendDialogRef = useDialogFocus(!!suspendingUser, () => {
+    // Keep the dialog open while its request runs so a failure stays visible.
+    if (!mutationLoading) setSuspendingUser(null);
+  });
+  const activateDialogRef = useDialogFocus(!!activatingUser, () => {
+    // Keep the dialog open while its request runs so a failure stays visible.
+    if (!mutationLoading) setActivatingUser(null);
+  });
+  const deactivateDialogRef = useDialogFocus(!!deactivatingUser, () => {
+    // Keep the dialog open while its request runs so a failure stays visible.
+    if (!mutationLoading) setDeactivatingUser(null);
+  });
   const [deactivationReason, setDeactivationReason] = useState<string>('');
 
   const [mutationLoading, setMutationLoading] = useState<boolean>(false);

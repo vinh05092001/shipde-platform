@@ -39,10 +39,10 @@ export function SettingsMenu({ groups, pathname }: { groups: MenuGroup[]; pathna
   const hrefs = groups.flatMap((g) => g.items.map((i) => i.href));
   return (
     <nav aria-label="Mục cài đặt" className="space-y-5">
-      {groups.map((group) => (
-        <section key={group.label} aria-labelledby={`settings-group-${group.label}`}>
+      {groups.map((group, groupIndex) => (
+        <section key={group.label} aria-labelledby={`settings-group-${groupIndex}`}>
           <h2
-            id={`settings-group-${group.label}`}
+            id={`settings-group-${groupIndex}`}
             className="px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500"
           >
             {group.label}

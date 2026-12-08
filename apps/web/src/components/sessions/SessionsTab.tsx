@@ -519,8 +519,10 @@ export function SessionsTab({
   const [revokingId, setRevokingId] = useState<string | null>(initialRevokingId ?? null);
   const revokingIdRef = useRef<string | null>(initialRevokingId ?? null);
   const [revokeAllOpen, setRevokeAllOpen] = useState(initialRevokeAllOpen ?? false);
-  const revokeAllDialogRef = useDialogFocus(revokeAllOpen, () => setRevokeAllOpen(false));
   const [revokeAllLoading, setRevokeAllLoading] = useState(initialRevokeAllLoading ?? false);
+  const revokeAllDialogRef = useDialogFocus(revokeAllOpen, () => {
+    if (!revokeAllLoading) setRevokeAllOpen(false);
+  });
   const revokeAllLoadingRef = useRef<boolean>(initialRevokeAllLoading ?? false);
   const [revokeAllIncludeCurrent, setRevokeAllIncludeCurrent] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
