@@ -50,7 +50,7 @@ export function NewSourceOrder() {
 
   return (
     <div className="flex flex-col gap-4">
-      <h1 className="text-lg font-semibold text-[var(--text-primary)]">Tạo đơn thủ công</h1>
+      <h1 className="text-2xl font-bold text-[var(--text-primary)]">Tạo đơn</h1>
       {saved ? (
         <>
           <p role="status" className="text-sm text-[var(--status-ok-text)]">
@@ -72,14 +72,17 @@ export function NewSourceOrder() {
           onRetry={load}
         />
       ) : !warehouses ? (
-        <p role="status" aria-busy="true" className="text-sm text-[var(--text-muted)]">
-          Đang tải kho gửi…
-        </p>
+        <div
+          role="status"
+          aria-label="Đang tải kho gửi"
+          aria-busy="true"
+          className="modern-card h-[75vh] max-w-4xl bg-(--bg-subtle)"
+        />
       ) : warehouses.length === 0 ? (
         <div data-testid="no-warehouse" className="max-w-4xl text-sm flex flex-col gap-2">
-          <p>Chưa có kho đang hoạt động trong phạm vi của bạn, nên chưa tạo được đơn.</p>
+          <p>Chưa có kho gửi đang hoạt động.</p>
           <Link className="btn-secondary self-start" href="/settings/warehouses">
-            Mở cài đặt kho hàng
+            Quản lý kho
           </Link>
         </div>
       ) : (
