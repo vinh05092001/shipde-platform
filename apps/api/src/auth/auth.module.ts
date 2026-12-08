@@ -34,7 +34,7 @@ import { APP_CONFIG } from '../config.token';
     AdminOverviewService,
     DefaultVerificationAdapter,
     {
-      // Fails API startup in production until a real email/SMS provider exists (prior P1 #19).
+      // Without a real email/SMS provider in production, sends answer 503 (prior P1 #19).
       provide: VERIFICATION_ADAPTER,
       useFactory: (config: AppConfig) => createVerificationAdapter(config),
       inject: [APP_CONFIG],

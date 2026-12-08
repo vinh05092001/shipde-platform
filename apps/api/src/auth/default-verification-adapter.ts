@@ -1,29 +1,52 @@
 import { Injectable, Logger } from '@nestjs/common';
-import type { AppConfig } from '@shipde/config';
+import { type AppConfig, formatStructuredLog } from '@shipde/config';
+import { CanonicalApiException } from './auth.service';
 import type { IVerificationDeliveryAdapter, VerificationMessage } from '@shipde/contracts';
 
 /**
- * Selects the email/SMS verification provider (prior P1 #19). Only the development stub exists, so
- * production refuses to start rather than tell users "code sent" when nothing was sent. When a real
- * provider ships, it is added here under its own VERIFICATION_DELIVERY_PROVIDER value.
+ * Used when no real email/SMS provider is available (prior P1 #19). The rest of the API keeps
+ * running; every verification send fails visibly with a canonical 503 instead of claiming success.
+ * `available` is read by /health/ready (`checks.verification_delivery`).
+ */
+export class UnavailableVerificationAdapter implements IVerificationDeliveryAdapter {
+  readonly available = false;
+
+  async sendVerification(
+    _message: Omit<VerificationMessage, 'sentAt'>
+  ): Promise<{ success: boolean; messageId: string }> {
+    throw new CanonicalApiException(
+      503,
+      'VERIFICATION_UNAVAILABLE',
+      'Chưa gửi được mã xác thực. Vui lòng thử lại sau.',
+      true
+    );
+  }
+}
+
+/**
+ * Selects the email/SMS verification provider (VERIFICATION_DELIVERY_PROVIDER). Only the development
+ * stub exists. In production, or with an unknown value, the API still starts, logs one error, and
+ * uses UnavailableVerificationAdapter so verification flows answer 503 VERIFICATION_UNAVAILABLE.
  */
 export function createVerificationAdapter(
   config: Pick<AppConfig, 'NODE_ENV'> | undefined,
-  env: NodeJS.ProcessEnv = process.env
+  env: NodeJS.ProcessEnv = process.env,
+  logError: (line: string) => void = (line) => console.error(line)
 ): IVerificationDeliveryAdapter {
   const provider = env.VERIFICATION_DELIVERY_PROVIDER?.trim() || 'stub';
-  if (provider !== 'stub') {
-    throw new Error(
-      'VERIFICATION_DELIVERY_PROVIDER: unsupported value; the only implemented provider is "stub"'
-    );
-  }
-  if ((config?.NODE_ENV ?? env.NODE_ENV) === 'production') {
-    throw new Error(
-      'VERIFICATION_DELIVERY_PROVIDER: production needs a real email/SMS verification provider; ' +
-        'the "stub" adapter does not deliver messages'
-    );
-  }
-  return new DefaultVerificationAdapter();
+  const production = (config?.NODE_ENV ?? env.NODE_ENV) === 'production';
+  if (provider === 'stub' && !production) return new DefaultVerificationAdapter();
+  logError(
+    formatStructuredLog({
+      level: 'error',
+      service: 'api',
+      message:
+        provider === 'stub'
+          ? 'VERIFICATION_DELIVERY_PROVIDER=stub cannot deliver in production; verification, OTP and account notices answer 503 VERIFICATION_UNAVAILABLE'
+          : 'VERIFICATION_DELIVERY_PROVIDER has an unsupported value; verification, OTP and account notices answer 503 VERIFICATION_UNAVAILABLE',
+    })
+  );
+  return new UnavailableVerificationAdapter();
 }
 
 @Injectable()
