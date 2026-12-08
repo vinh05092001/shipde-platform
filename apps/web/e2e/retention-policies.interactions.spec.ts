@@ -164,7 +164,9 @@ test('a view-only role (OPS_CSKH: iam:shop_view) sees the policies but cannot se
   await expect(piiCard.getByRole('button', { name: '180d' })).toBeDisabled();
   await expect(piiCard.getByLabel(/Số ngày lưu giữ/)).toBeDisabled();
   await expect(
-    page.getByTestId('retention-card-IMPORT_RAW_FILES').getByRole('button', { name: 'Tắt tự động xóa' })
+    page
+      .getByTestId('retention-card-IMPORT_RAW_FILES')
+      .getByRole('button', { name: 'Tắt tự động xóa' })
   ).toBeDisabled();
   expect(methods.filter((m) => m !== 'GET')).toEqual([]);
 });
