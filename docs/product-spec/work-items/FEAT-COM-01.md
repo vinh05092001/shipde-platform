@@ -219,3 +219,7 @@ bash "$heavy" bun run build &&
 - Acceptance. Export the current filtered set before pagination, report the same total and skip a download for an empty result. Preserve columns and serialization.
 - Evidence. Chromium with synthetic data reproduced the out-of-scope row on the base and verified one matching row, no download when empty, and two when filters are cleared at 1440 and 390 px.
 - Verification limits. Legacy list data source and CSV serialization are outside this slice. Browser fixture contained two rows.
+
+### Follow-up receipt (2026-12-08)
+
+- `2026-12-08` (PR #1300): Added spreadsheet formula injection neutralization (`sanitizeCsvFormula`, `escapeCsvCell`, `buildShipmentsCsv`) to `ShipmentListTab.tsx` CSV export with unit tests.
