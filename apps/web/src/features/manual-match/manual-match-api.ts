@@ -354,9 +354,10 @@ function classifyError(status: number, body: unknown, fallbackCid: string): Manu
 export async function fetchManualMatchQueue(
   importId: string,
   options: { state: 'OPEN' | 'LINKED'; limit?: number; cursor?: string | null },
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  sessionToken?: string
 ): Promise<{ page: ManualMatchQueuePage; correlationId: string }> {
-  const token = storedSessionToken();
+  const token = sessionToken ?? storedSessionToken();
   if (!token) throw new ManualMatchError('session', null);
 
   const params = new URLSearchParams({
@@ -410,9 +411,10 @@ export async function fetchManualMatchQueue(
 export async function linkStatementLine(
   lineId: string,
   input: CarrierStatementLineLinkInput,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  sessionToken?: string
 ): Promise<{ match: CarrierStatementLineMatch; replayed: boolean; correlationId: string }> {
-  const token = storedSessionToken();
+  const token = sessionToken ?? storedSessionToken();
   if (!token) throw new ManualMatchError('session', null);
 
   const requestId = clientRequestId();
@@ -463,9 +465,10 @@ export async function linkStatementLine(
 export async function unlinkStatementLineMatch(
   matchId: string,
   input: CarrierStatementLineUnlinkInput,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  sessionToken?: string
 ): Promise<{ match: CarrierStatementLineMatch; correlationId: string }> {
-  const token = storedSessionToken();
+  const token = sessionToken ?? storedSessionToken();
   if (!token) throw new ManualMatchError('session', null);
 
   const requestId = clientRequestId();

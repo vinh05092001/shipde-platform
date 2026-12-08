@@ -87,7 +87,7 @@ function ManualMatchQueueContent({
     const session = beginLedgerSession(token);
     const tick = reloadTick;
 
-    fetchManualMatchQueue(importId, { state: queueState, limit: 50, cursor }, ctrl.signal)
+    fetchManualMatchQueue(importId, { state: queueState, limit: 50, cursor }, ctrl.signal, token)
       .then((res) => {
         if (tick !== reloadTick || !isCurrentSession(session)) return;
         setView({
@@ -142,7 +142,7 @@ function ManualMatchQueueContent({
       const session = beginLedgerSession(token);
       setBusyAction(true);
       try {
-        const res = await linkStatementLine(lineId, built.input);
+        const res = await linkStatementLine(lineId, built.input, undefined, token);
         if (!isCurrentSession(session)) return;
         setFeedback({
           kind: 'success',
@@ -195,7 +195,7 @@ function ManualMatchQueueContent({
       const session = beginLedgerSession(token);
       setBusyAction(true);
       try {
-        const res = await unlinkStatementLineMatch(matchId, built.input);
+        const res = await unlinkStatementLineMatch(matchId, built.input, undefined, token);
         if (!isCurrentSession(session)) return;
         setFeedback({
           kind: 'success',

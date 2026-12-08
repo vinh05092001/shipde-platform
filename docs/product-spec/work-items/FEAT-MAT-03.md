@@ -185,3 +185,4 @@ The HTTP + PostgreSQL suite and the migration were not executed locally. A1 link
 ### Follow-up receipt (2026-12-08)
 
 - `2026-12-08` (PR #1303): Added WAI-ARIA roving `tabIndex` and `ArrowLeft`/`ArrowRight`/`Home`/`End` keyboard navigation to `ManualMatchQueuePanel.tsx` queue mode tabs with Chromium Playwright coverage.
+- `2026-12-08` (`fix/feat-mat-03-bind-session-token`): Bound `fetchManualMatchQueue`, `linkStatementLine`, and `unlinkStatementLineMatch` to the active `SessionScreen` token instead of re-reading `localStorage` on each call, with Chromium Playwright cross-tab token regression coverage.
