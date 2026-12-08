@@ -5,30 +5,17 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { ShellPermissions, ShellTargets } from '@/components/shell/AppShell';
 import { overviewEntryRedirect } from '@/components/overview-entry';
+import { consoleResultDestination, legacyDestination } from '@/components/shell/legacy-destination';
 import { LoginView } from '@/components/auth/LoginView';
 import { RegisterView } from '@/components/auth/RegisterView';
 import { landingPathForRole, takeSignIn } from '@/components/auth/landing';
-import { UIExceptionItem, UIDiscrepancyItem, UIClaimItem } from '@/components/types';
-import {
-  MASTER_SHIPMENTS,
-  MASTER_EXCEPTIONS,
-  MASTER_DISCREPANCIES,
-  MASTER_CLAIMS,
-  getUnifiedMetrics,
-  type UnifiedShipment,
-} from '@/services/unifiedDataStore';
+import { getUnifiedMetrics, type UnifiedShipment } from '@/services/unifiedDataStore';
 
 import { ShipmentListTab } from '@/components/ShipmentListTab';
 import { ControlTowerTab } from '@/components/ControlTowerTab';
 import { ThreeLedgersTab } from '@/components/ThreeLedgersTab';
-import { ExceptionWorkboxTab } from '@/components/ExceptionWorkboxTab';
-import { ReconciliationTab } from '@/components/ReconciliationTab';
 import { ReturnScanTab } from '@/components/ReturnScanTab';
-import { ClaimCasesTab } from '@/components/ClaimCasesTab';
-import { AdminSystemTab } from '@/components/AdminSystemTab';
-import { SettingsWorkspace } from '@/components/SettingsWorkspace';
 import { UnifiedTrackingModal } from '@/components/UnifiedTrackingModal';
-import { UploadStatementModal } from '@/components/UploadStatementModal';
 import { CreateOrderModal } from '@/components/CreateOrderModal';
 import { GlobalSearchModal } from '@/components/GlobalSearchModal';
 import { OrderIngestionHandoffLink } from '@/features/order-ingestion/OrderIngestionHandoffLink';
@@ -49,76 +36,6 @@ import {
   X,
 } from 'lucide-react';
 
-export interface SearchActivationActions {
-  setActiveTab: (tab: string) => void;
-  setSelectedGlobalTracking: (code: string | null) => void;
-  setSelectedOrderId: (id: string | null) => void;
-  setSelectedOrderCode: (code: string | null) => void;
-  setSelectedBatchId: (id: string | null) => void;
-  setSelectedCaseId: (id: string | null) => void;
-  setSelectedClaimId: (id: string | null) => void;
-  setSelectedClaimCode: (code: string | null) => void;
-  setSelectedDiscrepancyId: (id: string | null) => void;
-  pushUrl?: (url: string) => void;
-  showToast?: (message: string) => void;
-}
-
-export function handleSearchResultActivation(
-  item: {
-    id: string;
-    type: string;
-    code: string;
-    url?: string;
-    title?: string;
-    metadata?: Record<string, unknown>;
-  },
-  actions: SearchActivationActions
-) {
-  // Follow result URL in browser history
-  if (actions.pushUrl && item.url) {
-    actions.pushUrl(item.url);
-  } else if (typeof window !== 'undefined' && item.url) {
-    window.history.pushState(null, '', item.url);
-  }
-
-  // Clear previous selections across all entity types so consecutive activations do not leave stale selections
-  actions.setSelectedGlobalTracking(null);
-  actions.setSelectedOrderId(null);
-  actions.setSelectedOrderCode(null);
-  actions.setSelectedBatchId(null);
-  actions.setSelectedCaseId(null);
-  actions.setSelectedClaimId(null);
-  actions.setSelectedClaimCode(null);
-  actions.setSelectedDiscrepancyId(null);
-
-  if (item.type === 'WAYBILL') {
-    actions.setSelectedGlobalTracking(item.code);
-  } else if (item.type === 'ORDER') {
-    actions.setActiveTab('shipments');
-    actions.setSelectedOrderId(item.id);
-    actions.setSelectedOrderCode(item.code);
-  } else if (item.type === 'BATCH') {
-    actions.setActiveTab('reconciliation');
-    actions.setSelectedBatchId(item.id);
-  } else if (item.type === 'CASE') {
-    const isClaim =
-      item.url?.startsWith('/claims/') ||
-      Boolean(item.metadata && 'claim_type' in item.metadata) ||
-      item.title?.toLowerCase().includes('bồi thường');
-    if (isClaim) {
-      actions.setActiveTab('claims');
-      actions.setSelectedClaimId(item.id);
-      actions.setSelectedClaimCode(item.code);
-    } else {
-      actions.setActiveTab('exceptions');
-      actions.setSelectedCaseId(item.id);
-    }
-  } else if (item.type === 'TRANSACTION') {
-    actions.setActiveTab('reconciliation');
-    actions.setSelectedDiscrepancyId(item.id);
-  }
-}
-
 export default function ShipDeConsoleApp() {
   const { user, isAuthenticated, isHydrating } = useAuth();
   const [authMode, setAuthMode] = useState<'LOGIN' | 'REGISTER'>('LOGIN');
@@ -132,15 +49,28 @@ export default function ShipDeConsoleApp() {
   const targets = React.useContext(ShellTargets);
   const overviewTarget =
     pathname === '/' ? overviewEntryRedirect(searchParams.get('view'), targets) : null;
+  // FEAT-COM-01 legacy views: bookmarks with a live screen open it instead of sample rows.
+  const legacyTarget =
+    pathname === '/' ? legacyDestination(searchParams.get('view') ?? '', searchParams) : null;
 
   useEffect(() => {
     if (isHydrating || !isAuthenticated) return;
     if (takeSignIn() || platformAdmin) {
-      router.replace(landingPathForRole(user?.role));
+      const adminTarget =
+        platformAdmin && legacyTarget?.startsWith('/admin/') ? legacyTarget : null;
+      router.replace(adminTarget ?? landingPathForRole(user?.role));
     } else if (overviewTarget) {
       router.replace(overviewTarget);
     }
-  }, [isHydrating, isAuthenticated, platformAdmin, user?.role, overviewTarget, router]);
+  }, [
+    isHydrating,
+    isAuthenticated,
+    platformAdmin,
+    user?.role,
+    overviewTarget,
+    legacyTarget,
+    router,
+  ]);
   const metrics = getUnifiedMetrics();
 
   // Role-based Navigation Tabs (Max 4-5 items per role)
@@ -234,20 +164,10 @@ export default function ShipDeConsoleApp() {
     setActiveTabState(tab);
     window.history.pushState(null, '', '/?view=' + encodeURIComponent(tab));
   };
-  const [carrierGhnTier, setCarrierGhnTier] = useState<'L2' | 'L1'>('L2');
-
-  const [exceptions, setExceptions] = useState<UIExceptionItem[]>(MASTER_EXCEPTIONS);
-  const [discrepancies, setDiscrepancies] = useState<UIDiscrepancyItem[]>(MASTER_DISCREPANCIES);
-  const [claims, setClaims] = useState<UIClaimItem[]>(MASTER_CLAIMS);
 
   // Deep search result selections (FEAT-COM-01)
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [selectedOrderCode, setSelectedOrderCode] = useState<string | null>(null);
-  const [selectedBatchId, setSelectedBatchId] = useState<string | null>(null);
-  const [selectedCaseId, setSelectedCaseId] = useState<string | null>(null);
-  const [selectedClaimId, setSelectedClaimId] = useState<string | null>(null);
-  const [selectedClaimCode, setSelectedClaimCode] = useState<string | null>(null);
-  const [selectedDiscrepancyId, setSelectedDiscrepancyId] = useState<string | null>(null);
 
   // Modals
   const [createOrderOpen, setCreateOrderOpen] = useState(false);
@@ -255,25 +175,12 @@ export default function ShipDeConsoleApp() {
     ownerKey: string;
     items: UnifiedShipment[];
   }>({ ownerKey: '', items: [] });
-  const [uploadStatementOpen, setUploadStatementOpen] = useState(false);
   const [globalSearchOpen, setGlobalSearchOpen] = useState(false);
   const [selectedGlobalTracking, setSelectedGlobalTracking] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const showToast = (msg: string) => {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 4000);
-  };
-
-  const handleUpdateException = (updated: UIExceptionItem) => {
-    setExceptions((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
-  };
-
-  const handleUpdateDiscrepancy = (updated: UIDiscrepancyItem) => {
-    setDiscrepancies((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
-  };
-
-  const handleUpdateClaim = (updated: UIClaimItem) => {
-    setClaims((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
   };
 
   const currentOwnerKey = `${user?.id ?? ''}:${user?.merchant_id ?? ''}`;
@@ -303,27 +210,27 @@ export default function ShipDeConsoleApp() {
   const canViewTab = (required: string[]): boolean =>
     !hasServerPerms || required.some((perm) => shellPermissions.includes(perm));
   const isPlatformAdmin = String(currentRole) === 'PLATFORM_ADMIN';
-  const viewForbiddenNotice = (() => {
-    if (activeTab === 'reconciliation' && !canViewTab(['reconciliation:run_review_audit'])) {
+  const forbiddenNoticeFor = (tab: string) => {
+    if (tab === 'reconciliation' && !canViewTab(['reconciliation:run_review_audit'])) {
       return {
         title: 'Không có quyền truy cập đối soát',
         body: 'Tài khoản hiện tại không có quyền xem hoặc duyệt chênh lệch COD và cước phí.',
       };
     }
-    if (activeTab === 'three_ledgers' && !canViewTab(['reconciliation:allocate_bank_receipt'])) {
+    if (tab === 'three_ledgers' && !canViewTab(['reconciliation:allocate_bank_receipt'])) {
       return {
         title: 'Không có quyền xem báo cáo ba sổ',
         body: 'Vui lòng liên hệ Chủ cửa hàng để được cấp quyền đối soát ngân hàng.',
       };
     }
-    if (activeTab === 'claims' && !canViewTab(['claim:verify_submit'])) {
+    if (tab === 'claims' && !canViewTab(['claim:verify_submit'])) {
       return {
         title: 'Không có quyền quản lý khiếu nại',
         body: 'Tài khoản hiện tại chưa được cấp quyền lập và gửi hồ sơ bồi thường.',
       };
     }
     if (
-      activeTab === 'settings' &&
+      tab === 'settings' &&
       currentRole !== 'OWNER' &&
       !canViewTab(['iam:shop_config', 'iam:connect_observe_token', 'iam:shop_view'])
     ) {
@@ -332,14 +239,21 @@ export default function ShipDeConsoleApp() {
         body: 'Chỉ Chủ cửa hàng hoặc tài khoản được cấp quyền cấu hình mới có thể truy cập mục này.',
       };
     }
-    if ((activeTab === 'admin_matrix' || activeTab === 'admin_unmapped') && !isPlatformAdmin) {
+    if ((tab === 'admin_matrix' || tab === 'admin_unmapped') && !isPlatformAdmin) {
       return {
         title: 'Khu vực chỉ dành cho quản trị hệ thống Ship Dễ',
         body: 'Tài khoản cửa hàng không có quyền truy cập cấu hình quản trị nền tảng.',
       };
     }
     return null;
-  })();
+  };
+  const viewForbiddenNotice = forbiddenNoticeFor(activeTab);
+  // A forbidden legacy view keeps its own notice; a permitted one opens the live screen.
+  const openLegacyTarget =
+    legacyTarget && !forbiddenNoticeFor(searchParams.get('view') ?? '') ? legacyTarget : null;
+  useEffect(() => {
+    if (isAuthenticated && !platformAdmin && openLegacyTarget) router.replace(openLegacyTarget);
+  }, [isAuthenticated, platformAdmin, openLegacyTarget, router]);
   // During the single-tick localStorage restore, render nothing rather than a
   // login skeleton that could sit on screen while the user is not signed in.
   // BRAIN.md rule 4: a screen must never stay in a loading frame when the
@@ -355,7 +269,7 @@ export default function ShipDeConsoleApp() {
   }
 
   // The shell owns recovery when navigation is unavailable or has no grants.
-  if (noConsoleAccess || platformAdmin || overviewTarget) return null;
+  if (noConsoleAccess || platformAdmin || overviewTarget || openLegacyTarget) return null;
 
   return (
     <div className="min-h-screen bg-[#FDFCFB] text-slate-900 flex flex-col justify-between font-sans selection:bg-[#c23807] selection:text-white">
@@ -470,62 +384,9 @@ export default function ShipDeConsoleApp() {
                 />
               )}
 
-              {activeTab === 'exceptions' && (
-                <ExceptionWorkboxTab
-                  exceptions={exceptions}
-                  onUpdateException={handleUpdateException}
-                  carrierGhnTier={carrierGhnTier}
-                  selectedCaseId={selectedCaseId}
-                  onClearSelection={() => setSelectedCaseId(null)}
-                />
-              )}
-
-              {activeTab === 'reconciliation' && (
-                <ReconciliationTab
-                  discrepancies={discrepancies}
-                  onUpdateDiscrepancy={handleUpdateDiscrepancy}
-                  role={user?.role || 'OWNER'}
-                  selectedBatchId={selectedBatchId}
-                  selectedDiscrepancyId={selectedDiscrepancyId}
-                  onClearBatchSelection={() => setSelectedBatchId(null)}
-                  onClearDiscrepancySelection={() => setSelectedDiscrepancyId(null)}
-                />
-              )}
-
               {activeTab === 'three_ledgers' && <ThreeLedgersTab />}
 
               {activeTab === 'returns' && <ReturnScanTab />}
-
-              {activeTab === 'claims' && (
-                <ClaimCasesTab
-                  claims={claims}
-                  onUpdateClaim={handleUpdateClaim}
-                  selectedClaimId={selectedClaimId}
-                  selectedClaimCode={selectedClaimCode}
-                  onClearSelection={() => {
-                    setSelectedClaimId(null);
-                    setSelectedClaimCode(null);
-                  }}
-                />
-              )}
-
-              {activeTab === 'settings' && (
-                <SettingsWorkspace
-                  key={searchParams.get('section') || 'stores'}
-                  initialSection={
-                    searchParams.get('section') === 'integrations' ? 'integrations' : undefined
-                  }
-                  onBackToDashboard={() => setActiveTab('dashboard')}
-                  onToast={showToast}
-                  carrierGhnTier={carrierGhnTier}
-                  onToggleGhnTier={(t) => setCarrierGhnTier(t)}
-                />
-              )}
-
-              {/* Backoffice System Management — strictly gated by viewForbiddenNotice */}
-              {activeTab === 'admin_matrix' && <AdminSystemTab activeSection="carrier_matrix" />}
-
-              {activeTab === 'admin_unmapped' && <AdminSystemTab activeSection="unmapped_queue" />}
             </>
           )}
         </main>
@@ -558,29 +419,8 @@ export default function ShipDeConsoleApp() {
         onClose={() => setGlobalSearchOpen(false)}
         onSelectResult={(item) => {
           setGlobalSearchOpen(false);
-          handleSearchResultActivation(item, {
-            // Entity results already supply their own URL; preserve that deep link.
-            setActiveTab: setActiveTabState,
-            setSelectedGlobalTracking,
-            setSelectedOrderId,
-            setSelectedOrderCode,
-            setSelectedBatchId,
-            setSelectedCaseId,
-            setSelectedClaimId,
-            setSelectedClaimCode,
-            setSelectedDiscrepancyId,
-            showToast,
-          });
-        }}
-      />
-
-      {/* Statement Upload Modal */}
-      <UploadStatementModal
-        isOpen={uploadStatementOpen}
-        onClose={() => setUploadStatementOpen(false)}
-        onUploadComplete={(r) => {
-          showToast(`Đã nạp sao kê: ${r.discrepancies_found} dòng lệch`);
-          setActiveTab('reconciliation');
+          // Entity results open their live screen, never a sample console tab.
+          router.push(consoleResultDestination(item));
         }}
       />
 
