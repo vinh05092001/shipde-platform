@@ -12,8 +12,8 @@ Branch `fix/feat-adm-pages-ui-wave`, base `origin/main` 6c0786f09. No API contra
 | `/admin/audit` | Paragraph under the title; forbidden copy names the internal permission `audit:view` | Title only; forbidden copy "Không có quyền xem nhật ký" + one line. The lookup code stays on error states |
 | Forbidden states (shops, create) | "Truy cập bị từ chối (403 Forbidden)" + paragraph | "Không có quyền truy cập" + one "Đăng nhập" action |
 
-Filters: status and period filter the rows the API returned (the API supports `search` only, default
-limit 20). Search goes to the API and replaces history; status and period push history so Back
+Filters: status and period filter the rows the API returned (the API supports `search` only; the page
+asks for its maximum of 100 and flags a partial list). Search goes to the API and replaces history; status and period push history so Back
 restores the previous view. "Xóa bộ lọc" clears all three.
 
 ## Evidence
@@ -33,4 +33,6 @@ restores the previous view. "Xóa bộ lọc" clears all three.
 2. `/admin/catalog`, `/admin/catalog/drafts`: one header row, URL filters, status badges.
 3. `/admin/jobs`, `/admin/jobs/notification-deliveries`: same pattern; KPI tiles for failed/dead-letter.
 4. `/admin/tracking-reconciliation`, `/admin/tracking-status-mappings`: long intro text in panels.
-5. Shops list paging: the API returns 20 rows by default; KPI counts cover the loaded page only.
+5. Shops list paging: the page loads the newest 100 rows (API max). "Tổng" uses the server total;
+   when total exceeds the loaded rows a notice says status/period only filter the loaded rows, and
+   those tiles read "(đã tải)". Server-side status/period filters would remove that limit.

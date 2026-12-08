@@ -573,6 +573,72 @@ async function runAdminShopsFrontendSuite() {
     'Filtered empty state must offer clearing filters'
   );
 
+  // Partial page: 20 newest rows of 25. Tổng is the server total, never the loaded count.
+  const twentyRows = Array.from({ length: 20 }, (_, n) => ({
+    ...mockShopFromApi,
+    id: `m-page-${n}`,
+    code: `PAGE_${n}`,
+  }));
+  const partialHtml = renderToStaticMarkup(
+    React.createElement(AdminShopsView, {
+      isAuthenticated: true,
+      user: { role: 'PLATFORM_ADMIN', full_name: 'Platform Operator' },
+      isPlatformAdmin: true,
+      isHydrating: false,
+      shops: twentyRows,
+      total: 25,
+      isLoading: false,
+      listError: null,
+      searchQuery: '',
+    })
+  );
+  assert.ok(
+    partialHtml.includes('data-testid="shops-partial-notice"'),
+    'Partial list needs a notice'
+  );
+  assert.ok(partialHtml.includes('Đang hiển thị 20/25 cửa hàng mới nhất'));
+  assert.ok(
+    /Tổng<\/span><span[^>]*>25<\/span>/.test(partialHtml),
+    'Tổng tile must show the server total 25'
+  );
+  assert.ok(!/Tổng<\/span><span[^>]*>20<\/span>/.test(partialHtml), 'Tổng must not show 20');
+  assert.ok(
+    partialHtml.includes('Tạm khóa (đã tải)'),
+    'Status tiles must say they count loaded rows'
+  );
+  const partialEmptyHtml = renderToStaticMarkup(
+    React.createElement(AdminShopsView, {
+      isAuthenticated: true,
+      user: { role: 'PLATFORM_ADMIN', full_name: 'Platform Operator' },
+      isPlatformAdmin: true,
+      isHydrating: false,
+      shops: twentyRows,
+      total: 25,
+      isLoading: false,
+      listError: null,
+      searchQuery: '',
+      statusFilter: 'suspended',
+    })
+  );
+  assert.ok(partialEmptyHtml.includes('Không có cửa hàng khớp bộ lọc trong 20 dòng đã tải'));
+  const completeHtml = renderToStaticMarkup(
+    React.createElement(AdminShopsView, {
+      isAuthenticated: true,
+      user: { role: 'PLATFORM_ADMIN', full_name: 'Platform Operator' },
+      isPlatformAdmin: true,
+      isHydrating: false,
+      shops: [mockShopFromApi],
+      total: 1,
+      isLoading: false,
+      listError: null,
+      searchQuery: '',
+    })
+  );
+  assert.ok(
+    !completeHtml.includes('shops-partial-notice'),
+    'Complete list must not show the notice'
+  );
+
   // State 7: Validation State (create route)
   const validationHtml = renderToStaticMarkup(
     React.createElement(AdminNewShopView, {

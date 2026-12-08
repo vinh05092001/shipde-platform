@@ -309,7 +309,7 @@ export function AdminNewShopView({
                 className={inputClass}
               />
               <FieldError id="shop-password-error" message={formErrors.password} />
-              <span id="shop-password-hint" className="sr-only">
+              <span id="shop-password-hint" className="mt-1 block text-xs text-(--text-muted)">
                 Tối thiểu 8 ký tự
               </span>
             </div>

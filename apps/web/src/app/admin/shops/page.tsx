@@ -1,6 +1,6 @@
 'use client';
 
-import React, { Suspense, useEffect, useState } from 'react';
+import React, { Suspense, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { motion, useReducedMotion } from 'framer-motion';
@@ -149,6 +149,8 @@ export interface AdminShopsViewProps {
   isPlatformAdmin: boolean;
   isHydrating: boolean;
   shops: ShopRecord[];
+  /** Server total for the current search; above shops.length the list is partial. */
+  total?: number | null;
   isLoading: boolean;
   listError: string | null;
   searchQuery: string;
@@ -190,6 +192,7 @@ export function AdminShopsView({
   user,
   isPlatformAdmin,
   shops,
+  total = null,
   isLoading,
   listError,
   searchQuery,
@@ -203,6 +206,7 @@ export function AdminShopsView({
   onRefresh,
 }: AdminShopsViewProps) {
   const reduceMotion = useReducedMotion();
+  const searchRef = useRef<HTMLInputElement>(null);
   // AC-ADMIN-15: signed-out or non-admin users see the forbidden state on first paint, before any skeleton.
   if (!isAuthenticated || !user || !isPlatformAdmin) return <AdminShopsForbidden />;
 
@@ -210,6 +214,18 @@ export function AdminShopsView({
   const visible = filterShops(inPeriod, statusFilter, 'all');
   const filtered = Boolean(searchQuery.trim()) || statusFilter !== 'all' || periodFilter !== 'all';
   const count = (s: ShopStatusFilter) => filterShops(inPeriod, s, 'all').length;
+  // The API returns the newest rows only; status and period filter those rows, not every shop.
+  const partial = total !== null && total > shops.length;
+  const tileValue = (s: ShopStatusFilter) =>
+    s === 'all' && periodFilter === 'all' && total !== null ? total : count(s);
+  const tileLabel = (s: ShopStatusFilter) =>
+    partial && (s !== 'all' || periodFilter !== 'all')
+      ? `${STATUS_TILE[s]} (đã tải)`
+      : STATUS_TILE[s];
+  const clearFilters = () => {
+    onClearFilters?.();
+    searchRef.current?.focus();
+  };
 
   return (
     <main className="mx-auto max-w-7xl space-y-5 px-4 py-6 sm:px-6">
@@ -222,6 +238,7 @@ export function AdminShopsView({
             className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-(--text-muted)"
           />
           <input
+            ref={searchRef}
             type="search"
             value={searchQuery}
             onChange={(e) => setSearchQuery?.(e.target.value)}
@@ -275,14 +292,25 @@ export function AdminShopsView({
             className={`modern-card rounded-xl p-4 text-left ${statusFilter === s ? 'outline-2 outline-(--primary)' : ''}`}
           >
             <span className="block text-xs font-medium text-(--text-secondary)">
-              {STATUS_TILE[s]}
+              {tileLabel(s)}
             </span>
             <span className="block text-3xl font-bold tabular-nums">
-              {isLoading ? '–' : count(s)}
+              {isLoading ? '–' : tileValue(s)}
             </span>
           </button>
         ))}
       </div>
+
+      {partial && !isLoading && !listError && (
+        <p
+          data-testid="shops-partial-notice"
+          role="note"
+          className="rounded-lg border border-(--status-warn-border) bg-(--status-warn-bg) px-3 py-2 text-sm text-(--status-warn-text)"
+        >
+          Đang hiển thị {shops.length}/{total} cửa hàng mới nhất · trạng thái và kỳ chỉ lọc các dòng
+          này
+        </p>
+      )}
 
       {listError ? (
         <div
@@ -310,12 +338,16 @@ export function AdminShopsView({
       ) : visible.length === 0 ? (
         <div data-testid="state-empty" className="modern-card rounded-xl p-10 text-center">
           <p className="mb-4 font-semibold">
-            {filtered ? 'Không có cửa hàng khớp bộ lọc' : 'Chưa có cửa hàng'}
+            {!filtered
+              ? 'Chưa có cửa hàng'
+              : partial
+                ? `Không có cửa hàng khớp bộ lọc trong ${shops.length} dòng đã tải`
+                : 'Không có cửa hàng khớp bộ lọc'}
           </p>
           {filtered ? (
             <button
               type="button"
-              onClick={onClearFilters}
+              onClick={clearFilters}
               className="btn-secondary h-10 rounded-lg px-4"
             >
               Xóa bộ lọc
@@ -417,7 +449,10 @@ type ShopListRequest = {
 };
 
 type ShopListResult = ShopListRequest &
-  ({ status: 'success'; shops: ShopRecord[]; loadedAt: Date } | { status: 'error' | 'forbidden' });
+  (
+    | { status: 'success'; shops: ShopRecord[]; total: number | null; loadedAt: Date }
+    | { status: 'error' | 'forbidden' }
+  );
 
 function AdminShopsPageContent() {
   const { user, token, isAuthenticated, isHydrating } = useAuth();
@@ -435,6 +470,7 @@ function AdminShopsPageContent() {
   const [draft, setDraft] = useState(urlQuery);
   const [syncedQuery, setSyncedQuery] = useState(urlQuery);
   // Back/forward navigation changes the URL query: show it in the search box.
+  const searchTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   if (syncedQuery !== urlQuery) {
     setSyncedQuery(urlQuery);
     if (draft.trim() !== urlQuery) setDraft(urlQuery);
@@ -444,25 +480,40 @@ function AdminShopsPageContent() {
     const qs = next.toString();
     return qs ? `${pathname}?${qs}` : pathname;
   };
+  // The URL we last asked for, until the router catches up: quick successive filter changes and
+  // a late search debounce must build on it instead of on stale params.
+  const pendingQuery = useRef<string | null>(null);
+  const paramsKey = params.toString();
+  useEffect(() => {
+    if (pendingQuery.current === paramsKey) pendingQuery.current = null;
+  }, [paramsKey]);
+  const go = (next: URLSearchParams, mode: 'push' | 'replace') => {
+    pendingQuery.current = next.toString();
+    router[mode](hrefFor(next), { scroll: false });
+  };
+  const currentParams = () => new URLSearchParams(pendingQuery.current ?? paramsKey);
   const setParam = (key: string, value: string) => {
-    const next = new URLSearchParams(params.toString());
+    const next = currentParams();
     if (value && value !== 'all') next.set(key, value);
     else next.delete(key);
-    router.push(hrefFor(next), { scroll: false });
+    go(next, 'push');
   };
 
-  useEffect(() => {
-    const query = draft.trim();
-    if (query === urlQuery) return;
-    const timer = setTimeout(() => {
-      const next = new URLSearchParams(params.toString());
+  // Debounce in the handler, reading the URL when the timer fires, so a clear or a filter click
+  // in between is never overwritten by stale params.
+  const updateSearch = (value: string) => {
+    setDraft(value);
+    clearTimeout(searchTimer.current);
+    searchTimer.current = setTimeout(() => {
+      const next = currentParams();
+      const query = value.trim();
+      if ((next.get('q') ?? '') === query) return;
       if (query) next.set('q', query);
       else next.delete('q');
-      const qs = next.toString();
-      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+      go(next, 'replace');
     }, 300);
-    return () => clearTimeout(timer);
-  }, [draft, urlQuery, params, pathname, router]);
+  };
+  useEffect(() => () => clearTimeout(searchTimer.current), []);
 
   const currentListResult =
     listResult?.token === token &&
@@ -480,7 +531,7 @@ function AdminShopsPageContent() {
     const loadShops = async () => {
       try {
         const response = await fetch(
-          '/api/admin/shops?' + new URLSearchParams({ search: urlQuery }),
+          '/api/admin/shops?' + new URLSearchParams({ search: urlQuery, limit: '100' }),
           {
             headers: { Accept: 'application/json', Authorization: 'Bearer ' + token },
             signal,
@@ -497,9 +548,16 @@ function AdminShopsPageContent() {
         const json = await response.json();
         if (signal.aborted) return;
         const shops = json?.data?.shops;
+        const total = json?.data?.total;
         setListResult(
           Array.isArray(shops)
-            ? { ...request, status: 'success', shops, loadedAt: new Date() }
+            ? {
+                ...request,
+                status: 'success',
+                shops,
+                total: Number.isInteger(total) ? total : null,
+                loadedAt: new Date(),
+              }
             : { ...request, status: 'error' }
         );
       } catch {
@@ -517,19 +575,21 @@ function AdminShopsPageContent() {
       isPlatformAdmin={Boolean(adminId) && currentListResult?.status !== 'forbidden'}
       isHydrating={isHydrating}
       shops={currentListResult?.status === 'success' ? currentListResult.shops : []}
+      total={currentListResult?.status === 'success' ? currentListResult.total : null}
       isLoading={!currentListResult}
       listError={
         currentListResult?.status === 'error' ? 'Không tải được danh sách cửa hàng.' : null
       }
       searchQuery={draft}
-      setSearchQuery={setDraft}
+      setSearchQuery={updateSearch}
       statusFilter={statusFilter}
       setStatusFilter={(s) => setParam('status', s)}
       periodFilter={periodFilter}
       setPeriodFilter={(p) => setParam('period', p)}
       onClearFilters={() => {
+        clearTimeout(searchTimer.current);
         setDraft('');
-        router.push(pathname, { scroll: false });
+        go(new URLSearchParams(), 'push');
       }}
       updatedAt={currentListResult?.status === 'success' ? currentListResult.loadedAt : null}
       onRefresh={() => setRevision((r) => r + 1)}

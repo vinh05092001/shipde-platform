@@ -24,7 +24,10 @@ const shops = [
 
 test.use({ serviceWorkers: 'block', reducedMotion: 'reduce' });
 
-async function openList(page: Page, state = { failing: false }) {
+async function openList(
+  page: Page,
+  state: { failing: boolean; total?: number } = { failing: false }
+) {
   const searches: string[] = [];
   await page.addInitScript(() => {
     const user = { id: 'fixture-operator', full_name: 'Người dùng thử', role: 'PLATFORM_ADMIN' };
@@ -46,7 +49,8 @@ async function openList(page: Page, state = { failing: false }) {
       return route.fulfill({ status: 502, json: { error: { code: 'UPSTREAM_ERROR' } } });
     }
     const rows = shops.filter((s) => !search || s.name.includes(search) || s.code.includes(search));
-    return route.fulfill({ json: { data: { shops: rows } } });
+    const total = state.total ?? rows.length;
+    return route.fulfill({ json: { data: { shops: rows, total } } });
   });
   return { searches };
 }
@@ -106,8 +110,21 @@ for (const viewport of [
     await expect.poll(() => searches.at(-1)).toBe('zzz');
     await page.getByRole('button', { name: 'Xóa bộ lọc' }).click();
     await expect(page).toHaveURL(listPath);
-    await expect(page.getByRole('searchbox', { name: 'Tìm cửa hàng' })).toHaveValue('');
+    const search = page.getByRole('searchbox', { name: 'Tìm cửa hàng' });
+    await expect(search).toHaveValue('');
+    await expect(search).toBeFocused();
     await expect(rows(page)).toHaveCount(2);
+
+    // Clearing inside the search debounce must not restore the old params.
+    await tile(page, /Tạm khóa/).click();
+    await expect(page).toHaveURL(/status=suspended/);
+    await search.fill('Cửa');
+    await page.getByRole('combobox', { name: 'Kỳ tạo' }).selectOption('7d');
+    await expect(page.getByTestId('state-empty')).toBeVisible();
+    await page.getByRole('button', { name: 'Xóa bộ lọc' }).click();
+    await page.waitForTimeout(600);
+    await expect(page).toHaveURL(listPath);
+    await expect(search).toHaveValue('');
   });
 }
 
@@ -120,4 +137,19 @@ test('list failure shows an error with a working retry', async ({ page }) => {
   state.failing = false;
   await error.getByRole('button', { name: 'Thử lại' }).click();
   await expect(rows(page)).toHaveCount(2);
+});
+
+test('a partial page says the filters only cover the loaded rows', async ({ page }) => {
+  await openList(page, { failing: false, total: 25 });
+  await page.goto(listPath);
+  await expect(rows(page)).toHaveCount(2);
+  await expect(page.getByTestId('shops-partial-notice')).toContainText(
+    'Đang hiển thị 2/25 cửa hàng mới nhất'
+  );
+  await expect(tile(page, /^Tổng\s*25$/)).toBeVisible();
+  await tile(page, /Tạm khóa/).click();
+  await page.getByRole('combobox', { name: 'Kỳ tạo' }).selectOption('7d');
+  await expect(page.getByTestId('state-empty')).toContainText(
+    'Không có cửa hàng khớp bộ lọc trong 2 dòng đã tải'
+  );
 });
