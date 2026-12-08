@@ -228,7 +228,7 @@ async function submitPasswordLogin(page: Page) {
   await page.goto('/');
   await page.getByPlaceholder('email@cuahang.vn hoặc 09xx.xxx.xxx').fill('owner@shipde.vn');
   await page.getByPlaceholder('••••••••').fill(PASSWORD);
-  await page.getByRole('button', { name: 'Đăng Nhập', exact: true }).click();
+  await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
 }
 
 test.describe('FEAT-AUTH-05 MFA UI (AC-AUTH-05-17)', () => {
@@ -244,7 +244,7 @@ test.describe('FEAT-AUTH-05 MFA UI (AC-AUTH-05-17)', () => {
     await shot(page, testInfo, '01-enrollment-required');
 
     // 2. Security settings: setup-only token reaches the page; start setup
-    await page.getByRole('link', { name: /Kích Hoạt Bảo Mật 2FA Ngay/ }).click();
+    await page.getByRole('link', { name: 'Bật xác thực 2 lớp' }).click();
     await expect(page.getByRole('heading', { name: 'Bảo mật tài khoản' })).toBeVisible();
     await expect(page.getByText('Chưa kích hoạt')).toBeVisible();
     await expectNoAxeViolations(page, testInfo, 'security-not-enrolled');
@@ -301,7 +301,7 @@ test.describe('FEAT-AUTH-05 MFA UI (AC-AUTH-05-17)', () => {
     await shot(page, testInfo, '08-mfa-challenge');
 
     await page.locator('#mfa-totp-code').fill('000000');
-    await page.getByRole('button', { name: 'Xác Nhận Đăng Nhập' }).click();
+    await page.getByRole('button', { name: 'Xác nhận mã' }).click();
     await expect(
       page.getByRole('alert').filter({ hasText: 'Mã xác thực không chính xác' })
     ).toBeVisible();
@@ -309,7 +309,7 @@ test.describe('FEAT-AUTH-05 MFA UI (AC-AUTH-05-17)', () => {
 
     // The activation step is spent (replay rejected), so the next step's code is used.
     await page.locator('#mfa-totp-code').fill(totpAtStep(stepNow() + 1));
-    await page.getByRole('button', { name: 'Xác Nhận Đăng Nhập' }).click();
+    await page.getByRole('button', { name: 'Xác nhận mã' }).click();
     await expect(page.getByTestId('mfa-challenge-form')).toBeHidden();
     expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBe(FULL_TOKEN);
   });
@@ -320,7 +320,7 @@ test.describe('FEAT-AUTH-05 MFA UI (AC-AUTH-05-17)', () => {
     await installFakeAuthApi(page, { enrolled: true });
     await submitPasswordLogin(page);
     await expect(page.getByTestId('mfa-challenge-form')).toBeVisible();
-    await page.getByRole('button', { name: /Sử dụng mã dự phòng/ }).click();
+    await page.getByRole('button', { name: 'Dùng mã dự phòng' }).click();
     await expect(page.getByTestId('mfa-recovery-form')).toBeVisible();
     await expect(page.locator('#mfa-recovery-code')).toBeFocused();
     await expectNoAxeViolations(page, testInfo, 'mfa-recovery');

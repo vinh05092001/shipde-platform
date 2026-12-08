@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { deriveBreadcrumbs, getNavigation } from '../components/shell/navigation';
+import {
+  deriveBreadcrumbs,
+  getNavigation,
+  sectionDestination,
+} from '../components/shell/navigation';
 
 const ALL_PERMS = [
   'order:view',
@@ -80,4 +84,26 @@ describe('AppShell navigation targets (FEAT-DASH-01 Slice B2)', () => {
       ['Ship Dễ', 'Đối soát', 'Đóng / mở kỳ đối soát']
     );
   });
+});
+
+it('resolves section indexes using only destinations permitted by the shell', () => {
+  const destination = (
+    section: Parameters<typeof sectionDestination>[0],
+    ...permissions: string[]
+  ) => sectionDestination(section, getNavigation(permissions));
+  assert.equal(destination('orders', 'order:view_create'), '/?view=shipments');
+  assert.equal(destination('orders', 'order:view'), '/?view=shipments');
+  assert.equal(destination('shipments', 'shipment:print_handover'), '/shipments/labels');
+  assert.equal(destination('shipments', 'shipment:track_exceptions'), '/?view=shipments');
+  assert.equal(destination('returns', 'shipment:receive_return'), '/returns/expected');
+  assert.equal(
+    destination('reconciliation', 'reconciliation:run_review_audit'),
+    '/reconciliation/cod-dashboard'
+  );
+  assert.equal(
+    destination('reconciliation', 'reconciliation:view_audit'),
+    '/reconciliation/audit-dashboard'
+  );
+  for (const section of ['orders', 'shipments', 'returns', 'reconciliation'] as const)
+    assert.equal(destination(section, 'iam:manage_users'), undefined);
 });

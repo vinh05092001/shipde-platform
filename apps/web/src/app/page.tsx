@@ -7,6 +7,7 @@ import { ShellPermissions, ShellTargets } from '@/components/shell/AppShell';
 import { overviewEntryRedirect } from '@/components/overview-entry';
 import { LoginView } from '@/components/auth/LoginView';
 import { RegisterView } from '@/components/auth/RegisterView';
+import { landingPathForRole, takeSignIn } from '@/components/auth/landing';
 import { UIExceptionItem, UIDiscrepancyItem, UIClaimItem } from '@/components/types';
 import {
   MASTER_SHIPMENTS,
@@ -124,15 +125,22 @@ export default function ShipDeConsoleApp() {
 
   const searchParams = useSearchParams();
   const pathname = usePathname();
-  const currentRole = user?.role || 'OWNER';
-  const targets = React.useContext(ShellTargets);
   const router = useRouter();
-  // FEAT-COM-01: signed-in overview entry points open the scoped /dashboard; signed-out stays at /.
+  const currentRole = user?.role || 'OWNER';
+  const platformAdmin = isAuthenticated && String(user?.role) === 'PLATFORM_ADMIN';
+
+  const targets = React.useContext(ShellTargets);
   const overviewTarget =
     pathname === '/' ? overviewEntryRedirect(searchParams.get('view'), targets) : null;
+
   useEffect(() => {
-    if (isAuthenticated && overviewTarget) router.replace(overviewTarget);
-  }, [isAuthenticated, overviewTarget, router]);
+    if (isHydrating || !isAuthenticated) return;
+    if (takeSignIn() || platformAdmin) {
+      router.replace(landingPathForRole(user?.role));
+    } else if (overviewTarget) {
+      router.replace(overviewTarget);
+    }
+  }, [isHydrating, isAuthenticated, platformAdmin, user?.role, overviewTarget, router]);
   const metrics = getUnifiedMetrics();
 
   // Role-based Navigation Tabs (Max 4-5 items per role)
@@ -347,9 +355,7 @@ export default function ShipDeConsoleApp() {
   }
 
   // The shell owns recovery when navigation is unavailable or has no grants.
-  if (noConsoleAccess) return null;
-  // Do not flash the fixture-backed legacy overview while /dashboard loads.
-  if (overviewTarget) return null;
+  if (noConsoleAccess || platformAdmin || overviewTarget) return null;
 
   return (
     <div className="min-h-screen bg-[#FDFCFB] text-slate-900 flex flex-col justify-between font-sans selection:bg-[#c23807] selection:text-white">

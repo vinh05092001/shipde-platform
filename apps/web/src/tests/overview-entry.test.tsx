@@ -23,7 +23,7 @@ test('FEAT-COM-01: the signed-in root opens /dashboard when the shell grants it'
 test('FEAT-COM-01: the root page wires the redirect for signed-in users only', () => {
   const source = readFileSync(join(__dirname, '../app/page.tsx'), 'utf8');
   assert.match(source, /overviewEntryRedirect\(/);
-  assert.match(source, /isAuthenticated && overviewTarget/);
+  assert.match(source, /if \(isHydrating \|\| !isAuthenticated\) return;/);
   assert.match(source, /router\.replace\(overviewTarget\)/);
 });
 
