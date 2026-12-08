@@ -213,3 +213,7 @@ Scope and acceptance follow AC-COD-01-07. Give the table wrapper a Vietnamese ac
 ## Residual limitations
 
 The bank leg is in the API since A2 but not on the screen yet (B2), so on screen MATCHED means "carrier report agrees", not "cash received" (DEC-009). The HTTP + PostgreSQL suite was not executed locally. A shipment whose stored branch or warehouse reference resolves to no shop row is visible only to tenant-wide readers and to readers holding the wildcard grant for that dimension, as for orders.
+
+## Ledger filter URL verification
+
+The 08/12 UI cross-check found that the carrier and delivery period on `/reconciliation/cod-ledger` were lost on reload, Back and Forward. Both filters were already sent to `GET /api/v1/cod-ledger` (`carrier_code`, `from`, `to`; server-side); the state chips still narrow only the loaded page (D2) and stay out of the address. The carrier and period are now read from the address (unknown carriers and half or invalid periods open unfiltered), an answered change is pushed to history keyed by its filters (so an answer after "Thử lại" also counts) with unrelated parameters kept, Back/Forward and dashboard links restore them with page 1, typed dates stay a draft until "Lọc kỳ giao", and "Xóa bộ lọc" shows while a filter is set. `apps/web/e2e/cod-ledger-url.interactions.spec.ts` covers these in CI Chromium through the dashboard bundle's address-aware mount (the shared ledger harness is unchanged). Web typecheck, ledger unit tests (12 pass) and targeted lint/format passed locally.
