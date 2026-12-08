@@ -51,3 +51,32 @@ export async function revokeCurrentSession(
   const result: SessionRevokeResponse = await revoke.json();
   return result.session_id === current.session_id && result.status === 'REVOKED';
 }
+
+/**
+ * Logout (P1-1): ask the API to revoke the server session first, wait at most `timeoutMs`, then
+ * clear local state whatever the outcome, so a dead network never leaves the user signed in.
+ */
+export async function revokeThenClear(
+  token: string | null | undefined,
+  clear: () => void,
+  revoke: (token: string, signal: AbortSignal) => Promise<unknown>,
+  timeoutMs = 3_000
+): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    if (!token) return;
+    const controller = new AbortController();
+    await Promise.race([
+      revoke(token, controller.signal).catch(() => false),
+      new Promise((resolve) => {
+        timer = setTimeout(() => {
+          controller.abort();
+          resolve(false);
+        }, timeoutMs);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+    clear();
+  }
+}

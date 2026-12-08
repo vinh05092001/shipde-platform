@@ -5,6 +5,7 @@ import { User, Merchant, Role } from '@/types/domain';
 import { emitAuthTokenChange } from './auth-events';
 import { forgetOtherSessionEnd } from '@/features/exceptions/session-end';
 import { isTerminalMfaChallenge } from '@/components/auth/mfa-challenge-terminal';
+import { revokeCurrentSession, revokeThenClear } from '@/components/sessions/session-api';
 
 export interface FieldError {
   field: string;
@@ -200,7 +201,10 @@ interface AuthContextType {
     code?: string;
     retryAfterSeconds?: number;
   }>;
-  logout: () => void;
+  /** Revokes the server session (bounded wait), then clears local state even on failure. */
+  logout: () => Promise<void>;
+  /** Clears local state only; for callers that already revoked the server session. */
+  clearLocalSession: () => void;
   switchRole: (role: Role) => void;
   getProfile: () => Promise<{ success: boolean; data?: any; error?: string }>;
   updateProfile: (payload: any) => Promise<{
@@ -876,13 +880,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return { success: false, error: 'Không thể kết nối đến máy chủ' };
     }
   };
-  const logout = () => {
+  const clearLocalSession = () => {
     setUser(null);
     setMerchant(null);
     setToken(null);
     localStorage.removeItem('shipde_user');
     localStorage.removeItem('shipde_merchant');
     localStorage.removeItem('shipde_token');
+  };
+
+  const logout = () => {
+    const current = localStorage.getItem('shipde_token');
+    return revokeThenClear(current, clearLocalSession, (sessionToken, signal) =>
+      revokeCurrentSession(
+        sessionToken,
+        () => localStorage.getItem('shipde_token') === sessionToken,
+        signal
+      )
+    );
   };
 
   const switchRole = (newRole: Role) => {
@@ -990,6 +1005,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         verifyResetToken,
         resetPassword,
         logout,
+        clearLocalSession,
         switchRole,
         verifyMfaChallenge,
         verifyMfaRecovery,
