@@ -30,10 +30,12 @@ export class CarrierCapabilitiesExceptionFilter implements ExceptionFilter {
     }
     const payload = exception.getResponse() as { error?: unknown } | string;
     const canonical = typeof payload === 'object' && payload?.error;
-    const error =
-      canonical && typeof canonical === 'object'
-        ? canonical
-        : { code: 'HTTP_ERROR', message: exception.message, retryable: false };
-    return res.status(exception.getStatus()).json({ error, meta });
+    const status = exception.getStatus();
+    const fallback =
+      status >= 500
+        ? INTERNAL
+        : { code: 'HTTP_ERROR', message: 'Yêu cầu không được xử lý', retryable: false };
+    const error = canonical && typeof canonical === 'object' ? canonical : fallback;
+    return res.status(status).json({ error, meta });
   }
 }
