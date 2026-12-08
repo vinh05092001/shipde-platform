@@ -244,3 +244,11 @@ bash "$heavy" bun run build &&
 - Visual treatment. Use the existing text and spacing tokens for the sample data notice.
 - States. Preserve login, navigation loading, 403 and network recovery. Restore the toolbar after a successful retry with grants. When the URL omits a view, prefer a legacy tab that matches both the existing role list and the shell menu.
 - Controls. Remove the role simulation picker from the authenticated console. Keep the shell's “Thử lại” and “Đăng xuất” actions.
+
+## UI follow-up — Exceptions and shipment list work screens (2026-12-08)
+
+- Scope. `/exceptions` workbox and the legacy shipment list (`/?view=shipments`, new `/shipments` redirect). No API contract change. FEAT-EXC-02 filters (PR #1314) keep their D12 names, order, validation and focus behaviour.
+- Exceptions. One header row with title, age period (`max_age_hours`), filter toggle, evaluation time and refresh. Every applied filter and the page live in the URL; reload and Back restore them. Owner shows “Đã phân công”/“Chưa phân công” instead of a UUID. A tracking code opens a right-hand detail drawer with assignment, tracking and redelivery links; Escape returns focus to the row.
+- Shipment list. Period, carrier, status, warehouse, match and open-case filters live in the URL. Row and page selection with a bulk bar exports only the selected rows. Phone numbers stay masked; the fake audit-log reveal and the no-op retry are removed. “Tạo vận đơn” follows the create-order navigation grant; the list follows the shipments grant.
+- Evidence. Unit round-trip of URL filters, Chromium interaction suites, production specs at 1440 and 390 px, audit table `docs/ai-audit/ui-exceptions-shipments-20261208.md`.
+- Limits. The shipment list still reads sample and in-session data. Tracking, waybill lookup, label print and recipient share copy are follow-ups.
