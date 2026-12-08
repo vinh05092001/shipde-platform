@@ -247,6 +247,21 @@ export function userListHarness(): UserListHarness {
           meta: { correlation_id: 'corr-roles' },
         });
       }
+      if (
+        request.method() === 'GET' &&
+        (url.pathname === '/api/v1/branches' || url.pathname === '/api/v1/warehouses')
+      ) {
+        return reply(route, 200, {
+          success: true,
+          data: url.pathname.endsWith('/branches') ? { branches: [], can_edit: true } : [],
+          meta: {
+            correlation_id: 'scope-list-empty',
+            page: Number(url.searchParams.get('page')),
+            limit: Number(url.searchParams.get('limit')),
+            total: 0,
+          },
+        });
+      }
       if (url.pathname === BULK && request.method() === 'POST') {
         const payload = request.postDataJSON() as {
           action: 'activate' | 'deactivate';

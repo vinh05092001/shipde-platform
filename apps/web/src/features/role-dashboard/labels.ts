@@ -4,22 +4,28 @@ import type { DashboardFailureKind } from './api';
 
 export { formatCount, formatDate };
 
-export const SCOPE_TEXT: Record<
-  RoleDashboard['scope'],
-  { label: string; description: string; badgeClass: string }
-> = {
-  SHOP: {
-    label: 'Phạm vi: Toàn shop',
-    description: 'Tính trên toàn bộ dữ liệu của shop.',
-    badgeClass: 'badge-info',
-  },
+/** Scope tag text; the full rule moves into the tag's tooltip. */
+export const SCOPE_TEXT: Record<RoleDashboard['scope'], { label: string; description: string }> = {
+  SHOP: { label: 'Toàn shop', description: 'Tính trên toàn bộ dữ liệu của shop.' },
   GRANTED: {
-    label: 'Phạm vi: Kho & chi nhánh được cấp quyền',
+    label: 'Chi nhánh được cấp',
     description:
-      'Chỉ tính dữ liệu thuộc chi nhánh và kho bạn được phân quyền; đơn không gắn chi nhánh hay kho không được tính.',
-    badgeClass: 'badge-warn',
+      'Chỉ tính chi nhánh và kho bạn được phân quyền; đơn không gắn chi nhánh hay kho không được tính.',
   },
 };
+
+const clock = new Intl.DateTimeFormat('vi-VN', {
+  timeZone: 'Asia/Ho_Chi_Minh',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+
+/** HH:mm in Vietnam time for the header's "Cập nhật" stamp. */
+export function formatClock(iso: string): string {
+  const ms = Date.parse(iso);
+  return Number.isNaN(ms) ? '' : clock.format(new Date(ms));
+}
 
 export const FAILURE_TITLE: Record<DashboardFailureKind, string> = {
   expired: 'Phiên làm việc đã thay đổi',

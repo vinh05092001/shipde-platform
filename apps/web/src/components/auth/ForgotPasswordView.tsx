@@ -1,19 +1,15 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '@/context/AuthContext';
-import { useRouter } from 'next/navigation';
 import { AuthLayout } from './AuthLayout';
 import {
-  ShieldCheck,
   Mail,
   Phone,
   Lock,
-  ArrowRight,
-  AlertCircle,
+  AlertCircle as StatusAlertIcon,
   CheckCircle2,
   Loader2,
-  ChevronLeft,
 } from 'lucide-react';
 
 interface Props {
@@ -22,14 +18,18 @@ interface Props {
 
 type ForgotPasswordState = 'IDLE' | 'LOADING' | 'SUCCESS' | 'RATE_LIMITED' | 'FORBIDDEN';
 
+const focusRing =
+  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--border-focus)';
+
 export const ForgotPasswordView: React.FC<Props> = ({ onBackToLogin }) => {
   const { forgotPassword } = useAuth();
   const [identifier, setIdentifier] = useState('');
   const [state, setState] = useState<ForgotPasswordState>('IDLE');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [fieldError, setFieldError] = useState<string | null>(null);
   const [rateLimitRetryAfter, setRateLimitRetryAfter] = useState<number | null>(null);
-  const [submittedIdentifier, setSubmittedIdentifier] = useState<string | null>(null);
   const [submittedChannel, setSubmittedChannel] = useState<'email' | 'phone' | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   // Countdown timer for rate limit
   useEffect(() => {
@@ -46,12 +46,20 @@ export const ForgotPasswordView: React.FC<Props> = ({ onBackToLogin }) => {
     ? /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identifier.trim())
     : /^(0|\+84)[3|5|7|8|9][0-9]{8}$/.test(identifier.trim().replace(/\s+/g, ''));
 
-  const isEmpty = !identifier.trim();
-  const isDisabled = state === 'LOADING' || state === 'SUCCESS' || isEmpty || !isValidFormat;
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isDisabled) return;
+    if (state === 'LOADING') return;
+    // Validation runs on submit so the empty form starts without an error.
+    const invalid = !identifier.trim()
+      ? 'Nhập email hoặc số điện thoại đã đăng ký.'
+      : !isValidFormat
+        ? 'Sai định dạng. Ví dụ: ten@shop.vn hoặc 0901234567.'
+        : null;
+    setFieldError(invalid);
+    if (invalid) {
+      inputRef.current?.focus();
+      return;
+    }
 
     setState('LOADING');
     setErrorMessage(null);
@@ -62,24 +70,21 @@ export const ForgotPasswordView: React.FC<Props> = ({ onBackToLogin }) => {
         if (res.code === 'RATE_LIMITED') {
           setState('RATE_LIMITED');
           setRateLimitRetryAfter(res.cooldownSeconds || 60);
-          setErrorMessage(res.error || 'Quá nhiều yêu cầu. Vui lòng thử lại sau.');
         } else if (res.code === 'FORBIDDEN') {
           setState('FORBIDDEN');
-          setErrorMessage(res.error || 'Tài khoản bị khóa, không thể yêu cầu đặt lại mật khẩu.');
+          setErrorMessage(res.error || 'Tài khoản này không thể đặt lại mật khẩu.');
         } else {
           setState('IDLE');
-          setErrorMessage(res.error || 'Có lỗi xảy ra. Vui lòng thử lại.');
+          setErrorMessage(res.error || 'Chưa gửi được liên kết. Bấm Gửi liên kết để thử lại.');
         }
         return;
       }
 
-      // Success - token sent
       setState('SUCCESS');
-      setSubmittedIdentifier(identifier.trim());
       setSubmittedChannel((res.data?.channel || channel) as 'email' | 'phone' | null);
     } catch {
       setState('IDLE');
-      setErrorMessage('Lỗi kết nối máy chủ. Vui lòng thử lại sau.');
+      setErrorMessage('Mất kết nối máy chủ. Kiểm tra mạng rồi thử lại.');
     }
   };
 
@@ -87,169 +92,164 @@ export const ForgotPasswordView: React.FC<Props> = ({ onBackToLogin }) => {
     setState('IDLE');
     setErrorMessage(null);
     setRateLimitRetryAfter(null);
-    setSubmittedIdentifier(null);
     setSubmittedChannel(null);
-  };
-
-  const handleBackToLogin = () => {
-    onBackToLogin();
   };
 
   return (
     <AuthLayout
-      title="Quên mật khẩu?"
-      subtitle="Nhập email hoặc số điện thoại đã đăng ký để nhận liên kết đặt lại mật khẩu."
+      title={state === 'SUCCESS' ? 'Đã gửi liên kết' : 'Quên mật khẩu'}
       footer={
         <>
           Đã nhớ mật khẩu?{' '}
           <button
             type="button"
-            onClick={handleBackToLogin}
-            className="text-(--primary) font-bold hover:underline cursor-pointer"
+            onClick={onBackToLogin}
+            className={`cursor-pointer rounded-sm font-bold text-(--primary) hover:underline ${focusRing}`}
           >
-            Quay lại đăng nhập
+            Đăng nhập
           </button>
         </>
       }
     >
-      {state === 'LOADING' && (
-        <div className="flex flex-col items-center justify-center py-8 space-y-4 animate-in fade-in">
-          <Loader2 className="w-10 h-10 border-4 border-[#c23807] border-t-transparent rounded-full animate-spin" />
-          <span className="text-sm text-slate-600 font-medium">Đang gửi liên kết...</span>
-        </div>
-      )}
-      {state === 'IDLE' && isEmpty && (
-        <div className="p-3.5 bg-amber-50 border border-amber-200 text-amber-800 rounded-xl text-xs font-semibold flex items-center gap-2 animate-in fade-in">
-          <AlertCircle className="w-4 h-4 shrink-0" />
-          <span>Vui lòng nhập email hoặc số điện thoại</span>
-        </div>
-      )}
-      {state === 'IDLE' && errorMessage && !isEmpty && (
-        <div className="p-3.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-semibold flex items-center gap-2 animate-in fade-in">
-          <span className="w-1.5 h-1.5 rounded-full bg-rose-600 shrink-0" />
-          <span>{errorMessage}</span>
-        </div>
-      )}
-      {state === 'IDLE' && !isEmpty && !isValidFormat && !errorMessage && (
-        <div className="p-3.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-semibold flex items-center gap-2 animate-in fade-in">
-          <span className="w-1.5 h-1.5 rounded-full bg-rose-600 shrink-0" />
-          <span>Email hoặc số điện thoại không hợp lệ</span>
-        </div>
-      )}
       {state === 'RATE_LIMITED' && (
-        <div className="space-y-4 animate-in fade-in">
-          <div className="p-3.5 bg-amber-50 border border-amber-200 text-amber-800 rounded-xl text-xs font-semibold flex items-start gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-            <div>
-              <p className="font-bold">Quá nhiều yêu cầu</p>
-              <p className="text-amber-700 mt-1">Thử lại sau {rateLimitRetryAfter} giây</p>
-            </div>
+        <div className="space-y-4">
+          <div
+            role="alert"
+            className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-sm font-semibold text-amber-900"
+          >
+            <StatusAlertIcon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            <span>
+              Quá nhiều yêu cầu.{' '}
+              {rateLimitRetryAfter ? `Thử lại sau ${rateLimitRetryAfter} giây.` : 'Có thể thử lại.'}
+            </span>
           </div>
-          {rateLimitRetryAfter === 0 ? (
-            <button
-              type="button"
-              onClick={handleTryAgain}
-              className="btn-primary w-full justify-center text-sm py-3"
-            >
-              Thử lại
-            </button>
-          ) : (
-            <button
-              type="button"
-              disabled
-              className="btn-primary w-full justify-center text-sm py-3 opacity-50 cursor-not-allowed"
-            >
-              Đang chờ...
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={handleTryAgain}
+            disabled={Boolean(rateLimitRetryAfter)}
+            className={`btn-primary h-11 w-full justify-center disabled:cursor-not-allowed disabled:opacity-50 ${focusRing}`}
+          >
+            Thử lại
+          </button>
         </div>
       )}
       {state === 'FORBIDDEN' && (
-        <div className="space-y-4 animate-in fade-in">
-          <div className="p-3.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-semibold flex items-start gap-2">
-            <Lock className="w-4 h-4 shrink-0 mt-0.5" />
+        <div className="space-y-4">
+          <div
+            role="alert"
+            className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-sm text-rose-800"
+          >
+            <Lock className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
             <div>
               <p className="font-bold">Tài khoản bị khóa</p>
-              <p className="text-rose-700 mt-1">
-                {errorMessage || 'Tài khoản này không thể đặt lại mật khẩu.'}
-              </p>
+              <p className="mt-1">{errorMessage} Liên hệ chủ cửa hàng để mở khóa.</p>
             </div>
           </div>
           <button
             type="button"
-            onClick={handleBackToLogin}
-            className="btn-secondary w-full justify-center text-sm py-3"
+            onClick={onBackToLogin}
+            className={`btn-secondary h-11 w-full justify-center ${focusRing}`}
           >
             Quay lại đăng nhập
           </button>
         </div>
       )}
       {state === 'SUCCESS' && (
-        <div className="space-y-4 animate-in fade-in">
-          <div className="flex flex-col items-center py-4 space-y-3">
-            <div className="w-14 h-14 rounded-full bg-emerald-100 flex items-center justify-center">
-              <CheckCircle2 className="w-8 h-8 text-emerald-600" />
-            </div>
-            <div className="text-center space-y-1">
-              <p className="text-sm font-bold text-slate-900">Liên kết đã được gửi</p>
-              <p className="text-xs text-slate-500">
-                Kiểm tra {submittedChannel === 'email' ? 'email' : 'SMS'}
-              </p>
-            </div>
-          </div>
-          <div className="p-3.5 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-xs font-medium">
-            Nếu tài khoản tồn tại và đã xác thực, liên kết đặt lại mật khẩu đã được gửi.
-          </div>
+        <div className="space-y-4">
+          <p
+            role="status"
+            className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-sm text-emerald-900"
+          >
+            <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600" aria-hidden="true" />
+            {/* Same answer for every account, so the page never reveals which ones exist. */}
+            <span>
+              Nếu tài khoản tồn tại, liên kết đã gửi qua{' '}
+              {submittedChannel === 'email' ? 'email' : 'SMS'}.
+            </span>
+          </p>
           <button
             type="button"
-            onClick={handleBackToLogin}
-            className="btn-primary w-full justify-center text-sm py-3"
+            onClick={onBackToLogin}
+            className={`btn-primary h-11 w-full justify-center ${focusRing}`}
           >
             Quay lại đăng nhập
           </button>
         </div>
       )}
-      {state === 'IDLE' && (
-        <form onSubmit={handleSubmit} className="space-y-4 text-sm">
+      {(state === 'IDLE' || state === 'LOADING') && (
+        <form onSubmit={handleSubmit} noValidate className="space-y-4 text-sm">
+          {errorMessage && (
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-sm font-semibold text-rose-800"
+            >
+              <StatusAlertIcon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+              <span>{errorMessage}</span>
+            </div>
+          )}
           <div>
             <label
               htmlFor="forgot-identifier"
-              className="text-sm font-semibold text-slate-800 block mb-1.5"
+              className="mb-1.5 block font-semibold text-slate-800"
             >
-              Email hoặc số điện thoại
+              Email hoặc SĐT
             </label>
             <div className="relative">
               {isEmail ? (
                 <Mail
-                  className="w-4 h-4 text-slate-500 absolute left-3.5 top-3.5"
+                  className="absolute left-3.5 top-3.5 size-4 text-slate-500"
                   aria-hidden="true"
                 />
               ) : (
                 <Phone
-                  className="w-4 h-4 text-slate-500 absolute left-3.5 top-3.5"
+                  className="absolute left-3.5 top-3.5 size-4 text-slate-500"
                   aria-hidden="true"
                 />
               )}
               <input
                 id="forgot-identifier"
+                ref={inputRef}
                 type="text"
+                autoComplete="username"
+                autoCapitalize="none"
+                spellCheck={false}
                 value={identifier}
+                readOnly={state === 'LOADING'}
                 onChange={(e) => {
                   setIdentifier(e.target.value);
                   if (errorMessage) setErrorMessage(null);
+                  if (fieldError) setFieldError(null);
                 }}
                 placeholder="owner@ananboutique.vn hoặc 0901234567"
-                className="modern-input pl-10 h-11 text-sm font-medium"
+                aria-invalid={Boolean(fieldError)}
+                aria-describedby={fieldError ? 'forgot-identifier-error' : undefined}
+                className="modern-input h-11 pl-10 text-base!"
                 autoFocus
               />
             </div>
+            {fieldError && (
+              <p
+                id="forgot-identifier-error"
+                role="alert"
+                className="mt-1.5 text-xs font-semibold text-rose-700"
+              >
+                {fieldError}
+              </p>
+            )}
           </div>
           <button
             type="submit"
-            disabled={isDisabled}
-            className="btn-primary w-full justify-center text-sm h-11 font-bold"
+            disabled={state === 'LOADING'}
+            className={`btn-primary h-11 w-full justify-center ${focusRing}`}
           >
-            Gửi liên kết đặt lại mật khẩu
+            {state === 'LOADING' ? (
+              <span className="flex items-center gap-2">
+                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                Đang gửi…
+              </span>
+            ) : (
+              'Gửi liên kết'
+            )}
           </button>
         </form>
       )}

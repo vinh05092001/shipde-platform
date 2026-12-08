@@ -2,6 +2,7 @@
 
 import React, { useCallback } from 'react';
 import { SignInPanel } from '@/components/notifications/StatePanels';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { useAuth } from '@/context/AuthContext';
 import { storedSessionToken } from '@/features/branch-activity/api';
 import { answeredStoredSession } from '@/features/carrier-performance/useCarrierPerformance';
@@ -21,12 +22,15 @@ export function RoleDashboardPage() {
 
   return (
     <main className="mx-auto max-w-7xl space-y-4 px-4 py-5 sm:px-6 sm:py-6">
-      <h1 className="text-2xl font-bold text-(--text-primary)">Tổng quan theo vai trò</h1>
       {token ? (
         // Remounted on token change so another session or tenant never sees prior counts.
+        // The panel owns the header row so it can carry filters, updated-at and refresh.
         <RoleDashboardPanel key={token} token={token} onExpired={onExpired} />
       ) : (
-        <SignInPanel />
+        <>
+          <PageHeader title="Tổng quan" />
+          <SignInPanel />
+        </>
       )}
     </main>
   );

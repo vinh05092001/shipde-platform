@@ -5,7 +5,7 @@ import React, { useContext } from 'react';
 import { landingPathForRole } from '@/components/auth/landing';
 import { ForbiddenPanel } from '@/components/notifications/StatePanels';
 import { useOptionalAuth } from '@/context/AuthContext';
-import { ShellGrantsKnown, ShellPermissions, ShellTargets } from './AppShell';
+import { ShellGrantsKnown, ShellPermissions, ShellRefreshGrants, ShellTargets } from './AppShell';
 
 export const PLATFORM_ADMIN_NOT_APPLICABLE = 'Không áp dụng cho quản trị nền tảng';
 export const GRANTS_PENDING = 'Đang kiểm tra quyền…';
@@ -19,6 +19,8 @@ export const GRANTS_PENDING = 'Đang kiểm tra quyền…';
  * - While the shell could not load /me or /roles (`ShellGrantsKnown` is false) its `[]` is a
  *   placeholder, not a denial: the gate shows a neutral pending state, mounts nothing and sends
  *   nothing until the shell's own retry succeeds.
+ * - The forbidden state offers "Kiểm tra lại quyền": it reloads the shell's grants in place, so a
+ *   permission granted mid-session opens the screen without a page reload.
  */
 export function PermissionGate({
   title,
@@ -34,6 +36,7 @@ export function PermissionGate({
   const auth = useOptionalAuth();
   const permissions = useContext(ShellPermissions);
   const grantsKnown = useContext(ShellGrantsKnown);
+  const refreshGrants = useContext(ShellRefreshGrants);
   const home = useContext(ShellTargets)[0]?.href ?? '/dashboard';
   const platformAdmin = String(auth?.user?.role ?? '') === 'PLATFORM_ADMIN';
   const pending = !platformAdmin && !!permission && permissions !== null && !grantsKnown;
@@ -66,6 +69,7 @@ export function PermissionGate({
         <ForbiddenPanel
           message={message ?? 'Tài khoản chưa được cấp quyền dùng màn hình này.'}
           links={[{ href: home, label: 'Về trang đầu' }]}
+          onRetry={refreshGrants}
         />
       )}
     </main>

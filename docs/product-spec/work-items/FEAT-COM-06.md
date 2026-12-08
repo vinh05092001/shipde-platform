@@ -611,3 +611,7 @@ Slice A3 diff against `80c3feec`. Line counts are whole files at writer handoff,
 ### Follow-up receipt (2026-12-08)
 
 - `2026-12-08` (`fix/feat-com-06-commit-scope-recheck`): Re-validated actor permissions and warehouse/branch scope inside the commit transaction for `RETURN` and `CLAIM` attachment uploads (matching `STATEMENT`/`DISCREPANCY`), ensuring mid-upload revocation rolls back and deletes the uploaded object, with unit test coverage in `upload.unit.spec.ts` and `claim-upload.unit.spec.ts`.
+
+## Rejected evidence fields (2026-12-09)
+
+On the upload form an empty or invalid return code now marks that input `aria-invalid`, and a missing or rejected file marks the file input; the message is tied to the field through `aria-describedby` and the field receives focus. In the evidence list an over-long filter code marks the filter invalid and focuses it on every submit, and no request is sent. `apps/web/e2e/return-evidence.interactions.spec.ts` and `apps/web/e2e/return-evidence-read.interactions.spec.ts` assert the marked, focused field. Upload, list and delete requests are unchanged.

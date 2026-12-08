@@ -13,7 +13,7 @@
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. Support access is a deliberate hole in tenant isolation; consent that cannot be withdrawn, never ends or leaves no trace would let Ship Dễ staff read a shop's data without its knowledge. |
-| Allowed paths | Slice B: `apps/web/src/features/support-access/**`, `apps/web/src/app/settings/support-access/**`, `apps/web/src/tests/support-access.test.ts`, `apps/web/e2e/support-access.interactions.spec.ts`, this Work Item, its register row and one TRACEABILITY row. A1 (merged): `apps/api/src/support-access/**`, `apps/api/src/app.module.ts`, `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/680-support-access.txt`, `prisma/schema.prisma`, `prisma/migrations/20261206131000_feat_sec_02_support_access_grants/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`. |
+| Allowed paths | Slice B: `apps/web/src/features/support-access/**`, `apps/web/src/app/settings/support-access/**`, `apps/web/src/tests/support-access.test.ts`, `apps/web/e2e/support-access.interactions.spec.ts`, this Work Item, its register row and one TRACEABILITY row. A1 (merged): `apps/api/src/support-access/**`, `apps/api/src/app.module.ts`, `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/680-support-access.txt`, `prisma/schema.prisma`, `prisma/migrations/20261206131000_feat_sec_02_support_access_grants/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`. Slice B owner-only follow-up: `apps/web/e2e/cod-ledger-harness.ts` (`serve()` permissions option only). |
 | Reviewer | Operator standing authorization (2026-12-05) — self-review at exact pushed head while Codex is on quota cooldown |
 | Branch | `feat/feat-sec-02-b-support-access-ui` |
 | Implementation checkout | Slice B: `.worktrees/20261205-sec02b-delivery` from `origin/main` at `566469706`. A1: `.worktrees/sec02-a1` from main `2c1042bb`. |
@@ -153,3 +153,7 @@ git diff --check
 ## Residual limitations
 
 No grant is consumed yet (A3), and grants cannot be listed yet (A2): a client sees a grant only in the grant and withdraw responses. The HTTP + PostgreSQL suite and the migration were not executed locally.
+
+## Owner-only grant verification
+
+Granting and withdrawing support access (`POST /support/access-grants` and revoke-active) need `iam:shop_config`, so other roles only got a 403 from "Cấp quyền hỗ trợ". The panel now reads the shell permissions. Without `iam:shop_config` the purpose, duration, presets, "Cấp quyền hỗ trợ" and "Thu hồi quyền đang hoạt động" are disabled, with one "Chỉ Chủ cửa hàng" line, and the submit handler refuses as well. A new Chromium case serves a non-owner role and asserts the disabled controls and that no request is sent. The existing owner cases now grant `iam:shop_config` through the harness `serve()` permissions option.

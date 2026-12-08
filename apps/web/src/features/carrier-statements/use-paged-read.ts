@@ -23,14 +23,19 @@ export function usePagedRead<T>(session: ReadSession, panel: Panel) {
   const [state, setState] = useState<PagedState<T>>(EMPTY);
   const seq = useRef(0);
   const last = useRef<{ read: PageRead<T>; append: boolean } | null>(null);
+  // A next-page read already in flight: a repeated "Xem thêm" never sends a second GET.
+  const pending = useRef(false);
 
   const load = useCallback(
     async (read: PageRead<T>, append: boolean) => {
+      if (append && pending.current) return;
+      pending.current = true;
       const mine = ++seq.current;
       last.current = { read, append };
       setState((s) => ({ ...(append ? s : EMPTY), busy: true, failure: null, dropped: false }));
       const result = await session.run(panel, read);
       if (mine !== seq.current) return;
+      pending.current = false;
       if (result === null) setState((s) => ({ ...s, busy: false, dropped: true }));
       else if (!result.ok) setState((s) => ({ ...s, busy: false, failure: result }));
       else
@@ -51,6 +56,7 @@ export function usePagedRead<T>(session: ReadSession, panel: Panel) {
 
   const reset = useCallback(() => {
     seq.current += 1;
+    pending.current = false;
     session.drop(panel);
     last.current = null;
     setState(EMPTY);

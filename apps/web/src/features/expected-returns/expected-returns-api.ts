@@ -15,6 +15,30 @@ export const RETURN_STATUSES = ['RETURNING', 'RETURNED'] as const;
 export const PAGE_SIZES = [20, 50, 100] as const;
 export type ExpectedReturnsPageSize = (typeof PAGE_SIZES)[number];
 
+const DEFAULT_PAGE_SIZE: ExpectedReturnsPageSize = 50;
+
+/** Page and page size live in the URL (`?page=&page_size=`), so reload and Back keep them. */
+export function readQueueParams(search: string): {
+  page: number;
+  pageSize: ExpectedReturnsPageSize;
+} {
+  const params = new URLSearchParams(search);
+  const rawPage = Number(params.get('page'));
+  const rawSize = Number(params.get('page_size'));
+  const pageSize = (PAGE_SIZES as readonly number[]).includes(rawSize)
+    ? (rawSize as ExpectedReturnsPageSize)
+    : DEFAULT_PAGE_SIZE;
+  return { page: Number.isSafeInteger(rawPage) && rawPage > 1 ? rawPage : 1, pageSize };
+}
+
+export function queueSearch(page: number, pageSize: ExpectedReturnsPageSize): string {
+  const params = new URLSearchParams();
+  if (page > 1) params.set('page', String(page));
+  if (pageSize !== DEFAULT_PAGE_SIZE) params.set('page_size', String(pageSize));
+  const text = params.toString();
+  return text ? `?${text}` : '';
+}
+
 export const RETURN_STATUS_LABELS: Record<ExpectedReturn['current_status'], string> = {
   RETURNING: 'Đang chuyển hoàn',
   RETURNED: 'Hãng báo đã hoàn',

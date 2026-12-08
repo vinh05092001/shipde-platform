@@ -118,7 +118,7 @@ async function requestPolicy(
       headers: {
         Authorization: `Bearer ${token}`,
         Accept: 'application/json',
-        'X-Request-Id': requestId,
+        'X-Correlation-Id': requestId,
         ...(method === 'POST' ? { 'Content-Type': 'application/json' } : {}),
       },
       ...(method === 'POST' ? { body: JSON.stringify(payload ?? {}) } : {}),
