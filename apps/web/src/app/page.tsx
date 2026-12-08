@@ -304,6 +304,9 @@ export default function ShipDeConsoleApp() {
     !hasServerPerms || required.some((perm) => shellPermissions.includes(perm));
   const isPlatformAdmin = String(currentRole) === 'PLATFORM_ADMIN';
   const viewForbiddenNotice = (() => {
+    if (activeTab === 'shipments' && !targets.some((target) => target.id === 'shipments')) {
+      return { title: 'Không có quyền xem vận đơn', body: 'Liên hệ chủ shop để được cấp quyền.' };
+    }
     if (activeTab === 'reconciliation' && !canViewTab(['reconciliation:run_review_audit'])) {
       return {
         title: 'Không có quyền truy cập đối soát',
@@ -458,7 +461,11 @@ export default function ShipDeConsoleApp() {
                 <ShipmentListTab
                   onOpenTrackingModal={(code) => setSelectedGlobalTracking(code)}
                   onNavigateToTab={(tab) => setActiveTab(tab)}
-                  onCreateOrder={() => setCreateOrderOpen(true)}
+                  onCreateOrder={
+                    targets.some((target) => target.id === 'source-order-new')
+                      ? () => setCreateOrderOpen(true)
+                      : undefined
+                  }
                   userRole={user?.role || 'OWNER'}
                   selectedOrderId={selectedOrderId}
                   selectedOrderCode={selectedOrderCode}
