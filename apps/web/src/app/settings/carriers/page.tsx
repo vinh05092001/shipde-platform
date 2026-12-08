@@ -72,6 +72,8 @@ export default function CarriersSettingsPage({
   const [testLockedToken, setTestLockedToken] = useState<string | null>();
   // FEAT-TRK-01 B: the token whose webhook-secret reveal/rotate got 403 FORBIDDEN; every row stays locked.
   const [webhookSecretLockedToken, setWebhookSecretLockedToken] = useState<string | null>();
+  // Carriers in the live catalog revision; capability links only open these (no detail 404).
+  const [catalogCodes, setCatalogCodes] = useState<readonly string[] | null>(null);
 
   return (
     <div className="min-h-screen bg-slate-50 py-8 px-4 sm:px-6 lg:px-8">
@@ -132,6 +134,7 @@ export default function CarriersSettingsPage({
             shopId={merchant?.id ?? null}
             shopName={merchant?.name ?? ''}
             onOpenCatalog={openCatalog}
+            catalogCodes={catalogCodes}
             onSignIn={logout}
             revision={accountsRevision}
             onOutcomeSettled={refreshAccounts}
@@ -147,6 +150,7 @@ export default function CarriersSettingsPage({
           <CarrierCatalogView
             carrierCode={carrierCode}
             onReturnToCatalog={returnToCatalog}
+            onCarriersLoaded={setCatalogCodes}
             initialCarriers={initialCarriers}
             initialLoading={initialLoading}
             initialError={initialError}
