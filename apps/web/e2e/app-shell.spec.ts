@@ -641,3 +641,29 @@ test('legacy exceptions link waits for grants before opening the workbox', async
   await expect(page).toHaveURL(/\/exceptions\?status=OPEN$/);
   await expect(page.getByRole('heading', { name: 'Hộp việc ngoại lệ giao hàng' })).toBeVisible();
 });
+
+test('legacy platform link waits for the confirmed platform audience', async ({ page }) => {
+  // Cached PLATFORM_ADMIN role, but this session's /me fails first.
+  await session(page, [], 200, 'PLATFORM_ADMIN');
+  let meStatus = 503;
+  await page.route('**/api/v1/me', (route) =>
+    meStatus === 200
+      ? route.fulfill({
+          json: { data: { role: 'PLATFORM_ADMIN', merchant_id: null, status: 'active' } },
+        })
+      : route.fulfill({ status: meStatus, json: {} })
+  );
+  const catalogReads: string[] = [];
+  await page.route('**/api/v1/admin/carrier-catalog/**', (route) => {
+    catalogReads.push(route.request().url());
+    return route.fulfill({ status: 503, json: {} });
+  });
+  await page.goto('/?view=admin_matrix');
+  const alert = page.getByRole('alert').filter({ hasText: /điều hướng/ });
+  await expect(alert).toContainText('Không thể tải');
+  await expect(page).toHaveURL(/\/\?view=admin_matrix$/);
+  expect(catalogReads).toEqual([]);
+  meStatus = 200;
+  await alert.getByRole('button', { name: 'Thử lại', exact: true }).click();
+  await expect(page).toHaveURL(/\/admin\/catalog$/);
+});

@@ -3,7 +3,12 @@
 import React, { useState, useEffect } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
-import { ShellGrantsKnown, ShellPermissions, ShellTargets } from '@/components/shell/AppShell';
+import {
+  ShellConfirmedRole,
+  ShellGrantsKnown,
+  ShellPermissions,
+  ShellTargets,
+} from '@/components/shell/AppShell';
 import { overviewEntryRedirect } from '@/components/overview-entry';
 import { consoleResultDestination, legacyDestination } from '@/components/shell/legacy-destination';
 import { LoginView } from '@/components/auth/LoginView';
@@ -53,12 +58,22 @@ export default function ShipDeConsoleApp() {
   const legacyTarget =
     pathname === '/' ? legacyDestination(searchParams.get('view') ?? '', searchParams) : null;
 
+  const grantsKnown = React.useContext(ShellGrantsKnown);
+  const confirmedRole = React.useContext(ShellConfirmedRole);
+  // Explicit platform bookmarks (admin_matrix, admin_unmapped) follow the audience the shell
+  // confirmed through this session's /me, never the cached role: a stale cache plus a failed
+  // /me must not open (and read) a platform screen.
+  const platformConfirmed = grantsKnown && confirmedRole === 'PLATFORM_ADMIN';
+  const platformLegacyTarget = legacyTarget?.startsWith('/admin/') ? legacyTarget : null;
+
   useEffect(() => {
     if (isHydrating || !isAuthenticated) return;
+    if (platformLegacyTarget && (platformAdmin || platformConfirmed)) {
+      if (platformConfirmed) router.replace(platformLegacyTarget);
+      return;
+    }
     if (takeSignIn() || platformAdmin) {
-      const adminTarget =
-        platformAdmin && legacyTarget?.startsWith('/admin/') ? legacyTarget : null;
-      router.replace(adminTarget ?? landingPathForRole(user?.role));
+      router.replace(landingPathForRole(user?.role));
     } else if (overviewTarget) {
       router.replace(overviewTarget);
     }
@@ -66,9 +81,10 @@ export default function ShipDeConsoleApp() {
     isHydrating,
     isAuthenticated,
     platformAdmin,
+    platformConfirmed,
     user?.role,
     overviewTarget,
-    legacyTarget,
+    platformLegacyTarget,
     router,
   ]);
   const metrics = getUnifiedMetrics();
@@ -191,7 +207,6 @@ export default function ShipDeConsoleApp() {
 
   const shellPermissions = React.useContext(ShellPermissions);
   const noConsoleAccess = shellPermissions?.length === 0;
-  const grantsKnown = React.useContext(ShellGrantsKnown);
 
   // Ctrl/Cmd+K belongs to page navigation; preserve entity search on Shift+K.
   useEffect(() => {
