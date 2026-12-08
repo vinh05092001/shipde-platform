@@ -48,6 +48,96 @@ async function screenshot(page: Page, info: TestInfo, name: string) {
   await info.attach(name, { path, contentType: 'image/png' });
 }
 
+const currentSessionId = '11111111-1111-4111-8111-111111111111';
+const remoteSessionId = '22222222-2222-4222-8222-222222222222';
+const sessionList = {
+  data: [
+    { session_id: remoteSessionId, is_current: false, status: 'ACTIVE' },
+    { session_id: currentSessionId, is_current: true, status: 'ACTIVE' },
+  ],
+};
+
+test('explicit logout revokes only the current session and clears browser authentication', async ({
+  page,
+}) => {
+  await session(page);
+  await page.route('**/api/v1/sessions', (route) => route.fulfill({ json: sessionList }));
+  const revoked: string[] = [];
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/api/v1/sessions/*', async (route) => {
+    expect(route.request().method()).toBe('DELETE');
+    expect(route.request().headers().authorization).toBe('Bearer shell-ui-fixture');
+    revoked.push(new URL(route.request().url()).pathname.split('/').at(-1)!);
+    await pending;
+    await route.fulfill({ json: { session_id: currentSessionId, status: 'REVOKED' } });
+  });
+  await page.goto('/');
+  await page.locator('summary').click();
+  await page.getByRole('button', { name: 'Đăng xuất', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Đang đăng xuất' })).toBeDisabled();
+  await expect.poll(() => revoked).toEqual([currentSessionId]);
+  release();
+  await expect(page.getByRole('button', { name: 'Đăng Nhập', exact: true })).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
+  expect(revoked).toEqual([currentSessionId]);
+});
+
+test('explicit logout clears browser authentication when server revocation cannot be confirmed', async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await session(page);
+  await page.route('**/api/v1/sessions', (route) => route.fulfill({ json: sessionList }));
+  await page.route('**/api/v1/sessions/*', (route) => route.abort('failed'));
+  await page.goto('/');
+  await page.locator('summary').click();
+  await page.getByRole('button', { name: 'Đăng xuất', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Đăng Nhập', exact: true })).toBeVisible();
+  const notice = page.getByRole('alert').filter({
+    hasText: 'Chưa xác nhận máy chủ đã thu hồi phiên này',
+  });
+  await expect(notice).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  await screenshot(page, info, 'logout-unconfirmed-mobile');
+  await page.getByRole('button', { name: 'Đóng thông báo' }).click();
+  await expect(notice).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
+});
+
+test('explicit logout cannot revoke or clear a replacement login while session lookup is pending', async ({
+  page,
+}) => {
+  await session(page);
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/api/v1/sessions', async (route) => {
+    await pending;
+    await route.fulfill({ json: sessionList });
+  });
+  const revoked: string[] = [];
+  await page.route('**/api/v1/sessions/*', (route) => {
+    revoked.push(route.request().method());
+    return route.abort();
+  });
+  await page.goto('/');
+  await page.locator('summary').click();
+  const lookup = page.waitForRequest('**/api/v1/sessions');
+  await page.getByRole('button', { name: 'Đăng xuất', exact: true }).click();
+  await lookup;
+  await page.evaluate(() => localStorage.setItem('shipde_token', 'replacement-fixture'));
+  release();
+  await expect(page.getByRole('button', { name: 'Đăng xuất', exact: true })).toBeEnabled();
+  expect(revoked).toEqual([]);
+  expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBe(
+    'replacement-fixture'
+  );
+});
+
 for (const width of [1440, 390]) {
   test(`Control Tower opens manual order creation at ${width}px`, async ({ page }, info) => {
     await page.setViewportSize({ width, height: width === 1440 ? 900 : 844 });
