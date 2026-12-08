@@ -1586,6 +1586,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/admin/overview': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Shop registry and account counts for platform administrators
+     * @description Shopless platform sessions only. Inclusive Asia/Ho_Chi_Minh calendar dates, up to 93 days. Weeks start on Monday. Only registration counts are windowed.
+     */
+    get: operations['getAdminOverview'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/admin/shops': {
     parameters: {
       query?: never;
@@ -5572,6 +5592,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/admin/finance/usage-preview': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description Monthly recorded billing usage across all active shops for an active, shopless platform administrator. Authorization and totals share a repeatable-read snapshot. Private, no-store. */
+    get: operations['getAdminFinanceUsagePreview'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/admin/jobs/outbox-events': {
     parameters: {
       query?: never;
@@ -5664,6 +5701,48 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    AbsentAccountingAmount: {
+      value: null;
+      /** @constant */
+      reason: 'SOURCE_ABSENT';
+    };
+    AdminFinanceUsage: {
+      period: string;
+      /** @constant */
+      timezone: 'Asia/Ho_Chi_Minh';
+      /** @constant */
+      scope: 'AUTHORIZED_AGGREGATE';
+      /** @enum {unknown} */
+      coverage: 'EMPTY' | 'COMPLETE' | 'PARTIAL' | 'UNPRICED';
+      /** @constant */
+      audit_capture_coverage: 'UNKNOWN';
+      /** Format: date-time */
+      observed_at: string;
+      /** Format: date-time */
+      start_inclusive: string;
+      /** Format: date-time */
+      end_exclusive: string;
+      charges: number;
+      waivers: number;
+      reinstatements: number;
+      total_lines: number;
+      priced_lines: number;
+      unpriced_lines: number;
+      net_units: number;
+      gross_charge_vnd: number | null;
+      waiver_vnd: number | null;
+      reinstatement_vnd: number | null;
+      net_usage_vnd: number | null;
+      gross_recognized_revenue_vnd: components['schemas']['AbsentAccountingAmount'];
+      recognized_adjustments_vnd: components['schemas']['AbsentAccountingAmount'];
+      net_recognized_revenue_vnd: components['schemas']['AbsentAccountingAmount'];
+      direct_cost_vnd: components['schemas']['AbsentAccountingAmount'];
+      gross_profit_vnd: {
+        value: null;
+        /** @constant */
+        reason: 'INPUTS_UNAVAILABLE';
+      };
+    };
     AddressNormalizeInput: {
       /** @description Free text such as "Tp HCM"; must not be blank. */
       province: string;
@@ -6267,6 +6346,27 @@ export interface components {
         password_is_temporary: boolean;
       };
       meta?: components['schemas']['Meta'];
+    };
+    /** @description Counts by stored status or account role. An absent key has zero accounts or shops. */
+    AdminOverviewCounts: {
+      [key: string]: number;
+    };
+    AdminOverview: {
+      shops_by_status: components['schemas']['AdminOverviewCounts'];
+      users_by_role: components['schemas']['AdminOverviewCounts'];
+      registrations: {
+        /** Format: date */
+        start: string;
+        count: number;
+      }[];
+      shops: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+        users_by_role: components['schemas']['AdminOverviewCounts'];
+      }[];
+      /** Format: uuid */
+      next_after: string | null;
     };
     AdminListShopsResponse: {
       /** @example true */
@@ -17651,6 +17751,38 @@ export interface operations {
       409: components['responses']['Error'];
     };
   };
+  getAdminOverview: {
+    parameters: {
+      query: {
+        from: string;
+        to: string;
+        group?: 'day' | 'week' | 'month';
+        after?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Platform totals and a page of at most ten shops */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            data: components['schemas']['AdminOverview'];
+            meta: components['schemas']['Meta'];
+          };
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   listAdminShops: {
     parameters: {
       query?: {
@@ -26517,6 +26649,35 @@ export interface operations {
           'application/json': components['schemas']['ErrorResponse'];
         };
       };
+    };
+  };
+  getAdminFinanceUsagePreview: {
+    parameters: {
+      query: {
+        period: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Recorded usage and price coverage for the Vietnam calendar month. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            data: components['schemas']['AdminFinanceUsage'];
+            meta: components['schemas']['Meta'];
+          };
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   listAdminOutboxEvents: {

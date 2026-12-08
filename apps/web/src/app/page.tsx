@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { ShellPermissions, ShellTargets } from '@/components/shell/AppShell';
+import { overviewEntryRedirect } from '@/components/overview-entry';
 import { LoginView } from '@/components/auth/LoginView';
 import { RegisterView } from '@/components/auth/RegisterView';
 import { landingPathForRole, takeSignIn } from '@/components/auth/landing';
@@ -128,13 +129,18 @@ export default function ShipDeConsoleApp() {
   const currentRole = user?.role || 'OWNER';
   const platformAdmin = isAuthenticated && String(user?.role) === 'PLATFORM_ADMIN';
 
-  // A sign-in on this route opens the role's first page. Platform Admin has no shop
-  // console here, so it always moves to the admin area instead of a 403 navigation.
+  const targets = React.useContext(ShellTargets);
+  const overviewTarget =
+    pathname === '/' ? overviewEntryRedirect(searchParams.get('view'), targets) : null;
+
   useEffect(() => {
     if (isHydrating || !isAuthenticated) return;
-    if (takeSignIn() || platformAdmin) router.replace(landingPathForRole(user?.role));
-  }, [isHydrating, isAuthenticated, platformAdmin, user?.role, router]);
-  const targets = React.useContext(ShellTargets);
+    if (takeSignIn() || platformAdmin) {
+      router.replace(landingPathForRole(user?.role));
+    } else if (overviewTarget) {
+      router.replace(overviewTarget);
+    }
+  }, [isHydrating, isAuthenticated, platformAdmin, user?.role, overviewTarget, router]);
   const metrics = getUnifiedMetrics();
 
   // Role-based Navigation Tabs (Max 4-5 items per role)
@@ -349,7 +355,7 @@ export default function ShipDeConsoleApp() {
   }
 
   // The shell owns recovery when navigation is unavailable or has no grants.
-  if (noConsoleAccess || platformAdmin) return null;
+  if (noConsoleAccess || platformAdmin || overviewTarget) return null;
 
   return (
     <div className="min-h-screen bg-[#FDFCFB] text-slate-900 flex flex-col justify-between font-sans selection:bg-[#c23807] selection:text-white">
