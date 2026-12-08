@@ -13,6 +13,7 @@ import {
   MASTER_DISCREPANCIES,
   MASTER_CLAIMS,
   getUnifiedMetrics,
+  type UnifiedShipment,
 } from '@/services/unifiedDataStore';
 
 import { ShipmentListTab } from '@/components/ShipmentListTab';
@@ -151,6 +152,10 @@ export default function ShipDeConsoleApp() {
 
   // Modals
   const [createOrderOpen, setCreateOrderOpen] = useState(false);
+  const [sessionCreatedShipments, setSessionCreatedShipments] = useState<{
+    ownerKey: string;
+    items: UnifiedShipment[];
+  }>({ ownerKey: '', items: [] });
   const [uploadStatementOpen, setUploadStatementOpen] = useState(false);
   const [globalSearchOpen, setGlobalSearchOpen] = useState(false);
   const [selectedGlobalTracking, setSelectedGlobalTracking] = useState<string | null>(null);
@@ -184,6 +189,12 @@ export default function ShipDeConsoleApp() {
   const handleUpdateClaim = (updated: UIClaimItem) => {
     setClaims((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
   };
+
+  const currentOwnerKey = `${user?.id ?? ''}:${user?.merchant_id ?? ''}`;
+  const activeSessionShipments =
+    currentOwnerKey !== ':' && sessionCreatedShipments.ownerKey === currentOwnerKey
+      ? sessionCreatedShipments.items
+      : [];
 
   // Ctrl/Cmd+K belongs to page navigation; preserve entity search on Shift+K.
   useEffect(() => {
@@ -506,6 +517,7 @@ export default function ShipDeConsoleApp() {
                     setSelectedOrderId(null);
                     setSelectedOrderCode(null);
                   }}
+                  sessionShipments={activeSessionShipments}
                 />
               )}
 
@@ -638,6 +650,10 @@ export default function ShipDeConsoleApp() {
         isOpen={createOrderOpen}
         onClose={() => setCreateOrderOpen(false)}
         onOrderCreated={(newOrder) => {
+          setSessionCreatedShipments((prev) => ({
+            ownerKey: currentOwnerKey,
+            items: prev.ownerKey === currentOwnerKey ? [newOrder, ...prev.items] : [newOrder],
+          }));
           showToast(
             `Đã tạo vận đơn mới ${newOrder.tracking_code} (${newOrder.carrier_code}) và gửi sang hãng.`
           );
