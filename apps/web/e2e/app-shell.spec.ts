@@ -159,7 +159,7 @@ for (const width of [1440, 390]) {
 
     await action.click();
     await expect(page).toHaveURL(/\/orders\/new$/);
-    await expect(page.getByRole('heading', { name: 'Tạo đơn thủ công' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Tạo đơn', exact: true })).toBeVisible();
     await expect(page.getByLabel('Mã đơn nguồn')).toBeVisible();
     expect(errors).toEqual([]);
   });

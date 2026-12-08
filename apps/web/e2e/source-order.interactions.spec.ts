@@ -19,6 +19,9 @@ test('AC-SRC-01-11: an operator saves the form once and the order opens', async 
   await mount(page);
   const posts = await stubCreate(page, created);
   const form = await fillOrder(page);
+  await expect(page.getByTestId('order-summary')).toHaveText(
+    'DH-1001 · 2 mặt hàng · COD 450.000 ₫'
+  );
   expect(await new AxeBuilder({ page }).include('form').analyze()).toMatchObject({
     violations: [],
   });
@@ -62,9 +65,10 @@ test('blank and non-numeric inputs are marked before anything is sent', async ({
   await mount(page);
   const posts = await stubCreate(page, created);
   await page.getByLabel('Kho gửi').selectOption('');
-  await page.getByLabel('Tiền thu hộ COD (VND)').fill('12,5');
+  await page.getByLabel('COD (VND)').fill('12,5');
   await page.getByLabel('Số lượng').fill('1.5');
   await page.getByRole('button', { name: 'Lưu đơn' }).click();
+  await expect(page.getByLabel('Mã đơn nguồn')).toBeFocused();
   for (const label of [
     'Tôi xác nhận hàng gửi không thuộc danh mục hàng cấm.',
     'Mã đơn nguồn',
@@ -75,13 +79,13 @@ test('blank and non-numeric inputs are marked before anything is sent', async ({
     'Tỉnh/Thành phố',
     'Tên hàng 1',
     'Khối lượng (gram)',
-    'Tiền thu hộ COD (VND)',
+    'COD (VND)',
     'Số lượng',
-    'Bên trả phí vận chuyển',
+    'Bên trả phí',
   ])
     await expect(page.getByLabel(label)).toHaveAttribute('aria-invalid', 'true');
   await expect(page.getByTestId('order-submit-feedback')).toContainText('Đơn chưa được gửi');
-  await expect(page.getByLabel('Tiền thu hộ COD (VND)')).toHaveValue('12,5');
+  await expect(page.getByLabel('COD (VND)')).toHaveValue('12,5');
   expect(posts).toHaveLength(0);
 });
 
@@ -201,6 +205,7 @@ test('AC-SRC-01-12: API field errors mark their inputs and every value stays', a
   await expect(feedback).toContainText('corr-400');
   await expect(feedback).toContainText('recipient.extra');
   await expect(form.getByLabel('Số điện thoại')).toHaveAttribute('aria-invalid', 'true');
+  await expect(form.getByLabel('Số điện thoại')).toBeFocused();
   await expect(form.getByLabel('Số lượng').nth(1)).toHaveAttribute('aria-invalid', 'true');
   await expect(form).toContainText('Nhập đủ dài, rộng, cao hoặc bỏ trống cả ba');
   await expect(form).toContainText('bắt đầu bằng 0 hoặc +84');
@@ -304,7 +309,7 @@ test('warehouse loading: forbidden, failure with retry, and empty scope', async 
   await page.getByRole('button', { name: 'Thử lại' }).click();
   await expect(page.getByTestId('no-warehouse')).toBeVisible();
   await expect(page.getByRole('form')).toHaveCount(0);
-  await page.getByRole('link', { name: 'Mở cài đặt kho hàng' }).click();
+  await page.getByRole('link', { name: 'Quản lý kho' }).click();
   await expect(page).toHaveURL(`${ORIGIN}/settings/warehouses`);
 });
 
