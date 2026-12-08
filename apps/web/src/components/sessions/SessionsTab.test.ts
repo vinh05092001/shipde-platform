@@ -75,8 +75,7 @@ async function runAsyncTests() {
     'SessionsTab must be mounted inside SessionsPage'
   );
   assert.ok(
-    pageHtml.includes('Quản Lý Phiên Đăng Nhập &amp; Thiết Bị') ||
-      pageHtml.includes('Quản Lý Phiên Đăng Nhập & Thiết Bị'),
+    pageHtml.includes('Phiên đăng nhập</h1>'),
     'SessionsTab header must render inside SessionsPage'
   );
   console.log('  PASS: SessionsTab successfully mounted from apps/web/src/app/sessions/page.tsx');

@@ -809,3 +809,8 @@ th {
     overflow-x: auto;
   }
 }
+
+/* Settings screens carry their own left sub-menu; drop the duplicate shell tab row there. */
+.shell-subnav:has(~ #shell-content [data-settings-frame]) {
+  display: none;
+}

@@ -1,29 +1,19 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import Link from 'next/link';
 import {
   UserCheck,
   UserPlus,
-  Smartphone,
   Trash2,
   Key,
   CheckCircle2,
   ShieldAlert,
-  Shield,
   Store,
-  Lock,
-  Eye,
   Sliders,
   Check,
   RotateCcw,
   Building2,
-  MapPin,
-  Plus,
-  Edit,
-  ChevronRight,
   Filter,
-  Layers,
   Mail,
   Phone,
   AlertCircle,
@@ -37,6 +27,7 @@ import { RoleItem, UserListItem } from '@shipde/contracts';
 import { useAuth } from '@/context/AuthContext';
 import { ShellPermissions } from '@/components/shell/AppShell';
 import { Sheet } from '@/components/ui/sheet';
+import { useDialogFocus } from '@/features/carriers/catalog/useDialogFocus';
 import {
   DEFAULT_QUERY,
   EDIT_ROLE_OPTIONS,
@@ -91,7 +82,7 @@ const USER_COLUMN_DATE = new Intl.DateTimeFormat('vi-VN', {
 });
 
 export const USERS_EMPTY_STATE_TEXT = 'Chưa có nhân viên nào trong cửa hàng';
-export const USERS_FORBIDDEN_TEXT = '403 — Không Có Quyền Truy Cập';
+export const USERS_FORBIDDEN_TEXT = 'Bạn không có quyền quản lý nhân viên';
 export const USERS_RETRY_LABEL = 'Thử lại';
 export const USERS_SCOPE_SUCCESS_TOAST = 'Đã cập nhật phạm vi quyền hạn thành công';
 export const USER_SUSPEND_SUCCESS_TOAST = 'Đã tạm dừng người dùng thành công';
@@ -294,17 +285,19 @@ export interface UserManagementTabProps {
   initialScopeLoading?: boolean;
   initialScopeErrorBody?: any;
   initialFieldErrors?: Record<string, string>;
-  initialActiveSubTab?: 'matrix' | 'stores' | 'members' | 'devices' | 'invitations';
-  initialSubTab?: 'matrix' | 'stores' | 'members' | 'devices' | 'invitations';
+  initialActiveSubTab?: 'members' | 'invitations';
+  initialSubTab?: 'members' | 'invitations';
+  /** Extra header actions rendered before "Mời nhân viên" (e.g. the user export launcher). */
+  headerActions?: React.ReactNode;
 }
 
 export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) => {
   const { token, user, logout } = useAuth();
   // FEAT-AUTH-05 B2: admin reset of another user's lost MFA factor (BR-AUTH-19).
   const mfaReset = useAdminMfaReset(token, logout);
-  const [activeSubTab, setActiveSubTab] = useState<
-    'matrix' | 'stores' | 'members' | 'devices' | 'invitations'
-  >(props.initialActiveSubTab ?? props.initialSubTab ?? 'members');
+  const [activeSubTab, setActiveSubTab] = useState<'members' | 'invitations'>(
+    props.initialActiveSubTab ?? props.initialSubTab ?? 'members'
+  );
   const [isInviteOpen, setIsInviteOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(
     props.initialToastMessage ?? null
@@ -426,14 +419,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
   });
   const [searchInput, setSearchInput] = useState<string>('');
   const [searchError, setSearchError] = useState<string | null>(null);
-  const [stores, setStores] = useState<StoreItem[]>(DEFAULT_STORES);
-
-  // Modal new store state
-  const [isNewStoreModalOpen, setIsNewStoreModalOpen] = useState(false);
-  const [newStoreName, setNewStoreName] = useState('');
-  const [newStoreCode, setNewStoreCode] = useState('');
-  const [newStoreAddress, setNewStoreAddress] = useState('');
-  const [newStorePhone, setNewStorePhone] = useState('0908889999');
+  const [stores] = useState<StoreItem[]>(DEFAULT_STORES);
 
   // Modal edit user state
   const [editingUser, setEditingUser] = useState<any | null>(props.initialEditingUser ?? null);
@@ -480,6 +466,10 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
 
   // Modal deactivate user state
   const [deactivatingUser, setDeactivatingUser] = useState<UserListItem | null>(null);
+  // Confirm dialogs keep focus inside, close on Escape and return focus to the row action.
+  const suspendDialogRef = useDialogFocus(!!suspendingUser, () => setSuspendingUser(null));
+  const activateDialogRef = useDialogFocus(!!activatingUser, () => setActivatingUser(null));
+  const deactivateDialogRef = useDialogFocus(!!deactivatingUser, () => setDeactivatingUser(null));
   const [deactivationReason, setDeactivationReason] = useState<string>('');
 
   const [mutationLoading, setMutationLoading] = useState<boolean>(false);
@@ -795,166 +785,6 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
     }
   };
 
-  // Modal new store state
-
-  // Live dynamic RBAC Roles state from GET /api/v1/roles (Finding 10 / SCR-USR-01)
-  const [liveRoles, setLiveRoles] = useState<RoleItem[]>([]);
-  const [matrixLoading, setMatrixLoading] = useState<boolean>(false);
-  const [matrixError, setMatrixError] = useState<string | null>(null);
-
-  // RBAC Granular Matrix State with Canonical Permission Codes (Finding 4 / Round 7 / BR-RBAC-06 / SCR-USR-01)
-  const [permissionsMatrix] = useState([
-    {
-      id: 'p_pii',
-      code: 'pii:unmask',
-      name: 'Mở che thông tin khách hàng (PII)',
-      feature: 'Mở che thông tin khách hàng (PII)',
-      rule: 'BR-42 · Ghi nhật ký Audit Trail bất biến khi xem SĐT/địa chỉ',
-    },
-    {
-      id: 'p_reattempt',
-      code: 'shipment:cancel_redeliver',
-      name: 'Hủy đơn và yêu cầu giao lại',
-      feature: 'Hủy đơn và yêu cầu giao lại (Cứu đơn)',
-      rule: 'CN-10 · L2 Execute / L1 Assist cứu đơn & giao lại',
-    },
-    {
-      id: 'p_discrepancy',
-      code: 'reconciliation:approve_rate_policy',
-      name: 'Phê duyệt chính sách đối soát',
-      feature: 'Phê duyệt chính sách đối soát',
-      rule: 'Phê duyệt 2 lớp (người duyệt tách biệt người tạo)',
-    },
-    {
-      id: 'p_close_period',
-      code: 'reconciliation:run_review_audit',
-      name: 'Chạy và đối chiếu kiểm toán',
-      feature: 'Chạy và đối chiếu kiểm toán',
-      rule: 'BR-11 / D1-D7 · Kích hoạt khớp 6 quy tắc và rà soát sai lệch cước/COD',
-    },
-    {
-      id: 'p_return_scan',
-      code: 'shipment:receive_return',
-      name: 'Nhận hàng hoàn và quét bằng chứng',
-      feature: 'Nhận hàng hoàn và quét bằng chứng',
-      rule: 'BR-40 / BR-36 · Quét hoàn ngoại tuyến SQLite & đối soát kiện trả',
-    },
-    {
-      id: 'p_api_config',
-      code: 'iam:shop_config',
-      name: 'Cấu hình cửa hàng',
-      feature: 'Cấu hình cửa hàng',
-      rule: 'BR-51 · Quyền quản trị kết nối Shop và biểu phí',
-    },
-    {
-      id: 'p_export_ledgers',
-      code: 'reconciliation:allocate_bank_receipt',
-      name: 'Phân bổ dòng tiền thực nhận',
-      feature: 'Phân bổ dòng tiền thực nhận',
-      rule: 'BR-45 · Khớp số tiền ngân hàng thực nhận vào kỳ đối soát',
-    },
-  ]);
-
-  // Fetch live roles from GET /api/v1/roles (Finding 10)
-  const fetchLiveRoles = useCallback(async () => {
-    setMatrixLoading(true);
-    setMatrixError(null);
-    try {
-      const token = typeof window !== 'undefined' ? localStorage.getItem('shipde_token') : null;
-      const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/json',
-      };
-      if (token) headers['Authorization'] = `Bearer ${token}`;
-      const res = await fetch(`${API_BASE}/api/v1/roles`, { headers });
-      if (!res.ok) {
-        const errJson = await res.json().catch(() => null);
-        throw new Error(errJson?.error?.message || 'Không thể tải danh sách vai trò từ máy chủ');
-      }
-      const json = await res.json();
-      if (json?.data?.roles) {
-        setLiveRoles(json.data.roles);
-      }
-    } catch (err: any) {
-      setMatrixError(err.message || 'Lỗi kết nối khi đồng bộ vai trò từ máy chủ');
-    } finally {
-      setMatrixLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (activeSubTab === 'matrix') {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- initial live roles fetch
-      void fetchLiveRoles();
-    }
-  }, [activeSubTab, fetchLiveRoles]);
-
-  // Active Device Sessions
-  const [deviceSessions, setDeviceSessions] = useState([
-    {
-      id: 'dev_01',
-      user_name: 'Nguyễn Văn An (Chủ Shop)',
-      device_name: 'MacBook Pro 16" (macOS 15.1 · Chrome 128)',
-      store_scope: 'Toàn hệ thống (4 Chi nhánh)',
-      ip_address: '118.69.182.10',
-      location: 'Quận 1, TP. Hồ Chí Minh',
-      last_active: 'Đang hoạt động',
-      is_current: true,
-    },
-    {
-      id: 'dev_02',
-      user_name: 'Trần Thị Hoa (CSKH)',
-      device_name: 'Windows 11 PC (Edge 127)',
-      store_scope: 'Chi Nhánh Quận 3 & Đà Nẵng',
-      ip_address: '14.232.208.45',
-      location: 'Quận 3, TP. Hồ Chí Minh',
-      last_active: '12 phút trước',
-      is_current: false,
-    },
-    {
-      id: 'dev_03',
-      user_name: 'Phạm Văn Kho (Thủ Kho)',
-      device_name: 'PDA Máy Quét Honeywell EDA51 (Android 11)',
-      store_scope: 'Kho Vận Tân Bình',
-      ip_address: '115.78.14.92',
-      location: 'Tân Bình, TP. Hồ Chí Minh',
-      last_active: '35 phút trước (Offline Sync)',
-      is_current: false,
-    },
-  ]);
-
-  const handleRevokeDevice = (deviceId: string, userName: string) => {
-    setDeviceSessions((prev) => prev.filter((d) => d.id !== deviceId));
-    setToastMessage(
-      `Đã thu hồi quyền truy cập của thiết bị [${userName}]. Mọi lệnh quét ngoại tuyến từ máy này sẽ bị từ chối.`
-    );
-    setTimeout(() => setToastMessage(null), 5000);
-  };
-
-  const handleCreateStore = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newStoreName || !newStoreCode) return;
-
-    const newStore: StoreItem = {
-      id: `store_${Date.now().toString().slice(-4)}`,
-      code: newStoreCode.toUpperCase(),
-      name: newStoreName,
-      address: newStoreAddress,
-      phone: newStorePhone,
-      manager: 'Nguyễn Văn An',
-      active_orders_count: 0,
-      status: 'ACTIVE',
-    };
-
-    setStores((prev) => [...prev, newStore]);
-    setIsNewStoreModalOpen(false);
-    setNewStoreName('');
-    setNewStoreCode('');
-    setNewStoreAddress('');
-    setToastMessage(`Đã thêm chi nhánh mới [${newStore.name}].`);
-    setTimeout(() => setToastMessage(null), 4000);
-  };
-
   return (
     <div className="w-full space-y-5">
       {/* Toast Feedback */}
@@ -976,30 +806,11 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
       )}
 
       {/* Header Bar */}
-      <div className="modern-card p-5 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <Shield className="w-5 h-5 text-blue-600 shrink-0" />
-              Quản lý nhân sự & phân quyền cửa hàng
-            </h2>
-            <span className="badge-ok text-xs">Phê duyệt 2 lớp</span>
-          </div>
-          <p className="text-xs text-slate-500 mt-1">
-            Phân quyền chi tiết theo từng người dùng, giới hạn phạm vi truy cập theo chi nhánh/kho,
-            và thu hồi thiết bị từ xa
-          </p>
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold text-slate-900">Nhân viên</h1>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => setIsNewStoreModalOpen(true)}
-            className="btn-secondary text-xs"
-          >
-            <Building2 className="w-3.5 h-3.5" />
-            <span>+ Thêm Chi Nhánh</span>
-          </button>
+          {props.headerActions}
           <button
             type="button"
             onClick={() => setIsInviteOpen(true)}
@@ -1008,38 +819,25 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
             title={isUsersForbidden ? 'Bạn không có quyền mời thành viên mới' : ''}
           >
             <UserPlus className="w-3.5 h-3.5" />
-            <span>+ Mời Thành Viên Mới</span>
+            <span>Mời nhân viên</span>
           </button>
         </div>
       </div>
 
-      {/* 5-SubTab Navigation */}
+      {/* Sub-tab navigation */}
       <div className="flex border-b border-slate-200 space-x-2 text-xs font-bold overflow-x-auto">
         {[
           {
             id: 'members',
-            label: '1. Phân Quyền Nhân Viên & Cửa Hàng',
+            label: 'Nhân viên',
             icon: UserCheck,
             count: serverTotal ?? undefined,
           },
           {
             id: 'invitations',
-            label: '2. Lời mời đội ngũ',
+            label: 'Lời mời',
             icon: Mail,
             count: invitations.length,
-          },
-          {
-            id: 'stores',
-            label: '3. Quản Lý Cửa Hàng / Chi Nhánh',
-            icon: Store,
-            count: stores.length,
-          },
-          { id: 'matrix', label: '4. Ma trận quyền nghiệp vụ', icon: Sliders },
-          {
-            id: 'devices',
-            label: '5. Phiên thiết bị & thu hồi từ xa',
-            icon: Smartphone,
-            count: deviceSessions.length,
           },
         ].map((tab) => {
           const Icon = tab.icon;
@@ -1220,13 +1018,12 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
               >
                 <div data-testid="users-forbidden-state">
                   <ShieldAlert className="w-10 h-10 text-amber-600 mx-auto" />
-                  <h4 className="font-bold text-sm text-slate-800">{USERS_FORBIDDEN_TEXT}</h4>
-                  <p className="text-xs text-slate-600 max-w-md mx-auto">
-                    Tài khoản của bạn ({user?.role || 'Người dùng'}) không có quyền Quản lý người
-                    dùng và vai trò (Manage users/roles - yêu cầu quyền{' '}
-                    <code>iam:manage_users</code>). Vui lòng liên hệ Chủ cửa hàng (OWNER) để được
-                    cấp quyền.
-                  </p>
+                  <h4
+                    className="font-bold text-sm text-slate-800"
+                    title="Cần quyền iam:manage_users"
+                  >
+                    {USERS_FORBIDDEN_TEXT}
+                  </h4>
                 </div>
               </div>
             )
@@ -2025,279 +1822,6 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
         </div>
       )}
 
-      {/* SUBTAB 2: STORES / BRANCHES MANAGEMENT */}
-      {activeSubTab === 'stores' && (
-        <div className="space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-            {stores.map((store) => (
-              <div
-                key={store.id}
-                className="modern-card p-5 space-y-3 flex flex-col justify-between"
-              >
-                <div className="space-y-2">
-                  <div className="flex justify-between items-start">
-                    <span className="font-mono font-bold text-xs px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200">
-                      {store.code}
-                    </span>
-                    <span className="badge-ok text-[10px]">Đang hoạt động</span>
-                  </div>
-                  <h4 className="font-bold text-slate-900 text-sm">{store.name}</h4>
-                  <div className="space-y-1 text-xs text-slate-500">
-                    <p className="flex items-center gap-1.5">
-                      <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                      <span className="truncate">{store.address}</span>
-                    </p>
-                    <p className="flex items-center gap-1.5 font-mono text-[11px]">
-                      <span>Hotline: {store.phone}</span>
-                    </p>
-                    <p className="text-slate-600">
-                      Quản lý: <strong>{store.manager}</strong>
-                    </p>
-                  </div>
-                </div>
-
-                <div className="pt-3 border-t border-slate-100 flex justify-between items-center text-xs">
-                  <span className="text-slate-500">Đơn hàng active:</span>
-                  <strong className="font-mono text-slate-900 font-bold">
-                    {store.active_orders_count.toLocaleString()} đơn
-                  </strong>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* SUBTAB 3: RBAC MATRIX */}
-      {activeSubTab === 'matrix' && (
-        <div className="space-y-4">
-          <div className="modern-card p-4 bg-slate-50/70 border border-slate-200 text-xs flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2 font-bold text-slate-900">
-                <ShieldAlert className="w-4 h-4 text-blue-600" />
-                <span>Bảo Vệ Tính Toàn Vẹn Quyền Hạn (Invariants Guard)</span>
-              </div>
-              <p className="text-slate-600 text-[11px] leading-relaxed">
-                Hệ thống thực thi nguyên tắc phân chia trách nhiệm (Segregation of Duties). Quy tắc{' '}
-                <strong>Phê duyệt 2 lớp</strong> khóa cứng không cho phép vai trò CSKH tự duyệt sai
-                lệch đối soát tài chính nhằm phòng ngừa gian lận.
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => void fetchLiveRoles()}
-                disabled={matrixLoading}
-                className="btn-secondary text-xs py-1.5 px-3 flex items-center gap-1.5 text-slate-700 bg-white border border-slate-300 hover:bg-slate-50"
-                title="Tải lại ma trận quyền từ API /roles"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${matrixLoading ? 'animate-spin' : ''}`} />
-                <span>Đồng bộ Live</span>
-              </button>
-              <Link
-                href="/settings/roles"
-                className="btn-secondary text-xs py-1.5 px-3 whitespace-nowrap flex items-center gap-1.5 font-semibold text-blue-600 hover:text-blue-700 bg-white border border-blue-200 shadow-sm"
-              >
-                <Sliders className="w-3.5 h-3.5" />
-                <span>Quản Lý Vai Trò Cửa Hàng →</span>
-              </Link>
-            </div>
-          </div>
-
-          {matrixLoading && liveRoles.length === 0 ? (
-            <div className="modern-card p-8 flex flex-col items-center justify-center gap-3 text-slate-500 text-xs">
-              <Loader2 className="w-5 h-5 animate-spin text-blue-600" />
-              <span className="font-medium">
-                Đang tải ma trận phân quyền từ máy chủ (GET /roles)...
-              </span>
-              <div className="w-full max-w-md space-y-2 pt-2 animate-pulse">
-                <div className="h-4 bg-slate-200 rounded w-3/4 mx-auto" />
-                <div className="h-4 bg-slate-100 rounded w-1/2 mx-auto" />
-              </div>
-            </div>
-          ) : matrixError && liveRoles.length === 0 ? (
-            <div className="modern-card p-6 bg-rose-50 border border-rose-200 text-rose-700 text-xs flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
-              <div className="flex items-center gap-2">
-                <AlertCircle className="w-5 h-5 text-rose-600 shrink-0" />
-                <div>
-                  <p className="font-bold">Không thể tải dữ liệu phân quyền</p>
-                  <p className="text-[11px] text-rose-600">{matrixError}</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => void fetchLiveRoles()}
-                className="btn-secondary text-xs py-1.5 px-3 bg-white border border-rose-300 text-rose-700 hover:bg-rose-100 font-semibold"
-              >
-                Thử lại
-              </button>
-            </div>
-          ) : liveRoles.length === 0 ? (
-            <div className="modern-card p-8 text-center text-slate-500 text-xs space-y-3">
-              <ShieldAlert className="w-8 h-8 text-slate-400 mx-auto" />
-              <p className="font-semibold text-slate-700">
-                Chưa có vai trò nào được cấu hình từ máy chủ
-              </p>
-              <button
-                type="button"
-                onClick={() => void fetchLiveRoles()}
-                className="btn-secondary text-xs py-1.5 px-3 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700"
-              >
-                Tải lại
-              </button>
-            </div>
-          ) : (
-            <div className="modern-card overflow-hidden">
-              <div className="p-3 bg-slate-50/50 border-b border-slate-200 flex items-center justify-between text-xs">
-                <div className="flex items-center gap-2">
-                  <span className="font-semibold text-slate-700">
-                    Mô hình phân quyền hoạt động:
-                  </span>
-                  <span className="badge-ok text-[11px]">
-                    Vai trò đang hoạt động: {liveRoles.length} vai trò (
-                    {liveRoles.filter((r) => !r.is_system).length} tùy chỉnh)
-                  </span>
-                </div>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse text-xs">
-                  <thead>
-                    <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-600 font-bold uppercase text-[11px] tracking-wider">
-                      <th className="py-3 px-4 w-1/3">Tính Năng & Nghiệp Vụ</th>
-                      <th className="py-3 px-4">Quy Tắc Ràng Buộc</th>
-                      {liveRoles.map((r) => (
-                        <th key={r.id} className="py-3 px-3 text-center whitespace-nowrap">
-                          <div className="flex flex-col items-center">
-                            <span className="font-bold text-slate-800">{r.name}</span>
-                            <span
-                              className={`text-[9px] font-medium px-1.5 py-0.2 rounded mt-0.5 ${
-                                r.is_system
-                                  ? 'bg-slate-100 text-slate-500'
-                                  : 'bg-blue-50 text-blue-600 border border-blue-200'
-                              }`}
-                            >
-                              {r.is_system ? 'Mặc định' : 'Tùy chỉnh'}
-                            </span>
-                          </div>
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {permissionsMatrix.map((row) => (
-                      <tr key={row.id} className="hover:bg-slate-50/80 transition">
-                        <td className="py-3 px-4">
-                          <div className="font-semibold text-slate-900">
-                            {row.name || row.feature}
-                          </div>
-                          <div className="text-[11px] font-mono text-blue-600 font-normal">
-                            {row.code}
-                          </div>
-                        </td>
-                        <td className="py-3 px-4 text-slate-500 font-mono text-[11px]">
-                          {row.rule}
-                        </td>
-                        {liveRoles.map((role) => {
-                          const hasPerm = (role.permissions || []).some(
-                            (p) => p.code === row.code || p.id === row.id
-                          );
-                          return (
-                            <td key={role.id} className="py-3 px-3 text-center">
-                              <span
-                                className={`w-6 h-6 mx-auto rounded-md inline-flex items-center justify-center ${
-                                  hasPerm
-                                    ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                                    : 'bg-slate-100 text-slate-400 border border-slate-200'
-                                }`}
-                                title={
-                                  hasPerm
-                                    ? `Được cấp quyền: ${role.name}`
-                                    : `Không có quyền: ${role.name}`
-                                }
-                              >
-                                {hasPerm ? (
-                                  <Check className="w-3.5 h-3.5 stroke-[3]" />
-                                ) : (
-                                  <X className="size-3.5" aria-hidden="true" />
-                                )}
-                              </span>
-                            </td>
-                          );
-                        })}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* SUBTAB 4: REMOTE DEVICE SESSIONS */}
-      {activeSubTab === 'devices' && (
-        <div className="space-y-4">
-          <div className="modern-card p-4 bg-slate-50/70 text-xs space-y-1">
-            <h4 className="font-bold text-slate-900 flex items-center gap-2">
-              <Smartphone className="w-4 h-4 text-blue-600" />
-              <span>Thu hồi quyền thiết bị từ xa</span>
-            </h4>
-            <p className="text-slate-600 text-[11px]">
-              Khi thiết bị PDA của nhân viên kho bị thất lạc, Chủ Shop có thể thu hồi phiên tức thì.
-              Máy bị thu hồi khi có mạng sẽ nhận mã <strong>401 device_revoked</strong> và bị hủy
-              quyền đồng bộ dữ liệu.
-            </p>
-          </div>
-
-          <div className="space-y-3">
-            {deviceSessions.map((session) => (
-              <div
-                key={session.id}
-                className="modern-card p-4 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3"
-              >
-                <div className="flex items-center gap-3.5">
-                  <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
-                    <Smartphone className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <strong className="text-slate-900 text-xs">{session.device_name}</strong>
-                      {session.is_current && (
-                        <span className="badge-ok text-[10px]">Thiết bị này</span>
-                      )}
-                    </div>
-                    <div className="text-[11px] text-slate-500 mt-0.5 space-x-2">
-                      <span>
-                        Người dùng: <strong>{session.user_name}</strong>
-                      </span>
-                      <span>·</span>
-                      <span>
-                        Chi nhánh: <strong>{session.store_scope}</strong>
-                      </span>
-                      <span>·</span>
-                      <span className="font-mono">
-                        IP: {session.ip_address} ({session.location})
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                {!session.is_current && (
-                  <button
-                    type="button"
-                    onClick={() => handleRevokeDevice(session.id, session.user_name)}
-                    className="btn-danger text-xs py-1.5"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>Thu Hồi Quyền (Revoke)</span>
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
       {/* MODAL: EDIT USER PERMISSIONS & SCOPES */}
       {editingUser && (
         <div
@@ -2590,14 +2114,23 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
           className="fixed inset-0 bg-slate-950/60 z-50 flex items-center justify-center p-4 animate-in fade-in"
           data-testid="suspend-user-modal"
         >
-          <div className="bg-white rounded-2xl border border-slate-200 max-w-md w-full p-6 space-y-4 shadow-2xl text-xs animate-in zoom-in-95">
+          <div
+            ref={suspendDialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="suspend-user-title"
+            tabIndex={-1}
+            className="bg-white rounded-2xl border border-slate-200 max-w-md w-full p-6 space-y-4 shadow-2xl text-xs animate-in zoom-in-95"
+          >
             <div className="flex justify-between items-center pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
                   <ShieldAlert className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="font-bold text-sm text-slate-900">Tạm Dừng Người Dùng</h3>
+                  <h3 id="suspend-user-title" className="font-bold text-sm text-slate-900">
+                    Tạm Dừng Người Dùng
+                  </h3>
                   <p className="text-[11px] text-slate-500 font-mono">
                     {suspendingUser.full_name} ({suspendingUser.email || suspendingUser.phone})
                   </p>
@@ -2672,14 +2205,23 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
           className="fixed inset-0 bg-slate-950/60 z-50 flex items-center justify-center p-4 animate-in fade-in"
           data-testid="activate-user-modal"
         >
-          <div className="bg-white rounded-2xl border border-slate-200 max-w-md w-full p-6 space-y-4 shadow-2xl text-xs animate-in zoom-in-95">
+          <div
+            ref={activateDialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="activate-user-title"
+            tabIndex={-1}
+            className="bg-white rounded-2xl border border-slate-200 max-w-md w-full p-6 space-y-4 shadow-2xl text-xs animate-in zoom-in-95"
+          >
             <div className="flex justify-between items-center pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
                   <RotateCcw className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="font-bold text-sm text-slate-900">Kích Hoạt Lại Người Dùng</h3>
+                  <h3 id="activate-user-title" className="font-bold text-sm text-slate-900">
+                    Kích Hoạt Lại Người Dùng
+                  </h3>
                   <p className="text-[11px] text-slate-500 font-mono">
                     {activatingUser.full_name} ({activatingUser.email || activatingUser.phone})
                   </p>
@@ -2764,14 +2306,21 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
           className="fixed inset-0 bg-slate-950/60 z-50 flex items-center justify-center p-4 animate-in fade-in"
           data-testid="deactivate-user-modal"
         >
-          <div className="bg-white rounded-2xl border border-slate-200 max-w-md w-full p-6 space-y-4 shadow-2xl text-xs animate-in zoom-in-95">
+          <div
+            ref={deactivateDialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="deactivate-user-title"
+            tabIndex={-1}
+            className="bg-white rounded-2xl border border-slate-200 max-w-md w-full p-6 space-y-4 shadow-2xl text-xs animate-in zoom-in-95"
+          >
             <div className="flex justify-between items-center pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center">
                   <Trash2 className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="font-bold text-sm text-slate-900">
+                  <h3 id="deactivate-user-title" className="font-bold text-sm text-slate-900">
                     Vô Hiệu Hóa Vĩnh Viễn Tài Khoản
                   </h3>
                   <p className="text-[11px] text-slate-500 font-mono">
@@ -2831,98 +2380,6 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                 <span>Xác Nhận Vô Hiệu Hóa</span>
               </button>
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* MODAL: CREATE NEW STORE */}
-      {isNewStoreModalOpen && (
-        <div className="fixed inset-0 bg-slate-950/60 z-50 flex items-center justify-center p-4 animate-in fade-in">
-          <div className="bg-white rounded-2xl border border-slate-200 max-w-md w-full p-6 space-y-4 shadow-2xl text-xs animate-in zoom-in-95">
-            <div className="flex justify-between items-center pb-3 border-b border-slate-100">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
-                  <Building2 className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="font-bold text-sm text-slate-900">
-                    Thêm Cửa Hàng / Chi Nhánh Mới
-                  </h3>
-                  <p className="text-[11px] text-slate-500">
-                    Mở rộng mạng lưới cửa hàng và kho vận
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsNewStoreModalOpen(false)}
-                className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center font-bold text-xs"
-              >
-                <X className="size-4" aria-hidden="true" />
-              </button>
-            </div>
-
-            <form onSubmit={handleCreateStore} className="space-y-3">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="font-bold text-slate-700 block mb-1">Mã Chi Nhánh:</label>
-                  <input
-                    type="text"
-                    value={newStoreCode}
-                    onChange={(e) => setNewStoreCode(e.target.value)}
-                    placeholder="HCM-BT"
-                    className="modern-input w-full font-mono uppercase font-bold text-xs"
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="font-bold text-slate-700 block mb-1">Số Hotline:</label>
-                  <input
-                    type="tel"
-                    value={newStorePhone}
-                    onChange={(e) => setNewStorePhone(e.target.value)}
-                    className="modern-input w-full font-mono text-xs"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="font-bold text-slate-700 block mb-1">Tên Cửa Hàng / Kho:</label>
-                <input
-                  type="text"
-                  value={newStoreName}
-                  onChange={(e) => setNewStoreName(e.target.value)}
-                  placeholder="Chi Nhánh Bình Thạnh - Kho Phụ"
-                  className="modern-input w-full text-xs"
-                  required
-                />
-              </div>
-
-              <div>
-                <label className="font-bold text-slate-700 block mb-1">Địa Chỉ Chi Tiết:</label>
-                <input
-                  type="text"
-                  value={newStoreAddress}
-                  onChange={(e) => setNewStoreAddress(e.target.value)}
-                  placeholder="345 Bạch Đằng, P.14, Bình Thạnh, HCM"
-                  className="modern-input w-full text-xs"
-                  required
-                />
-              </div>
-
-              <div className="pt-3 border-t border-slate-100 flex justify-end gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => setIsNewStoreModalOpen(false)}
-                  className="btn-secondary text-xs"
-                >
-                  Hủy
-                </button>
-                <button type="submit" className="btn-primary text-xs">
-                  Tạo Chi Nhánh
-                </button>
-              </div>
-            </form>
           </div>
         </div>
       )}

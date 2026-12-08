@@ -323,7 +323,7 @@ for (const viewport of VIEWPORTS) {
       await expect(page.getByTestId('user-count')).toHaveText('2');
 
       // Valid FEAT-USR-01 invitation entry action.
-      await page.getByRole('button', { name: '+ Mời Thành Viên Mới' }).click();
+      await page.getByRole('button', { name: 'Mời nhân viên' }).click();
       await expect(page.getByRole('heading', { name: 'Mời thành viên mới' })).toBeVisible();
       await captureEvidence(page, testInfo, `users-invite-modal-${viewport.name}`);
 
@@ -454,9 +454,9 @@ for (const viewport of VIEWPORTS) {
 
       await expect(page.getByTestId('users-forbidden-callout')).toBeVisible();
       await expect(
-        page.getByRole('heading', { name: '403 — Không Có Quyền Truy Cập' })
+        page.getByRole('heading', { name: 'Bạn không có quyền quản lý nhân viên' })
       ).toBeVisible();
-      await expect(page.getByRole('button', { name: '+ Mời Thành Viên Mới' })).toBeDisabled();
+      await expect(page.getByRole('button', { name: 'Mời nhân viên' })).toBeDisabled();
       await expect(page.getByTestId('users-table')).toHaveCount(0);
       expect(usersListCalls).toBe(0);
 

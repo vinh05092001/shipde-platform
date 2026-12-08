@@ -82,11 +82,7 @@ async function runTest() {
     loadingHtml.includes('animate-pulse'),
     'Loading state must render loading skeleton with animate-pulse'
   );
-  assert.ok(
-    loadingHtml.includes('Vai Trò &amp; Phân Quyền') ||
-      loadingHtml.includes('Vai Trò & Phân Quyền'),
-    'Loading state must render page header'
-  );
+  assert.ok(loadingHtml.includes('>Vai trò</h1>'), 'Loading state must render page header');
   assert.ok(
     !loadingHtml.includes('Bạn chỉ có quyền') && !loadingHtml.includes('iam:manage_users'),
     'Loading state must NOT render false forbidden callout before catalogue fetch completes (Finding 4 / Round 8)'
@@ -103,8 +99,8 @@ async function runTest() {
     'Forbidden state must render warning callout explaining iam:manage_users requirement'
   );
   assert.ok(
-    !forbiddenHtml.includes('Tạo vai trò mới'),
-    'Forbidden state must NOT show "Tạo vai trò mới" mutation action'
+    !forbiddenHtml.includes('Tạo vai trò'),
+    'Forbidden state must NOT show "Tạo vai trò" mutation action'
   );
 
   // 3. UI State: AUTHORIZED (actor has iam:manage_users)
@@ -114,7 +110,7 @@ async function runTest() {
     initialRoles: mockPayload,
   });
   assert.ok(
-    authorizedHtml.includes('Tạo vai trò mới'),
+    authorizedHtml.includes('Tạo vai trò'),
     'Authorized state must render "Tạo vai trò mới" button'
   );
   assert.ok(

@@ -12,10 +12,8 @@ export default function SessionsPage() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 relative" data-testid="sessions-page-wrapper">
-      <div className="max-w-[1600px] mx-auto px-4 sm:px-6 py-6">
-        <SessionsTab onToast={handleToast} />
-      </div>
+    <div className="relative" data-testid="sessions-page-wrapper">
+      <SessionsTab onToast={handleToast} />
 
       {toast && (
         <div
