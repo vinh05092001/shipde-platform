@@ -170,8 +170,6 @@ Password login, login OTP request and login OTP verification now await the rate 
 
 ## Sign-in journey UI polish (2026-12-08 follow-up)
 
-UI and copy only; login, OTP and MFA requests, responses and checks are unchanged. After a sign-in on `/`, Platform Admin opens `/admin` and shop roles open `/dashboard`; later visits to `/` keep the console. The login, OTP and MFA steps use a short H1 per step, verb-object buttons, errors that state the fix, input-linked MFA errors with focus, and a 200 ms step fade that respects reduced motion. Review notes and per-role landing evidence: `docs/ai-audit/ui-auth-flow-20261208.md`.
+UI and copy only; login, OTP and MFA requests, responses and checks are unchanged. After a sign-in on `/`, Platform Admin opens `/admin` and shop roles open `/dashboard`; later visits to `/` keep the console. The login, OTP and MFA steps use a short H1 per step, verb-object buttons, errors that state the fix, input-linked MFA errors with focus, and a 200 ms step fade that respects reduced motion. **Accessibility follow-up (2026-12-09).** Name the decorative sign-in arrows explicitly so the static accessibility scan distinguishes them from anchors. The icons retain aria-hidden. Static a11y, web typecheck, scoped lint, login Chromium 2/2, and terminal MFA Chromium 6/6 at 1440 and 390 px passed. Review notes and per-role landing evidence: `docs/ai-audit/ui-auth-flow-20261208.md`.
 
 **Verification.** `apps/web`: `bun test ./src/components/auth/landing.test.ts`, the stubbed login form suite and terminal MFA 6/6 at 1440 and 390 px, typecheck, Biome and Oxlint.
-
-**Accessibility follow-up (2026-12-09).** Name the decorative sign-in arrows explicitly so the static accessibility scan distinguishes them from anchors. The icons retain aria-hidden. Static a11y, web typecheck, scoped lint, login Chromium 2/2, and terminal MFA Chromium 6/6 at 1440 and 390 px passed.
