@@ -47,6 +47,11 @@ import {
 
 export const ShellTargets = React.createContext<readonly NavTarget[]>([]);
 export const ShellPermissions = React.createContext<readonly string[] | null>(null);
+/**
+ * False while /me or /roles failed or belongs to an older session. `ShellPermissions` is then
+ * `[]` as a placeholder, which is not proof of denial: gates and redirects must wait.
+ */
+export const ShellGrantsKnown = React.createContext<boolean>(true);
 
 export function ShellSkeleton() {
   return (
@@ -674,11 +679,15 @@ export function AppShell({
             </Link>
           </section>
         )}
-        <ShellPermissions.Provider value={navigation.token === token ? navigation.permissions : []}>
-          <ShellTargets.Provider value={navigation.token === token ? navigation.targets : []}>
-            {children}
-          </ShellTargets.Provider>
-        </ShellPermissions.Provider>
+        <ShellGrantsKnown.Provider value={navigation.token === token && !navigation.error}>
+          <ShellPermissions.Provider
+            value={navigation.token === token ? navigation.permissions : []}
+          >
+            <ShellTargets.Provider value={navigation.token === token ? navigation.targets : []}>
+              {children}
+            </ShellTargets.Provider>
+          </ShellPermissions.Provider>
+        </ShellGrantsKnown.Provider>
       </ShellChrome>
     </SidebarProvider>
   );

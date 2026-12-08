@@ -1,6 +1,14 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap');
 @import 'tailwindcss';
 
+/* Type steps for dense dashboards: meta labels stay >= 13px (AA), KPI figures 32px */
+@theme {
+  --text-meta: 13px;
+  --text-meta--line-height: 1.4;
+  --text-kpi: 32px;
+  --text-kpi--line-height: 1;
+}
+
 :root {
   /* ============================================================================
      Ship Dễ Brand Design Tokens (https://shipde.net/)
@@ -59,6 +67,47 @@
   --status-info-bg: #f8f7f6;
   --status-info-text: #0c1421;
   --status-info-border: #eae7e4;
+
+  /* Motion tokens (mirrored in components/ui/motion.ts): enter ease-out, exit ease-in, max 500ms */
+  --motion-fast: 120ms;
+  --motion-base: 200ms;
+  --motion-slow: 320ms;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in: cubic-bezier(0.7, 0, 0.84, 0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-fast: 0ms;
+    --motion-base: 0ms;
+    --motion-slow: 0ms;
+  }
+}
+
+/* Skeleton placeholder: same box as the content it stands in for; shimmer only with motion */
+.skeleton {
+  border-radius: 0.75rem;
+  background: var(--bg-subtle);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .skeleton {
+    background: linear-gradient(
+      90deg,
+      var(--bg-subtle) 0%,
+      var(--bg-hover) 50%,
+      var(--bg-subtle) 100%
+    );
+    background-size: 200% 100%;
+    animation: shipdeShimmer 1.2s linear infinite;
+  }
+}
+@keyframes shipdeShimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
 }
 
 body {

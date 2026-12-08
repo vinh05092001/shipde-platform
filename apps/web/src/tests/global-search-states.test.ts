@@ -1,6 +1,7 @@
 import * as assert from 'node:assert';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { SearchParamsContext } from 'next/dist/shared/lib/hooks-client-context.shared-runtime';
 import { GlobalSearchModal, GlobalSearchContent } from '@/components/GlobalSearchModal';
 import SearchPage, { SearchPageContent } from '@/app/search/page';
 import { ShipmentListTab } from '@/components/ShipmentListTab';
@@ -421,6 +422,27 @@ async function runGlobalSearchTestSuite() {
     !realOrderTabHtml.includes('data-testid="activated-order-not-found"'),
     'ShipmentListTab must not show not-found alert for existing order'
   );
+  const historicalSessionOrder = {
+    ...MASTER_SHIPMENTS[0],
+    id: 'session-shipment-history',
+    created_at: '2022-01-01T00:00:00Z',
+    order_code: 'ORD_SESSION_HISTORY',
+  };
+  const historicalOrderHtml = renderToStaticMarkup(
+    React.createElement(
+      SearchParamsContext.Provider,
+      { value: new URLSearchParams('period=today') },
+      React.createElement(ShipmentListTab, {
+        onOpenTrackingModal: () => {},
+        selectedOrderCode: historicalSessionOrder.order_code,
+        sessionShipments: [historicalSessionOrder],
+      })
+    )
+  );
+  assert.ok(
+    historicalOrderHtml.includes('data-testid="selected-order-ORD_SESSION_HISTORY"'),
+    'ShipmentListTab must show a selected in-session shipment outside the saved date window'
+  );
 
   // Missing order: must show real not-found state with recovery, never invent DELIVERED record
   const missingOrderTabHtml = renderToStaticMarkup(
@@ -442,9 +464,11 @@ async function runGlobalSearchTestSuite() {
     missingOrderTabHtml.includes('Quay lại danh sách'),
     'ShipmentListTab not-found banner must offer recovery action'
   );
+  // The legacy list reads only sample and in-session shipments, so a "Thử lại" button would
+  // re-run nothing; the banner offers the one action that changes the outcome (FEAT-COM-01).
   assert.ok(
-    missingOrderTabHtml.includes('Thử lại'),
-    'ShipmentListTab not-found banner must offer retry action'
+    !missingOrderTabHtml.includes('Thử lại'),
+    'ShipmentListTab not-found banner must not offer a retry that fetches nothing'
   );
   assert.ok(
     !missingOrderTabHtml.includes('data-selected="true"'),

@@ -520,7 +520,7 @@ test('360px sheet traps focus, closes with Escape and keeps the primary action r
   await sheet.getByRole('link', { name: 'Quản lý vận đơn', exact: true }).click();
   await expect(sheet).toBeHidden();
   await expect(page).toHaveURL(/view=shipments/);
-  const create = page.getByRole('button', { name: '+ Tạo Vận Đơn', exact: true });
+  const create = page.getByRole('button', { name: 'Tạo vận đơn', exact: true });
   await expect(create).toBeInViewport();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
   await screenshot(page, info, 'mobile-primary-action');
@@ -528,6 +528,15 @@ test('360px sheet traps focus, closes with Escape and keeps the primary action r
   await expect(
     page.getByRole('heading', { name: 'Tạo Vận Đơn Mới & So Sánh Cước Phí', exact: true })
   ).toBeVisible();
+});
+
+test('direct shipment routes respect the current navigation grants', async ({ page }) => {
+  await session(page, ['shipment:receive_return']);
+  await page.goto('/shipments?period=7d');
+  await expect(page.getByRole('heading', { name: 'Thiếu quyền', exact: true })).toBeVisible();
+  await page.goto('/?view=shipments&period=7d');
+  await expect(page.getByRole('heading', { name: 'Không có quyền xem vận đơn' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Vận đơn', exact: true })).toHaveCount(0);
 });
 
 test('loading, zero-permission and forbidden shells retain recovery', async ({ page }, info) => {
@@ -597,3 +606,38 @@ for (const status of [403, 503]) {
     expect(results.violations).toEqual([]);
   });
 }
+
+test('legacy exceptions link waits for grants before opening the workbox', async ({ page }) => {
+  await session(page, permissions, 503);
+  const workboxReads: string[] = [];
+  await page.route('**/api/v1/exceptions**', (route) => {
+    workboxReads.push(route.request().url());
+    return route.fulfill({ status: 503, json: {} });
+  });
+  await page.goto('/?view=exceptions&status=OPEN');
+  const alert = page.getByRole('alert').filter({ hasText: /điều hướng/ });
+  await expect(alert).toContainText('Không thể tải');
+  // Missing grants are not permissive: the shell keeps recovery and nothing is redirected or read.
+  await expect(page).toHaveURL(/\/\?view=exceptions&status=OPEN$/);
+  await expect(page.getByRole('heading', { name: 'Hộp việc ngoại lệ giao hàng' })).toHaveCount(0);
+  expect(workboxReads).toEqual([]);
+  await page.route('**/api/v1/roles', (route) =>
+    route.fulfill({
+      json: {
+        data: {
+          roles: [
+            {
+              id: 'shell-role',
+              is_system: false,
+              code: null,
+              permissions: [...permissions, 'shipment:track_exceptions'].map((code) => ({ code })),
+            },
+          ],
+        },
+      },
+    })
+  );
+  await alert.getByRole('button', { name: 'Thử lại', exact: true }).click();
+  await expect(page).toHaveURL(/\/exceptions\?status=OPEN$/);
+  await expect(page.getByRole('heading', { name: 'Hộp việc ngoại lệ giao hàng' })).toBeVisible();
+});

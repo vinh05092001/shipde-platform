@@ -40,7 +40,7 @@ export interface NavTarget {
 const targets: NavTarget[] = [
   {
     id: 'dashboard',
-    label: 'Bảng điều khiển tổng hợp',
+    label: 'Tổng hợp',
     href: '/?view=dashboard',
     group: 'Tổng quan',
     icon: LayoutDashboard,
@@ -53,7 +53,7 @@ const targets: NavTarget[] = [
   },
   {
     id: 'role-dashboard',
-    label: 'Tổng quan theo vai trò',
+    label: 'Tổng quan',
     href: '/dashboard',
     group: 'Tổng quan',
     icon: LayoutDashboard,
@@ -594,7 +594,8 @@ export function deriveBreadcrumbs(
     return [{ label: 'Ship Dễ', href: '/' }, { label: personal?.label ?? 'Trang hiện tại' }];
   return [
     { label: 'Ship Dễ', href: '/' },
-    { label: target.group },
+    // A target named like its group ("Tổng quan" › "Tổng quan") shows one crumb, not two.
+    ...(target.group !== target.label ? [{ label: target.group }] : []),
     { label: target.label, ...(target.href !== href ? { href: target.href } : {}) },
     ...(target.href !== href ? [{ label: 'Chi tiết' }] : []),
   ];

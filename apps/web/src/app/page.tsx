@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
-import { ShellPermissions, ShellTargets } from '@/components/shell/AppShell';
+import { ShellGrantsKnown, ShellPermissions, ShellTargets } from '@/components/shell/AppShell';
 import { overviewEntryRedirect } from '@/components/overview-entry';
 import { consoleResultDestination, legacyDestination } from '@/components/shell/legacy-destination';
 import { LoginView } from '@/components/auth/LoginView';
@@ -191,6 +191,7 @@ export default function ShipDeConsoleApp() {
 
   const shellPermissions = React.useContext(ShellPermissions);
   const noConsoleAccess = shellPermissions?.length === 0;
+  const grantsKnown = React.useContext(ShellGrantsKnown);
 
   // Ctrl/Cmd+K belongs to page navigation; preserve entity search on Shift+K.
   useEffect(() => {
@@ -211,6 +212,9 @@ export default function ShipDeConsoleApp() {
     !hasServerPerms || required.some((perm) => shellPermissions.includes(perm));
   const isPlatformAdmin = String(currentRole) === 'PLATFORM_ADMIN';
   const forbiddenNoticeFor = (tab: string) => {
+    if (tab === 'shipments' && !targets.some((target) => target.id === 'shipments')) {
+      return { title: 'Không có quyền xem vận đơn', body: 'Liên hệ chủ shop để được cấp quyền.' };
+    }
     if (tab === 'reconciliation' && !canViewTab(['reconciliation:run_review_audit'])) {
       return {
         title: 'Không có quyền truy cập đối soát',
@@ -249,8 +253,13 @@ export default function ShipDeConsoleApp() {
   };
   const viewForbiddenNotice = forbiddenNoticeFor(activeTab);
   // A forbidden legacy view keeps its own notice; a permitted one opens the live screen.
+  // Missing or stale grants arrive as [] while the shell recovers: wait for known grants
+  // instead of treating the empty list as permissive.
+  const grantsLoaded = grantsKnown && !noConsoleAccess;
   const openLegacyTarget =
-    legacyTarget && !forbiddenNoticeFor(searchParams.get('view') ?? '') ? legacyTarget : null;
+    grantsLoaded && legacyTarget && !forbiddenNoticeFor(searchParams.get('view') ?? '')
+      ? legacyTarget
+      : null;
   useEffect(() => {
     if (isAuthenticated && !platformAdmin && openLegacyTarget) router.replace(openLegacyTarget);
   }, [isAuthenticated, platformAdmin, openLegacyTarget, router]);
@@ -372,7 +381,11 @@ export default function ShipDeConsoleApp() {
                 <ShipmentListTab
                   onOpenTrackingModal={(code) => setSelectedGlobalTracking(code)}
                   onNavigateToTab={(tab) => setActiveTab(tab)}
-                  onCreateOrder={() => setCreateOrderOpen(true)}
+                  onCreateOrder={
+                    targets.some((target) => target.id === 'source-order-new')
+                      ? () => setCreateOrderOpen(true)
+                      : undefined
+                  }
                   userRole={user?.role || 'OWNER'}
                   selectedOrderId={selectedOrderId}
                   selectedOrderCode={selectedOrderCode}
