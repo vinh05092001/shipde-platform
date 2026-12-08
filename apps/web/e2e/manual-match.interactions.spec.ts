@@ -1,6 +1,13 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
-import { allow, failure, registerLedgerHarness, SECRET, serve } from './cod-ledger-harness';
+import {
+  allow,
+  failure,
+  problems,
+  registerLedgerHarness,
+  SECRET,
+  serve,
+} from './cod-ledger-harness';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -182,12 +189,15 @@ test('supports arrow, Home, and End keyboard navigation across queue mode tabs',
   page,
 }) => {
   const statesRequested: string[] = [];
-  allow(page);
+  let releaseInitialRead!: () => void;
+  const initialRead = new Promise<void>((resolve) => (releaseInitialRead = resolve));
+  problems.get(page)!.aborts = true;
   await serve(
     page,
-    (url) => {
+    async (url) => {
       const state = url.searchParams.get('state') ?? 'OPEN';
       statesRequested.push(state);
+      if (statesRequested.length === 1 && state === 'OPEN') await initialRead;
       return {
         status: 200,
         json: {
@@ -211,9 +221,27 @@ test('supports arrow, Home, and End keyboard navigation across queue mode tabs',
   await expect(openTab).toHaveAttribute('aria-selected', 'true');
   await expect(openTab).toHaveAttribute('tabindex', '0');
   await expect(linkedTab).toHaveAttribute('tabindex', '-1');
+  await expect.poll(() => statesRequested).toEqual(['OPEN']);
 
   await openTab.focus();
-  await page.keyboard.press('ArrowRight');
+  try {
+    const [aborted] = await Promise.all([
+      page.waitForEvent('requestfailed', {
+        predicate: (request) => {
+          const url = new URL(request.url());
+          return (
+            request.method() === 'GET' &&
+            url.pathname.endsWith('/match-queue') &&
+            url.searchParams.get('state') === 'OPEN'
+          );
+        },
+      }),
+      page.keyboard.press('ArrowRight'),
+    ]);
+    expect(aborted.failure()?.errorText).toBe('net::ERR_ABORTED');
+  } finally {
+    releaseInitialRead();
+  }
   await expect(linkedTab).toBeFocused();
   await expect(linkedTab).toHaveAttribute('aria-selected', 'true');
   await expect(linkedTab).toHaveAttribute('tabindex', '0');
@@ -230,6 +258,9 @@ test('supports arrow, Home, and End keyboard navigation across queue mode tabs',
   await page.keyboard.press('Home');
   await expect(openTab).toBeFocused();
   await expect(openTab).toHaveAttribute('aria-selected', 'true');
+  await expect(
+    page.getByRole('heading', { name: 'Các dòng cần khớp thủ công (OPEN)' })
+  ).toBeVisible();
 
   expect(statesRequested).toContain('LINKED');
 });
