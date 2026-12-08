@@ -103,14 +103,25 @@ test('looks up normalized waybill, paginates older events via cursor, and passes
     { match: API_MATCH }
   );
 
+  const input = page.getByLabel('Mã vận đơn', { exact: true });
+  await page.locator('button[type="submit"]').click();
+  await expect(input).toHaveAttribute('aria-invalid', 'true');
+  await expect(input).toBeFocused();
+  await input.fill('!invalid');
+  await page.locator('button[type="submit"]').click();
+  await expect(input).toHaveAccessibleDescription(/128/);
+  expect(seenUrls).toEqual([]);
   await page.getByLabel('Mã vận đơn', { exact: true }).fill(' ghn-2026-001 ');
-  await page.getByLabel('Hãng vận chuyển (tuỳ chọn)').selectOption('GHN');
-  await page.getByRole('button', { name: 'Tra cứu hành trình' }).click();
+  await page.getByLabel('Hãng vận chuyển').selectOption('GHN');
+  await page.getByRole('button', { name: 'Tra vận đơn' }).click();
 
   await expect(page.getByTestId('waybill-tracking-result')).toBeVisible();
   await expect(page.getByTestId('waybill-tracking-code')).toHaveText('GHN-2026-001');
   await expect(page.getByTestId('waybill-recorded-mismatch')).toContainText('Đang lấy hàng');
   await expect(page.getByTestId(`tracking-event-${EVENT_1}`)).toBeVisible();
+  await expect(page.getByTestId('tracking-events').locator('[aria-current="step"]')).toHaveCount(1);
+  await expect(page.getByTestId('waybill-tracking-result')).not.toContainText(ORDER_ID);
+  await expect(page.getByTestId('waybill-tracking-result')).not.toContainText('corr-wb-1');
   expect(seenUrls[0]).toContain('/api/v1/tracking/waybills/GHN-2026-001?carrier=GHN');
 
   await page.getByTestId('waybill-load-more').click();
@@ -138,11 +149,11 @@ test('shows clean 404, 403, and 401 states without echoing raw server text', asy
   );
 
   await page.getByLabel('Mã vận đơn', { exact: true }).fill('GHN-MISSING');
-  await page.getByRole('button', { name: 'Tra cứu hành trình' }).click();
+  await page.getByRole('button', { name: 'Tra vận đơn' }).click();
   await expect(page.getByTestId('waybill-not-found')).toBeVisible();
   await expect(page.getByText(SECRET)).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Tra cứu hành trình' }).click();
+  await page.getByRole('button', { name: 'Tra vận đơn' }).click();
   await expect(
     page.getByText(
       'Vai trò của bạn chưa được cấp quyền theo dõi vận đơn và ngoại lệ (shipment:track_exceptions).'
@@ -150,7 +161,7 @@ test('shows clean 404, 403, and 401 states without echoing raw server text', asy
   ).toBeVisible();
   await expect(page.getByText(SECRET)).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Tra cứu hành trình' }).click();
+  await page.getByRole('button', { name: 'Tra vận đơn' }).click();
   await expect(page.getByTestId('signed-out')).toBeVisible();
   await expect(page.getByText(SECRET)).toHaveCount(0);
 });
@@ -169,7 +180,7 @@ test('an empty lookup marks, describes and focuses the waybill field without sen
   );
 
   const input = page.getByLabel('Mã vận đơn', { exact: true });
-  await page.getByRole('button', { name: 'Tra cứu hành trình' }).click();
+  await page.getByRole('button', { name: 'Tra vận đơn' }).click();
   await expect(input).toHaveAttribute('aria-invalid', 'true');
   await expect(input).toHaveAttribute('aria-describedby', 'waybill-form-error');
   await expect(input).toBeFocused();
