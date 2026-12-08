@@ -32,6 +32,9 @@ type LoginMode =
   | 'MFA_ENROLLMENT_NOTICE';
 
 const RESEND_COOLDOWN_SECONDS = 60;
+const focusRing =
+  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--border-focus)';
+const loginInput = 'modern-input h-11 pl-10 text-base!';
 
 const STATUS_TITLE: Record<string, string> = {
   AUTH_PENDING_VERIFICATION: 'Tài khoản chưa xác thực',
@@ -77,10 +80,16 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
     maskedIdentifier?: string;
     channel?: string;
     expiresIn?: number;
+    resent?: boolean;
   } | null>(null);
   const [otpCode, setOtpCode] = useState('');
   const [resendCooldown, setResendCooldown] = useState(0);
   const [resendBusy, setResendBusy] = useState(false);
+  const requestInFlight = useRef(false);
+  const accountRef = useRef<HTMLInputElement>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
+  const codeRef = useRef<HTMLInputElement>(null);
+  const returningToCredentials = useRef(false);
 
   // MFA state
   const [mfaChallengeId, setMfaChallengeId] = useState<string | null>(null);
@@ -95,8 +104,14 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
   const activeChallengeRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (challengeExpired && mode === 'CREDENTIALS') expiredNoticeRef.current?.focus();
-  }, [challengeExpired, mode]);
+    if (statusBlock) return;
+    if (mode === 'OTP_IDENTIFIER') accountRef.current?.focus();
+    if (mode === 'OTP_CODE') codeRef.current?.focus();
+    if (mode !== 'CREDENTIALS') return;
+    if (challengeExpired) expiredNoticeRef.current?.focus();
+    else if (returningToCredentials.current) accountRef.current?.focus();
+    returningToCredentials.current = false;
+  }, [challengeExpired, mode, statusBlock]);
 
   useEffect(() => {
     if (resendCooldown <= 0) return undefined;
@@ -108,6 +123,25 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
     setErrorMsg(null);
     setInfoMsg(null);
     setChallengeExpired(false);
+  };
+
+  const changeAccount = (value: string) => {
+    setAccount(value);
+    if (value.trim() && fieldError?.account) {
+      setFieldError((errors) => ({ ...errors, account: undefined }));
+    }
+  };
+
+  // The ref also guards two submissions before React renders the disabled controls.
+  const runRequest = async <T,>(request: () => Promise<T>, setBusy: (busy: boolean) => void) => {
+    requestInFlight.current = true;
+    setBusy(true);
+    try {
+      return await request();
+    } finally {
+      requestInFlight.current = false;
+      setBusy(false);
+    }
   };
 
   /**
@@ -131,17 +165,19 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
 
   const handlePasswordLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading || requestInFlight.current) return;
     resetMessages();
 
     const nextField: { account?: string; password?: string } = {};
     if (!account.trim()) nextField.account = 'Vui lòng nhập email hoặc số điện thoại.';
     if (!password) nextField.password = 'Vui lòng nhập mật khẩu.';
-    setFieldError(Object.keys(nextField).length ? nextField : null);
-    if (Object.keys(nextField).length) return;
-
-    setLoading(true);
-    const res = await login(account.trim(), password, rememberMe);
-    setLoading(false);
+    if (nextField.account || nextField.password) {
+      setFieldError(nextField);
+      (nextField.account ? accountRef : passwordRef).current?.focus();
+      return;
+    }
+    setFieldError(null);
+    const res = await runRequest(() => login(account.trim(), password, rememberMe), setLoading);
 
     if (res.success) return; // Session applied by AuthContext; the app shell re-renders.
 
@@ -175,6 +211,7 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
   };
 
   const handleStartOtp = () => {
+    if (loading || requestInFlight.current) return;
     resetMessages();
     setStatusBlock(null);
     setFieldError(null);
@@ -184,16 +221,16 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
 
   const handleRequestOtp = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (requestInFlight.current) return;
     resetMessages();
 
     if (!account.trim()) {
       setFieldError({ account: 'Vui lòng nhập email hoặc số điện thoại.' });
+      accountRef.current?.focus();
       return;
     }
     setFieldError(null);
-    setLoading(true);
-    const res = await requestLoginOtp(account.trim());
-    setLoading(false);
+    const res = await runRequest(() => requestLoginOtp(account.trim()), setLoading);
 
     if (res.success) {
       setOtpChallenge({
@@ -203,9 +240,6 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
       });
       setOtpCode('');
       setResendCooldown(RESEND_COOLDOWN_SECONDS);
-      setInfoMsg(
-        `Mã OTP đã được gửi đến ${res.maskedIdentifier || 'kênh đã xác thực của bạn'}. Mã có hiệu lực ${formatRetry(res.expiresIn || 300)}.`
-      );
       setMode('OTP_CODE');
       return;
     }
@@ -225,16 +259,16 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
 
   const handleVerifyOtp = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (requestInFlight.current) return;
     resetMessages();
 
     if (!/^\d{6}$/.test(otpCode.trim())) {
       setFieldError({ otp: 'Mã OTP gồm 6 chữ số.' });
+      codeRef.current?.focus();
       return;
     }
     setFieldError(null);
-    setLoading(true);
-    const res = await verifyLoginOtp(account.trim(), otpCode.trim());
-    setLoading(false);
+    const res = await runRequest(() => verifyLoginOtp(account.trim(), otpCode.trim()), setLoading);
 
     if (res.success) return; // Session applied by AuthContext; the app shell re-renders.
 
@@ -266,6 +300,7 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
       return;
     }
     setFieldError({ otp: res.error || 'Mã OTP không đúng. Vui lòng thử lại.' });
+    codeRef.current?.focus();
   };
 
   const handleVerifyMfaChallenge = async (e: React.FormEvent) => {
@@ -361,16 +396,21 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
   };
 
   const handleResendOtp = async () => {
+    if (resendCooldown > 0 || requestInFlight.current) return;
     resetMessages();
-    setResendBusy(true);
-    const res = await requestLoginOtp(account.trim());
-    setResendBusy(false);
+    const res = await runRequest(() => requestLoginOtp(account.trim()), setResendBusy);
 
     if (res.success) {
       setResendCooldown(RESEND_COOLDOWN_SECONDS);
-      setInfoMsg(
-        `Mã OTP mới đã được gửi đến ${res.maskedIdentifier || otpChallenge?.maskedIdentifier || 'kênh đã xác thực của bạn'}.`
-      );
+      setOtpChallenge({
+        maskedIdentifier: res.maskedIdentifier ?? otpChallenge?.maskedIdentifier,
+        channel: res.channel ?? otpChallenge?.channel,
+        expiresIn: res.expiresIn,
+        resent: true,
+      });
+      setFieldError(null);
+      setOtpCode('');
+      codeRef.current?.focus();
       return;
     }
     if (res.code === 'RATE_LIMITED') {
@@ -382,10 +422,9 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
   };
 
   const handleResendVerification = async () => {
+    if (requestInFlight.current) return;
     resetMessages();
-    setResendBusy(true);
-    const res = await resendVerification(account.trim(), 'email');
-    setResendBusy(false);
+    const res = await runRequest(() => resendVerification(account.trim(), 'email'), setResendBusy);
 
     if (res.success) {
       setInfoMsg(`Đã gửi lại liên kết xác thực đến ${account.trim()}.`);
@@ -395,6 +434,8 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
   };
 
   const handleBackToCredentials = () => {
+    if (requestInFlight.current) return;
+    returningToCredentials.current = true;
     resetMessages();
     setStatusBlock(null);
     setFieldError(null);
@@ -405,17 +446,26 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
     setMode('CREDENTIALS');
   };
 
+  const methodLocked = resendBusy || (loading && !mode.startsWith('MFA_'));
+  const subtitle =
+    mode === 'OTP_IDENTIFIER'
+      ? 'Nhập email hoặc số điện thoại đã đăng ký để nhận mã OTP.'
+      : mode === 'OTP_CODE'
+        ? 'Nhập mã OTP gồm 6 chữ số để đăng nhập.'
+        : 'Dùng email hoặc số điện thoại đã đăng ký.';
+
   return (
     <AuthLayout
       title="Đăng Nhập Ship Dễ"
-      subtitle="Dùng email hoặc số điện thoại đã đăng ký."
+      subtitle={subtitle}
       footer={
         <>
           Chưa có tài khoản?{' '}
           <button
             type="button"
             onClick={onSwitchToRegister}
-            className="text-(--primary) font-bold hover:underline cursor-pointer"
+            disabled={methodLocked}
+            className={`rounded-sm text-(--primary) font-bold hover:underline disabled:opacity-50 ${focusRing}`}
           >
             Đăng ký tài khoản mới
           </button>
@@ -458,6 +508,7 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
           <button
             type="button"
             onClick={handleBackToCredentials}
+            disabled={resendBusy}
             className="text-xs text-slate-500 font-semibold hover:text-slate-700 hover:underline"
           >
             ← Quay lại đăng nhập
@@ -505,7 +556,7 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
 
           {mode === 'CREDENTIALS' && (
             <>
-              <form onSubmit={handlePasswordLogin} className="space-y-4 text-sm">
+              <form onSubmit={handlePasswordLogin} className="grid gap-3.5 text-sm">
                 <div>
                   <label
                     htmlFor="login-account"
@@ -520,14 +571,19 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
                     />
                     <input
                       id="login-account"
+                      ref={accountRef}
+                      name="username"
                       type="text"
                       value={account}
-                      onChange={(e) => setAccount(e.target.value)}
+                      onChange={(e) => changeAccount(e.target.value)}
                       placeholder="email@cuahang.vn hoặc 09xx.xxx.xxx"
                       autoComplete="username"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      readOnly={loading}
                       aria-invalid={Boolean(fieldError?.account)}
                       aria-describedby={fieldError?.account ? 'login-account-error' : undefined}
-                      className="modern-input pl-10 h-11 text-sm font-medium"
+                      className={loginInput}
                     />
                   </div>
                   {fieldError?.account && (
@@ -542,20 +598,12 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
                 </div>
 
                 <div>
-                  <div className="flex justify-between items-center mb-1.5">
-                    <label
-                      htmlFor="login-password"
-                      className="text-sm font-semibold text-slate-800"
-                    >
-                      Mật khẩu
-                    </label>
-                    <Link
-                      href="/forgot-password"
-                      className="text-xs text-(--primary) font-semibold hover:underline"
-                    >
-                      Quên mật khẩu?
-                    </Link>
-                  </div>
+                  <label
+                    htmlFor="login-password"
+                    className="mb-1.5 block font-semibold text-slate-800"
+                  >
+                    Mật khẩu
+                  </label>
                   <div className="relative">
                     <Lock
                       className="w-4 h-4 text-slate-500 absolute left-3.5 top-3.5"
@@ -563,27 +611,36 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
                     />
                     <input
                       id="login-password"
+                      ref={passwordRef}
+                      name="password"
                       type={showPassword ? 'text' : 'password'}
                       value={password}
-                      onChange={(e) => setPassword(e.target.value)}
+                      onChange={(e) => {
+                        setPassword(e.target.value);
+                        if (e.target.value && fieldError?.password) {
+                          setFieldError((errors) => ({ ...errors, password: undefined }));
+                        }
+                      }}
                       placeholder="••••••••"
                       autoComplete="current-password"
+                      readOnly={loading}
                       aria-invalid={Boolean(fieldError?.password)}
                       aria-describedby={fieldError?.password ? 'login-password-error' : undefined}
-                      className="modern-input pl-10 pr-14 h-11 text-sm font-medium"
+                      className={`${loginInput} pr-20`}
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword(!showPassword)}
                       aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
                       aria-controls="login-password"
-                      className="absolute inset-y-0 right-0 grid min-w-11 place-items-center rounded-r-xl text-slate-600 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--border-focus)"
+                      className={`absolute inset-y-0 right-0 flex w-18 items-center justify-center gap-1 rounded-lg text-xs font-semibold text-slate-700 hover:text-(--primary) ${focusRing}`}
                     >
                       {showPassword ? (
                         <EyeOff className="w-4 h-4" aria-hidden="true" />
                       ) : (
                         <Eye className="w-4 h-4" aria-hidden="true" />
                       )}
+                      {showPassword ? 'Ẩn' : 'Hiện'}
                     </button>
                   </div>
                   {fieldError?.password && (
@@ -597,22 +654,33 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
                   )}
                 </div>
 
-                <div className="flex items-center justify-between pt-1">
-                  <label className="flex items-center gap-2 cursor-pointer">
+                <div className="flex flex-wrap items-center justify-between gap-x-2">
+                  <label className="flex min-h-8 cursor-pointer items-center gap-2">
                     <input
                       type="checkbox"
                       checked={rememberMe}
+                      disabled={loading}
                       onChange={(e) => setRememberMe(e.target.checked)}
-                      className="rounded border-slate-400 text-(--primary) focus:ring-(--primary) w-4 h-4"
+                      className={`size-4 rounded accent-(--primary) ${focusRing}`}
                     />
                     <span className="text-sm text-slate-700 font-medium">Ghi nhớ đăng nhập</span>
                   </label>
+                  <Link
+                    href="/forgot-password"
+                    aria-disabled={loading || undefined}
+                    onClick={(event) => {
+                      if (requestInFlight.current) event.preventDefault();
+                    }}
+                    className={`inline-flex min-h-8 items-center rounded-sm font-semibold text-(--primary) hover:underline aria-disabled:opacity-50 ${focusRing}`}
+                  >
+                    Quên mật khẩu?
+                  </Link>
                 </div>
 
                 <button
                   type="submit"
                   disabled={loading}
-                  className="btn-primary h-12 w-full justify-center text-sm font-bold"
+                  className={`btn-primary h-11 w-full justify-center ${focusRing}`}
                 >
                   {loading ? (
                     <span className="flex items-center gap-2">
@@ -628,28 +696,22 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
                 </button>
               </form>
 
-              <div className="relative my-4">
-                <div className="absolute inset-0 flex items-center">
-                  <div className="w-full border-t border-slate-200" />
-                </div>
-                <div className="relative flex justify-center text-xs">
-                  <span className="bg-white px-3 text-slate-600 font-semibold">hoặc</span>
-                </div>
+              <div className="border-t border-(--border-subtle) pt-4">
+                <button
+                  type="button"
+                  onClick={handleStartOtp}
+                  disabled={methodLocked}
+                  className={`btn-secondary h-11 w-full justify-center disabled:opacity-50 ${focusRing}`}
+                >
+                  <Smartphone className="size-4 text-slate-600" aria-hidden="true" />
+                  Đăng nhập bằng mã OTP
+                </button>
               </div>
-
-              <button
-                type="button"
-                onClick={handleStartOtp}
-                className="w-full flex items-center justify-center gap-2 h-11 rounded-xl border border-slate-300 bg-slate-50 text-sm font-semibold text-slate-800 hover:bg-slate-100 transition-colors cursor-pointer"
-              >
-                <Smartphone className="w-4 h-4 text-slate-600" aria-hidden="true" />
-                <span>Đăng nhập bằng mã OTP</span>
-              </button>
             </>
           )}
 
           {mode === 'OTP_IDENTIFIER' && (
-            <form onSubmit={handleRequestOtp} className="space-y-4 text-sm">
+            <form onSubmit={handleRequestOtp} className="grid gap-4 text-sm">
               <div>
                 <label
                   htmlFor="login-otp-account"
@@ -664,14 +726,19 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
                   />
                   <input
                     id="login-otp-account"
+                    ref={accountRef}
+                    name="username"
                     type="text"
                     value={account}
-                    onChange={(e) => setAccount(e.target.value)}
+                    onChange={(e) => changeAccount(e.target.value)}
                     placeholder="email@cuahang.vn hoặc 09xx.xxx.xxx"
                     autoComplete="username"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    readOnly={loading}
                     aria-invalid={Boolean(fieldError?.account)}
                     aria-describedby={fieldError?.account ? 'login-otp-account-error' : undefined}
-                    className="modern-input pl-10 h-11 text-sm font-medium"
+                    className={loginInput}
                   />
                 </div>
                 {fieldError?.account && (
@@ -687,12 +754,12 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
               <button
                 type="submit"
                 disabled={loading}
-                className="btn-primary w-full justify-center text-sm py-3 font-bold"
+                className={`btn-primary h-11 w-full justify-center ${focusRing}`}
               >
                 {loading ? (
                   <span className="flex items-center gap-2">
                     <Loader2 className="w-4 h-4 animate-spin" />
-                    Đang Gửi Mã...
+                    Đang gửi mã…
                   </span>
                 ) : (
                   'Gửi Mã OTP'
@@ -701,7 +768,8 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
               <button
                 type="button"
                 onClick={handleBackToCredentials}
-                className="w-full flex items-center justify-center gap-1.5 text-xs text-slate-500 font-semibold hover:text-slate-700 hover:underline"
+                disabled={methodLocked}
+                className={`flex min-h-9 items-center justify-center gap-1.5 rounded-md text-sm font-semibold text-slate-600 hover:underline disabled:opacity-50 ${focusRing}`}
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
                 Đăng nhập bằng mật khẩu
@@ -710,47 +778,77 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
           )}
 
           {mode === 'OTP_CODE' && (
-            <form onSubmit={handleVerifyOtp} className="space-y-4 text-xs">
-              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-600 leading-relaxed">
-                Nhập mã OTP gồm 6 chữ số đã được gửi đến{' '}
-                <span className="font-bold text-slate-800">
+            <form onSubmit={handleVerifyOtp} className="grid gap-4 text-sm">
+              <p
+                id="login-otp-delivery"
+                role="status"
+                className="rounded-lg bg-slate-50 px-3 py-2.5 leading-relaxed text-slate-700"
+              >
+                {otpChallenge?.resent ? 'Đã gửi lại mã' : 'Đã gửi mã'}
+                {otpChallenge?.channel === 'email' && ' qua email'}
+                {otpChallenge?.channel === 'phone' && ' qua SMS'} đến{' '}
+                <strong className="break-all font-semibold text-slate-900">
                   {otpChallenge?.maskedIdentifier || 'kênh đã xác thực của bạn'}
-                </span>
+                </strong>
+                .
                 {otpChallenge?.expiresIn
-                  ? ` (hiệu lực ${formatRetry(otpChallenge.expiresIn)})`
+                  ? ` Mã có hiệu lực ${formatRetry(otpChallenge.expiresIn)}.`
                   : ''}
-                . Mã chỉ dùng được một lần.
-              </div>
+              </p>
               <div>
-                <label className="text-xs font-bold text-slate-700 block mb-1.5">Mã OTP</label>
+                <label
+                  htmlFor="login-otp-code"
+                  className="mb-1.5 block font-semibold text-slate-800"
+                >
+                  Mã OTP
+                </label>
                 <div className="relative">
-                  <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
+                  <Lock
+                    className="absolute left-3.5 top-3.5 size-4 text-slate-500"
+                    aria-hidden="true"
+                  />
                   <input
+                    id="login-otp-code"
+                    name="otp"
+                    ref={codeRef}
                     type="text"
                     inputMode="numeric"
                     autoComplete="one-time-code"
                     maxLength={6}
                     value={otpCode}
-                    onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    onChange={(e) => {
+                      const digits = e.target.value.replace(/\D/g, '').slice(0, 6);
+                      setOtpCode(digits);
+                      if (digits.length === 6 && fieldError?.otp) setFieldError(null);
+                    }}
+                    readOnly={methodLocked}
+                    aria-invalid={Boolean(fieldError?.otp)}
+                    aria-describedby={
+                      fieldError?.otp ? 'login-otp-code-error' : 'login-otp-delivery'
+                    }
                     placeholder="••••••"
-                    className="modern-input pl-10 h-11 text-sm font-medium tracking-[0.4em]"
+                    className={`${loginInput} font-mono tracking-widest`}
                   />
                 </div>
                 {fieldError?.otp && (
-                  <p role="alert" className="text-[11px] text-rose-600 font-semibold mt-1.5">
+                  <p
+                    id="login-otp-code-error"
+                    role="alert"
+                    className="mt-1.5 text-xs font-semibold text-rose-700"
+                  >
                     {fieldError.otp}
                   </p>
                 )}
               </div>
               <button
                 type="submit"
-                disabled={loading}
-                className="btn-primary w-full justify-center text-sm py-3 font-bold"
+                disabled={methodLocked}
+                className={`btn-primary h-11 w-full justify-center ${focusRing}`}
               >
                 {loading ? (
                   <span className="flex items-center gap-2">
                     <Loader2 className="w-4 h-4 animate-spin" />
-                    Đang Xác Thực...
+                    Đang xác thực…
                   </span>
                 ) : (
                   <>
@@ -759,25 +857,27 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
                   </>
                 )}
               </button>
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                 <button
                   type="button"
                   onClick={handleResendOtp}
-                  disabled={resendBusy || resendCooldown > 0}
-                  className="text-xs text-[#c23807] font-semibold hover:underline disabled:text-slate-400 disabled:cursor-not-allowed disabled:no-underline"
+                  disabled={methodLocked || resendCooldown > 0}
+                  className={`min-h-9 rounded-sm text-sm font-semibold text-(--primary) hover:underline disabled:text-slate-500 disabled:no-underline ${focusRing}`}
                 >
                   {resendBusy
                     ? 'Đang gửi lại...'
                     : resendCooldown > 0
-                      ? `Gửi lại mã sau ${resendCooldown}s`
+                      ? `Gửi lại sau ${resendCooldown} giây`
                       : 'Gửi lại mã OTP'}
                 </button>
                 <button
                   type="button"
                   onClick={handleStartOtp}
-                  className="text-xs text-slate-500 font-semibold hover:text-slate-700 hover:underline"
+                  disabled={methodLocked}
+                  className={`inline-flex min-h-9 items-center gap-1.5 rounded-sm text-sm font-semibold text-slate-600 hover:underline disabled:opacity-50 ${focusRing}`}
                 >
-                  ← Dùng tài khoản khác
+                  <ArrowLeft className="size-3.5" aria-hidden="true" />
+                  Dùng tài khoản khác
                 </button>
               </div>
             </form>
