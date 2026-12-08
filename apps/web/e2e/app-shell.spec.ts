@@ -81,7 +81,7 @@ for (const [role, grants] of Object.entries(overviewRoles)) {
 
 test('signed-out root stays at / and shows sign-in', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByRole('button', { name: 'Đăng Nhập', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Đăng nhập', exact: true })).toBeVisible();
   await expect(page).toHaveURL(/\/$/);
 });
 
