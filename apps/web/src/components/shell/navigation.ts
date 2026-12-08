@@ -32,7 +32,7 @@ export interface NavTarget {
   icon: typeof Package;
   permissions: readonly string[];
   /** Shown by profile role instead of permission. The API still decides access. */
-  audience?: 'member' | 'OWNER';
+  audience?: 'member' | 'OWNER' | 'PLATFORM_ADMIN';
 }
 
 // Existing console tab destinations and canonical implemented settings routes.
@@ -469,6 +469,24 @@ const targets: NavTarget[] = [
     permissions: ['audit:view'],
   },
   {
+    id: 'admin-overview',
+    label: 'Tổng quan nền tảng',
+    href: '/admin',
+    group: 'Quản trị Ship Dễ',
+    icon: LayoutDashboard,
+    permissions: [],
+    audience: 'PLATFORM_ADMIN',
+  },
+  {
+    id: 'admin-shops',
+    label: 'Quản lý cửa hàng',
+    href: '/admin/shops',
+    group: 'Quản trị Ship Dễ',
+    icon: Store,
+    permissions: [],
+    audience: 'PLATFORM_ADMIN',
+  },
+  {
     id: 'notification-deliveries',
     label: 'Hàng đợi thông báo',
     href: '/admin/jobs/notification-deliveries',
@@ -484,6 +502,7 @@ const targets: NavTarget[] = [
  * notification center from the account menu (`personalTargets`).
  */
 export function getNavigation(permissions: readonly string[], role?: string): NavTarget[] {
+  if (role === 'PLATFORM_ADMIN') return targets.filter((t) => t.audience === role);
   if (!targets.some((t) => t.permissions.some((p) => permissions.includes(p)))) return [];
   return targets.filter((t) =>
     t.audience
@@ -500,6 +519,7 @@ export interface RoleConfiguration {
 }
 export interface ShellProfile {
   role: string;
+  merchant_id?: string | null;
   custom_role_id?: string | null;
 }
 export function resolveRolePermissions(

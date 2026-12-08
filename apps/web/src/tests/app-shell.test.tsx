@@ -36,6 +36,11 @@ assert(getNavigation(['iam:shop_config']).some(({ href }) => href === attachment
 assert(!getNavigation(['iam:shop_view']).some(({ href }) => href === attachmentSettings));
 assert(!targets.some((t) => t.id === 'settings' || t.id === 'claims'));
 assert.deepEqual(getNavigation([]), []);
+assert.deepEqual(
+  getNavigation([], 'PLATFORM_ADMIN').map((t) => t.href),
+  ['/admin', '/admin/shops']
+);
+assert(!getNavigation(['iam:shop_config'], 'OWNER').some((t) => t.href === '/admin'));
 const nav = renderToStaticMarkup(<ShellNavigation targets={targets} activeHref="/?view=returns" />);
 assert(nav.includes('aria-current="page"'));
 assert(!nav.includes('Cài Đặt'));
