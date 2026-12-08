@@ -38,7 +38,6 @@ import {
   deriveBreadcrumbs,
   getNavigation,
   personalTargets,
-  platformFinanceTarget,
   resolveRolePermissions,
   type Crumb,
   type NavTarget,
@@ -491,8 +490,7 @@ export function AppShell({
   defaultOpen: boolean;
   children: React.ReactNode;
 }) {
-  const { isAuthenticated, isHydrating, token, logout, user, merchant } = useAuth();
-  const platformSession = (user?.role as string) === 'PLATFORM_ADMIN' && merchant === null;
+  const { isAuthenticated, isHydrating, token, logout } = useAuth();
   const logoutInFlight = useRef(false);
   const [logoutPending, setLogoutPending] = useState(false);
   const [logoutUnconfirmed, setLogoutUnconfirmed] = useState(false);
@@ -555,25 +553,23 @@ export function AppShell({
     const load = async () => {
       try {
         const options = { headers: { Authorization: 'Bearer ' + token }, signal: abort.signal };
-        const [profileResponse, merchantRoles] = await Promise.all([
-          fetch(api + '/api/v1/me', options),
-          platformSession ? null : fetch(api + '/api/v1/roles', options),
-        ]);
+        const profileResponse = await fetch(api + '/api/v1/me', options);
         const profile: ShellProfile | undefined = profileResponse.ok
           ? (await profileResponse.json()).data
           : undefined;
-        if (
-          profile?.role === 'PLATFORM_ADMIN' &&
-          profile.merchant_id === null &&
-          profile.status?.trim().toLowerCase() === 'active'
-        ) {
+        if (profile?.role === 'PLATFORM_ADMIN') {
+          // Only an active, shopless platform session gets the platform menu; the API still decides.
+          const platformSession =
+            profile.merchant_id === null && profile.status?.trim().toLowerCase() === 'active';
           if (!abort.signal.aborted)
-            setNavigation({ token, permissions: [], targets: [platformFinanceTarget] });
+            setNavigation({
+              token,
+              permissions: [],
+              targets: platformSession ? getNavigation([], profile.role) : [],
+            });
           return;
         }
-        const rolesResponse =
-          merchantRoles ??
-          (profileResponse.ok ? await fetch(api + '/api/v1/roles', options) : profileResponse);
+        const rolesResponse = await fetch(api + '/api/v1/roles', options);
         if (!profileResponse.ok || !rolesResponse.ok) {
           if (!abort.signal.aborted)
             setNavigation({
@@ -588,7 +584,6 @@ export function AppShell({
             });
           return;
         }
-
         const roles = (await rolesResponse.json()).data.roles as RoleConfiguration[];
         if (!Array.isArray(roles) || !profile?.role) throw new Error('Invalid navigation response');
         const permissions = resolveRolePermissions(profile, roles);
@@ -605,7 +600,7 @@ export function AppShell({
     };
     void load();
     return () => abort.abort();
-  }, [isAuthenticated, token, retry, publicRoute, platformSession]);
+  }, [isAuthenticated, token, retry, publicRoute]);
   // Wrapping follows the session token, not the user object: the MFA setup-to-full
   // upgrade flips the user mid-flow and must never remount the active page.
   // The console route itself stays unframed until a full session exists so the

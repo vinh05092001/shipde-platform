@@ -1586,6 +1586,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/admin/overview': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Shop registry and account counts for platform administrators
+     * @description Shopless platform sessions only. Inclusive Asia/Ho_Chi_Minh calendar dates, up to 93 days. Weeks start on Monday. Only registration counts are windowed.
+     */
+    get: operations['getAdminOverview'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/admin/shops': {
     parameters: {
       query?: never;
@@ -6326,6 +6346,27 @@ export interface components {
         password_is_temporary: boolean;
       };
       meta?: components['schemas']['Meta'];
+    };
+    /** @description Counts by stored status or account role. An absent key has zero accounts or shops. */
+    AdminOverviewCounts: {
+      [key: string]: number;
+    };
+    AdminOverview: {
+      shops_by_status: components['schemas']['AdminOverviewCounts'];
+      users_by_role: components['schemas']['AdminOverviewCounts'];
+      registrations: {
+        /** Format: date */
+        start: string;
+        count: number;
+      }[];
+      shops: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+        users_by_role: components['schemas']['AdminOverviewCounts'];
+      }[];
+      /** Format: uuid */
+      next_after: string | null;
     };
     AdminListShopsResponse: {
       /** @example true */
@@ -17708,6 +17749,38 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       409: components['responses']['Error'];
+    };
+  };
+  getAdminOverview: {
+    parameters: {
+      query: {
+        from: string;
+        to: string;
+        group?: 'day' | 'week' | 'month';
+        after?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Platform totals and a page of at most ten shops */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            data: components['schemas']['AdminOverview'];
+            meta: components['schemas']['Meta'];
+          };
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   listAdminShops: {

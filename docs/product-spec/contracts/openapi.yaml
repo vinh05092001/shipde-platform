@@ -3005,6 +3005,33 @@ paths:
           $ref: '#/components/responses/Error'
         '409':
           $ref: '#/components/responses/Error'
+  /admin/overview:
+    get:
+      tags: [Admin]
+      operationId: getAdminOverview
+      summary: Shop registry and account counts for platform administrators
+      description: Shopless platform sessions only. Inclusive Asia/Ho_Chi_Minh calendar dates, up to 93 days. Weeks start on Monday. Only registration counts are windowed.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: from, in: query, required: true, schema: { type: string, format: date } }
+        - { name: to, in: query, required: true, schema: { type: string, format: date } }
+        - { name: group, in: query, schema: { type: string, enum: [day, week, month], default: day } }
+        - { name: after, in: query, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Platform totals and a page of at most ten shops
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data: { $ref: '#/components/schemas/AdminOverview' }
+                  meta: { $ref: '#/components/schemas/Meta' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
   /admin/shops:
     get:
       tags: [Admin]
@@ -15105,6 +15132,38 @@ components:
               type: boolean
         meta:
           $ref: '#/components/schemas/Meta'
+    AdminOverviewCounts:
+      type: object
+      description: Counts by stored status or account role. An absent key has zero accounts or shops.
+      additionalProperties: { type: integer, minimum: 0 }
+    AdminOverview:
+      type: object
+      additionalProperties: false
+      required: [shops_by_status, users_by_role, registrations, shops, next_after]
+      properties:
+        shops_by_status: { $ref: '#/components/schemas/AdminOverviewCounts' }
+        users_by_role: { $ref: '#/components/schemas/AdminOverviewCounts' }
+        registrations:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [start, count]
+            properties:
+              start: { type: string, format: date }
+              count: { type: integer, minimum: 0 }
+        shops:
+          type: array
+          maxItems: 10
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, name, users_by_role]
+            properties:
+              id: { type: string, format: uuid }
+              name: { type: string }
+              users_by_role: { $ref: '#/components/schemas/AdminOverviewCounts' }
+        next_after: { type: [string, 'null'], format: uuid }
     AdminListShopsResponse:
       type: object
       required:
