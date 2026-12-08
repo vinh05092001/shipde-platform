@@ -61,6 +61,7 @@ Local verification from this checkout:
 - `bun run test:interactions admin-finance.interactions --workers=1` ran four passing Chromium journeys. They cover loading, coverage states, failure and retry, keyboard focus, URL history, empty-month recovery, and replacement or expiry of the session.
 - Screenshots are in `C:/Users/gumac/AI/shipde-ops/shots/1208-wave/admin-finance/{before,after}-{1440,390}.png`. Both widths passed the overflow check and the WCAG A/AA Axe scan.
 - The OpenAPI contract generated and checked without drift after the merge with #1316.
+- AC6 month navigation regression (2026-12-09). A delayed February response reproduced the hosted failure when the test switched to April after checking only the month field. Waiting for February's unpriced state passed with the same delay. All four Chromium journeys passed with strict request-failure checks enabled.
 
 ## Business outcome
 

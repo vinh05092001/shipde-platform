@@ -40,7 +40,7 @@ export interface NavTarget {
 const targets: NavTarget[] = [
   {
     id: 'dashboard',
-    label: 'Bảng điều khiển tổng hợp',
+    label: 'Tổng hợp',
     href: '/?view=dashboard',
     group: 'Tổng quan',
     icon: LayoutDashboard,
@@ -53,7 +53,7 @@ const targets: NavTarget[] = [
   },
   {
     id: 'role-dashboard',
-    label: 'Tổng quan theo vai trò',
+    label: 'Tổng quan',
     href: '/dashboard',
     group: 'Tổng quan',
     icon: LayoutDashboard,
@@ -594,8 +594,26 @@ export function deriveBreadcrumbs(
     return [{ label: 'Ship Dễ', href: '/' }, { label: personal?.label ?? 'Trang hiện tại' }];
   return [
     { label: 'Ship Dễ', href: '/' },
-    { label: target.group },
+    // A target named like its group ("Tổng quan" › "Tổng quan") shows one crumb, not two.
+    ...(target.group !== target.label ? [{ label: target.group }] : []),
     { label: target.label, ...(target.href !== href ? { href: target.href } : {}) },
     ...(target.href !== href ? [{ label: 'Chi tiết' }] : []),
   ];
+}
+
+export type SectionIndex = 'orders' | 'shipments' | 'returns' | 'reconciliation';
+
+/** Canonical destination for a section index route, chosen from the session's permitted targets. */
+export function sectionDestination(section: SectionIndex, permitted: readonly NavTarget[]) {
+  const preferred = {
+    orders: ['shipments', 'source-order-new'],
+    shipments: ['shipments', 'shipment-labels'],
+    returns: ['expected-returns', 'returns'],
+    reconciliation: ['cod-dashboard', 'reconciliation'],
+  };
+  for (const id of preferred[section]) {
+    const target = permitted.find((item) => item.id === id);
+    if (target) return target.href;
+  }
+  return permitted.find((item) => item.href.startsWith(`/${section}/`))?.href;
 }

@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 import {
   buildBundle,
   dashboardFailure,
@@ -26,9 +26,10 @@ test.afterEach(async ({ page }) => {
   await expect(page.getByText(SERVER_TEXT)).toHaveCount(0);
 });
 
-test('AC-DASH-01-07: owner view renders all authorized sections, scope, alerts, /exceptions drill-down and zero axe violations', async ({
+test('AC-DASH-01-07: owner view shows one header row, four KPI tiles (three linked), no lookup id and zero axe violations', async ({
   page,
 }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   h.answers = [
     dashboardOk({
       scope: 'SHOP',
@@ -38,42 +39,120 @@ test('AC-DASH-01-07: owner view renders all authorized sections, scope, alerts, 
       cid: 'corr-owner-1',
     }),
   ];
-  await openPage(page, script, h);
+  await openPage(page, script, h, { permissions: ['order:view', 'order:view_create'] });
 
-  await expect(page.getByTestId('role-dashboard-ready')).toBeVisible();
-  await expect(page.getByTestId('role-dashboard-business-date')).toContainText('05/12/2026');
+  const ready = page.getByTestId('role-dashboard-ready');
+  await expect(ready).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Tổng quan');
   await expect(page.getByTestId('role-dashboard-scope')).toContainText('Toàn shop');
+  await expect(page.getByTestId('role-dashboard-evaluated-at')).toHaveText('Cập nhật 12:30');
+  await expect(page.getByTestId('role-dashboard-create-order')).toHaveAttribute(
+    'href',
+    '/orders/new'
+  );
+  // Lookup id is for errors only
+  await expect(page.getByText('corr-owner-1')).toHaveCount(0);
+  await expect(page.getByText('Mã tra cứu')).toHaveCount(0);
+
   await expect(page.getByTestId('role-dashboard-orders-created_today')).toHaveText('14');
-  await expect(page.getByTestId('role-dashboard-orders-created_last_7_days')).toHaveText('120');
   await expect(page.getByTestId('role-dashboard-exceptions-open')).toHaveText('6');
   await expect(page.getByTestId('role-dashboard-exceptions-overdue')).toHaveText('2');
-  await expect(page.getByTestId('role-dashboard-exceptions-due_soon')).toHaveText('1');
-  await expect(page.getByTestId('role-dashboard-exceptions-opened_today')).toHaveText('3');
   await expect(page.getByTestId('role-dashboard-returns-expected')).toHaveText('4');
-  await expect(page.getByTestId('role-dashboard-returns-received_today')).toHaveText('1');
-
-  const drillDown = page.getByTestId('role-dashboard-exceptions-drill-down');
-  await expect(drillDown).toHaveAttribute('href', '/exceptions');
-  const ready = page.getByTestId('role-dashboard-ready');
-  await expect(ready.getByRole('link')).toHaveCount(1);
-  await expect(ready.getByRole('heading', { level: 2 })).toHaveText([
-    'Ngoại lệ giao hàng',
-    'Hàng hoàn',
-    'Đơn hàng mới',
+  await expect(page.getByRole('group', { name: 'Đơn hôm nay: 14. 7 ngày: 120' })).toBeVisible();
+  await expect(ready.getByRole('link')).toHaveText([
+    /^Ngoại lệ mở.*Mới hôm nay: 3$/,
+    /^Quá hạn.*Hạn < 4 giờ: 1$/,
+    /^Hoàn chờ nhận.*Nhận hôm nay: 1$/,
+    'Xử lý ngoại lệ',
   ]);
-  await expect(ready.getByRole('region', { name: 'Ngoại lệ giao hàng' }).locator('dt')).toHaveText([
-    'Quá hạn xử lý',
-    'Đến hạn trong 4 giờ',
-    'Đang mở',
-    'Phát sinh hôm nay',
-  ]);
-  await expect(page.getByTestId('role-dashboard-orders-drill-down')).toHaveCount(0);
-  await expect(page.getByTestId('role-dashboard-returns-drill-down')).toHaveCount(0);
-
+  await expect(page.getByRole('link', { name: /^Quá hạn 2\. Hạn < 4 giờ: 1$/ })).toHaveAttribute(
+    'href',
+    '/exceptions'
+  );
+  await expect(
+    page.getByRole('link', { name: /^Hoàn chờ nhận 4\. Nhận hôm nay: 1$/ })
+  ).toHaveAttribute('href', '/returns/expected');
+  await expect(page.getByTestId('role-dashboard-exceptions-drill-down')).toHaveAttribute(
+    'href',
+    '/exceptions'
+  );
   const axe = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
     .analyze();
   expect(axe.violations).toEqual([]);
+});
+
+test('AC-DASH-01-07: period chips live in the URL: deep link, clear to default and Back, without refetching', async ({
+  page,
+}) => {
+  h.answers = [dashboardOk({ orders: { created_today: 14, created_last_7_days: 120 } })];
+  await openPage(page, script, h, { startUrl: '/dashboard?period=7d&keep=1' });
+
+  // Deep link: the URL period is applied on first paint
+  await expect(page.getByTestId('role-dashboard-period-7d')).toHaveAttribute(
+    'aria-pressed',
+    'true'
+  );
+  await expect(page.getByTestId('role-dashboard-orders-created_last_7_days')).toHaveText('120');
+  await expect(page.getByTestId('role-dashboard-tile-orders')).toContainText('Đơn 7 ngày');
+
+  // Back to the default clears the param and keeps the others
+  await page.getByTestId('role-dashboard-period-today').click();
+  await expect(page).toHaveURL(/\/dashboard\?keep=1$/);
+  await expect(page.getByTestId('role-dashboard-orders-created_today')).toHaveText('14');
+
+  // Change, then browser Back restores the previous period
+  await page.getByTestId('role-dashboard-period-7d').click();
+  await expect(page).toHaveURL(/\/dashboard\?keep=1&period=7d$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/dashboard\?keep=1$/);
+  await expect(page.getByTestId('role-dashboard-period-today')).toHaveAttribute(
+    'aria-pressed',
+    'true'
+  );
+  await expect(page.getByTestId('role-dashboard-tile-orders')).toContainText('Đơn hôm nay');
+
+  // The period is client-side only: the API is never called with a query
+  expect(h.requests).toBe(1);
+});
+
+/** Records every text the orders KPI value shows, from first paint on. */
+async function recordOrdersValue(page: Page) {
+  await page.addInitScript(() => {
+    const seen: string[] = [];
+    (window as unknown as { __seen: string[] }).__seen = seen;
+    new MutationObserver(() => {
+      const el = document.querySelector('[data-testid^="role-dashboard-orders-created"]');
+      const text = el?.textContent ?? null;
+      if (text !== null && seen[seen.length - 1] !== text) seen.push(text);
+    }).observe(document, { subtree: true, childList: true, characterData: true });
+  });
+  return () => page.evaluate(() => (window as unknown as { __seen: string[] }).__seen);
+}
+
+test('KPI numbers count up with motion', async ({ page }) => {
+  const seen = await recordOrdersValue(page);
+  h.answers = [dashboardOk({ orders: { created_today: 900, created_last_7_days: 1200 } })];
+  await openPage(page, script, h);
+  // Rises through in-between values within the 400 ms count-up and settles on the figure
+  await expect
+    .poll(async () => (await seen()).some((v) => Number(v) > 0 && Number(v) < 900))
+    .toBe(true);
+  await expect.poll(async () => (await seen()).at(-1)).toBe('900');
+  const values = (await seen()).map(Number);
+  const rising = values.slice(values.findIndex((v) => v < 900));
+  expect(rising).toEqual([...rising].sort((a, b) => a - b));
+});
+
+test('KPI numbers land at once under reduced motion', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const seen = await recordOrdersValue(page);
+  h.answers = [dashboardOk({ orders: { created_today: 900, created_last_7_days: 1200 } })];
+  await openPage(page, script, h);
+  await expect(page.getByTestId('role-dashboard-orders-created_today')).toHaveText('900');
+  await page.getByTestId('role-dashboard-period-7d').click();
+  await expect(page.getByTestId('role-dashboard-orders-created_last_7_days')).toHaveText('1.200');
+  expect(await seen()).toEqual(['900', '1.200']);
 });
 
 test('AC-DASH-01-08: partial permissions omit null sections without zeroes or 403 and show GRANTED scope', async ({
@@ -90,16 +169,13 @@ test('AC-DASH-01-08: partial permissions omit null sections without zeroes or 40
   ];
   await openPage(page, script, h);
 
-  await expect(page.getByTestId('role-dashboard-scope')).toContainText(
-    'Kho & chi nhánh được cấp quyền'
-  );
-  await expect(page.getByTestId('role-dashboard-section-orders')).toBeVisible();
-  await expect(page.getByTestId('role-dashboard-section-returns')).toBeVisible();
-  await expect(
-    page.getByTestId('role-dashboard-ready').getByRole('heading', { level: 2 })
-  ).toHaveText(['Hàng hoàn', 'Đơn hàng mới']);
-  await expect(page.getByTestId('role-dashboard-section-exceptions')).toHaveCount(0);
+  await expect(page.getByTestId('role-dashboard-scope')).toContainText('Chi nhánh được cấp');
+  await expect(page.getByTestId('role-dashboard-tile-orders')).toBeVisible();
+  await expect(page.getByTestId('role-dashboard-tile-returns')).toBeVisible();
+  await expect(page.getByTestId('role-dashboard-tile-exceptions-open')).toHaveCount(0);
+  await expect(page.getByTestId('role-dashboard-tile-exceptions-overdue')).toHaveCount(0);
   await expect(page.getByTestId('role-dashboard-exceptions-drill-down')).toHaveCount(0);
+  await expect(page.getByTestId('role-dashboard-create-order')).toHaveCount(0);
   await expect(page.getByTestId('state-forbidden')).toHaveCount(0);
 });
 
@@ -142,8 +218,7 @@ test('AC-DASH-01-09: quiet day renders empty notice and reload supersedes slow i
   ];
   await openPage(page, script, h);
 
-  await expect(page.getByTestId('role-dashboard-empty')).toBeVisible();
-  await expect(page.getByTestId('role-dashboard-empty')).toContainText('không có ngoại lệ đang mở');
+  await expect(page.getByTestId('role-dashboard-empty')).toHaveText('Chưa có việc cần xử lý');
 
   // Trigger a slow reload, then immediately trigger another reload while the first is pending
   await page.getByTestId('role-dashboard-reload').click();

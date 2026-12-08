@@ -1,8 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
-import Link from 'next/link';
-import { ArrowLeft } from 'lucide-react';
+import { ShieldAlert } from 'lucide-react';
 import { ShopProfileForm } from '@/components/ShopProfileForm';
 import { useAuth } from '@/context/AuthContext';
 import type { ShopProfile, UpdateShopProfileInput } from '@shipde/contracts';
@@ -18,7 +17,7 @@ export interface ShopSettingsPageProps {
 
 export default function ShopSettingsPage({
   initialProfile = null,
-  initialLoading = false,
+  initialLoading,
   initialCanEdit,
   initialError = null,
 }: ShopSettingsPageProps) {
@@ -38,10 +37,13 @@ export default function ShopSettingsPage({
     initialProfile ? false : (initialLoading ?? true)
   );
   const [error, setError] = useState<string | null>(initialError);
+  // 403 is its own state: no empty form, banner stack or retry under it (and no layout shift).
+  const [forbidden, setForbidden] = useState(false);
 
   const fetchProfile = useCallback(async () => {
     setLoading(true);
     setError(null);
+    setForbidden(false);
     try {
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
@@ -53,7 +55,8 @@ export default function ShopSettingsPage({
       const res = await fetch(`${API_BASE}/api/v1/shops/profile`, { headers });
       if (!res.ok) {
         if (res.status === 403) {
-          throw new Error('Bạn không có quyền truy cập cấu hình cửa hàng.');
+          setForbidden(true);
+          return;
         }
         if (res.status === 401) {
           throw new Error('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
@@ -105,37 +108,30 @@ export default function ShopSettingsPage({
     }
   };
 
-  return (
-    <div className="min-h-screen bg-slate-50 py-8 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-7xl mx-auto space-y-6">
-        {/* Navigation Breadcrumb */}
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <Link
-              href="/"
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-800 transition"
-            >
-              <ArrowLeft className="w-4 h-4" />
-              <span>Quay lại Bảng Điều Khiển</span>
-            </Link>
-            <span className="text-slate-300">/</span>
-            <span className="text-xs font-bold text-slate-700">Hồ sơ cửa hàng</span>
-          </div>
-          <Link href="/onboarding" className="text-xs font-semibold text-[#c23807] hover:underline">
-            ← Xem hướng dẫn thiết lập ban đầu
-          </Link>
-        </div>
-
-        {/* Main Form Component with full states */}
-        <ShopProfileForm
-          initialProfile={profile}
-          initialLoading={loading}
-          initialCanEdit={derivedCanEdit}
-          initialError={error}
-          onSave={handleSave}
-          onRefresh={fetchProfile}
-        />
+  if (forbidden) {
+    return (
+      <div
+        role="status"
+        data-testid="shop-profile-forbidden-state"
+        className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-700"
+      >
+        <ShieldAlert className="h-5 w-5 shrink-0 text-amber-600" aria-hidden="true" />
+        <h1 className="sr-only">Hồ sơ shop</h1>
+        <span>Bạn không có quyền xem hồ sơ shop.</span>
       </div>
+    );
+  }
+
+  return (
+    <div className="max-w-7xl space-y-4">
+      <ShopProfileForm
+        initialProfile={profile}
+        initialLoading={loading}
+        initialCanEdit={derivedCanEdit}
+        initialError={error}
+        onSave={handleSave}
+        onRefresh={fetchProfile}
+      />
     </div>
   );
 }

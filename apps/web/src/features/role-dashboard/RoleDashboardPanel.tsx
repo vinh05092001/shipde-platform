@@ -1,87 +1,50 @@
 'use client';
 
-import React, { useId } from 'react';
+import React, { useContext } from 'react';
 import Link from 'next/link';
-import { ArrowRight, RefreshCw } from 'lucide-react';
-import {
-  CorrelationId,
-  ForbiddenPanel,
-  LoadingPanel,
-} from '@/components/notifications/StatePanels';
-import { formatDateTime } from '../shipment-drafts/date-time';
-import { isQuietDay, type RoleDashboardError } from './api';
-import { FAILURE_TEXT, FAILURE_TITLE, formatCount, formatDate, SCOPE_TEXT } from './labels';
+import { ArrowRight, Plus, RefreshCw } from 'lucide-react';
+import { ShellPermissions } from '@/components/shell/AppShell';
+import { CorrelationId, ForbiddenPanel } from '@/components/notifications/StatePanels';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { PageHeader } from '@/components/ui/PageHeader';
+import { Skeleton } from '@/components/ui/Skeleton';
+import { StatTile, type StatTileProps } from '@/components/ui/StatTile';
+import { isQuietDay, type RoleDashboardError, type RoleDashboardPayload } from './api';
+import { FAILURE_TEXT, FAILURE_TITLE, formatClock, formatCount, SCOPE_TEXT } from './labels';
+import { DEFAULT_PERIOD, PERIODS, type Period, usePeriodParam } from './period';
 import { type DashboardView, useRoleDashboard } from './useRoleDashboard';
 
 export interface RoleDashboardBodyProps {
   view: DashboardView;
   onReload: () => void;
+  period?: Period;
+  onPeriodChange?: (next: Period) => void;
+  /** Holder of order:view_create: offers "Tạo đơn" and "Nhập Excel". */
+  canCreateOrder?: boolean;
 }
 
-interface Metric {
-  key: string;
-  label: string;
-  value: number;
-  hint?: string;
-  /** A status badge shown only when the figure is above zero; always carries its own text. */
-  alert?: { text: string; className: string };
-}
+const PERIOD_LABEL: Record<Period, string> = { today: 'Hôm nay', '7d': '7 ngày' };
 
-function MetricSection({
-  id,
-  title,
-  metrics,
-  drillDown,
-}: {
-  id: string;
-  title: string;
-  metrics: Metric[];
-  drillDown?: { href: string; label: string; hasOpenCases: boolean };
-}) {
-  const headingId = useId();
+function PeriodChips({ period, onChange }: { period: Period; onChange?: (p: Period) => void }) {
   return (
-    <section
-      aria-labelledby={headingId}
-      className={drillDown ? 'modern-card space-y-4 p-4 sm:p-6' : 'min-w-0 space-y-3'}
-      data-testid={`role-dashboard-section-${id}`}
+    <div
+      role="group"
+      aria-label="Kỳ"
+      className="flex shrink-0 rounded-lg border border-(--border-subtle) bg-(--bg-card) p-0.5"
     >
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 id={headingId} className="text-lg font-semibold text-(--text-primary)">
-          {title}
-        </h2>
-        {drillDown && (
-          <Link
-            href={drillDown.href}
-            className={drillDown.hasOpenCases ? 'btn-primary' : 'btn-secondary'}
-            data-testid={`role-dashboard-${id}-drill-down`}
-          >
-            {drillDown.label}
-            <ArrowRight aria-hidden="true" className="h-4 w-4" />
-          </Link>
-        )}
-      </div>
-      <dl
-        className={`grid grid-cols-2 gap-x-4 gap-y-5 border-t border-(--border-subtle) pt-3 ${drillDown ? 'lg:grid-cols-4' : ''}`}
-      >
-        {metrics.map((metric) => (
-          <div key={metric.key} className="min-w-0">
-            <dt className="text-sm text-(--text-secondary)">{metric.label}</dt>
-            <dd className="mt-1 space-y-1">
-              <div
-                className={`break-words font-semibold tabular-nums text-(--text-primary) ${metric.alert && metric.value > 0 ? 'text-3xl' : 'text-2xl'}`}
-                data-testid={`role-dashboard-${id}-${metric.key}`}
-              >
-                {formatCount(metric.value)}
-              </div>
-              {metric.hint && <p className="text-xs text-(--text-secondary)">{metric.hint}</p>}
-              {metric.alert && metric.value > 0 && (
-                <span className={metric.alert.className}>{metric.alert.text}</span>
-              )}
-            </dd>
-          </div>
-        ))}
-      </dl>
-    </section>
+      {PERIODS.map((p) => (
+        <button
+          key={p}
+          type="button"
+          aria-pressed={p === period}
+          onClick={() => onChange?.(p)}
+          data-testid={`role-dashboard-period-${p}`}
+          className={`rounded-md px-3 py-1.5 text-meta font-medium whitespace-nowrap transition-colors duration-(--motion-fast) ease-(--ease-out) ${p === period ? 'bg-(--primary) text-white' : 'text-(--text-secondary) hover:bg-(--bg-subtle)'}`}
+        >
+          {PERIOD_LABEL[p]}
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -119,146 +82,218 @@ function FailurePanel({ error, onReload }: { error: RoleDashboardError; onReload
 }
 
 /**
- * Pure SCR-DASH-01 body (D12–D16): renders only the authorized sections carried by the response.
- * A null section is omitted (never zero, never a 403), and only existing screens are linked as
- * drill-downs (`/exceptions` for open exception cases).
+ * The four KPI tiles in reading order Đơn → Ngoại lệ → Hoàn; null sections are omitted (D13).
+ * Orders do not link: no real source-order list (SCR-ORD-01) exists yet, and `/?view=shipments`
+ * is a prototype on mock data, so linking it would fabricate a drill-down.
  */
-export function RoleDashboardBody({ view, onReload }: RoleDashboardBodyProps) {
-  if (view.phase === 'loading') {
-    return <LoadingPanel label="Đang tải số liệu tổng quan hôm nay" />;
+function tilesOf(
+  { data }: RoleDashboardPayload,
+  period: Period
+): (StatTileProps & { key: string })[] {
+  const { orders, exceptions, returns } = data;
+  const today = period === 'today';
+  const tiles: (StatTileProps & { key: string })[] = [
+    {
+      key: 'orders',
+      label: today ? 'Đơn hôm nay' : 'Đơn 7 ngày',
+      value: today ? orders.created_today : orders.created_last_7_days,
+      footnote: today
+        ? `7 ngày: ${formatCount(orders.created_last_7_days)}`
+        : `Hôm nay: ${formatCount(orders.created_today)}`,
+      valueTestId: `role-dashboard-orders-${today ? 'created_today' : 'created_last_7_days'}`,
+    },
+  ];
+  if (exceptions) {
+    tiles.push(
+      {
+        key: 'exceptions-open',
+        label: 'Ngoại lệ mở',
+        value: exceptions.open,
+        href: '/exceptions',
+        footnote: `Mới hôm nay: ${formatCount(exceptions.opened_today)}`,
+        valueTestId: 'role-dashboard-exceptions-open',
+      },
+      {
+        key: 'exceptions-overdue',
+        label: 'Quá hạn',
+        value: exceptions.overdue,
+        href: '/exceptions',
+        tone: exceptions.overdue > 0 ? 'risk' : exceptions.due_soon > 0 ? 'warn' : 'neutral',
+        footnote: `Hạn < 4 giờ: ${formatCount(exceptions.due_soon)}`,
+        footnoteTone: exceptions.due_soon > 0 ? 'warn' : 'neutral',
+        valueTestId: 'role-dashboard-exceptions-overdue',
+      }
+    );
   }
-  if (view.phase === 'failed') return <FailurePanel error={view.error} onReload={onReload} />;
+  if (returns) {
+    tiles.push({
+      key: 'returns',
+      label: 'Hoàn chờ nhận',
+      value: returns.expected,
+      href: '/returns/expected',
+      footnote: `Nhận hôm nay: ${formatCount(returns.received_today)}`,
+      valueTestId: 'role-dashboard-returns-expected',
+    });
+  }
+  return tiles;
+}
 
-  const { data, correlationId, evaluatedAt } = view.dashboard;
-  const scope = SCOPE_TEXT[data.scope];
+const createOrder = (
+  <Link href="/orders/new" className="btn-primary" data-testid="role-dashboard-create-order">
+    <Plus aria-hidden="true" className="h-4 w-4" />
+    Tạo đơn
+  </Link>
+);
 
-  return (
-    <section aria-label="Số liệu hôm nay" className="space-y-4" data-testid="role-dashboard-ready">
-      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 text-sm">
-        <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-2.5">
+/**
+ * Pure SCR-DASH-01 body (D12–D16): one header row, then KPI tiles for the authorized sections
+ * only (a null section is omitted, never zero, never a 403). The lookup id shows on errors only.
+ */
+export function RoleDashboardBody({
+  view,
+  onReload,
+  period = DEFAULT_PERIOD,
+  onPeriodChange,
+  canCreateOrder = false,
+}: RoleDashboardBodyProps) {
+  const ready = view.phase === 'ready' ? view.dashboard : null;
+  const loading = view.phase === 'loading';
+  const quiet = ready !== null && isQuietDay(ready.data);
+  const scope = ready ? SCOPE_TEXT[ready.data.scope] : null;
+
+  const header = (
+    <PageHeader
+      title="Tổng quan"
+      filters={
+        <>
+          <PeriodChips period={period} onChange={onPeriodChange} />
+          {scope && (
             <span
-              className="font-semibold text-(--text-primary) tabular-nums"
-              data-testid="role-dashboard-business-date"
+              title={scope.description}
+              data-testid="role-dashboard-scope"
+              className="badge-info shrink-0 rounded-full px-3 py-1 whitespace-nowrap"
             >
-              Ngày làm việc: {formatDate(data.business_date)}
-            </span>
-            <span className="text-sm text-(--text-secondary)" data-testid="role-dashboard-scope">
               {scope.label}
+              <span className="sr-only">. {scope.description}</span>
             </span>
-          </div>
-          <p className="text-xs text-(--text-secondary)">{scope.description}</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-3">
-          <span
-            className="text-xs text-(--text-secondary) tabular-nums"
-            data-testid="role-dashboard-evaluated-at"
-          >
-            Cập nhật lúc: {formatDateTime(evaluatedAt) ?? evaluatedAt} (
-            {data.time_zone === 'Asia/Ho_Chi_Minh' ? 'Giờ Việt Nam' : data.time_zone})
-          </span>
+          )}
+        </>
+      }
+      meta={
+        <>
+          {ready && (
+            <time
+              dateTime={ready.evaluatedAt}
+              data-testid="role-dashboard-evaluated-at"
+              className="text-meta whitespace-nowrap text-(--text-secondary) tabular-nums"
+            >
+              <span className="hidden sm:inline">Cập nhật </span>
+              {formatClock(ready.evaluatedAt)}
+            </time>
+          )}
           <button
             type="button"
-            className="btn-secondary"
+            aria-label="Tải lại"
+            title="Tải lại"
             onClick={onReload}
+            disabled={loading}
             data-testid="role-dashboard-reload"
+            className="rounded-lg p-2 text-(--text-secondary) transition-colors duration-(--motion-fast) hover:bg-(--bg-subtle) hover:text-(--text-primary) disabled:cursor-wait"
           >
-            <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />
-            <span>Tải lại</span>
+            <RefreshCw
+              aria-hidden="true"
+              className={`h-4 w-4 ${loading ? 'motion-safe:animate-spin' : ''}`}
+            />
           </button>
+        </>
+      }
+      // On a quiet day the empty state carries the one primary "Tạo đơn".
+      actions={canCreateOrder && !quiet ? createOrder : undefined}
+    />
+  );
+
+  if (view.phase === 'loading') {
+    return (
+      <div className="space-y-4">
+        {header}
+        <div role="status" aria-busy="true" className="space-y-4">
+          <span className="sr-only">Đang tải số liệu tổng quan hôm nay</span>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            {[0, 1, 2, 3].map((i) => (
+              <Skeleton key={i} className="h-30" />
+            ))}
+          </div>
         </div>
       </div>
+    );
+  }
+  if (view.phase === 'failed') {
+    return (
+      <div className="space-y-4">
+        {header}
+        <FailurePanel error={view.error} onReload={onReload} />
+      </div>
+    );
+  }
 
-      {isQuietDay(data) && (
-        <div
-          role="status"
-          className="space-y-1 border-l-2 border-(--border-strong) bg-(--bg-card) px-4 py-3"
-          data-testid="role-dashboard-empty"
-        >
-          <p className="text-sm font-semibold text-(--text-primary)">
-            Chưa có việc mới trong phạm vi của bạn
-          </p>
-          <p className="text-sm text-(--text-secondary)">
-            Chưa có đơn hàng mới trong 7 ngày gần nhất
-            {data.exceptions ? ', không có ngoại lệ đang mở' : ''}
-            {data.returns ? ', không có hàng hoàn đang chờ' : ''}. Bấm &ldquo;Tải lại&rdquo; để kiểm
-            tra số liệu mới.
-          </p>
+  const { data } = view.dashboard;
+  const openExceptions = data.exceptions?.open ?? 0;
+  return (
+    <div className="space-y-4">
+      {header}
+      <section aria-label="Số liệu chính" className="space-y-4" data-testid="role-dashboard-ready">
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {tilesOf(view.dashboard, period).map(({ key, ...tile }, index) => (
+            <StatTile key={key} {...tile} index={index} testId={`role-dashboard-tile-${key}`} />
+          ))}
         </div>
-      )}
-
-      {data.exceptions && (
-        <MetricSection
-          id="exceptions"
-          title="Ngoại lệ giao hàng"
-          metrics={[
-            {
-              key: 'overdue',
-              label: 'Quá hạn xử lý',
-              value: data.exceptions.overdue,
-              alert: { text: 'Cần xử lý ngay', className: 'badge-risk' },
-            },
-            {
-              key: 'due_soon',
-              label: 'Đến hạn trong 4 giờ',
-              value: data.exceptions.due_soon,
-              alert: { text: 'Sắp đến hạn', className: 'badge-warn' },
-            },
-            { key: 'open', label: 'Đang mở', value: data.exceptions.open },
-            {
-              key: 'opened_today',
-              label: 'Phát sinh hôm nay',
-              value: data.exceptions.opened_today,
-            },
-          ]}
-          drillDown={{
-            href: '/exceptions',
-            label: 'Mở hộp việc ngoại lệ',
-            hasOpenCases: data.exceptions.open > 0,
-          }}
-        />
-      )}
-      <div className={data.returns ? 'grid gap-6 md:grid-cols-2' : 'md:max-w-xl'}>
-        {data.returns && (
-          <MetricSection
-            id="returns"
-            title="Hàng hoàn"
-            metrics={[
-              {
-                key: 'expected',
-                label: 'Đang chờ nhận',
-                value: data.returns.expected,
-                hint: 'Chưa ghi nhận nhập kho',
-              },
-              {
-                key: 'received_today',
-                label: 'Đã nhận hôm nay',
-                value: data.returns.received_today,
-              },
-            ]}
+        {quiet ? (
+          <EmptyState
+            title="Chưa có việc cần xử lý"
+            testId="role-dashboard-empty"
+            action={canCreateOrder ? createOrder : undefined}
+            secondary={
+              canCreateOrder ? (
+                <Link
+                  href="/orders/source-imports"
+                  className="text-meta font-medium text-(--primary) hover:underline"
+                >
+                  Nhập Excel
+                </Link>
+              ) : undefined
+            }
           />
+        ) : (
+          openExceptions > 0 && (
+            <div className="flex justify-end">
+              <Link
+                href="/exceptions"
+                className="btn-primary"
+                data-testid="role-dashboard-exceptions-drill-down"
+              >
+                Xử lý ngoại lệ
+                <ArrowRight aria-hidden="true" className="h-4 w-4" />
+              </Link>
+            </div>
+          )
         )}
-        <MetricSection
-          id="orders"
-          title="Đơn hàng mới"
-          metrics={[
-            { key: 'created_today', label: 'Tạo hôm nay', value: data.orders.created_today },
-            {
-              key: 'created_last_7_days',
-              label: '7 ngày gần nhất',
-              value: data.orders.created_last_7_days,
-              hint: 'Gồm cả hôm nay',
-            },
-          ]}
-        />
-      </div>
-      <CorrelationId value={correlationId} />
-    </section>
+      </section>
+    </div>
   );
 }
 
 /** Stateful SCR-DASH-01 panel bound to one session token (mount with `key={token}`). */
 export function RoleDashboardPanel({ token, onExpired }: { token: string; onExpired: () => void }) {
   const { view, reload } = useRoleDashboard(token, onExpired);
-  return <RoleDashboardBody view={view} onReload={reload} />;
+  const [period, setPeriod] = usePeriodParam();
+  const canCreateOrder = useContext(ShellPermissions)?.includes('order:view_create') ?? false;
+  return (
+    <RoleDashboardBody
+      view={view}
+      onReload={reload}
+      period={period}
+      onPeriodChange={setPeriod}
+      canCreateOrder={canCreateOrder}
+    />
+  );
 }

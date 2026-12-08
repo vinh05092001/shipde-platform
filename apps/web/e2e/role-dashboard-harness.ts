@@ -92,9 +92,13 @@ export async function buildBundle(): Promise<string> {
 import { createRoot } from 'react-dom/client';
 import { RoleDashboardPage } from '../../src/features/role-dashboard/RoleDashboardPage';
 import { AuthProvider } from '../../src/context/AuthContext';
-window.history.replaceState(null, '', '/dashboard');
+import { ShellPermissions } from '../../src/components/shell/AppShell';
+const w = window as unknown as { __SHELL_PERMISSIONS__?: string[]; __START_URL__?: string };
+window.history.replaceState(null, '', w.__START_URL__ ?? '/dashboard');
 createRoot(document.getElementById('root')!).render(
-  <AuthProvider><RoleDashboardPage /></AuthProvider>
+  <ShellPermissions.Provider value={w.__SHELL_PERMISSIONS__ ?? null}>
+    <AuthProvider><RoleDashboardPage /></AuthProvider>
+  </ShellPermissions.Provider>
 );
 `,
     'utf8'
@@ -124,7 +128,7 @@ export async function openPage(
   page: Page,
   script: string,
   h: Harness,
-  opts: { signedIn?: boolean } = {}
+  opts: { signedIn?: boolean; permissions?: string[]; startUrl?: string } = {}
 ) {
   const signedIn = opts.signedIn ?? true;
   page.on('pageerror', (e) => h.problems.push(`pageerror: ${e.message}`));
@@ -138,7 +142,7 @@ export async function openPage(
     (route) =>
       route.fulfill({
         contentType: 'text/html',
-        body: '<!doctype html><html lang="vi"><head><title>Tổng quan theo vai trò</title></head><body><div id="root"></div></body></html>',
+        body: '<!doctype html><html lang="vi"><head><title>Tổng quan</title></head><body><div id="root"></div></body></html>',
       })
   );
   await page.route(`${ORIGIN}/api/v1/**`, async (route) => {
@@ -178,5 +182,13 @@ export async function openPage(
       localStorage.setItem('shipde_merchant', JSON.stringify({ id: 'm-1', name: 'Shop mẫu' }));
     }, TOKEN);
   }
+  await page.evaluate(
+    ({ permissions, startUrl }) => {
+      const w = window as unknown as { __SHELL_PERMISSIONS__?: string[]; __START_URL__?: string };
+      if (permissions) w.__SHELL_PERMISSIONS__ = permissions;
+      if (startUrl) w.__START_URL__ = startUrl;
+    },
+    { permissions: opts.permissions, startUrl: opts.startUrl }
+  );
   await page.addScriptTag({ content: script });
 }

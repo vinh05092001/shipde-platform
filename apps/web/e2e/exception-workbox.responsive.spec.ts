@@ -339,6 +339,25 @@ for (const viewport of [
       await expect(page.getByTestId('exception-table').locator('tbody tr')).toHaveCount(1);
       expect(listQueries.at(-1)?.searchParams.get('cod_min')).toBe('1000000');
       expect(listQueries.at(-1)?.searchParams.get('cod_max')).toBe('2000000');
+      await expect(page).toHaveURL(
+        /\/exceptions\?type=DELIVERY_FAIL&cod_min=1000000&cod_max=2000000$/
+      );
+      await page.goBack();
+      await expect(page.getByTestId('exception-table').locator('tbody tr')).toHaveCount(50);
+      await expect(page.getByLabel('COD từ (₫)')).toHaveValue('');
+      await page.goForward();
+      await expect(page.getByTestId('exception-table').locator('tbody tr')).toHaveCount(1);
+      await expect(page.getByLabel('COD từ (₫)')).toHaveValue('1000000');
+      const beforeReload = listQueries.length;
+      await page.reload();
+      await expect(page.getByTestId('exception-table').locator('tbody tr')).toHaveCount(1);
+      await expect(page.getByLabel('COD từ (₫)')).toHaveValue('1000000');
+      const cod = page.getByRole('group', { name: 'COD (₫)', exact: true });
+      await expect(cod.getByText('Từ', { exact: true })).toBeVisible();
+      await expect(cod.getByText('Đến', { exact: true })).toBeVisible();
+      expect(listQueries.slice(beforeReload).map((query) => query.search)).toEqual([
+        '?page=1&page_size=50&type=DELIVERY_FAIL&cod_min=1000000&cod_max=2000000',
+      ]);
       await capture(page, info, 'workbox-filtered');
 
       const queryCountBeforeInvalid = listQueries.length;

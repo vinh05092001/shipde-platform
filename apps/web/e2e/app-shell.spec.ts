@@ -195,7 +195,7 @@ for (const width of [1440, 390]) {
 
     await action.click();
     await expect(page).toHaveURL(/\/orders\/new$/);
-    await expect(page.getByRole('heading', { name: 'Tạo đơn thủ công' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Tạo đơn', exact: true })).toBeVisible();
     await expect(page.getByLabel('Mã đơn nguồn')).toBeVisible();
     expect(errors).toEqual([]);
   });
@@ -482,6 +482,22 @@ test('desktop navigation, palette keyboard controls, focus return and persisted 
   await expect(page.getByRole('link', { name: 'Hồ sơ cá nhân', exact: true })).toBeHidden();
 });
 
+test('command palette scrolls inside a short viewport and opens a result', async ({ page }) => {
+  const viewport = { width: 1280, height: 220 };
+  await page.setViewportSize(viewport);
+  await session(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: /Chuyển đến trang/ }).click();
+
+  const palette = page.getByRole('dialog', { name: 'Chuyển đến trang', exact: true });
+  const bottom = await palette.evaluate((dialog) => dialog.getBoundingClientRect().bottom);
+  expect(bottom).toBeLessThanOrEqual(viewport.height);
+
+  await palette.getByRole('button', { name: /Hồ sơ shop/ }).click();
+  await expect(palette).toHaveCount(0);
+  await expect(page).toHaveURL(/\/settings\/shop$/);
+});
+
 test('360px sheet traps focus, closes with Escape and keeps the primary action reachable', async ({
   page,
 }, info) => {
@@ -504,7 +520,7 @@ test('360px sheet traps focus, closes with Escape and keeps the primary action r
   await sheet.getByRole('link', { name: 'Quản lý vận đơn', exact: true }).click();
   await expect(sheet).toBeHidden();
   await expect(page).toHaveURL(/view=shipments/);
-  const create = page.getByRole('button', { name: '+ Tạo Vận Đơn', exact: true });
+  const create = page.getByRole('button', { name: 'Tạo vận đơn', exact: true });
   await expect(create).toBeInViewport();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
   await screenshot(page, info, 'mobile-primary-action');
@@ -512,6 +528,15 @@ test('360px sheet traps focus, closes with Escape and keeps the primary action r
   await expect(
     page.getByRole('heading', { name: 'Tạo Vận Đơn Mới & So Sánh Cước Phí', exact: true })
   ).toBeVisible();
+});
+
+test('direct shipment routes respect the current navigation grants', async ({ page }) => {
+  await session(page, ['shipment:receive_return']);
+  await page.goto('/shipments?period=7d');
+  await expect(page.getByRole('heading', { name: 'Thiếu quyền', exact: true })).toBeVisible();
+  await page.goto('/?view=shipments&period=7d');
+  await expect(page.getByRole('heading', { name: 'Không có quyền xem vận đơn' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Vận đơn', exact: true })).toHaveCount(0);
 });
 
 test('loading, zero-permission and forbidden shells retain recovery', async ({ page }, info) => {

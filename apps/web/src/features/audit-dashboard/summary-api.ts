@@ -1,6 +1,7 @@
 import type { AuditDashboard } from '@shipde/contracts';
 import { RULE_CODES } from '@/features/audit-findings/findings-api';
 import {
+  carrierFromSearch,
   closed,
   CodLedgerApiError,
   type CarrierFilter,
@@ -20,6 +21,34 @@ export const MONEY_LEVELS = Object.keys(MONEY_LABELS) as (keyof typeof MONEY_LAB
 const SHIPMENT_STATUSES = Object.keys(SHIPMENT_STATUS_LABEL);
 
 export type SummaryFilters = { from: string; to: string; carrier: CarrierFilter };
+
+function readCalendarDay(value: string | null): string {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return '';
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value ? value : '';
+}
+
+export function readSummaryFilters(search: string): SummaryFilters {
+  const params = new URLSearchParams(search);
+  return {
+    from: readCalendarDay(params.get('from')),
+    to: readCalendarDay(params.get('to')),
+    carrier: carrierFromSearch(search),
+  };
+}
+
+export function summaryFilterParams(filters: SummaryFilters, search = ''): URLSearchParams {
+  const params = new URLSearchParams(search);
+  for (const [key, value] of Object.entries({
+    from: filters.from,
+    to: filters.to,
+    carrier_code: filters.carrier,
+  })) {
+    if (value) params.set(key, value);
+    else params.delete(key);
+  }
+  return params;
+}
 
 function counts(data: unknown, keys: string[]) {
   return isObject(data) && closed(data, keys) && keys.every((key) => isVnd(data[key], 0));
@@ -78,10 +107,7 @@ function decode(body: unknown): AuditDashboard | null {
 }
 
 export async function loadSummary(token: string, filters: SummaryFilters, signal: AbortSignal) {
-  const params = new URLSearchParams();
-  if (filters.from) params.set('from', filters.from);
-  if (filters.to) params.set('to', filters.to);
-  if (filters.carrier) params.set('carrier_code', filters.carrier);
+  const params = summaryFilterParams(filters);
   const search = params.size ? `?${params}` : '';
   const { body, correlationId } = await getSessionJson(
     token,
