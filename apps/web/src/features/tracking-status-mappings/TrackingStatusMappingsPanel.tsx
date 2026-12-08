@@ -29,7 +29,7 @@ type QueueState =
 interface DraftEntryRow {
   id: number;
   rawStatus: string;
-  canonicalStatus: TrackingCanonicalStatus;
+  canonicalStatus: TrackingCanonicalStatus | '';
 }
 
 const CANONICAL_LABELS: Record<TrackingCanonicalStatus, string> = {
@@ -66,7 +66,7 @@ function TrackingStatusMappingsWorkspace({
   const [pubSource, setPubSource] = useState('');
   const [pubEvidenceRef, setPubEvidenceRef] = useState('');
   const [draftEntries, setDraftEntries] = useState<DraftEntryRow[]>([
-    { id: 1, rawStatus: '', canonicalStatus: 'IN_TRANSIT' },
+    { id: 1, rawStatus: '', canonicalStatus: '' },
   ]);
   const [nextRowId, setNextRowId] = useState(2);
   const [publishing, setPublishing] = useState(false);
@@ -144,19 +144,27 @@ function TrackingStatusMappingsWorkspace({
     setDraftEntries((prev) => {
       if (prev.some((row) => row.rawStatus === rawStatus)) return prev;
       if (prev.length === 1 && prev[0]?.rawStatus === '') {
-        return [{ id: prev[0].id, rawStatus, canonicalStatus: prev[0].canonicalStatus }];
+        return [{ id: prev[0].id, rawStatus, canonicalStatus: '' }];
       }
-      return [...prev, { id: nextRowId, rawStatus, canonicalStatus: 'IN_TRANSIT' }];
+      return [...prev, { id: nextRowId, rawStatus, canonicalStatus: '' }];
     });
     setNextRowId((id) => id + 1);
   }
 
   async function handlePublish(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const entries: TrackingStatusMappingEntry[] = draftEntries.map((r) => ({
-      raw_status: r.rawStatus,
-      canonical_status: r.canonicalStatus,
-    }));
+    const entries: TrackingStatusMappingEntry[] = [];
+    for (const [index, row] of draftEntries.entries()) {
+      if (row.canonicalStatus === '') {
+        setPublishNotice({
+          tone: 'error',
+          message: `Chọn trạng thái chuẩn cho dòng ${index + 1} trước khi phát hành. Chưa có phiên bản nào được phát hành từ lần bấm này.`,
+          correlationId: null,
+        });
+        return;
+      }
+      entries.push({ raw_status: row.rawStatus, canonical_status: row.canonicalStatus });
+    }
     const payload = {
       carrier_code: pubCarrier,
       version: pubVersion,
@@ -531,7 +539,7 @@ function TrackingStatusMappingsWorkspace({
                 onClick={() => {
                   setDraftEntries((prev) => [
                     ...prev,
-                    { id: nextRowId, rawStatus: '', canonicalStatus: 'IN_TRANSIT' },
+                    { id: nextRowId, rawStatus: '', canonicalStatus: '' },
                   ]);
                   setNextRowId((id) => id + 1);
                 }}
@@ -568,6 +576,7 @@ function TrackingStatusMappingsWorkspace({
                   </label>
                   <select
                     id={`trk03-canon-${row.id}`}
+                    aria-required="true"
                     value={row.canonicalStatus}
                     onChange={(e) =>
                       setDraftEntries((prev) =>
@@ -575,7 +584,7 @@ function TrackingStatusMappingsWorkspace({
                           item.id === row.id
                             ? {
                                 ...item,
-                                canonicalStatus: e.target.value as TrackingCanonicalStatus,
+                                canonicalStatus: e.target.value as DraftEntryRow['canonicalStatus'],
                               }
                             : item
                         )
@@ -583,6 +592,7 @@ function TrackingStatusMappingsWorkspace({
                     }
                     className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs text-slate-900"
                   >
+                    <option value="">Chọn trạng thái chuẩn</option>
                     {TRACKING_CANONICAL_STATUSES.map((st) => (
                       <option key={st} value={st}>
                         {CANONICAL_LABELS[st]}
