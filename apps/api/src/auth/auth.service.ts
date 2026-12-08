@@ -2005,13 +2005,33 @@ export class AuthService {
       );
     }
 
-    return this.createLoginSessionAndResponse(
-      user,
-      dto.remember_device === true,
-      clientIp,
-      correlationId,
-      'AUTH_LOGIN_SUCCESS'
-    );
+    // Prior P1 #17: the password was checked outside any transaction. Lock the user row and
+    // re-check that the hash (and status) are still the ones verified, then create the session in
+    // the same transaction. A reset that committed first is seen here; one that commits later
+    // waits for this lock and then revokes the new session with every other ACTIVE one.
+    return this.prisma.$transaction(async (tx) => {
+      const [locked] = await tx.$queryRaw<{ password_hash: string | null; status: string }[]>`
+        SELECT password_hash, status FROM users WHERE id = ${user.id}::uuid FOR UPDATE`;
+      if (!locked || locked.password_hash !== user.password_hash || locked.status !== user.status) {
+        throw new CanonicalApiException(
+          HttpStatus.UNAUTHORIZED,
+          'INVALID_CREDENTIALS',
+          'Email/số điện thoại hoặc mật khẩu không chính xác',
+          false,
+          'Vui lòng thử lại hoặc đặt lại mật khẩu nếu bạn đã quên'
+        );
+      }
+      return this.createLoginSessionAndResponse(
+        user,
+        dto.remember_device === true,
+        clientIp,
+        correlationId,
+        'AUTH_LOGIN_SUCCESS',
+        'PASSWORD',
+        null,
+        tx
+      );
+    });
   }
 
   /**
