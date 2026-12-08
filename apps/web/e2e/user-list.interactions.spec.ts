@@ -135,10 +135,20 @@ test('role, status, sort, page size and search send canonical params from page 1
   await page.getByTestId('users-page-size').selectOption('50');
   await expect(page.getByTestId('users-page-size')).toBeEnabled();
 
+  // Event audit 08/12: "Tìm" with an empty query explains itself and sends nothing.
+  await page.getByTestId('user-search-input').fill('   ');
+  await page.getByTestId('user-search-submit').click();
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Nhập tên, email hoặc số điện thoại để tìm.' })
+  ).toBeVisible();
+  expect(h.lists).toHaveLength(6);
+
   // Over-limit search (>100 code points) fails closed on the client without issuing a request.
   await page.getByTestId('user-search-input').fill('a'.repeat(101));
   await page.getByTestId('user-search-submit').click();
   await expect(page.getByTestId('user-search-error')).toContainText('100 ký tự');
+  await expect(page.getByTestId('user-search-input')).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.getByTestId('user-search-hint')).toBeEmpty();
   expect(h.lists).toHaveLength(6);
 
   // Valid trimmed search sends search param and clears the validation hint.

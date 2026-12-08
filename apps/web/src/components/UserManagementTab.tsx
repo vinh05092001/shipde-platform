@@ -426,6 +426,9 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
   });
   const [searchInput, setSearchInput] = useState<string>('');
   const [searchError, setSearchError] = useState<string | null>(null);
+  // FEAT-COM-02 (event audit 08/12, P2): "Tìm" with nothing typed explains itself instead of
+  // doing nothing.
+  const [searchHint, setSearchHint] = useState<string | null>(null);
   const [stores, setStores] = useState<StoreItem[]>(DEFAULT_STORES);
 
   // Modal new store state
@@ -556,6 +559,11 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
     }
     setSearchError(null);
     const trimmed = searchInput.trim();
+    if (!trimmed && !usersList.query.search) {
+      setSearchHint('Nhập tên, email hoặc số điện thoại để tìm.');
+      return;
+    }
+    setSearchHint(null);
     if (trimmed !== usersList.query.search) {
       usersList.setQuery({ search: trimmed });
     }
@@ -1106,9 +1114,18 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                         aria-label="Tìm kiếm người dùng theo tên, email hoặc số điện thoại"
                         placeholder="Tìm kiếm theo tên, email, sđt..."
                         value={searchInput}
+                        aria-invalid={searchError ? true : undefined}
+                        aria-describedby={
+                          searchError
+                            ? 'user-search-error'
+                            : searchHint
+                              ? 'user-search-hint'
+                              : undefined
+                        }
                         onChange={(e) => {
                           const next = e.target.value;
                           setSearchInput(next);
+                          if (next.trim()) setSearchHint(null);
                           if (searchError && !isSearchTooLong(next)) {
                             setSearchError(null);
                           }
@@ -1193,8 +1210,17 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                   nhân sự trong hệ thống
                 </div>
               </div>
+              <p
+                id="user-search-hint"
+                role="status"
+                data-testid="user-search-hint"
+                className={searchHint ? 'text-xs text-(--text-secondary)' : 'sr-only'}
+              >
+                {searchHint}
+              </p>
               {searchError && (
                 <p
+                  id="user-search-error"
                   role="alert"
                   data-testid="user-search-error"
                   className="text-xs text-rose-600 font-medium"
