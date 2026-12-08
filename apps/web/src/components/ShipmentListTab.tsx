@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { Money, TrackingCode, StatusBadge, AutomationBadge } from './ui/OperationalComponents';
 import { MASTER_SHIPMENTS, UnifiedShipment } from '@/services/unifiedDataStore';
+import { parseDateTime } from '@/features/shipment-drafts/date-time';
 import {
   Search,
   Filter,
@@ -35,6 +36,24 @@ interface Props {
   selectedOrderCode?: string | null;
   onClearSelection?: () => void;
   sessionShipments?: UnifiedShipment[];
+}
+
+const DAY_MS = 86_400_000;
+const VIETNAM_OFFSET_MS = 7 * 3_600_000;
+const RANGE_DAYS = { today: 1, '7d': 7, '30d': 30, '90d': 90 } as const;
+type DateRange = keyof typeof RANGE_DAYS;
+
+function vietnamMidnight(ms: number) {
+  return Math.floor((ms + VIETNAM_OFFSET_MS) / DAY_MS) * DAY_MS - VIETNAM_OFFSET_MS;
+}
+
+export function shipmentCreationTime(value: string) {
+  // Session rows store vi-VN date and time in the creating browser's local timezone.
+  const local = /^(\d{1,2})\/(\d{1,2})\/(\d{4}) (\d{1,2}):(\d{2}):(\d{2})$/.exec(value);
+  if (!local) return parseDateTime(value);
+  const [, day, month, year, hour, minute, second] = local;
+  const iso = `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}T${hour.padStart(2, '0')}:${minute}:${second}`;
+  return parseDateTime(`${iso}Z`) === null ? null : Date.parse(iso);
 }
 
 export function sanitizeCsvFormula(str: string): string {
@@ -95,6 +114,7 @@ export const ShipmentListTab: React.FC<Props> = ({
   const [prevSelectedOrderCode, setPrevSelectedOrderCode] = useState(selectedOrderCode);
   const [prevSelectedOrderId, setPrevSelectedOrderId] = useState(selectedOrderId);
   const [userSearchTerm, setUserSearchTerm] = useState<string | null>(null);
+  const [chosenRange, setChosenRange] = useState<DateRange | null>(null);
 
   if (prevSelectedOrderCode !== selectedOrderCode || prevSelectedOrderId !== selectedOrderId) {
     setPrevSelectedOrderCode(selectedOrderCode);
@@ -102,6 +122,7 @@ export const ShipmentListTab: React.FC<Props> = ({
     setDismissedOrderId(null);
     setDismissedOrderCode(null);
     setUserSearchTerm(null);
+    setChosenRange(null);
     setCursorIndex(0);
   }
 
@@ -122,14 +143,29 @@ export const ShipmentListTab: React.FC<Props> = ({
   const isOrderNotFound = isOrderActivated && !matchedShipment;
 
   const searchTerm = userSearchTerm ?? (effectiveOrderCode || '');
-  const setSearchTerm = (term: string) => setUserSearchTerm(term);
+  const setSearchTerm = (term: string) => {
+    setUserSearchTerm(term);
+    if (matchedShipment && chosenRange === null) setChosenRange('30d');
+  };
 
   // Filter Controls
   const [carrierFilter, setCarrierFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [warehouseFilter, setWarehouseFilter] = useState('ALL');
   const [matchStatusFilter, setMatchStatusFilter] = useState('ALL');
-  const [dateRangeFilter, setDateRangeFilter] = useState('30d');
+  // An order opened from search stays reachable even when its creation day is historical.
+  const dateRangeFilter = chosenRange ?? (matchedShipment ? 'selected' : '30d');
+  const [todayStart, setTodayStart] = useState(() => vietnamMidnight(Date.now()));
+  useEffect(() => {
+    const timer = window.setTimeout(
+      () => {
+        setTodayStart(vietnamMidnight(Date.now()));
+        setCursorIndex(0);
+      },
+      todayStart + DAY_MS - Date.now()
+    );
+    return () => window.clearTimeout(timer);
+  }, [todayStart]);
   const [hasOpenCaseFilter, setHasOpenCaseFilter] = useState(false);
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
 
@@ -171,7 +207,15 @@ export const ShipmentListTab: React.FC<Props> = ({
   // Filter Pipeline
   const allShipments =
     sessionShipments.length > 0 ? [...sessionShipments, ...shipments] : shipments;
+  const end = todayStart + DAY_MS;
+  const start = dateRangeFilter === 'selected' ? null : end - RANGE_DAYS[dateRangeFilter] * DAY_MS;
   const filtered = allShipments.filter((s) => {
+    if (start === null) {
+      if (s !== matchedShipment) return false;
+    } else {
+      const created = shipmentCreationTime(s.created_at);
+      if (created === null || created < start || created >= end) return false;
+    }
     if (searchTerm) {
       const term = searchTerm.toLowerCase();
       const matchTracking = s.tracking_code.toLowerCase().includes(term);
@@ -217,7 +261,7 @@ export const ShipmentListTab: React.FC<Props> = ({
     setStatusFilter('ALL');
     setWarehouseFilter('ALL');
     setMatchStatusFilter('ALL');
-    setDateRangeFilter('30d');
+    setChosenRange(null);
     setHasOpenCaseFilter(false);
     setCursorIndex(0);
     onClearSelection?.();
@@ -304,8 +348,7 @@ export const ShipmentListTab: React.FC<Props> = ({
               </span>
             </div>
             <p className="text-xs text-slate-500 mt-1">
-              Tra cứu bưu kiện toàn trình, kiểm tra trạng thái khớp mã nguồn và mở Timeline sự kiện
-              hợp nhất 3 nguồn.
+              Lọc theo ngày tạo (UTC+7) trong danh sách vận đơn mẫu và vận đơn tạo trong phiên.
             </p>
           </div>
 
@@ -424,13 +467,17 @@ export const ShipmentListTab: React.FC<Props> = ({
           {/* Time Range Selector */}
           <div>
             <select
+              aria-label="Khoảng ngày tạo vận đơn"
               value={dateRangeFilter}
               onChange={(e) => {
-                setDateRangeFilter(e.target.value);
+                setChosenRange(
+                  e.target.value === 'selected' ? null : (e.target.value as DateRange)
+                );
                 setCursorIndex(0);
               }}
               className="modern-input text-xs font-semibold text-slate-800"
             >
+              {matchedShipment && <option value="selected">Đơn đã chọn từ tìm kiếm</option>}
               <option value="today">Hôm nay</option>
               <option value="7d">7 ngày qua</option>
               <option value="30d">30 ngày qua</option>
