@@ -150,6 +150,7 @@ test('keeps a role denial across edits and prevents implicit form submission', a
   allow(page, 403);
   const calls = await serve(page, () => failure(403, 'FORBIDDEN_PERMISSION_REQUIRED'), options);
   const submit = page.getByRole('button', { name: 'Kiểm tra hợp lệ đơn hàng' });
+  await page.getByLabel('Mã đơn hàng nguồn').fill('DH-DENIED');
   await submit.click();
   const denial = page.getByRole('alert').filter({ hasText: 'không có quyền kiểm tra' });
   await expect(denial).toBeVisible();
@@ -194,6 +195,7 @@ test('shows SCOPE_FORBIDDEN warning on 403 without leaking raw server text', asy
     options
   );
 
+  await page.getByLabel('Mã đơn hàng nguồn').fill('DH-SCOPE');
   await page.getByRole('button', { name: 'Kiểm tra hợp lệ đơn hàng' }).click();
   const warn = page.getByTestId('order-validate-feedback-warn');
   await expect(warn).toContainText('ngoài phạm vi ghi');
@@ -208,7 +210,30 @@ test('shows SCOPE_FORBIDDEN warning on 403 without leaking raw server text', asy
 test('401 ends session cleanly', async ({ page }) => {
   allow(page, 401);
   await serve(page, () => failure(401, 'SESSION_INVALID'), options);
+  // Signing out revokes the session; answer it so the harness sees no failed request.
+  await page.route('**/api/v1/sessions**', (route) => route.fulfill({ status: 204 }));
+  await page.getByLabel('Mã đơn hàng nguồn').fill('DH-401');
   await page.getByRole('button', { name: 'Kiểm tra hợp lệ đơn hàng' }).click();
   await expect(page.getByTestId('signed-out')).toBeVisible();
   await expect(page.getByText('corr-401')).toBeVisible();
+});
+
+test('an empty order code is flagged on the field and never posted', async ({ page }) => {
+  const calls = await serve(
+    page,
+    () => ({ json: { data: { valid: true, blocking: [], warnings: [] } } }),
+    options
+  );
+  const code = page.getByLabel('Mã đơn hàng nguồn');
+  await page.getByRole('button', { name: 'Kiểm tra hợp lệ đơn hàng' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Nhập mã đơn hàng nguồn.' })).toBeVisible();
+  await expect(code).toHaveAttribute('aria-invalid', 'true');
+  await expect(code).toBeFocused();
+  await expect(code).toHaveAccessibleDescription('Nhập mã đơn hàng nguồn.');
+  expect(calls).toHaveLength(0);
+  await code.fill('DH-OK');
+  await expect(code).not.toHaveAttribute('aria-invalid', 'true');
+  await page.getByRole('button', { name: 'Kiểm tra hợp lệ đơn hàng' }).click();
+  await expect(page.getByRole('region', { name: /Đơn hàng hợp lệ/ })).toBeVisible();
+  expect(calls).toHaveLength(1);
 });
