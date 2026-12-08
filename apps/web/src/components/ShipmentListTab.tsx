@@ -36,6 +36,41 @@ interface Props {
   onClearSelection?: () => void;
 }
 
+export function sanitizeCsvFormula(str: string): string {
+  if (/^[=+\-@\t\r]/.test(str) || /^\s+[=+\-@]/.test(str)) {
+    return `'${str}`;
+  }
+  return str;
+}
+
+export function escapeCsvCell(val: unknown): string {
+  if (val === null || val === undefined) return '';
+  const safe = sanitizeCsvFormula(String(val));
+  return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+}
+
+export function buildShipmentsCsv(
+  rows: Pick<
+    UnifiedShipment,
+    'tracking_code' | 'order_code' | 'carrier_code' | 'recipient_name' | 'status' | 'cod_amount'
+  >[]
+): string {
+  const headers = [
+    'Mã vận đơn',
+    'Mã đơn hàng',
+    'Hãng vận chuyển',
+    'Người nhận',
+    'Trạng thái',
+    'Tiền COD (VND)',
+  ];
+  const body = rows.map((s) =>
+    [s.tracking_code, s.order_code, s.carrier_code, s.recipient_name, s.status, s.cod_amount]
+      .map(escapeCsvCell)
+      .join(',')
+  );
+  return `\uFEFF${[headers.join(','), ...body].join('\r\n')}`;
+}
+
 export const ShipmentListTab: React.FC<Props> = ({
   onOpenTrackingModal,
   onNavigateToTab,
@@ -285,31 +320,7 @@ export const ShipmentListTab: React.FC<Props> = ({
                   setTimeout(() => setToast(null), 4000);
                   return;
                 }
-                const escapeCsv = (val: unknown) => {
-                  const s = String(val ?? '');
-                  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-                };
-                const headers = [
-                  'Mã vận đơn',
-                  'Mã đơn hàng',
-                  'Hãng vận chuyển',
-                  'Người nhận',
-                  'Trạng thái',
-                  'Tiền COD (VND)',
-                ];
-                const rows = filtered.map((s) =>
-                  [
-                    s.tracking_code,
-                    s.order_code,
-                    s.carrier_code,
-                    s.recipient_name,
-                    s.status,
-                    s.cod_amount,
-                  ]
-                    .map(escapeCsv)
-                    .join(',')
-                );
-                const csv = `\uFEFF${[headers.join(','), ...rows].join('\r\n')}`;
+                const csv = buildShipmentsCsv(filtered);
                 const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
                 const url = URL.createObjectURL(blob);
                 const a = document.createElement('a');
