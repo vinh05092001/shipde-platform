@@ -234,6 +234,88 @@ test('supports arrow, Home, and End keyboard navigation across queue mode tabs',
   expect(statesRequested).toContain('LINKED');
 });
 
+test('uses the active screen session token even if localStorage token changes in another tab', async ({
+  page,
+}) => {
+  const linkAuthHeaders: string[] = [];
+  allow(page);
+  await serve(
+    page,
+    (url, route) => {
+      const req = route.request();
+      if (url.pathname.endsWith('/match-queue')) {
+        return {
+          status: 200,
+          json: {
+            data: {
+              import_id: IMPORT_ID,
+              carrier_account_id: ACCOUNT_ID,
+              state: 'OPEN',
+              items: [
+                {
+                  line_id: LINE_ID,
+                  row_number: 7,
+                  status: 'VALID',
+                  waybill: 'GHN112233',
+                  source_order_id: 'DH-7',
+                  batch_ref: 'B-1',
+                  reported_on: '2026-12-05',
+                  auto_match: { status: 'NO_MATCH', reason: 'NO_CANDIDATE' },
+                  active_match: null,
+                },
+              ],
+              next_cursor: null,
+            },
+            meta: { correlation_id: 'corr-open-token' },
+          },
+        };
+      }
+      if (
+        url.pathname === `/api/v1/carrier-statement-lines/${LINE_ID}/matches` &&
+        req.method() === 'POST'
+      ) {
+        linkAuthHeaders.push(req.headers().authorization ?? '');
+        return {
+          status: 201,
+          json: {
+            data: {
+              id: MATCH_ID,
+              line_id: LINE_ID,
+              import_id: IMPORT_ID,
+              carrier_account_id: ACCOUNT_ID,
+              shipment_id: SHIPMENT_ID,
+              status: 'ACTIVE',
+              link_reason: 'Kiểm tra cô lập phiên',
+              linked_by: ACTOR_ID,
+              linked_at: '2026-12-08T02:00:00.000Z',
+              unlink_reason: null,
+              unlinked_by: null,
+              unlinked_at: null,
+            },
+            meta: { correlation_id: 'corr-link-token' },
+          },
+        };
+      }
+      return failure(404, 'RESOURCE_NOT_FOUND');
+    },
+    { match: API_MATCH }
+  );
+
+  await expect(page.getByText('GHN112233')).toBeVisible();
+
+  const originalToken = await page.evaluate(() => window.localStorage.getItem('shipde_token'));
+  await page.evaluate(() => {
+    window.localStorage.setItem('shipde_token', 'other-tab-account-token');
+  });
+
+  await page.getByRole('button', { name: 'Liên kết vận đơn' }).click();
+  await page.getByLabel('Mã vận đơn cần liên kết (UUID)').fill(SHIPMENT_ID);
+  await page.getByLabel('Lý do khớp thủ công (3–500 ký tự)').fill('Kiểm tra cô lập phiên');
+  await page.getByRole('button', { name: 'Xác nhận liên kết' }).click();
+
+  await expect.poll(() => linkAuthHeaders).toEqual([`Bearer ${originalToken}`]);
+});
+
 test('shows safe 409 IMPORT_NOT_STAGED banner without echoing raw server text', async ({
   page,
 }) => {
