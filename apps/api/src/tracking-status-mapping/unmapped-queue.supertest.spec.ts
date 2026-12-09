@@ -98,6 +98,9 @@ test('FEAT-TRK-03 A3 list the unmapped status queue over HTTP', async (t) => {
         user_id: user.id,
         device_id: sid,
         status: 'ACTIVE',
+        ...(role === 'PLATFORM_ADMIN' && merchant_id === null
+          ? { auth_assurance: 'MFA' as const, mfa_verified_at: new Date() }
+          : {}),
         expires_at: new Date(Date.now() + 300_000),
         last_active_at: new Date(),
         session_token_hash: createHash('sha256').update(token).digest('hex'),

@@ -478,8 +478,11 @@ export async function runUsersSupertestSuite() {
     // AC-USR-02-06: Suspended user attempts login -> 403 AUTH_ACCOUNT_SUSPENDED
     // -------------------------------------------------------------------------
     console.log('[TEST AC-USR-02-06] Suspended user attempts login');
+    // Keep this lifecycle scenario out of the shared loopback login quota in CI.
+    const loginClientIp = '203.0.113.223';
     const resSuspendedLogin = await request(server)
       .post('/auth/login')
+      .set('X-Forwarded-For', loginClientIp)
       .send({
         identifier: `ops.${SUITE_SUFFIX}@shipde.vn`,
         password: DEFAULT_PASSWORD,
@@ -525,6 +528,7 @@ export async function runUsersSupertestSuite() {
     // Reinstated user can log in again
     const resReactivatedLogin = await request(server)
       .post('/auth/login')
+      .set('X-Forwarded-For', loginClientIp)
       .send({
         identifier: `ops.${SUITE_SUFFIX}@shipde.vn`,
         password: DEFAULT_PASSWORD,
@@ -565,6 +569,7 @@ export async function runUsersSupertestSuite() {
     // AC-USR-02-09: Disabled user attempts login -> 403 AUTH_ACCOUNT_DISABLED
     const resDisabledLogin = await request(server)
       .post('/auth/login')
+      .set('X-Forwarded-For', loginClientIp)
       .send({
         identifier: `ops.${SUITE_SUFFIX}@shipde.vn`,
         password: DEFAULT_PASSWORD,

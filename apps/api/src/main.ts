@@ -1,6 +1,7 @@
 import { NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { enableWebCors } from './cors';
+import { applyServerTimeouts } from './http/server-timeouts';
 import { applySecurityHeaders } from './security-headers';
 import {
   validateConfig,
@@ -8,6 +9,7 @@ import {
   formatStructuredLog,
   ConfigValidationError,
   initTelemetry,
+  serverLimitDefaults,
 } from '@shipde/config';
 
 export async function bootstrap(): Promise<void> {
@@ -50,7 +52,15 @@ export async function bootstrap(): Promise<void> {
   applySecurityHeaders(app, config.NODE_ENV);
   // CORS first, so a body-parser rejection still carries the allowed-origin headers (#670).
   enableWebCors(app, config.FRONTEND_URL);
-  applyBodyParsers(app, config.MAX_ATTACHMENT_SIZE_BYTES, config.MAX_IMPORT_FILE_SIZE_BYTES);
+  const limits = config.SERVER_LIMITS ?? serverLimitDefaults;
+  applyBodyParsers(
+    app,
+    config.MAX_ATTACHMENT_SIZE_BYTES,
+    config.MAX_IMPORT_FILE_SIZE_BYTES,
+    limits.API_JSON_BODY_LIMIT_BYTES
+  );
+  // Slow-client and keep-alive timeouts (infra/prod/hardening/timeout-budget.md).
+  applyServerTimeouts(app.getHttpServer(), limits);
 
   app.enableShutdownHooks();
 

@@ -216,6 +216,10 @@ before the `watch` subcommand, so tsx read `watch` as the entry file and `src/ma
 an argument. The flags now follow `tsx watch`. Verified by booting the worker with the
 corrected order: it starts and stays up (only Redis 5.0 version advice is printed).
 
+## Server timeouts and request limits (2026-12-09)
+
+The API now sets the Node `requestTimeout` (90 s), `headersTimeout` (20 s) and `keepAliveTimeout` (65 s, longer than Caddy's 60 s upstream keepalive) from validated config. The global JSON and urlencoded body limit is back to 100 KiB (`API_JSON_BODY_LIMIT_BYTES`). Before this change the attachment limit of about 13.4 MB applied to every route, including `/auth/*`. Upload and import routes keep their own bounded readers. Every API database session gets `statement_timeout=30000` and `idle_in_transaction_session_timeout=60000` through the libpq `options` parameter (`DB_STATEMENT_TIMEOUT_MS`, `DB_IDLE_IN_TRANSACTION_TIMEOUT_MS`; 0 leaves the role default, for PgBouncer). A shared `timedFetch` / `deadlineSignal` helper gives outbound calls a 10 s default cap, still honouring an earlier caller signal. The 22 config, URL, server and helper unit checks and 6 body-limit checks passed, including a 1 MB JSON body to `/auth/login` getting 413. A 1 MB body on the attachment upload route is still accepted. API typecheck including specs, config typecheck and oxlint passed. The budget is documented in `infra/prod/hardening/timeout-budget.md`.
+
 ## Production configuration fails closed
 
 ### Source requirements and authority
