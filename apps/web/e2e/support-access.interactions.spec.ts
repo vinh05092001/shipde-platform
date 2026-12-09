@@ -209,10 +209,21 @@ const event = (n: number, outcome: 'ADMITTED' | 'DENIED_READ_ONLY', method = 'GE
   occurred_at: `2026-12-09T0${n % 10}:00:00.000Z`,
 });
 
-test('AC-SEC-02-14 the owner grants read-only by default or read-and-write explicitly', async ({
+test('AC-SEC-02-14 each write grant needs a fresh choice after revoking the previous grant', async ({
   page,
 }) => {
   const bodies: Record<string, unknown>[] = [];
+  const writeGrant = {
+    id: GRANT_ID,
+    purpose: 'SUPPORT_REQUEST',
+    scope: 'READ_WRITE',
+    status: 'ACTIVE',
+    granted_by: OWNER_ID,
+    granted_at: '2026-12-09T10:00:00.000Z',
+    expires_at: '2026-12-09T14:00:00.000Z',
+    revoked_by: null,
+    revoked_at: null,
+  };
   await serve(
     page,
     (url, route) => {
@@ -224,17 +235,25 @@ test('AC-SEC-02-14 the owner grants read-only by default or read-and-write expli
           status: 201,
           json: {
             data: {
-              id: GRANT_ID,
-              purpose: 'SUPPORT_REQUEST',
+              ...writeGrant,
+              id: bodies.length === 1 ? GRANT_ID : '33333333-3333-4333-8333-333333333333',
               scope: sent.scope,
-              status: 'ACTIVE',
-              granted_by: OWNER_ID,
-              granted_at: '2026-12-09T10:00:00.000Z',
-              expires_at: '2026-12-09T14:00:00.000Z',
-              revoked_by: null,
-              revoked_at: null,
             },
             meta: { correlation_id: 'corr-sec-scope' },
+          },
+        };
+      }
+      if (req.method() === 'POST' && url.pathname === SUPPORT_ACCESS_REVOKE_PATH) {
+        return {
+          status: 200,
+          json: {
+            data: {
+              ...writeGrant,
+              status: 'REVOKED',
+              revoked_by: OWNER_ID,
+              revoked_at: '2026-12-09T10:30:00.000Z',
+            },
+            meta: { correlation_id: 'corr-sec-scope-revoke' },
           },
         };
       }
@@ -255,15 +274,18 @@ test('AC-SEC-02-14 the owner grants read-only by default or read-and-write expli
   const readOnly = page.getByRole('radio', { name: /Chỉ xem/ });
   await expect(readOnly).toBeChecked();
   await page.getByRole('button', { name: '4 giờ', exact: true }).click();
-  await page.getByRole('button', { name: 'Cấp quyền hỗ trợ' }).click();
-  await expect(page.getByRole('row', { name: /Chỉ xem/ })).toBeVisible();
-
   await page.getByRole('radio', { name: /Xem và thay đổi/ }).check();
   await page.getByRole('button', { name: 'Cấp quyền hỗ trợ' }).click();
   await expect(page.getByRole('row', { name: /Xem và thay đổi/ })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Thu hồi quyền đang hoạt động' }).click();
+  await expect(page.getByRole('row', { name: /Đã thu hồi/ })).toBeVisible();
+  await expect(readOnly).toBeChecked();
+  await page.getByRole('button', { name: 'Cấp quyền hỗ trợ' }).click();
+  await expect(page.getByRole('row', { name: /Chỉ xem/ })).toBeVisible();
   expect(bodies).toEqual([
-    { purpose: 'SUPPORT_REQUEST', duration_hours: 4, scope: 'READ_ONLY' },
     { purpose: 'SUPPORT_REQUEST', duration_hours: 4, scope: 'READ_WRITE' },
+    { purpose: 'SUPPORT_REQUEST', duration_hours: 4, scope: 'READ_ONLY' },
   ]);
   await expect(page.getByTestId('support-request-log-empty')).toBeVisible();
 });

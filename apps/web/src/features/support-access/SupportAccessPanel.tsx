@@ -122,6 +122,7 @@ export function SupportAccessPanel({
       );
       if (controller.signal.aborted || !isCurrentSession(session)) return;
       setHistory((prev) => [res.grant, ...prev.filter((item) => item.id !== res.grant.id)]);
+      setScope('READ_ONLY');
       setFeedback({
         tone: 'success',
         message: `Đã cấp quyền truy cập hỗ trợ (${PURPOSE_LABELS[res.grant.purpose].label}) đến ${formatDateTime(res.grant.expires_at)}.`,
