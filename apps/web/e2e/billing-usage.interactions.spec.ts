@@ -1,13 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
-import {
-  allow,
-  failure,
-  problems,
-  registerLedgerHarness,
-  SECRET,
-  serve,
-} from './cod-ledger-harness';
+import { allow, failure, problems, registerLedgerHarness, serve } from './cod-ledger-harness';
 
 const CHARGE_ID = '33333333-3333-4333-8333-333333333333';
 const WAIVER_ID = '88888888-8888-4888-8888-888888888888';
@@ -79,12 +72,10 @@ function makeStatementJson(period: string, lines: unknown[], totals: Record<stri
   };
 }
 
-test('renders priced usage statement, submits WAIVER with Idempotency-Key, refreshes and passes a11y', async ({
+test('renders a priced statement with a Ship Dễ waiver, offers no shop adjustment and passes a11y (review-0912 P1-4)', async ({
   page,
 }) => {
-  let waived = false;
-  let capturedKey: string | null = null;
-  let capturedBody: Record<string, unknown> | null = null;
+  const posts: string[] = [];
 
   await serve(
     page,
@@ -92,21 +83,12 @@ test('renders priced usage statement, submits WAIVER with Idempotency-Key, refre
       const renewal = emptyRenewal(url);
       if (renewal) return renewal;
       const req = route.request();
-      if (req.method() === 'GET' && url.pathname === '/api/v1/billing/usage-statement') {
+      if (req.method() !== 'GET') {
+        posts.push(url.pathname);
+        return failure(404, 'RESOURCE_NOT_FOUND');
+      }
+      if (url.pathname === '/api/v1/billing/usage-statement') {
         const period = url.searchParams.get('period') ?? '2026-12';
-        if (!waived) {
-          return {
-            status: 200,
-            json: makeStatementJson(period, [CHARGE_LINE], {
-              charged_waybills: 1,
-              waived: 0,
-              reinstated: 0,
-              net_units: 1,
-              amount_vnd: 1500,
-              unpriced_lines: 0,
-            }),
-          };
-        }
         return {
           status: 200,
           json: makeStatementJson(
@@ -118,7 +100,7 @@ test('renders priced usage statement, submits WAIVER with Idempotency-Key, refre
                 kind: 'WAIVER',
                 id: WAIVER_ID,
                 units: -1,
-                reason_code: 'AUDIT_REVERSED',
+                reason_code: 'GOODWILL',
                 amount_vnd: -1500,
               },
             ],
@@ -133,54 +115,25 @@ test('renders priced usage statement, submits WAIVER with Idempotency-Key, refre
           ),
         };
       }
-      if (req.method() === 'POST' && url.pathname === '/api/v1/billing/adjustments') {
-        capturedKey = req.headers()['idempotency-key'] ?? null;
-        capturedBody = req.postDataJSON() as Record<string, unknown>;
-        waived = true;
-        return {
-          status: 201,
-          json: {
-            data: {
-              id: WAIVER_ID,
-              billable_event_id: CHARGE_ID,
-              waybill: 'GHN-BIL-001',
-              carrier_account_id: '44444444-4444-4444-8444-444444444444',
-              kind: 'WAIVER',
-              units: -1,
-              reason_code: 'AUDIT_REVERSED',
-              created_by: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
-              created_at: '2026-12-06T03:00:00.000Z',
-              charge_net_units: 0,
-            },
-            meta: { correlation_id: 'corr-bil-adj-01' },
-          },
-        };
-      }
       return failure(404, 'RESOURCE_NOT_FOUND');
     },
     options
   );
 
   await expect(page.getByRole('heading', { name: 'Bảng kê sử dụng & phí đối soát' })).toBeVisible();
-  await expect(page.getByText('GHN-BIL-001')).toBeVisible();
-  await expect(page.getByTestId('billing-total-amount')).toHaveText('1.500 đ');
-  await expect(page.getByText('LIST-2026-12')).toBeVisible();
+  await expect(page.getByRole('rowheader', { name: 'GHN-BIL-001' }).first()).toBeVisible();
+  await expect(page.getByTestId('billing-total-amount')).toHaveText('0 đ');
+  await expect(page.getByText('Hỗ trợ từ Ship Dễ')).toBeVisible();
+  await expect(page.getByTestId('billing-adjust-by-shipde')).toContainText(
+    'Chỉ Ship Dễ được miễn giảm hoặc khôi phục phí sử dụng'
+  );
+  // The shop can read adjustments but has no control to make one.
+  await expect(page.getByRole('button', { name: 'Điều chỉnh' })).toHaveCount(0);
+  await expect(page.getByRole('columnheader', { name: 'Thao tác' })).toHaveCount(0);
+  expect(posts).toEqual([]);
 
   const a11y = await new AxeBuilder({ page }).analyze();
   expect(a11y.violations).toEqual([]);
-
-  await page.getByRole('button', { name: 'Điều chỉnh' }).click();
-  await expect(page.getByRole('heading', { name: /Điều chỉnh khoản tính phí/ })).toBeVisible();
-  await page.getByRole('button', { name: 'Xác nhận điều chỉnh' }).click();
-
-  await expect(page.getByTestId('billing-feedback-success')).toContainText('GHN-BIL-001');
-  await expect(page.getByTestId('billing-total-amount')).toHaveText('0 đ');
-  expect(capturedKey).toBeTruthy();
-  expect(capturedBody).toEqual({
-    billable_event_id: CHARGE_ID,
-    kind: 'WAIVER',
-    reason_code: 'AUDIT_REVERSED',
-  });
 });
 
 test('renews at 390px with keyboard selection, transfer instructions and a settled history entry', async ({
@@ -297,53 +250,6 @@ test('shows explicit unpriced notice when unpriced_lines > 0 (D18)', async ({ pa
 
   await expect(page.getByTestId('billing-unpriced-notice')).toContainText('1 dòng');
   await expect(page.getByTestId('billing-total-amount')).toHaveText('Chưa áp giá đầy đủ');
-});
-
-test('surfaces 409 INVALID_STATE_TRANSITION safely without leaking raw server text', async ({
-  page,
-}) => {
-  allow(page, 409);
-  await serve(
-    page,
-    (url, route) => {
-      const renewal = emptyRenewal(url);
-      if (renewal) return renewal;
-      if (route.request().method() === 'GET') {
-        const period = url.searchParams.get('period') ?? '2026-12';
-        return {
-          status: 200,
-          json: makeStatementJson(period, [CHARGE_LINE], {
-            charged_waybills: 1,
-            waived: 0,
-            reinstated: 0,
-            net_units: 1,
-            amount_vnd: 1500,
-            unpriced_lines: 0,
-          }),
-        };
-      }
-      return {
-        status: 409,
-        json: {
-          error: {
-            code: 'INVALID_STATE_TRANSITION',
-            message: SECRET,
-            retryable: false,
-          },
-          meta: { correlation_id: 'corr-bil-409' },
-        },
-      };
-    },
-    options
-  );
-
-  await page.getByRole('button', { name: 'Điều chỉnh' }).click();
-  await page.getByRole('button', { name: 'Xác nhận điều chỉnh' }).click();
-
-  const alert = page.getByTestId('billing-feedback-warn');
-  await expect(alert).toBeVisible();
-  await expect(alert).toContainText('corr-bil-409');
-  await expect(page.locator('body')).not.toContainText(SECRET);
 });
 
 test('shows ForbiddenPanel on 403 for scoped user', async ({ page }) => {

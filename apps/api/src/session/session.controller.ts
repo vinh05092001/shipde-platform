@@ -34,7 +34,7 @@ export class SessionController {
     const userId = req.userId as string;
     const merchantId = req.merchantId as string;
     const currentSessionHash = req.sessionTokenHash as string | undefined;
-    const correlationId = req.headers['x-correlation-id'] || normalizeCorrelationId();
+    const correlationId: string = req.correlationId || normalizeCorrelationId();
     return this.sessionService.list(userId, merchantId, currentSessionHash, correlationId);
   }
 
@@ -45,7 +45,7 @@ export class SessionController {
   async revoke(@Param('sessionId', SessionIdPipe) sessionId: string, @Req() req: any) {
     const userId = req.userId as string;
     const merchantId = req.merchantId as string;
-    const correlationId = req.headers['x-correlation-id'] || normalizeCorrelationId();
+    const correlationId: string = req.correlationId || normalizeCorrelationId();
     const ip = extractClientIp(req);
     return this.sessionService.revoke(sessionId, userId, merchantId, correlationId, undefined, ip);
   }
@@ -58,7 +58,7 @@ export class SessionController {
     const userId = req.userId as string;
     const merchantId = req.merchantId as string;
     const currentSessionId = req.sessionId as string | undefined;
-    const correlationId = req.headers['x-correlation-id'] || normalizeCorrelationId();
+    const correlationId: string = req.correlationId || normalizeCorrelationId();
     const ip = extractClientIp(req);
     return this.sessionService.revokeAll(
       userId,

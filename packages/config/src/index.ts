@@ -4,6 +4,8 @@
  */
 import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { viettelPostOrigin } from './viettel-post.js';
+export { viettelPostOrigin, VTP_PRODUCTION } from './viettel-post.js';
 import { jtOrigin } from './jt.js';
 export { jtOrigin, JT_PRODUCTION, JT_SANDBOX } from './jt.js';
 import { ghnOrigin } from './ghn.js';
@@ -39,6 +41,10 @@ export type EnvironmentMode = 'development' | 'production' | 'test';
 export type CarrierMode = 'disabled' | 'mock' | 'live';
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 
+import { deliverySettings, type DeliverySettings } from './delivery.js';
+export type { DeliverySettings, OtpChannelName } from './delivery.js';
+export * from './smtp.js';
+
 export const TRACKING_POLL_INTERVAL_MS = 120_000;
 export const DEFAULT_TRACKING_POLL = {
   TRACKING_POLL_BATCH_SIZE: 50,
@@ -49,7 +55,7 @@ export const DEFAULT_TRACKING_POLL = {
 };
 export type TrackingPollConfig = typeof DEFAULT_TRACKING_POLL;
 
-export interface AppConfig extends Partial<TrackingPollConfig> {
+export interface AppConfig extends DeliverySettings, Partial<TrackingPollConfig> {
   NODE_ENV: EnvironmentMode;
   PORT: number;
   METRICS_PORT?: number;
@@ -66,6 +72,7 @@ export interface AppConfig extends Partial<TrackingPollConfig> {
   S3_FORCE_PATH_STYLE: boolean;
   CARRIER_MODE: CarrierMode;
   GHN_API_BASE_URL?: string;
+  VTP_API_BASE_URL?: string;
   JT_API_BASE_URL?: string;
   JT_API_ACCOUNT?: string;
   JT_PRIVATE_KEY?: string;
@@ -237,7 +244,10 @@ function parseStrictPort(val: string | undefined, defaultVal: number): number | 
  * Validates runtime environment configuration fail-closed.
  * Guarantees that sensitive values are NEVER exposed in error messages.
  */
-export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConfig {
+export function validateConfig(
+  rawEnv: NodeJS.ProcessEnv = process.env,
+  service: 'api' | 'worker' = 'api'
+): AppConfig {
   const invalidFields: string[] = [];
 
   const NODE_ENV = resolveEnvironmentMode(rawEnv);
@@ -376,6 +386,9 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
     invalidFields.push('CARRIER_MODE (mock mode is strictly prohibited in production)');
   }
   const CARRIER_MODE = carrierModeRaw as CarrierMode;
+  const VTP_API_BASE_URL = viettelPostOrigin(rawEnv.VTP_API_BASE_URL);
+  if (!VTP_API_BASE_URL)
+    invalidFields.push('VTP_API_BASE_URL (must be a Viettel Post partner origin)');
   const JT_API_BASE_URL = jtOrigin(rawEnv.JT_API_BASE_URL);
   if (!JT_API_BASE_URL) invalidFields.push('JT_API_BASE_URL (must be a J&T gateway origin)');
   const GHN_API_BASE_URL = ghnOrigin(rawEnv.GHN_API_BASE_URL);
@@ -713,6 +726,7 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
 
   const EXPORT_RULE_VERSION = (rawEnv.EXPORT_RULE_VERSION || 'RULES_V1_2026').trim();
 
+  const delivery = deliverySettings(rawEnv, invalidFields, service);
   if (invalidFields.length > 0) {
     throw new ConfigValidationError(invalidFields);
   }
@@ -734,6 +748,7 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
     S3_FORCE_PATH_STYLE,
     CARRIER_MODE,
     GHN_API_BASE_URL: GHN_API_BASE_URL ?? undefined,
+    VTP_API_BASE_URL: VTP_API_BASE_URL ?? undefined,
     JT_API_BASE_URL: JT_API_BASE_URL ?? undefined,
     JT_API_ACCOUNT: rawEnv.JT_API_ACCOUNT,
     JT_PRIVATE_KEY: rawEnv.JT_PRIVATE_KEY,
@@ -755,6 +770,7 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
     ...attachmentConfig,
     ...draftConfig,
     ...billingConfig,
+    ...delivery,
     ...trackingPoll,
     SERVER_LIMITS,
     BULK_ACTION_MAX_ITEMS,
@@ -830,6 +846,8 @@ export function normalizeCorrelationId(candidate?: string | null): string {
 // --- Structured Logging & Secret Redaction ---
 const SENSITIVE_PATTERNS = [
   /password/i,
+  /^SMTP_(?:PASS|USER|FROM)$/i,
+  /^recipient$/i,
   /^(?:digest|bizContent|(?:jt_)?api_?account)$/i,
   /secret/i,
   /token/i,
@@ -870,9 +888,15 @@ export function redactSensitiveData(data: unknown): unknown {
     }
     // Redact Bearer tokens
     sanitized = sanitized.replace(/(bearer\s+)([^\s,;]+)/gi, `$1${REDACTED_MARKER}`);
+    // Redact the whole value of a quoted JSON field whose name contains a secret word
+    // ("password": " x y", "access_token": "…", "X-API-Key": "…"), quotes kept.
+    sanitized = sanitized.replace(
+      /("[^"]*(?:password|passwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|api[_-]?account|digest|credential)[^"]*"\s*:\s*")((?:[^"\\]|\\.)*)(")/gi,
+      `$1${REDACTED_MARKER}$3`
+    );
     // Redact inline secrets, passwords, and tokens
     sanitized = sanitized.replace(
-      /(password|passwd|secret|token|api_?key|access_?key|private_?key|api_?account|digest|credential)([:=\s]+)([^\s,;]+)/gi,
+      /(password|passwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|api[_-]?account|digest|credential)([:=\s]+)([^\s,;]+)/gi,
       `$1$2${REDACTED_MARKER}`
     );
     return sanitized;

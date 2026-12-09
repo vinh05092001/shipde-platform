@@ -14,7 +14,7 @@
 | Reuse Decision  | `IN_REPO` |
 | Risk            | `MEDIUM` |
 | Risk domains    | `auth`, `security`, `tenant isolation`, `database ownership` |
-| Allowed paths   | `prisma/schema.prisma`, `prisma/migrations/*`, `apps/api/src/session/*`, `apps/api/src/app.module.ts`, `packages/testkit/src/msw/handlers.ts`, `packages/contracts/src/index.ts`, `docs/product-spec/contracts/openapi.yaml`, `docs/product-spec/work-items/FEAT-AUTH-06.md`, `apps/web/src/app/sessions/*`, `apps/web/src/components/sessions/*`, `apps/web/src/components/shell/AppShell.tsx`, `apps/web/e2e/app-shell.spec.ts`, `apps/web/e2e/sessions.responsive.spec.ts` |
+| Allowed paths   | `prisma/schema.prisma`, `prisma/migrations/*`, `apps/api/src/session/*`, `apps/api/src/app.module.ts`, `packages/testkit/src/msw/handlers.ts`, `packages/contracts/src/index.ts`, `docs/product-spec/contracts/openapi.yaml`, `docs/product-spec/work-items/FEAT-AUTH-06.md`, `apps/web/src/app/sessions/*`, `apps/web/src/components/sessions/*`, `apps/web/src/components/shell/AppShell.tsx`, `apps/web/e2e/app-shell.spec.ts`, `apps/web/e2e/sessions.responsive.spec.ts`; security hardening slice (09/12): `apps/web/src/context/AuthContext.tsx`, `apps/web/src/tests/logout-revoke.test.ts`, `apps/api/test-manifest/020-auth-session.txt` |
 | Reviewer        | Codex — fresh independent task |
 | Branch          | `feat/feat-auth-06-sessions` |
 | Pull Request    | [#446](https://github.com/vinh05092001/shipde-platform/pull/446) |
@@ -194,3 +194,7 @@ AC-SESS-22 follow-up: the original shell failed the browser case for pending ser
 ### Follow-up receipt (2026-12-08)
 
 - `2026-12-08` (PR #1301): Added `@Header('Cache-Control', 'private, no-store')` directly on all four `SessionController` origin endpoints with unit test coverage.
+
+## Security hardening verification
+
+Explicit sign-out in the account menu uses the bounded current-session revocation flow in AC-SESS-22. Automatic logout on a 401 clears local authentication immediately. The AuthProvider regression covers an MFA status request that returns 401 and verifies that the token, user and merchant are cleared without a sessions request. The session controller tests cover propagation of the middleware-normalized correlation ID and generation of a fresh ID when it is absent.

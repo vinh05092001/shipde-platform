@@ -97,3 +97,13 @@ The web slice is stacked on the API slice (`feat/feat-adm-07-security-ops-web-09
 - `MFA_FRESH_AUTH_REQUIRED` getting its own message;
 - Escape and Cancel sending no write;
 - a 401 signing the operator out.
+
+## Follow-ups (09/12)
+
+Branch `fix/feat-adm-07-followups-0912`, on main after FEAT-ADM-05 (#1416).
+
+| Behaviour | Change | Tests |
+|---|---|---|
+| Audit notes refuse control characters | A note containing any of U+0000–U+001F or U+007F (tab and line breaks included) is 400 `VALIDATION_ERROR` on field `note` for all three actions. The raw note is checked before trimming, so a leading or trailing control character is refused, not stripped. No shared admin-note helper exists; FEAT-ADM-05 notes do not check control characters. | Unit: `all security actions reject ASCII control characters before trimming the note`. Supertest: AC2 bodies with `\n`, a leading `\t` and a trailing U+007F. |
+| Session counts follow SessionGuard | `active_sessions` counts ACTIVE, unrevoked sessions before `expires_at` and with `last_active_at` after `inactivityThreshold(now)` from `session/session.service.ts` (30 days, the rule `AdminAuthGuard` and `assertOperator` already use). | Unit: `the shop view counts sessions strictly inside both expiry cutoffs`. Supertest: an owner session idle for 31 days is not counted. |
+| `/auth/mfa/status` follows the shop policy | `isMfaEnrollmentRequired(role, policy)` in `auth/auth.service.ts` is the single D6 rule (required role, `require_mfa_all_staff`, or `mfa_enrollment_required_at`). Login applies it to the row locked by `lockMfaEnrollmentPolicy`, unchanged in order and transaction. `getMfaStatus` applies it to a read of the session user scoped by its shop. The response shape is unchanged. | Unit: `MFA status reflects the shop policy, an individual reset, and required roles`. Supertest: the setup token from `MFA_ENROLLMENT_REQUIRED` reads `required: true` after the shop flag and after an MFA reset. |

@@ -4,6 +4,8 @@ import * as assert from 'node:assert';
 import { Test } from '@nestjs/testing';
 import { AuthModule } from './auth.module';
 import { AuthService, CanonicalApiException } from './auth.service';
+import { ProviderVerificationAdapter } from './default-verification-adapter';
+import { VerificationDelivery } from './otp-channels';
 import { AdminAuthGuard } from './admin-auth.guard';
 import { VERIFICATION_ADAPTER } from './auth.tokens';
 import { signAccessToken, resolveAccessTokenSecret } from './token.util';
@@ -1319,14 +1321,47 @@ describe('FEAT-AUTH-02: Admin-Created Shop Account Unit Tests', () => {
   // AC-ADMIN-06: Phone-only registration supported with verified status
   it('AC-ADMIN-06: Phone-only registration creates active verified user and shop', async () => {
     const mockPrisma = createMockPrismaService();
-    const service = new AuthService(mockPrisma, createMockRateLimitService());
+    const messages: string[] = [];
+    const delivery = new VerificationDelivery(
+      { ESMS_API_KEY: 'fixture', ESMS_SECRET_KEY: 'fixture', ESMS_BRANDNAME: 'TEST' },
+      undefined,
+      async (_url, init) => {
+        const sms = JSON.parse(String(init.body));
+        assert.strictEqual(sms.Phone, '84987654321');
+        messages.push(sms.Content);
+        return Response.json(
+          messages.length === 1 ? { CodeResult: '101' } : { CodeResult: '100', SMSID: 'receipt' }
+        );
+      }
+    );
+    const service = new AuthService(
+      mockPrisma,
+      createMockRateLimitService(),
+      new ProviderVerificationAdapter({}, delivery)
+    );
 
     const dto: AdminCreateShopDto = {
       merchant_name: 'Shop Điện Thoại 99',
       phone: '0987654321',
     };
 
-    const res = await service.adminCreateShop(dto, '127.0.0.1', 'corr-06');
+    await assert.rejects(
+      service.adminCreateShop(dto, '127.0.0.1', 'corr-06'),
+      (err: unknown) =>
+        err instanceof CanonicalApiException &&
+        err.getStatus() === 503 &&
+        err.code === 'DELIVERY_FAILED'
+    );
+    const res = await service.adminCreateShop(dto, '127.0.0.1', 'corr-06-retry');
+    assert.strictEqual(mockPrisma.merchants.length, 1);
+    assert.strictEqual(mockPrisma.users.length, 1);
+    assert.strictEqual(messages.length, 2);
+    const token = /\/reset-password\?token=([0-9a-f]+)$/.exec(messages[1])?.[1];
+    assert.ok(token);
+    assert.strictEqual(
+      mockPrisma.passwordResetTokens.at(-1)?.token,
+      createHash('sha256').update(token).digest('hex')
+    );
 
     assert.strictEqual(res.success, true);
     assert.strictEqual(res.data.merchant.status, 'active');
@@ -1402,7 +1437,7 @@ describe('FEAT-AUTH-02: Admin-Created Shop Account Unit Tests', () => {
         if (deliveryCalls === 1) {
           throw new Error('SMTP connection timed out');
         }
-        return true;
+        return { success: true };
       },
     };
     const service = new AuthService(
@@ -1469,6 +1504,7 @@ describe('FEAT-AUTH-02: Admin-Created Shop Account Unit Tests', () => {
     const mockDelivery = {
       sendVerification: async (msg: any) => {
         sentMessages.push(msg);
+        return { success: true };
       },
     };
     const service = new AuthService(mockPrisma, createMockRateLimitService(), mockDelivery as any);

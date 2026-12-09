@@ -1,37 +1,22 @@
 'use client';
 
-import type {
-  BillingAdjustmentRequest,
-  UsageStatement,
-  UsageStatementLine,
-} from '@shipde/contracts';
-import {
-  AlertTriangle,
-  CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
-  Receipt,
-  RefreshCw,
-} from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import type { UsageStatement, UsageStatementLine } from '@shipde/contracts';
+import { AlertTriangle, ChevronLeft, ChevronRight, Receipt, RefreshCw } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   CorrelationId,
   ErrorPanel,
   ForbiddenPanel,
   LoadingPanel,
 } from '@/components/notifications/StatePanels';
-import { clientRequestId } from '@/features/cod-ledger/cod-ledger-api';
 import type { SessionInvalid } from '@/features/cod-ledger/SessionScreen';
 import { beginLedgerSession, isCurrentSession } from '@/features/cod-ledger/session-end';
 import { formatVnd } from '@/features/finding-cases/case-labels';
 import {
-  type AdjustmentFailureKind,
-  BillingAdjustmentError,
   currentVietnamPeriod,
   fetchUsageStatement,
   isValidPeriod,
   shiftPeriod,
-  submitBillingAdjustment,
   UsageStatementError,
 } from './usage-statement-api';
 
@@ -51,15 +36,6 @@ const REASON_LABELS: Record<UsageStatementLine['reason_code'], string> = {
   CORRECTION: 'Điều chỉnh nghiệp vụ',
 };
 
-const SHOP_REASONS: Array<{
-  value: BillingAdjustmentRequest['reason_code'];
-  label: string;
-}> = [
-  { value: 'AUDIT_REVERSED', label: 'Đảo kết quả đối soát (AUDIT_REVERSED)' },
-  { value: 'DUPLICATE_WAYBILL', label: 'Trùng mã vận đơn (DUPLICATE_WAYBILL)' },
-  { value: 'CORRECTION', label: 'Điều chỉnh nghiệp vụ (CORRECTION)' },
-];
-
 type LoadState =
   | { kind: 'loading' }
   | { kind: 'forbidden'; correlationId: string | null }
@@ -72,19 +48,6 @@ type LoadState =
       total: number;
       correlationId: string | null;
     };
-
-interface AdjustmentDraft {
-  billableEventId: string;
-  waybill: string;
-  kind: BillingAdjustmentRequest['kind'];
-  reasonCode: BillingAdjustmentRequest['reason_code'];
-}
-
-interface AdjustmentFeedback {
-  tone: 'success' | 'warn' | 'error';
-  message: string;
-  correlationId: string | null;
-}
 
 function formatDateTime(iso: string): string {
   const parsed = new Date(iso);
@@ -116,16 +79,6 @@ export function UsageStatementPanel({
   const [page, setPage] = useState(1);
   const [reloadNonce, setReloadNonce] = useState(0);
   const [state, setState] = useState<LoadState>({ kind: 'loading' });
-
-  const [draft, setDraft] = useState<AdjustmentDraft | null>(null);
-  const [submitting, setSubmitting] = useState(false);
-  const [feedback, setFeedback] = useState<AdjustmentFeedback | null>(null);
-
-  const adjustKeyRef = useRef<string>(clientRequestId());
-  const submittingRef = useRef(false);
-  const adjustAbortRef = useRef<AbortController | null>(null);
-
-  useEffect(() => () => adjustAbortRef.current?.abort(), []);
 
   const triggerReload = useCallback(() => {
     setState({ kind: 'loading' });
@@ -179,91 +132,12 @@ export function UsageStatementPanel({
     setState({ kind: 'loading' });
     setPeriod(nextPeriod);
     setPage(1);
-    setFeedback(null);
   }, []);
 
   const handlePageChange = useCallback((nextPage: number) => {
     setState({ kind: 'loading' });
     setPage(nextPage);
   }, []);
-
-  function openAdjustment(line: UsageStatementLine) {
-    adjustKeyRef.current = clientRequestId();
-    setFeedback(null);
-    setDraft({
-      billableEventId: line.billable_event_id,
-      waybill: line.waybill,
-      kind: line.kind === 'WAIVER' ? 'REINSTATEMENT' : 'WAIVER',
-      reasonCode: 'AUDIT_REVERSED',
-    });
-  }
-
-  async function handleSubmitAdjustment(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!draft || submittingRef.current) return;
-
-    submittingRef.current = true;
-    setSubmitting(true);
-    setFeedback(null);
-
-    const session = beginLedgerSession(token);
-    const controller = new AbortController();
-    adjustAbortRef.current = controller;
-
-    try {
-      const res = await submitBillingAdjustment(
-        token,
-        {
-          billable_event_id: draft.billableEventId,
-          kind: draft.kind,
-          reason_code: draft.reasonCode,
-        },
-        adjustKeyRef.current,
-        controller.signal
-      );
-      if (controller.signal.aborted || !isCurrentSession(session)) return;
-      adjustKeyRef.current = clientRequestId();
-      setDraft(null);
-      setFeedback({
-        tone: 'success',
-        message: res.replayed
-          ? `Yêu cầu điều chỉnh cho vận đơn ${res.adjustment.waybill} đã được ghi nhận trước đó (đơn vị ròng: ${res.adjustment.charge_net_units}).`
-          : `Đã ghi nhận ${KIND_LABELS[res.adjustment.kind].toLowerCase()} cho vận đơn ${res.adjustment.waybill} (đơn vị ròng: ${res.adjustment.charge_net_units}).`,
-        correlationId: res.correlationId,
-      });
-      triggerReload();
-    } catch (caught: unknown) {
-      if (!isCurrentSession(session)) return;
-      if (
-        caught instanceof BillingAdjustmentError &&
-        (caught.kind === 'session' || caught.kind === 'stale-session')
-      ) {
-        onSessionInvalid(session, caught.correlationId);
-        return;
-      }
-      if (controller.signal.aborted) return;
-      const err =
-        caught instanceof BillingAdjustmentError
-          ? caught
-          : new BillingAdjustmentError('unavailable', null);
-      const warnKinds: AdjustmentFailureKind[] = [
-        'forbidden',
-        'not-found',
-        'invalid-transition',
-        'idempotency-conflict',
-        'validation',
-      ];
-      setFeedback({
-        tone: warnKinds.includes(err.kind) ? 'warn' : 'error',
-        message: err.message,
-        correlationId: err.correlationId,
-      });
-    } finally {
-      if (adjustAbortRef.current === controller) adjustAbortRef.current = null;
-      submittingRef.current = false;
-      setSubmitting(false);
-    }
-  }
 
   return (
     <div className="space-y-6">
@@ -279,6 +153,13 @@ export function UsageStatementPanel({
           <p className="mt-0.5 text-sm text-(--text-secondary)">
             Mỗi vận đơn chỉ tính phí một lần tại lần đối soát kết luận đầu tiên; mọi miễn giảm hoặc
             khôi phục được ghi thành dòng riêng kèm bằng chứng.
+          </p>
+          <p
+            data-testid="billing-adjust-by-shipde"
+            className="mt-1 text-sm text-(--text-secondary)"
+          >
+            Chỉ Ship Dễ được miễn giảm hoặc khôi phục phí sử dụng. Nếu một khoản phí cần điều chỉnh,
+            hãy liên hệ bộ phận hỗ trợ.
           </p>
         </div>
 
@@ -322,135 +203,6 @@ export function UsageStatementPanel({
           </button>
         </div>
       </section>
-
-      {feedback && (
-        <section
-          role={feedback.tone === 'success' ? 'status' : 'alert'}
-          data-testid={`billing-feedback-${feedback.tone}`}
-          className={
-            feedback.tone === 'success'
-              ? 'flex items-start gap-2.5 rounded-xl border border-(--status-ok-border) bg-(--status-ok-bg) p-4 text-sm'
-              : feedback.tone === 'warn'
-                ? 'flex items-start gap-2.5 rounded-xl border border-(--status-warn-border) bg-(--status-warn-bg) p-4 text-sm'
-                : 'flex items-start gap-2.5 rounded-xl border border-(--status-risk-border) bg-(--status-risk-bg) p-4 text-sm'
-          }
-        >
-          {feedback.tone === 'success' ? (
-            <CheckCircle2
-              aria-hidden="true"
-              className="mt-0.5 h-5 w-5 shrink-0 text-(--status-ok-text)"
-            />
-          ) : (
-            <AlertTriangle
-              aria-hidden="true"
-              className={`mt-0.5 h-5 w-5 shrink-0 ${
-                feedback.tone === 'warn' ? 'text-(--status-warn-text)' : 'text-(--status-risk-text)'
-              }`}
-            />
-          )}
-          <div className="space-y-1">
-            <p className="font-semibold">{feedback.message}</p>
-            <CorrelationId value={feedback.correlationId} />
-          </div>
-        </section>
-      )}
-
-      {draft && (
-        <form
-          onSubmit={handleSubmitAdjustment}
-          aria-labelledby="billing-adjust-heading"
-          className="modern-card space-y-4 border-(--status-warn-border) p-4 sm:p-5"
-        >
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <div>
-              <h2 id="billing-adjust-heading" className="font-semibold">
-                Điều chỉnh khoản tính phí cho vận đơn{' '}
-                <span className="font-mono">{draft.waybill}</span>
-              </h2>
-              <p className="mt-0.5 text-sm text-(--text-secondary)">
-                Thao tác được ghi nhật ký kiểm toán không thể sửa và bảo vệ bằng khóa chống trùng
-                lặp.
-              </p>
-            </div>
-            <button
-              type="button"
-              className="btn-secondary text-xs"
-              disabled={submitting}
-              onClick={() => setDraft(null)}
-            >
-              Đóng
-            </button>
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <label htmlFor="adjust-kind" className="block text-sm font-semibold">
-                Loại điều chỉnh
-              </label>
-              <select
-                id="adjust-kind"
-                value={draft.kind}
-                disabled={submitting}
-                onChange={(event) => {
-                  adjustKeyRef.current = clientRequestId();
-                  setDraft({
-                    ...draft,
-                    kind: event.target.value as BillingAdjustmentRequest['kind'],
-                  });
-                }}
-                className="w-full rounded-lg border border-(--border-subtle) px-3 py-2 text-sm focus:border-(--border-focus) focus:outline-none"
-              >
-                <option value="WAIVER">Miễn giảm (-1 đơn vị)</option>
-                <option value="REINSTATEMENT">Khôi phục tính phí (+1 đơn vị)</option>
-              </select>
-            </div>
-
-            <div className="space-y-1.5">
-              <label htmlFor="adjust-reason" className="block text-sm font-semibold">
-                Lý do điều chỉnh
-              </label>
-              <select
-                id="adjust-reason"
-                value={draft.reasonCode}
-                disabled={submitting}
-                onChange={(event) => {
-                  adjustKeyRef.current = clientRequestId();
-                  setDraft({
-                    ...draft,
-                    reasonCode: event.target.value as BillingAdjustmentRequest['reason_code'],
-                  });
-                }}
-                className="w-full rounded-lg border border-(--border-subtle) px-3 py-2 text-sm focus:border-(--border-focus) focus:outline-none"
-              >
-                {SHOP_REASONS.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap justify-end gap-2">
-            <button
-              type="button"
-              className="btn-secondary"
-              disabled={submitting}
-              onClick={() => setDraft(null)}
-            >
-              Hủy
-            </button>
-            <button
-              type="submit"
-              className="btn-primary"
-              disabled={submitting}
-              aria-busy={submitting}
-            >
-              {submitting ? 'Đang ghi nhận…' : 'Xác nhận điều chỉnh'}
-            </button>
-          </div>
-        </form>
-      )}
 
       {state.kind === 'loading' && <LoadingPanel label="Đang tải bảng kê sử dụng…" />}
       {state.kind === 'forbidden' && (
@@ -568,11 +320,8 @@ export function UsageStatementPanel({
                       <th scope="col" className="pb-2 px-2 text-right">
                         Đơn vị
                       </th>
-                      <th scope="col" className="pb-2 px-2 text-right">
-                        Bảng giá & Thành tiền
-                      </th>
                       <th scope="col" className="pb-2 pl-2 text-right">
-                        Thao tác
+                        Bảng giá & Thành tiền
                       </th>
                     </tr>
                   </thead>
@@ -613,20 +362,11 @@ export function UsageStatementPanel({
                         <td className="py-2.5 px-2 text-right font-semibold tabular-nums">
                           {line.units > 0 ? '+1' : '-1'}
                         </td>
-                        <td className="py-2.5 px-2 text-right tabular-nums">
+                        <td className="py-2.5 pl-2 text-right tabular-nums">
                           <div className="font-semibold">{formatMoneyCell(line.amount_vnd)}</div>
                           <div className="text-xs text-(--text-secondary)">
                             {line.price_version ? line.price_version.code : 'Chưa có bảng giá'}
                           </div>
-                        </td>
-                        <td className="py-2.5 pl-2 text-right">
-                          <button
-                            type="button"
-                            className="btn-secondary text-xs"
-                            onClick={() => openAdjustment(line)}
-                          >
-                            Điều chỉnh
-                          </button>
                         </td>
                       </tr>
                     ))}

@@ -1,0 +1,22 @@
+[Unit]
+Description=Daily catch-up mirror and diff check of the MinIO offsite copy
+Documentation=file:///opt/shipde/infra/prod/recovery/offsite/README.md
+After=network-online.target minio.service
+Wants=network-online.target
+OnFailure=backup-alert.service
+
+[Service]
+Type=oneshot
+User=minio-mirror
+Group=minio-mirror
+EnvironmentFile=/etc/shipde-backup/minio-offsite.env
+StateDirectory=minio-mirror
+StateDirectoryMode=0700
+Environment=HOME=/var/lib/minio-mirror
+ExecStart=/usr/local/lib/shipde-backup/minio-offsite-verify.sh
+TimeoutStartSec=6h
+Nice=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true

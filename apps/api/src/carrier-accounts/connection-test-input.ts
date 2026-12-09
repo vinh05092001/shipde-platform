@@ -17,10 +17,10 @@ export interface TestRow {
 export interface Prepared {
   request: string;
   account: {
-    carrier_code?: string;
     id: string;
     status: string;
     environment: string | null;
+    carrier_code: string;
     external_account_ref: string | null;
   };
   version: { id: string; ciphertext: string };

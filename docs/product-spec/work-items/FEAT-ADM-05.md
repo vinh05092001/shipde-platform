@@ -99,7 +99,7 @@ Not part of D1's new-work list. In a CLOSED shop, L5 still blocks all of them ex
 
 ## UI states
 
-`/admin/shops/[id]/lifecycle` has these states: loading, loaded (state badge, version and history), the change dialog (state select, reason select, note with counter, typed shop-code confirmation for SUSPENDED and CLOSED), saving, success, version conflict (reload), MFA required, forbidden, not found, unavailable, and unknown outcome (reload). On `/admin/shops`, each row shows a state badge and a "Trạng thái" link. In the shop console, AppShell shows a non-dismissable banner for RESTRICTED, SUSPENDED or CLOSED.
+`/admin/shops/[id]/lifecycle` has these states: loading, loaded (state badge, version and history), the change dialog (state select, reason select, note with counter, typed shop-name confirmation for SUSPENDED and CLOSED, case and Unicode form ignored), saving, success, version conflict (reload), MFA required, forbidden, not found, unavailable, and unknown outcome (reload). On `/admin/shops`, each row shows a state badge and a "Trạng thái" link. In the shop console, AppShell shows a non-dismissable banner for RESTRICTED, SUSPENDED or CLOSED.
 
 ## WHERE
 
@@ -151,3 +151,24 @@ Regression runs:
 - PostgreSQL: admin finance preview, pickup requests, the login, auth, admin shops, session and me supertests.
 
 API and spec typechecks and the contract drift check passed.
+
+## Web delivery verification
+
+Branch feat/feat-adm-05-shop-lifecycle-web-0912. The API slice merged in #1416; the web branch merged main after it.
+
+- `/admin/shops/[id]/lifecycle` shows the "Trạng thái hoạt động" panel: the current badge and version, a change form and the history.
+  - The change form has a state select, a reason select (REOPEN only offered for ACTIVE), a note with a 500-character counter, and the typed shop name for SUSPENDED and CLOSED.
+  - A change counts as done only when the answer has the requested state at the next version.
+  - Refusals stay distinct. MFA_REQUIRED (reads and changes both need an MFA session) and 400 keep the shown state. 409 and unknown outcomes clear it and ask for a reload. 403 and 404 lock the panel. 401 signs out.
+- `/admin/shops` rows show the lifecycle badge (falling back to the status mirror) and a "Trạng thái" link next to "Xem nhật ký". The existing labels, including "Tạm khóa", are unchanged.
+- AppShell reads `merchant.lifecycle_state` from /me and shows a non-dismissable banner for RESTRICTED, SUSPENDED and CLOSED. A 403 SHOP_CLOSED from /me also shows the closed banner.
+
+Checks:
+
+- `bun x playwright test -c playwright.interactions.config.ts shop-lifecycle.interactions`: 7 of 7 passed in Chromium.
+  - The admin journey includes an Axe WCAG A/AA scan with no violations.
+  - MFA, conflict, reload and unknown outcome.
+  - Forbidden lock.
+  - The three console banners, no banner for ACTIVE, and the SHOP_CLOSED refusal.
+- apps/web `bun run typecheck` and oxlint (no findings in the changed files), biome lint and format.
+- The `admin-shops`, `app-shell` and `navigation-routes` unit tests pass.
