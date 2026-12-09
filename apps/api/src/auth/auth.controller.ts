@@ -36,11 +36,9 @@ import { CanonicalExceptionFilter } from './canonical-exception.filter';
 import { normalizeCorrelationId } from '@shipde/config';
 import { SessionGuard } from '../session/session.guard';
 import { FlatScalarBodyPipe } from './flat-body.pipe';
-import { ThrottleBucket } from '../throttle/throttle.policy';
 
 @Controller('auth')
 @UsePipes(new FlatScalarBodyPipe())
-@ThrottleBucket('auth')
 @UseFilters(CanonicalExceptionFilter)
 export class AuthController {
   constructor(@Inject(AuthService) private readonly authService: AuthService) {}

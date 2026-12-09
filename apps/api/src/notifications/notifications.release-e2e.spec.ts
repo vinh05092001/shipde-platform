@@ -128,7 +128,7 @@ async function main(): Promise<void> {
       // The per-IP limits are shared through Redis: do not inherit another run's count.
       const clientIp = `10.${randomInt(256)}.${randomInt(256)}.${randomInt(1, 255)}`;
       const send = (path: string, body: object, bearer?: string) => {
-        const req = request(app.getHttpServer()).post(path).set('x-real-ip', clientIp);
+        const req = request(app.getHttpServer()).post(path).set('X-Forwarded-For', clientIp);
         return (bearer ? req.set('Authorization', `Bearer ${bearer}`) : req).send(body);
       };
       const mailedToken = () =>

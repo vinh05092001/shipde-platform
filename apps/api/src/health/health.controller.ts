@@ -3,10 +3,8 @@ import { type Request, type Response } from 'express';
 import { HealthService } from './health.service';
 import { type LivenessResponse, ReadinessResponse } from '@shipde/contracts';
 import { normalizeCorrelationId } from '@shipde/config';
-import { SkipThrottle } from '../throttle/throttle.policy';
 
 @Controller('health')
-@SkipThrottle()
 export class HealthController {
   constructor(@Inject(HealthService) private readonly healthService: HealthService) {}
 

@@ -89,7 +89,7 @@ test('AC-TRK-01-08 per-client-IP quota across account IDs blocks before ingest, 
   for (let i = 0; i < WEBHOOK_LIMIT_PER_MINUTE; i += 1) {
     const targetAccount = i % 2 === 0 ? accountA : accountB;
     const res = await sendUnsigned(app, targetAccount, `{"seq":${i}}`, {
-      'x-real-ip': floodIp,
+      'x-forwarded-for': floodIp,
     });
     assert.equal(res.status, 401, `expected 401 on request #${i + 1}, got ${res.status}`);
     assert.equal(res.body.error.code, 'WEBHOOK_SIGNATURE_INVALID');
@@ -103,7 +103,7 @@ test('AC-TRK-01-08 per-client-IP quota across account IDs blocks before ingest, 
   t.mock.method(console, 'error', (...args: unknown[]) => void logLines.push(args.join(' ')));
   t.mock.method(console, 'warn', (...args: unknown[]) => void logLines.push(args.join(' ')));
   const limited = await sendUnsigned(app, accountC, `{"marker":"${marker}"}`, {
-    'x-real-ip': floodIp,
+    'x-forwarded-for': floodIp,
   });
   assert.equal(limited.status, 429, JSON.stringify(limited.body));
   assert.equal(limited.body.error.code, 'RATE_LIMITED');
@@ -123,7 +123,7 @@ test('AC-TRK-01-08 per-client-IP quota across account IDs blocks before ingest, 
 
   // A different client IP has an independent quota and still reaches unsigned 401 handling.
   const independent = await sendUnsigned(app, accountA, '{"status":"delivering"}', {
-    'x-real-ip': otherIp,
+    'x-forwarded-for': otherIp,
   });
   assert.equal(independent.status, 401, JSON.stringify(independent.body));
   assert.equal(independent.body.error.code, 'WEBHOOK_SIGNATURE_INVALID');
@@ -131,7 +131,7 @@ test('AC-TRK-01-08 per-client-IP quota across account IDs blocks before ingest, 
 
   // Below quota, existing bounded raw parser checks remain intact.
   const oversized = await sendUnsigned(app, accountA, ' '.repeat(64 * 1024 + 1), {
-    'x-real-ip': parserIp,
+    'x-forwarded-for': parserIp,
   });
   assert.equal(oversized.status, 413);
   assert.equal(oversized.body.error.code, 'PAYLOAD_TOO_LARGE');
@@ -139,13 +139,13 @@ test('AC-TRK-01-08 per-client-IP quota across account IDs blocks before ingest, 
   const wrongType = await request(app.getHttpServer())
     .post(`${ROUTE}/${accountA}`)
     .set('Content-Type', 'text/plain')
-    .set('x-real-ip', parserIp)
+    .set('x-forwarded-for', parserIp)
     .send('{"a":1}');
   assert.equal(wrongType.status, 400);
   assert.equal(wrongType.body.error.code, 'VALIDATION_ERROR');
 
   const encoded = await sendUnsigned(app, accountA, '{"a":1}', {
-    'x-real-ip': parserIp,
+    'x-forwarded-for': parserIp,
     'Content-Encoding': 'gzip',
   });
   assert.equal(encoded.status, 400);
@@ -212,7 +212,7 @@ test('AC-TRK-01-08 atomic Redis Lua path uses IP-only key without account/raw da
   const clientIp = '203.0.113.77';
 
   const below = await sendUnsigned(app, accountId, `{"marker":"${rawMarker}"}`, {
-    'x-real-ip': clientIp,
+    'x-forwarded-for': clientIp,
   });
   assert.equal(below.status, 401);
   assert.equal(evalCalls.length, 1);
@@ -228,7 +228,7 @@ test('AC-TRK-01-08 atomic Redis Lua path uses IP-only key without account/raw da
 
   allowNext = false;
   const denied = await sendUnsigned(app, randomUUID(), '{"status":"delivered"}', {
-    'x-real-ip': clientIp,
+    'x-forwarded-for': clientIp,
   });
   assert.equal(denied.status, 429);
   assert.equal(denied.body.error.code, 'RATE_LIMITED');
@@ -242,7 +242,7 @@ test('AC-TRK-01-08 atomic Redis Lua path uses IP-only key without account/raw da
     try {
       const brokenIngest = t.mock.method(broken.webhooks, 'ingest');
       const res = await sendUnsigned(broken.app, randomUUID(), '{"status":"delivered"}', {
-        'x-real-ip': '203.0.113.88',
+        'x-forwarded-for': '203.0.113.88',
       });
       assert.equal(res.status, 429);
       assert.equal(res.body.error.code, 'RATE_LIMITED');
@@ -298,7 +298,7 @@ test('AC-TRK-01-08 signed delivery semantics remain 202 ACCEPTED below quota and
     .set('Content-Type', 'application/json')
     .set(TIMESTAMP_HEADER, ts)
     .set(SIGNATURE_HEADER, sig)
-    .set('x-real-ip', ip)
+    .set('x-forwarded-for', ip)
     .set('x-correlation-id', randomUUID())
     .send(raw);
   assert.equal(accepted.status, 202, JSON.stringify(accepted.body));
@@ -307,7 +307,7 @@ test('AC-TRK-01-08 signed delivery semantics remain 202 ACCEPTED below quota and
 
   // Consume remaining 119 slots from the same IP with unsigned requests.
   for (let i = 1; i < WEBHOOK_LIMIT_PER_MINUTE; i += 1) {
-    const res = await sendUnsigned(app, randomUUID(), `{"seq":${i}}`, { 'x-real-ip': ip });
+    const res = await sendUnsigned(app, randomUUID(), `{"seq":${i}}`, { 'x-forwarded-for': ip });
     assert.equal(res.status, 401);
   }
 
@@ -318,7 +318,7 @@ test('AC-TRK-01-08 signed delivery semantics remain 202 ACCEPTED below quota and
     .set('Content-Type', 'application/json')
     .set(TIMESTAMP_HEADER, ts)
     .set(SIGNATURE_HEADER, sig)
-    .set('x-real-ip', ip)
+    .set('x-forwarded-for', ip)
     .set('x-correlation-id', randomUUID())
     .send(raw);
   assert.equal(blockedSigned.status, 429, JSON.stringify(blockedSigned.body));

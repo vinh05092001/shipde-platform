@@ -6,7 +6,6 @@ import { applyBodyParsers } from './body-parsers';
 import { enableWebCors } from './cors';
 import { applyServerTimeouts } from './http/server-timeouts';
 import { applySecurityHeaders } from './security-headers';
-import { configureTrustedProxies, warnIfTrustedProxiesDefaulted } from './utils/ip.util';
 import {
   validateConfig,
   formatStructuredLog,
@@ -72,9 +71,6 @@ export async function bootstrap(): Promise<void> {
   });
 
   app.set('trust proxy', config.TRUST_PROXY_HOPS);
-  // Client IP for rate limits and audit comes only from X-Real-IP sent by these proxies (P0-1).
-  configureTrustedProxies(config.TRUSTED_PROXY_CIDRS);
-  warnIfTrustedProxiesDefaulted();
   applySecurityHeaders(app, config.NODE_ENV);
   // CORS first, so a body-parser rejection still carries the allowed-origin headers (#670).
   enableWebCors(app, config.FRONTEND_URL);

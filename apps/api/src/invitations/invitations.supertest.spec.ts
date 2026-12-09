@@ -678,7 +678,7 @@ async function runInvitationsSupertestSuite() {
     const res = await request(app.getHttpServer())
       .post('/api/v1/invitations/verify')
       .send({ token: 'burst-rate-limit-check-token' })
-      .set('x-real-ip', '198.51.100.99');
+      .set('X-Forwarded-For', '198.51.100.99');
     if (res.status === 429) {
       burstRateLimited = true;
       assert.strictEqual(res.body.error.code, 'RATE_LIMITED');

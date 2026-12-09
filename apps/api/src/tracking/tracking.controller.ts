@@ -20,7 +20,6 @@ import { OrderErrorFilter } from '../orders/order-error.filter';
 import { PermissionsGuard, RbacSeedGuard, RequirePermissions } from '../rbac/rbac.guard';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { SessionGuard } from '../session/session.guard';
-import { ThrottleBucket } from '../throttle/throttle.policy';
 import { TRACK_PERMISSION, TrackingService } from './tracking.service';
 
 type ShopRequest = Request & {
@@ -54,7 +53,6 @@ function shopActor(req: ShopRequest): ActorContext {
  * session, grants and scope in one snapshot (D5).
  */
 @Controller('api/v1')
-@ThrottleBucket('list')
 @UseGuards(RbacSeedGuard, SessionGuard, PermissionsGuard)
 @UseFilters(OrderErrorFilter)
 export class TrackingController {

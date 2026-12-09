@@ -2,21 +2,11 @@
 	admin off
 	auto_https off
 	persist_config off
-	# P0-1: resolve the real client once. Only the authenticated ingress (default: same-host
-	# loopback) may supply CF-Connecting-IP; any other peer is identified by its socket address.
-	servers {
-		trusted_proxies static {$EDGE_TRUSTED_PROXIES:127.0.0.1/32 ::1/128}
-		trusted_proxies_strict
-		client_ip_headers CF-Connecting-IP
-	}
 }
 
 (private_proxy) {
 	header_up -Forwarded
-	header_up -CF-Connecting-IP
-	# Overwrite, never append: the API trusts exactly this one value from this proxy.
-	header_up X-Real-IP {client_ip}
-	header_up X-Forwarded-For {client_ip}
+	header_up -X-Real-IP
 	header_down Cache-Control "no-store"
 	header_down -CDN-Cache-Control
 	header_down -Cloudflare-CDN-Cache-Control

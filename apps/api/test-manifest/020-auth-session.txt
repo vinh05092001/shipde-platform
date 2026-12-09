@@ -13,6 +13,3 @@ bun test ./src/auth/login-reset-race.unit.spec.ts
 bun test ./src/auth/verification-provider.unit.spec.ts
 bun test ./src/session/session-correlation.unit.spec.ts
 bun test ./src/auth/register-enumeration.unit.spec.ts
-bun test ./src/utils/ip.util.unit.spec.ts
-bun test ./src/auth/client-ip-login.supertest.spec.ts
-bun test ./src/throttle/throttle.guard.supertest.spec.ts

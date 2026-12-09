@@ -1,6 +1,5 @@
 import { Injectable, Optional, Inject } from '@nestjs/common';
 import { RedisService } from '../redis/redis.service';
-import { ipRateLimitKey } from '../utils/ip.util';
 
 /**
  * Exact slot consumed by an atomic consume call. Refunds must target this slot only so a
@@ -25,43 +24,9 @@ export interface RateLimitResult {
   reservation?: InvitationDispatchReservation;
 }
 
-/** One fixed-window counter consumed by the global API throttle (P0-2). */
-export interface QuotaBucket {
-  key: string;
-  limit: number;
-  /** Milliseconds until this window ends; the counter expires then. */
-  ttlMs: number;
-}
-
-export type QuotaResult =
-  | { allowed: true }
-  | { allowed: false; retryAfterSeconds: number; key: string }
-  /** Redis is configured but unusable; the caller decides fail-open or fail-closed. */
-  | { unavailable: true };
-
-/**
- * Checks every bucket, then counts all of them, in one Redis round trip: a request either consumes
- * every counter or none, so concurrent requests on several replicas cannot overshoot a budget.
- */
-const QUOTA_LUA = `
-for i = 1, #KEYS do
-  local used = tonumber(redis.call('GET', KEYS[i]) or '0')
-  if used >= tonumber(ARGV[2 * i - 1]) then
-    return {0, i, redis.call('PTTL', KEYS[i])}
-  end
-end
-for i = 1, #KEYS do
-  if redis.call('INCR', KEYS[i]) == 1 then
-    redis.call('PEXPIRE', KEYS[i], ARGV[2 * i])
-  end
-end
-return {1, 0, 0}
-`;
-
 @Injectable()
 export class RateLimitService {
   private readonly memoryStore = new Map<string, number[]>();
-  private readonly quotaStore = new Map<string, { used: number; resetAt: number }>();
   private readonly cooldownStore = new Map<string, number>();
   private redisConnection?: Promise<void>;
 
@@ -416,26 +381,26 @@ export class RateLimitService {
     try {
       await this.connectedRedisClient(this.redisService);
     } catch {
-      // Login OTP keeps its per-process limits during an outage; the password login IP gate
-      // (reserveLoginIpAttempt) fails closed.
+      // Login and login OTP keep their per-process limits during a Redis outage.
     }
   }
 
-  /**
-   * Password login IP gate: max 10 attempts per 15 minutes per IP. The slot is reserved and counted
-   * in one Redis script, so a burst cannot all read "9" before any write. With Redis configured but
-   * unusable this denies (fail closed for auth); without Redis it uses the per-process store.
-   */
-  async reserveLoginIpAttempt(ip: string): Promise<RateLimitResult> {
-    // IPv6 is keyed by its /64 (review P2-3).
-    const safeIp = ip && ip.trim() ? ipRateLimitKey(ip.trim()) : 'unknown';
-    const consume = await this.consumeAttemptKey(`ratelimit:login:ip:${safeIp}`, 10, 900);
-    if (consume.allowed) return { allowed: true };
-    return {
-      allowed: false,
-      retryAfterSeconds: consume.retryAfterSeconds,
-      reason: consume.reason ?? 'Quá nhiều lần thử đăng nhập từ địa chỉ IP này',
-    };
+  /** Password login IP gate: max 10 attempts per 15 minutes per IP. */
+  async checkLoginIpLimit(ip: string): Promise<RateLimitResult> {
+    const windowSeconds = 900;
+    const check = await this.getAttempts(`ratelimit:login:ip:${ip}`, windowSeconds);
+    if (check.count >= 10) {
+      return {
+        allowed: false,
+        retryAfterSeconds: check.retryAfterSeconds,
+        reason: 'Quá nhiều lần thử đăng nhập từ địa chỉ IP này',
+      };
+    }
+    return { allowed: true };
+  }
+
+  async recordLoginIpAttempt(ip: string): Promise<void> {
+    await this.recordAttemptKey(`ratelimit:login:ip:${ip}`, 900);
   }
 
   /** Password login identifier gate: max 5 failures per 15 minutes per identifier. */
@@ -941,57 +906,8 @@ export class RateLimitService {
     };
   }
 
-  /** Global API throttle (P0-2): all-or-nothing consume of fixed-window counters. */
-  async consumeQuota(buckets: QuotaBucket[], now = Date.now()): Promise<QuotaResult> {
-    if (buckets.length === 0) return { allowed: true };
-    if (this.redisService) {
-      try {
-        const client = await this.connectedRedisClient(this.redisService);
-        const args = buckets.flatMap((b) => [String(b.limit), String(Math.max(1, b.ttlMs))]);
-        const res = (await this.withRedisCommandDeadline(
-          client,
-          client.eval(QUOTA_LUA, buckets.length, ...buckets.map((b) => b.key), ...args)
-        )) as [number, number, number];
-        if (Number(res[0]) === 1) return { allowed: true };
-        const denied = buckets[Number(res[1]) - 1] ?? buckets[0];
-        const pttl = Number(res[2]) > 0 ? Number(res[2]) : denied.ttlMs;
-        return {
-          allowed: false,
-          retryAfterSeconds: Math.max(1, Math.ceil(pttl / 1000)),
-          key: denied.key,
-        };
-      } catch {
-        return { unavailable: true };
-      }
-    }
-
-    if (this.quotaStore.size > 10_000) {
-      for (const [key, entry] of this.quotaStore) {
-        if (entry.resetAt <= now) this.quotaStore.delete(key);
-      }
-    }
-    const entries = buckets.map((b) => {
-      const current = this.quotaStore.get(b.key);
-      return current && current.resetAt > now ? current : { used: 0, resetAt: now + b.ttlMs };
-    });
-    const deniedAt = entries.findIndex((entry, i) => entry.used >= buckets[i].limit);
-    if (deniedAt !== -1) {
-      return {
-        allowed: false,
-        retryAfterSeconds: Math.max(1, Math.ceil((entries[deniedAt].resetAt - now) / 1000)),
-        key: buckets[deniedAt].key,
-      };
-    }
-    entries.forEach((entry, i) => {
-      entry.used += 1;
-      this.quotaStore.set(buckets[i].key, entry);
-    });
-    return { allowed: true };
-  }
-
   clear(): void {
     this.memoryStore.clear();
     this.cooldownStore.clear();
-    this.quotaStore.clear();
   }
 }
