@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { EventEmitter, once } from 'node:events';
 import { it } from 'node:test';
+import { setImmediate as nextTurn } from 'node:timers/promises';
 import type { AppConfig } from '@shipde/config';
 import type { VerificationMessage } from '@shipde/contracts';
 import type { PrismaService } from '../prisma/prisma.service';
@@ -18,10 +20,15 @@ type Existing = {
   phone_verified_at: Date | null;
 };
 
-function service(existing: Existing[], failDelivery = false) {
+function service(
+  existing: Existing[],
+  outcome: 'accepted' | 'refused' | 'exception' = 'accepted',
+  waitForProvider?: () => Promise<void>
+) {
   const sent: Omit<VerificationMessage, 'sentAt'>[] = [];
   const created: Array<{ email: string | null; phone: string | null }> = [];
   const tokens: Array<{ user_id: string; identifier: string }> = [];
+  const deliveryAudits: Array<{ channel: string; purpose: string; delivered: boolean }> = [];
   const tx = {
     merchant: { create: async () => ({ id: 'new-merchant' }) },
     user: {
@@ -45,20 +52,32 @@ function service(existing: Existing[], failDelivery = false) {
         tokens.push({ user_id: data.user_id, identifier: data.identifier });
       },
     },
-    auditLog: { create: async () => ({}) },
+    auditLog: {
+      create: async ({
+        data,
+      }: {
+        data: { action: string; new_value: (typeof deliveryAudits)[number] };
+      }) => {
+        if (data.action === 'AUTH_REGISTER_DELIVERY') deliveryAudits.push(data.new_value);
+      },
+    },
     $transaction: async (fn: (t: typeof tx) => unknown) => fn(tx),
   } as unknown as PrismaService;
   const adapter = {
     sendVerification: async (message: Omit<VerificationMessage, 'sentAt'>) => {
       sent.push(message);
-      if (failDelivery) throw new Error('provider down');
-      return { success: true, messageId: 'fixture' };
+      await waitForProvider?.();
+      if (outcome === 'exception') throw new Error('provider down');
+      return {
+        success: outcome === 'accepted',
+        messageId: outcome === 'accepted' ? 'fixture' : '',
+      };
     },
   };
   const auth = new AuthService(prisma, new RateLimitService(), adapter, {
     FRONTEND_URL: 'https://console.example.test',
   } as AppConfig);
-  return { auth, sent, created, tokens };
+  return { auth, sent, created, tokens, deliveryAudits };
 }
 
 const body = (email: string) => ({
@@ -100,6 +119,7 @@ it('answers an existing verified account exactly like a new registration', async
 it('tells the existing owner out of band, without a token, on the matching contact only', async () => {
   const taken = service([owner('taken@example.test', 'active', true)]);
   await taken.auth.register(body('taken@example.test'), '192.0.2.1', 'c-1');
+  await nextTurn();
   assert.deepEqual(taken.sent, [
     {
       channel: 'email',
@@ -151,6 +171,7 @@ it('returns the same reply for the same two contacts across registration states'
     { ...owner(email, 'pending_verification', false), id: 'owner-2', phone: '0987654321' },
   ]);
   assert.deepEqual(await register(existing), expected);
+  await nextTurn();
   assert.deepEqual(existing.created, []);
   assert.deepEqual(existing.tokens, [], 'mixed accounts must not receive verification records');
   assert.deepEqual(
@@ -173,6 +194,7 @@ it('does not change the reply for an unavailable phone on a disabled account', a
   const expected = await fresh.auth.register(submission, '192.0.2.1', 'c-1');
   const existing = service([owner('other@example.test', 'disabled', false)]);
   assert.deepEqual(await existing.auth.register(submission, '192.0.2.1', 'c-1'), expected);
+  await nextTurn();
   assert.deepEqual(existing.created, []);
   assert.deepEqual(existing.tokens, []);
   assert.deepEqual(
@@ -184,14 +206,50 @@ it('does not change the reply for an unavailable phone on a disabled account', a
 it('a provider error on the account_exists notice does not change the reply', async () => {
   const fresh = service([]);
   const newReply = await fresh.auth.register(body('new@example.test'), '192.0.2.1', 'c-1');
-  const taken = service([owner('taken@example.test', 'active', true)], true);
+  const taken = service([owner('taken@example.test', 'active', true)], 'exception');
   const reply = await taken.auth.register(body('taken@example.test'), '192.0.2.1', 'c-1');
+  await nextTurn();
   assert.deepEqual(reply.data, { ...newReply.data, email: 'taken@example.test' });
   assert.equal(taken.sent.length, 1);
 });
 
 it('a provider error on a new registration does not change the reply either', async () => {
-  const failing = service([], true);
+  const failing = service([], 'exception');
   const reply = await failing.auth.register(body('new2@example.test'), '192.0.2.1', 'c-1');
   assert.equal(reply.data.status, 'PENDING_VERIFICATION');
 });
+
+for (const state of ['new', 'pending_verification', 'active'] as const) {
+  it(`returns the phone registration reply before ${state} account delivery`, async () => {
+    const provider = new EventEmitter();
+    const started = once(provider, 'start');
+    const release = once(provider, 'finish');
+    const phone = '0912345678';
+    const existing =
+      state === 'new' ? [] : [owner('owner@example.test', state, state === 'active')];
+    const outcome = state === 'new' ? 'accepted' : state === 'active' ? 'exception' : 'refused';
+    const fixture = service(existing, outcome, async () => {
+      provider.emit('start');
+      await release;
+    });
+    const request = fixture.auth.register(
+      { ...body(''), email: undefined, phone },
+      '192.0.2.1',
+      'c'
+    );
+    const first = await Promise.race([request.then(() => 'reply'), started.then(() => 'provider')]);
+    await started;
+    provider.emit('finish');
+    assert.equal(first, 'reply');
+    await nextTurn();
+    assert.equal(fixture.sent.length, 1);
+    assert.equal(fixture.sent[0].recipient, phone);
+    assert.deepEqual(fixture.deliveryAudits, [
+      {
+        channel: 'phone',
+        purpose: state === 'active' ? 'account_exists' : 'account_verification',
+        delivered: outcome === 'accepted',
+      },
+    ]);
+  });
+}

@@ -22,6 +22,8 @@ import { SYSTEM_ROLES } from '../rbac/rbac.constants';
 import { RateLimitService } from '../auth/rate-limit.service';
 import { RoleEnum, InvitationStatusEnum } from '@prisma/client';
 import { CanonicalApiException } from '../auth/auth.service';
+import { ProviderVerificationAdapter } from '../auth/default-verification-adapter';
+import { VerificationDelivery } from '../auth/otp-channels';
 import { HttpStatus } from '@nestjs/common';
 import {
   assertNoMigrationIndexDrift,
@@ -572,8 +574,23 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
   // AC-USR-01-02: Owner invites new operator with phone identifier
   describe('AC-USR-01-02: Phone-based invitation', () => {
     it('creates phone-based invitation with PENDING status', async () => {
+      const messages: string[] = [];
+      const delivery = new VerificationDelivery(
+        { ESMS_API_KEY: 'fixture', ESMS_SECRET_KEY: 'fixture', ESMS_BRANDNAME: 'TEST' },
+        undefined,
+        async (_url, init) => {
+          const sms = JSON.parse(String(init.body));
+          assert.strictEqual(sms.Phone, '84901234567');
+          messages.push(sms.Content);
+          return Response.json({ CodeResult: '100', SMSID: 'receipt' });
+        }
+      );
+      const phoneService = makeInvitationsService(
+        mockPrisma,
+        new ProviderVerificationAdapter({}, delivery)
+      );
       const actor = { userId: OWNER_USER_ID, merchantId: MERCHANT_ID, role: RoleEnum.OWNER };
-      const res = await service.createInvitation(
+      const res = await phoneService.createInvitation(
         {
           phone: '0901234567',
           role: RoleEnum.WAREHOUSE,
@@ -584,6 +601,8 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
       );
 
       assert.strictEqual(res.data.phone, '0901234567');
+      assert.strictEqual(messages.length, 1);
+      assert.match(messages[0], /\/invite\/accept#token=[0-9a-f]{64}$/);
       assert.strictEqual(res.data.role, RoleEnum.WAREHOUSE);
       assert.strictEqual(res.data.status, InvitationStatusEnum.PENDING);
     });

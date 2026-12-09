@@ -22,6 +22,7 @@ test('signed callbacks share the polling ledger, survive competing claims and ex
   const { CarrierWebhooksController } = await import('./carrier-webhooks.controller');
   const { CarrierWebhooksService } = await import('./carrier-webhooks.service');
   const { CarrierWebhookProcessor } = await import('./webhook-processor');
+  const { ViettelStatus } = await import('../viettel-post/viettel-status');
   const { registerWebhookBodyReader } = await import('./webhook-body-reader');
   const { sign, EVENT_ID_HEADER, TIMESTAMP_HEADER, SIGNATURE_HEADER } = await import(
     './webhook-signature'
@@ -36,6 +37,8 @@ test('signed callbacks share the polling ledger, survive competing claims and ex
       { provide: PrismaService, useValue: db },
       { provide: CarrierVault, useValue: vault },
       { provide: RateLimitService, useValue: new RateLimitService() },
+      // The controller also serves Viettel Post; this GHN suite runs without its receiver.
+      { provide: ViettelStatus, useValue: null },
     ],
   }).compile();
   const app = module.createNestApplication();

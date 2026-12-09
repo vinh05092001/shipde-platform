@@ -1,5 +1,5 @@
 import { Injectable, Inject } from '@nestjs/common';
-import { type AppConfig, resolveNotificationDeliveryConfig } from '@shipde/config';
+import { type AppConfig, sendSmtp } from '@shipde/config';
 import { NotificationDeliveryState } from '@shipde/contracts';
 import { APP_CONFIG } from '../config.token';
 
@@ -32,21 +32,7 @@ export const NOTIFICATION_EMAIL_TRANSPORT = 'NOTIFICATION_EMAIL_TRANSPORT';
 export class NotificationEmailTransport implements INotificationEmailTransport {
   constructor(@Inject(APP_CONFIG) private readonly config: AppConfig) {}
 
-  async send(_input: NotificationEmailDispatchInput): Promise<NotificationEmailDispatchResult> {
-    const deliveryCfg = resolveNotificationDeliveryConfig(this.config);
-    if (deliveryCfg.emailProviderMode === 'unconfigured') {
-      return {
-        outcome: 'NOT_CONFIGURED',
-        providerMessageId: null,
-        errorCode: 'EMAIL_PROVIDER_NOT_CONFIGURED',
-      };
-    }
-    // Live SMTP transport requires operator-provisioned SMTP runtime credentials;
-    // fail truthfully when unprovisioned rather than simulating delivery.
-    return {
-      outcome: 'NOT_CONFIGURED',
-      providerMessageId: null,
-      errorCode: 'SMTP_TRANSPORT_UNPROVISIONED',
-    };
+  send(input: NotificationEmailDispatchInput): Promise<NotificationEmailDispatchResult> {
+    return sendSmtp(this.config, input);
   }
 }

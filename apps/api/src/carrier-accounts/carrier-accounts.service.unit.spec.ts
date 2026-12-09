@@ -1,12 +1,14 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
+import { Test } from '@nestjs/testing';
+import { APP_CONFIG } from '../config.token';
+import { CARRIER_PROBE } from './carrier-probe';
 import { Prisma } from '@prisma/client';
 import { test } from 'node:test';
 import { CanonicalApiException } from '../auth/auth.service';
-import type { PrismaService } from '../prisma/prisma.service';
+import { PrismaService } from '../prisma/prisma.service';
 import type { RbacService } from '../rbac/rbac.service';
-import { GhnModule } from '../ghn/ghn.module';
 import { CarrierAccountsModule } from './carrier-accounts.module';
 import { CarrierAccountsService } from './carrier-accounts.service';
 import { CarrierVault } from './carrier-vault';
@@ -19,6 +21,7 @@ const actor = { userId: randomUUID(), merchantId: randomUUID(), sessionId: rando
 const grants = ['*'];
 
 type HarnessOpts = {
+  live?: boolean;
   role?: 'OWNER' | 'OPS_CSKH' | 'WAREHOUSE' | 'ACCOUNTANT' | 'PLATFORM_ADMIN';
   customRoleId?: string;
   store_scopes?: string[];
@@ -104,7 +107,8 @@ function harness(
     db as unknown as PrismaService,
     rbac as unknown as RbacService,
     vault,
-    new VerificationQueue(canService)
+    new VerificationQueue(canService),
+    { CARRIER_MODE: opts.live ? 'live' : 'disabled' }
   );
   return { service, calls, writes, deniedAudits, db };
 }
@@ -121,28 +125,19 @@ test('AC-CAR-02-02 list reads permissions, grants and rows on one RepeatableRead
 });
 
 test('AC-CAR-02-05 default providers without a vault key answer CARRIER_VERIFICATION_UNAVAILABLE', async () => {
-  // FEAT-CAR-10 moved the vault provider into GhnModule, which CarrierAccountsModule imports.
-  const providers = [
-    ...Reflect.getMetadata('providers', CarrierAccountsModule),
-    ...Reflect.getMetadata('providers', GhnModule),
-  ] as Array<{
-    provide?: unknown;
-    useFactory?: (...deps: never[]) => unknown;
-  }>;
   const saved = process.env.CARRIER_VAULT_KEY;
   delete process.env.CARRIER_VAULT_KEY;
+  const module = await Test.createTestingModule({ imports: [CarrierAccountsModule] })
+    .overrideProvider(APP_CONFIG)
+    .useValue({ CARRIER_MODE: 'live' })
+    .overrideProvider(PrismaService)
+    .useValue({})
+    .overrideProvider(CARRIER_PROBE)
+    .useValue({ canProbe: () => true, probe: () => Promise.reject(new Error('unexpected probe')) })
+    .compile();
   try {
-    const vault = providers.find((p) => p.provide === CarrierVault)!.useFactory!() as CarrierVault;
-    // FEAT-CAR-04 A2: a configured probe alone does not open connect; the vault key is needed too.
-    const probe = { canProbe: () => true, probe: () => Promise.reject(new Error('no network')) };
-    const consumer = new ConnectQueueConsumer(
-      {} as PrismaService,
-      vault,
-      probe,
-      {} as CapabilityRegistry
-    );
-    const factory = providers.find((p) => p.provide === CAN_SERVICE_TEST)!.useFactory!;
-    const canService = (factory as (c: ConnectQueueConsumer) => CanService)(consumer);
+    const vault = module.get(CarrierVault);
+    const canService = module.get<CanService>(CAN_SERVICE_TEST);
     const { service } = harness(vault, canService);
     const body = {
       carrier_code: 'GHN',
@@ -156,6 +151,7 @@ test('AC-CAR-02-05 default providers without a vault key answer CARRIER_VERIFICA
     const connect = service.connect(actor, body, randomUUID(), randomUUID());
     await assert.rejects(connect, rejectsWith(503, 'CARRIER_VERIFICATION_UNAVAILABLE'));
   } finally {
+    await module.close();
     if (saved !== undefined) process.env.CARRIER_VAULT_KEY = saved;
   }
 });
@@ -229,6 +225,22 @@ function body(overrides: Record<string, unknown> = {}) {
 }
 const connect = (h: ReturnType<typeof harness>, b: unknown) =>
   h.service.connect(actor, b, randomUUID(), randomUUID());
+
+test('live Viettel Post connect binds the numeric inventory and seals the shop token', async () => {
+  const h = harness(
+    new CarrierVault(randomBytes(32)),
+    (carrier, env) => carrier === 'VIETTEL_POST' && env === 'sandbox',
+    undefined,
+    undefined,
+    { live: true }
+  );
+  const token = randomUUID();
+  await connect(h, body({ carrier_code: 'VTP', credential: { token } }));
+  const account = h.writes.find(([table]) => table === 'account')![1];
+  assert.equal(account.carrier_code, 'VIETTEL_POST');
+  assert.equal(account.external_account_ref, '12345');
+  assert.ok(!JSON.stringify(h.writes).includes(token));
+});
 
 const BOTH_PERMS = new Set([CONNECT, 'iam:grant_action_permission']);
 const FRESH_MFA: HarnessOpts = { authAssurance: 'MFA', mfaVerifiedAt: new Date() };

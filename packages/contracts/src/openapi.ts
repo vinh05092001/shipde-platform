@@ -288,6 +288,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/carrier-webhooks/viettel-post/{account_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Receive a Viettel Post order status for a live carrier account
+     * @description The partner console sends the account webhook secret in TOKEN. Only order identifiers, scan time and status are stored. Duplicate deliveries also receive HTTP 200.
+     */
+    post: operations['receiveViettelPostStatus'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/carrier-webhooks/{account_id}': {
     parameters: {
       query?: never;
@@ -1078,8 +1098,51 @@ export interface paths {
     delete?: never;
     options?: never;
     head?: never;
-    /** Update current authenticated user profile (FEAT-PRO-01) */
+    /**
+     * Update current authenticated user profile (FEAT-PRO-01)
+     * @description A phone change (security-1208 review P1-2) needs current_password, or MFA verified within the fresh window on this session (REAUTH_REQUIRED / INVALID_CURRENT_PASSWORD otherwise). The number is stored in the 0… form; +84… and 0… are the same number for uniqueness. The new number starts unverified (phone_verified false) so it cannot receive login or password-reset OTPs until POST /me/phone/verify confirms the code sent to it. The change revokes the user's other sessions and voids phone codes issued earlier, in the same transaction as the PROFILE_PHONE_CHANGED audit row. Sending the current number again is not a change.
+     */
     patch: operations['updateMe'];
+    trace?: never;
+  };
+  '/me/phone/verification': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Send an OTP to the caller's own unverified phone (FEAT-PRO-01, security-1208 P1-2)
+     * @description Voids earlier unconsumed verification codes and sends a new one. Same cooldown and hourly cap as resend-verification.
+     */
+    post: operations['requestMyPhoneVerification'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/me/phone/verify': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Confirm the OTP sent to the caller's own phone (FEAT-PRO-01, security-1208 P1-2)
+     * @description Sets phone_verified_at only if the phone is still the number the code was sent to, and writes a PROFILE_PHONE_VERIFIED audit row. Five wrong codes void the code.
+     */
+    post: operations['verifyMyPhone'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
     trace?: never;
   };
   '/me/preferences': {
@@ -2073,7 +2136,7 @@ export interface paths {
     /** @description FEAT-CAR-02. Redacted metadata of connected accounts, visible only to owners and principals allowed to connect in the same scope (D2). Credentials and vault references are never returned. Sent with Cache-Control private, no-store and no ETag. */
     get: operations['listCarrierAccounts'];
     put?: never;
-    /** @description FEAT-CAR-02. Saves the credential in the vault and queues a connection test in one commit. The same Idempotency-Key and body replay the original command; a changed body returns 409 IDEMPOTENCY_CONFLICT. When no test consumer can service the environment the call returns 503 CARRIER_VERIFICATION_UNAVAILABLE and saves nothing (D1); an already accepted key still replays. A request missing the header or required fields gets 400 VALIDATION_ERROR listing each missing name (D11); a body that is not JSON gets 400 and one over 16 KB gets 413 PAYLOAD_TOO_LARGE. Viettel Post and J&T (also VTP and JT_EXPRESS) return 409 PARTNER_CONFIRMATION_REQUIRED with manual guidance; nothing, including the credential, is read or saved. An ACTION request reuses FEAT-CAR-03 authorization (built-in owner or explicitly delegated operations manager with iam:grant_action_permission and active scopes, plus fresh MFA — 403 MFA_FRESH_AUTH_REQUIRED otherwise) and is stored as a request only. */
+    /** @description FEAT-CAR-02. Saves the credential in the vault and queues a connection test in one commit. The same Idempotency-Key and body replay the original command; a changed body returns 409 IDEMPOTENCY_CONFLICT. When no test consumer can service the environment the call returns 503 CARRIER_VERIFICATION_UNAVAILABLE and saves nothing (D1); an already accepted key still replays. A request missing the header or required fields gets 400 VALIDATION_ERROR listing each missing name (D11); a body that is not JSON gets 400 and one over 16 KB gets 413 PAYLOAD_TOO_LARGE. J&T always and Viettel Post outside live mode return 409 PARTNER_CONFIRMATION_REQUIRED with manual guidance; nothing, including the credential, is read or saved. An ACTION request reuses FEAT-CAR-03 authorization (built-in owner or explicitly delegated operations manager with iam:grant_action_permission and active scopes, plus fresh MFA — 403 MFA_FRESH_AUTH_REQUIRED otherwise) and is stored as a request only. */
     post: operations['connectCarrierAccount'];
     delete?: never;
     options?: never;
@@ -2107,7 +2170,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description FEAT-CAR-04 A1, FEAT-CAR-13. Authenticates a connected GHN account or, in live mode, a provisioned J&T account using a signed fee inquiry. Missing J&T platform credentials return 503 CARRIER_VERIFICATION_UNAVAILABLE with enterprise certification pending. Uses the account's stored credential and records the outcome and the capabilities the probe exercised. Success moves TESTING to ACTIVE; a rejected credential or unreachable declared shop moves TESTING to INVALID; timeouts, provider outages and rate limits keep the state. The same Idempotency-Key replays the recorded result; reuse for another account or command returns 409 IDEMPOTENCY_CONFLICT. A new test of the same account within 30 seconds returns 429 CARRIER_TEST_RATE_LIMITED with Retry-After. Foreign, missing and out-of-scope accounts return the same 404. An environment without a configured provider endpoint returns 503 CARRIER_VERIFICATION_UNAVAILABLE and records nothing. */
+    /** @description FEAT-CAR-04 A1, FEAT-CAR-12, FEAT-CAR-13. Authenticates a connected GHN account or, in live mode, a Viettel Post inventory or a provisioned J&T account using a signed fee inquiry. Missing J&T platform credentials return 503 CARRIER_VERIFICATION_UNAVAILABLE with enterprise certification pending. Uses the account's stored credential and records the outcome and the capabilities the probe exercised. Success moves TESTING to ACTIVE; a rejected credential or unreachable declared shop moves TESTING to INVALID; timeouts, provider outages and rate limits keep the state. The same Idempotency-Key replays the recorded result; reuse for another account or command returns 409 IDEMPOTENCY_CONFLICT. A new test of the same account within 30 seconds returns 429 CARRIER_TEST_RATE_LIMITED with Retry-After. Foreign, missing and out-of-scope accounts return the same 404. An environment without a configured provider endpoint returns 503 CARRIER_VERIFICATION_UNAVAILABLE and records nothing. */
     post: operations['testCarrierAccount'];
     delete?: never;
     options?: never;
@@ -6393,6 +6456,16 @@ export interface components {
       data: components['schemas']['SavedListView'][];
       meta: components['schemas']['Meta'];
     };
+    ViettelPostStatusNotification: {
+      TOKEN: string;
+      DATA: {
+        ORDER_NUMBER: string | number;
+        ORDER_REFERENCE?: string | null;
+        ORDER_STATUS: number | string;
+        /** @description RFC 3339 or local Viet Nam time in DD/MM/YYYY HH:mm:ss format. */
+        ORDER_STATUSDATE: string;
+      };
+    };
     CarrierWebhookReceipt: {
       /**
        * Format: uuid
@@ -7728,12 +7801,12 @@ export interface components {
         correlation_id: string;
       };
     };
-    /** @description D3: the reference rule depends on carrier_code, so each carrier is its own variant. GHN needs its numeric shop ID; GHTK sends null until verification; partner-only carriers are answered 409 before the credential is read. */
+    /** @description D3: the reference rule depends on carrier_code, so each carrier is its own variant. GHN needs its numeric shop ID; live Viettel Post needs its numeric inventory ID; GHTK sends null until verification; partner-only carriers are answered 409 before the credential is read. */
     CarrierAccountInput: components['schemas']['CarrierAccountFields'] &
       (
         | {
             /** @enum {string} */
-            carrier_code: 'GHN';
+            carrier_code: 'GHN' | 'VIETTEL_POST' | 'VTP';
             external_account_ref: string;
           }
         | {
@@ -7743,12 +7816,12 @@ export interface components {
           }
         | {
             /** @enum {string} */
-            carrier_code: 'VIETTEL_POST' | 'JT' | 'VTP' | 'JT_EXPRESS';
+            carrier_code: 'JT' | 'JT_EXPRESS';
           }
       );
     CarrierAccountFields: {
       /**
-       * @description Canonical carrier code or a legacy alias (VTP, JT_EXPRESS), matched case-sensitively and normalized. GHN and GHTK can be connected; VIETTEL_POST and JT return 409 PARTNER_CONFIRMATION_REQUIRED.
+       * @description Canonical carrier code or a legacy alias (VTP, JT_EXPRESS), matched case-sensitively and normalized. Live mode accepts VIETTEL_POST. Outside live mode VIETTEL_POST, and in all modes JT, return 409 PARTNER_CONFIRMATION_REQUIRED.
        * @enum {string}
        */
       carrier_code: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT' | 'VTP' | 'JT_EXPRESS';
@@ -14384,6 +14457,12 @@ export interface components {
       /** @description Returned by GET /me only. True when the user has an email address and it is verified. */
       readonly email_usable?: boolean;
       phone?: string | null;
+      /** @description True when the user has a phone and it is verified. An unverified phone receives no login or password-reset OTP. */
+      readonly phone_verified?: boolean;
+      /** @description Returned by PATCH /me only. True when the change sent an OTP to the new phone. */
+      readonly phone_verification_sent?: boolean;
+      /** @description Returned by PATCH /me only. Sessions signed out by a phone change. */
+      readonly other_sessions_revoked?: number;
       full_name: string;
       role: string;
       status?: string;
@@ -14439,9 +14518,31 @@ export interface components {
       /** Format: uuid */
       default_warehouse_id?: string | null;
       notification_preferences?: components['schemas']['NotificationPreferences'];
+      /** @description Required to change phone unless this session verified MFA within the fresh window. */
+      current_password?: string;
     };
     UpdateMeResponse: {
       data: components['schemas']['UserProfile'];
+      meta?: components['schemas']['Meta'];
+    };
+    VerifyMyPhoneRequest: {
+      otp: string;
+    };
+    VerifyMyPhoneResponse: {
+      data: {
+        phone: string;
+        phone_verified: boolean;
+      };
+      meta?: components['schemas']['Meta'];
+    };
+    MyPhoneVerificationSentResponse: {
+      data: {
+        /** @enum {string} */
+        status: 'SENT';
+        /** @enum {string} */
+        channel: 'phone';
+        cooldown_seconds: number;
+      };
       meta?: components['schemas']['Meta'];
     };
     GetPreferencesResponse: {
@@ -15980,6 +16081,46 @@ export interface operations {
       503: components['responses']['Error'];
     };
   };
+  receiveViettelPostStatus: {
+    parameters: {
+      query?: {
+        key_version?: number;
+      };
+      header?: never;
+      path: {
+        account_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description Uncompressed JSON up to 64 KiB. */
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ViettelPostStatusNotification'];
+      };
+    };
+    responses: {
+      /** @description Authenticated observation recorded */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            data: {
+              /** @enum {string} */
+              status: 'ACCEPTED' | 'DUPLICATE';
+            };
+            meta: components['schemas']['Meta'];
+          };
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['Error'];
+      413: components['responses']['Error'];
+      429: components['responses']['RateLimited'];
+      503: components['responses']['Error'];
+    };
+  };
   receiveCarrierWebhook: {
     parameters: {
       query?: never;
@@ -17127,10 +17268,74 @@ export interface operations {
       /** @description Validation error or invalid phone/timezone format */
       400: components['responses']['Error'];
       401: components['responses']['SessionInvalid'];
-      /** @description Privilege escalation denied or warehouse scope unauthorized */
+      /** @description Privilege escalation denied, warehouse scope unauthorized, REAUTH_REQUIRED or INVALID_CURRENT_PASSWORD */
       403: components['responses']['Error'];
       /** @description Phone number already exists */
       409: components['responses']['Error'];
+      /** @description Too many wrong current passwords */
+      429: components['responses']['Error'];
+    };
+  };
+  requestMyPhoneVerification: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Code sent */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['MyPhoneVerificationSentResponse'];
+        };
+      };
+      /** @description PHONE_MISSING */
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      /** @description PHONE_ALREADY_VERIFIED */
+      409: components['responses']['Error'];
+      /** @description RATE_LIMITED */
+      429: components['responses']['Error'];
+      /** @description Verification provider could not send the code */
+      503: components['responses']['Error'];
+    };
+  };
+  verifyMyPhone: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['VerifyMyPhoneRequest'];
+      };
+    };
+    responses: {
+      /** @description Phone verified */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['VerifyMyPhoneResponse'];
+        };
+      };
+      /** @description INVALID_INPUT, INVALID_OTP or PHONE_MISSING */
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      /** @description PHONE_ALREADY_VERIFIED or PHONE_CHANGED */
+      409: components['responses']['Error'];
+      /** @description OTP_EXPIRED or OTP_ALREADY_CONSUMED */
+      410: components['responses']['Error'];
+      /** @description RATE_LIMITED */
+      429: components['responses']['Error'];
     };
   };
   getMyPreferences: {

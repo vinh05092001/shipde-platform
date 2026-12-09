@@ -133,7 +133,9 @@ test('AC-CAR-04-08 connect opens for a configured environment and its request is
   const before = calls.length;
   const first = await consumer.run({ merchantId: a.id });
   assert.deepEqual(first, { claimed: 1, recorded: 1, lost: 0, failed: 0 });
-  assert.deepEqual(calls.slice(before), [{ environment: 'sandbox', token, shopId: '12345' }]);
+  assert.deepEqual(calls.slice(before), [
+    { carrierCode: 'GHN', environment: 'sandbox', token, shopId: '12345' },
+  ]);
   const row = await requestRow(a.id, accepted.command_id);
   assert.equal(row.status, 'SUCCEEDED');
   assert.equal(row.account_status, 'ACTIVE');

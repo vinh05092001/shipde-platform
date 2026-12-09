@@ -1,4 +1,6 @@
 import { Controller, Inject, Param, Post, Req, Res, UseFilters } from '@nestjs/common';
+import { ViettelStatus } from '../viettel-post/viettel-status';
+import { signatureRejected } from './webhook-signature';
 import type { Request, Response } from 'express';
 import { normalizeCorrelationId } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
@@ -18,15 +20,11 @@ import { CarrierWebhooksService } from './carrier-webhooks.service';
 export class CarrierWebhooksController {
   constructor(
     @Inject(CarrierWebhooksService) private readonly webhooks: CarrierWebhooksService,
-    @Inject(RateLimitService) private readonly limits: RateLimitService
+    @Inject(RateLimitService) private readonly limits: RateLimitService,
+    @Inject(ViettelStatus) private readonly viettel: ViettelStatus | null
   ) {}
 
-  @Post(':accountId')
-  async receive(
-    @Req() req: Request & { correlationId?: string },
-    @Res() res: Response,
-    @Param('accountId') accountId: string
-  ) {
+  private async checkedBody(req: Request): Promise<Buffer> {
     // D8: per-client-IP quota across all account IDs runs before signature verification or DB work.
     const limit = await this.limits.checkCarrierWebhookLimit(extractClientIp(req));
     if (!limit.allowed) {
@@ -44,17 +42,41 @@ export class CarrierWebhooksController {
     if (!Buffer.isBuffer(req.body)) {
       throw new CanonicalApiException(400, 'VALIDATION_ERROR', 'Nội dung webhook không hợp lệ');
     }
-    const data = await this.webhooks.ingest(accountId, req.headers, req.body);
-    // 202 for a new delivery, 200 for a redelivery: both tell the carrier to stop retrying.
+    return req.body;
+  }
+
+  @Post('viettel-post/:accountId')
+  async receiveViettel(
+    @Req() req: Request & { correlationId?: string },
+    @Res() res: Response,
+    @Param('accountId') accountId: string
+  ) {
+    const raw = await this.checkedBody(req);
+    if (!this.viettel) throw signatureRejected();
+    const data = await this.viettel.receive(accountId, req.query.key_version ?? '1', raw);
+    this.respond(res, 200, data, req.correlationId);
+  }
+
+  @Post(':accountId')
+  async receive(
+    @Req() req: Request & { correlationId?: string },
+    @Res() res: Response,
+    @Param('accountId') accountId: string
+  ) {
+    const data = await this.webhooks.ingest(accountId, req.headers, await this.checkedBody(req));
+    this.respond(res, data.status === 'ACCEPTED' ? 202 : 200, data, req.correlationId);
+  }
+
+  private respond(res: Response, status: number, data: unknown, correlationId?: string) {
     res
-      .status(data.status === 'ACCEPTED' ? 202 : 200)
+      .status(status)
       .setHeader('Cache-Control', 'private, no-store')
       .setHeader('Content-Type', 'application/json; charset=utf-8')
       // res.end, not res.json: Express would add a weak ETag and could answer 304.
       .end(
         JSON.stringify({
           data,
-          meta: { correlation_id: normalizeCorrelationId(req.correlationId) },
+          meta: { correlation_id: normalizeCorrelationId(correlationId) },
         })
       );
   }
