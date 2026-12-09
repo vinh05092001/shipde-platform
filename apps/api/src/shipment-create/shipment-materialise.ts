@@ -1,4 +1,5 @@
 import type { CarrierCodeEnum, Prisma, ShipmentCreateCommand } from '@prisma/client';
+import { projectViettelHistory } from '../viettel-post/viettel-status';
 import { versionContent } from '../shipment-drafts/shipment-draft-access';
 import type { DraftContent } from '../shipment-drafts/shipment-draft-input';
 
@@ -69,7 +70,7 @@ export async function materialiseShipment(
   });
   const account = await tx.carrierAccount.findFirstOrThrow({
     where: { id: command.carrier_account_id, merchant_id },
-    select: { carrier_code: true },
+    select: { carrier_code: true, environment: true },
   });
   const version = await tx.shipmentDraftVersion.findFirstOrThrow({
     where: { draft_id: command.draft_id, merchant_id, version: command.draft_version },
@@ -83,6 +84,14 @@ export async function materialiseShipment(
     user_id
   );
   const shipment = await tx.shipment.create({ data, select: { id: true } });
+  if (account.carrier_code === 'VIETTEL_POST' && account.environment) {
+    await projectViettelHistory(tx, shipment.id, {
+      merchant_id,
+      carrier_account_id: command.carrier_account_id,
+      environment: account.environment,
+      waybill: data.tracking_code,
+    });
+  }
   await tx.shipmentCreateCommand.updateMany({
     where: { id: command.id, merchant_id },
     data: { shipment_id: shipment.id },

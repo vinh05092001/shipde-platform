@@ -425,7 +425,7 @@ export class AuthService {
     }
 
     // Issue tokens and dispatch
-    await this.issueAndSendVerification(user, email, phone, correlationId, true);
+    const messages = await this.issueRegistrationTokens(user.id, email, phone);
 
     // Audit log (BR-AUTH-09)
     await this.logAudit({
@@ -442,6 +442,7 @@ export class AuthService {
       ipAddress: this.hashIp(clientIp),
     });
 
+    this.dispatchRegistration(user, messages, correlationId);
     return this.registrationAccepted(email, phone, correlationId);
   }
 
@@ -875,63 +876,22 @@ export class AuthService {
     // Record resend attempt (cooldown + hourly counter)
     await this.rateLimitService.recordResendAttempt(identifier, channel, 60);
 
-    // Issue and dispatch new token (storing SHA-256 digest in DB)
-    if (channel === 'email' && user.email) {
-      const emailToken = randomBytes(32).toString('hex');
-      const hashedToken = this.hashSecret(emailToken);
-      await this.prisma.verificationToken.create({
-        data: {
-          user_id: user.id,
-          token: hashedToken,
-          channel: 'email',
-          identifier: user.email,
-          expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000),
-        },
-      });
-
-      if (this.deliveryAdapter) {
-        await this.deliveryAdapter.sendVerification({
-          channel: 'email',
-          recipient: user.email,
-          token: emailToken,
-        });
-      }
-    } else if (channel === 'phone' && user.phone) {
-      const otp = randomInt(100000, 1000000).toString();
-      const hashedOtp = this.hashSecret(otp);
-      const phoneToken = randomBytes(16).toString('hex');
-      const hashedToken = this.hashSecret(phoneToken);
-
-      await this.prisma.verificationToken.create({
-        data: {
-          user_id: user.id,
-          token: hashedToken,
-          channel: 'phone',
-          identifier: user.phone,
-          otp: hashedOtp,
-          expires_at: new Date(Date.now() + 15 * 60 * 1000),
-        },
-      });
-
-      if (this.deliveryAdapter) {
-        await this.deliveryAdapter.sendVerification({
-          channel: 'phone',
-          recipient: user.phone,
-          otp,
-          token: phoneToken,
-        });
-      }
-    }
-
-    await this.logAudit({
-      merchantId: user.merchant_id,
-      userId: user.id,
-      actor: this.hashIp(clientIp),
-      action: 'AUTH_RESEND_VERIFICATION',
-      resource: `user:${user.id}`,
-      correlationId,
-      ipAddress: this.hashIp(clientIp),
-    });
+    const recipient = user[channel];
+    const message = recipient
+      ? await this.issueVerificationToken(user.id, channel, recipient)
+      : undefined;
+    this.dispatchVerification(message, (delivered) =>
+      this.logAudit({
+        merchantId: user.merchant_id,
+        userId: user.id,
+        actor: this.hashIp(clientIp),
+        action: 'AUTH_RESEND_VERIFICATION',
+        resource: `user:${user.id}`,
+        correlationId,
+        ipAddress: this.hashIp(clientIp),
+        details: { channel, delivered },
+      })
+    );
 
     return {
       data: {
@@ -1102,26 +1062,28 @@ export class AuthService {
       },
     });
 
-    if (this.deliveryAdapter) {
-      const baseUrl = this.config?.FRONTEND_URL || 'http://localhost:3000';
-      await this.deliveryAdapter.sendVerification({
+    const baseUrl = this.config?.FRONTEND_URL || 'http://localhost:3000';
+    this.dispatchVerification(
+      {
         channel,
         recipient: normalizedIdentifier,
         purpose: 'password_reset',
         link: `${baseUrl}/reset-password?token=${rawToken}`,
-      });
-    }
-
-    await this.logAudit({
-      merchantId: user.merchant_id,
-      userId: user.id,
-      actor: this.hashIp(clientIp),
-      action: 'AUTH_FORGOT_PASSWORD_TOKEN_ISSUED',
-      resource: `user:${user.id}`,
-      correlationId,
-      ipAddress: this.hashIp(clientIp),
-      details: { channel, expires_at: expiresAt.toISOString() },
-    });
+      },
+      (delivered) =>
+        this.logAudit({
+          merchantId: user.merchant_id,
+          userId: user.id,
+          actor: this.hashIp(clientIp),
+          action: delivered
+            ? 'AUTH_FORGOT_PASSWORD_TOKEN_ISSUED'
+            : 'AUTH_FORGOT_PASSWORD_DELIVERY_FAILED',
+          resource: `user:${user.id}`,
+          correlationId,
+          ipAddress: this.hashIp(clientIp),
+          details: { channel, delivered, expires_at: expiresAt.toISOString() },
+        })
+    );
 
     return genericResponse;
   }
@@ -1637,24 +1599,30 @@ export class AuthService {
       },
     });
 
-    if (this.deliveryAdapter) {
-      await this.deliveryAdapter.sendVerification({
+    const alternate =
+      channel === 'email'
+        ? user.phone_verified_at && user.phone
+        : user.email_verified_at && user.email;
+    this.dispatchVerification(
+      {
         channel,
-        recipient: (channel === 'email' ? user.email : user.phone) as string,
+        recipient: normalized.stored,
+        purpose: 'login_otp',
         otp: rawOtp,
-      });
-    }
-
-    await this.logAudit({
-      merchantId: user.merchant_id,
-      userId: user.id,
-      actor: this.hashIp(clientIp),
-      action: 'AUTH_LOGIN_OTP_REQUESTED',
-      resource: `user:${user.id}`,
-      correlationId,
-      ipAddress: this.hashIp(clientIp),
-      details: { delivered: true, channel },
-    });
+      },
+      (delivered) =>
+        this.logAudit({
+          merchantId: user.merchant_id,
+          userId: user.id,
+          actor: this.hashIp(clientIp),
+          action: 'AUTH_LOGIN_OTP_REQUESTED',
+          resource: `user:${user.id}`,
+          correlationId,
+          ipAddress: this.hashIp(clientIp),
+          details: { delivered, channel },
+        }),
+      alternate || undefined
+    );
 
     return genericResponse;
   }
@@ -2071,7 +2039,7 @@ export class AuthService {
       (!email || pendingAccount.email === email) &&
       (!phone || pendingAccount.phone === phone)
     ) {
-      await this.issueAndSendVerification(pendingAccount, email, phone, correlationId, true);
+      const messages = await this.issueRegistrationTokens(pendingAccount.id, email, phone);
 
       await this.logAudit({
         merchantId: pendingAccount.merchant_id,
@@ -2082,11 +2050,9 @@ export class AuthService {
         correlationId,
         ipAddress: this.hashIp(clientIp),
       });
+      this.dispatchRegistration(pendingAccount, messages, correlationId);
     } else {
       for (const account of existingUsers) {
-        if (account.status !== 'pending_verification') {
-          await this.notifyExistingAccount(account, email, phone);
-        }
         await this.logAudit({
           merchantId: account.merchant_id,
           userId: account.id,
@@ -2097,58 +2063,102 @@ export class AuthService {
           ipAddress: this.hashIp(clientIp),
         });
       }
+      for (const account of existingUsers) {
+        if (account.status === 'pending_verification') continue;
+        const link = `${(this.config?.FRONTEND_URL ?? '').replace(/\/$/, '')}/forgot-password`;
+        const messages: VerificationMessage[] = [];
+        if (email && account.email === email)
+          messages.push({ channel: 'email', recipient: email, purpose: 'account_exists', link });
+        if (phone && account.phone === phone)
+          messages.push({ channel: 'phone', recipient: phone, purpose: 'account_exists', link });
+        this.dispatchRegistration(account, messages, correlationId);
+      }
     }
 
     return this.registrationAccepted(email, phone, correlationId);
   }
 
-  /** Sends "this identifier already has an account" to the owner's matching contact(s) only. */
-  private async notifyExistingAccount(
-    owner: { email: string | null; phone: string | null },
-    email: string | undefined,
-    phone: string | undefined
-  ): Promise<void> {
-    const link = `${(this.config?.FRONTEND_URL ?? '').replace(/\/$/, '')}/forgot-password`;
-    if (email && owner.email === email) {
-      await this.deliverQuietly({
-        channel: 'email',
-        recipient: email,
-        purpose: 'account_exists',
-        link,
-      });
-    }
-    if (phone && owner.phone === phone) {
-      await this.deliverQuietly({
-        channel: 'phone',
-        recipient: phone,
-        purpose: 'account_exists',
-        link,
-      });
-    }
-  }
-
-  /**
-   * Registration replies must not depend on delivery (security review P2-7): a provider error on
-   * any registration branch is logged (error class only) and the 201 stays the same.
-   */
-  private async deliverQuietly(message: Omit<VerificationMessage, 'sentAt'>): Promise<void> {
-    if (!this.deliveryAdapter) return;
-    try {
-      await this.deliveryAdapter.sendVerification(message);
-    } catch (error) {
-      console.error(
-        formatStructuredLog({
-          level: 'error',
-          service: 'api',
-          message: 'Registration delivery failed; reply unchanged',
-          metadata: {
+  private dispatchRegistration(
+    user: { id: string; merchant_id: string | null },
+    messages: VerificationMessage[],
+    correlationId: string
+  ): void {
+    for (const message of messages) {
+      this.dispatchVerification(message, (delivered) =>
+        this.logAudit({
+          merchantId: user.merchant_id,
+          userId: user.id,
+          actor: 'system',
+          action: 'AUTH_REGISTER_DELIVERY',
+          resource: `user:${user.id}`,
+          correlationId,
+          details: {
             channel: message.channel,
             purpose: message.purpose ?? 'account_verification',
-            error: error instanceof Error ? error.constructor.name : typeof error,
+            delivered,
           },
         })
       );
     }
+  }
+
+  // Token persistence and rate limits finish in the request. Provider I/O and its outcome audit
+  // start on the next event-loop turn so a slow provider cannot delay the generic reply.
+  private dispatchVerification(
+    message: VerificationMessage | undefined,
+    record: (delivered: boolean) => Promise<void>,
+    verifiedAlternateRecipient?: string
+  ): void {
+    setImmediate(() => {
+      const result = message
+        ? this.deliverAndReport(message, verifiedAlternateRecipient)
+        : Promise.resolve(false);
+      void result.then(record).catch((error: unknown) => {
+        console.error(
+          formatStructuredLog({
+            level: 'error',
+            service: 'api',
+            message: 'Verification delivery audit failed',
+            metadata: { error: error instanceof Error ? error.constructor.name : typeof error },
+          })
+        );
+      });
+    });
+  }
+
+  /**
+   * FEAT-COM-10: sends through the adapter and reports whether the provider accepted the message.
+   * A `{ success: false }` result or a thrown provider error is logged (error class only, never the
+   * recipient or secret) and returned as `false`, so callers can record it without changing replies.
+   */
+  private async deliverAndReport(
+    message: Omit<VerificationMessage, 'sentAt'>,
+    verifiedAlternateRecipient?: string
+  ): Promise<boolean> {
+    if (!this.deliveryAdapter) return false;
+    let error = 'DeliveryNotAccepted';
+    try {
+      const result = await this.deliveryAdapter.sendVerification(
+        message,
+        verifiedAlternateRecipient
+      );
+      if (result?.success === true) return true;
+    } catch (thrown) {
+      error = thrown instanceof Error ? thrown.constructor.name : typeof thrown;
+    }
+    console.error(
+      formatStructuredLog({
+        level: 'error',
+        service: 'api',
+        message: 'Verification delivery failed',
+        metadata: {
+          channel: message.channel,
+          purpose: message.purpose ?? 'account_verification',
+          error,
+        },
+      })
+    );
+    return false;
   }
 
   /**
@@ -2422,50 +2432,32 @@ export class AuthService {
     return typeof err === 'object' && err !== null && (err as { code?: string }).code === 'P2002';
   }
 
-  private async issueAndSendVerification(
-    user: { id: string; email: string | null; phone: string | null },
-    email?: string,
-    phone?: string,
-    correlationId?: string,
-    quiet = false
-  ): Promise<void> {
-    const send = (message: Omit<VerificationMessage, 'sentAt'>) =>
-      quiet ? this.deliverQuietly(message) : this.deliveryAdapter?.sendVerification(message);
-    if (email) {
-      const rawEmailToken = randomBytes(32).toString('hex');
-      const hashedToken = this.hashSecret(rawEmailToken);
-      await this.prisma.verificationToken.create({
-        data: {
-          user_id: user.id,
-          token: hashedToken,
-          channel: 'email',
-          identifier: email,
-          expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000),
-        },
-      });
+  private async issueRegistrationTokens(userId: string, email?: string, phone?: string) {
+    const messages: VerificationMessage[] = [];
+    if (email) messages.push(await this.issueVerificationToken(userId, 'email', email));
+    if (phone) messages.push(await this.issueVerificationToken(userId, 'phone', phone));
+    return messages;
+  }
 
-      await send({ channel: 'email', recipient: email, token: rawEmailToken });
-    }
-
-    if (phone) {
-      const rawOtp = randomInt(100000, 1000000).toString();
-      const hashedOtp = this.hashSecret(rawOtp);
-      const rawPhoneToken = randomBytes(16).toString('hex');
-      const hashedToken = this.hashSecret(rawPhoneToken);
-
-      await this.prisma.verificationToken.create({
-        data: {
-          user_id: user.id,
-          token: hashedToken,
-          channel: 'phone',
-          identifier: phone,
-          otp: hashedOtp,
-          expires_at: new Date(Date.now() + 15 * 60 * 1000),
-        },
-      });
-
-      await send({ channel: 'phone', recipient: phone, otp: rawOtp, token: rawPhoneToken });
-    }
+  private async issueVerificationToken(
+    userId: string,
+    channel: VerificationMessage['channel'],
+    recipient: string
+  ): Promise<VerificationMessage> {
+    const phone = channel === 'phone';
+    const token = randomBytes(phone ? 16 : 32).toString('hex');
+    const otp = phone ? randomInt(100000, 1000000).toString() : undefined;
+    await this.prisma.verificationToken.create({
+      data: {
+        user_id: userId,
+        channel,
+        identifier: recipient,
+        token: this.hashSecret(token),
+        ...(otp && { otp: this.hashSecret(otp) }),
+        expires_at: new Date(Date.now() + (phone ? 15 : 24 * 60) * 60 * 1000),
+      },
+    });
+    return { channel, recipient, token, ...(otp && { otp }) };
   }
 
   private generateMerchantCode(merchantName: string): string {
@@ -3641,12 +3633,13 @@ export class AuthService {
           if (this.deliveryAdapter) {
             const baseUrl = this.config?.FRONTEND_URL || 'http://localhost:3000';
             try {
-              await this.deliveryAdapter.sendVerification({
+              const result = await this.deliveryAdapter.sendVerification({
                 channel,
                 recipient: identifier,
                 purpose: 'password_reset',
                 link: `${baseUrl}/reset-password?token=${rawRetrySetupToken}`,
               });
+              if (!result.success) throw new Error('DELIVERY_FAILED');
             } catch {
               throw new CanonicalApiException(
                 HttpStatus.SERVICE_UNAVAILABLE,
@@ -3838,12 +3831,13 @@ export class AuthService {
       const channel = email ? 'email' : 'phone';
       const identifier = (email || phone)!;
       try {
-        await this.deliveryAdapter.sendVerification({
+        const result = await this.deliveryAdapter.sendVerification({
           channel,
           recipient: identifier,
           purpose: 'password_reset',
           link: `${baseUrl}/reset-password?token=${rawSetupToken}`,
         });
+        if (!result.success) throw new Error('DELIVERY_FAILED');
       } catch (deliverErr: any) {
         throw new CanonicalApiException(
           HttpStatus.SERVICE_UNAVAILABLE,

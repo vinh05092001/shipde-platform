@@ -1,3 +1,4 @@
+import { projectViettelHistory } from '../viettel-post/viettel-status';
 import { Inject, Injectable } from '@nestjs/common';
 import { Prisma, type ShipmentWaybillLink } from '@prisma/client';
 import type { ShipmentWaybillLink as WaybillLinkView } from '@shipde/contracts';
@@ -185,6 +186,14 @@ export class WaybillLinkService {
       },
       select: { id: true },
     });
+    if (account.carrier_code === 'VIETTEL_POST' && account.environment) {
+      await projectViettelHistory(tx, shipment.id, {
+        merchant_id,
+        carrier_account_id: account.id,
+        environment: account.environment,
+        waybill: input.waybill_code,
+      });
+    }
     // FEAT-SHP-06 D17: a new shipment makes the order live again, so a synced CANCELLED is cleared.
     // Unconditional on the status so it always takes the order row lock: a filter on the status
     // would skip a row whose CANCELLED is not yet committed, and serialising with the cancel's
@@ -267,7 +276,7 @@ export class WaybillLinkService {
           },
         ],
       },
-      select: { id: true, carrier_code: true },
+      select: { id: true, carrier_code: true, environment: true },
     });
     return account ?? accountNotUsable();
   }

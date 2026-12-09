@@ -28,6 +28,11 @@ export interface UpdateMeDto {
   timezone?: string;
   default_warehouse_id?: string | null;
   notification_preferences?: NotificationPreferencesDto;
+  /**
+   * Required to change the phone number unless the session holds fresh MFA
+   * (security-1208 review P1-2: a stolen session must not re-point OTP login).
+   */
+  current_password?: string;
   // Disallowed fields to test privilege escalation
   role?: any;
   custom_role_id?: any;
@@ -42,4 +47,15 @@ export interface UpdatePreferencesDto {
   timezone?: string;
   default_warehouse_id?: string | null;
   notification_preferences?: NotificationPreferencesDto;
+}
+
+export interface VerifyMyPhoneDto {
+  otp?: string;
+}
+
+/** Session facts the profile service needs to require recent re-authentication. */
+export interface MeSessionContext {
+  sessionId?: string;
+  authAssurance?: string;
+  mfaVerifiedAt?: Date | string | null;
 }
