@@ -57,6 +57,7 @@ function TrackingReconciliationWorkspace({
     const err = validateMerchantIdInput(trimmed);
     if (err) {
       setFormError(err);
+      requestAnimationFrame(() => document.getElementById('trk02-merchant-id')?.focus());
       return;
     }
     setFormError(null);
@@ -148,8 +149,13 @@ function TrackingReconciliationWorkspace({
               id="trk02-merchant-id"
               type="text"
               value={merchantId}
-              onChange={(e) => setMerchantId(e.target.value)}
+              onChange={(e) => {
+                setMerchantId(e.target.value);
+                setFormError(null);
+              }}
               placeholder="xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx"
+              aria-invalid={formError ? true : undefined}
+              aria-describedby={formError ? 'trk02-merchant-id-error' : undefined}
               className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs text-slate-900"
             />
           </div>
@@ -163,7 +169,11 @@ function TrackingReconciliationWorkspace({
         </form>
 
         {formError ? (
-          <p role="alert" className="text-sm font-medium text-rose-700">
+          <p
+            id="trk02-merchant-id-error"
+            role="alert"
+            className="text-sm font-medium text-rose-700"
+          >
             {formError}
           </p>
         ) : null}
