@@ -229,7 +229,7 @@ export class ShipmentCancelService {
       kind: 'SEND',
       id: request.id,
       request,
-      target: target(shipment, environment, request),
+      target: await target(tx, shipment, environment, request),
     };
   }
 
@@ -267,7 +267,7 @@ export class ShipmentCancelService {
     await audit(tx, actor, 'SHIPMENT_CANCEL_RECONCILE', request, cid);
     // Reconciliation only reads the carrier's state (it never resends), so no capability gates it.
     const { environment } = await this.account(tx, shipment);
-    const reconcile = target(shipment, environment, request);
+    const reconcile = await target(tx, shipment, environment, request);
     return { kind: 'RECONCILE', id: prior.id, request, target: reconcile };
   }
 

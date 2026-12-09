@@ -6,6 +6,7 @@ import type {
 } from '@prisma/client';
 import { redactSensitiveData } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
+import { clientReference } from '../shipment-create/shipment-create-policy';
 import { voidLabel } from '../labels/label-validity';
 import { isUuid } from '../orders/order-input';
 import type { ActorContext } from '../rbac/rbac.dto';
@@ -249,12 +250,30 @@ export async function requestView(tx: Tx, merchant_id: string, id: string) {
 }
 
 /** Plain frozen data for the adapter; it never sees a Prisma row. */
-export function carrierTarget(
+export async function carrierTarget(
+  tx: Tx,
   shipment: LockedShipment,
   environment: string,
-  request: Pick<ShipmentCancelRequest, 'id'>
-): CarrierCancelRequest {
+  request: Pick<ShipmentCancelRequest, 'id' | 'reason_code'>
+): Promise<CarrierCancelRequest> {
+  const command =
+    shipment.carrier_code === 'JT'
+      ? await tx.shipmentCreateCommand.findFirst({
+          where: {
+            merchant_id: shipment.merchant_id,
+            carrier_account_id: shipment.carrier_account_id,
+            shipment_id: shipment.id,
+            waybill_code: shipment.tracking_code,
+            status: 'CREATED',
+          },
+          select: { id: true },
+        })
+      : null;
   return Object.freeze({
+    ...(command && {
+      create_reference: clientReference(command.id),
+      reason_code: request.reason_code,
+    }),
     merchant_id: shipment.merchant_id,
     carrier_account_id: shipment.carrier_account_id,
     carrier_code: shipment.carrier_code,

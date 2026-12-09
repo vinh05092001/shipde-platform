@@ -8,6 +8,9 @@ import { PrismaModule } from '../prisma/prisma.module';
 import { PrismaService } from '../prisma/prisma.service';
 import { SessionModule } from '../session/session.module';
 import { GhnTrackingSource } from './ghn-tracking-source';
+import { GhnModule } from '../ghn/ghn.module';
+import { JtClient } from '../jt/jt-client';
+import { withJtTracking } from '../jt/jt-trace';
 import { TrackingReconcileController } from './reconcile.controller';
 import { TrackingReconcileService } from './reconcile.service';
 import { TrackingPoller } from './tracking-poller';
@@ -21,6 +24,7 @@ import { NoTrackingSource, TRACKING_SOURCE } from './tracking-source';
  */
 @Module({
   imports: [
+    GhnModule,
     PrismaModule,
     SessionModule,
     CarrierIsolationModule,
@@ -33,10 +37,19 @@ import { NoTrackingSource, TRACKING_SOURCE } from './tracking-source';
     TrackingReconcileService,
     {
       provide: TRACKING_SOURCE,
-      inject: [PrismaService, CapabilityRegistry],
-      useFactory: (db: PrismaService, registry: CapabilityRegistry) => {
-        const ghn = GhnTrackingSource.fromEnvironment(db, registry, CarrierVault.fromEnvironment());
-        return ghn.carriers.length > 0 ? ghn : new NoTrackingSource();
+      inject: [PrismaService, CapabilityRegistry, CarrierVault, JtClient],
+      useFactory: (
+        db: PrismaService,
+        registry: CapabilityRegistry,
+        vault: CarrierVault,
+        jt: JtClient | null
+      ) => {
+        const ghn = GhnTrackingSource.fromEnvironment(db, registry, vault);
+        return withJtTracking(
+          ghn.carriers.length > 0 ? ghn : new NoTrackingSource(),
+          jt,
+          vault.ready
+        );
       },
     },
   ],

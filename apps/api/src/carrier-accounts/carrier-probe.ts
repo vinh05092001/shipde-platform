@@ -4,10 +4,12 @@ export const CARRIER_PROBE = Symbol('carrier connection probe');
 
 /** What the provider said, without its body: no token, shop name, phone or address leaves here. */
 export type ProbeOutcome =
+  | { kind: 'ACCOUNT_VERIFIED' }
   | { kind: 'AUTHENTICATED'; shops: string[]; truncated?: boolean; pickupDistrict?: number }
   | { kind: 'REJECTED' | 'RATE_LIMITED' | 'TIMEOUT' | 'UNAVAILABLE' | 'INVALID_RESPONSE' };
 
 export interface ProbeInput {
+  carrierCode?: string;
   environment: string;
   token: string;
   /** Declared GHN shop; paging stops once it is found. */
@@ -16,7 +18,9 @@ export interface ProbeInput {
 
 export interface CarrierProbe {
   /** False when no provider endpoint is configured for the environment; the test fails closed. */
-  canProbe(environment: string): boolean;
+  canProbe(environment: string, carrierCode?: string): boolean;
+  supportsJt?: boolean;
+  jtCertificationPending?: boolean;
   probe(input: ProbeInput, signal: AbortSignal): Promise<ProbeOutcome>;
 }
 
@@ -28,7 +32,10 @@ export interface TestResult {
   next: 'ACTIVE' | 'INVALID' | null;
 }
 
-const FAILURE: Record<Exclude<ProbeOutcome['kind'], 'AUTHENTICATED'>, string> = {
+const FAILURE: Record<
+  Exclude<ProbeOutcome['kind'], 'AUTHENTICATED' | 'ACCOUNT_VERIFIED'>,
+  string
+> = {
   REJECTED: 'CARRIER_AUTH_REQUIRED',
   RATE_LIMITED: 'CARRIER_RATE_LIMITED',
   TIMEOUT: 'CARRIER_TIMEOUT',
@@ -41,6 +48,13 @@ const FAILURE: Record<Exclude<ProbeOutcome['kind'], 'AUTHENTICATED'>, string> = 
  * declared GHN shop is invalid for this account; transient failures never invalidate it.
  */
 export function classify(outcome: ProbeOutcome, shopId: string): TestResult {
+  if (outcome.kind === 'ACCOUNT_VERIFIED')
+    return {
+      status: 'SUCCEEDED',
+      error_code: null,
+      capabilities: ['AUTHENTICATE', 'SHOP_ACCESS'],
+      next: 'ACTIVE',
+    };
   if (outcome.kind === 'AUTHENTICATED') {
     if (shopId && outcome.shops.includes(shopId)) {
       return {

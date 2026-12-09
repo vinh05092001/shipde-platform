@@ -13,6 +13,8 @@ export interface CarrierCancelRequest {
   readonly tracking_code: string;
   /** The cancel request id: stable across reconciliation attempts of one cancel. */
   readonly client_reference: string;
+  readonly create_reference?: string;
+  readonly reason_code?: string;
 }
 
 export const FAILURE_CODES = [
