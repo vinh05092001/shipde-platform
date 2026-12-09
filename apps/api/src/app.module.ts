@@ -1,7 +1,6 @@
 import { Module, MiddlewareConsumer, NestModule } from '@nestjs/common';
-import { APP_FILTER } from '@nestjs/core';
+import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { GlobalExceptionFilter } from './errors/global-exception.filter';
-import { APP_GUARD } from '@nestjs/core';
 import { ThrottleGuard } from './throttle/throttle.guard';
 import { resolveThrottlePolicy, THROTTLE_POLICY } from './throttle/throttle.policy';
 import { HealthController } from './health/health.controller';

@@ -1094,6 +1094,8 @@ button[title$='chép mã']::before {
   to {
     opacity: 0.45;
     transform: scale(1.015);
+  }
+}
 
 :is(.shell-sidebar, .shell-mobile-nav) .shell-nav-link[aria-current='page'] {
   position: relative;
