@@ -1,6 +1,7 @@
 'use client';
 
 import type { SettlementThreshold } from '@shipde/contracts';
+import { Info } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   CorrelationId,
@@ -298,24 +299,12 @@ function SettlementThresholdsContent({
 
   return (
     <div className="space-y-6">
-      <div
-        role="note"
-        className="rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900"
-      >
-        Quy tắc BR-MIS-01: ngưỡng chuyển khoản được kiểm tra một lần ở cấp tài khoản hãng theo tổng
-        đợt cộng số dư chuyển kỳ trước (carry-forward), không áp dụng cho từng vận đơn riêng lẻ. Giá
-        trị 0 ₫ nghĩa là không giữ lại theo ngưỡng.
-      </div>
-
       {feedback.kind === 'success' ? (
         <div
           role="status"
           className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900"
         >
           <p className="font-medium">{feedback.message}</p>
-          <div className="mt-1">
-            <CorrelationId value={feedback.correlationId} />
-          </div>
         </div>
       ) : null}
 
@@ -338,19 +327,20 @@ function SettlementThresholdsContent({
           aria-labelledby="create-threshold-heading"
           className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs"
         >
-          <h2 id="create-threshold-heading" className="text-base font-semibold text-slate-900">
-            Tạo bản nháp ngưỡng chuyển khoản (DRAFT)
+          <h2
+            id="create-threshold-heading"
+            title="Bản nháp chỉ có hiệu lực khi người khác phê duyệt."
+            className="text-base font-semibold text-slate-900"
+          >
+            Tạo bản nháp
           </h2>
-          <p className="mt-1 text-xs text-slate-600">
-            Bản nháp chưa có hiệu lực cho tới khi một người dùng khác phê duyệt.
-          </p>
           <form onSubmit={handleCreateSubmit} className="mt-4 space-y-3" noValidate>
             <div>
               <label
                 htmlFor="threshold-account-id"
                 className="block text-sm font-medium text-slate-700"
               >
-                Mã tài khoản hãng (UUID)
+                Tài khoản hãng
               </label>
               <input
                 id="threshold-account-id"
@@ -368,7 +358,7 @@ function SettlementThresholdsContent({
                   htmlFor="threshold-amount-vnd"
                   className="block text-sm font-medium text-slate-700"
                 >
-                  Ngưỡng tối thiểu (VND nguyên)
+                  Ngưỡng (₫)
                 </label>
                 <input
                   id="threshold-amount-vnd"
@@ -385,7 +375,7 @@ function SettlementThresholdsContent({
                   htmlFor="threshold-effective-from"
                   className="block text-sm font-medium text-slate-700"
                 >
-                  Ngày hiệu lực (YYYY-MM-DD)
+                  Hiệu lực từ
                 </label>
                 <input
                   id="threshold-effective-from"
@@ -402,7 +392,7 @@ function SettlementThresholdsContent({
                 htmlFor="threshold-source-ref"
                 className="block text-sm font-medium text-slate-700"
               >
-                Điều khoản / tham chiếu hợp đồng
+                Điều khoản HĐ
               </label>
               <input
                 id="threshold-source-ref"
@@ -425,7 +415,7 @@ function SettlementThresholdsContent({
               disabled={busyAction}
               className="inline-flex items-center justify-center rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
             >
-              Lưu bản nháp ngưỡng
+              Lưu bản nháp
             </button>
           </form>
         </section>
@@ -434,19 +424,20 @@ function SettlementThresholdsContent({
           aria-labelledby="effective-threshold-heading"
           className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs"
         >
-          <h2 id="effective-threshold-heading" className="text-base font-semibold text-slate-900">
-            Tra cứu ngưỡng đang có hiệu lực theo ngày
+          <h2
+            id="effective-threshold-heading"
+            title="Phiên bản đã duyệt gần nhất, có hiệu lực từ ngày tra cứu trở về trước."
+            className="text-base font-semibold text-slate-900"
+          >
+            Ngưỡng hiệu lực
           </h2>
-          <p className="mt-1 text-xs text-slate-600">
-            Trả về phiên bản APPROVED có ngày hiệu lực gần nhất nhỏ hơn hoặc bằng ngày tra cứu.
-          </p>
           <form onSubmit={handleEffectiveLookup} className="mt-4 space-y-3" noValidate>
             <div>
               <label
                 htmlFor="effective-account-id"
                 className="block text-sm font-medium text-slate-700"
               >
-                Mã tài khoản hãng cần tra cứu (UUID)
+                Tài khoản tra cứu
               </label>
               <input
                 id="effective-account-id"
@@ -462,7 +453,7 @@ function SettlementThresholdsContent({
                 htmlFor="effective-on-date"
                 className="block text-sm font-medium text-slate-700"
               >
-                Ngày áp dụng (YYYY-MM-DD)
+                Ngày áp dụng
               </label>
               <input
                 id="effective-on-date"
@@ -482,7 +473,7 @@ function SettlementThresholdsContent({
               disabled={effectiveState.kind === 'loading'}
               className="inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-900 hover:bg-slate-50 disabled:opacity-50"
             >
-              Tra cứu hiệu lực
+              Tra cứu ngưỡng
             </button>
           </form>
 
@@ -495,18 +486,14 @@ function SettlementThresholdsContent({
                     {formatVnd(effectiveState.item.minimum_remittance_vnd)}
                   </p>
                   <p className="mt-1 text-xs text-slate-600">
-                    Hiệu lực từ {effectiveState.item.effective_from} · Tham chiếu:{' '}
-                    {effectiveState.item.source_reference}
+                    Từ {effectiveState.item.effective_from} · {effectiveState.item.source_reference}
                   </p>
                 </>
               ) : (
                 <p className="text-slate-700">
-                  Không có phiên bản APPROVED nào có hiệu lực vào ngày {effectiveState.onDate}.
+                  Chưa có ngưỡng hiệu lực ngày {effectiveState.onDate}.
                 </p>
               )}
-              <div className="mt-1">
-                <CorrelationId value={effectiveState.correlationId} />
-              </div>
             </div>
           ) : null}
 
@@ -524,12 +511,13 @@ function SettlementThresholdsContent({
       >
         <div className="flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 pb-4">
           <div>
-            <h2 id="threshold-versions-heading" className="text-base font-semibold text-slate-900">
-              Danh sách phiên bản ngưỡng chuyển khoản
+            <h2
+              id="threshold-versions-heading"
+              title="Theo tài khoản hãng, phiên bản mới nhất trước."
+              className="text-base font-semibold text-slate-900"
+            >
+              Phiên bản
             </h2>
-            <p className="mt-0.5 text-xs text-slate-600">
-              Sắp xếp theo tài khoản hãng, phiên bản mới nhất lên trước.
-            </p>
           </div>
           <form
             onSubmit={handleFilterSubmit}
@@ -544,14 +532,14 @@ function SettlementThresholdsContent({
               type="text"
               value={accountFilter}
               onChange={(e) => setAccountFilter(e.target.value)}
-              placeholder="Lọc theo Carrier Account UUID..."
+              placeholder="Mã tài khoản hãng"
               className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs text-slate-900"
             />
             <button
               type="submit"
               className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50"
             >
-              Lọc
+              Lọc phiên bản
             </button>
           </form>
         </div>
@@ -564,7 +552,7 @@ function SettlementThresholdsContent({
 
         {listState.kind === 'loading' ? (
           <div className="mt-4">
-            <LoadingPanel label="Đang tải danh sách phiên bản ngưỡng chuyển khoản..." />
+            <LoadingPanel label="Đang tải phiên bản ngưỡng…" />
           </div>
         ) : null}
 
@@ -590,11 +578,13 @@ function SettlementThresholdsContent({
 
         {listState.kind === 'ready' ? (
           <div className="mt-4 space-y-3">
-            <CorrelationId value={listState.correlationId} />
             {listState.items.length === 0 ? (
-              <p className="text-sm text-slate-600">
-                Chưa có phiên bản ngưỡng chuyển khoản nào trong phạm vi hiển thị.
-              </p>
+              <div data-testid="thresholds-empty" className="flex flex-wrap items-center gap-3">
+                <p className="text-sm text-slate-600">Chưa có ngưỡng chuyển khoản.</p>
+                <a href="#threshold-account-id" className="btn-secondary">
+                  Tạo bản nháp
+                </a>
+              </div>
             ) : (
               <div className="overflow-x-auto rounded-lg border border-slate-200">
                 <table className="min-w-max w-full divide-y divide-slate-200 text-sm">
@@ -603,9 +593,9 @@ function SettlementThresholdsContent({
                       <th className="px-3 py-2">Phiên bản</th>
                       <th className="px-3 py-2">Trạng thái</th>
                       <th className="px-3 py-2">Tài khoản hãng</th>
-                      <th className="px-3 py-2">Ngưỡng tối thiểu</th>
+                      <th className="px-3 py-2 text-right">Ngưỡng</th>
                       <th className="px-3 py-2">Hiệu lực từ</th>
-                      <th className="px-3 py-2">Tham chiếu hợp đồng</th>
+                      <th className="px-3 py-2">Điều khoản HĐ</th>
                       <th className="px-3 py-2">Thao tác</th>
                     </tr>
                   </thead>
@@ -629,7 +619,7 @@ function SettlementThresholdsContent({
                         <td className="px-3 py-2 font-mono text-xs text-slate-700">
                           {item.carrier_account_id}
                         </td>
-                        <td className="px-3 py-2 font-semibold text-slate-900">
+                        <td className="px-3 py-2 text-right font-semibold tabular-nums text-slate-900">
                           {formatVnd(item.minimum_remittance_vnd)}
                         </td>
                         <td className="px-3 py-2 font-mono text-xs text-slate-700">
@@ -670,8 +660,17 @@ function SettlementThresholdsContent({
 export function SettlementThresholdsPanel() {
   return (
     <SessionScreen
-      title="Ngưỡng chuyển khoản tối thiểu & chuyển kỳ"
-      intro="Quản lý các phiên bản ngưỡng chuyển khoản cấp tài khoản hãng, phê duyệt chéo và tra cứu ngưỡng đang có hiệu lực."
+      title="Ngưỡng chuyển khoản"
+      navigation={
+        <p
+          role="note"
+          title="BR-MIS-01: kiểm tra một lần theo tài khoản hãng, trên tổng đợt cộng số dư chuyển kỳ. 0 ₫ = không giữ lại."
+          className="inline-flex items-center gap-1.5 text-xs text-(--text-secondary)"
+        >
+          <Info aria-hidden="true" className="h-3.5 w-3.5" />
+          Áp dụng theo tài khoản hãng
+        </p>
+      }
     >
       {(token, onSessionInvalid) => (
         <SettlementThresholdsContent token={token} onSessionInvalid={onSessionInvalid} />

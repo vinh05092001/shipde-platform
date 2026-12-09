@@ -321,7 +321,7 @@ export async function runStatementCodCheck(
       method: 'POST',
       headers: {
         Authorization: `Bearer ${token}`,
-        'X-Request-Id': requestId,
+        'X-Correlation-Id': requestId,
       },
       cache: 'no-store',
       signal,
@@ -376,7 +376,7 @@ export async function fetchStatementCodFindings(
       method: 'GET',
       headers: {
         Authorization: `Bearer ${token}`,
-        'X-Request-Id': requestId,
+        'X-Correlation-Id': requestId,
       },
       cache: 'no-store',
       signal,

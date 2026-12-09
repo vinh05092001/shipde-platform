@@ -88,6 +88,15 @@ export function ReturnEvidencePanel() {
   const [problem, setProblem] = useState<EvidenceUploadProblem | null>(null);
   const [preparing, setPreparing] = useState(false);
   const preparingNow = useRef(false);
+  // Event audit 08/12 (P2): the rejected field is marked invalid and receives focus.
+  const refInput = useRef<HTMLInputElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const refProblem = problem === 'ref_empty' || problem === 'ref_invalid';
+  const fileProblem = problem !== null && !refProblem;
+  useEffect(() => {
+    if (preparing || !problem) return;
+    (refProblem ? refInput : fileInput).current?.focus();
+  }, [preparing, problem, refProblem]);
 
   useEffect(() => {
     if (!token) return;
@@ -152,16 +161,20 @@ export function ReturnEvidencePanel() {
 
   return (
     <section data-testid="evidence-panel" className="modern-card space-y-4 p-4 text-sm">
-      <h2 className="text-base font-semibold">Tệp bằng chứng hàng hoàn</h2>
-      <p className="text-(--text-secondary)">
-        Gắn ảnh PNG, JPEG, WebP hoặc PDF tĩnh (tối đa 10 MB) vào hồ sơ theo mã vận đơn hoặc mã hồ
-        sơ. Tệp được lưu riêng tư và có mã SHA-256 để đối chiếu khi khiếu nại.
-      </p>
+      <h2
+        className="text-base font-semibold"
+        title="PNG, JPEG, WebP hoặc PDF tĩnh, tối đa 10 MB. Lưu riêng tư, có SHA-256 để đối chiếu."
+      >
+        Tải bằng chứng
+      </h2>
       <form onSubmit={onSubmit} noValidate className="space-y-3">
         <fieldset disabled={!editable} className="grid gap-3 md:grid-cols-2">
           <label className="block space-y-1">
             <span className="font-semibold">Mã vận đơn hoặc mã hồ sơ hàng hoàn</span>
             <input
+              ref={refInput}
+              aria-invalid={refProblem && editable ? true : undefined}
+              aria-describedby={refProblem && editable ? 'evidence-problem' : undefined}
               className="modern-input w-full font-mono"
               data-testid="evidence-ref"
               value={frozen ? frozen.returnRef : returnRef}
@@ -169,15 +182,18 @@ export function ReturnEvidencePanel() {
             />
           </label>
           <label className="block space-y-1">
-            <span className="font-semibold">Tệp bằng chứng (PNG, JPEG, WebP, PDF)</span>
+            <span className="font-semibold">Tệp bằng chứng</span>
             <span className="modern-input relative flex w-full min-w-0 items-center gap-2 focus-within:ring-2">
               <span aria-hidden="true" className="shrink-0 font-medium">
                 Chọn tệp
               </span>
               <span aria-hidden="true" className="min-w-0 truncate text-(--text-secondary)">
-                {file?.name ?? 'Chưa chọn tệp'}
+                {file?.name ?? 'PNG, JPEG, WebP hoặc PDF · ≤10 MB'}
               </span>
               <input
+                ref={fileInput}
+                aria-invalid={fileProblem && editable ? true : undefined}
+                aria-describedby={fileProblem && editable ? 'evidence-problem' : undefined}
                 type="file"
                 accept={RETURN_EVIDENCE_FILE_ACCEPT}
                 className="absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-default"
@@ -193,7 +209,7 @@ export function ReturnEvidencePanel() {
           </label>
         </fieldset>
         {problem && editable && (
-          <p role="alert" className="text-(--status-risk-text)">
+          <p id="evidence-problem" role="alert" className="text-(--status-risk-text)">
             {PROBLEM_TEXT[problem]}
           </p>
         )}

@@ -21,7 +21,7 @@ export function ReturnScanTab() {
         </h1>
         {canReceive && (
           <Link href="/returns/scan" className="btn-primary inline-flex">
-            Mở bàn quét nhập hàng hoàn
+            Quét hàng hoàn
           </Link>
         )}
       </div>

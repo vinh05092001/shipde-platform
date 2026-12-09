@@ -265,7 +265,7 @@ export async function listSettlementThresholds(
       method: 'GET',
       headers: {
         Authorization: `Bearer ${token}`,
-        'X-Request-Id': requestId,
+        'X-Correlation-Id': requestId,
       },
       cache: 'no-store',
       signal,
@@ -323,7 +323,7 @@ export async function createSettlementThreshold(
       headers: {
         Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json',
-        'X-Request-Id': requestId,
+        'X-Correlation-Id': requestId,
       },
       body: JSON.stringify(input),
       cache: 'no-store',
@@ -373,7 +373,7 @@ export async function approveSettlementThreshold(
       method: 'POST',
       headers: {
         Authorization: `Bearer ${token}`,
-        'X-Request-Id': requestId,
+        'X-Correlation-Id': requestId,
       },
       cache: 'no-store',
       signal,
@@ -428,7 +428,7 @@ export async function fetchEffectiveSettlementThreshold(
       method: 'GET',
       headers: {
         Authorization: `Bearer ${token}`,
-        'X-Request-Id': requestId,
+        'X-Correlation-Id': requestId,
       },
       cache: 'no-store',
       signal,

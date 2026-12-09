@@ -57,13 +57,21 @@ interface TrackingCodeProps {
 }
 
 export const TrackingCode: React.FC<TrackingCodeProps> = ({ code, onClick, className = '' }) => {
-  const [copied, setCopied] = useState(false);
+  // 'copied' only after the clipboard write resolves; a refused write says so instead.
+  const [copied, setCopied] = useState<'idle' | 'copied' | 'failed'>('idle');
 
   const handleCopy = (e: React.MouseEvent) => {
     e.stopPropagation();
-    navigator.clipboard.writeText(code);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    const done = (result: 'copied' | 'failed') => {
+      setCopied(result);
+      setTimeout(() => setCopied('idle'), 2000);
+    };
+    Promise.resolve()
+      .then(() => navigator.clipboard.writeText(code))
+      .then(
+        () => done('copied'),
+        () => done('failed')
+      );
   };
 
   return (
@@ -76,15 +84,22 @@ export const TrackingCode: React.FC<TrackingCodeProps> = ({ code, onClick, class
       <button
         type="button"
         onClick={handleCopy}
+        aria-label={`Sao chép mã ${code}`}
         className="text-slate-400 hover:text-[#c23807] p-1 rounded-md transition"
-        title={copied ? 'Đã sao chép mã' : 'Sao chép mã'}
+        title={copied === 'copied' ? 'Đã sao chép mã' : 'Sao chép mã'}
       >
-        {copied ? (
-          <Check className="w-3.5 h-3.5 text-emerald-600" />
+        {copied === 'copied' ? (
+          <Check className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" />
         ) : (
-          <Copy className="w-3.5 h-3.5 opacity-0 group-hover:opacity-100 transition-opacity" />
+          <Copy
+            className="w-3.5 h-3.5 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity"
+            aria-hidden="true"
+          />
         )}
       </button>
+      <span role="status" aria-live="polite" className="sr-only">
+        {copied === 'copied' ? 'Đã sao chép' : copied === 'failed' ? 'Chưa sao chép được' : ''}
+      </span>
     </span>
   );
 };
