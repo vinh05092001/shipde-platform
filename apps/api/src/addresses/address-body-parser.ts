@@ -73,7 +73,7 @@ export function registerRouteJsonReader(
   app: { use: (...args: any[]) => unknown },
   path: RegExp,
   limit: number,
-  method: 'POST' | 'PATCH' = 'POST'
+  method: 'POST' | 'PATCH' | 'PUT' = 'POST'
 ): void {
   // A distinct name keeps Nest from treating its global `jsonParser` as already registered.
   app.use(function routeScopedJsonParser(req: BodyRequest, res: ServerResponse, next: () => void) {

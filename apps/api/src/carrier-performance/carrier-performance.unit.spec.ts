@@ -173,7 +173,7 @@ test('AC-DASH-02-02 invalid, repeated, unknown, reversed, long and future window
 });
 
 /** A one-shop database: a user granted WH_A, with groups stored at WH_A (id and code), WH_B and none. */
-function fixture(role: string, permissions = ['shipment:track_exceptions']) {
+function fixture(role: string, permissions = ['shipment:track_exceptions'], enabled = true) {
   const raw: string[] = [];
   const userWheres: unknown[] = [];
   const userRow = {
@@ -208,6 +208,9 @@ function fixture(role: string, permissions = ['shipment:track_exceptions']) {
     quoted_of_charged: '0',
   });
   const tx = {
+    productCapability: {
+      findUnique: async () => ({ default_enabled: true, assignments: [{ enabled, version: 1 }] }),
+    },
     deviceSession: { findFirst: async () => ({ id: 's1' }) },
     user: { findUnique: userLookup, findFirst: userLookup },
     warehouse: { findMany },
@@ -228,7 +231,7 @@ function fixture(role: string, permissions = ['shipment:track_exceptions']) {
   const rbac = { getActorPermissions: async () => permissions };
   const service = new CarrierPerformanceService(db as never, rbac as never);
   const actor = { userId: USER, merchantId: SHOP, role, sessionId: 's1' };
-  return { service, actor, raw, userWheres };
+  return { service, actor, raw, userWheres, policy: tx.productCapability };
 }
 
 test('AC-DASH-02-03 a warehouse grant counts only its own shipments, by id or row code', async () => {
@@ -286,4 +289,20 @@ test('AC-DASH-02-05 a body on the report GET is refused; a zero length is not a 
   assert.equal(run({ 'transfer-encoding': 'chunked' }), 400);
   assert.equal(run({ 'content-length': '2' }, '/API/v1/reports/carrier-performance/'), 400);
   assert.equal(run({ 'content-length': '2' }, '/api/v1/reports/other'), 'next');
+});
+
+test('AC3 committed denial precedes report parameters and shipment reads', async () => {
+  const f = fixture('WAREHOUSE', ['shipment:track_exceptions'], false);
+  assert.equal((await failure(() => f.service.read(f.actor, { from: 'bad' }))).status, 403);
+  assert.equal(f.raw.length, 0);
+});
+
+test('an unavailable capability store returns 503 before report data', async () => {
+  const f = fixture('OWNER');
+  f.policy.findUnique = async () => {
+    throw new Error('store unavailable');
+  };
+  const result = await failure(() => f.service.read(f.actor, {}));
+  assert.equal(result.status, 503);
+  assert.equal(f.raw.length, 0);
 });

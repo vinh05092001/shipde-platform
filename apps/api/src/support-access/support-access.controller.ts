@@ -1,4 +1,15 @@
-import { Body, Controller, Inject, Post, Req, Res, UseFilters, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Inject,
+  Post,
+  Query,
+  Req,
+  Res,
+  UseFilters,
+  UseGuards,
+} from '@nestjs/common';
 import type { Response } from 'express';
 import { normalizeCorrelationId } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
@@ -8,6 +19,7 @@ import { SessionGuard } from '../session/session.guard';
 import { SupportAccessExceptionFilter } from './support-access.filter';
 import { grantInput } from './support-access.input';
 import { MANAGE_PERMISSION, SupportAccessService, type ShopActor } from './support-access.service';
+import { requestPageQuery } from './support-request-audit';
 
 type ShopRequest = {
   merchantId?: string | null;
@@ -24,7 +36,7 @@ function send(res: Response, status: number, body: unknown) {
     .end(JSON.stringify(body));
 }
 
-/** FEAT-SEC-02 A1: grantSupportAccess and revokeSupportAccess. */
+/** FEAT-SEC-02 A1: grantSupportAccess and revokeSupportAccess; C1: listSupportAccessRequests. */
 @Controller('api/v1/support/access-grants')
 @UseGuards(RbacSeedGuard, SessionGuard, PermissionsGuard)
 @UseFilters(SupportAccessExceptionFilter)
@@ -59,6 +71,20 @@ export class SupportAccessController {
     const actor = this.actor(req);
     const correlation_id = normalizeCorrelationId(req.correlationId);
     const data = await this.grants.revokeActive(actor, correlation_id);
+    send(res, 200, { data, meta: { correlation_id } });
+  }
+
+  /** C1 (D11): the requests Ship Dễ support made under this shop's grants, newest first. */
+  @Get('requests')
+  @RequirePermissions(MANAGE_PERMISSION)
+  async requests(
+    @Req() req: ShopRequest,
+    @Res() res: Response,
+    @Query() query: Record<string, unknown>
+  ): Promise<void> {
+    const actor = this.actor(req);
+    const correlation_id = normalizeCorrelationId(req.correlationId);
+    const data = await this.grants.listRequests(actor, requestPageQuery(query ?? {}));
     send(res, 200, { data, meta: { correlation_id } });
   }
 }

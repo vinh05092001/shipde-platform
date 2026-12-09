@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
+import { PermissionGate } from '@/components/shell/PermissionGate';
 import { useAuth } from '@/context/AuthContext';
 import {
   Shield,
@@ -73,7 +74,16 @@ export function validateRoleForm(
   return { isValid: Object.keys(errors).length === 0, errors };
 }
 
-export default function RolesSettingsPage({
+/** Platform Admin has no shop roles; the screen says so instead of calling /roles for a 403. */
+export default function RolesSettingsPage(props: RolesSettingsPageProps = {}) {
+  return (
+    <PermissionGate title="Vai trò và quyền">
+      <RolesSettingsContent {...props} />
+    </PermissionGate>
+  );
+}
+
+function RolesSettingsContent({
   initialRoles,
   initialPermissions,
   initialCategories,
