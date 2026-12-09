@@ -104,15 +104,3 @@ Acceptance requires one scratch PostgreSQL sample showing two connections and tw
 Run the 13 offline cases with `python -B infra/prod/load/native/test_offline.py`.
 
 Runtime receipt `p4poolcurrent1207`: the 8/8 build at `7f98fa6308cb20637ea5729931c098d8a7e89d30` used an owned PostgreSQL database with 146 migrations, authenticated Redis and MinIO. Baseline at 2 / 2 / 1 returned Prisma `P2024` in 1006, 1005 and 1006 ms. The 4-second wait control succeeded in 2111, 2104 and 2108 ms. The 3 / 2 / 1 control let API A succeed in 29 ms while the other two callers timed out in 1018 and 1020 ms. In each case, five held queries and three fresh queries completed and three readiness checks returned healthy. Caddy and k6 completed four requests at p95 46.75 ms with zero request errors. The final PostgreSQL drain found zero application and gate backends. All owned listeners and scratch files were cleared. The run used a fresh build checkout after a dependency junction in the prior checkout became stale after merge cleanup. All 13 offline cases passed.
-
-## Self-hosted origin hardening pack (2026-12-09)
-
-`infra/prod/hardening/` answers the owner's three questions for the self-hosted Linux server: hiding the origin IP, blocking attacks, and stopping timeouts. It contains:
-
-- an origin IP hiding checklist: proxied DNS, provider mail, Origin CA, rejection of unknown SNI and Host, IP rotation, and egress options;
-- an nftables ruleset that admits only Cloudflare ranges on port 443, with a refresh script and a systemd timer that keep the last good list when a fetch fails;
-- VPN-only, key-only SSH, fail2ban, unattended security upgrades, and sandboxed non-root API, worker and web units;
-- a Cloudflare protections runbook;
-- an end-to-end timeout budget, with PostgreSQL role, PgBouncer and nginx ingress samples.
-
-The Caddyfile gains explicit upstream transport timeouts: dial 3 s, response header 60 s, read and write 60 s, keepalive 60 s. Caddy now closes the connection for an unknown Host instead of answering 404. The full native Caddy 2.11.9 run of `bun infra/prod/verify-edge.mjs` passed with the new contract assertions. The refresh script passed five dry runs against the live Cloudflare lists: success, unchanged, fetch failure, malformed list, and first run without a last good list. The host-level files have not run on Linux here; each document lists its on-host validation command.

@@ -25,10 +25,6 @@ assert.match(edge, /header_down Cache-Control "no-store"/);
 assert.match(edge, /\/api\/v1\/\* \/auth\/\*/);
 assert.match(edge, /rewrite \* \/api\/admin\/shops/);
 assert.match(edge, /health_uri \/health\/ready/);
-assert.match(edge, /dial_timeout 3s\n\t\tresponse_header_timeout 60s\n/);
-assert.match(edge, /keepalive 60s\n/);
-assert.equal(edge.match(/import upstream_transport\n/g)?.length, 3);
-assert.match(edge, /\t\tabort\n\t\}/);
 console.log('PASS: edge contract and source anchors');
 if (process.argv[2] === '--contract-only') process.exit(0);
 
@@ -205,13 +201,12 @@ try {
     [apiHost, '/health/ready'],
     [apiHost, '/admin/shops'],
     [apiHost, staticPath],
+    ['unknown.test', '/api/v1/example'],
   ]) {
     const result = await through(host, path);
     assert.equal(result.status, 404);
     assert.equal(result.headers['cache-control'], 'no-store');
   }
-  // An unknown Host gets no response at all: the connection is closed.
-  await assert.rejects(through('unknown.test', '/api/v1/example'));
   assert.deepEqual(seen, beforeDenials);
 
   ready = false;

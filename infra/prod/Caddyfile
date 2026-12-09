@@ -13,19 +13,6 @@
 	header_down -Surrogate-Control
 }
 
-# Upstream timeouts (hardening/timeout-budget.md): fail fast on a dead upstream, answer 503 before
-# Cloudflare's 100 s origin limit turns the request into a 524, and close idle upstream sockets
-# before Node's 65 s keepAliveTimeout does.
-(upstream_transport) {
-	transport http {
-		dial_timeout 3s
-		response_header_timeout 60s
-		read_timeout 60s
-		write_timeout 60s
-		keepalive 60s
-	}
-}
-
 (deny) {
 	header Cache-Control "no-store"
 	respond 404
@@ -42,7 +29,6 @@ http://:{$EDGE_PORT} {
 			handle @api {
 				reverse_proxy {$API_UPSTREAM} {
 					import private_proxy
-					import upstream_transport
 					health_uri /health/ready
 					health_interval 2s
 					health_timeout 1s
@@ -76,7 +62,6 @@ http://:{$EDGE_PORT} {
 					rewrite * /api/admin/shops
 					reverse_proxy {$WEB_UPSTREAM} {
 						import private_proxy
-						import upstream_transport
 					}
 				}
 
@@ -87,13 +72,11 @@ http://:{$EDGE_PORT} {
 				handle {
 					reverse_proxy {$WEB_UPSTREAM} {
 						import private_proxy
-						import upstream_transport
 					}
 				}
 			}
 		}
-		# Unknown Host (direct-IP scans, unlisted names): close the connection without a response.
-		abort
+		import deny
 	}
 
 	handle_errors 5xx {
