@@ -259,7 +259,7 @@ export function RoleDashboardBody({
       {header}
       <section
         aria-label="Số liệu chính"
-        className="console-stack"
+        className="console-stack role-dashboard-figures"
         data-testid="role-dashboard-ready"
       >
         <div className={`grid grid-cols-2 gap-3 lg:grid-cols-4 ${firstLoad ? 'kpi-intro' : ''}`}>

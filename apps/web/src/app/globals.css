@@ -230,12 +230,11 @@ body {
   padding: calc(var(--spacing) * 6) var(--console-pad);
   text-align: center;
 }
-/* The setup checklist sits right under the KPI row (owner feedback: no floating gap). */
-.console-empty:has(.console-setup) {
+/* Keep the dashboard empty notice close to the KPI row, regardless of permissions. */
+.role-dashboard-figures > .console-empty {
   flex: none;
   align-self: center;
   width: min(100%, 40rem);
-  padding-block: calc(var(--spacing) * 6);
 }
 .console-setup {
   display: grid;
