@@ -34,6 +34,14 @@
 - D10 (2026-12-09, Claude, reviewer P1). The create lookup port gains `UNSUPPORTED` for a lookup this account can never make. The GHN lookup returns it when the account lacks `LOOKUP_BY_CLIENT_REF`, or when no matching account or environment exists (`CARRIER_UNSUPPORTED`). The decision table treats `UNSUPPORTED` like a missing lookup adapter: the step is `MANUAL` at once. The reconciler then sets `manual_reconciliation`, which the manual settlement route requires. A temporarily unavailable capability (`CARRIER_UNAVAILABLE`) still waits for the next tick. Other carriers never return `UNSUPPORTED`, so they keep their behavior.
 - D11 (2026-12-09, Claude, reviewer P2). When the update reconciliation compares a `note`, it treats `null` and `""` as equal. A cleared note is stored as `null` and sent to GHN as `""`, so reading back `""` proves the change was applied.
 
+- D12 (2026-12-09, review round 2). On create, an omitted `client_order_code` uses the D8 rule. A present echo must be a nonempty string equal to the command reference. Any other value, including JSON null, leaves the command open for lookup by its own reference.
+- D13 (2026-12-09, review round 2). The shared create eligibility check compares the account environment with the GHN connector's configured environment before a claim. A mismatch returns 422 `CARRIER_UNSUPPORTED` with an environment-specific message and `CHOOSE_ANOTHER_ACCOUNT`. The carrier-switch plan reports the existing `ACCOUNT_NOT_USABLE` outcome for that account.
+- D14 (2026-12-09, review round 2). GHN create and update lookups preserve an explicit `CARRIER_UNSUPPORTED` refusal as `UNSUPPORTED`. When the connector switches environments, a lookup for the prior environment goes directly to manual reconciliation. Transient lookups still wait.
+
+### Follow-up
+
+The GHN integration requires the selected service and returned fee components to be persisted. Neither `ShipmentCreateCommand` nor `Shipment` has storage for the selected `service_id` and itemized create fees. Add a migration for booking evidence and carry those values through successful settlement in a follow-up. The existing quoted and charged fee totals have separate meanings.
+
 ## WHERE
 
 `apps/api/src/shipment-create/carrier-create-gateway.ts:10` defines the create port. The cancel, label and update modules and the switch workflow consume the same live-mode policy.
@@ -55,6 +63,9 @@
 | AC-CAR-10-11 | A GHN update reply succeeds only as `data: null` or this waybill with boolean `result: true`; `result: "false"` and other shapes are unknown, and boolean `false` is rejected (D9). |
 | AC-CAR-10-12 | A client-reference lookup that the account can never make returns `UNSUPPORTED`; reconciliation returns `MANUAL` at once, and the background action is MANUAL, with no carrier call (D10). |
 | AC-CAR-10-13 | Update reconciliation treats a `null` note and a read-back `""` note as the same value (D11). |
+| AC-CAR-10-14 | A valid waybill with an explicit null, empty or non-string reference echo yields `CREATE_OUTCOME_UNKNOWN` with no waybill attached. Matching and omitted echoes retain D8 behavior (D12). |
+| AC-CAR-10-15 | A production connector refuses an active sandbox account before any draft or command write or carrier call. The switch plan reports `ACCOUNT_NOT_USABLE`. An eligible production account is `READY` (D13). |
+| AC-CAR-10-16 | After switching to production, sandbox create and update lookups yield `UNSUPPORTED` and go to `MANUAL` without sending a request. The update reconciler sets `manual_reconciliation` and leaves the draft version intact. A transient failure still yields `WAIT` (D14). |
 
 ## Verify & RED
 
@@ -64,10 +75,13 @@ D6: with `label.service.ts` at fac0d6794, the new masked-reader case in `label-c
 
 D7 to D11: against f11e950de, six cases in `ghn-client.unit.spec.ts`, `shipment-create.unit.spec.ts` and `shipment-update-reconcile.unit.spec.ts` fail: the D7, D8, D9 and D10 GHN cases, the create decision table with `UNSUPPORTED`, and the D11 cleared-note case. They pass with the fix.
 
+Against `9c823ce00`, the four D12–D14 cases in `ghn-client.unit.spec.ts` failed. A null echo produced `CREATED`, the create service reached the draft write, the switch eligibility check returned `READY`, and the update lookup returned `UNKNOWN`. All four passed after the fixes. Run `bun test -t 'D12|D13|D14' ./src/ghn/ghn-client.unit.spec.ts` from `apps/api`.
+
 ## Verification
 
 | Check | Local result |
 |---|---|
+| D12–D14: `bun test` on every `*.unit.spec.ts` in GHN, shipment create/cancel/update, labels, carrier accounts and carrier switch | 175 passed across 31 files, including the four regression cases and persistence of the manual-update flag |
 | `bunx tsgo --noEmit -p tsconfig.json` and `bunx tsgo --noEmit -p tsconfig.spec.json` in apps/api | Both passed |
 | `bun test ./src/ghn/ghn-client.unit.spec.ts` and `bun test ./src/ghn/ghn-module.unit.spec.ts` in apps/api | 15 protocol and credential cases, 3 module cases passed |
 | Existing create, cancel, update, label, carrier switch and connection unit specs | 45 passed across 8 files |

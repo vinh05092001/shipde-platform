@@ -15,6 +15,11 @@ import { GhnClient, record, unknown, unsupported } from './ghn-client';
 
 const isGhn = (code: string) => code === 'GHN';
 const unresolved = { kind: 'UNKNOWN' } as const;
+function failedLookup(response: Awaited<ReturnType<GhnClient['detail']>>) {
+  return response.kind === 'NOT_SENT' && response.failure_code === 'CARRIER_UNSUPPORTED'
+    ? ({ kind: 'UNSUPPORTED' } as const)
+    : unresolved;
+}
 const payment = (payer: string) => (payer === 'SHOP' ? 1 : payer === 'RECIPIENT' ? 2 : null);
 const validCode = (value: unknown): value is string =>
   typeof value === 'string' && WAYBILL.test(value);
@@ -23,6 +28,9 @@ const validId = (value: string | null) =>
 
 export class GhnCreateGateway implements CarrierCreateGateway {
   constructor(private readonly client: GhnClient) {}
+  get environment() {
+    return this.client.environment;
+  }
   supportsCreate = isGhn;
   supportsLookup = isGhn;
   async create(r: CarrierCreateRequest) {
@@ -78,8 +86,10 @@ export class GhnCreateGateway implements CarrierCreateGateway {
     const data = record(response.data);
     // D8: an echoed reference that is not ours may name another order's waybill, so reconcile it.
     // GHN's documented create reply has no echo; an absent one keeps the waybill of this request.
-    const echo = data.client_order_code;
-    if (echo !== undefined && echo !== null && echo !== r.client_reference) return unknown;
+    if (Object.hasOwn(data, 'client_order_code')) {
+      const echo = data.client_order_code;
+      if (typeof echo !== 'string' || !echo || echo !== r.client_reference) return unknown;
+    }
     return validCode(data.order_code)
       ? { kind: 'SUCCEEDED', waybill_code: data.order_code }
       : unknown;
@@ -87,10 +97,7 @@ export class GhnCreateGateway implements CarrierCreateGateway {
   async lookup(r: CarrierLookupRequest) {
     const response = await this.client.detail(r, 'client_order_code', r.client_reference);
     if (response.kind === 'ABSENT') return { kind: 'NOT_FOUND' };
-    // D10: no lookup grant (or no matching account) will not pass on a later tick: a person settles.
-    if (response.kind === 'NOT_SENT' && response.failure_code === 'CARRIER_UNSUPPORTED')
-      return { kind: 'UNSUPPORTED' };
-    if (response.kind !== 'OK') return unresolved;
+    if (response.kind !== 'OK') return failedLookup(response);
     const data = record(response.data);
     return data.client_order_code === r.client_reference && validCode(data.order_code)
       ? { kind: 'FOUND', waybill_code: data.order_code }
@@ -178,7 +185,7 @@ export class GhnUpdateGateway implements CarrierUpdateGateway {
   }
   async lookup(r: CarrierUpdateLookupRequest) {
     const response = await this.client.detail(r, 'order_code', r.waybill_code);
-    if (response.kind !== 'OK') return unresolved;
+    if (response.kind !== 'OK') return failedLookup(response);
     const data = record(response.data);
     if (data.order_code !== r.waybill_code) return unresolved;
     const content: Record<string, unknown> = {};

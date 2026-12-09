@@ -27,7 +27,7 @@ export function reconcileStep(
   sent_at: Date,
   now: number
 ): ReconcileStep {
-  if (!lookup) return { step: 'MANUAL' };
+  if (!lookup || lookup.kind === 'UNSUPPORTED') return { step: 'MANUAL' };
   if (lookup.kind !== 'FOUND') return { step: 'WAIT' };
   // FEAT-CAR-10 D11: a cleared note is stored as null but may read back as "": they are equal.
   const same = (name: string, a: unknown, b: unknown) =>

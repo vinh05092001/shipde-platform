@@ -62,6 +62,8 @@ export type LookupOutcome =
   | { kind: 'UNKNOWN' };
 
 export interface CarrierCreateGateway {
+  /** Set by adapters bound to one environment. Checked before claiming the draft. */
+  readonly environment?: string;
   /** True only when a create adapter with confirmed capability evidence exists for the carrier. */
   supportsCreate(carrier_code: string): boolean;
   supportsLookup(carrier_code: string): boolean;
