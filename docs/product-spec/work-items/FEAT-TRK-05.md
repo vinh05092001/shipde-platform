@@ -14,7 +14,7 @@
 | Branch | `feat/feat-trk-05-tracking-poll-throughput-0912` |
 | Checkout | `.worktrees/1209-pool-found08` |
 | Base | `4e464159e8dd2c403286187abd871d97f5f6b548` |
-| Allowed paths | `apps/api/src/tracking-poll/`, `apps/api/src/carrier-isolation/carrier-isolation.service.ts`, `apps/api/test-manifest/740-tracking-poll.txt`, `packages/config/src/`, `prisma/schema.prisma`, `prisma/migrations/20261209120000_task_found_08_tracking_poll_permits/`, `.env.example`, `infra/prod/README.md`, this Work Item, the delivery register, feature catalog and traceability matrix |
+| Allowed paths | `apps/api/src/tracking-poll/`, `apps/api/src/carrier-isolation/carrier-isolation.service.ts`, `apps/api/test-manifest/740-tracking-poll.txt`, `packages/config/src/`, `prisma/schema.prisma`, `prisma/migrations/20261209900000_feat_trk_05_tracking_poll_permits/`, `.env.example`, `infra/prod/README.md`, this Work Item, the delivery register, feature catalog and traceability matrix |
 | Reviewer | Independent cross-family review |
 
 ## Source requirements
