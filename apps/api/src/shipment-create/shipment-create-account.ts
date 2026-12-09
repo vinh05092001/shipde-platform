@@ -146,6 +146,26 @@ export async function createRequest(
       merchant_id: command.merchant_id,
       version: command.draft_version,
     },
+    include: {
+      draft: {
+        select: {
+          order: {
+            select: {
+              recipient_name: true,
+              recipient_phone: true,
+              recipient_address: true,
+              recipient_ward: true,
+              recipient_province: true,
+              items: {
+                where: { merchant_id: command.merchant_id },
+                select: { name: true, quantity: true },
+                orderBy: { line_no: 'asc' },
+              },
+            },
+          },
+        },
+      },
+    },
   });
   // The booked version is written before its command and never changes; a gap is a data fault.
   if (!row) throw new Error('booked draft version missing');
@@ -156,6 +176,7 @@ export async function createRequest(
     environment: account.environment,
     client_reference: clientReference(command.id),
     ...versionContent(row),
+    recipient: row.draft.order,
     recipient_address,
   });
 }

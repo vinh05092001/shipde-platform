@@ -24,6 +24,14 @@ export interface CarrierCreateRequest {
   note: string | null;
   /** The recipient address in the carrier's identifiers, resolved before the call (FEAT-ADR-02 D10). */
   recipient_address: CarrierAddressIds;
+  recipient?: Readonly<{
+    recipient_name: string;
+    recipient_phone: string;
+    recipient_address: string;
+    recipient_ward: string | null;
+    recipient_province: string;
+    items: readonly { name: string; quantity: number }[];
+  }>;
 }
 
 export type CarrierLookupRequest = Pick<

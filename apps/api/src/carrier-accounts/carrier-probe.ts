@@ -1,8 +1,10 @@
+import { boundedText } from '../tracking-poll/ghn-tracking-answer';
+
 export const CARRIER_PROBE = Symbol('carrier connection probe');
 
 /** What the provider said, without its body: no token, shop name, phone or address leaves here. */
 export type ProbeOutcome =
-  | { kind: 'AUTHENTICATED'; shops: string[]; truncated?: boolean }
+  | { kind: 'AUTHENTICATED'; shops: string[]; truncated?: boolean; pickupDistrict?: number }
   | { kind: 'REJECTED' | 'RATE_LIMITED' | 'TIMEOUT' | 'UNAVAILABLE' | 'INVALID_RESPONSE' };
 
 export interface ProbeInput {
@@ -96,7 +98,8 @@ export const SHOP_MAX_PAGES = 5;
 export class GhnProbe implements CarrierProbe {
   constructor(
     private readonly bases: Record<string, string | undefined>,
-    private readonly fetcher: Fetch = (url, init) => fetch(url, init)
+    private readonly fetcher: Fetch = (url, init) => fetch(url, init),
+    private readonly shopMethod: 'GET' | 'POST' = 'POST'
   ) {}
 
   static fromEnvironment() {
@@ -126,11 +129,17 @@ export class GhnProbe implements CarrierProbe {
     const shops: string[] = [];
     try {
       for (let page = 0; page < SHOP_MAX_PAGES; page++) {
-        const outcome = await this.page(url, input.token, page * SHOP_PAGE_SIZE, signal);
+        const outcome = await this.page(
+          url,
+          input.token,
+          page * SHOP_PAGE_SIZE,
+          signal,
+          input.shopId
+        );
         if (outcome.kind !== 'AUTHENTICATED') return outcome;
         shops.push(...outcome.shops);
         const found = input.shopId !== undefined && outcome.shops.includes(input.shopId);
-        if (found || outcome.shops.length < SHOP_PAGE_SIZE) return { kind: 'AUTHENTICATED', shops };
+        if (found || outcome.shops.length < SHOP_PAGE_SIZE) return { ...outcome, shops };
       }
       return { kind: 'AUTHENTICATED', shops, truncated: true };
     } catch {
@@ -140,11 +149,18 @@ export class GhnProbe implements CarrierProbe {
   }
 
   /** Transport and body-stream failures throw to the caller; only unparseable JSON is invalid. */
-  private async page(url: string, token: string, offset: number, signal: AbortSignal) {
-    const res = await this.fetcher(url, {
-      method: 'POST',
+  private async page(
+    url: string,
+    token: string,
+    offset: number,
+    signal: AbortSignal,
+    selected?: string
+  ) {
+    const get = this.shopMethod === 'GET';
+    const res = await this.fetcher(get ? `${url}?offset=${offset}&limit=${SHOP_PAGE_SIZE}` : url, {
+      method: this.shopMethod,
       headers: { 'Content-Type': 'application/json', Token: token },
-      body: JSON.stringify({ offset, limit: SHOP_PAGE_SIZE, client_phone: '' }),
+      body: get ? undefined : JSON.stringify({ offset, limit: SHOP_PAGE_SIZE, client_phone: '' }),
       redirect: 'error',
       signal,
     });
@@ -152,9 +168,10 @@ export class GhnProbe implements CarrierProbe {
     if (res.status === 429) return { kind: 'RATE_LIMITED' } as const;
     if (res.status >= 500) return { kind: 'UNAVAILABLE' } as const;
     if (!res.ok) return { kind: 'INVALID_RESPONSE' } as const;
-    const text = await res.text();
+    const text = await boundedText(res);
+    if (!text) return { kind: 'INVALID_RESPONSE' } as const;
     try {
-      return shopsOf(JSON.parse(text, exactShopIds));
+      return shopsOf(JSON.parse(text, exactShopIds), selected);
     } catch {
       return { kind: 'INVALID_RESPONSE' } as const;
     }
@@ -177,16 +194,20 @@ function exactShopIds(key: string, value: unknown, context?: { source?: string }
  * Every entry must carry a canonical shop ID; one malformed entry makes the whole response invalid.
  * Integers beyond 2^53 cannot be represented exactly, so unsafe numbers are rejected, never matched.
  */
-function shopsOf(body: unknown): ProbeOutcome {
+function shopsOf(body: unknown, selected?: string): ProbeOutcome {
   const shops = (body as { data?: { shops?: unknown } } | null)?.data?.shops;
-  if (!Array.isArray(shops)) return { kind: 'INVALID_RESPONSE' };
+  if ((body as { code?: unknown } | null)?.code !== 200 || !Array.isArray(shops))
+    return { kind: 'INVALID_RESPONSE' };
   const ids: string[] = [];
+  let pickupDistrict: number | undefined;
   for (const shop of shops) {
     const id = canonicalShopId((shop as { _id?: unknown } | null)?._id);
     if (id === undefined) return { kind: 'INVALID_RESPONSE' };
     ids.push(id);
+    if (id === selected && Number.isSafeInteger(shop.district_id) && shop.district_id > 0)
+      pickupDistrict = shop.district_id;
   }
-  return { kind: 'AUTHENTICATED', shops: ids };
+  return { kind: 'AUTHENTICATED', shops: ids, ...(pickupDistrict && { pickupDistrict }) };
 }
 
 function canonicalShopId(id: unknown): string | undefined {
