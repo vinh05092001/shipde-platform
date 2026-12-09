@@ -141,7 +141,9 @@ export async function callSecurity(
       .json()
       .then((b: unknown) => (isRecord(b) && isRecord(b.error) ? b.error.code : undefined))
       .catch(() => undefined);
-    throw new SecurityError(code === 'MFA_FRESH_AUTH_REQUIRED' ? 'mfa_required' : 'forbidden');
+    throw new SecurityError(
+      code === 'MFA_FRESH_AUTH_REQUIRED' || code === 'MFA_REQUIRED' ? 'mfa_required' : 'forbidden'
+    );
   }
   if (res.status === 404) throw new SecurityError('not_found');
   if (res.status === 409) throw new SecurityError('conflict');
