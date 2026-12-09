@@ -1,5 +1,5 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import { json } from 'express';
+import { json, type NextFunction, type Request, type Response } from 'express';
 import { registerFindingsPathGuard } from './audit-findings/findings-path-guard';
 import {
   registerAddressBodyParser,
@@ -119,6 +119,7 @@ const CARRIER_CONNECT_LIMIT = 16 * 1024;
 // 100 orders × 50 items, each with a 255-character name and 64-character SKU,
 // plus JSON escaping, addresses, notes and file-row metadata.
 const ORDER_INGESTION_BODY_LIMIT = 12 * 1024 * 1024;
+const ORDER_INGESTION_PATH = /^\/api\/v1\/orders\/ingestions(?:\/files)?\/?$/i;
 
 /** Global JSON / urlencoded limit for routes without their own reader (config default 100 KiB). */
 export const DEFAULT_JSON_BODY_LIMIT_BYTES = 100 * 1024;
@@ -250,11 +251,13 @@ export function applyBodyParsers(
   registerSettlementThresholdPathGuard(app);
   registerSavedViewPathGuard(app);
   registerImportUploadParser(app, { MAX_IMPORT_FILE_SIZE_BYTES: importFileBytes });
-  const http = app.getHttpAdapter().getInstance();
-  http.post(
-    ['/api/v1/orders/ingestions', '/api/v1/orders/ingestions/files'],
-    json({ limit: ORDER_INGESTION_BODY_LIMIT })
-  );
+  const parseOrderIngestion = json({ limit: ORDER_INGESTION_BODY_LIMIT });
+  app.use(function orderIngestionBodyParser(req: Request, res: Response, next: NextFunction) {
+    if (req.method === 'POST' && ORDER_INGESTION_PATH.test(req.path)) {
+      return parseOrderIngestion(req, res, next);
+    }
+    return next();
+  });
   registerStatementBodyParser(app, importFileBytes);
   registerDraftBodyParser(app);
   registerRouteJsonReader(
