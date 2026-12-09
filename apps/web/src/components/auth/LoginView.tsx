@@ -12,8 +12,8 @@ import { loginErrorCopy, noteSignIn } from './landing';
 import {
   Mail,
   Lock,
-  ArrowRight,
-  ArrowLeft,
+  ArrowRight as NavigationArrowRight,
+  ArrowLeft as NavigationArrowLeft,
   Eye,
   EyeOff,
   CheckCircle2,
@@ -706,7 +706,7 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
                   ) : (
                     <>
                       <span>Đăng nhập</span>
-                      <ArrowRight className="w-4 h-4" />
+                      <NavigationArrowRight className="w-4 h-4" />
                     </>
                   )}
                 </button>
@@ -726,7 +726,10 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
                     <Smartphone className="size-4" />
                   </span>
                   <span className="flex-1">Đăng nhập bằng mã OTP</span>
-                  <ArrowRight className="size-4 shrink-0 text-slate-500" aria-hidden="true" />
+                  <NavigationArrowRight
+                    className="size-4 shrink-0 text-slate-500"
+                    aria-hidden="true"
+                  />
                 </button>
               </div>
             </>
@@ -793,7 +796,7 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
                 disabled={methodLocked}
                 className={`flex min-h-9 items-center justify-center gap-1.5 rounded-md text-sm font-semibold text-slate-600 hover:underline disabled:opacity-50 ${focusRing}`}
               >
-                <ArrowLeft className="w-3.5 h-3.5" />
+                <NavigationArrowLeft className="w-3.5 h-3.5" />
                 Đăng nhập bằng mật khẩu
               </button>
             </form>
@@ -872,7 +875,7 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
                 ) : (
                   <>
                     <span>Xác nhận mã</span>
-                    <ArrowRight className="w-4 h-4" />
+                    <NavigationArrowRight className="w-4 h-4" />
                   </>
                 )}
               </button>
@@ -895,7 +898,7 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
                   disabled={methodLocked}
                   className={`inline-flex min-h-9 items-center gap-1.5 rounded-sm text-sm font-semibold text-slate-600 hover:underline disabled:opacity-50 ${focusRing}`}
                 >
-                  <ArrowLeft className="size-3.5" aria-hidden="true" />
+                  <NavigationArrowLeft className="size-3.5" aria-hidden="true" />
                   Đổi tài khoản
                 </button>
               </div>
@@ -999,7 +1002,7 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
                 ) : (
                   <>
                     <span>Xác nhận mã</span>
-                    <ArrowRight className="size-4" aria-hidden="true" />
+                    <NavigationArrowRight className="size-4" aria-hidden="true" />
                   </>
                 )}
               </button>
@@ -1021,7 +1024,7 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
                   onClick={handleBackToCredentials}
                   className={`inline-flex min-h-9 items-center gap-1.5 rounded-sm font-semibold text-slate-600 hover:underline ${focusRing}`}
                 >
-                  <ArrowLeft className="size-3.5" aria-hidden="true" />
+                  <NavigationArrowLeft className="size-3.5" aria-hidden="true" />
                   Đổi tài khoản
                 </button>
               </div>
@@ -1039,7 +1042,7 @@ export const LoginView: React.FC<Props> = ({ onSwitchToRegister }) => {
                 className={`btn-primary h-11 w-full justify-center ${focusRing}`}
               >
                 <span>Bật xác thực 2 lớp</span>
-                <ArrowRight className="size-4" aria-hidden="true" />
+                <NavigationArrowRight className="size-4" aria-hidden="true" />
               </Link>
               <button
                 type="button"

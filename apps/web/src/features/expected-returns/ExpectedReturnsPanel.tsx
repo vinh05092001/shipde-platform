@@ -1,15 +1,18 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import type { ExpectedReturn } from '@shipde/contracts';
-import { PackageCheck, RefreshCw } from 'lucide-react';
+import { PackageCheck, RefreshCw, ScanLine } from 'lucide-react';
 import { ErrorPanel, ForbiddenPanel, LoadingPanel } from '@/components/notifications/StatePanels';
 import type { SessionInvalid } from '@/features/cod-ledger/SessionScreen';
 import { useSessionRequest } from '@/features/cod-ledger/useSessionRequest';
 import {
   loadExpectedReturns,
   PAGE_SIZES,
+  queueSearch,
+  readQueueParams,
   RETURN_STATUS_LABELS,
   type ExpectedReturnsPage,
   type ExpectedReturnsPageSize,
@@ -68,11 +71,11 @@ function QueueTable({
         className="modern-card space-y-3 p-6 text-center"
       >
         <PackageCheck aria-hidden="true" className="mx-auto h-8 w-8 text-(--status-ok-text)" />
-        <h2 className="font-semibold">Chưa có kiện hàng hoàn nào đang chờ nhập kho</h2>
-        <p className="text-sm text-(--text-secondary)">
-          Danh sách tự động cập nhật khi hãng báo vận đơn chuyển hoàn và kho chưa xác nhận nhận
-          hàng.
-        </p>
+        <h2 className="font-semibold">Không có kiện hoàn chờ nhập</h2>
+        <Link href="/returns/scan" className="btn-primary inline-flex items-center gap-1.5">
+          <ScanLine aria-hidden="true" className="h-4 w-4" />
+          Quét hàng hoàn
+        </Link>
       </section>
     );
   }
@@ -195,10 +198,7 @@ function QueueTable({
         </tbody>
       </table>
 
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-(--border-subtle) pt-3">
-        <span className="text-xs text-(--text-secondary)">
-          Sắp xếp theo vận đơn cũ nhất trước để ưu tiên xử lý kiện hoàn lâu ngày.
-        </span>
+      <div className="flex flex-wrap items-center justify-end gap-3 border-t border-(--border-subtle) pt-3">
         <div className="flex items-center gap-2">
           <button type="button" className="btn-secondary" disabled={!hasPrev} onClick={onPrev}>
             Trang trước
@@ -219,8 +219,14 @@ export function ExpectedReturnsPanel({
   token: string;
   onSessionInvalid: SessionInvalid;
 }) {
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<ExpectedReturnsPageSize>(50);
+  const router = useRouter();
+  const pathname = usePathname();
+  const { page, pageSize } = readQueueParams(useSearchParams()?.toString() ?? '');
+  const navigate = useCallback(
+    (nextPage: number, nextSize: ExpectedReturnsPageSize) =>
+      router.push(`${pathname}${queueSearch(nextPage, nextSize)}`, { scroll: false }),
+    [pathname, router]
+  );
   const [attempt, setAttempt] = useState(0);
   const query = useMemo(() => ({ page, pageSize, attempt }), [page, pageSize, attempt]);
 
@@ -235,16 +241,13 @@ export function ExpectedReturnsPanel({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2 text-sm">
-          <label htmlFor="expected-returns-page-size" className="text-(--text-secondary)">
+          <label htmlFor="expected-returns-page-size" className="sr-only">
             Hiển thị mỗi trang
           </label>
           <select
             id="expected-returns-page-size"
             value={pageSize}
-            onChange={(event) => {
-              setPageSize(Number(event.target.value) as ExpectedReturnsPageSize);
-              setPage(1);
-            }}
+            onChange={(event) => navigate(1, Number(event.target.value) as ExpectedReturnsPageSize)}
             className="min-h-10 rounded-lg border border-(--border-subtle) bg-(--bg-card) px-3 py-2 text-sm font-medium text-(--text-primary) tabular-nums"
           >
             {PAGE_SIZES.map((size) => (
@@ -256,14 +259,18 @@ export function ExpectedReturnsPanel({
         </div>
         <button
           type="button"
-          className="btn-secondary"
+          className="btn-secondary min-h-10 px-3"
           aria-busy={loading}
+          aria-label="Làm mới danh sách"
+          title="Làm mới danh sách"
           onClick={() => {
             if (!loading) setAttempt((current) => current + 1);
           }}
         >
-          <RefreshCw aria-hidden="true" className="mr-1.5 inline h-4 w-4" />
-          Làm mới danh sách
+          <RefreshCw
+            aria-hidden="true"
+            className={`h-4 w-4 ${loading ? 'motion-safe:animate-spin' : ''}`}
+          />
         </button>
       </div>
 
@@ -271,8 +278,8 @@ export function ExpectedReturnsPanel({
       {!loading && data && (
         <QueueTable
           data={data}
-          onPrev={() => setPage((current) => Math.max(1, current - 1))}
-          onNext={() => setPage((current) => current + 1)}
+          onPrev={() => navigate(Math.max(1, page - 1), pageSize)}
+          onNext={() => navigate(page + 1, pageSize)}
         />
       )}
       {!loading && !data && failure && failure.error.kind === 'forbidden' && (

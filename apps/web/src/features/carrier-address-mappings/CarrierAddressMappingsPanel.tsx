@@ -1,7 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useContext, useState } from 'react';
+import { ShellPermissions } from '@/components/shell/AppShell';
 import { CorrelationId, ErrorPanel, ForbiddenPanel } from '@/components/notifications/StatePanels';
 import { SessionScreen, type SessionInvalid } from '@/features/cod-ledger/SessionScreen';
 import { beginLedgerSession, isCurrentSession } from '@/features/cod-ledger/session-end';
@@ -41,11 +42,21 @@ function CarrierAddressMappingsWorkspace({
   const [formError, setFormError] = useState<string | null>(null);
   const [state, setState] = useState<LookupState>({ kind: 'idle' });
 
+  // Only links to screens the role can use: each target's API needs the listed permission.
+  const permissions = useContext(ShellPermissions);
   const navLinks = [
-    { href: '/settings/carriers', label: 'Tài khoản hãng vận chuyển' },
-    { href: '/settings/carriers/capabilities', label: 'Năng lực hãng vận chuyển' },
-    { href: '/orders/new', label: 'Tạo đơn hàng' },
-  ];
+    {
+      href: '/settings/carriers',
+      label: 'Tài khoản hãng vận chuyển',
+      permission: 'iam:connect_observe_token',
+    },
+    {
+      href: '/settings/carriers/capabilities',
+      label: 'Năng lực hãng vận chuyển',
+      permission: 'iam:connect_observe_token',
+    },
+    { href: '/orders/new', label: 'Tạo đơn hàng', permission: 'order:view_create' },
+  ].filter((link) => permissions === null || permissions.includes(link.permission));
 
   async function executeLookup() {
     const trimmedProvince = provinceCode.trim();

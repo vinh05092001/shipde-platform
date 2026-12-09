@@ -415,6 +415,16 @@ test('browses paginated RETURN list, filters by return ref, inspects metadata vi
   await expect(page.getByTestId('evidence-table')).toContainText('Chưa xác nhận an toàn');
   await expect(page.getByTestId('evidence-detail')).toHaveCount(0);
 
+  // Event audit 08/12: an invalid filter is marked on the field, focused and not sent.
+  const sentBefore = readStub.listRequests.length;
+  const filter = page.getByTestId('evidence-filter-input');
+  await filter.fill('x'.repeat(256));
+  await page.getByTestId('evidence-filter-submit').click();
+  await expect(page.getByTestId('evidence-filter-error')).toBeVisible();
+  await expect(filter).toHaveAttribute('aria-invalid', 'true');
+  await expect(filter).toBeFocused();
+  expect(readStub.listRequests.length).toBe(sentBefore);
+
   // Filter by return UUID.
   await page.getByTestId('evidence-filter-input').fill('  33333333-3333-4333-8333-333333333333  ');
   await page.getByTestId('evidence-filter-submit').click();

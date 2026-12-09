@@ -234,6 +234,36 @@ test('401 ends the session cleanly without echoing raw server details', async ({
   await expect(page.getByText(SECRET)).toHaveCount(0);
 });
 
+test('marks and focuses the rejected field on an invalid submit, then clears the mark', async ({
+  page,
+}) => {
+  let apiCalls = 0;
+  await serve(
+    page,
+    () => {
+      apiCalls += 1;
+      return failure(404, 'RESOURCE_NOT_FOUND');
+    },
+    { match: API_MATCH }
+  );
+
+  const shipment = page.getByLabel('Mã vận đơn (UUID)');
+  await page.getByRole('button', { name: 'Chạy kiểm toán' }).click();
+  await expect(page.getByText('Mã vận đơn phải là UUID hợp lệ.')).toBeVisible();
+  await expect(shipment).toHaveAttribute('aria-invalid', 'true');
+  await expect(shipment).toHaveAttribute('aria-describedby', 'audit-run-form-error');
+  await expect(shipment).toBeFocused();
+  await shipment.fill(SHIPMENT_ID);
+  await expect(shipment).not.toHaveAttribute('aria-invalid', 'true');
+
+  const runId = page.getByLabel('Mã lần chạy kiểm toán (Run UUID)');
+  await page.getByRole('button', { name: 'Xem bản ghi' }).click();
+  await expect(runId).toHaveAttribute('aria-invalid', 'true');
+  await expect(runId).toHaveAttribute('aria-describedby', 'audit-run-lookup-error');
+  await expect(runId).toBeFocused();
+  expect(apiCalls).toBe(0);
+});
+
 test('uses the active screen session token even if localStorage token changes in another tab', async ({
   page,
 }) => {

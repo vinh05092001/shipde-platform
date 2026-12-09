@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { CorrelationId, ErrorPanel, ForbiddenPanel } from '@/components/notifications/StatePanels';
 import { SessionScreen, type SessionInvalid } from '@/features/cod-ledger/SessionScreen';
 import { beginLedgerSession, isCurrentSession } from '@/features/cod-ledger/session-end';
@@ -26,6 +26,7 @@ function BillableEventsWorkspace({
   const [statementId, setStatementId] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [clientError, setClientError] = useState<string | null>(null);
+  const statementIdRef = useRef<HTMLInputElement>(null);
   const [forbiddenCid, setForbiddenCid] = useState<string | null | undefined>(undefined);
   const [notice, setNotice] = useState<{
     tone: 'warning' | 'error';
@@ -45,6 +46,7 @@ function BillableEventsWorkspace({
     const validationError = validateStatementId(statementId);
     if (validationError) {
       setClientError(validationError);
+      statementIdRef.current?.focus();
       return;
     }
 
@@ -151,17 +153,27 @@ function BillableEventsWorkspace({
               Mã bảng kê HVC (UUID — trạng thái RECONCILED hoặc CLOSED)
             </label>
             <input
+              ref={statementIdRef}
               id="billable-statement-id"
               type="text"
+              aria-invalid={clientError ? true : undefined}
+              aria-describedby={clientError ? 'billable-statement-id-error' : undefined}
               placeholder="11111111-1111-4111-8111-111111111111"
               value={statementId}
-              onChange={(e) => setStatementId(e.target.value)}
+              onChange={(e) => {
+                setStatementId(e.target.value);
+                setClientError(null);
+              }}
               className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm text-slate-900"
             />
           </div>
 
           {clientError ? (
-            <p role="alert" className="text-sm font-medium text-rose-700">
+            <p
+              id="billable-statement-id-error"
+              role="alert"
+              className="text-sm font-medium text-rose-700"
+            >
               {clientError}
             </p>
           ) : null}

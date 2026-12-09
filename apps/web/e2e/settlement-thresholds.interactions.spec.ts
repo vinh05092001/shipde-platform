@@ -51,6 +51,9 @@ test('creates draft, approves draft, queries effective version, and passes axe',
     page,
     (url, route) => {
       const method = route.request().method();
+      // The API CORS policy allows X-Correlation-Id only; X-Request-Id blocked every call (P1).
+      expect(route.request().headers()['x-request-id']).toBeUndefined();
+      expect(route.request().headers()['x-correlation-id']).toBeTruthy();
       if (method === 'GET' && url.pathname === '/api/v1/policies/settlement-thresholds') {
         return {
           status: 200,
@@ -94,10 +97,11 @@ test('creates draft, approves draft, queries effective version, and passes axe',
 
   await page.getByRole('button', { name: 'Phê duyệt' }).click();
   await expect(page.getByText(/Đã phê duyệt phiên bản v1/)).toBeVisible();
+  await expect(page.getByText('corr-approve-1')).toHaveCount(0);
   await expect(page.getByText('Đã khóa bất biến')).toBeVisible();
 
-  await page.getByLabel('Mã tài khoản hãng cần tra cứu (UUID)').fill(ACCOUNT_ID);
-  await page.getByRole('button', { name: 'Tra cứu hiệu lực' }).click();
+  await page.getByLabel('Tài khoản tra cứu').fill(ACCOUNT_ID);
+  await page.getByRole('button', { name: 'Tra cứu ngưỡng' }).click();
   await expect(page.getByText(/Đang áp dụng v1/)).toBeVisible();
 
   const a11y = await new AxeBuilder({ page }).analyze();
@@ -152,4 +156,21 @@ test('401 ends the session cleanly without echoing raw server text', async ({ pa
 
   await expect(page.getByTestId('signed-out')).toBeVisible();
   await expect(page.getByText(SECRET)).toHaveCount(0);
+});
+
+test('empty list shows one line and a create action', async ({ page }) => {
+  await serve(
+    page,
+    () => ({
+      status: 200,
+      json: { data: [], meta: { correlation_id: 'corr-empty', page: 1, page_size: 50 } },
+    }),
+    { match: API_MATCH }
+  );
+
+  const empty = page.getByTestId('thresholds-empty');
+  await expect(empty).toContainText('Chưa có ngưỡng chuyển khoản.');
+  await expect(empty.getByRole('link', { name: 'Tạo bản nháp' })).toBeVisible();
+  await expect(page.getByText('corr-empty')).toHaveCount(0);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Ngưỡng chuyển khoản');
 });

@@ -70,7 +70,11 @@ test('renders expected returns queue, paginates cleanly and passes a11y', async 
     'Trang 2/2 · 55 kiện chờ nhập hoàn'
   );
   await expect(page.getByRole('row', { name: /RET000003/ })).toBeVisible();
+  await expect(page).toHaveURL(/\?page=2$/);
   expect(seen.map((u) => u.search)).toEqual(['?page=1&page_size=50', '?page=2&page_size=50']);
+
+  await page.goBack();
+  await expect(page.getByRole('row', { name: /RET000001/ })).toBeVisible();
 });
 
 test('shows empty state when queue has zero parcels', async ({ page }) => {

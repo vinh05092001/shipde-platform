@@ -69,10 +69,26 @@ export const failure = (status: number, code: string) => ({
   },
 });
 
-// Next's router hooks read the browser address, so the real AppShell runs outside Next.
-const navigationStub = `export const usePathname = () => window.location.pathname;
-  export const useSearchParams = () => new URLSearchParams(window.location.search);
-  export const useRouter = () => ({ push() {}, replace() {}, prefetch() {} });`;
+// Mirror same-page App Router navigation so the real filters can follow Back and Forward.
+const navigationStub = `
+  import { useSyncExternalStore } from 'react';
+  const subscribe = (notify) => {
+    window.addEventListener('popstate', notify);
+    return () => window.removeEventListener('popstate', notify);
+  };
+  const useAddress = (read) => useSyncExternalStore(subscribe, read);
+  const changeAddress = (method, href) => {
+    window.history[method](null, '', href);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  };
+  const router = {
+    push: (href) => changeAddress('pushState', href),
+    replace: (href) => changeAddress('replaceState', href),
+    prefetch() {},
+  };
+  export const usePathname = () => useAddress(() => window.location.pathname);
+  export const useSearchParams = () => new URLSearchParams(useAddress(() => window.location.search));
+  export const useRouter = () => router;`;
 
 let script: string;
 
@@ -135,7 +151,10 @@ export function registerLedgerHarness(app = LEDGER_APP) {
               path: 'nav',
               namespace: 'stub',
             }));
-            stub.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: navigationStub }));
+            stub.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({
+              contents: navigationStub,
+              resolveDir: process.cwd(),
+            }));
           },
         },
       ],
@@ -198,7 +217,7 @@ export function registerLedgerHarness(app = LEDGER_APP) {
 export async function serve(
   page: Page,
   answer: (url: URL, route: Route) => unknown,
-  options: { list?: string; at?: string; match?: RegExp } = {}
+  options: { list?: string; at?: string; match?: RegExp; permissions?: string[] } = {}
 ) {
   const seen: URL[] = [];
   await page.route(`${ORIGIN}/api/v1/me`, (route) =>
@@ -213,7 +232,9 @@ export async function serve(
               id: 'r1',
               code: 'ACCOUNTANT',
               is_system: true,
-              permissions: [{ code: 'reconciliation:run_review_audit' }],
+              permissions: (options.permissions ?? ['reconciliation:run_review_audit']).map(
+                (code) => ({ code })
+              ),
             },
           ],
         },

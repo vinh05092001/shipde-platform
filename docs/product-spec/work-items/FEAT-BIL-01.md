@@ -149,3 +149,7 @@ git diff --check
 ## Residual limitations
 
 Billing reads the statement-level audit outcome until audit runs exist (A2). The event carries no price until FEAT-BIL-02. The HTTP + PostgreSQL suite was not executed locally. A carrier account with billed usage cannot be deleted on its own (none of the merged routes deletes one).
+
+## Form error verification
+
+An empty or invalid statement id on `/reconciliation/billing/events` now marks the field with `aria-invalid="true"`, links it to the `role="alert"` message through `aria-describedby`, moves keyboard focus to the field and sends no request. Editing the field clears the mark. The new Chromium interaction case covers the empty submit; typecheck, targeted lint, format and the billable-events unit tests ran locally.

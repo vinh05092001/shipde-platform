@@ -4,6 +4,7 @@ import { contractErrors } from './openapi-response';
 import {
   CASES,
   CASE_ID,
+  RETURN_ID,
   SHA,
   allow,
   caseBody,
@@ -132,4 +133,20 @@ test('a lost or off-contract answer freezes the command and the resend sends exa
   expect(new Set(opens().map((entry) => `${entry.path} ${JSON.stringify(entry.body)}`))).toEqual(
     new Set([`${CASES} {"issue_type":"DAMAGED"}`])
   );
+});
+
+test('event audit 08/12: a repeated "Xem trường hợp" for the same return sends one read', async ({
+  page,
+}) => {
+  const release = hold('list');
+  await page.getByTestId('issue-return-id').fill(RETURN_ID);
+  await page.getByTestId('issue-load').evaluate((button: HTMLButtonElement) => {
+    button.click();
+    button.click();
+  });
+  await page.getByTestId('issue-return-id').press('Enter');
+  await expect.poll(() => lists().length).toBe(1);
+  release((route) => reply(route, 200, listBody([])));
+  await expect(page.getByTestId('issue-empty')).toBeVisible();
+  expect(lists()).toHaveLength(1);
 });

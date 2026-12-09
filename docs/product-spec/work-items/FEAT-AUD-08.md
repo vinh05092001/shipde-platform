@@ -165,3 +165,7 @@ A1 audits one shipment per run with the FEAT-AUD-01 base-freight rule only; resu
 ### Follow-up receipt (2026-12-08)
 
 - `2026-12-08` (`fix/feat-aud-08-bind-session-token`): Bound `createShipmentAuditRun` and `fetchAuditRun` to the active `SessionScreen` token instead of re-reading `localStorage` on each call, with Chromium Playwright cross-tab token regression coverage.
+
+## Form error verification
+
+A rejected run or lookup submit now marks the field the message is about with `aria-invalid="true"` and `aria-describedby` pointing at the `role="alert"` message, and moves focus to it (the shipment UUID first, then the Idempotency-Key). Editing the field clears the mark. The base build showed the message but left focus on the button and the field unmarked. Chromium passed all 6 audit run interaction tests including the new one, which also asserts no request is sent; typecheck, targeted lint, format and the audit run unit tests passed.
