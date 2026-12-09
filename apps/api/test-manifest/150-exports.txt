@@ -2,3 +2,4 @@
 bun test ./src/exports/exports-dto.unit.spec.ts && bun test ./src/exports/user-export.unit.spec.ts && bun test ./src/exports/export-idempotency.unit.spec.ts
 bun test ./src/exports/export-download.supertest.spec.ts
 bun test ./src/exports/export-access.supertest.spec.ts
+bun test ./src/exports/export-shop-quota.unit.spec.ts

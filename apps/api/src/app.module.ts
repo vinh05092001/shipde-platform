@@ -1,5 +1,7 @@
 import { Module, MiddlewareConsumer, NestModule } from '@nestjs/common';
-import { APP_FILTER } from '@nestjs/core';
+import { APP_FILTER, APP_GUARD } from '@nestjs/core';
+import { ThrottleGuard } from './throttle/throttle.guard';
+import { resolveThrottlePolicy, THROTTLE_POLICY } from './throttle/throttle.policy';
 import { GlobalExceptionFilter } from './errors/global-exception.filter';
 import { HealthController } from './health/health.controller';
 import { HealthService } from './health/health.service';
@@ -225,6 +227,13 @@ import { ObservabilityModule } from './observability/observability.module';
       provide: APP_CONFIG,
       useFactory: (): AppConfig => validateConfig(),
     },
+    {
+      provide: THROTTLE_POLICY,
+      useFactory: (config: AppConfig) => resolveThrottlePolicy(config),
+      inject: [APP_CONFIG],
+    },
+    // P0-2: per-user / per-tenant / per-IP budgets ahead of every controller guard.
+    { provide: APP_GUARD, useClass: ThrottleGuard },
     // P1-c: canonical 400/404/500 for anything no controller filter handles.
     { provide: APP_FILTER, useClass: GlobalExceptionFilter },
     RedisService,

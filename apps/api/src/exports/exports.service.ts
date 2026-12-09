@@ -1,4 +1,4 @@
-import { Injectable, Inject, HttpStatus } from '@nestjs/common';
+import { Injectable, Inject, HttpStatus, Optional } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import {
@@ -22,6 +22,11 @@ import { PrismaService } from '../prisma/prisma.service';
 import { RbacService } from '../rbac/rbac.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { CanonicalApiException } from '../auth/auth.service';
+import { RateLimitService } from '../auth/rate-limit.service';
+import { APP_CONFIG } from '../config.token';
+import { throttleBuckets } from '../throttle/throttle.guard';
+import { resolveThrottlePolicy } from '../throttle/throttle.policy';
+import type { AppConfig } from '@shipde/config';
 import { isUuid } from '../branches/branches.service';
 import { assertWarehouseDownloadScope, redactWarehouseRowResults } from './warehouse-export.rows';
 import { auditCorrelationId } from '../audit/audit-correlation';
@@ -41,8 +46,45 @@ const EXPORT_PERMISSIONS: Record<string, string> = {
 export class ExportsService {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
-    @Inject(RbacService) private readonly rbacService: RbacService
+    @Inject(RbacService) private readonly rbacService: RbacService,
+    @Optional() @Inject(RateLimitService) private readonly limits?: RateLimitService,
+    @Optional() @Inject(APP_CONFIG) private readonly config?: AppConfig
   ) {}
+
+  /**
+   * Daily export quota per shop (P0-2), counted only once the export is authorized so a member
+   * without the permission, or a revoked session, cannot use up the shop's quota (review P2-2).
+   * Fails closed: an unusable Redis answers 503.
+   */
+  private async consumeShopExportQuota(merchantId: string): Promise<void> {
+    if (!this.limits) return;
+    const rule = resolveThrottlePolicy(this.config).exportTenantDaily;
+    const now = Date.now();
+    const result = await this.limits.consumeQuota(
+      throttleBuckets('export-shop', [rule], { ip: '', merchantId }, now),
+      now
+    );
+    if ('unavailable' in result)
+      throw new CanonicalApiException(
+        HttpStatus.SERVICE_UNAVAILABLE,
+        'SERVICE_UNAVAILABLE',
+        'Dịch vụ tạm thời gián đoạn. Vui lòng thử lại sau.',
+        true,
+        undefined,
+        undefined,
+        30
+      );
+    if (!result.allowed)
+      throw new CanonicalApiException(
+        HttpStatus.TOO_MANY_REQUESTS,
+        'RATE_LIMITED',
+        'Cửa hàng đã dùng hết lượt xuất dữ liệu trong ngày. Vui lòng thử lại vào ngày mai.',
+        true,
+        `Vui lòng chờ ${result.retryAfterSeconds} giây trước khi thử lại`,
+        undefined,
+        result.retryAfterSeconds
+      );
+  }
 
   private async authorize(actor: ActorContext, resource: string, format: string) {
     const permission = Object.hasOwn(EXPORT_PERMISSIONS, resource)
@@ -82,6 +124,7 @@ export class ExportsService {
     idempotencyKey?: string
   ): Promise<CreateExportJobResponse> {
     await this.authorize(actor, dto.resource, dto.format);
+    await this.consumeShopExportQuota(merchantId);
     const ttlSeconds = resolveExportJobTtlSeconds();
     const expiresAt = new Date(Date.now() + ttlSeconds * 1000);
     const ruleVersion = resolveExportRuleVersion();

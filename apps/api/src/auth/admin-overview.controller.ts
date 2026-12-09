@@ -5,8 +5,10 @@ import { AdminAuthGuard } from './admin-auth.guard';
 import { CanonicalExceptionFilter, errorCorrelationId } from './canonical-exception.filter';
 import { CanonicalApiException } from './auth.service';
 import { AdminOverviewService } from './admin-overview';
+import { ThrottleBucket } from '../throttle/throttle.policy';
 
 @Controller('api/v1/admin/overview')
+@ThrottleBucket('admin')
 @UseGuards(AdminAuthGuard)
 @UseFilters(CanonicalExceptionFilter)
 export class AdminOverviewController {
