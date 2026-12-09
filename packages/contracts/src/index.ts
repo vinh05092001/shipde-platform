@@ -780,6 +780,12 @@ export type VerifyMyPhoneRequest = components['schemas']['VerifyMyPhoneRequest']
 export type VerifyMyPhoneResponse = components['schemas']['VerifyMyPhoneResponse'];
 export type MyPhoneVerificationSentResponse =
   components['schemas']['MyPhoneVerificationSentResponse'];
+// FEAT-ADM-05 shop lifecycle
+export type ShopLifecycleState = components['schemas']['ShopLifecycleState'];
+export type ShopLifecycleReason = components['schemas']['ShopLifecycleReason'];
+export type ShopLifecycleCommand = components['schemas']['ShopLifecycleCommand'];
+export type ShopLifecycleRecord = components['schemas']['ShopLifecycleRecord'];
+export type ShopLifecycleResponse = components['schemas']['ShopLifecycleResponse'];
 export type GetPreferencesResponse = components['schemas']['GetPreferencesResponse'];
 export type UpdatePreferencesRequest = components['schemas']['UpdatePreferencesRequest'];
 export type UpdatePreferencesResponse = components['schemas']['UpdatePreferencesResponse'];

@@ -20,6 +20,7 @@ import { LiveQuotesService, QUOTE_PERMISSION } from './live-quotes.service';
 import type { QuoteRequest } from './quote-body-parser';
 import { liveQuoteInput } from './quote-input';
 import { QuotesErrorFilter } from './quotes-error.filter';
+import { ShopLifecycleGuard } from '../shop-lifecycle/shop-lifecycle.guard';
 
 type ShopRequest = Request &
   Pick<QuoteRequest, 'quoteReceivedAt'> & {
@@ -40,6 +41,7 @@ export class LiveQuotesController {
     @Inject(RbacService) private readonly rbac: RbacService
   ) {}
 
+  @UseGuards(ShopLifecycleGuard)
   @Post('live-quotes')
   @HttpCode(200)
   @UseGuards(PermissionsGuard)

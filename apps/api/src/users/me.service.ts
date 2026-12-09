@@ -85,6 +85,7 @@ export class MeService {
           select: {
             id: true,
             name: true,
+            lifecycle_state: true,
           },
         },
       },
@@ -125,6 +126,8 @@ export class MeService {
           ? {
               id: user.merchant.id,
               name: user.merchant.name,
+              // FEAT-ADM-05: the console shows a banner unless the shop is ACTIVE.
+              lifecycle_state: user.merchant.lifecycle_state,
             }
           : null,
         created_at: user.created_at.toISOString(),
@@ -366,6 +369,7 @@ export class MeService {
             select: {
               id: true,
               name: true,
+              lifecycle_state: true,
             },
           },
         },
@@ -453,6 +457,7 @@ export class MeService {
           ? {
               id: updatedUser.merchant.id,
               name: updatedUser.merchant.name,
+              lifecycle_state: updatedUser.merchant.lifecycle_state,
             }
           : null,
         created_at: updatedUser.created_at.toISOString(),
