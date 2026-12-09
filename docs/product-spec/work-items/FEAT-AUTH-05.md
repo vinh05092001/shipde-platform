@@ -244,6 +244,10 @@ From `apps/web`: `pnpm test:interactions --workers=1` (admin MFA reset 7 + carri
 - GREEN: 24 passed, 0 failed, 0 skipped.
 - Review round 1 P1 (2026-12-02): the UUID check required RFC 4122 version `[1-8]` and variant `[89ab]` nibbles, so seeded/PostgreSQL ids hid the action and valid 200s were rejected. The fixture's target user is now the seeded-style `b0000000-0000-0000-0000-000000000002` and one success echoes it upper-cased. RED on `b01ab958`: 7 of 7 admin MFA reset tests fail (the row action never appears). GREEN after accepting any canonical 8-4-4-4-12 hex UUID: 7 passed, 0 failed, 0 skipped.
 
+### Enrollment instructions contrast
+
+The unenrolled account security screen uses the shared muted text token for both explanatory paragraphs. The existing enrollment and challenge flow passed Chromium and axe at 1440×900 and 390×844. Hosted run 48269417693 recorded the original contrast failures.
+
 ## Verification commands
 
 Run from a clean checkout on the implementation branch:
