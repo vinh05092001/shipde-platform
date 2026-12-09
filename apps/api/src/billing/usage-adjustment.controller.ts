@@ -1,24 +1,23 @@
-import { Controller, Inject, Post, Req, Res, UseFilters, UseGuards } from '@nestjs/common';
+import { Controller, Inject, Param, Post, Req, Res, UseFilters, UseGuards } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { normalizeCorrelationId } from '@shipde/config';
 import type { BillingAdjustmentResponse } from '@shipde/contracts';
-import { CanonicalApiException } from '../auth/auth.service';
+import { AdminAuthGuard } from '../auth/admin-auth.guard';
 import type { BankBodyRequest } from '../bank-statements/bank-statement-body-parser';
 import { OrderErrorFilter } from '../orders/order-error.filter';
-import { PermissionsGuard, RbacSeedGuard, RequirePermissions } from '../rbac/rbac.guard';
-import type { ActorContext } from '../rbac/rbac.dto';
-import { SessionGuard } from '../session/session.guard';
-import { BILLING_PERMISSION, type BillingActor } from './billing.service';
 import { readAdjustmentBody } from './usage-adjustment-body';
 import { adjustmentInput } from './usage-adjustment-input';
-import { UsageAdjustmentService } from './usage-adjustment.service';
+import { type AdjustmentOperator, UsageAdjustmentService } from './usage-adjustment.service';
 
-type AdjustRequest = Request &
-  BankBodyRequest & { merchantId?: string; correlationId?: string; actorContext?: ActorContext };
+type AdjustRequest = Request & BankBodyRequest & AdjustmentOperator & { correlationId?: string };
 
-/** FEAT-BIL-02 A2: adjustBillableEvent, with the FEAT-BIL-01 guards, filter and no-store writer. */
-@Controller('api/v1/billing')
-@UseGuards(RbacSeedGuard, SessionGuard, PermissionsGuard)
+/**
+ * FEAT-BIL-02 A2, review-0912 P1-4: adjustBillableEvent is a platform operation. AdminAuthGuard
+ * admits only an active, shopless PLATFORM_ADMIN session; the shop route it replaces is gone, so a
+ * shop session cannot waive its own charges.
+ */
+@Controller('api/v1/admin/shops/:merchantId/billing')
+@UseGuards(AdminAuthGuard)
 @UseFilters(OrderErrorFilter)
 export class UsageAdjustmentController {
   constructor(
@@ -27,14 +26,13 @@ export class UsageAdjustmentController {
 
   /** D14: 201 for a new adjustment, 200 when the same key and request replay the stored one. */
   @Post('adjustments')
-  @RequirePermissions(BILLING_PERMISSION)
-  async adjust(@Req() req: AdjustRequest, @Res() res: Response) {
-    const actor = req.actorContext;
-    // A session without its own shop is refused before the body is read (D9, D15).
-    if (!actor?.merchantId || !actor.userId || actor.merchantId !== req.merchantId)
-      throw new CanonicalApiException(403, 'FORBIDDEN', 'Cần phiên làm việc của cửa hàng');
+  async adjust(
+    @Param('merchantId') merchantId: string,
+    @Req() req: AdjustRequest,
+    @Res() res: Response
+  ) {
     // The body is read outside the transaction; a refused body is raised only after the service has
-    // re-authorized the actor, together with the header and field checks.
+    // re-authorized the operator, together with the header and field checks.
     const body = await readAdjustmentBody(req).then(
       (value) => ({ value }),
       (error: unknown) => ({ error })
@@ -43,8 +41,13 @@ export class UsageAdjustmentController {
       if ('error' in body) throw body.error;
       return adjustmentInput(body.value, req.headers['idempotency-key']);
     };
+    const operator: AdjustmentOperator = {
+      userId: req.userId,
+      sessionId: req.sessionId,
+      sessionTokenHash: req.sessionTokenHash,
+    };
     const correlation_id = req.correlationId || normalizeCorrelationId();
-    const result = await this.adjustments.adjust(actor as BillingActor, input, correlation_id);
+    const result = await this.adjustments.adjust(operator, merchantId, input, correlation_id);
     const payload: BillingAdjustmentResponse = { data: result.data, meta: { correlation_id } };
     res
       .status(result.created ? 201 : 200)

@@ -149,7 +149,13 @@ export class AdminSecurityService {
         _count: {
           select: {
             device_sessions: {
-              where: { status: 'ACTIVE', is_revoked: false, expires_at: { gt: now } },
+              // SessionGuard's rule: before the absolute expiry and inside the inactivity limit.
+              where: {
+                status: 'ACTIVE',
+                is_revoked: false,
+                expires_at: { gt: now },
+                last_active_at: { gt: inactivityThreshold(now) },
+              },
             },
           },
         },

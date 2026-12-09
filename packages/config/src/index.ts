@@ -893,9 +893,15 @@ export function redactSensitiveData(data: unknown): unknown {
     }
     // Redact Bearer tokens
     sanitized = sanitized.replace(/(bearer\s+)([^\s,;]+)/gi, `$1${REDACTED_MARKER}`);
+    // Redact the whole value of a quoted JSON field whose name contains a secret word
+    // ("password": " x y", "access_token": "…", "X-API-Key": "…"), quotes kept.
+    sanitized = sanitized.replace(
+      /("[^"]*(?:password|passwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|api[_-]?account|digest|credential)[^"]*"\s*:\s*")((?:[^"\\]|\\.)*)(")/gi,
+      `$1${REDACTED_MARKER}$3`
+    );
     // Redact inline secrets, passwords, and tokens
     sanitized = sanitized.replace(
-      /(password|passwd|secret|token|api_?key|access_?key|private_?key|api_?account|digest|credential)([:=\s]+)([^\s,;]+)/gi,
+      /(password|passwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|api[_-]?account|digest|credential)([:=\s]+)([^\s,;]+)/gi,
       `$1$2${REDACTED_MARKER}`
     );
     return sanitized;
