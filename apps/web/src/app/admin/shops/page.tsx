@@ -4,14 +4,17 @@ import React, { Suspense, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { motion, useReducedMotion } from 'framer-motion';
-import { AlertTriangle, History, Plus, RefreshCw, Search, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, History, Plus, Power, RefreshCw, Search, ShieldAlert } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
+import { LifecycleBadge, stateOf } from '@/features/shop-lifecycle/lifecycle';
 
 export interface ShopRecord {
   id: string;
   name: string;
   code: string;
   status: string;
+  /** FEAT-ADM-05 lifecycle state; older API answers carry only the status mirror. */
+  lifecycle_state?: string;
   created_at: string;
   user_count?: number;
   owner?: {
@@ -391,6 +394,7 @@ export function AdminShopsView({
                 {visible.map((s, i) => {
                   const owner = s.owner || s.users?.find((u) => u.role === 'OWNER') || s.users?.[0];
                   const badge = statusBadge(s.status);
+                  const lifecycle = stateOf(s.lifecycle_state, s.status);
                   return (
                     <motion.tr
                       key={s.id}
@@ -416,14 +420,26 @@ export function AdminShopsView({
                         )}
                       </td>
                       <td className="px-4 py-3">
-                        <span className={`${badge.tone} inline-flex rounded-full px-2 py-0.5`}>
-                          {badge.label}
-                        </span>
+                        {lifecycle ? (
+                          <LifecycleBadge state={lifecycle} />
+                        ) : (
+                          <span className={`${badge.tone} inline-flex rounded-full px-2 py-0.5`}>
+                            {badge.label}
+                          </span>
+                        )}
                       </td>
                       <td className="px-4 py-3 tabular-nums text-(--text-secondary)">
                         {new Date(s.created_at).toLocaleDateString('vi-VN')}
                       </td>
-                      <td className="px-4 py-3 text-right">
+                      <td className="space-x-2 whitespace-nowrap px-4 py-3 text-right">
+                        <Link
+                          href={`/admin/shops/${encodeURIComponent(s.id)}/lifecycle`}
+                          aria-label={`Trạng thái hoạt động của ${s.name}`}
+                          className="btn-secondary inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs"
+                        >
+                          <Power aria-hidden="true" className="h-3.5 w-3.5" />
+                          Trạng thái
+                        </Link>
                         <Link
                           href={`/admin/shops/${encodeURIComponent(s.id)}/audit-logs`}
                           className="btn-secondary inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs"
