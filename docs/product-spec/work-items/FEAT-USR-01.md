@@ -14,7 +14,7 @@
 | Difficulty      | `L2` |
 | Reuse Decision  | `IN_REPO` |
 | Risk domains    | `auth`, `security`, `tenant isolation`, `database ownership` |
-| Allowed paths   | `prisma/schema.prisma`, `prisma/migrations/*`, `apps/api/src/users/*`, `apps/api/src/invitations/*`, `apps/api/src/auth/rate-limit.service.ts`, `apps/api/src/app.module.ts`, `packages/contracts/src/*`, `docs/product-spec/contracts/openapi.yaml`, `docs/product-spec/work-items/FEAT-USR-01.md`, `apps/web/src/components/forms/InviteUserModal.tsx`, `apps/web/src/components/UserManagementTab.tsx`, `apps/web/src/app/settings/users/*`, `apps/web/e2e/settings-users-a11y.spec.ts`, `apps/web/src/app/invite/accept/*`, `apps/api/package.json`, `apps/web/src/tests/comprehensive-rules.test.ts`, `apps/web/next.config.mjs` |
+| Allowed paths   | `prisma/schema.prisma`, `prisma/migrations/*`, `apps/api/src/users/*`, `apps/api/src/invitations/*`, `apps/api/src/auth/rate-limit.service.ts`, `apps/api/src/app.module.ts`, `packages/contracts/src/*`, `docs/product-spec/contracts/openapi.yaml`, `docs/product-spec/work-items/FEAT-USR-01.md`, `apps/web/src/components/forms/InviteUserModal.tsx`, `apps/web/src/components/UserManagementTab.tsx`, `apps/web/src/app/settings/users/*`, `apps/web/e2e/settings-users-a11y.spec.ts`, `apps/web/src/app/invite/accept/*`, `apps/api/package.json`, `apps/web/src/tests/comprehensive-rules.test.ts`, `apps/web/next.config.mjs`; invitation list access slice (09/12): `apps/api/test-manifest/030-invitations.txt` |
 | Reviewer        | Codex — fresh independent task |
 | Branch          | `feat/feat-usr-01-user-invitations` |
 | Pull Request    | #448 |
@@ -242,3 +242,7 @@ The coordinator passed API source and spec typechecking, the API build, and all 
 
 - The authorized 390 px test recognizes the exact authenticated requests for the first page of active branches and warehouses when the permission editor uses those directories. The authorized desktop test and both access-denied tests still reject unexpected requests.
 - Verification. The four production Chromium cases passed against the main build and the staff management build, including the existing invitation and Axe AA assertions.
+
+## Invitation list access verification
+
+Prior security review finding P1 #6: `GET /api/v1/invitations` now runs `PermissionsGuard` with `iam:manage_users` and the same live-grant check as resend and cancel, so an Owner or CSKH whose grant was removed gets 403. Invitee email and phone are masked unless the caller holds `pii:unmask`. The OpenAPI description and generated contract type say so. `apps/api/src/invitations/invitation-list-pii.unit.spec.ts` covers the refused base role and masked and unmasked contacts. The settings users screen already gates the list on `iam:manage_users` and shows the contact text as returned. Unit tests, API typecheck and targeted format passed.

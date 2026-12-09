@@ -1,14 +1,13 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
-import { HttpAdapterHost } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { applyBodyParsers, DEFAULT_JSON_BODY_LIMIT_BYTES } from '../body-parsers';
+import { GlobalExceptionFilter } from '../errors/global-exception.filter';
 import { parseFileIngestBatch } from '../orders/ingest-file-input';
 import { isValidRow, parseIngestBatch } from '../orders/ingest-input';
-import { OrderBodyErrorFilter } from '../orders/order-error.filter';
 
 // Security review 0912 input finding 1: the attachment limit (about 13.4 MB) used to be the global
 // JSON limit, so even unauthenticated /auth/* routes buffered multi-megabyte bodies.
@@ -51,7 +50,7 @@ describe('global request body limit', () => {
   before(async () => {
     const fixture = await Test.createTestingModule({}).compile();
     app = fixture.createNestApplication<NestExpressApplication>({ logger: false });
-    app.useGlobalFilters(new OrderBodyErrorFilter(app.get(HttpAdapterHost)));
+    app.useGlobalFilters(new GlobalExceptionFilter());
     applyBodyParsers(app, ATTACHMENT_BYTES);
     const echo = (req: any, res: any) =>
       res.status(200).json({ bytes: JSON.stringify(req.body ?? {}).length });

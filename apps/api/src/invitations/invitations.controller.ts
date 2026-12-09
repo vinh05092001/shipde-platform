@@ -67,7 +67,8 @@ export class InvitationsController {
    * GET /api/v1/invitations — List invitations for merchant (API-USR-INVITE-LIST)
    */
   @Get()
-  @UseGuards(SessionGuard)
+  @UseGuards(SessionGuard, PermissionsGuard)
+  @RequirePermissions(CanonicalPermissionCode.IAM_MANAGE_USERS)
   @HttpCode(HttpStatus.OK)
   async listInvitations(
     @Query('status') status: string | undefined,

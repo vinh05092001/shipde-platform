@@ -257,6 +257,12 @@ export function applyBodyParsers(
   );
   registerStatementBodyParser(app, importFileBytes);
   registerDraftBodyParser(app);
+  registerRouteJsonReader(
+    app,
+    /^\/api\/v1\/admin\/shops\/[^/]+\/entitlements\/carrier-performance\/?$/i,
+    1024,
+    'PUT'
+  );
   registerAddressBodyParser(app);
   registerClaimPolicyBodyParser(app);
   registerRouteJsonReader(app, CARRIER_CONNECT_PATH, CARRIER_CONNECT_LIMIT);
