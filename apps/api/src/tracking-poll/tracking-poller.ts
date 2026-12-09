@@ -25,8 +25,7 @@ import {
   type PollShipment,
 } from './poll-store';
 import { prepareCall, TRACKING_SOURCE, type TrackingSource } from './tracking-source';
-import { queueUnmapped } from './unmapped-queue';
-import { mapPolledScans, type MappedScans } from './version-mapping';
+import { applyCarrierScans } from './apply-scans';
 
 export type { PollShipment } from './poll-store';
 
@@ -243,8 +242,10 @@ export class TrackingPoller implements OnModuleInit, OnModuleDestroy {
   /**
    * D4/D6: scans are mapped by the version in force at each (A3 D18) and appended idempotently
    * (BR-TRK-02: the (shipment, raw status, occurrence) key drops repeats, whichever channel stored
-   * them first); unmapped raw statuses are queued (D20); then the schedule is written, all in one
-   * transaction. A run whose lease was taken over writes nothing and returns null (D21).
+   * them first); unmapped raw statuses are queued (D20); the shipment status follows the event
+   * that occurred last (`applyCarrierScans`, shared with webhook processing); then the schedule is
+   * written, all in one transaction. A run whose lease was taken over writes nothing and returns
+   * null (D21).
    */
   private save(target: PollShipment, runId: string, attempt: PollAttempt) {
     return this.db.$transaction(async (tx: Prisma.TransactionClient) => {
@@ -256,23 +257,12 @@ export class TrackingPoller implements OnModuleInit, OnModuleDestroy {
         FOR UPDATE`;
       if (held.length === 0) return null;
       const answered = attempt.outcome === 'SUCCEEDED';
-      const scans: MappedScans = answered
-        ? await mapPolledScans(tx, target.carrier_code, attempt.events)
-        : { events: [], unmappedScans: 0, unmapped: new Map() };
-      let stored = 0;
+      // The event-application path shared with carrier webhook processing (FEAT-TRK-01).
+      const applied = answered
+        ? await applyCarrierScans(tx, target, attempt.events, 'POLLING')
+        : { stored: 0, unmappedScans: 0 };
+      const stored = applied.stored;
       let outcome = attempt.outcome;
-      if (scans.events.length > 0) {
-        const created = await tx.shipmentEvent.createMany({
-          data: scans.events.map((event) => ({
-            ...event,
-            shipment_id: target.id,
-            source: 'POLLING',
-          })),
-          skipDuplicates: true,
-        });
-        stored = created.count;
-      }
-      await queueUnmapped(tx, target.carrier_code, scans.unmapped);
       if (outcome === 'SUCCEEDED') {
         const latest = await tx.shipmentEvent.findFirst({
           where: { shipment_id: target.id, shipment: { merchant_id: target.merchant_id } },
@@ -283,7 +273,7 @@ export class TrackingPoller implements OnModuleInit, OnModuleDestroy {
         if (latest && FINAL.has(latest.normalized_status)) outcome = 'FINAL';
       }
       // Only an answer replaces the unmapped count; a failed or deferred poll keeps it (D6).
-      const unmapped = answered ? scans.unmappedScans : target.unmapped;
+      const unmapped = answered ? applied.unmappedScans : target.unmapped;
       const failures = failuresAfter(outcome, target.failures);
       const delay = nextDelayMs(outcome, failures, attempt.retryAfterMs);
       const next =
@@ -296,7 +286,7 @@ export class TrackingPoller implements OnModuleInit, OnModuleDestroy {
           last_outcome = ${outcome}, consecutive_failures = ${failures}::int,
           last_unmapped = ${Math.min(unmapped, 500)}::int
         WHERE shipment_id = ${target.id}::uuid AND claim_token = ${runId}::uuid`;
-      return { stored, outcome, unmapped: answered ? scans.unmappedScans : 0 };
+      return { stored, outcome, unmapped: answered ? applied.unmappedScans : 0 };
     });
   }
 }

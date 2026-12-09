@@ -1,0 +1,82 @@
+import type { CarrierCodeEnum } from '@prisma/client';
+import { rfc3339 } from '../tracking-poll/rfc3339';
+import type { PolledEvent } from '../tracking-poll/tracking-source';
+
+/**
+ * FEAT-TRK-01 processing slice: what one carrier status callback says, in the vocabulary the
+ * tracking poll already uses (a waybill code plus raw-status scans). The FEAT-TRK-03 mapping
+ * version decides the canonical status, never the adapter, exactly as for polled scans.
+ */
+export type WebhookScans = { kind: 'SCANS'; trackingCode: string; events: PolledEvent[] };
+export type ParsedWebhook =
+  | WebhookScans
+  /** No payload adapter for this carrier yet: the delivery is kept and marked UNMAPPED. */
+  | { kind: 'NO_ADAPTER' }
+  /** The body is not the carrier's callback shape: permanent, retrying cannot help. */
+  | { kind: 'INVALID_PAYLOAD' };
+
+const MAX_TRACKING_CODE = 128;
+const UTF8 = new TextDecoder('utf-8', { fatal: true });
+
+function field(value: unknown, key: string): unknown {
+  return value !== null && typeof value === 'object' && Object.hasOwn(value, key)
+    ? (value as Record<string, unknown>)[key]
+    : undefined;
+}
+
+/** `shipments.tracking_code` is stored upper-case without whitespace. */
+export function normalizeTrackingCode(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const code = value.replace(/\s+/g, '').toUpperCase();
+  return code.length >= 1 && code.length <= MAX_TRACKING_CODE ? code : null;
+}
+
+/** A raw status as a string key: GHTK sends a number, the crosswalk stores its decimal text. */
+function rawStatus(value: unknown): string | null {
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' && Number.isSafeInteger(value)) return String(value);
+  return null;
+}
+
+function scans(code: unknown, status: unknown, at: unknown): ParsedWebhook {
+  const trackingCode = normalizeTrackingCode(code);
+  const raw = rawStatus(status);
+  const occurred_at = typeof at === 'string' ? rfc3339(at) : null;
+  if (!trackingCode || raw === null || !occurred_at) return { kind: 'INVALID_PAYLOAD' };
+  return { kind: 'SCANS', trackingCode, events: [{ raw_status: raw, occurred_at }] };
+}
+
+/**
+ * Per-carrier callback readers. GHN posts `OrderCode`, `Status` (the same raw values its order
+ * detail `log` carries) and `Time` (RFC 3339). GHTK posts `label_id`, numeric `status_id` and
+ * `action_time` (RFC 3339 with offset). Any other carrier has no reader yet.
+ */
+const READERS: Partial<Record<CarrierCodeEnum, (body: unknown) => ParsedWebhook>> = {
+  GHN: (body) => scans(field(body, 'OrderCode'), field(body, 'Status'), field(body, 'Time')),
+  GHTK: (body) =>
+    scans(field(body, 'label_id'), field(body, 'status_id'), field(body, 'action_time')),
+};
+
+/** Whether stored deliveries of this carrier can be turned into scans. */
+export function hasPayloadAdapter(carrier: CarrierCodeEnum): boolean {
+  return Object.hasOwn(READERS, carrier);
+}
+
+/**
+ * Reads one stored delivery. The bytes were checked as a UTF-8 JSON object at ingest, but are read
+ * strictly again: the stored row is the only input, and a malformed one is INVALID_PAYLOAD.
+ */
+export function parseWebhook(carrier: CarrierCodeEnum, raw: Uint8Array): ParsedWebhook {
+  const reader = READERS[carrier];
+  if (!reader) return { kind: 'NO_ADAPTER' };
+  let body: unknown;
+  try {
+    body = JSON.parse(UTF8.decode(raw));
+  } catch {
+    return { kind: 'INVALID_PAYLOAD' };
+  }
+  if (body === null || typeof body !== 'object' || Array.isArray(body)) {
+    return { kind: 'INVALID_PAYLOAD' };
+  }
+  return reader(body);
+}

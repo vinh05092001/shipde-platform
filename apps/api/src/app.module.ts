@@ -44,6 +44,7 @@ import { MissingStatementSweepModule } from './missing-statements/missing-statem
 import { CarrierCatalogModule } from './carrier-catalog/carrier-catalog.module';
 import { AdminCatalogModule } from './admin-catalog/admin-catalog.module';
 import { CarrierAccountsModule } from './carrier-accounts/carrier-accounts.module';
+import { CarrierWebhookProcessingModule } from './carrier-webhooks/carrier-webhook-processing.module';
 import { CarrierWebhooksModule } from './carrier-webhooks/carrier-webhooks.module';
 import { CarrierCredentialsModule } from './carrier-credentials/carrier-credentials.module';
 import { CarrierAddressMappingModule } from './carrier-address-mapping/carrier-address-mapping.module';
@@ -136,6 +137,7 @@ import { DetectionModule } from './exception-detection/detection.module';
     AdminCatalogModule,
     CarrierAccountsModule,
     CarrierWebhooksModule,
+    CarrierWebhookProcessingModule,
     CarrierCredentialsModule,
     CarrierAddressMappingModule,
     CarrierFallbackModule,
