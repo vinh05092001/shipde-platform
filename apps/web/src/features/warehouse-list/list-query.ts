@@ -28,6 +28,51 @@ export const SORT_OPTIONS: { value: WarehouseSort; label: string }[] = [
   { value: 'created_at', label: 'Cũ nhất trước' },
 ];
 
+const STATUSES: readonly WarehouseStatusFilter[] = ['ALL', 'active', 'inactive'];
+const SORTS: readonly string[] = SORT_OPTIONS.map((option) => option.value);
+const wholeNumber = (value: string | null, max: number): number | null =>
+  value !== null && /^[1-9]\d{0,4}$/.test(value) && Number(value) <= max ? Number(value) : null;
+
+/**
+ * Reads the list view from the page address. Every parameter is checked against the values the
+ * API accepts (A1 policy: limit 1..100, page up to MAX_PAGE); anything else falls back to default.
+ */
+export function readWarehouseQuery(search: string): WarehouseListQuery {
+  const params = new URLSearchParams(search);
+  const sort = params.get('sort') ?? '';
+  const status = params.get('status') ?? '';
+  return {
+    page: wholeNumber(params.get('page'), MAX_PAGE) ?? DEFAULT_QUERY.page,
+    limit: wholeNumber(params.get('limit'), 100) ?? DEFAULT_QUERY.limit,
+    sort: SORTS.includes(sort) ? (sort as WarehouseSort) : DEFAULT_QUERY.sort,
+    status: STATUSES.includes(status as WarehouseStatusFilter)
+      ? (status as WarehouseStatusFilter)
+      : DEFAULT_QUERY.status,
+  };
+}
+
+/** Writes the list view into the address: defaults are omitted, unrelated parameters are kept. */
+export function warehouseQueryParams(query: WarehouseListQuery, search = ''): URLSearchParams {
+  const params = new URLSearchParams(search);
+  const entries: [string, string, boolean][] = [
+    ['status', query.status, query.status !== DEFAULT_QUERY.status],
+    ['sort', query.sort, query.sort !== DEFAULT_QUERY.sort],
+    ['limit', String(query.limit), query.limit !== DEFAULT_QUERY.limit],
+    ['page', String(query.page), query.page !== DEFAULT_QUERY.page],
+  ];
+  for (const [key, value, set] of entries) {
+    if (set) params.set(key, value);
+    else params.delete(key);
+  }
+  return params;
+}
+
+/** True when any filter, sort or page size differs from the default view. */
+export const hasListFilters = (query: WarehouseListQuery): boolean =>
+  query.status !== DEFAULT_QUERY.status ||
+  query.sort !== DEFAULT_QUERY.sort ||
+  query.limit !== DEFAULT_QUERY.limit;
+
 /** Paging is always explicit, so the server never falls back to returning every row. */
 export function warehouseListPath(query: WarehouseListQuery): string {
   const params = new URLSearchParams({ page: String(query.page), limit: String(query.limit) });

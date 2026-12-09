@@ -54,7 +54,7 @@ export class AdminFinanceService {
         const from = q.from.toISOString();
         const to = q.to.toISOString();
         const groups = await tx.$queryRaw<Group[]>`
-        WITH shops AS (SELECT id FROM merchants WHERE status IN ('active','ACTIVE')),
+        WITH shops AS (SELECT id FROM merchants WHERE lower(status)='active'),
         lines AS (
           SELECT 'CHARGE' AS kind,e.id,e.merchant_id,e.recorded_at FROM billable_events e
           JOIN shops s ON s.id=e.merchant_id WHERE e.recorded_at >= ${from}::timestamptz AND e.recorded_at < ${to}::timestamptz

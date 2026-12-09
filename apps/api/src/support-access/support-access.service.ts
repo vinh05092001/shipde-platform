@@ -6,6 +6,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
 import { isUuid, type GrantInput } from './support-access.input';
+import { readRequestPage } from './support-request-audit';
 
 /** D4: shop configuration grants and withdraws consent. */
 export const MANAGE_PERMISSION = 'iam:shop_config';
@@ -21,6 +22,7 @@ export function toGrant(row: GrantRow, now: Date): SupportAccessGrant {
   return {
     id: row.id,
     purpose: row.purpose as SupportAccessGrant['purpose'],
+    scope: row.scope === 'READ_WRITE' ? 'READ_WRITE' : 'READ_ONLY',
     status,
     granted_by: row.granted_by,
     granted_at: row.granted_at.toISOString(),
@@ -87,6 +89,7 @@ export class SupportAccessService {
         entity_id: row.id,
         new_value: {
           purpose: row.purpose,
+          scope: row.scope,
           granted_at: row.granted_at.toISOString(),
           expires_at: row.expires_at.toISOString(),
           revoked_at: row.revoked_at?.toISOString() ?? null,
@@ -110,6 +113,7 @@ export class SupportAccessService {
         data: {
           merchant_id: actor.merchantId,
           purpose: input.purpose,
+          scope: input.scope,
           granted_by: actor.userId,
           granted_at: now,
           expires_at: new Date(now.getTime() + input.duration_hours * HOUR_MS),
@@ -142,5 +146,17 @@ export class SupportAccessService {
       await this.audit(tx, actor, 'support_access.revoked', row, correlationId);
       return toGrant(row, now);
     });
+  }
+
+  /** D11: the shop owner's page of requests Ship Dễ support made under the shop's grants. */
+  async listRequests(actor: ShopActor, page: number) {
+    return this.db.$transaction(
+      async (tx) => {
+        const { permSet } = await this.rbac.lockAndAuthorizeActor(tx, actor, []);
+        if (!permSet.has(MANAGE_PERMISSION)) throw forbidden();
+        return readRequestPage(tx, actor.merchantId, page);
+      },
+      { isolationLevel: 'ReadCommitted' }
+    );
   }
 }

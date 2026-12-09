@@ -76,3 +76,7 @@ Establish the shared OpenAPI type generation, contract drift validation, testing
 - `pnpm build`: PASS (Prisma generate + Turbopack Next.js build).
 - `pnpm test:baseline`: PASS (10/10 preservation smoke surfaces).
 - `pnpm security:secrets`: PASS (Gitleaks scan clean, 0 secrets).
+
+## Canonical error envelope hardening
+
+Security review findings P1-c and P2-5. A global exception filter now answers every error no controller filter handles with the canonical envelope and `meta.correlation_id`: malformed JSON and validation errors are 400, unknown routes are 404, and anything else is a generic 500 that never echoes parser, framework or stack text. A runtime `TypeError` is a 500, not a 400. Wrongly typed `/auth` bodies (a number, object or array in a field) are rejected as 400 `VALIDATION_ERROR` with `INVALID_TYPE` before the service runs. The orders filter reuses the shared handler. The global filter supertest passed 7/7; the order edit and address deadlock unit specs passed 11/11; API typecheck and spec typecheck passed.
