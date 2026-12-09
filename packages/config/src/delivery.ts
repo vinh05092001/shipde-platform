@@ -30,8 +30,15 @@ export function parseSender(value: string) {
   if (isMailbox(address)) return { address, name: parts?.[1].trim() };
 }
 
-export function deliverySettings(env: NodeJS.ProcessEnv, errors: string[]): DeliverySettings {
-  const required = env.NODE_ENV === 'production' && env.NOTIFICATION_EMAIL_PROVIDER_MODE === 'smtp';
+export function deliverySettings(
+  env: NodeJS.ProcessEnv,
+  errors: string[],
+  service: 'api' | 'worker'
+): DeliverySettings {
+  const required =
+    service === 'worker' &&
+    env.NODE_ENV === 'production' &&
+    env.NOTIFICATION_EMAIL_PROVIDER_MODE === 'smtp';
   function setting(key: string, valid: (s: string) => boolean = () => true) {
     const value = env[key];
     if (value?.trim() && valid(value)) return value;

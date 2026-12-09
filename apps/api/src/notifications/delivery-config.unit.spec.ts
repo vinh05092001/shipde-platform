@@ -1,6 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { validateConfig, formatStructuredLog } from '@shipde/config';
+import {
+  createVerificationAdapter,
+  UnavailableVerificationAdapter,
+} from '../auth/default-verification-adapter';
 
 const fixture = 'test-only'.repeat(5);
 const prod = {
@@ -17,6 +21,7 @@ const prod = {
   AUTH_TOKEN_SECRET: fixture,
   AUDIT_IDENTIFIER_HMAC_KEY: fixture,
   NOTIFICATION_EMAIL_PROVIDER_MODE: 'smtp',
+  VERIFICATION_DELIVERY_PROVIDER: 'smtp',
 };
 const smtp = {
   SMTP_HOST: 'smtp.example.invalid',
@@ -28,13 +33,18 @@ const smtp = {
   SMTP_TIMEOUT_MS: '5000',
 };
 
-test('production SMTP requires every setting and reports only the missing field', () => {
+test('production API validates incomplete SMTP and disables only verification delivery', () => {
   assert.doesNotThrow(() => validateConfig({ ...prod, ...smtp }));
   for (const key of Object.keys(smtp)) {
-    assert.throws(
-      () => validateConfig({ ...prod, ...smtp, [key]: ' ' }),
-      (err: Error) => err.message.includes(key) && !err.message.includes(fixture)
-    );
+    const env = { ...prod, ...smtp, [key]: undefined };
+    const config = validateConfig(env);
+    const logs: string[] = [];
+    const adapter = createVerificationAdapter(config, env, (line) => logs.push(line));
+    assert.ok(adapter instanceof UnavailableVerificationAdapter);
+    assert.equal(logs.length, 1);
+    assert.ok(logs[0].includes(key));
+    assert.doesNotMatch(logs[0], /test-only|smtp\.example\.invalid|mail@example\.invalid/);
+    assert.throws(() => validateConfig(env, 'worker'), new RegExp(key));
   }
 });
 

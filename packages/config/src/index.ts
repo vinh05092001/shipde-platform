@@ -161,7 +161,10 @@ function parseStrictPort(val: string | undefined, defaultVal: number): number | 
  * Validates runtime environment configuration fail-closed.
  * Guarantees that sensitive values are NEVER exposed in error messages.
  */
-export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConfig {
+export function validateConfig(
+  rawEnv: NodeJS.ProcessEnv = process.env,
+  service: 'api' | 'worker' = 'api'
+): AppConfig {
   const invalidFields: string[] = [];
 
   const nodeEnvRaw = rawEnv.NODE_ENV || 'development';
@@ -607,7 +610,7 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
 
   const EXPORT_RULE_VERSION = (rawEnv.EXPORT_RULE_VERSION || 'RULES_V1_2026').trim();
 
-  const delivery = deliverySettings(rawEnv, invalidFields);
+  const delivery = deliverySettings(rawEnv, invalidFields, service);
   if (invalidFields.length > 0) {
     throw new ConfigValidationError(invalidFields);
   }

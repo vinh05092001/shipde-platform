@@ -28,18 +28,20 @@ export class UnavailableVerificationAdapter implements IVerificationDeliveryAdap
   }
 }
 
-/** True when every SMTP setting the shared client needs is present (FEAT-COM-10 D1). */
-export function smtpCapable(config: Partial<AppConfig> | undefined): boolean {
-  return Boolean(
-    config?.NOTIFICATION_EMAIL_PROVIDER_MODE === 'smtp' &&
-      config.SMTP_HOST &&
-      config.SMTP_PORT &&
-      config.SMTP_SECURE &&
-      config.SMTP_USER &&
-      config.SMTP_PASS &&
-      config.SMTP_FROM &&
-      config.SMTP_TIMEOUT_MS
-  );
+function missingSmtpFields(config: Partial<AppConfig> | undefined): string[] {
+  const fields = [
+    'SMTP_HOST',
+    'SMTP_PORT',
+    'SMTP_SECURE',
+    'SMTP_USER',
+    'SMTP_PASS',
+    'SMTP_FROM',
+    'SMTP_TIMEOUT_MS',
+  ] as const;
+  const missing: string[] = fields.filter((key) => !config?.[key]);
+  if (config?.NOTIFICATION_EMAIL_PROVIDER_MODE !== 'smtp')
+    missing.unshift('NOTIFICATION_EMAIL_PROVIDER_MODE');
+  return missing;
 }
 
 /**
@@ -59,8 +61,9 @@ export function createVerificationAdapter(
   const provider = env.VERIFICATION_DELIVERY_PROVIDER?.trim() || 'stub';
   const production = (config?.NODE_ENV ?? env.NODE_ENV) === 'production';
   if (provider === 'stub' && !production) return new DefaultVerificationAdapter();
-  if (provider === 'smtp' && smtpCapable(config))
-    return new ProviderVerificationAdapter(config as Partial<AppConfig>);
+  const missing = missingSmtpFields(config);
+  if (provider === 'smtp' && config && !missing.length)
+    return new ProviderVerificationAdapter(config);
   logError(
     formatStructuredLog({
       level: 'error',
@@ -69,7 +72,7 @@ export function createVerificationAdapter(
         provider === 'stub'
           ? 'VERIFICATION_DELIVERY_PROVIDER=stub cannot deliver in production; verification, OTP and account notices answer 503 VERIFICATION_UNAVAILABLE'
           : provider === 'smtp'
-            ? 'VERIFICATION_DELIVERY_PROVIDER=smtp needs NOTIFICATION_EMAIL_PROVIDER_MODE=smtp and every SMTP setting; verification, OTP and account notices answer 503 VERIFICATION_UNAVAILABLE'
+            ? `Verification delivery unavailable. Check ${missing.join(', ')}.`
             : 'VERIFICATION_DELIVERY_PROVIDER has an unsupported value; verification, OTP and account notices answer 503 VERIFICATION_UNAVAILABLE',
     })
   );

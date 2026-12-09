@@ -38,7 +38,7 @@ export async function bootstrap(): Promise<void> {
 
   let config;
   try {
-    config = validateConfig();
+    config = validateConfig(process.env, 'worker');
   } catch (err: any) {
     if (err instanceof ConfigValidationError) {
       console.error(

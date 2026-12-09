@@ -35,15 +35,38 @@ export class VerificationDelivery {
             ? this.mail({ to: otp.email, subject: 'Mã xác thực Ship Dễ', body: otp.code })
             : unavailable,
       },
-      zns: { send: (otp) => this.phoneOtp('zns', otp) },
-      sms: { send: (otp) => this.phoneOtp('sms', otp) },
+      zns: { send: (otp) => this.sendPhone('zns', otp.phone, otp.code) },
+      sms: {
+        send: (otp) =>
+          this.sendPhone('sms', otp.phone, 'Ma xac thuc ShipDe cua ban la ' + otp.code),
+      },
     };
   }
 
   async send(message: VerificationMessage, verifiedAlternate?: string): Promise<DeliveryResult> {
     if (!message.otp) {
+      if (message.channel === 'phone') {
+        if (!message.link) return unavailable;
+        let label: string;
+        switch (message.purpose) {
+          case 'invitation':
+            label = 'Loi moi tham gia ShipDe';
+            break;
+          case 'password_reset':
+            label = 'Thiet lap mat khau ShipDe';
+            break;
+          case 'account_exists':
+            label = 'Tai khoan ShipDe da ton tai';
+            break;
+          default:
+            return unavailable;
+        }
+        return this.sendPhone('sms', message.recipient, `${label}: ${message.link}`).catch(
+          () => unknown
+        );
+      }
       const body = message.link || message.token;
-      if (!body || message.channel !== 'email') return unavailable;
+      if (!body) return unavailable;
       const subject =
         message.purpose === 'password_reset'
           ? 'Đặt lại mật khẩu Ship Dễ'
@@ -80,11 +103,15 @@ export class VerificationDelivery {
     const phone = order.filter((name) => name !== 'email');
     if (primary === 'phone')
       return [...(phone.length ? phone : (['zns', 'sms'] as const)), 'email'];
-    return order.includes('email') ? order : ['email', ...order];
+    return order.includes('email') ? order : [...order, 'email'];
   }
 
-  private async phoneOtp(channel: 'zns' | 'sms', otp: Otp): Promise<DeliveryResult> {
-    const phone = otp.phone?.replace(/^(?:0|\+84)/, '84');
+  private async sendPhone(
+    channel: 'zns' | 'sms',
+    recipient: string | undefined,
+    content: string
+  ): Promise<DeliveryResult> {
+    const phone = recipient?.replace(/^(?:0|\+84)/, '84');
     if (!phone || !/^84[35789]\d{8}$/.test(phone)) return unavailable;
     const c = this.config;
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -98,7 +125,7 @@ export class VerificationDelivery {
       body = {
         phone,
         template_id: c.ZNS_TEMPLATE_ID_OTP,
-        template_data: { otp: otp.code },
+        template_data: { otp: content },
         tracking_id: id,
       };
     } else {
@@ -106,7 +133,7 @@ export class VerificationDelivery {
       url = 'https://rest.esms.vn/MainService.svc/json/SendMultipleMessage_V4_post_json/';
       body = {
         Phone: phone,
-        Content: 'Ma xac thuc ShipDe cua ban la ' + otp.code,
+        Content: content,
         ApiKey: c.ESMS_API_KEY,
         SecretKey: c.ESMS_SECRET_KEY,
         Brandname: c.ESMS_BRANDNAME,

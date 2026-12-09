@@ -20,6 +20,66 @@ const login: VerificationMessage = {
 };
 const email = 'verified@example.invalid';
 
+for (const [purpose, path] of [
+  ['invitation', '/invite/accept#token=fixture'],
+  ['password_reset', '/reset-password?token=fixture'],
+  ['account_exists', '/forgot-password'],
+] as const) {
+  test(`phone ${purpose} uses SMS with the complete link`, async () => {
+    const { delivery, posts, emails } = provider([{ CodeResult: '100', SMSID: 'receipt' }]);
+    const link = `https://example.invalid${path}`;
+    assert.deepEqual(
+      await delivery.send({ channel: 'phone', recipient: login.recipient, purpose, link }),
+      {
+        outcome: 'SENT',
+        providerMessageId: 'receipt',
+      }
+    );
+    assert.equal(posts.length, 1);
+    assert.equal(new URL(posts[0].url).hostname, 'rest.esms.vn');
+    assert.equal(posts[0].body.Phone, '84900000000');
+    assert.ok(String(posts[0].body.Content).includes(link));
+    assert.equal(emails.length, 0);
+  });
+}
+
+test('phone verification and login accept only OTPs, and links cannot use the ZNS OTP template', async () => {
+  const { delivery, posts } = provider([]);
+  for (const purpose of ['login_otp', 'account_verification'] as const) {
+    const message = {
+      channel: 'phone' as const,
+      recipient: login.recipient,
+      purpose,
+      link: 'https://example.invalid/',
+    };
+    assert.equal((await delivery.send(message, email)).outcome, 'NOT_CONFIGURED');
+  }
+  assert.equal(posts.length, 0);
+  const znsOnly = provider([], { ...cfg, ESMS_API_KEY: undefined });
+  const link = {
+    channel: 'phone' as const,
+    recipient: login.recipient,
+    purpose: 'password_reset' as const,
+    link: 'https://example.invalid/',
+  };
+  assert.equal((await znsOnly.delivery.send(link)).outcome, 'NOT_CONFIGURED');
+  assert.equal(znsOnly.posts.length, 0);
+});
+
+test('SMS-only order sends an email login OTP to the verified phone first', async () => {
+  const { delivery, posts, emails } = provider([{ CodeResult: '100', SMSID: 'receipt' }], {
+    ...cfg,
+    OTP_CHANNEL_ORDER: ['sms'],
+  });
+  assert.equal(
+    (await delivery.send({ ...login, channel: 'email', recipient: email }, login.recipient))
+      .providerMessageId,
+    'receipt'
+  );
+  assert.equal(posts.length, 1);
+  assert.equal(emails.length, 0);
+});
+
 function provider(replies: unknown[], config = cfg) {
   const posts: { url: string; headers: Headers; body: Record<string, unknown> }[] = [];
   const emails: EmailContent[] = [];

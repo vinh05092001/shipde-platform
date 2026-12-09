@@ -67,7 +67,7 @@ Do not commit secret values or live credentials into this directory or into envi
 
 ### Email and OTP delivery
 
-Set `NOTIFICATION_EMAIL_PROVIDER_MODE=unconfigured` to disable SMTP. To enable it, supply the same seven settings to the API and worker, then select `smtp`. Startup validates them in production.
+Set `NOTIFICATION_EMAIL_PROVIDER_MODE=unconfigured` to disable SMTP. To enable it, supply the same seven settings to the API and worker, then select `smtp`. The API validates supplied values and disables verification delivery if a field is missing. Production workers require all seven settings at startup.
 
 | Key                                                 | Production value                                                                                                   |
 | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
@@ -79,6 +79,8 @@ Set `NOTIFICATION_EMAIL_PROVIDER_MODE=unconfigured` to disable SMTP. To enable i
 | `OTP_CHANNEL_ORDER`                                 | Comma-separated, unique channels. Defaults to `email`. Use `zns,sms,email` for phone-first login OTP.              |
 | `ZNS_ACCESS_TOKEN`, `ZNS_TEMPLATE_ID_OTP`           | Current OA access token from secret storage and approved ZNS template with parameter `otp`                         |
 | `ESMS_API_KEY`, `ESMS_SECRET_KEY`, `ESMS_BRANDNAME` | Secret-manager credentials and registered brand name. Register the SMS text `Ma xac thuc ShipDe cua ban la <otp>`. |
+
+Register the eSMS link texts for phone invitations (`Loi moi tham gia ShipDe: <link>`), password setup/reset (`Thiet lap mat khau ShipDe: <link>`) and existing-account notices (`Tai khoan ShipDe da ton tai: <link>`). The configured ZNS template accepts only an OTP.
 
 An incomplete phone-provider configuration skips that provider. Login fallback uses the same user's verified contact details. Account verification sends only to the contact being verified. A timeout or missing provider receipt stops fallback. Investigate ambiguous notification sends using the recorded submission ID and provider records before releasing a retry.
 

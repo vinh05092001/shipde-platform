@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { EventEmitter, once } from 'node:events';
 import { it } from 'node:test';
+import { setImmediate as nextTurn } from 'node:timers/promises';
 import type { AppConfig } from '@shipde/config';
 import type { VerificationMessage } from '@shipde/contracts';
 import { HealthService } from '../health/health.service';
@@ -193,7 +195,7 @@ it('smtp with incomplete settings fails closed at startup without echoing values
     );
     assert.ok(adapter instanceof UnavailableVerificationAdapter, missing);
     assert.equal(logged.length, 1);
-    assert.match(logged[0], /VERIFICATION_DELIVERY_PROVIDER=smtp/);
+    assert.ok(logged[0].includes(missing));
     assert.doesNotMatch(logged[0], /fixture-secret-value|smtp\.example\.invalid/);
     await assert.rejects(
       adapter.sendVerification({ channel: 'email', recipient: 'x@y.z' }),
@@ -228,7 +230,7 @@ it('the provider adapter reports success only for an acknowledged submission', a
 // anti-enumeration routes, so a failed send keeps the public reply identical and is audited.
 type Audit = { action: string; details?: Record<string, unknown> };
 
-function deliveryFlows(send: () => Promise<{ success: boolean; messageId: string }>) {
+function deliveryFlows(send: () => Promise<{ success: boolean; messageId: string }>, known = true) {
   const audits: Audit[] = [];
   const sent: VerificationMessage[] = [];
   const user = {
@@ -242,8 +244,10 @@ function deliveryFlows(send: () => Promise<{ success: boolean; messageId: string
   };
   const prisma = {
     user: {
-      findFirst: async ({ where }: { where: { status?: string } }) =>
-        where.status === 'pending_verification' ? { ...user, status: where.status } : user,
+      findFirst: async ({ where }: { where: { status?: string } }) => {
+        if (!known) return null;
+        return where.status === 'pending_verification' ? { ...user, status: where.status } : user;
+      },
     },
     passwordResetToken: { create: async () => ({}) },
     verificationToken: { create: async () => ({}) },
@@ -263,7 +267,7 @@ function deliveryFlows(send: () => Promise<{ success: boolean; messageId: string
         return send();
       },
     },
-    { FRONTEND_URL: 'https://console.example.test' } as AppConfig
+    { FRONTEND_URL: 'https://console.example.test', AUTH_LOGIN_OTP_ENABLED: true } as AppConfig
   );
   return { auth, audits, sent };
 }
@@ -273,12 +277,60 @@ const quietConsole = async <T>(fn: () => Promise<T>): Promise<T> => {
   console.log = () => {};
   console.error = () => {};
   try {
-    return await fn();
+    const reply = await fn();
+    await nextTurn();
+    return reply;
   } finally {
     console.log = log;
     console.error = error;
   }
 };
+
+for (const [route, action, request] of [
+  [
+    'forgot password',
+    'AUTH_FORGOT_PASSWORD_DELIVERY_FAILED',
+    (auth: AuthService) =>
+      auth.forgotPassword({ identifier: 'owner@example.test' }, '192.0.2.1', 'c'),
+  ],
+  [
+    'resend',
+    'AUTH_RESEND_VERIFICATION',
+    (auth: AuthService) =>
+      auth.resendVerification({ identifier: '0912345678', channel: 'phone' }, '192.0.2.1', 'c'),
+  ],
+  [
+    'OTP login',
+    'AUTH_LOGIN_OTP_REQUESTED',
+    (auth: AuthService) =>
+      auth.requestLoginOtp({ identifier: 'owner@example.test' }, '192.0.2.1', 'c'),
+  ],
+] as const) {
+  it(`${route} returns before delivery and audits the eventual result`, async () => {
+    const provider = new EventEmitter();
+    const started = once(provider, 'start');
+    const receipt = once(provider, 'receipt');
+    const { auth, audits } = deliveryFlows(async () => {
+      provider.emit('start');
+      await receipt;
+      return { success: false, messageId: '' };
+    });
+    const reply = request(auth);
+    const first = await Promise.race([reply.then(() => 'reply'), started.then(() => 'provider')]);
+    assert.equal(audits.length, 0);
+    await started;
+    provider.emit('receipt');
+    assert.equal(first, 'reply');
+    await nextTurn();
+    assert.equal(audits.length, 1);
+    assert.equal(audits[0].action, action);
+    assert.equal(audits[0].details?.delivered, false);
+    const unknown = deliveryFlows(async () => ({ success: false, messageId: '' }), false);
+    assert.deepEqual(await request(unknown.auth), await reply);
+    await nextTurn();
+    assert.deepEqual(unknown.sent, []);
+  });
+}
 
 it('forgot password keeps the generic reply but audits a failed or thrown send', async () => {
   const replies = [];
