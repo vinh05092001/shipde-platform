@@ -35,6 +35,7 @@ All features below are in the target product. Build order is a dependency sequen
 | FEAT-COM-07 | Activity timeline | Actor, time, before/after and correlation ID |
 | FEAT-COM-08 | Draft recovery | Preserve user input after timeout/session expiry |
 | FEAT-COM-09 | Notification center | In-app/email, unread, severity, dedupe and deep link |
+| FEAT-COM-11 | Console visual consistency | One type and spacing scale, single-row tab bar and useful empty states |
 | FEAT-SUP-01 | Support requests | Context links, attachments, status and consented support access |
 
 ## 3. Carrier accounts and configuration
@@ -184,6 +185,7 @@ All features below are in the target product. Build order is a dependency sequen
 | FEAT-ADM-01 | Reference/config management | Carriers, services, fees, statuses and calendars |
 | FEAT-ADM-02 | Job/queue operations | Inspect, retry safely and dead-letter recovery |
 | FEAT-ADM-03 | Audit log | Immutable actor/action/resource/change history |
+| FEAT-ADM-04 | Shop report availability | Grant or revoke a shop's carrier performance report with version and audit |
 | FEAT-SEC-01 | Privacy controls | Minimize, mask, export, retain and delete |
 | FEAT-SEC-02 | Support access | Tenant-approved, time-bound and audited |
 

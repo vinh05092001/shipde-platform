@@ -159,8 +159,25 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description FEAT-SEC-02. The shop consents to Ship Dễ support access for one purpose and 1 to 72 hours from now. At most one grant is active per shop; while one is active the answer is 409. Writes an audit row. Requires iam:shop_config. */
+    /** @description FEAT-SEC-02. The shop consents to Ship Dễ support access for one purpose and 1 to 72 hours from now. At most one grant is active per shop; while one is active the answer is 409. The grant is READ_ONLY unless scope READ_WRITE is sent; under READ_ONLY any support request other than GET or HEAD is 403 SUPPORT_READ_ONLY. Writes an audit row. Requires iam:shop_config. */
     post: operations['grantSupportAccess'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/support/access-grants/requests': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-SEC-02 C1. The requests Ship Dễ support made under this shop's support grants, newest first, 20 per page: grant id, method, route template, scope, outcome (ADMITTED or DENIED_READ_ONLY), operator id and time. No request body, query string or parameter value is ever recorded. Requires iam:shop_config. */
+    get: operations['listSupportAccessRequests'];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -362,7 +379,7 @@ export interface paths {
     put?: never;
     /**
      * Self-register new merchant and owner user (API-AUTH-REGISTER)
-     * @description Creates a new merchant tenant and its initial owner user in a single transaction in pending-verification status.
+     * @description Accepts a registration with email, phone, or both. Creates a pending owner and merchant in a single transaction only when all submitted contacts are available. For the same inputs, the response is 201 with the same body whether the contacts are new, pending, or already registered, with no account identifiers.
      */
     post: operations['register'];
     delete?: never;
@@ -609,7 +626,7 @@ export interface paths {
     put?: never;
     /**
      * Password login (API-AUTH-LOGIN, FEAT-AUTH-03)
-     * @description Authenticates with email/Vietnamese phone + password. Identical INVALID_CREDENTIALS response for unknown identifier or wrong password. Non-active statuses are rejected with distinct 403 codes (AUTH_PENDING_VERIFICATION, AUTH_ACCOUNT_SUSPENDED, AUTH_ACCOUNT_DISABLED, AUTH_INVITATION_PENDING). Rate limited per IP and per identifier.
+     * @description Authenticates with email/Vietnamese phone + password. Identical INVALID_CREDENTIALS response for unknown identifier or wrong password. Non-active statuses are rejected with distinct 403 codes (AUTH_PENDING_VERIFICATION, AUTH_ACCOUNT_SUSPENDED, AUTH_ACCOUNT_DISABLED, AUTH_INVITATION_PENDING). Rate limited per IP and per identifier. OWNER and PLATFORM_ADMIN accounts (shopless included) never get a password-only session: with an active MFA factor the answer is an MFA_REQUIRED challenge, without one it is 403 MFA_ENROLLMENT_REQUIRED carrying a 10-minute setup-scope token that reaches only MFA setup.
      */
     post: operations['login'];
     delete?: never;
@@ -962,7 +979,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** List user invitations for merchant (API-USR-INVITE-LIST, FEAT-USR-01) */
+    /**
+     * List user invitations for merchant (API-USR-INVITE-LIST, FEAT-USR-01)
+     * @description Requires the live `iam:manage_users` grant (403 otherwise). Invitee `email` and `phone` are masked unless the caller holds `pii:unmask`.
+     */
     get: operations['listInvitations'];
     put?: never;
     /** Send team member invitation (API-USR-INVITE-SEND, FEAT-USR-01) */
@@ -1595,10 +1615,30 @@ export interface paths {
     };
     /**
      * Shop registry and account counts for platform administrators
-     * @description Shopless platform sessions only. Inclusive Asia/Ho_Chi_Minh calendar dates, up to 93 days. Weeks start on Monday. Only registration counts are windowed.
+     * @description Shopless platform sessions that passed MFA only (403 MFA_REQUIRED otherwise). Inclusive Asia/Ho_Chi_Minh calendar dates, up to 93 days. Weeks start on Monday. Only registration counts are windowed.
      */
     get: operations['getAdminOverview'];
     put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/admin/shops/{merchant_id}/entitlements/carrier-performance': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        merchant_id: string;
+      };
+      cookie?: never;
+    };
+    /** Read effective shop access */
+    get: operations['getShopEntitlement'];
+    /** Set shop access with an audited reason */
+    put: operations['setShopEntitlement'];
     post?: never;
     delete?: never;
     options?: never;
@@ -1613,12 +1653,15 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** List all shops (admin) (API-ADMIN-SHOP-LIST, FEAT-AUTH-02) */
+    /**
+     * List all shops (admin) (API-ADMIN-SHOP-LIST, FEAT-AUTH-02)
+     * @description Active, shopless platform administrator whose session passed MFA (403 MFA_REQUIRED otherwise).
+     */
     get: operations['listAdminShops'];
     put?: never;
     /**
      * Admin-created shop account (API-ADMIN-SHOP-CREATE, FEAT-AUTH-02)
-     * @description Platform operator provisions initial shop owner account without exposing public self-registration.
+     * @description Platform operator provisions initial shop owner account without exposing public self-registration. The operator's session must have passed MFA (403 MFA_REQUIRED otherwise).
      */
     post: operations['createAdminShop'];
     delete?: never;
@@ -5599,7 +5642,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description Monthly recorded billing usage across all active shops for an active, shopless platform administrator. Authorization and totals share a repeatable-read snapshot. Private, no-store. */
+    /** @description Monthly recorded billing usage across all active shops for an active, shopless platform administrator whose session passed MFA (403 MFA_REQUIRED otherwise). Authorization and totals share a repeatable-read snapshot. Private, no-store. */
     get: operations['getAdminFinanceUsagePreview'];
     put?: never;
     post?: never;
@@ -6392,25 +6435,25 @@ export interface components {
       };
       meta?: components['schemas']['Meta'];
     };
-    RegisterRequest: {
-      merchant_name: string;
-      full_name: string;
-      /** Format: email */
-      email?: string;
-      phone?: string;
-      /** Format: password */
-      password: string;
-      terms_accepted: boolean;
-      terms_version: string;
-    };
+    /** @description At least one of email and phone is required. Both are accepted when valid. */
+    RegisterRequest:
+      | {
+          merchant_name: string;
+          full_name: string;
+          /** Format: email */
+          email?: string;
+          phone?: string;
+          /** Format: password */
+          password: string;
+          terms_accepted: boolean;
+          terms_version: string;
+        }
+      | unknown
+      | unknown;
     RegistrationResponse: {
       data: {
-        /** Format: uuid */
-        user_id: string;
-        /** Format: uuid */
-        merchant_id: string;
         /** @enum {string} */
-        status: 'PENDING_VERIFICATION' | 'ACTIVE';
+        status: 'PENDING_VERIFICATION';
         email?: string;
         phone?: string;
         message?: string;
@@ -10774,14 +10817,21 @@ export interface components {
       | 'ONBOARDING'
       | 'DATA_CORRECTION'
       | 'CARRIER_CONNECTION';
+    /**
+     * @description FEAT-SEC-02 C1. READ_ONLY admits only GET and HEAD support requests.
+     * @enum {string}
+     */
+    SupportAccessScope: 'READ_ONLY' | 'READ_WRITE';
     SupportAccessGrantInput: {
       purpose: components['schemas']['SupportAccessPurpose'];
       duration_hours: number;
+      scope?: components['schemas']['SupportAccessScope'];
     };
     SupportAccessGrant: {
       /** Format: uuid */
       id: string;
       purpose: components['schemas']['SupportAccessPurpose'];
+      scope: components['schemas']['SupportAccessScope'];
       /** @enum {string} */
       status: 'ACTIVE' | 'EXPIRED' | 'REVOKED';
       /** Format: uuid */
@@ -10794,6 +10844,36 @@ export interface components {
       revoked_by: string | null;
       /** Format: date-time */
       revoked_at: string | null;
+    };
+    SupportAccessRequestEvent: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      support_grant_id: string | null;
+      /** @enum {string|null} */
+      method: 'GET' | 'HEAD' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | null;
+      /** @description The declared route, such as /api/v1/admin/shops/:merchantId/audit-logs. */
+      route_template: string | null;
+      /** @enum {string|null} */
+      scope: 'READ_ONLY' | 'READ_WRITE' | null;
+      /** @enum {string|null} */
+      outcome: 'ADMITTED' | 'DENIED_READ_ONLY' | null;
+      /** Format: uuid */
+      actor_id: string | null;
+      /** Format: date-time */
+      occurred_at: string;
+    };
+    SupportAccessRequestPage: {
+      items: components['schemas']['SupportAccessRequestEvent'][];
+      page: number;
+      page_size: number;
+      has_more: boolean;
+    };
+    SupportAccessRequestResponse: {
+      data: components['schemas']['SupportAccessRequestPage'];
+      meta: {
+        correlation_id: string;
+      };
     };
     SupportAccessGrantResponse: {
       data: components['schemas']['SupportAccessGrant'];
@@ -13383,6 +13463,28 @@ export interface components {
       scope: 'SHOP' | 'GRANTED';
       carriers: components['schemas']['CarrierPerformanceRow'][];
     };
+    ShopEntitlementCommand: {
+      enabled: boolean;
+      expected_version: number;
+      /** @enum {string} */
+      reason: 'SHOP_REQUEST' | 'PLATFORM_REVIEW';
+    };
+    ShopEntitlementResponse: {
+      data: {
+        /** Format: uuid */
+        merchant_id: string;
+        shop_name: string;
+        /** @enum {string} */
+        capability_id: 'CARRIER_PERFORMANCE_READ';
+        enabled: boolean;
+        /** @enum {string} */
+        source: 'default' | 'explicit';
+        version: number;
+      };
+      meta: {
+        correlation_id: string;
+      };
+    };
     CarrierPerformanceResponse: {
       data: components['schemas']['CarrierPerformance'];
       meta: {
@@ -15266,6 +15368,33 @@ export interface operations {
       503: components['responses']['Error'];
     };
   };
+  listSupportAccessRequests: {
+    parameters: {
+      query?: {
+        page?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of support requests */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SupportAccessRequestResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   revokeSupportAccess: {
     parameters: {
       query?: never;
@@ -15668,7 +15797,7 @@ export interface operations {
       };
     };
     responses: {
-      /** @description Registration initiated, pending verification */
+      /** @description Registration accepted with generic instructions */
       201: {
         headers: {
           [name: string]: unknown;
@@ -17780,6 +17909,65 @@ export interface operations {
       400: components['responses']['Error'];
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getShopEntitlement: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        merchant_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Effective carrier performance access */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShopEntitlementResponse'];
+        };
+      };
+      401: components['responses']['Error'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  setShopEntitlement: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        merchant_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ShopEntitlementCommand'];
+      };
+    };
+    responses: {
+      /** @description Effective carrier performance access */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShopEntitlementResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['Error'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
       503: components['responses']['Error'];
     };
   };

@@ -148,6 +148,7 @@ model Merchant {
   auto_routing_enabled Boolean          @default(false)
   operating_notes     String?           @db.VarChar(1000)
 
+  entitlements      ShopEntitlement[]
   users             User[]
   carrier_accounts  CarrierAccount[]
   rate_cards        RateCard[]
@@ -564,7 +565,7 @@ model DeviceSession {
 model MfaFactor {
   id                 String            @id @default(uuid()) @db.Uuid
   user_id            String            @db.Uuid
-  merchant_id        String            @db.Uuid
+  merchant_id        String?           @db.Uuid // NULL for a shopless PLATFORM_ADMIN (FEAT-AUTH-05)
   type               String            @default("TOTP") @db.VarChar(32)
   status             String            @default("PENDING") @db.VarChar(32) // PENDING | ACTIVE | RESET
   secret_ciphertext  String            @db.Text
@@ -579,7 +580,7 @@ model MfaFactor {
   updated_at         DateTime          @updatedAt @db.Timestamptz
 
   user               User              @relation(fields: [user_id], references: [id], onDelete: Cascade)
-  merchant           Merchant          @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  merchant           Merchant?         @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
   recovery_codes     MfaRecoveryCode[]
 
   @@index([user_id, status])
@@ -623,7 +624,7 @@ model MfaChallenge {
   id                    String    @id @default(uuid()) @db.Uuid
   challenge_hash        String    @unique @db.VarChar(255)
   user_id               String    @db.Uuid
-  merchant_id           String    @db.Uuid
+  merchant_id           String?   @db.Uuid // NULL for a shopless PLATFORM_ADMIN (FEAT-AUTH-05)
   login_transaction_ref String?   @db.VarChar(255)
   purpose               String    @default("MFA_LOGIN") @db.VarChar(32)
   expires_at            DateTime  @db.Timestamptz
@@ -634,7 +635,7 @@ model MfaChallenge {
   created_at            DateTime  @default(now()) @db.Timestamptz
 
   user                  User      @relation(fields: [user_id], references: [id], onDelete: Cascade)
-  merchant              Merchant  @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  merchant              Merchant? @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
 
   @@index([user_id, consumed_at, expires_at])
   @@index([challenge_hash])
@@ -2762,6 +2763,8 @@ model SupportAccessGrant {
   id          String    @id @default(uuid()) @db.Uuid
   merchant_id String    @db.Uuid
   purpose     String    @db.VarChar(32)
+  /// FEAT-SEC-02 C1 (D9): READ_ONLY unless the shop explicitly allows READ_WRITE.
+  scope       String    @default("READ_ONLY") @db.VarChar(16)
   granted_by  String    @db.Uuid
   granted_at  DateTime  @db.Timestamptz
   expires_at  DateTime  @db.Timestamptz
@@ -3361,6 +3364,7 @@ model AuditLog {
 
   @@index([merchant_id, entity_type, entity_id])
   @@index([merchant_id, created_at])
+  @@index([merchant_id, action, created_at])
   @@map("audit_logs")
 }
 
@@ -3894,4 +3898,25 @@ model BillingPriceVersion {
   @@unique([merchant_id, code])
   @@unique([merchant_id, effective_from])
   @@map("billing_price_versions")
+}
+
+model ProductCapability {
+  id              String            @id @db.VarChar(64)
+  default_enabled Boolean
+  assignments     ShopEntitlement[]
+
+  @@map("product_capabilities")
+}
+
+model ShopEntitlement {
+  merchant_id   String            @db.Uuid
+  capability_id String            @db.VarChar(64)
+  enabled       Boolean
+  version       Int
+  updated_at    DateTime          @default(now()) @db.Timestamptz
+  merchant      Merchant          @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  capability    ProductCapability @relation(fields: [capability_id], references: [id], onDelete: Restrict)
+
+  @@id([merchant_id, capability_id])
+  @@map("shop_entitlements")
 }

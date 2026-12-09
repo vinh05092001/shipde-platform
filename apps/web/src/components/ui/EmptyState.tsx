@@ -1,34 +1,27 @@
 import React from 'react';
-import { CheckCircle2 } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 
-/** One line and at most one primary action (plus an optional quiet link). */
 export function EmptyState({
+  icon: Icon,
   title,
-  action,
-  secondary,
+  description,
+  children,
   testId,
 }: {
+  icon: LucideIcon;
   title: string;
-  action?: React.ReactNode;
-  secondary?: React.ReactNode;
+  description: string;
+  children: React.ReactNode;
   testId?: string;
 }) {
   return (
-    <div
-      role="status"
-      data-testid={testId}
-      className="modern-card flex flex-wrap items-center gap-x-4 gap-y-3 px-5 py-4"
-    >
-      <p className="flex items-center gap-2 font-semibold text-(--text-primary)">
-        <CheckCircle2 aria-hidden="true" className="h-5 w-5 text-(--status-ok-text)" />
-        {title}
-      </p>
-      {(action || secondary) && (
-        <div className="flex flex-wrap items-center gap-3 sm:ml-auto">
-          {action}
-          {secondary}
-        </div>
-      )}
-    </div>
+    <section className="modern-card console-empty" data-testid={testId}>
+      <Icon aria-hidden="true" size={28} className="text-(--primary)" />
+      <div role="status">
+        <h2 className="console-card-title">{title}</h2>
+        <p className="mt-1 text-(--text-secondary)">{description}</p>
+      </div>
+      {children}
+    </section>
   );
 }

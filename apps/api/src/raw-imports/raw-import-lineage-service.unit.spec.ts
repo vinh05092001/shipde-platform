@@ -14,7 +14,9 @@ const ctx = {
   actor: { merchantId: SHOP, userId: randomUUID(), role: 'ACCOUNTANT' } as any,
   correlationId: randomUUID(),
   clientIp: '203.0.113.9',
+  permissions: new Set(['reconciliation:import_settlement_bank']) as ReadonlySet<string>,
 };
+const ALL = ['CARRIER_STATEMENT', 'BANK_STATEMENT', 'SOURCE_ORDER'];
 type File = { id: string; merchant_id: string; source_type: string };
 
 /** In-memory stand-in for the Prisma calls the service makes, with the same tenant filters. */
@@ -126,7 +128,7 @@ test('AC-IMP-01-14/15 refusals and foreign files write nothing', async () => {
     404,
     'RAW_IMPORT_NOT_FOUND',
   ]);
-  assert.deepEqual(await status(h.service.lineage(SHOP, foreign.id)), [
+  assert.deepEqual(await status(h.service.lineage(SHOP, foreign.id, ALL)), [
     404,
     'RAW_IMPORT_NOT_FOUND',
   ]);
@@ -195,8 +197,37 @@ test('AC-IMP-01-16 resolve hands FEAT-IMP-02 the cited revision; null for a fore
     current_raw_import_id: b.id,
     superseded: true,
   });
-  const read = await h.service.lineage(SHOP, b.id);
+  const read = await h.service.lineage(SHOP, b.id, ALL);
   assert.deepEqual([read.revision, read.is_current, read.lineage.revisions.length], [2, true, 2]);
   assert.equal(await h.service.resolve(SHOP, foreign.id), null);
   assert.equal(await h.service.resolve(SHOP, 'not-a-uuid'), null);
+});
+
+test('P1-3 order files: hidden lineage and supersede without order:view + pii:unmask; 403 without order:view_create', async () => {
+  const order = (): File => ({ ...carrier(), source_type: 'SOURCE_ORDER' });
+  const [a, b] = [order(), order()];
+  const h = harness([a, b]);
+  const withPerms = (...codes: string[]) => ({
+    ...ctx,
+    permissions: new Set(['reconciliation:import_settlement_bank', ...codes]),
+  });
+  // FINANCE: import permission + order:view, no pii:unmask.
+  assert.deepEqual(await status(h.service.supersede(a.id, b.id, withPerms('order:view'))), [
+    404,
+    'RAW_IMPORT_NOT_FOUND',
+  ]);
+  // ACCOUNTANT: may read order files but not create them.
+  assert.deepEqual(
+    await status(h.service.supersede(a.id, b.id, withPerms('order:view', 'pii:unmask'))),
+    [403, 'FORBIDDEN']
+  );
+  assert.deepEqual([h.links.length, h.audits.length], [0, 0]);
+  const owner = withPerms('order:view', 'pii:unmask', 'order:view_create');
+  assert.equal((await h.service.supersede(a.id, b.id, owner)).revision, 2);
+  const nonOrder = ['CARRIER_STATEMENT', 'BANK_STATEMENT'];
+  assert.deepEqual(await status(h.service.lineage(SHOP, b.id, nonOrder)), [
+    404,
+    'RAW_IMPORT_NOT_FOUND',
+  ]);
+  assert.equal((await h.service.lineage(SHOP, b.id, ALL)).revision, 2);
 });

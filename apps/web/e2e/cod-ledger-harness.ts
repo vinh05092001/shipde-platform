@@ -217,29 +217,42 @@ export function registerLedgerHarness(app = LEDGER_APP) {
 export async function serve(
   page: Page,
   answer: (url: URL, route: Route) => unknown,
-  options: { list?: string; at?: string; match?: RegExp; permissions?: string[] } = {}
+  options: {
+    list?: string;
+    at?: string;
+    match?: RegExp;
+    /** The shell role's permission codes (default: the accountant's review permission). */
+    permissions?: string[];
+    /** The shell's /me profile (default: an ACCOUNTANT). */
+    me?: Record<string, unknown>;
+    /** How many of the shell's first /roles reads answer 500 before the roles list (default 0). */
+    rolesFailures?: number;
+  } = {}
 ) {
   const seen: URL[] = [];
   await page.route(`${ORIGIN}/api/v1/me`, (route) =>
-    route.fulfill({ json: { data: { role: 'ACCOUNTANT' } } })
+    route.fulfill({ json: { data: options.me ?? { role: 'ACCOUNTANT' } } })
   );
+  let rolesFailures = options.rolesFailures ?? 0;
   await page.route(`${ORIGIN}/api/v1/roles`, (route) =>
-    route.fulfill({
-      json: {
-        data: {
-          roles: [
-            {
-              id: 'r1',
-              code: 'ACCOUNTANT',
-              is_system: true,
-              permissions: (options.permissions ?? ['reconciliation:run_review_audit']).map(
-                (code) => ({ code })
-              ),
+    rolesFailures-- > 0
+      ? route.fulfill({ status: 500, json: { error: { code: 'INTERNAL' } } })
+      : route.fulfill({
+          json: {
+            data: {
+              roles: [
+                {
+                  id: 'r1',
+                  code: 'ACCOUNTANT',
+                  is_system: true,
+                  permissions: (options.permissions ?? ['reconciliation:run_review_audit']).map(
+                    (code) => ({ code })
+                  ),
+                },
+              ],
             },
-          ],
-        },
-      },
-    })
+          },
+        })
   );
   await page.route(options.match ?? `${ORIGIN}${options.list ?? LIST}*`, async (route) => {
     const url = new URL(route.request().url());
