@@ -85,7 +85,7 @@ test('resolves SECONDARY_EXACT match by source_order_id, shows AMBIGUOUS_CANDIDA
     { match: API_MATCH }
   );
 
-  await page.getByLabel(/Mã tài khoản HVC/).fill(ACCOUNT_ID);
+  await page.getByLabel('Tài khoản HVC', { exact: true }).selectOption(ACCOUNT_ID);
   await page.getByLabel(/Mã vận đơn/).fill('GHNREISSUE1');
   await page.getByLabel(/Mã đơn hàng nguồn/).fill('DH-2026-001');
   await page.getByRole('button', { name: 'Kiểm tra đối khớp' }).click();
@@ -105,7 +105,7 @@ test('shows safe 403 panel without echoing raw server text', async ({ page }) =>
   allow(page, 403);
   await serve(page, () => failure(403, 'FORBIDDEN'), { match: API_MATCH });
 
-  await page.getByLabel(/Mã tài khoản HVC/).fill(ACCOUNT_ID);
+  await page.getByLabel('Tài khoản HVC', { exact: true }).selectOption(ACCOUNT_ID);
   await page.getByLabel(/Mã vận đơn/).fill('GHN999');
   await page.getByRole('button', { name: 'Kiểm tra đối khớp' }).click();
 
@@ -117,7 +117,7 @@ test('401 ends the session cleanly without echoing raw server text', async ({ pa
   allow(page, 401);
   await serve(page, () => failure(401, 'SESSION_INVALID'), { match: API_MATCH });
 
-  await page.getByLabel(/Mã tài khoản HVC/).fill(ACCOUNT_ID);
+  await page.getByLabel('Tài khoản HVC', { exact: true }).selectOption(ACCOUNT_ID);
   await page.getByLabel(/Mã vận đơn/).fill('GHN999');
   await page.getByRole('button', { name: 'Kiểm tra đối khớp' }).click();
 
@@ -138,7 +138,7 @@ test('rejected submit marks and focuses the first invalid field without calling 
     { match: API_MATCH }
   );
 
-  const account = page.getByLabel('Mã tài khoản HVC (UUID)');
+  const account = page.getByLabel('Tài khoản HVC', { exact: true });
   const waybill = page.getByLabel('Mã vận đơn (Waybill)');
   const submit = page.getByRole('button', { name: 'Kiểm tra đối khớp' });
 
@@ -150,7 +150,7 @@ test('rejected submit marks and focuses the first invalid field without calling 
   await expect(account).toHaveAttribute('aria-describedby', 'waybill-match-form-error');
   await expect(account).toBeFocused();
 
-  await account.fill(ACCOUNT_ID);
+  await account.selectOption(ACCOUNT_ID);
   await expect(account).not.toHaveAttribute('aria-invalid', 'true');
   await submit.click();
   await expect(waybill).toHaveAttribute('aria-invalid', 'true');

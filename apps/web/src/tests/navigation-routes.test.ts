@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   deriveBreadcrumbs,
+  getAccountTargets,
   getNavigation,
   sectionDestination,
 } from '../components/shell/navigation';
@@ -107,4 +108,122 @@ it('resolves section indexes using only destinations permitted by the shell', ()
   );
   for (const section of ['orders', 'shipments', 'returns', 'reconciliation'] as const)
     assert.equal(destination(section, 'iam:manage_users'), undefined);
+});
+
+describe('QA 09/12 navigation fixes', () => {
+  const WAREHOUSE = [
+    'support:request_read',
+    'support:request_create',
+    'order:view',
+    'order:view_create',
+    'shipment:print_handover',
+    'shipment:receive_return',
+    'shipment:track_exceptions',
+  ];
+  const ACCOUNTANT = [
+    'support:request_read',
+    'order:view',
+    'shipment:quote_carrier',
+    'reconciliation:view_contract_rates',
+    'reconciliation:import_settlement_bank',
+    'reconciliation:run_review_audit',
+    'reconciliation:allocate_bank_receipt',
+    'claim:verify_submit',
+    'audit:view',
+  ];
+  const hrefs = (...args: Parameters<typeof getNavigation>) =>
+    getNavigation(...args).map((t) => t.href);
+
+  it('gives the warehouse pickups and return scan entries with real breadcrumbs (P1)', () => {
+    const items = getNavigation(WAREHOUSE, 'WAREHOUSE');
+    assert.ok(items.some((t) => t.href === '/pickups'));
+    assert.ok(items.some((t) => t.href === '/returns/scan'));
+    assert.ok(!hrefs(['order:view']).includes('/pickups'));
+    assert.ok(!hrefs(['order:view']).includes('/returns/scan'));
+    const labels = (path: string) => deriveBreadcrumbs(path, '', items).map((c) => c.label);
+    assert.deepEqual(labels('/pickups'), ['Ship Dễ', 'Vận hành giao hàng', 'Yêu cầu lấy hàng']);
+    assert.deepEqual(labels('/pickups/new'), [
+      'Ship Dễ',
+      'Vận hành giao hàng',
+      'Yêu cầu lấy hàng',
+      'Chi tiết',
+    ]);
+    assert.deepEqual(labels('/pickups/p-1/handover').at(-2), 'Yêu cầu lấy hàng');
+    assert.deepEqual(labels('/returns/scan'), ['Ship Dễ', 'Vận hành giao hàng', 'Quét hàng hoàn']);
+    for (const path of ['/pickups', '/pickups/new', '/returns/scan'])
+      assert.ok(!labels(path).includes('Trang hiện tại'), path);
+  });
+
+  it('hides shop-wide entries from a scoped member and keeps them for a shop-wide one (P2)', () => {
+    const scoped = { customRoleId: null, storeScopes: ['b-1'], warehouseScopes: ['w-1'] };
+    const allStores = { customRoleId: null, storeScopes: ['*'], warehouseScopes: ['w-1'] };
+    const shopWide = { customRoleId: null, storeScopes: ['*'], warehouseScopes: ['*'] };
+
+    const scopedItems = hrefs(ACCOUNTANT, 'ACCOUNTANT', null, scoped);
+    assert.ok(!scopedItems.includes('/settings/billing'));
+    assert.ok(!scopedItems.includes('/admin/audit'));
+    assert.ok(!scopedItems.includes('/settings/exports'));
+    assert.ok(scopedItems.includes('/reconciliation/cod-ledger'));
+
+    const branchItems = hrefs(ACCOUNTANT, 'ACCOUNTANT', null, allStores);
+    assert.ok(!branchItems.includes('/settings/billing'), 'billing also needs every warehouse');
+    assert.ok(branchItems.includes('/admin/audit'));
+    assert.ok(branchItems.includes('/settings/exports'));
+
+    const wideItems = hrefs(ACCOUNTANT, 'ACCOUNTANT', null, shopWide);
+    for (const href of ['/settings/billing', '/admin/audit', '/settings/exports'])
+      assert.ok(wideItems.includes(href), href);
+
+    // The system owner passes whatever the scope columns hold; a custom-role owner is not billing's.
+    const owner = hrefs(ALL_PERMS, 'OWNER', null, { customRoleId: null, storeScopes: [] });
+    assert.ok(owner.includes('/settings/billing') && owner.includes('/admin/audit'));
+    const customOwner = hrefs(ALL_PERMS, 'OWNER', null, { customRoleId: 'r-1', storeScopes: [] });
+    assert.ok(!customOwner.includes('/settings/billing'));
+    assert.ok(customOwner.includes('/admin/audit'));
+
+    // Export history still opens for a scoped user manager: only the audit-log share needs `*`.
+    const manager = hrefs(['iam:manage_users'], 'OPS_CSKH', null, scoped);
+    assert.ok(manager.includes('/settings/exports'));
+
+    // FEAT-ADM-06 capability hiding still applies on top of the scope rule.
+    assert.ok(
+      !hrefs(ACCOUNTANT, 'ACCOUNTANT', { DATA_EXPORT: false }, shopWide).includes(
+        '/settings/exports'
+      )
+    );
+    assert.ok(
+      hrefs(ACCOUNTANT, 'ACCOUNTANT', { DATA_EXPORT: true }, shopWide).includes('/settings/exports')
+    );
+    assert.ok(
+      !hrefs(ACCOUNTANT, 'ACCOUNTANT', { DATA_EXPORT: true }, scoped).includes('/settings/exports')
+    );
+
+    // Without a context the menu follows permissions only, as before.
+    assert.ok(hrefs(ACCOUNTANT, 'ACCOUNTANT').includes('/settings/billing'));
+  });
+
+  it('keeps the onboarding wizard and the notification center to the roles that can use them', () => {
+    const account = (role?: string) => getAccountTargets(role).map((t) => t.href);
+    assert.ok(account('OWNER').includes('/onboarding'));
+    for (const role of [
+      'OPS_CSKH',
+      'WAREHOUSE',
+      'ACCOUNTANT',
+      'FINANCE',
+      'PLATFORM_ADMIN',
+      undefined,
+    ])
+      assert.ok(!account(role).includes('/onboarding'), String(role));
+    assert.ok(!account('PLATFORM_ADMIN').includes('/settings/notifications'));
+    assert.ok(account('WAREHOUSE').includes('/settings/notifications'));
+    assert.ok(!hrefs([], 'PLATFORM_ADMIN').includes('/settings/notifications'));
+  });
+
+  it('offers search to members who can read what it returns (P3)', () => {
+    assert.ok(hrefs(WAREHOUSE, 'WAREHOUSE').includes('/search'));
+    assert.ok(hrefs(ACCOUNTANT, 'ACCOUNTANT').includes('/search'));
+    assert.ok(hrefs(['search:tenant_wide']).includes('/search'));
+    assert.ok(!hrefs(['iam:manage_users']).includes('/search'));
+    assert.ok(!hrefs([], 'PLATFORM_ADMIN').includes('/search'));
+  });
 });

@@ -9,6 +9,7 @@ import {
   ForbiddenPanel,
   LoadingPanel,
 } from '@/components/notifications/StatePanels';
+import { CarrierAccountPicker } from '@/features/carriers/accounts/CarrierAccountPicker';
 import { clientRequestId, isUuid } from '@/features/cod-ledger/cod-ledger-api';
 import type { SessionInvalid } from '@/features/cod-ledger/SessionScreen';
 import { beginLedgerSession, isCurrentSession } from '@/features/cod-ledger/session-end';
@@ -305,19 +306,19 @@ export function RateContractDocumentsPanel({
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <div className="space-y-1">
             <label htmlFor="doc-carrier-account" className="block text-xs font-semibold">
-              Mã tài khoản vận chuyển (UUID) *
+              Tài khoản vận chuyển *
             </label>
-            <input
+            <CarrierAccountPicker
+              token={token}
               id="doc-carrier-account"
-              type="text"
               value={carrierAccountId}
               disabled={submitting}
-              onChange={(e) => {
+              onChange={(value) => {
                 keyRef.current = clientRequestId();
-                setCarrierAccountId(e.target.value);
+                setCarrierAccountId(value);
               }}
               placeholder="xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx"
-              className="w-full rounded-lg border border-(--border-subtle) px-2.5 py-1.5 font-mono text-sm"
+              className="w-full rounded-lg border border-(--border-subtle) px-2.5 py-1.5 text-sm"
             />
           </div>
 

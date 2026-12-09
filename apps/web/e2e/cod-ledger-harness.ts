@@ -196,6 +196,8 @@ export function registerLedgerHarness(app = LEDGER_APP) {
         body: '<!doctype html><html lang="vi"><head><title>Sổ COD</title></head><body><div id="root"></div></body></html>',
       })
     );
+    // Carrier account pickers read the safe options list; a spec may route it again to override.
+    await serveAccountOptions(page);
     await page.goto(`${ORIGIN}/`);
     await page.evaluate(() => {
       localStorage.setItem('shipde_user', JSON.stringify({ id: 'u1', full_name: 'Kế toán' }));
@@ -207,6 +209,39 @@ export function registerLedgerHarness(app = LEDGER_APP) {
   test.afterEach(async ({ page }) => {
     expect(problems.get(page)!.list).toEqual([]);
   });
+}
+
+/** The account every picker in these specs offers by default. */
+export const OPTION_ACCOUNT = '11111111-1111-4111-8111-111111111111';
+
+const isAccountOptions = (url: URL) =>
+  url.origin === ORIGIN && url.pathname === '/api/v1/carrier-accounts/options';
+
+/** GET /carrier-accounts/options answers these ids (one GHN account by default), or `reply`. */
+export async function serveAccountOptions(
+  page: Page,
+  ids: string[] = [OPTION_ACCOUNT],
+  reply?: Parameters<Route['fulfill']>[0]
+) {
+  await page.unroute(isAccountOptions);
+  await page.route(isAccountOptions, (route) =>
+    route.fulfill(
+      reply ?? {
+        json: {
+          data: ids.map((id, i) => ({
+            id,
+            carrier_code: 'GHN',
+            alias: `Kho ${i + 1}`,
+            environment: 'production',
+            permission_profile: 'ACTION',
+            status: 'ACTIVE',
+            warehouse_id: null,
+          })),
+          meta: { correlation_id: 'corr-options', page: 1, page_size: 200 },
+        },
+      }
+    )
+  );
 }
 
 /**

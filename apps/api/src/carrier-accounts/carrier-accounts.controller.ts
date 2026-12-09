@@ -77,6 +77,27 @@ export class CarrierAccountsController {
       .end(JSON.stringify({ data, meta: { correlation_id, ...paging } }));
   }
 
+  /**
+   * Account picker (FEAT-RBAC-01 follow-up 2026-12-09). The service checks the live picker audience
+   * (ACCOUNT_OPTION_PERMISSIONS) and the caller's account scope on one snapshot; denials are 403.
+   */
+  @Get('options')
+  async options(
+    @Req() req: ShopRequest,
+    @Query('page') page: unknown,
+    @Query('page_size') pageSize: unknown,
+    @Res() res: Response
+  ) {
+    const correlation_id = req.correlationId || normalizeCorrelationId();
+    const paging = pageInput(page, pageSize);
+    const data = await this.accounts.options(await this.actor(req), paging, correlation_id);
+    res
+      .status(200)
+      .setHeader('Content-Type', 'application/json; charset=utf-8')
+      .setHeader('Cache-Control', 'private, no-store')
+      .end(JSON.stringify({ data, meta: { correlation_id, ...paging } }));
+  }
+
   @Put(':id/permission-profile')
   @UseGuards(PermissionsGuard)
   @RequirePermissions(GRANT_PROFILE)

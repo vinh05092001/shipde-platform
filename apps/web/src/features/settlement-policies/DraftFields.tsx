@@ -2,6 +2,10 @@
 
 import React, { useId, useState } from 'react';
 import { isDate } from '@/features/claim-policies/claim-policies-api';
+import {
+  CarrierAccountField,
+  type AccountOptionsState,
+} from '@/features/carriers/accounts/CarrierAccountPicker';
 import type { AccountName } from './account-names';
 import {
   HOLIDAY_MAX,
@@ -10,6 +14,21 @@ import {
   type DraftValues,
   type FieldProblems,
 } from './draft-rules';
+import type { NamesFailure } from './useSettlementPolicies';
+
+/** The picker's view of the names read: loaded, failed (with its reference) or still loading. */
+export function namesState(
+  names: AccountName[] | null,
+  failure: NamesFailure | null
+): AccountOptionsState {
+  if (names) return { kind: 'ok', options: names };
+  if (failure)
+    return {
+      kind: failure.forbidden ? 'forbidden' : 'failed',
+      correlationId: failure.correlationId,
+    };
+  return { kind: 'loading' };
+}
 
 const WEEKDAYS: [number, string][] = [
   [1, 'Thứ 2'],
@@ -29,12 +48,14 @@ export function DraftFields({
   setValues,
   problems,
   names,
+  namesFailure = null,
   disabled,
 }: {
   values: DraftValues;
   setValues: React.Dispatch<React.SetStateAction<DraftValues>>;
   problems: FieldProblems;
   names: AccountName[] | null;
+  namesFailure?: NamesFailure | null;
   disabled: boolean;
 }) {
   const base = useId();
@@ -77,23 +98,20 @@ export function DraftFields({
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
       <div className="space-y-1 sm:col-span-2">
         <label htmlFor={id('carrier_account_id')}>Tài khoản hãng</label>
-        {names && names.length > 0 ? (
-          <select className={INPUT} {...text('carrier_account_id')}>
-            <option value="">Chọn tài khoản</option>
-            {names.map((account) => (
-              <option key={account.id} value={account.id}>
-                {account.label}
-              </option>
-            ))}
-          </select>
-        ) : (
-          <input
-            className={INPUT + ' font-mono'}
-            placeholder="Mã tài khoản hãng (UUID)"
-            autoComplete="off"
-            {...text('carrier_account_id')}
-          />
-        )}
+        <CarrierAccountField
+          state={namesState(names, namesFailure)}
+          id={id('carrier_account_id')}
+          className={INPUT}
+          value={values.carrier_account_id}
+          onChange={(value) =>
+            setValues((previous) => ({ ...previous, carrier_account_id: value }))
+          }
+          disabled={disabled}
+          invalid={Boolean(problems.carrier_account_id)}
+          describedBy={
+            problems.carrier_account_id ? `${id('carrier_account_id')}-error` : undefined
+          }
+        />
         {error('carrier_account_id')}
       </div>
       <div className="space-y-1">

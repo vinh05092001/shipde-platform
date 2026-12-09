@@ -27,6 +27,8 @@ const ACCT_2 = '22222222-2222-4222-8222-222222222222';
 const ACCT_3 = '33333333-3333-4333-8333-333333333333';
 const ACCT_4 = '44444444-4444-4444-8444-444444444444';
 const API_MATCH = /\/api\/v1\/shipping-options\/live-quotes$/;
+// /shipping-options/quotes is gated on shipment:quote_carrier (FEAT-RBAC-01 page gates).
+const QUOTE_PERMISSIONS = ['shipment:quote_carrier'];
 
 function futureIso(offsetMs: number): string {
   return new Date(Date.now() + offsetMs).toISOString();
@@ -106,7 +108,7 @@ test('keeps AVAILABLE carrier usable alongside UNKNOWN_ERROR TIMEOUT, retries ti
         },
       };
     },
-    { match: API_MATCH }
+    { match: API_MATCH, permissions: QUOTE_PERMISSIONS }
   );
 
   await page.getByRole('button', { name: 'Hỏi báo giá song song' }).click();
@@ -391,7 +393,7 @@ test('AC-QTE-02-16: renders normalized fee components, truthful SEPARATE/INCLUDE
         },
       };
     },
-    { match: API_MATCH }
+    { match: API_MATCH, permissions: QUOTE_PERMISSIONS }
   );
 
   await page.getByRole('button', { name: 'Hỏi báo giá song song' }).click();
@@ -518,7 +520,7 @@ test('AC-QTE-02-17: fails closed on contradictory normalized payload without ren
         meta: { correlation_id: 'corr-bad-qte02' },
       },
     }),
-    { match: API_MATCH }
+    { match: API_MATCH, permissions: QUOTE_PERMISSIONS }
   );
 
   await page.getByRole('button', { name: 'Hỏi báo giá song song' }).click();
@@ -531,7 +533,10 @@ test('AC-QTE-02-17: fails closed on contradictory normalized payload without ren
 test('a rejected quote request marks and focuses the bad GSO codes and sends nothing', async ({
   page,
 }) => {
-  const seen = await serve(page, () => failure(500, 'INTERNAL_ERROR'), { match: API_MATCH });
+  const seen = await serve(page, () => failure(500, 'INTERNAL_ERROR'), {
+    match: API_MATCH,
+    permissions: QUOTE_PERMISSIONS,
+  });
   await page.locator('#lq-orig-dist').fill('');
   await page.locator('#lq-dest-ward').fill('');
   await page.getByRole('button', { name: 'Hỏi báo giá song song' }).click();
@@ -555,7 +560,10 @@ test('shows safe 503 QUOTE_BUDGET_EXHAUSTED banner without echoing server text',
   page,
 }) => {
   allow(page, 503);
-  await serve(page, () => failure(503, 'QUOTE_BUDGET_EXHAUSTED'), { match: API_MATCH });
+  await serve(page, () => failure(503, 'QUOTE_BUDGET_EXHAUSTED'), {
+    match: API_MATCH,
+    permissions: QUOTE_PERMISSIONS,
+  });
 
   await page.getByRole('button', { name: 'Hỏi báo giá song song' }).click();
   await expect(page.getByText(/Hết ngân sách thời gian 8 giây/)).toBeVisible();
@@ -564,7 +572,10 @@ test('shows safe 503 QUOTE_BUDGET_EXHAUSTED banner without echoing server text',
 
 test('403 shows ForbiddenPanel without echoing server text', async ({ page }) => {
   allow(page, 403);
-  await serve(page, () => failure(403, 'FORBIDDEN'), { match: API_MATCH });
+  await serve(page, () => failure(403, 'FORBIDDEN'), {
+    match: API_MATCH,
+    permissions: QUOTE_PERMISSIONS,
+  });
 
   await page.getByRole('button', { name: 'Hỏi báo giá song song' }).click();
   await expect(page.getByTestId('state-forbidden')).toBeVisible();
@@ -574,7 +585,10 @@ test('403 shows ForbiddenPanel without echoing server text', async ({ page }) =>
 
 test('401 ends the session cleanly without echoing raw server text', async ({ page }) => {
   allow(page, 401);
-  await serve(page, () => failure(401, 'SESSION_INVALID'), { match: API_MATCH });
+  await serve(page, () => failure(401, 'SESSION_INVALID'), {
+    match: API_MATCH,
+    permissions: QUOTE_PERMISSIONS,
+  });
 
   await page.getByRole('button', { name: 'Hỏi báo giá song song' }).click();
   await expect(page.getByTestId('signed-out')).toBeVisible();

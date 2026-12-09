@@ -14,7 +14,10 @@ import { useStoredToken } from '@/features/admin-jobs/useOutboxEvents';
  * from the login profile. Nothing about a 401 is kept, so a remount after logout loses nothing.
  */
 export default function AdminJobsPage() {
-  const { token, isHydrating, logout } = useAuth();
+  const { token, isHydrating, logout, user } = useAuth();
+  // QA 09/12 (P2): notification recovery is the shop owner's screen and answers 403 to a platform
+  // admin, so the link is offered only to the other sessions this page may render for.
+  const deliveriesLink = String(user?.role ?? '') !== 'PLATFORM_ADMIN';
   const stored = useStoredToken();
   // Only the session that got the 401 may be dropped: a newer login in another tab stays.
   const endSession = useCallback(() => {
@@ -44,12 +47,14 @@ export default function AdminJobsPage() {
           Sự kiện đang chờ, đang xử lý và đã hết lượt thử, cũ nhất trước. Nội dung sự kiện và lỗi
           không được hiển thị; gửi mã tương quan cho kỹ thuật khi cần điều tra.
         </p>
-        <Link
-          href="/admin/jobs/notification-deliveries"
-          className="text-sm font-semibold underline"
-        >
-          Khôi phục email thông báo
-        </Link>
+        {deliveriesLink && (
+          <Link
+            href="/admin/jobs/notification-deliveries"
+            className="text-sm font-semibold underline"
+          >
+            Khôi phục email thông báo
+          </Link>
+        )}
       </header>
       {active ? (
         <OutboxQueue key={active} token={active} onSessionInvalid={endSession} />

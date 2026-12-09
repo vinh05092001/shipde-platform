@@ -1,0 +1,2 @@
+# FEAT-RBAC-01 follow-up: carrier account picker read for non-connect roles
+bun test ./src/carrier-accounts/carrier-account-options.supertest.spec.ts

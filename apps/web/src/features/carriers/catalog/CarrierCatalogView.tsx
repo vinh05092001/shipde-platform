@@ -327,9 +327,14 @@ export const CarrierCatalogView: React.FC<CarrierCatalogViewProps> = ({
             hãng vận chuyển. Vui lòng liên hệ Chủ cửa hàng (OWNER) hoặc Quản trị viên để được cấp
             quyền.
           </p>
-          <Link href="/settings/notifications" className="btn-secondary">
-            Về trang Thông báo
-          </Link>
+          <div className="flex flex-wrap justify-center gap-2">
+            <Link href="/" className="btn-secondary">
+              Về trang chủ
+            </Link>
+            <Link href="/settings/notifications" className="btn-secondary">
+              Mở trang Thông báo
+            </Link>
+          </div>
         </div>
       </div>
     );

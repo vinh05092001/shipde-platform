@@ -388,9 +388,16 @@ function ListFailure(props: { failure: Failure; onRetry: () => void; onSignIn: (
           Đăng nhập lại
         </Link>
       ) : failure.kind === 'forbidden' ? (
-        <Link href="/settings/notifications" className="btn-secondary">
-          Về trang Thông báo
-        </Link>
+        // QA 09/12 (P3): the denial is reached from the menu too, so the way back is home; the
+        // notification center stays one click away for a notification deep link.
+        <div className="flex flex-wrap gap-2">
+          <Link href="/" className="btn-secondary">
+            Về trang chủ
+          </Link>
+          <Link href="/settings/notifications" className="btn-secondary">
+            Mở trang Thông báo
+          </Link>
+        </div>
       ) : (
         <button type="button" className="btn-secondary" onClick={onRetry}>
           Thử lại

@@ -400,7 +400,8 @@ test('AC-CAR-02-14 list error, forbidden, expired', async ({ page }) => {
   await page.getByRole('button', { name: 'Thử lại' }).click();
   await expect(page.getByTestId('accounts-forbidden')).toContainText('không có quyền xem');
   await expect(connect(page)).toHaveCount(0);
-  await expect(page.getByRole('link', { name: 'Về trang Thông báo' })).toHaveAttribute(
+  await expect(page.getByRole('link', { name: 'Về trang chủ' })).toHaveAttribute('href', '/');
+  await expect(page.getByRole('link', { name: 'Mở trang Thông báo' })).toHaveAttribute(
     'href',
     '/settings/notifications'
   );

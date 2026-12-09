@@ -100,7 +100,7 @@ test('creates draft, approves draft, queries effective version, and passes axe',
   await expect(page.getByText('corr-approve-1')).toHaveCount(0);
   await expect(page.getByText('Đã khóa bất biến')).toBeVisible();
 
-  await page.getByLabel('Tài khoản tra cứu').fill(ACCOUNT_ID);
+  await page.getByLabel('Tài khoản tra cứu').selectOption(ACCOUNT_ID);
   await page.getByRole('button', { name: 'Tra cứu ngưỡng' }).click();
   await expect(page.getByText(/Đang áp dụng v1/)).toBeVisible();
 
@@ -200,10 +200,10 @@ test('the version filter is kept in the URL and restored by Back and Forward', a
     (url) => listReply(url.searchParams.has('carrier_account_id') ? [threshold] : []),
     { match: API_MATCH }
   );
-  const filter = page.getByLabel('Lọc theo mã tài khoản hãng');
+  const filter = page.getByLabel('Lọc theo tài khoản hãng');
   await expect(page.getByTestId('thresholds-empty')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Xóa bộ lọc' })).toHaveCount(0);
-  await filter.fill(ACCOUNT_ID);
+  await filter.selectOption(ACCOUNT_ID);
   await expect(page).toHaveURL(/\/reconciliation\/settlement-thresholds$/);
   await page.getByRole('button', { name: 'Lọc phiên bản' }).click();
   await expect(page.getByText('HĐ GHN 2026 Điều 4.1')).toBeVisible();
@@ -241,7 +241,7 @@ test('a URL opens the effective lookup and drops an invalid filter, keeping othe
   await expect(page.getByText(/Đang áp dụng v1/)).toBeVisible();
   await expect(page.getByLabel('Tài khoản tra cứu')).toHaveValue(ACCOUNT_ID);
   await expect(page.getByLabel('Ngày áp dụng')).toHaveValue('2026-12-10');
-  await expect(page.getByLabel('Lọc theo mã tài khoản hãng')).toHaveValue('');
+  await expect(page.getByLabel('Lọc theo tài khoản hãng')).toHaveValue('');
   const effective = seen.filter((url) => url.pathname.endsWith('/effective'));
   expect(effective.map((url) => url.search)).toEqual([
     `?carrier_account_id=${ACCOUNT_ID}&on=2026-12-10`,
@@ -274,7 +274,7 @@ test('a version filter answered only after a retry is still written to the URL',
     { match: API_MATCH }
   );
   await expect(page.getByTestId('thresholds-empty')).toBeVisible();
-  await page.getByLabel('Lọc theo mã tài khoản hãng').fill(ACCOUNT_ID);
+  await page.getByLabel('Lọc theo tài khoản hãng').selectOption(ACCOUNT_ID);
   await page.getByRole('button', { name: 'Lọc phiên bản' }).click();
   await page.getByRole('button', { name: /Thử lại/ }).click();
   await expect(page.getByText('HĐ GHN 2026 Điều 4.1')).toBeVisible();

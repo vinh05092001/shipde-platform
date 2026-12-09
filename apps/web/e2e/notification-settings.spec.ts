@@ -202,7 +202,7 @@ test('AC-COM-09-07 and AC-COM-09-15: fixture notices keep the worker wording and
   const forbidden = page.getByTestId('accounts-forbidden');
   await expect(forbidden).toBeVisible();
   await checkState(page, info, 'carriers-forbidden', '[data-testid="accounts-forbidden"]');
-  await forbidden.getByRole('link', { name: 'Về trang Thông báo' }).click();
+  await forbidden.getByRole('link', { name: 'Mở trang Thông báo' }).click();
   await expect(rows).toHaveCount(5);
 
   // Destinations that are not built yet open the shared 404, with no record data. This shows

@@ -2,7 +2,7 @@ import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
 import { contractErrors } from './openapi-response';
-import { ACCOUNT, accounts, command } from './shipment-create-fixtures';
+import { ACCOUNT, accounts, command, isAccountOptions } from './shipment-create-fixtures';
 import { ID, ORIGIN, draft, failure, versions, type Stub } from './shipment-draft-fixtures';
 
 // FEAT-SHP-02 Slice B (AC-SHP-02-10): the real DraftSection with the CreateSection action against
@@ -65,7 +65,10 @@ test.beforeEach(async ({ page }) => {
   );
   // listCarrierAccounts uses OpenAPI 3.0 `nullable`, which the stub checker does not handle; the
   // screen reads it through the FEAT-CAR-02 closed decoder (`listAccounts`) instead.
-  await page.route(`${ORIGIN}/api/v1/carrier-accounts`, (route) => route.fulfill(accounts()));
+  await page.route(
+    (url) => url.origin === ORIGIN && isAccountOptions(url),
+    (route) => route.fulfill(accounts())
+  );
   await page.route(`${ORIGIN}/api/v1/shipment-drafts/**`, (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;

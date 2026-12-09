@@ -2,7 +2,8 @@ import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { accountLabel, decodeAccountNames } from '@/features/settlement-policies/account-names';
 
-// FEAT-SET-01 Slice B2 (D18): carrier account names are read strictly and are all-or-nothing.
+// FEAT-SET-01 Slice B2 (D18): carrier account names are read strictly and are all-or-nothing,
+// from the safe options list (GET /api/v1/carrier-accounts/options).
 const A = 'AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAA1234';
 const B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbb5678';
 const row = (over: Record<string, unknown> = {}) => ({
@@ -10,7 +11,9 @@ const row = (over: Record<string, unknown> = {}) => ({
   carrier_code: 'GHN',
   alias: 'Kho Hà Nội',
   environment: 'production',
+  permission_profile: 'OBSERVE',
   status: 'ACTIVE',
+  warehouse_id: null,
   ...over,
 });
 
@@ -34,6 +37,8 @@ test('AC-SET-01-22: any malformed row or envelope gives no names at all', () => 
     { data: [row({ id: 'acc-1' })] },
     { data: [row(), row({ carrier_code: 'DHL' })] },
     { data: [row({ alias: null })] },
+    { data: [row({ token: 'secret' })] },
+    { data: [row({ warehouse_id: undefined })] },
     { data: ['x'] },
     [row()],
   ])

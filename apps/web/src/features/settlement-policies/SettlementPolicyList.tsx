@@ -14,7 +14,7 @@ import type { AccountName } from './account-names';
 import { PAGE_SIZE } from './settlement-policies-api';
 import { SettlementPolicyCreate } from './SettlementPolicyCreate';
 import { SettlementPolicyRow } from './SettlementPolicyRow';
-import { useSettlementPolicies } from './useSettlementPolicies';
+import { useSettlementPolicies, type NamesFailure } from './useSettlementPolicies';
 
 /** Consecutive rows of one carrier account; the API orders by account, newest version first. */
 function byAccount(items: SettlementPolicy[]) {
@@ -39,6 +39,14 @@ function knownAccounts(
   return known;
 }
 
+/** Why accounts show as ids; the list and the form still work (D18). */
+export function namesFailureText({ forbidden, correlationId }: NamesFailure) {
+  const ref = correlationId ? ` (mã tham chiếu ${correlationId})` : '';
+  return forbidden
+    ? `Bạn không có quyền xem danh sách tài khoản hãng${ref}, nên tài khoản hiển thị bằng mã.`
+    : `Không tải được danh sách tài khoản hãng${ref}, nên tài khoản hiển thị bằng mã. Tải lại trang để thử lại.`;
+}
+
 /** SCR-RATE-01 settlement policy tab: version history and review actions (FEAT-SET-01 B1). */
 export function SettlementPolicyList({
   token,
@@ -50,7 +58,8 @@ export function SettlementPolicyList({
   const [owner] = useState(() => screenOwner(token));
   const { user } = useAuth();
   const state = useSettlementPolicies(owner, onSessionInvalid);
-  const { page, setPage, account, setAccount, names, retry, loading, data, error } = state;
+  const { page, setPage, account, setAccount, names, namesFailure, retry, loading, data, error } =
+    state;
   const { access, busy, outcome, review } = state;
   const items = data?.items ?? [];
   const accounts = knownAccounts(names, items, account);
@@ -154,6 +163,7 @@ export function SettlementPolicyList({
         <SettlementPolicyCreate
           owner={owner}
           names={names}
+          namesFailure={namesFailure}
           onSessionInvalid={onSessionInvalid}
           onWritten={retry}
         />
@@ -174,6 +184,15 @@ export function SettlementPolicyList({
           ))}
         </select>
       </div>
+      {namesFailure && (
+        <p
+          role="alert"
+          data-testid="account-names-failed"
+          className="text-sm text-(--text-secondary)"
+        >
+          {namesFailureText(namesFailure)}
+        </p>
+      )}
       {outcome && (
         <section
           role={outcome.kind === 'done' ? 'status' : 'alert'}

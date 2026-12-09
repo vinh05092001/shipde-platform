@@ -6,6 +6,21 @@ import { uuid } from './carrier-account-input';
 /** D2: the list audience is the set of principals who may connect in the same scope. */
 export const CONNECT_PERMISSION = 'iam:connect_observe_token';
 
+/**
+ * Account picker audience (FEAT-RBAC-01 follow-up 2026-12-09): any permission whose documented job
+ * needs to choose one of the shop's carrier accounts (bulk shipment creation, statement import,
+ * audit review, rate and settlement policies). The picker returns non-secret metadata only.
+ */
+export const ACCOUNT_OPTION_PERMISSIONS = [
+  CONNECT_PERMISSION,
+  'shipment:create_update',
+  'reconciliation:import_settlement_bank',
+  'reconciliation:run_review_audit',
+  'reconciliation:view_contract_rates',
+  'reconciliation:author_rate_policy',
+  'reconciliation:approve_rate_policy',
+] as const;
+
 export interface Grants {
   owner: boolean;
   store_scopes: string[];
@@ -58,8 +73,9 @@ export async function loadGrants(
   db: Prisma.TransactionClient,
   actor: { userId?: string; merchantId?: string },
   permissions: Set<string>,
-  required: string = CONNECT_PERMISSION
+  required: string | readonly string[] = CONNECT_PERMISSION
 ): Promise<Grants> {
+  const accepted = typeof required === 'string' ? [required] : required;
   const user = actor.userId
     ? await db.user.findFirst({
         where: { id: actor.userId, merchant_id: actor.merchantId },
@@ -72,7 +88,8 @@ export async function loadGrants(
         },
       })
     : null;
-  if (!user || user.role === 'PLATFORM_ADMIN' || !permissions.has(required)) forbidden();
+  if (!user || user.role === 'PLATFORM_ADMIN' || !accepted.some((p) => permissions.has(p)))
+    forbidden();
   const { role, custom_role_id, ...scopes } = user;
   return { owner: role === 'OWNER' && !custom_role_id, ...scopes };
 }

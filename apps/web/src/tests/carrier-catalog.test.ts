@@ -351,6 +351,15 @@ async function runCarrierCatalogTests() {
     !forbiddenHtml.includes('data-testid="carrier-grid"'),
     'Forbidden state must hide carrier grid'
   );
+  // QA 09/12 (P3): the way back is the home page, not the notification center.
+  assert.ok(
+    forbiddenHtml.includes('href="/"') && forbiddenHtml.includes('Về trang chủ'),
+    'Forbidden state must lead back home'
+  );
+  assert.ok(
+    !forbiddenHtml.includes('Về trang Thông báo'),
+    'Forbidden state must not call the notification center the way back'
+  );
   console.log('✅ FORBIDDEN state verified');
 
   // 4. UI State: ERROR with correlation ID and Retry

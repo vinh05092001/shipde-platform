@@ -10,7 +10,10 @@ import { useStoredSessionToken } from '@/features/branch-activity/useBranchActiv
 
 /** SCR-AUDIT-01 `/admin/audit` (FEAT-ADM-03 Slice B). The API decides who may read the log. */
 export default function AuditLogPage() {
-  const { logout } = useAuth();
+  const { logout, user } = useAuth();
+  // QA 09/12 (P2): this is the shop's own log and the API refuses a platform admin, who reads a
+  // shop's log from Quản lý cửa hàng under the shop's support consent. Say so; send nothing.
+  const platformAdmin = String(user?.role ?? '') === 'PLATFORM_ADMIN';
   const token = useStoredSessionToken();
   // Log out only while the session that was refused is still the stored one: a newer sign-in in
   // another tab must survive this tab's stale answer.
@@ -27,7 +30,25 @@ export default function AuditLogPage() {
           trước.
         </p>
       </header>
-      {token ? (
+      {platformAdmin ? (
+        <section
+          role="status"
+          data-testid="audit-platform-admin"
+          className="modern-card space-y-2 p-5"
+        >
+          <h2 className="font-semibold">Nhật ký này dành cho thành viên cửa hàng</h2>
+          <p className="text-sm text-(--text-secondary)">
+            Quản trị Ship Dễ không xem nhật ký kiểm toán tại đây. Mở cửa hàng trong Quản lý cửa hàng
+            để xem nhật ký khi cửa hàng đã cấp quyền hỗ trợ.
+          </p>
+          <Link
+            href="/admin/shops"
+            className="btn-secondary inline-flex h-10 items-center gap-2 rounded-md px-4"
+          >
+            Đến Quản lý cửa hàng
+          </Link>
+        </section>
+      ) : token ? (
         <AuditLogScreen key={token} token={token} onSignIn={signIn(token)} />
       ) : (
         <section role="alert" data-testid="audit-signed-out" className="modern-card space-y-2 p-5">
