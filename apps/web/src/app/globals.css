@@ -195,9 +195,12 @@ body {
 }
 .console-page {
   width: 100%;
-  max-width: 82rem;
+  max-width: var(--console-page-max-width, 82rem);
   margin-inline: auto;
   padding: var(--console-pad);
+}
+.console-page-compact {
+  --console-page-max-width: 48rem;
 }
 .console-stack,
 .console-fill {
@@ -930,7 +933,7 @@ button[title$='chép mã']::before {
   border-bottom-color: var(--primary);
 }
 #shell-content > main {
-  max-width: 82rem;
+  max-width: var(--console-page-max-width, 82rem);
   width: 100%;
   margin-inline: auto;
 }
