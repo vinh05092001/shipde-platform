@@ -41,7 +41,6 @@ Decisions (Claude, 2026-12-02, under the Operator's standing authorization; reco
 
 1. **Replace, not merge.** Each supplied list replaces the user's list, matching `PATCH /users/{id}` and `PATCH /users/{id}/scopes`. An omitted list is kept. Rationale: one meaning for "assign" across entry points.
 2. **Nonempty lists only.** An empty list returns 400 `EMPTY_SCOPE_LIST`. A user with an empty scope list is outside every bulk caller's scope (A1 `scopesOverlap`, empty scope denies), so an empty bulk assignment would strand the user and make its own keyed replay report `SCOPE_FORBIDDEN`. Removing all access stays a single-user change.
-   - Superseded (09/12): the empty-scope rule for bulk callers is replaced by the FEAT-USR-02 follow-up "user management QA fixes (09/12)": the Owner and a `*` grant reach users with empty scope lists; other callers still need an overlapping scope. `EMPTY_SCOPE_LIST` is unchanged.
 3. **No confirmation.** `confirm` is not required. BR-COM03-06 names deactivation; scope assignment does not revoke sessions or change status, and the request is already explicit about the new values.
 4. **Store and warehouse only.** Carrier account scopes stay out of bulk, as the operator decision lists "assign branch/warehouse scopes". The A2 ceiling therefore checks only those two lists.
 5. **Ceiling failure is per item.** The ceiling does not depend on the target, but it is reported per item after the tenant and owner checks, so foreign and missing IDs keep their identical `ITEM_NOT_FOUND` and the response shape stays the A1 per-item contract.
