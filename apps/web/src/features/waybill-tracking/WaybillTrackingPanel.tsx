@@ -67,6 +67,14 @@ function initialLookupOf(initialWaybill?: string): WaybillLookupQuery | null {
   return 'query' in built ? built.query : null;
 }
 
+function lookupLocation() {
+  const entry: unknown = window.history.state?.waybillLookupEntry;
+  return {
+    entry: typeof entry === 'string' ? entry : null,
+    search: window.location.search,
+  };
+}
+
 const WAYBILL_FIELD = 'waybill-code-input';
 const CARRIER_FIELD = 'waybill-carrier-select';
 
@@ -99,7 +107,9 @@ function WaybillTrackingContent({
     initialQuery ? { kind: 'loading' } : { kind: 'idle' }
   );
 
-  const appliedSearch = useRef('');
+  // Typed codes stay in memory for this mounted session. History stores only an opaque entry ID.
+  const submittedWaybills = useRef(new Map<string, string>());
+  const appliedLocation = useRef<ReturnType<typeof lookupLocation> | null>(null);
   const lastQueryRef = useRef<WaybillLookupQuery | null>(initialQuery);
   const abortRef = useRef<AbortController | null>(null);
   const moreAbortRef = useRef<AbortController | null>(null);
@@ -161,12 +171,13 @@ function WaybillTrackingContent({
   );
 
   useEffect(() => {
-    function readLocation() {
-      appliedSearch.current = window.location.search;
+    function readLocation(location: ReturnType<typeof lookupLocation>) {
+      appliedLocation.current = location;
       abortRef.current?.abort();
       moreAbortRef.current?.abort();
-      const params = new URLSearchParams(window.location.search);
-      const code = params.get('waybill') ?? initialWaybill ?? '';
+      const params = new URLSearchParams(location.search);
+      const submitted = location.entry ? submittedWaybills.current.get(location.entry) : undefined;
+      const code = submitted ?? initialWaybill ?? '';
       const scope = CARRIERS.find((value) => value === params.get('carrier')) ?? '';
       setWaybillInput(code);
       setCarrier(scope);
@@ -182,9 +193,12 @@ function WaybillTrackingContent({
       void executeLookup(built.query);
     }
     function restoreSearch() {
-      if (window.location.search !== appliedSearch.current) readLocation();
+      const location = lookupLocation();
+      const applied = appliedLocation.current;
+      if (location.entry !== applied?.entry || location.search !== applied?.search)
+        readLocation(location);
     }
-    readLocation();
+    readLocation(lookupLocation());
     window.addEventListener('popstate', restoreSearch);
     return () => {
       window.removeEventListener('popstate', restoreSearch);
@@ -205,17 +219,19 @@ function WaybillTrackingContent({
         return;
       }
       const url = new URL(window.location.href);
-      if (initialWaybill && built.query.waybill === initialLookupOf(initialWaybill)?.waybill)
-        url.searchParams.delete('waybill');
-      else url.searchParams.set('waybill', built.query.waybill);
+      url.searchParams.delete('waybill');
       if (carrier) url.searchParams.set('carrier', carrier);
       else url.searchParams.delete('carrier');
-      appliedSearch.current = url.search;
-      if (url.href !== window.location.href) window.history.pushState(null, '', url);
+      if (url.href !== window.location.href || built.query.waybill !== lastQueryRef.current?.waybill) {
+        const entry = crypto.getRandomValues(new Uint32Array(4)).join('-');
+        window.history.pushState({ waybillLookupEntry: entry }, '', url);
+        submittedWaybills.current.set(entry, built.query.waybill);
+        appliedLocation.current = { entry, search: url.search };
+      }
       setView({ kind: 'loading' });
       void executeLookup(built.query);
     },
-    [carrier, executeLookup, initialWaybill, waybillInput]
+    [carrier, executeLookup, waybillInput]
   );
 
   const handleRefresh = useCallback(() => {
@@ -521,6 +537,7 @@ export function WaybillTrackingPanel({ initialWaybill }: { initialWaybill?: stri
     <SessionScreen title="Tra vận đơn" compact>
       {(token, onSessionInvalid) => (
         <WaybillTrackingContent
+          key={token}
           token={token}
           initialWaybill={initialWaybill}
           onSessionInvalid={onSessionInvalid}

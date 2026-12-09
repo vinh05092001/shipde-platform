@@ -190,3 +190,53 @@ test('an empty lookup marks, describes and focuses the waybill field without sen
   await expect(page.locator('#waybill-form-error')).toHaveCount(0);
   expect(seen).toEqual([]);
 });
+
+test('restores same-carrier lookups in browser history without persisting typed codes', async ({
+  page,
+}) => {
+  const first = 'SYNTHETIC-UNKNOWN-01';
+  const second = 'SYNTHETIC-UNKNOWN-02';
+  const lookups: string[] = [];
+  allow(page, 404);
+  await serve(
+    page,
+    (url) => {
+      lookups.push(`${url.pathname.split('/').at(-1)}${url.search}`);
+      return failure(404, 'RESOURCE_NOT_FOUND');
+    },
+    { match: API_MATCH }
+  );
+
+  const input = page.getByLabel('Mã vận đơn', { exact: true });
+  const carrier = page.getByLabel('Hãng vận chuyển');
+  const result = page.getByTestId('waybill-not-found');
+  const submit = page.getByRole('button', { name: 'Tra vận đơn' });
+  await carrier.selectOption('GHN');
+  for (const code of [first, second]) {
+    await input.fill(code);
+    await submit.click();
+    await expect(result).toContainText(code);
+    await expect(page).toHaveURL(/\/tracking\?carrier=GHN$/);
+    const state = await page.evaluate(() => JSON.stringify(window.history.state));
+    expect(state).not.toContain(first);
+    expect(state).not.toContain(second);
+  }
+
+  await input.fill('UNSUBMITTED-DRAFT');
+  await page.goBack();
+  await expect(input).toHaveValue(first);
+  await expect(carrier).toHaveValue('GHN');
+  await expect(result).toContainText(first);
+
+  await page.goForward();
+  await expect(input).toHaveValue(second);
+  await expect(result).toContainText(second);
+  expect(lookups).toEqual([first, second, first, second].map((code) => `${code}?carrier=GHN`));
+
+  await page.goBack();
+  await expect(result).toContainText(first);
+  await page.goBack();
+  await expect(input).toHaveValue('');
+  await expect(carrier).toHaveValue('');
+  await expect(result).toHaveCount(0);
+});
