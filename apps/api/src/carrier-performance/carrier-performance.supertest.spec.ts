@@ -55,6 +55,9 @@ async function issueSession(userId: string, merchant: string | null, role: RoleE
       id: sid,
       user_id: userId,
       merchant_id: merchant,
+      ...(merchant === null && role === 'PLATFORM_ADMIN'
+        ? { auth_assurance: 'MFA', mfa_verified_at: new Date() }
+        : {}),
       device_id: 'entitlement-fixture',
       session_token_hash: createHash('sha256').update(token).digest('hex'),
       expires_at: new Date(Date.now() + 3600000),

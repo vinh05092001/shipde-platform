@@ -1400,16 +1400,116 @@ async function runSessionSupertestSuite() {
       },
     });
 
-    // Step A: Login as PLATFORM_ADMIN
+    // Review 09/12 P1-1: a password alone never opens a platform-admin session.
+    // Step A: password login without a factor -> 403 MFA_ENROLLMENT_REQUIRED + setup-only token
     const adminLoginRes = await request(server)
       .post('/auth/login')
+      .send({ identifier: adminEmail, password: adminPassword })
+      .expect(403);
+    assert.strictEqual(adminLoginRes.body.error.code, 'MFA_ENROLLMENT_REQUIRED');
+    const adminSetupToken = (adminLoginRes.body.error.setup_token ||
+      adminLoginRes.body.error.access_token) as string;
+    assert.ok(adminSetupToken?.startsWith('v1.'), 'Platform admin must get a setup token');
+    assert.strictEqual(
+      await prisma.deviceSession.count({ where: { user_id: adminUser.id } }),
+      0,
+      'Password-only platform admin login must not create a session'
+    );
+
+    // Step B: the setup token is refused by every admin route
+    const setupAdminRes = await request(server)
+      .get('/admin/shops')
+      .set('Authorization', `Bearer ${adminSetupToken}`)
+      .expect(403);
+    assert.strictEqual(setupAdminRes.body.error.code, 'FORBIDDEN');
+
+    // Step C: a password-assurance session (opened before this release) is refused with MFA_REQUIRED
+    const legacySessionId = randomUUID();
+    const { token: legacyToken } = signAccessToken(
+      {
+        sub: adminUser.id,
+        sid: legacySessionId,
+        role: RoleEnum.PLATFORM_ADMIN,
+        st: 'ACTIVE',
+        auth_assurance: 'PASSWORD',
+      },
+      resolveAccessTokenSecret(process.env.AUTH_TOKEN_SECRET),
+      3600
+    );
+    await prisma.deviceSession.create({
+      data: {
+        id: legacySessionId,
+        user_id: adminUser.id,
+        merchant_id: null,
+        device_id: 'legacy-password-admin-device',
+        session_token_hash: createHash('sha256').update(legacyToken).digest('hex'),
+        status: SessionStatusEnum.ACTIVE,
+        auth_assurance: 'PASSWORD',
+        expires_at: new Date(Date.now() + 3600 * 1000),
+        last_active_at: new Date(),
+      },
+    });
+    for (const adminPath of [
+      '/admin/shops',
+      '/api/v1/admin/overview?from=2026-12-01&to=2026-12-09',
+      '/api/v1/admin/finance/usage-preview?period=2026-11',
+    ]) {
+      const legacyRes = await request(server)
+        .get(adminPath)
+        .set('Authorization', `Bearer ${legacyToken}`)
+        .expect(403);
+      assert.strictEqual(legacyRes.body.error.code, 'MFA_REQUIRED', adminPath);
+    }
+    await prisma.deviceSession.delete({ where: { id: legacySessionId } });
+
+    // Step D: the shopless admin enrolls MFA with the setup token
+    const adminSetupRes = await request(server)
+      .post('/auth/mfa/setup')
+      .set('Authorization', `Bearer ${adminSetupToken}`)
+      .send({ password: adminPassword })
+      .expect(200);
+    const adminTotpSecret = adminSetupRes.body.data?.secret_key as string;
+    assert.ok(adminTotpSecret, 'Platform admin must receive a TOTP secret');
+    const adminEnrollRes = await request(server)
+      .post('/auth/mfa/setup/verify')
+      .set('Authorization', `Bearer ${adminSetupToken}`)
+      .send({ code: generateTotpCode(adminTotpSecret) })
+      .expect(200);
+    assert.strictEqual(adminEnrollRes.body.data?.status, 'AUTHENTICATED');
+    assert.strictEqual(adminEnrollRes.body.data?.recovery_codes?.length, 10);
+    const adminFactor = await prisma.mfaFactor.findFirst({
+      where: { user_id: adminUser.id, status: 'ACTIVE' },
+    });
+    assert.ok(adminFactor, 'Platform admin factor must be ACTIVE');
+    assert.strictEqual(adminFactor.merchant_id, null);
+    await request(server)
+      .get('/admin/shops')
+      .set('Authorization', `Bearer ${adminEnrollRes.body.data.access_token}`)
+      .expect(200);
+
+    // Step E: an enrolled admin's password login answers with an MFA challenge, not a session
+    const adminChallengeRes = await request(server)
+      .post('/auth/login')
+      .send({ identifier: adminEmail, password: adminPassword })
+      .expect(200);
+    assert.strictEqual(adminChallengeRes.body.data?.status, 'MFA_REQUIRED');
+    assert.strictEqual(adminChallengeRes.body.data?.access_token, undefined);
+    const adminChallenge = await prisma.mfaChallenge.findFirst({
+      where: { user_id: adminUser.id, consumed_at: null },
+    });
+    assert.ok(adminChallenge, 'Challenge row must exist for the platform admin');
+    assert.strictEqual(adminChallenge.merchant_id, null);
+
+    // Step F: the verified challenge opens an MFA-level session (next TOTP step; the setup step is spent)
+    const adminVerifyRes = await request(server)
+      .post('/auth/mfa/challenge/verify')
       .send({
-        identifier: adminEmail,
-        password: adminPassword,
+        challenge_id: adminChallengeRes.body.data.challenge_id,
+        code: generateTotpCode(adminTotpSecret, Date.now() + 30_000),
       })
       .expect(200);
-    const adminAccessToken = adminLoginRes.body.data?.access_token;
-    assert.ok(adminAccessToken, 'Platform admin login must return access_token');
+    const adminAccessToken = adminVerifyRes.body.data?.access_token;
+    assert.ok(adminAccessToken, 'Verified platform admin must return access_token');
     assert.ok(
       adminAccessToken.startsWith('v1.'),
       'Platform admin access_token must start with v1.'
@@ -1425,6 +1525,7 @@ async function runSessionSupertestSuite() {
     });
     assert.ok(adminDbSession, 'DeviceSession row must exist for platform admin');
     assert.strictEqual(adminDbSession.status, SessionStatusEnum.ACTIVE);
+    assert.strictEqual(adminDbSession.auth_assurance, 'MFA');
 
     // Step B: Guarded call to /admin/shops (AdminAuthGuard)
     await request(server)
@@ -1442,7 +1543,7 @@ async function runSessionSupertestSuite() {
     assert.ok(adminCurrentSess, 'Platform admin session list must recognize current session');
     assert.strictEqual(adminCurrentSess.session_id, adminDbSession.id);
     console.log(
-      '  PASS: PLATFORM_ADMIN login -> Guarded calls (/admin/shops and /api/v1/sessions) with v1. token'
+      '  PASS: PLATFORM_ADMIN password -> setup/refused, enrolled -> challenge, verified -> /admin/shops and /api/v1/sessions'
     );
 
     // -------------------------------------------------------------------------
