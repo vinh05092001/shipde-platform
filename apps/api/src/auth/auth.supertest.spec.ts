@@ -145,7 +145,7 @@ async function runAuthSupertestSuite() {
     const email1 = `test.owner.${testSuffix}@shipde.vn`;
     const res1 = await request(app.getHttpServer())
       .post('/auth/register')
-      .set('x-forwarded-for', '198.51.100.1')
+      .set('x-real-ip', '198.51.100.1')
       .send({
         merchant_name: `Shop Email ${testSuffix}`,
         full_name: 'Nguyễn Văn Email',
@@ -180,7 +180,7 @@ async function runAuthSupertestSuite() {
     const phone2 = `09876${testSuffix.slice(-5)}`;
     const res2 = await request(app.getHttpServer())
       .post('/auth/register')
-      .set('x-forwarded-for', '198.51.100.2')
+      .set('x-real-ip', '198.51.100.2')
       .send({
         merchant_name: `Shop Phone ${testSuffix}`,
         full_name: 'Trần Thị Phone',
@@ -206,7 +206,7 @@ async function runAuthSupertestSuite() {
     console.log('[TEST 3 / AC-AUTH-02-03] Missing password returns 400 VALIDATION_ERROR');
     const res3 = await request(app.getHttpServer())
       .post('/auth/register')
-      .set('x-forwarded-for', '198.51.100.3')
+      .set('x-real-ip', '198.51.100.3')
       .send({
         merchant_name: 'Shop No Password',
         full_name: 'User No Password',
@@ -226,7 +226,7 @@ async function runAuthSupertestSuite() {
     console.log('[TEST 4 / AC-AUTH-02-04] Terms not accepted returns 400 VALIDATION_ERROR');
     const res4 = await request(app.getHttpServer())
       .post('/auth/register')
-      .set('x-forwarded-for', '198.51.100.4')
+      .set('x-real-ip', '198.51.100.4')
       .send({
         merchant_name: 'Shop No Terms',
         full_name: 'User No Terms',
@@ -262,7 +262,7 @@ async function runAuthSupertestSuite() {
     const usersBefore5 = await prisma.user.count();
     const res5 = await request(app.getHttpServer())
       .post('/auth/register')
-      .set('x-forwarded-for', '198.51.100.5')
+      .set('x-real-ip', '198.51.100.5')
       .send({
         merchant_name: 'Duplicate Shop',
         full_name: 'Duplicate Owner',
@@ -295,7 +295,7 @@ async function runAuthSupertestSuite() {
 
     const res6 = await request(app.getHttpServer())
       .post('/auth/register')
-      .set('x-forwarded-for', '198.51.100.6')
+      .set('x-real-ip', '198.51.100.6')
       .send({
         merchant_name: `Shop Email Retry ${testSuffix}`,
         full_name: 'Nguyễn Văn Email Retry',
@@ -443,7 +443,7 @@ async function runAuthSupertestSuite() {
     for (let i = 0; i < 5; i++) {
       await request(app.getHttpServer())
         .post('/auth/register')
-        .set('x-forwarded-for', spammerIp)
+        .set('x-real-ip', spammerIp)
         .send({
           merchant_name: `Spam Shop ${i}`,
           full_name: 'Spammer Bot',
@@ -458,7 +458,7 @@ async function runAuthSupertestSuite() {
     // 6th attempt from same IP must return 429 RATE_LIMITED
     const res10 = await request(app.getHttpServer())
       .post('/auth/register')
-      .set('x-forwarded-for', spammerIp)
+      .set('x-real-ip', spammerIp)
       .send({
         merchant_name: 'Blocked Shop',
         full_name: 'Blocked Bot',
@@ -572,11 +572,11 @@ async function runAuthSupertestSuite() {
       const [cRes1, cRes2] = await Promise.all([
         request(app.getHttpServer())
           .post('/auth/register')
-          .set('x-forwarded-for', '198.51.100.50')
+          .set('x-real-ip', '198.51.100.50')
           .send(submitPayload),
         request(app.getHttpServer())
           .post('/auth/register')
-          .set('x-forwarded-for', '198.51.100.51')
+          .set('x-real-ip', '198.51.100.51')
           .send(submitPayload),
       ]);
 
@@ -661,7 +661,7 @@ async function runAuthSupertestSuite() {
     );
     const res16 = await request(app.getHttpServer())
       .post('/auth/register')
-      .set('x-forwarded-for', '198.51.100.16')
+      .set('x-real-ip', '198.51.100.16')
       .send({
         merchant_name: `Duplicate Phone Shop ${testSuffix}`,
         full_name: 'Trần Văn Duplicate Phone',
@@ -781,7 +781,7 @@ async function runAuthSupertestSuite() {
     try {
       const res19a = await request(app.getHttpServer())
         .post('/auth/forgot-password')
-        .set('x-forwarded-for', '203.0.113.10')
+        .set('x-real-ip', '203.0.113.10')
         .send({ identifier: nonExistentEmail })
         .expect(200);
 
@@ -814,7 +814,7 @@ async function runAuthSupertestSuite() {
     try {
       const res19b = await request(app.getHttpServer())
         .post('/auth/forgot-password')
-        .set('x-forwarded-for', '203.0.113.11')
+        .set('x-real-ip', '203.0.113.11')
         .send({ identifier: nonExistentPhone })
         .expect(200);
 
@@ -859,7 +859,7 @@ async function runAuthSupertestSuite() {
     try {
       const res19c = await request(app.getHttpServer())
         .post('/auth/forgot-password')
-        .set('x-forwarded-for', '203.0.113.12')
+        .set('x-real-ip', '203.0.113.12')
         .send({ identifier: unverifiedEmail })
         .expect(200);
       assert.strictEqual(res19c.body.data.status, 'SENT');
@@ -898,7 +898,7 @@ async function runAuthSupertestSuite() {
     });
     const res19c2 = await request(app.getHttpServer())
       .post('/auth/forgot-password')
-      .set('x-forwarded-for', '203.0.113.12')
+      .set('x-real-ip', '203.0.113.12')
       .send({ identifier: email1 })
       .expect(200);
     assert.strictEqual(res19c2.body.data.status, 'SENT');
@@ -913,7 +913,7 @@ async function runAuthSupertestSuite() {
     rateLimitService.clear();
     const res19d = await request(app.getHttpServer())
       .post('/auth/forgot-password')
-      .set('x-forwarded-for', '203.0.113.13')
+      .set('x-real-ip', '203.0.113.13')
       .send({ identifier: email1 })
       .expect(200);
     assert.strictEqual(res19d.body.data.status, 'SENT');
@@ -929,7 +929,7 @@ async function runAuthSupertestSuite() {
     rateLimitService.clear();
     const res19d2 = await request(app.getHttpServer())
       .post('/auth/forgot-password')
-      .set('x-forwarded-for', '203.0.113.13')
+      .set('x-real-ip', '203.0.113.13')
       .send({ identifier: phone2 })
       .expect(200);
     assert.strictEqual(res19d2.body.data.channel, 'phone');
@@ -942,13 +942,13 @@ async function runAuthSupertestSuite() {
     for (let i = 1; i <= 5; i++) {
       await request(app.getHttpServer())
         .post('/auth/forgot-password')
-        .set('x-forwarded-for', '198.51.100.50')
+        .set('x-real-ip', '198.51.100.50')
         .send({ identifier: `rateip${i}.${testSuffix}@shipde.vn` })
         .expect(200);
     }
     const res19e = await request(app.getHttpServer())
       .post('/auth/forgot-password')
-      .set('x-forwarded-for', '198.51.100.50')
+      .set('x-real-ip', '198.51.100.50')
       .send({ identifier: `rateip6.${testSuffix}@shipde.vn` })
       .expect(429);
     assert.strictEqual(res19e.body.error.code, 'RATE_LIMITED');
@@ -961,13 +961,13 @@ async function runAuthSupertestSuite() {
     for (let i = 1; i <= 3; i++) {
       await request(app.getHttpServer())
         .post('/auth/forgot-password')
-        .set('x-forwarded-for', `198.51.100.${50 + i}`)
+        .set('x-real-ip', `198.51.100.${50 + i}`)
         .send({ identifier: testId19f })
         .expect(200);
     }
     const res19f = await request(app.getHttpServer())
       .post('/auth/forgot-password')
-      .set('x-forwarded-for', '198.51.100.55')
+      .set('x-real-ip', '198.51.100.55')
       .send({ identifier: testId19f })
       .expect(429);
     assert.strictEqual(res19f.body.error.code, 'RATE_LIMITED');
@@ -1048,7 +1048,7 @@ async function runAuthSupertestSuite() {
     try {
       const res21a = await request(app.getHttpServer())
         .post('/auth/reset-password')
-        .set('x-forwarded-for', '203.0.113.13')
+        .set('x-real-ip', '203.0.113.13')
         .send({
           token: resetToken19d,
           password: 'NewPassword123!',
@@ -1068,7 +1068,7 @@ async function runAuthSupertestSuite() {
     // 21b. Reuse consumed token → 400 TOKEN_ALREADY_USED
     const res21b = await request(app.getHttpServer())
       .post('/auth/reset-password')
-      .set('x-forwarded-for', '203.0.113.13')
+      .set('x-real-ip', '203.0.113.13')
       .send({
         token: resetToken19d,
         password: 'AnotherPass123!',
@@ -1081,7 +1081,7 @@ async function runAuthSupertestSuite() {
     // 21c. Invalid token + valid password → 400 INVALID_TOKEN
     const res21c = await request(app.getHttpServer())
       .post('/auth/reset-password')
-      .set('x-forwarded-for', '203.0.113.13')
+      .set('x-real-ip', '203.0.113.13')
       .send({
         token: 'invalid-token-xyz',
         password: 'ValidPass123!',
@@ -1095,14 +1095,14 @@ async function runAuthSupertestSuite() {
     rateLimitService.clear();
     const res21dFP = await request(app.getHttpServer())
       .post('/auth/forgot-password')
-      .set('x-forwarded-for', '203.0.113.13')
+      .set('x-real-ip', '203.0.113.13')
       .send({ identifier: email1 })
       .expect(200);
     const lastMsg21d = mockDeliveryAdapter.getLastMessage();
     const resetToken21d = new URL(lastMsg21d!.link!).searchParams.get('token')!;
     const res21d = await request(app.getHttpServer())
       .post('/auth/reset-password')
-      .set('x-forwarded-for', '203.0.113.13')
+      .set('x-real-ip', '203.0.113.13')
       .send({ token: resetToken21d, password: 'weakpass', password_confirm: 'weakpass' })
       .expect(400);
     assert.strictEqual(res21d.body.error.code, 'VALIDATION_ERROR');
@@ -1113,7 +1113,7 @@ async function runAuthSupertestSuite() {
     // 21e. Fresh token + password mismatch → 400 VALIDATION_ERROR with MISMATCH
     const res21e = await request(app.getHttpServer())
       .post('/auth/reset-password')
-      .set('x-forwarded-for', '203.0.113.13')
+      .set('x-real-ip', '203.0.113.13')
       .send({
         token: resetToken21d,
         password: 'ValidPass123!',
@@ -1145,7 +1145,7 @@ async function runAuthSupertestSuite() {
 
     const res21h = await request(app.getHttpServer())
       .post('/auth/reset-password')
-      .set('x-forwarded-for', '203.0.113.13')
+      .set('x-real-ip', '203.0.113.13')
       .send({
         token: expiredToken,
         password: 'AnotherPass123!',
@@ -1166,7 +1166,7 @@ async function runAuthSupertestSuite() {
       const [resRace1, resRace2] = await Promise.all([
         request(app.getHttpServer())
           .post('/auth/reset-password')
-          .set('x-forwarded-for', '203.0.113.14')
+          .set('x-real-ip', '203.0.113.14')
           .send({
             token: raceToken,
             password: 'RacePassword123!',
@@ -1174,7 +1174,7 @@ async function runAuthSupertestSuite() {
           }),
         request(app.getHttpServer())
           .post('/auth/reset-password')
-          .set('x-forwarded-for', '203.0.113.15')
+          .set('x-real-ip', '203.0.113.15')
           .send({
             token: raceToken,
             password: 'RacePassword456!',
@@ -1216,7 +1216,7 @@ async function runAuthSupertestSuite() {
 
     const res21j = await request(app.getHttpServer())
       .post('/auth/reset-password')
-      .set('x-forwarded-for', '203.0.113.16')
+      .set('x-real-ip', '203.0.113.16')
       .send({
         token: suspToken,
         password: 'NewPassword123!',
@@ -1257,7 +1257,7 @@ async function runAuthSupertestSuite() {
 
     const res21k = await request(app.getHttpServer())
       .post('/auth/reset-password')
-      .set('x-forwarded-for', '203.0.113.17')
+      .set('x-real-ip', '203.0.113.17')
       .send({
         token: revokeToken,
         password: 'RevokePassword123!',

@@ -62,6 +62,11 @@ export interface AppConfig {
   AUDIT_IDENTIFIER_HMAC_KEY: string;
   /** Number of trusted reverse proxies for Express 'trust proxy'. Defaults to 0. */
   TRUST_PROXY_HOPS: number;
+  /**
+   * Proxy CIDRs whose `X-Real-IP` header the API believes (leak-scrape P0-1). Every other peer is
+   * identified by its socket address. Comma-separated in env; default loopback only.
+   */
+  TRUSTED_PROXY_CIDRS?: string[];
   /** Dedicated encryption key for MFA factor seeds at rest (FEAT-AUTH-05). Required in production (>= 32 chars). */
   MFA_ENCRYPTION_KEY?: string;
   /** Initial retry interval for RBAC platform seed in ms */
@@ -368,6 +373,19 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
     }
   }
 
+  const TRUSTED_PROXY_CIDRS = (rawEnv.TRUSTED_PROXY_CIDRS ?? '127.0.0.1/32,::1/128')
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  if (
+    TRUSTED_PROXY_CIDRS.some(
+      (entry) =>
+        !/^(?:\d{1,3}(?:\.\d{1,3}){3}|[0-9a-fA-F:]*:[0-9a-fA-F:.]*)(?:\/\d{1,3})?$/.test(entry)
+    )
+  ) {
+    invalidFields.push('TRUSTED_PROXY_CIDRS (comma-separated IPv4/IPv6 addresses or CIDRs)');
+  }
+
   // Only a missing value gets the default; an empty one is a configuration error.
   if (rawEnv.FRONTEND_URL !== undefined && rawEnv.FRONTEND_URL.trim() === '') {
     invalidFields.push('FRONTEND_URL (cannot be empty)');
@@ -629,6 +647,7 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
     PASSWORD_RESET_TTL_SECONDS,
     AUDIT_IDENTIFIER_HMAC_KEY,
     TRUST_PROXY_HOPS,
+    TRUSTED_PROXY_CIDRS,
     FRONTEND_URL,
     MFA_ENCRYPTION_KEY,
     RBAC_SEED_RETRY_INTERVAL_MS,

@@ -1877,9 +1877,9 @@ export class AuthService {
       );
     }
 
-    // BR-AUTH-11: IP gate (max 10 attempts / 15 minutes), recorded upfront
+    // BR-AUTH-11: IP gate (max 10 attempts / 15 minutes), reserved atomically upfront
     await this.rateLimitService.prepareLoginRateLimits();
-    const ipCheck = await this.rateLimitService.checkLoginIpLimit(clientIp);
+    const ipCheck = await this.rateLimitService.reserveLoginIpAttempt(clientIp);
     if (!ipCheck.allowed) {
       await this.logAudit({
         actor: this.hashIp(clientIp),
@@ -1899,7 +1899,6 @@ export class AuthService {
         ipCheck.retryAfterSeconds
       );
     }
-    await this.rateLimitService.recordLoginIpAttempt(clientIp);
 
     // BR-AUTH-11: identifier failure gate (max 5 failures / 15 minutes)
     const identifierCheck = await this.rateLimitService.checkLoginIdentifierFailureLimit(

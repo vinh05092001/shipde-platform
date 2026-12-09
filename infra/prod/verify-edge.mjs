@@ -20,7 +20,11 @@ assert.match(
 assert.match(await read('../../apps/api/src/health/health.controller.ts'), /@Get\('ready'\)/);
 assert.match(edge, /bind 127\.0\.0\.1/);
 assert.match(edge, /header_up -Forwarded\b/);
-assert.match(edge, /header_up -X-Real-IP\b/);
+assert.match(edge, /header_up -CF-Connecting-IP\b/);
+assert.match(edge, /header_up X-Real-IP \{client_ip\}/);
+assert.match(edge, /header_up X-Forwarded-For \{client_ip\}/);
+assert.match(edge, /client_ip_headers CF-Connecting-IP\n/);
+assert.match(edge, /trusted_proxies static \{\$EDGE_TRUSTED_PROXIES:127\.0\.0\.1\/32 ::1\/128\}/);
 assert.match(edge, /header_down Cache-Control "no-store"/);
 assert.match(edge, /\/api\/v1\/\* \/auth\/\*/);
 assert.match(edge, /rewrite \* \/api\/admin\/shops/);
@@ -76,6 +80,7 @@ function upstream(service) {
         forwarded: req.headers.get('forwarded'),
         forwardedFor: req.headers.get('x-forwarded-for'),
         realIp: req.headers.get('x-real-ip'),
+        cfConnectingIp: req.headers.get('cf-connecting-ip'),
       },
       { headers: responses }
     );
@@ -193,9 +198,21 @@ try {
       host,
       forwarded: null,
       forwardedFor: local,
-      realIp: null,
+      realIp: local,
+      cfConnectingIp: null,
     });
   }
+  // The trusted loopback ingress supplies the CDN client address; Caddy overwrites one value.
+  const viaCdn = await through(apiHost, '/auth/login', {
+    method: 'POST',
+    headers: { ...headers, 'CF-Connecting-IP': '198.51.100.23' },
+    body,
+  });
+  assert.equal(viaCdn.status, 200);
+  const cdnEcho = JSON.parse(viaCdn.body);
+  assert.equal(cdnEcho.realIp, '198.51.100.23');
+  assert.equal(cdnEcho.forwardedFor, '198.51.100.23');
+  assert.equal(cdnEcho.cfConnectingIp, null);
   const beforeDenials = { ...seen };
   for (const [host, path] of [
     [webHost, '/api/orders'],
@@ -229,7 +246,7 @@ try {
     assert.equal((await through(apiHost, '/api/v1/example')).status, 200)
   );
   console.log(
-    'PASS: native Caddy loopback routes, cache, upstream isolation, X-Real-IP stripping, and readiness recovery'
+    'PASS: native Caddy loopback routes, cache, upstream isolation, single X-Real-IP overwrite, and readiness recovery'
   );
 } finally {
   if (child) {

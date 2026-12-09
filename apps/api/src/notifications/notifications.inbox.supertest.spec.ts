@@ -154,7 +154,7 @@ test('TEST-COM-09-01: sending an invitation writes its notification outbox row',
       .post('/api/v1/invitations')
       .set('Authorization', `Bearer ${owner1Token}`)
       // The per-IP invitation limit is shared through Redis: do not inherit another run's count.
-      .set('X-Forwarded-For', `10.${randomInt(256)}.${randomInt(256)}.${randomInt(1, 255)}`)
+      .set('x-real-ip', `10.${randomInt(256)}.${randomInt(256)}.${randomInt(1, 255)}`)
       .send({
         email: `invited.${suffix}@shipde.vn`,
         role: RoleEnum.WAREHOUSE,
