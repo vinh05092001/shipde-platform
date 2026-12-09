@@ -2212,12 +2212,8 @@ export class AuthService {
     clientIp: string,
     correlationId: string
   ) {
-    const activeFactor = await this.findActiveMfaFactor(user);
-    if (activeFactor) {
-      return this.issueMfaLoginChallenge(user, activeFactor.id, correlationId, primary);
-    }
-    if (isMfaRequiredRole(user.role)) this.throwMfaEnrollmentRequired(user);
-
+    // Every branch (MFA challenge, MFA setup token, session) is decided under the shop lock so a
+    // CLOSED shop refuses a non-owner before any MFA step (FEAT-ADM-05 AC-ADM-05-04).
     return this.prisma.$transaction(async (tx) => {
       // Shop lifecycle (FEAT-ADM-05) and shop MFA policy (FEAT-ADM-07) writes serialize on the
       // shop row, so it is locked FOR SHARE first; the policy read re-takes the same shop lock
@@ -2240,11 +2236,18 @@ export class AuthService {
         );
       }
 
-      const newlyActiveFactor = await this.findActiveMfaFactor(user, tx);
-      if (newlyActiveFactor) {
-        return this.issueMfaLoginChallenge(user, newlyActiveFactor.id, correlationId, primary, tx);
+      this.assertShopAdmitsLogin(merchant, user.role);
+
+      const activeFactor = await this.findActiveMfaFactor(user, tx);
+      if (activeFactor) {
+        return this.issueMfaLoginChallenge(user, activeFactor.id, correlationId, primary, tx);
       }
-      if (policy.require_mfa_all_staff || policy.mfa_enrollment_required_at) {
+      // OWNER and PLATFORM_ADMIN never get a session without MFA (AC-AUTH-05-12).
+      if (
+        isMfaRequiredRole(user.role) ||
+        policy.require_mfa_all_staff ||
+        policy.mfa_enrollment_required_at
+      ) {
         this.throwMfaEnrollmentRequired(user);
       }
 
@@ -2263,6 +2266,25 @@ export class AuthService {
   }
 
   /**
+   * FEAT-ADM-05 D1: a CLOSED shop admits its owner only (read and export). Callers pass the shop
+   * row they locked FOR SHARE, so a concurrent close either commits first or waits for them.
+   */
+  private assertShopAdmitsLogin(
+    merchant: Pick<LoginMerchant, 'lifecycle_state'> | null,
+    role: RoleEnum | string
+  ) {
+    if (merchant?.lifecycle_state === 'CLOSED' && role !== RoleEnum.OWNER) {
+      throw new CanonicalApiException(
+        HttpStatus.FORBIDDEN,
+        'SHOP_CLOSED',
+        'Cửa hàng đã đóng. Chỉ chủ cửa hàng còn đăng nhập được.',
+        false,
+        'Liên hệ chủ cửa hàng hoặc CSKH Ship Dễ'
+      );
+    }
+  }
+
+  /**
    * Creates the device session row, signs the access token, audits and returns the
    * canonical AUTHENTICATED response (CD-1..2).
    */
@@ -2278,16 +2300,7 @@ export class AuthService {
   ) {
     const ttlSeconds = this.config?.AUTH_TOKEN_TTL_SECONDS ?? 43200;
     const merchant = user.merchant;
-    // FEAT-ADM-05 D1: a CLOSED shop issues sessions to its owner only (read and export).
-    if (merchant?.lifecycle_state === 'CLOSED' && user.role !== RoleEnum.OWNER) {
-      throw new CanonicalApiException(
-        HttpStatus.FORBIDDEN,
-        'SHOP_CLOSED',
-        'Cửa hàng đã đóng. Chỉ chủ cửa hàng còn đăng nhập được.',
-        false,
-        'Liên hệ chủ cửa hàng hoặc CSKH Ship Dễ'
-      );
-    }
+    this.assertShopAdmitsLogin(user.merchant, user.role);
 
     const sessionId = randomUUID();
     const secret = resolveAccessTokenSecret(this.config?.AUTH_TOKEN_SECRET);
@@ -2726,13 +2739,19 @@ export class AuthService {
     const secret = generateTotpSecret();
     const scope = { user_id: userId, merchant_id: merchantId };
     const expiresAt = await this.prisma.$transaction(async (tx) => {
-      if (!(await this.lockActiveMfaUser(tx, userId, merchantId))) {
+      // Shop before user, as in sign-in: a setup token issued before closure cannot enroll.
+      const merchant = await this.lockLoginMerchant(tx, merchantId);
+      if (
+        (merchantId !== null && !merchant) ||
+        !(await this.lockActiveMfaUser(tx, userId, merchantId))
+      ) {
         throw new CanonicalApiException(
           HttpStatus.UNAUTHORIZED,
           'UNAUTHENTICATED',
           'Phiên đăng nhập không hợp lệ'
         );
       }
+      this.assertShopAdmitsLogin(merchant, user.role);
       await this.assertMfaPasswordCurrent(tx, userId, merchantId, user.password_hash);
       const activeFactor = await tx.mfaFactor.findFirst({ where: { ...scope, status: 'ACTIVE' } });
       if (activeFactor) {
@@ -2867,6 +2886,7 @@ export class AuthService {
           'Không tìm thấy phiên thiết lập MFA đang chờ'
         );
       }
+      this.assertShopAdmitsLogin(merchant, factor.user.role);
 
       const now = new Date();
       if (factor.setup_expires_at && factor.setup_expires_at <= now) {
@@ -3120,6 +3140,7 @@ export class AuthService {
         },
       });
       if (!user) return { error: unavailable };
+      this.assertShopAdmitsLogin(merchant, user.role);
 
       // Match reset's factor-before-challenge order and reject a newly enrolled replacement.
       const [factor] = await tx.$queryRaw<

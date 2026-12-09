@@ -219,7 +219,9 @@ it('rejects stale password authentication before issuing an enrolled user a chal
   );
   assert.deepEqual(s.inside, []);
   assert.equal(s.challenges.length, 0);
-  assert.match(s.locks[0], /FROM users[\s\S]*FOR NO KEY UPDATE/);
+  // The hash is rechecked under the shop -> user locks before any challenge is issued.
+  assert.match(s.locks[0], /FROM merchants[\s\S]*FOR SHARE/);
+  assert.match(s.locks[1], /FROM merchants[\s\S]*FOR SHARE[\s\S]*FROM users[\s\S]*FOR UPDATE/);
 });
 
 it('a password reset invalidates the pending challenge in the password and session transaction', async () => {
