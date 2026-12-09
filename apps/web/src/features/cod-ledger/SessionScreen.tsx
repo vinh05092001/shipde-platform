@@ -38,9 +38,9 @@ export function SessionScreen({
   );
   if (isHydrating) return null;
   return (
-    <main className={`mx-auto space-y-6 px-4 py-8 sm:px-6 ${compact ? 'max-w-3xl' : 'max-w-7xl'}`}>
-      <header className={compact ? 'mx-auto max-w-3xl' : undefined}>
-        <h1 className="text-2xl font-bold">{title}</h1>
+    <main className={`console-page console-stack ${compact ? 'mx-auto max-w-3xl' : ''}`}>
+      <header>
+        <h1>{title}</h1>
         {intro && <p className="mt-1 text-sm text-(--text-secondary)">{intro}</p>}
       </header>
       {navigation}
@@ -48,9 +48,9 @@ export function SessionScreen({
         <section
           role="alert"
           data-testid="state-stale-session"
-          className="modern-card space-y-3 p-6"
+          className="modern-card console-card-pad space-y-3"
         >
-          <h2 className="flex items-center gap-2 font-semibold">
+          <h2 className="flex items-center gap-2 console-card-title">
             <AlertTriangle aria-hidden="true" className="h-5 w-5 text-(--status-warn-text)" />
             Phiên đăng nhập đã thay đổi
           </h2>

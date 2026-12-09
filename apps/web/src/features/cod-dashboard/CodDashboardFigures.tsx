@@ -43,9 +43,9 @@ function SignedDifference({ amount }: { amount: number }) {
 
 function Tile({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="modern-card p-4">
-      <dt className="text-sm text-(--text-secondary)">{label}</dt>
-      <dd className="mt-1 text-lg">{children}</dd>
+    <div className="modern-card console-card-pad min-w-0">
+      <dt className="console-label text-(--text-secondary)">{label}</dt>
+      <dd className="console-kpi mt-1 break-words">{children}</dd>
     </div>
   );
 }
@@ -57,9 +57,9 @@ function Tile({ label, children }: { label: string; children: React.ReactNode })
 export function CodDashboardFigures({ dashboard }: { dashboard: CodDashboard }) {
   const t = dashboard.totals;
   return (
-    <div className="space-y-6">
+    <div className="console-stack">
       <section aria-labelledby="carrier-leg" className="space-y-3">
-        <h2 id="carrier-leg" className="font-semibold">
+        <h2 id="carrier-leg" className="console-card-title">
           Hãng báo so với COD dự kiến
         </h2>
         <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" data-testid="totals">
@@ -78,8 +78,12 @@ export function CodDashboardFigures({ dashboard }: { dashboard: CodDashboard }) 
         </dl>
       </section>
 
-      <section aria-labelledby="bank-leg" className="modern-card space-y-1 p-4" data-testid="bank">
-        <h2 id="bank-leg" className="font-semibold">
+      <section
+        aria-labelledby="bank-leg"
+        className="modern-card console-card-pad space-y-1"
+        data-testid="bank"
+      >
+        <h2 id="bank-leg" className="console-card-title">
           Tiền về ngân hàng
         </h2>
         <BankEvidence
@@ -95,7 +99,7 @@ export function CodDashboardFigures({ dashboard }: { dashboard: CodDashboard }) 
 
       <div className="grid gap-6 lg:grid-cols-2">
         <table className="modern-table" data-testid="states">
-          <caption className="text-left font-semibold">Theo trạng thái đối soát</caption>
+          <caption className="text-left console-card-title">Theo trạng thái đối soát</caption>
           <thead>
             <tr>
               <th scope="col">Trạng thái</th>
@@ -125,7 +129,7 @@ export function CodDashboardFigures({ dashboard }: { dashboard: CodDashboard }) 
         </table>
 
         <table className="modern-table" data-testid="carriers">
-          <caption className="text-left font-semibold">Theo hãng vận chuyển</caption>
+          <caption className="text-left console-card-title">Theo hãng vận chuyển</caption>
           <thead>
             <tr>
               <th scope="col">Hãng</th>
@@ -167,7 +171,7 @@ export function CodDashboardFigures({ dashboard }: { dashboard: CodDashboard }) 
 
       <div className="relative overflow-x-auto rounded-xl border border-(--border-subtle) bg-(--bg-card)">
         <table className="modern-table" data-testid="batches">
-          <caption className="p-3 text-left font-semibold">
+          <caption className="p-3 text-left console-card-title">
             Bảng kê của hãng (đợt chuyển tiền)
             {dashboard.batch_count > dashboard.batches.length && (
               <span className="ml-2 text-sm font-normal text-(--text-secondary)">
