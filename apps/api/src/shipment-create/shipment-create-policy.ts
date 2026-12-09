@@ -95,7 +95,8 @@ export function reconcileStep(
   claimed_at: Date,
   now: number
 ): ReconcileStep {
-  if (lookup === null) return { step: 'MANUAL' };
+  // No adapter, no usable account, or a lookup the account can never make (FEAT-CAR-10 D10).
+  if (lookup === null || lookup.kind === 'UNSUPPORTED') return { step: 'MANUAL' };
   if (lookup.kind === 'FOUND') return { step: 'CREATED', waybill_code: lookup.waybill_code };
   if (lookup.kind === 'UNKNOWN') return { step: 'WAIT' };
   // Inside the window a not-found proves nothing yet, whatever the attempt; FOUND may still come.

@@ -10,6 +10,11 @@ export const unsupported = { kind: 'NOT_SENT', failure_code: 'CARRIER_UNSUPPORTE
 const unavailable = { kind: 'NOT_SENT', failure_code: 'CARRIER_UNAVAILABLE' } as const;
 const rejected = { kind: 'REJECTED', failure_code: 'CARRIER_REJECTED' } as const;
 const auth = { kind: 'REJECTED', failure_code: 'CARRIER_AUTH_REQUIRED' } as const;
+/**
+ * D7: GHN `code_message` values that prove the request was refused without effect. The list is an
+ * allowlist on purpose; sandbox evidence may extend it, never a match on timeout wording.
+ */
+const DEFINITIVE: ReadonlySet<string> = new Set(['VALIDATION_ERROR']);
 type Answer =
   | typeof unknown
   | typeof unsupported
@@ -150,14 +155,12 @@ export class GhnClient extends GhnProbe {
     }
     if (envelope.code === 401 || envelope.code === 403) return auth;
     if (typeof envelope.code === 'number' && [400, 404, 422].includes(envelope.code)) {
-      if (
-        typeof envelope.code_message === 'string' &&
-        /TIMEOUT|TIMED_OUT|INTERNAL_ERROR|SERVICE_UNAVAILABLE/.test(envelope.code_message)
-      )
-        return unknown;
       if (envelope.code_message === 'CLIENT_NOT_OWNER_OF_SHOP') return auth;
       if (envelope.code_message === 'ORDER_NOT_FOUND') return { kind: 'ABSENT' };
-      return rejected;
+      // D7: only a listed business rejection is final. GHN can report a timeout in `message` under
+      // a 400 envelope, so any other code may still have applied and goes to reconciliation.
+      if (typeof envelope.code_message === 'string' && DEFINITIVE.has(envelope.code_message))
+        return rejected;
     }
     return unknown;
   }

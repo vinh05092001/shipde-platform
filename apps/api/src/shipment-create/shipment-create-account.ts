@@ -21,6 +21,7 @@ export type Account = {
   permission_profile: string | null;
   warehouse_id: string | null;
 };
+export type CreateRefusal = 'CARRIER_UNSUPPORTED' | 'CARRIER_UNAVAILABLE' | 'ENVIRONMENT_MISMATCH';
 
 export function accountNotUsable(): never {
   throw new CanonicalApiException(
@@ -104,9 +105,11 @@ export async function createRefusal(
   gateway: CarrierCreateGateway,
   merchant_id: string,
   account: Account
-): Promise<'CARRIER_UNSUPPORTED' | 'CARRIER_UNAVAILABLE' | null> {
+): Promise<CreateRefusal | null> {
   if (gateway.configurationIssue?.(account.carrier_code)) return 'CARRIER_UNAVAILABLE';
   if (!gateway.supportsCreate(account.carrier_code)) return 'CARRIER_UNSUPPORTED';
+  if (gateway.environment !== undefined && gateway.environment !== account.environment)
+    return 'ENVIRONMENT_MISMATCH';
   const decision = await registry.check(tx, {
     merchant_id,
     account_id: account.id,
@@ -118,10 +121,15 @@ export async function createRefusal(
     : 'CARRIER_UNSUPPORTED';
 }
 
-export function refuse(
-  code: 'CARRIER_UNSUPPORTED' | 'CARRIER_UNAVAILABLE',
-  configurationIssue?: string
-): never {
+export function refuse(code: CreateRefusal, configurationIssue?: string): never {
+  if (code === 'ENVIRONMENT_MISMATCH')
+    throw new CanonicalApiException(
+      422,
+      'CARRIER_UNSUPPORTED',
+      'Môi trường của tài khoản khác với môi trường kết nối của hãng vận chuyển',
+      false,
+      'CHOOSE_ANOTHER_ACCOUNT'
+    );
   const unavailable = code === 'CARRIER_UNAVAILABLE';
   throw new CanonicalApiException(
     422,
