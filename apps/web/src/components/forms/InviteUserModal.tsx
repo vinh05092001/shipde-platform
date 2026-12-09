@@ -436,7 +436,7 @@ export const InviteUserModal: React.FC<Props> = ({ isOpen, onClose, onUserInvite
               user?.warehouse_scopes &&
               user.warehouse_scopes.length > 0 &&
               !user.warehouse_scopes.includes('*') && (
-                <p className="text-[11px] text-slate-500 mt-1 italic">
+                <p className="text-xs text-slate-500 mt-1 italic">
                   * Phạm vi kho hàng tối đa bạn có thể phân quyền:{' '}
                   {user.warehouse_scopes.join(', ')}
                 </p>
