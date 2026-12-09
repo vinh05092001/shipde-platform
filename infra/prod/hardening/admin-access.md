@@ -13,9 +13,9 @@ Choose one:
 Then:
 
 1. Create named admin accounts with keys (`ssh-keygen -t ed25519`), add them to the group `shipde-admins`, and give them `sudo`. Never share one account between people.
-2. Install [ssh/90-shipde-hardening.conf](ssh/90-shipde-hardening.conf) as `/etc/ssh/sshd_config.d/90-shipde-hardening.conf`. Set `ListenAddress` to the VPN address.
+2. Install [ssh/90-shipde-hardening.conf](ssh/90-shipde-hardening.conf) as `/etc/ssh/sshd_config.d/90-shipde-hardening.conf`. Do **not** set `ListenAddress` to the VPN address: sshd starts before the tunnel has its address, fails to bind and stays down after an unattended reboot. The firewall keeps port 22 on the VPN interface only.
 3. Run `sshd -t && systemctl reload ssh`. **From a second terminal**, log in over the VPN before you close the first session.
-4. Check: `ssh -o PreferredAuthentications=password admin@<vpn-ip>` is refused, `ssh root@<vpn-ip>` is refused, and `nc -vz -w 3 <public-ip> 22` from outside times out.
+4. Check: `ssh -o PreferredAuthentications=password admin@<vpn-ip>` is refused, `ssh root@<vpn-ip>` is refused, and `nc -vz -w 3 <public-ip> 22` from outside times out. Then `systemctl reboot` once and confirm you can log in over the VPN again (`systemctl is-active ssh` is `active`) before enabling automatic reboots.
 
 ## 2. Firewall
 
