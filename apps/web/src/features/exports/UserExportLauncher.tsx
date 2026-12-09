@@ -18,7 +18,13 @@ export function UserExportLauncher() {
   return useManageUsersPermission() ? <UserExportButton /> : null;
 }
 
-export function UserExportButton({ onClose }: { onClose?: () => void }) {
+export function UserExportButton({
+  onClose,
+  onExported,
+}: {
+  onClose?: () => void;
+  onExported?: () => void;
+}) {
   const [open, setOpen] = useState(false);
   const close = useCallback(() => {
     setOpen(false);
@@ -34,7 +40,7 @@ export function UserExportButton({ onClose }: { onClose?: () => void }) {
         <FileDown aria-hidden="true" className="h-4 w-4" />
         Xuất danh sách người dùng
       </button>
-      {open && <UserExportDialog onClose={close} />}
+      {open && <UserExportDialog onClose={close} onExported={onExported} />}
     </div>
   );
 }

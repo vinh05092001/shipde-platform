@@ -180,8 +180,11 @@ function SignedInHistory({ token }: { token: string }) {
           </select>
         </label>
         <div className="flex flex-wrap gap-2">
-          {options.includes('users') && <UserExportButton onClose={refresh} />}
-          {options.includes('warehouses') && <WarehouseExportButton onClose={refresh} />}
+          {/* The history refreshes as soon as an export job exists, and again on close. */}
+          {options.includes('users') && <UserExportButton onClose={refresh} onExported={refresh} />}
+          {options.includes('warehouses') && (
+            <WarehouseExportButton onClose={refresh} onExported={refresh} />
+          )}
         </div>
       </div>
       <HistoryResults key={`${resource}:${revision}`} resource={resource} token={token} />
