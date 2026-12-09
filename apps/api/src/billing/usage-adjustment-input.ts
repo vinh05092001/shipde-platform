@@ -23,7 +23,7 @@ const hasControl = (text: string) =>
  * silently rewritten, so the operator sees it and rewrites the note.
  */
 const CREDENTIAL_SHAPE =
-  /(?:password|passwd|secret|token|api_?key|access_?key|private_?key|api_?account|credential)["']?\s*[:=]|\bbearer\s+\S|[a-z][a-z0-9+.-]*:\/\/[^\s/@]*:[^\s/@]*@/i;
+  /(?:password|passwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|api[_-]?account|credential|auth(?:orization)?)[\w-]*["']?\s*[:=]|\bbearer\s+\S|[a-z][a-z0-9+.-]*:\/\/[^\s/@]*:[^\s/@]*@/i;
 /**
  * Review 7d17: refuse on the shape of a credential (a secret keyword followed by `:` or `=`, quoted or
  * not, a bearer token, or a URI with a user:password part) rather than on whether the log redactor

@@ -277,6 +277,9 @@ test('AC-BIL-02-09 closed body fields are named without echo; malformed or large
     // Review 7d17 P1: a leading space inside the quoted value must not slip through.
     'Pasted config {"password":" hunter2hunter2"} from the shop',
     'Shop wrote secret = hunter2hunter2 in the ticket',
+    // Review 6acd P1s: hyphenated header names and JSON fields that only contain a secret word.
+    'Shop pasted X-API-Key: k-999-hunter2 by mistake',
+    'Log had {"access_token":"abc123hunter2"} inside',
   ]) {
     assert.deepEqual(
       fields(() => adjustmentInput({ ...waive, note }, KEY)),
@@ -344,4 +347,6 @@ test('Review cb1b P2: a 500-code-point note of four-byte characters fits the bod
 test('Review 7d17: log redaction keeps masking the whole unquoted value', () => {
   assert.equal(redactSensitiveData("password=demo'example"), 'password=[REDACTED]');
   assert.equal(redactSensitiveData('{"password": " example"}'), '{"password": "[REDACTED]"}');
+  assert.equal(redactSensitiveData('{"access_token":"abc"}'), '{"access_token":"[REDACTED]"}');
+  assert.equal(redactSensitiveData('X-API-Key: k-999'), 'X-API-Key: [REDACTED]');
 });
