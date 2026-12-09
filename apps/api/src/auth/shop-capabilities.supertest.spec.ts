@@ -51,6 +51,9 @@ async function session(merchant: string | null, role: RoleEnum) {
       device_id: 'capability-fixture',
       session_token_hash: createHash('sha256').update(token).digest('hex'),
       expires_at: new Date(Date.now() + 3600000),
+      // FEAT-AUTH-05: admin routes require an MFA-level session (#1415).
+      auth_assurance: 'MFA',
+      mfa_verified_at: new Date(),
     },
   });
   return token;

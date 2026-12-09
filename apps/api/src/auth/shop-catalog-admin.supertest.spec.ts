@@ -46,6 +46,8 @@ async function session(merchant: string | null, role: RoleEnum) {
       expires_at: new Date(Date.now() + 3600000),
       last_active_at: new Date(),
       status: 'ACTIVE',
+      // FEAT-AUTH-05: admin routes require an MFA-level session (#1415).
+      auth_assurance: 'MFA',
       mfa_verified_at: new Date(),
     },
   });
