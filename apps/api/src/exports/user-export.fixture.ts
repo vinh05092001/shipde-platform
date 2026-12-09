@@ -1,6 +1,10 @@
 import { ExportsService } from './exports.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { RbacService } from '../rbac/rbac.service';
+import { capabilityStore } from '../auth/capability-store.fixture';
+
+/** FEAT-ADM-06: every capability on unless a test disables one. */
+export const capabilities = capabilityStore();
 
 const actor = { userId: 'u-1', merchantId: 'shop-a', role: 'OWNER' };
 const dto = { resource: 'users', format: 'csv' } as const;
@@ -37,6 +41,7 @@ export function fixture(permissions: string[]) {
         (!where.status || user.status === where.status)
     );
   const db = {
+    productCapability: capabilities,
     user: {
       count: (query: Parameters<typeof inTenant>[0]) => inTenant(query).length,
       findMany: inTenant,

@@ -13,6 +13,7 @@ import { RbacService } from '../rbac/rbac.service';
 import { ALLOCATE_PERMISSION } from './bank-matches.service';
 import { matchNotFound } from './match-list-input';
 import type { UnlinkInput, UnlinkReason } from './unlink-input';
+import { requireCapability } from '../auth/capability-gate';
 
 /** D13: the Finance approver grant (as FEAT-BNK-03 D12): Owner and Finance, not Accountant. */
 export const UNLINK_PERMISSIONS = [ALLOCATE_PERMISSION, 'reconciliation:approve_rate_policy'];
@@ -40,6 +41,7 @@ export class UnlinkService {
           await tx.$queryRaw`SELECT id FROM merchants WHERE id = ${merchantId}::uuid FOR NO KEY UPDATE`;
           await this.rbac.lockAndAuthorizeActor(tx, actor, UNLINK_PERMISSIONS);
           await assertSession(tx, actor);
+          await requireCapability(tx, merchantId, 'COD_BANK_RECONCILIATION', actor);
           if (!UUID.test(matchId)) matchNotFound('match_id');
           const id = matchId.toLowerCase();
           const row = await tx.bankReferenceMatch.findFirst({

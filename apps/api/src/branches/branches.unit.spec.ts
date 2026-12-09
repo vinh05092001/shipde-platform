@@ -100,6 +100,7 @@ function createMockPrismaService() {
   const auditLogs: any[] = [];
 
   const mockTx = {
+    shopLimit: { findUnique: async () => null },
     branch: {
       create: async ({ data }: any) => {
         const record = {
@@ -1319,5 +1320,78 @@ describe('FEAT-ORG-02: Branches Unit Test Suite', () => {
       await controller.getBranchById(B1_ID, reqPerm, resFinance);
       assert.strictEqual(statusSet, 200);
     });
+  });
+});
+
+describe('FEAT-ADM-06 D5: branch limit', () => {
+  const owner: ActorContext = { userId: 'u-owner-1', merchantId: 'm-tenant-1', role: 'OWNER' };
+  /** Runs each transaction with a limit row and an active-branch count read from the fixture. */
+  function limited(max_branches: number | null) {
+    const db = createMockPrismaService();
+    const run = db.$transaction;
+    const locks: unknown[] = [];
+    db.$transaction = (async (cb: any) =>
+      run((tx: any) =>
+        cb({
+          ...tx,
+          shopLimit: {
+            findUnique: async () => ({
+              max_active_users: null,
+              max_warehouses: null,
+              max_branches,
+              max_carrier_accounts: null,
+            }),
+          },
+          $executeRaw: async (...args: unknown[]) => (locks.push(args), 1),
+          branch: {
+            ...tx.branch,
+            count: async ({ where }: any) =>
+              where.status
+                ? db.branches.filter(
+                    (b: any) => b.merchant_id === where.merchant_id && b.status === 'ACTIVE'
+                  ).length
+                : tx.branch.count({ where }),
+          },
+        })
+      )) as any;
+    return { db, service: new BranchesService(db as any, undefined as never), locks };
+  }
+  const dto: CreateBranchDto = { name: 'Chi nhánh mới', code: 'new-01' };
+
+  it('create at the limit is 409 SHOP_LIMIT_REACHED with usage and adds nothing', async () => {
+    const { db, service, locks } = limited(2);
+    const before = db.branches.length;
+    await assert.rejects(
+      () => service.createBranch('m-tenant-1', owner, dto, '127.0.0.1', 'corr'),
+      (err: any) => {
+        assert.strictEqual(err.getStatus(), 409);
+        const body = err.getResponse().error;
+        assert.strictEqual(body.code, 'SHOP_LIMIT_REACHED');
+        assert.deepStrictEqual([body.limit_key, body.current, body.limit], ['max_branches', 2, 2]);
+        return true;
+      }
+    );
+    assert.strictEqual(db.branches.length, before);
+    assert.strictEqual(locks.length, 1);
+  });
+
+  it('create below the limit or without one succeeds', async () => {
+    for (const max of [3, null]) {
+      const { service } = limited(max);
+      const res = await service.createBranch('m-tenant-1', owner, dto, '127.0.0.1', 'corr');
+      assert.strictEqual(res.success, true);
+    }
+  });
+
+  it('reactivating an inactive branch takes a slot; a limit lowered below usage blocks it', async () => {
+    const { db, service } = limited(1);
+    db.branches.find((b: any) => b.id === B2_ID).status = 'INACTIVE';
+    await assert.rejects(
+      () => service.activateBranch(B2_ID, 'm-tenant-1', owner, '127.0.0.1', 'corr'),
+      (err: any) => err.getResponse().error.code === 'SHOP_LIMIT_REACHED'
+    );
+    assert.strictEqual(db.branches.find((b: any) => b.id === B2_ID).status, 'INACTIVE');
+    // The existing active branch stays active although usage equals the limit.
+    assert.strictEqual(db.branches.find((b: any) => b.id === B1_ID).status, 'ACTIVE');
   });
 });

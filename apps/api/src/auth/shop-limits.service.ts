@@ -29,7 +29,10 @@ export function limitsCommand(raw: unknown) {
   const limits = {} as ShopLimits;
   for (const key of LIMIT_KEYS) {
     const value = given[key];
-    if (value !== null && (!Number.isInteger(value) || (value as number) < 0 || (value as number) > MAX_LIMIT))
+    if (
+      value !== null &&
+      (!Number.isInteger(value) || (value as number) < 0 || (value as number) > MAX_LIMIT)
+    )
       throw invalid('Hạn mức là số nguyên từ 0 đến 100000, hoặc để trống là không giới hạn');
     limits[key] = value as number | null;
   }

@@ -19,6 +19,7 @@ import { findImport, formatImportDetail } from './import-detail';
 import { promoteImport } from './import-promotion';
 import { ImportWorker } from './import-worker';
 import { listImports, listImportRows, exportIssuesCsv } from './import-queries';
+import { requireCapability } from '../auth/capability-gate';
 const RECOVERY_SWEEP_INTERVAL_MS = 30 * 1000;
 
 @Injectable()
@@ -80,6 +81,8 @@ export class ImportsService implements OnModuleInit, OnModuleDestroy {
     try {
       const result = await this.prisma.$transaction(async (tx) => {
         await tx.$queryRaw`SELECT id FROM merchants WHERE id = ${merchantId}::uuid FOR NO KEY UPDATE`;
+        // FEAT-ADM-06 D4: a new import needs BULK_IMPORT; reading earlier imports never does.
+        await requireCapability(tx, merchantId, 'BULK_IMPORT', actor);
 
         const replay = await findReplay(
           tx,
@@ -205,7 +208,9 @@ export class ImportsService implements OnModuleInit, OnModuleDestroy {
     await this.storageService.discardObject(storagePath);
   }
 
-  promoteImport(id: string, actor: ActorContext, correlationId: string, clientIp?: string) {
+  async promoteImport(id: string, actor: ActorContext, correlationId: string, clientIp?: string) {
+    // FEAT-ADM-06 D4: promotion writes the imported rows, so it needs BULK_IMPORT.
+    await requireCapability(this.prisma, actor.merchantId, 'BULK_IMPORT', actor);
     return promoteImport(this.prisma, this.rbac, id, actor, correlationId, clientIp);
   }
   async getImportDetail(id: string, merchantId: string, correlationId?: string) {
