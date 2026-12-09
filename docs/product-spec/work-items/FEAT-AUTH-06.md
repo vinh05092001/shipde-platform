@@ -197,4 +197,4 @@ AC-SESS-22 follow-up: the original shell failed the browser case for pending ser
 
 ## Security hardening verification
 
-Logout now asks the API to revoke the current server session before local sign-in state is cleared. The wait is bounded to 3 seconds and local state is always cleared, so a dead network never leaves the user signed in (security review P1-a). The sessions list and revoke endpoints use the correlation id normalized by the correlation middleware instead of the raw request header (P1-e). Unit tests cover revoke-then-clear ordering, failure and timeout, and the normalized correlation id; web and API typecheck passed.
+Explicit sign-out in the account menu uses the bounded current-session revocation flow in AC-SESS-22. Automatic logout on a 401 clears local authentication immediately. The AuthProvider regression covers an MFA status request that returns 401 and verifies that the token, user and merchant are cleared without a sessions request. The session controller tests cover propagation of the middleware-normalized correlation ID and generation of a fresh ID when it is absent.

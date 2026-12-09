@@ -500,7 +500,7 @@ export function AppShell({
   defaultOpen: boolean;
   children: React.ReactNode;
 }) {
-  const { isAuthenticated, isHydrating, token, clearLocalSession } = useAuth();
+  const { isAuthenticated, isHydrating, token, logout } = useAuth();
   const logoutInFlight = useRef(false);
   const [logoutPending, setLogoutPending] = useState(false);
   const [logoutUnconfirmed, setLogoutUnconfirmed] = useState(false);
@@ -521,8 +521,7 @@ export function AppShell({
       ).catch(() => false);
       if (isSameSession()) {
         setLogoutUnconfirmed(!revoked);
-        // Already revoked above (or reported unconfirmed); only local state is left to clear.
-        clearLocalSession();
+        logout();
       }
     } finally {
       logoutInFlight.current = false;

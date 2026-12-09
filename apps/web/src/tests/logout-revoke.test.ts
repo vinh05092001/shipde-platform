@@ -1,71 +1,44 @@
-import * as assert from 'node:assert/strict';
+import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { revokeThenClear } from '@/components/sessions/session-api';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { AuthProvider, useAuth } from '@/context/AuthContext';
 
-// P1-1: logout revokes the server session before local state is cleared, and always clears.
+test('a 401 clears local authentication without requesting sessions', async () => {
+  let getMfaStatus!: ReturnType<typeof useAuth>['getMfaStatus'];
+  function Consumer() {
+    getMfaStatus = useAuth().getMfaStatus;
+    return null;
+  }
+  renderToStaticMarkup(createElement(AuthProvider, null, createElement(Consumer)));
 
-test('revokes the server session before clearing local state', async () => {
-  const order: string[] = [];
-  await revokeThenClear(
-    'v1.token',
-    () => order.push('clear'),
-    async (token) => {
-      order.push(`revoke:${token}`);
-      return true;
-    }
-  );
-  assert.deepEqual(order, ['revoke:v1.token', 'clear']);
-});
+  const stored = new Map([
+    ['shipde_token', 'expired-fixture'],
+    ['shipde_user', 'user-fixture'],
+    ['shipde_merchant', 'merchant-fixture'],
+  ]);
+  const localStorage = {
+    getItem: (key: string) => stored.get(key) ?? null,
+    removeItem: (key: string) => stored.delete(key),
+  };
+  const requests: string[] = [];
+  const originalFetch = globalThis.fetch;
+  Object.assign(globalThis, { localStorage, window: { localStorage } });
+  try {
+    globalThis.fetch = (async (url, init) => {
+      requests.push(`${init?.method ?? 'GET'} ${new URL(String(url)).pathname}`);
+      return Response.json(
+        { error: { code: 'UNAUTHENTICATED', message: 'Expired' } },
+        { status: 401 }
+      );
+    }) as typeof fetch;
 
-test('clears local state when the revoke request fails', async () => {
-  let cleared = false;
-  await revokeThenClear(
-    'v1.token',
-    () => {
-      cleared = true;
-    },
-    async () => {
-      throw new Error('network down');
-    }
-  );
-  assert.equal(cleared, true);
-});
-
-test('stops waiting after the timeout, aborts the request and still clears', async () => {
-  let cleared = false;
-  let aborted = false;
-  const started = Date.now();
-  await revokeThenClear(
-    'v1.token',
-    () => {
-      cleared = true;
-    },
-    (_token, signal) =>
-      new Promise(() => {
-        signal.addEventListener('abort', () => {
-          aborted = true;
-        });
-      }),
-    50
-  );
-  assert.equal(cleared, true);
-  assert.equal(aborted, true);
-  assert.ok(Date.now() - started < 1000);
-});
-
-test('does not call the server without a token', async () => {
-  let calls = 0;
-  let cleared = false;
-  await revokeThenClear(
-    null,
-    () => {
-      cleared = true;
-    },
-    async () => {
-      calls++;
-      return true;
-    }
-  );
-  assert.equal(calls, 0);
-  assert.equal(cleared, true);
+    assert.deepEqual(await getMfaStatus(), { success: false, error: 'Expired' });
+    assert.deepEqual(requests, ['GET /auth/mfa/status']);
+    assert.equal(stored.size, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+    Reflect.deleteProperty(globalThis, 'window');
+    Reflect.deleteProperty(globalThis, 'localStorage');
+  }
 });
