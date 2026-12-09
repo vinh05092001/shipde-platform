@@ -10,3 +10,5 @@ bun test ./src/auth/otp-channels.unit.spec.ts
 bun test ./src/auth/verify-status-guard.unit.spec.ts
 bun test ./src/auth/admin-shops.unit.spec.ts
 bun src/auth/admin-shops.supertest.spec.ts
+bun test ./src/auth/login-reset-race.unit.spec.ts
+bun test ./src/auth/verification-provider.unit.spec.ts

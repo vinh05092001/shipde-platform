@@ -54,6 +54,8 @@ async function readOverview(
   actor: OverviewActor,
   query: Record<string, unknown>
 ): Promise<AdminOverview> {
+  // Whole-table counts: a slow plan answers 503 instead of holding the pool (delta review P2-2).
+  await tx.$executeRaw`SET LOCAL statement_timeout = '5s'`;
   const session = await tx.deviceSession.findFirst({
     where: { id: actor.sessionId, user_id: actor.userId },
     select: {

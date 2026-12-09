@@ -41,17 +41,23 @@ test('uses one command after an uncertain result, with no session or referral', 
 
   await page.goto(path);
   await page.getByLabel('Loại yêu cầu').selectOption('DELIVERY_INSTRUCTIONS');
-  const instructions = page.getByLabel('Ghi chú cho lần giao');
+  const instructions = page.getByLabel('Lời nhắn');
   await instructions.fill('  Gọi trước khi giao  ');
   await page.getByRole('button', { name: 'Gửi yêu cầu' }).click();
+  await expect(page.getByRole('region', { name: 'Yêu cầu giao' }).getByRole('alert')).toContainText(
+    'Đã gửi quá nhiều lần'
+  );
+  await expect(instructions).toBeDisabled();
+  await page.route(resource, (route) => route.fulfill({ status: 503, json: {} }));
+  await page.getByRole('button', { name: 'Cập nhật đơn' }).click();
   await expect(
-    page.getByRole('region', { name: 'Yêu cầu giao hàng' }).getByRole('alert')
-  ).toContainText('Đã gửi quá nhiều lần');
+    page.getByRole('alert').filter({ hasText: 'Chưa thể tải hành trình' })
+  ).toBeVisible();
   await expect(instructions).toBeDisabled();
   await page.getByRole('button', { name: 'Thử gửi lại' }).click();
-  await expect(
-    page.getByRole('region', { name: 'Yêu cầu giao hàng' }).getByRole('status')
-  ).toHaveText('Đã ghi nhận yêu cầu. Hãng vận chuyển chưa xác nhận.');
+  await expect(page.getByRole('region', { name: 'Yêu cầu giao' }).getByRole('status')).toHaveText(
+    'Đã ghi nhận yêu cầu. Hãng vận chuyển chưa xác nhận.'
+  );
   await expect(instructions).toHaveValue('');
   expect(sent).toHaveLength(2);
   expect(sent[0].body).toEqual({
@@ -82,18 +88,18 @@ test('uses the requested Vietnam date, handles a carrier refusal, and clears an 
     });
   });
   await page.goto(path);
-  const date = page.getByLabel('Ngày giao mong muốn');
+  const date = page.getByLabel('Ngày giao mới');
   const firstDay = await date.getAttribute('min');
   if (!firstDay) throw new Error('Expected the earliest Vietnam date');
   await date.fill(firstDay);
   await page.getByRole('button', { name: 'Gửi yêu cầu' }).click();
-  await expect(
-    page.getByRole('region', { name: 'Yêu cầu giao hàng' }).getByRole('alert')
-  ).toHaveText('Hãng vận chuyển chưa hỗ trợ yêu cầu này.');
+  await expect(page.getByRole('region', { name: 'Yêu cầu giao' }).getByRole('alert')).toHaveText(
+    'Hãng vận chuyển chưa hỗ trợ yêu cầu này.'
+  );
   await expect(page.getByText('SERVER_INTERNAL')).toHaveCount(0);
   await page.getByRole('button', { name: 'Gửi yêu cầu' }).click();
   await expect(page.getByRole('heading', { name: 'Liên kết không còn hiệu lực' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Yêu cầu giao hàng' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Yêu cầu giao' })).toHaveCount(0);
   await expect(page.getByText(openTracking.tracking_code_masked)).toHaveCount(0);
 });
 
@@ -105,5 +111,5 @@ test('hides the form after a completed shipment', async ({ page }) => {
   );
   await page.goto(path);
   await expect(page.getByRole('heading', { name: 'Đã giao' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Yêu cầu giao hàng' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Yêu cầu giao' })).toHaveCount(0);
 });

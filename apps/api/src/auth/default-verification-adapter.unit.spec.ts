@@ -2,7 +2,7 @@ import type { AppConfig } from '@shipde/config';
 import { Logger } from '@nestjs/common';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DefaultVerificationAdapter } from './default-verification-adapter';
+import { ProviderVerificationAdapter } from './default-verification-adapter';
 
 for (const environment of ['production', 'development']) {
   test(`fallback logs are safe in ${environment}`, async (t) => {
@@ -19,7 +19,7 @@ for (const environment of ['production', 'development']) {
 
     try {
       process.env.NODE_ENV = environment;
-      const res = await new DefaultVerificationAdapter({
+      const res = await new ProviderVerificationAdapter({
         NODE_ENV: environment,
       } as AppConfig).sendVerification({
         channel: 'email',
