@@ -18,7 +18,7 @@ import {
 import { applyServerTimeouts } from './server-timeouts';
 
 const DB = 'postgresql://user:secret@db.internal:5432/shipde?schema=public';
-const ENV = { DATABASE_URL: DB, S3_ACCESS_KEY: 'unit', S3_SECRET_KEY: 'unit' };
+const ENV = { NODE_ENV: 'test', DATABASE_URL: DB, S3_ACCESS_KEY: 'unit', S3_SECRET_KEY: 'unit' };
 
 describe('server limit config (TASK-FOUND-03 hardening)', () => {
   it('uses the documented defaults when nothing is set', () => {
