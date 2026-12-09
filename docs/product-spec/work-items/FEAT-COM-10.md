@@ -14,7 +14,7 @@
 | Assigned author | Codex, operator-assigned local implementation |
 | Difficulty | L3 |
 | Reuse Decision | IN_REPO |
-| Allowed paths | `packages/config/src/{index,delivery,smtp}.ts`, `packages/contracts/src/index.ts`, `apps/api/src/auth/{auth.service,default-verification-adapter,default-verification-adapter.unit.spec,otp-channels,otp-channels.unit.spec}.ts`, `apps/api/src/notifications/{delivery-config,smtp}.unit.spec.ts`, `apps/api/test-manifest/{020-auth-session,110-notifications}.txt`, `apps/worker/src/notifications/notification-email.transport.ts`, `.env.example`, `infra/prod/README.md`, this Work Item, delivery register, feature catalog and traceability matrix |
+| Allowed paths | `packages/config/src/{index,delivery,smtp}.ts`, `packages/contracts/src/index.ts`, `apps/api/src/auth/{auth.service,default-verification-adapter,default-verification-adapter.unit.spec,otp-channels,otp-channels.unit.spec,verification-provider.unit.spec}.ts`, `apps/api/src/notifications/{delivery-config,smtp}.unit.spec.ts`, `apps/api/test-manifest/{020-auth-session,110-notifications}.txt`, `apps/worker/src/notifications/notification-email.transport.ts`, `.env.example`, `infra/prod/README.md`, this Work Item, delivery register, feature catalog and traceability matrix |
 
 ## Source requirements
 
@@ -26,6 +26,9 @@
 - **D2.** A definitive SMTP refusal follows COM-09's failed-attempt policy. A timeout, lost connection or missing provider receipt holds the attempt as UNKNOWN. The API adapter reports success only for an acknowledged submission.
 - **D3.** Follow the configured OTP order for eligible destinations. Login may use another verified contact belonging to the same user. An account-verification OTP stays bound to its original destination. Password resets and email account-verification tokens use SMTP directly. Only OTP templates are supported for phone delivery.
 - **D4.** Post one request per attempted phone channel. Fall through on missing configuration, an unavailable destination or explicit rejection. Stop on acceptance, timeout, ambiguous provider codes or an unreadable response. Use the approved ZNS template parameter `otp` and eSMS customer-care `SmsType=2`. [Zalo Open APIs](https://docs.zaloplatforms.com/open-apis) and [error codes](https://docs.zaloplatforms.com/docs/ZBS/bang-ma-loi) · [eSMS OTP API](https://developers.esms.vn/en/esms-api/send-sms-api/send-otp-customer-care-message) and [error codes](https://developers.esms.vn/en/esms-api/table-of-error-codes)
+- **D5.** Real delivery plugs into the FEAT-AUTH-03 provider check from #1399. `VERIFICATION_DELIVERY_PROVIDER=smtp` selects the SMTP/ZNS/SMS adapter only when `NOTIFICATION_EMAIL_PROVIDER_MODE=smtp` and every SMTP setting is present. Otherwise the API starts, logs one error without values, and answers verification flows with `503 VERIFICATION_UNAVAILABLE`. The development stub is unchanged.
+- **D6.** Every caller reads the adapter's `{ success }` result. Admin shop creation keeps `503 DELIVERY_FAILED` and invitations keep `502 DELIVERY_FAILED`. Forgot password, verification resend, OTP login and registration are anti-enumeration routes. Each one already answers identically for unknown accounts. A refused, ambiguous or thrown send therefore keeps the same public reply. The service logs the error class only. Forgot password writes `AUTH_FORGOT_PASSWORD_DELIVERY_FAILED` instead of `AUTH_FORGOT_PASSWORD_TOKEN_ISSUED`. Resend and OTP login record `delivered: false` in their audit row.
+- **D7.** A phone recipient tries the phone channels first, in their configured relative order. ZNS then SMS applies when the order lists neither, including the `email` default. Email comes last and only for a login OTP to the same user's verified address. An email recipient follows the configured order. Reset links keep the #1398 format, which the web page strips after reading.
 
 ## Allowed paths
 
@@ -40,6 +43,9 @@ The Control table lists the author boundary. The public API, database schema and
 | AC-COM-10-03 | Notifications, verification, password reset and email OTP use the shared SMTP client. | Worker and API bindings, otp-channels.unit.spec.ts |
 | AC-COM-10-04 | Configured ZNS/SMS send the approved OTP payload. Definite failure permits the next eligible channel, while ambiguity stops delivery. | otp-channels.unit.spec.ts |
 | AC-COM-10-05 | Delivery logs exclude full recipients, tokens, OTPs and SMTP credentials. | default-verification-adapter.unit.spec.ts, delivery-config.unit.spec.ts |
+| AC-COM-10-06 | `smtp` is selected only with complete SMTP settings. Otherwise the API fails closed with 503 and the adapter reports success only for an acknowledged submission. | verification-provider.unit.spec.ts |
+| AC-COM-10-07 | Forgot password and resend keep their public reply when delivery fails and audit the failure. | verification-provider.unit.spec.ts |
+| AC-COM-10-08 | Phone recipients use ZNS then SMS before any email fallback, including under the default order. | otp-channels.unit.spec.ts |
 
 ## WHERE
 

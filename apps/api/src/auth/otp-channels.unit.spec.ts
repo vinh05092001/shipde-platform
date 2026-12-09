@@ -138,3 +138,41 @@ test('account verification stays bound to the requested destination; links and t
     assert.equal(emails.at(-1)?.body, m.token || m.link);
   }
 });
+test('a phone recipient uses ZNS then SMS even under the default email-only order', async () => {
+  for (const purpose of ['login_otp', 'account_verification'] as const) {
+    const { delivery, posts, emails } = provider(
+      [{ error: -118 }, { CodeResult: '100', SMSID: 's' }],
+      {
+        ...cfg,
+        OTP_CHANNEL_ORDER: ['email'],
+      }
+    );
+    assert.deepEqual(await delivery.send({ ...login, purpose }, email), {
+      outcome: 'SENT',
+      providerMessageId: 's',
+    });
+    assert.deepEqual(
+      posts.map((p) => new URL(p.url).hostname),
+      ['business.openapi.zalo.me', 'rest.esms.vn']
+    );
+    assert.equal(emails.length, 0);
+  }
+});
+test('a phone login tries phone channels before the verified email, whatever the order says', async () => {
+  const accepted = provider([{ error: 0, data: { msg_id: 'z-id' } }], {
+    ...cfg,
+    OTP_CHANNEL_ORDER: ['email', 'zns', 'sms'],
+  });
+  assert.deepEqual(await accepted.delivery.send(login, email), {
+    outcome: 'SENT',
+    providerMessageId: 'z-id',
+  });
+  assert.equal(accepted.emails.length, 0);
+  const rejected = provider([{ error: -118 }, { CodeResult: '101' }], {
+    ...cfg,
+    OTP_CHANNEL_ORDER: ['email', 'zns', 'sms'],
+  });
+  assert.equal((await rejected.delivery.send(login, email)).outcome, 'SENT');
+  assert.equal(rejected.posts.length, 2);
+  assert.equal(rejected.emails[0]?.to, email);
+});

@@ -817,6 +817,7 @@ export class AuthService {
     await this.rateLimitService.recordResendAttempt(identifier, channel, 60);
 
     // Issue and dispatch new token (storing SHA-256 digest in DB)
+    let delivered = false;
     if (channel === 'email' && user.email) {
       const emailToken = randomBytes(32).toString('hex');
       const hashedToken = this.hashSecret(emailToken);
@@ -830,13 +831,11 @@ export class AuthService {
         },
       });
 
-      if (this.deliveryAdapter) {
-        await this.deliveryAdapter.sendVerification({
-          channel: 'email',
-          recipient: user.email,
-          token: emailToken,
-        });
-      }
+      delivered = await this.deliverAndReport({
+        channel: 'email',
+        recipient: user.email,
+        token: emailToken,
+      });
     } else if (channel === 'phone' && user.phone) {
       const otp = randomInt(100000, 1000000).toString();
       const hashedOtp = this.hashSecret(otp);
@@ -854,16 +853,16 @@ export class AuthService {
         },
       });
 
-      if (this.deliveryAdapter) {
-        await this.deliveryAdapter.sendVerification({
-          channel: 'phone',
-          recipient: user.phone,
-          otp,
-          token: phoneToken,
-        });
-      }
+      delivered = await this.deliverAndReport({
+        channel: 'phone',
+        recipient: user.phone,
+        otp,
+        token: phoneToken,
+      });
     }
 
+    // FEAT-COM-10: a failed send keeps the public reply identical (the unknown-account branch above
+    // also answers SENT); the audit row records whether the provider accepted it.
     await this.logAudit({
       merchantId: user.merchant_id,
       userId: user.id,
@@ -872,6 +871,7 @@ export class AuthService {
       resource: `user:${user.id}`,
       correlationId,
       ipAddress: this.hashIp(clientIp),
+      details: { channel, delivered },
     });
 
     return {
@@ -1043,25 +1043,27 @@ export class AuthService {
       },
     });
 
-    if (this.deliveryAdapter) {
-      const baseUrl = this.config?.FRONTEND_URL || 'http://localhost:3000';
-      await this.deliveryAdapter.sendVerification({
-        channel,
-        recipient: normalizedIdentifier,
-        purpose: 'password_reset',
-        link: `${baseUrl}/reset-password?token=${rawToken}`,
-      });
-    }
+    const baseUrl = this.config?.FRONTEND_URL || 'http://localhost:3000';
+    const delivered = await this.deliverAndReport({
+      channel,
+      recipient: normalizedIdentifier,
+      purpose: 'password_reset',
+      link: `${baseUrl}/reset-password?token=${rawToken}`,
+    });
 
+    // FEAT-COM-10: anti-enumeration route, so a failed send keeps the generic reply and is recorded
+    // in the audit log instead of surfacing as an error only existing accounts could trigger.
     await this.logAudit({
       merchantId: user.merchant_id,
       userId: user.id,
       actor: this.hashIp(clientIp),
-      action: 'AUTH_FORGOT_PASSWORD_TOKEN_ISSUED',
+      action: delivered
+        ? 'AUTH_FORGOT_PASSWORD_TOKEN_ISSUED'
+        : 'AUTH_FORGOT_PASSWORD_DELIVERY_FAILED',
       resource: `user:${user.id}`,
       correlationId,
       ipAddress: this.hashIp(clientIp),
-      details: { channel, expires_at: expiresAt.toISOString() },
+      details: { channel, delivered, expires_at: expiresAt.toISOString() },
     });
 
     return genericResponse;
@@ -1582,14 +1584,14 @@ export class AuthService {
       channel === 'email'
         ? user.phone_verified_at && user.phone
         : user.email_verified_at && user.email;
-    const delivery = await this.deliveryAdapter?.sendVerification(
+    const delivered = await this.deliverAndReport(
       {
         channel,
         recipient: normalized.stored,
         purpose: 'login_otp',
         otp: rawOtp,
       },
-      alternate ?? undefined
+      alternate || undefined
     );
 
     await this.logAudit({
@@ -1600,7 +1602,7 @@ export class AuthService {
       resource: `user:${user.id}`,
       correlationId,
       ipAddress: this.hashIp(clientIp),
-      details: { delivered: delivery?.success === true, channel },
+      details: { delivered, channel },
     });
 
     return genericResponse;
@@ -2116,22 +2118,47 @@ export class AuthService {
    */
   private async deliverQuietly(message: Omit<VerificationMessage, 'sentAt'>): Promise<void> {
     if (!this.deliveryAdapter) return;
+    await this.deliverAndReport(
+      message,
+      undefined,
+      'Registration delivery failed; reply unchanged'
+    );
+  }
+
+  /**
+   * FEAT-COM-10: sends through the adapter and reports whether the provider accepted the message.
+   * A `{ success: false }` result or a thrown provider error is logged (error class only, never the
+   * recipient or secret) and returned as `false`, so callers can record it without changing replies.
+   */
+  private async deliverAndReport(
+    message: Omit<VerificationMessage, 'sentAt'>,
+    verifiedAlternateRecipient?: string,
+    logMessage = 'Verification delivery failed; reply unchanged'
+  ): Promise<boolean> {
+    if (!this.deliveryAdapter) return false;
+    let error = 'DeliveryNotAccepted';
     try {
-      await this.deliveryAdapter.sendVerification(message);
-    } catch (error) {
-      console.error(
-        formatStructuredLog({
-          level: 'error',
-          service: 'api',
-          message: 'Registration delivery failed; reply unchanged',
-          metadata: {
-            channel: message.channel,
-            purpose: message.purpose ?? 'account_verification',
-            error: error instanceof Error ? error.constructor.name : typeof error,
-          },
-        })
+      const result = await this.deliveryAdapter.sendVerification(
+        message,
+        verifiedAlternateRecipient
       );
+      if (result?.success === true) return true;
+    } catch (thrown) {
+      error = thrown instanceof Error ? thrown.constructor.name : typeof thrown;
     }
+    console.error(
+      formatStructuredLog({
+        level: 'error',
+        service: 'api',
+        message: logMessage,
+        metadata: {
+          channel: message.channel,
+          purpose: message.purpose ?? 'account_verification',
+          error,
+        },
+      })
+    );
+    return false;
   }
 
   /**

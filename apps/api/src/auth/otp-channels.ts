@@ -49,14 +49,16 @@ export class VerificationDelivery {
           ? 'Đặt lại mật khẩu Ship Dễ'
           : message.purpose === 'invitation'
             ? 'Lời mời tham gia Ship Dễ'
-            : 'Xác thực tài khoản Ship Dễ';
+            : message.purpose === 'account_exists'
+              ? 'Tài khoản Ship Dễ đã tồn tại'
+              : 'Xác thực tài khoản Ship Dễ';
       return this.mail({ to: message.recipient, subject, body });
     }
     const otp: Otp = { code: message.otp, [message.channel]: message.recipient };
     if (verifiedAlternate && message.purpose === 'login_otp')
       otp[message.channel === 'email' ? 'phone' : 'email'] = verifiedAlternate;
     let result = unavailable;
-    for (const name of this.config.OTP_CHANNEL_ORDER ?? ['email']) {
+    for (const name of this.channelOrder(message.channel)) {
       try {
         result = await this.channels[name].send(otp);
       } catch {
@@ -65,6 +67,20 @@ export class VerificationDelivery {
       if (result.outcome === 'UNKNOWN' || result.outcome === 'SENT') break;
     }
     return result;
+  }
+
+  /**
+   * FEAT-COM-10 D3: a phone recipient uses the phone channels first, in their configured relative
+   * order (ZNS then SMS when the order names neither, e.g. the `email` default), and only then
+   * email, which is eligible only for a login OTP to the same user's verified address. An email
+   * recipient follows the configured order, which always includes its own email channel.
+   */
+  private channelOrder(primary: VerificationMessage['channel']): OtpChannelName[] {
+    const order = this.config.OTP_CHANNEL_ORDER ?? ['email'];
+    const phone = order.filter((name) => name !== 'email');
+    if (primary === 'phone')
+      return [...(phone.length ? phone : (['zns', 'sms'] as const)), 'email'];
+    return order.includes('email') ? order : ['email', ...order];
   }
 
   private async phoneOtp(channel: 'zns' | 'sms', otp: Otp): Promise<DeliveryResult> {
