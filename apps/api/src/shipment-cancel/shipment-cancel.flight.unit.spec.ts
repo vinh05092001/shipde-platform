@@ -206,6 +206,31 @@ test('AC-CAR-13-10: an unsupported J&T cancel lookup records manual action witho
   assert.equal(cancel.mock.callCount(), 0);
 });
 
+for (const carrier_code of ['GHTK', 'GHN', 'VIETTEL_POST', 'JT']) {
+  test(`FEAT-CAR-11 review 2f46: a ${carrier_code} cancel whose lookup is no longer supported goes to manual`, async () => {
+    const writes: string[] = [];
+    const row = { ...request, attempt: 2 };
+    const cancel = mock.fn(async () => ({ kind: 'SUCCEEDED' }));
+    const lookup = mock.fn(async () => ({ kind: 'CANCELLED' }));
+    const svc = service(fakeDb([], recorder(writes, row)), {
+      cancel,
+      lookup,
+      supportsLookup: () => false,
+    });
+    (svc as unknown as { begin: () => unknown }).begin = async () => ({
+      ...plan,
+      kind: 'RECONCILE',
+      request: row,
+      target: { ...plan.target, carrier_code },
+    });
+    const answered = await svc.cancel(actor, S, body, key, R);
+    assert.equal(answered.data.status, 'MANUAL_REQUIRED');
+    assert.deepEqual(writes, ['PENDING->MANUAL_REQUIRED']);
+    assert.equal(lookup.mock.callCount(), 0);
+    assert.equal(cancel.mock.callCount(), 0);
+  });
+}
+
 test('D6: a same-key retry while the first call is in flight sends nothing', async () => {
   const log: string[] = [];
   const svc = service(fakeDb(log, { lock: () => [{ current_status: 'PICKING' }] }), {});

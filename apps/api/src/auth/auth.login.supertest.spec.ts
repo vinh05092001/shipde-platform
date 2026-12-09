@@ -15,6 +15,8 @@ import { RoleEnum } from '@prisma/client';
 import { AppModule } from '../app.module';
 import { PrismaService } from '../prisma/prisma.service';
 import { RateLimitService } from './rate-limit.service';
+import { AuthController } from './auth.controller';
+import { AuthService } from './auth.service';
 import { VERIFICATION_ADAPTER } from './auth.tokens';
 import { APP_CONFIG } from '../config.token';
 import { AppConfig } from '@shipde/config';
@@ -135,7 +137,12 @@ async function runAuthLoginSupertestSuite() {
   await app.init();
 
   const prisma = app.get(PrismaService);
-  const rateLimitService = app.get(RateLimitService);
+  // Take the limiter the auth routes actually use (AuthController's AuthService), so a module that
+  // provides its own RateLimitService can never make these resets miss.
+  const authService = (app.get(AuthController) as unknown as { authService: AuthService })
+    .authService;
+  const rateLimitService = (authService as unknown as { rateLimitService: RateLimitService })
+    .rateLimitService;
 
   const dbStatus =
     process.env.TEST_FORCE_READINESS === 'down' ? 'down' : await prisma.checkReadiness();
@@ -204,7 +211,7 @@ async function runAuthLoginSupertestSuite() {
     console.log('[TEST 1 / AC-AUTH-01-01] Password login with email returns AUTHENTICATED session');
     const res1 = await request(app.getHttpServer())
       .post('/auth/login')
-      .set('x-forwarded-for', ipFor(1))
+      .set('x-real-ip', ipFor(1))
       .send({ identifier: OWNER_EMAIL, password: TEST_PASSWORD })
       .expect(200);
     collectedBodies.push(res1.body);
@@ -246,7 +253,7 @@ async function runAuthLoginSupertestSuite() {
     console.log('[TEST 2 / AC-AUTH-01-02] Password login with VN phone identifier');
     const res2 = await request(app.getHttpServer())
       .post('/auth/login')
-      .set('x-forwarded-for', ipFor(2))
+      .set('x-real-ip', ipFor(2))
       .send({ identifier: OWNER_PHONE, password: TEST_PASSWORD })
       .expect(200);
     collectedBodies.push(res2.body);
@@ -271,12 +278,12 @@ async function runAuthLoginSupertestSuite() {
     console.log('[TEST 3 / AC-AUTH-01-03] Anti-enumeration: identical INVALID_CREDENTIALS shape');
     const res3a = await request(app.getHttpServer())
       .post('/auth/login')
-      .set('x-forwarded-for', ipFor(3))
+      .set('x-real-ip', ipFor(3))
       .send({ identifier: OWNER_EMAIL, password: 'WrongPassword123!' })
       .expect(401);
     const res3b = await request(app.getHttpServer())
       .post('/auth/login')
-      .set('x-forwarded-for', ipFor(3))
+      .set('x-real-ip', ipFor(3))
       .send({ identifier: `ghost.${testSuffix}@shipde.vn`, password: 'Whatever123!' })
       .expect(401);
     collectedBodies.push(res3a.body, res3b.body);
@@ -293,7 +300,7 @@ async function runAuthLoginSupertestSuite() {
     console.log('[TEST 4 / AC-AUTH-01-04] pending_verification user is blocked with next action');
     const res4 = await request(app.getHttpServer())
       .post('/auth/login')
-      .set('x-forwarded-for', ipFor(4))
+      .set('x-real-ip', ipFor(4))
       .send({ identifier: PENDING_EMAIL, password: TEST_PASSWORD })
       .expect(403);
     collectedBodies.push(res4.body);
@@ -326,7 +333,7 @@ async function runAuthLoginSupertestSuite() {
       const user = await createStatusUser(gate.status, email, phone);
       const res = await request(app.getHttpServer())
         .post('/auth/login')
-        .set('x-forwarded-for', ipFor(5 + i))
+        .set('x-real-ip', ipFor(5 + i))
         .send({ identifier: email, password: TEST_PASSWORD })
         .expect(403);
       collectedBodies.push(res.body);
@@ -358,7 +365,7 @@ async function runAuthLoginSupertestSuite() {
     for (let attempt = 1; attempt <= 5; attempt++) {
       const res = await request(app.getHttpServer())
         .post('/auth/login')
-        .set('x-forwarded-for', ipFor(8))
+        .set('x-real-ip', ipFor(8))
         .send({ identifier: OPS_EMAIL, password: `Wrong${attempt}Password!` })
         .expect(401);
       collectedBodies.push(res.body);
@@ -366,7 +373,7 @@ async function runAuthLoginSupertestSuite() {
     }
     const res6locked = await request(app.getHttpServer())
       .post('/auth/login')
-      .set('x-forwarded-for', ipFor(8))
+      .set('x-real-ip', ipFor(8))
       .send({ identifier: OPS_EMAIL, password: 'WrongFinal!' })
       .expect(429);
     collectedBodies.push(res6locked.body);
@@ -383,7 +390,7 @@ async function runAuthLoginSupertestSuite() {
     console.log('[TEST 7 / AC-AUTH-01-07] Missing identifier/password return 400 VALIDATION_ERROR');
     const res7a = await request(app.getHttpServer())
       .post('/auth/login')
-      .set('x-forwarded-for', ipFor(9))
+      .set('x-real-ip', ipFor(9))
       .send({ password: TEST_PASSWORD })
       .expect(400);
     collectedBodies.push(res7a.body);
@@ -394,7 +401,7 @@ async function runAuthLoginSupertestSuite() {
     );
     const res7b = await request(app.getHttpServer())
       .post('/auth/login')
-      .set('x-forwarded-for', ipFor(9))
+      .set('x-real-ip', ipFor(9))
       .send({ identifier: OWNER_EMAIL })
       .expect(400);
     collectedBodies.push(res7b.body);
@@ -411,7 +418,7 @@ async function runAuthLoginSupertestSuite() {
     console.log('[TEST 8 / AC-AUTH-01-08] OTP login disabled by default config');
     const res8 = await request(app.getHttpServer())
       .post('/auth/login/otp/request')
-      .set('x-forwarded-for', ipFor(10))
+      .set('x-real-ip', ipFor(10))
       .send({ identifier: OWNER_EMAIL })
       .expect(403);
     collectedBodies.push(res8.body);
@@ -430,7 +437,7 @@ async function runAuthLoginSupertestSuite() {
     mockDeliveryAdapter.clear();
     const res9 = await request(app.getHttpServer())
       .post('/auth/login/otp/request')
-      .set('x-forwarded-for', ipFor(11))
+      .set('x-real-ip', ipFor(11))
       .send({ identifier: OWNER_PHONE })
       .expect(200);
     collectedBodies.push(res9.body);
@@ -466,7 +473,7 @@ async function runAuthLoginSupertestSuite() {
     console.log('[TEST 10 / AC-AUTH-01-10] Correct OTP verify issues session; replay is consumed');
     const res10 = await request(app.getHttpServer())
       .post('/auth/login/otp/verify')
-      .set('x-forwarded-for', ipFor(11))
+      .set('x-real-ip', ipFor(11))
       .send({ identifier: OWNER_PHONE, otp: rawOtp9 })
       .expect(200);
     collectedBodies.push(res10.body);
@@ -489,7 +496,7 @@ async function runAuthLoginSupertestSuite() {
 
     const res10replay = await request(app.getHttpServer())
       .post('/auth/login/otp/verify')
-      .set('x-forwarded-for', ipFor(11))
+      .set('x-real-ip', ipFor(11))
       .send({ identifier: OWNER_PHONE, otp: rawOtp9 })
       .expect(410);
     collectedBodies.push(res10replay.body);
@@ -505,7 +512,7 @@ async function runAuthLoginSupertestSuite() {
     mockDeliveryAdapter.clear();
     const res11 = await request(app.getHttpServer())
       .post('/auth/login/otp/request')
-      .set('x-forwarded-for', ipFor(12))
+      .set('x-real-ip', ipFor(12))
       .send({ identifier: OPS_EMAIL })
       .expect(200);
     collectedBodies.push(res11.body);
@@ -516,7 +523,7 @@ async function runAuthLoginSupertestSuite() {
     for (let attempt = 1; attempt <= 4; attempt++) {
       const res = await request(app.getHttpServer())
         .post('/auth/login/otp/verify')
-        .set('x-forwarded-for', ipFor(12))
+        .set('x-real-ip', ipFor(12))
         .send({ identifier: OPS_EMAIL, otp: `00000${attempt}` })
         .expect(400);
       collectedBodies.push(res.body);
@@ -524,7 +531,7 @@ async function runAuthLoginSupertestSuite() {
     }
     const res11lock = await request(app.getHttpServer())
       .post('/auth/login/otp/verify')
-      .set('x-forwarded-for', ipFor(12))
+      .set('x-real-ip', ipFor(12))
       .send({ identifier: OPS_EMAIL, otp: '000005' })
       .expect(429);
     collectedBodies.push(res11lock.body);
@@ -541,7 +548,7 @@ async function runAuthLoginSupertestSuite() {
     await rateLimitService.resetOtpAttempts(OPS_EMAIL);
     const res11correct = await request(app.getHttpServer())
       .post('/auth/login/otp/verify')
-      .set('x-forwarded-for', ipFor(12))
+      .set('x-real-ip', ipFor(12))
       .send({ identifier: OPS_EMAIL, otp: rawOtp11 })
       .expect(410);
     collectedBodies.push(res11correct.body);
@@ -555,7 +562,7 @@ async function runAuthLoginSupertestSuite() {
     mockDeliveryAdapter.clear();
     const res12req = await request(app.getHttpServer())
       .post('/auth/login/otp/request')
-      .set('x-forwarded-for', ipFor(13))
+      .set('x-real-ip', ipFor(13))
       .send({ identifier: ACCOUNTANT_EMAIL })
       .expect(200);
     collectedBodies.push(res12req.body);
@@ -568,7 +575,7 @@ async function runAuthLoginSupertestSuite() {
     });
     const res12expired = await request(app.getHttpServer())
       .post('/auth/login/otp/verify')
-      .set('x-forwarded-for', ipFor(13))
+      .set('x-real-ip', ipFor(13))
       .send({ identifier: ACCOUNTANT_EMAIL, otp: rawOtp12 })
       .expect(410);
     collectedBodies.push(res12expired.body);
@@ -591,14 +598,14 @@ async function runAuthLoginSupertestSuite() {
     mockDeliveryAdapter.clear();
     const res12req2 = await request(app.getHttpServer())
       .post('/auth/login/otp/request')
-      .set('x-forwarded-for', ipFor(13))
+      .set('x-real-ip', ipFor(13))
       .send({ identifier: invalidEmail })
       .expect(200);
     collectedBodies.push(res12req2.body);
     assert.strictEqual(res12req2.body.data.status, 'OTP_SENT');
     const res12invalid = await request(app.getHttpServer())
       .post('/auth/login/otp/verify')
-      .set('x-forwarded-for', ipFor(13))
+      .set('x-real-ip', ipFor(13))
       .send({ identifier: invalidEmail, otp: '000000' })
       .expect(400);
     collectedBodies.push(res12invalid.body);
@@ -612,12 +619,12 @@ async function runAuthLoginSupertestSuite() {
     mockDeliveryAdapter.clear();
     const res13a = await request(app.getHttpServer())
       .post('/auth/login/otp/request')
-      .set('x-forwarded-for', ipFor(14))
+      .set('x-real-ip', ipFor(14))
       .send({ identifier: PENDING_EMAIL })
       .expect(200);
     const res13b = await request(app.getHttpServer())
       .post('/auth/login/otp/request')
-      .set('x-forwarded-for', ipFor(14))
+      .set('x-real-ip', ipFor(14))
       .send({ identifier: `nobody.${testSuffix}@shipde.vn` })
       .expect(200);
     for (const res of [res13a, res13b]) {

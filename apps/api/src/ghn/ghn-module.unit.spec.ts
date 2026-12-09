@@ -29,7 +29,9 @@ import {
 import { CARRIER_PROBE } from '../carrier-accounts/carrier-probe';
 import { GhnLabelGateway } from './ghn-gateways';
 import type { GhnClient } from './ghn-client';
-import { CARRIER_LABEL_DOCUMENT_ACTIVE, ghnLabelGateway } from './ghn.module';
+import { CARRIER_LABEL_DOCUMENT_ACTIVE, carrierLabelGateway, ghnLabelGateway } from './ghn.module';
+import type { JtClient } from '../jt/jt-client';
+import type { GhtkClient } from '../ghtk/ghtk-client';
 import { fixture, SHIPMENT } from '../labels/label.unit-support';
 
 for (const mode of ['live', 'disabled', 'mock']) {
@@ -44,7 +46,7 @@ for (const mode of ['live', 'disabled', 'mock']) {
       ],
     })
       .overrideProvider(APP_CONFIG)
-      .useValue({ CARRIER_MODE: mode })
+      .useValue({ CARRIER_MODE: mode, GHTK_CLIENT_SOURCE: 'test-platform' })
       .overrideProvider(PrismaService)
       .useValue({})
       .compile();
@@ -58,12 +60,20 @@ for (const mode of ['live', 'disabled', 'mock']) {
         const gateway = module.get(token);
         assert.equal(gateway instanceof disabled, mode !== 'live');
         assert.equal(gateway[supports]('GHN'), mode === 'live');
-        assert.equal(gateway[supports]('GHTK'), false);
+        assert.equal(gateway[supports]('GHTK'), mode === 'live' && supports !== 'supportsUpdate');
+        assert.equal(gateway[supports]('JT'), false);
       }
       // D6: the GHN label document stays off in every mode until FEAT-LBL-01 Slice C.
       const label: CarrierLabelGateway = module.get(CARRIER_LABEL_GATEWAY);
       assert.equal(label.supportsLabel('GHN'), false);
+      assert.equal(label.supportsLabel('GHTK'), false);
       assert.ok(label instanceof UnconfirmedLabelGateway);
+      if (mode === 'live') {
+        // FEAT-CAR-11: GHTK's origin environment and configuration are known before the claim.
+        const create = module.get(CARRIER_CREATE_GATEWAY);
+        assert.equal(create.environmentFor('GHTK'), 'sandbox');
+        assert.equal(create.configurationIssue('GHTK'), undefined);
+      }
       assert.equal(module.get(CARRIER_PROBE).canProbe('sandbox'), mode === 'live');
       assert.equal(module.get(CARRIER_PROBE).canProbe('production'), false);
     } finally {
@@ -124,4 +134,33 @@ test('AC-CAR-10-08 a printer without pii:unmask gets the masked normalized label
   assert.equal(ghn.calls.length, 0);
   assert.deepEqual(f.checks, []);
   assert.equal(f.reads.includes('account'), false);
+});
+
+test('FEAT-CAR-11 a live GHTK label is never asked while the switch is off; switched on it dispatches', async () => {
+  const calls: string[] = [];
+  const ghtk = {
+    configurationError: undefined,
+    label: async (r: { tracking_code: string }) => {
+      calls.push(r.tracking_code);
+      return { kind: 'NOT_SENT' };
+    },
+  } as unknown as GhtkClient;
+  const jt = { configured: false } as unknown as JtClient;
+  const ghn = printingClient().client;
+  const off = carrierLabelGateway(ghn, jt, CARRIER_LABEL_DOCUMENT_ACTIVE, { ghtk });
+  assert.equal(off.supportsLabel('GHTK'), false);
+  assert.ok(off instanceof UnconfirmedLabelGateway);
+  const on = carrierLabelGateway(ghn, jt, true, { ghtk });
+  assert.equal(on.supportsLabel('GHTK'), true);
+  await on.getLabel(
+    { carrier_code: 'GHTK', tracking_code: 'S1.AB.1234' } as never,
+    AbortSignal.timeout(1000)
+  );
+  assert.deepEqual(calls, ['S1.AB.1234']);
+  const unconfigured = { ...ghtk, configurationError: 'missing partner code' } as GhtkClient;
+  assert.equal(
+    carrierLabelGateway(ghn, jt, true, { ghtk: unconfigured }).supportsLabel('GHTK'),
+    false
+  );
+  assert.equal(carrierLabelGateway(ghn, jt, true).supportsLabel('GHTK'), false);
 });

@@ -109,7 +109,8 @@ test('AC-SHP-06-04: reconciliation reads the carrier state and never resends', a
   assert.deepEqual(calls.splice(0), ['lookup']);
   assert.equal((await run(gateway({ kind: 'weird' }))).kind, 'OUTCOME_UNKNOWN');
   assert.deepEqual(calls.splice(0), ['lookup']);
-  assert.equal((await run(gateway({ kind: 'CANCELLED' }, false))).kind, 'OUTCOME_UNKNOWN');
+  // FEAT-CAR-11 review 2f46: a lookup that can no longer be made hands off to a person.
+  assert.equal((await run(gateway({ kind: 'CANCELLED' }, false))).kind, 'LOOKUP_UNSUPPORTED');
   assert.deepEqual(calls.splice(0), []);
 });
 

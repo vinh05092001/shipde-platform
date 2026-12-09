@@ -73,5 +73,5 @@ export async function boundedBytes(res: Response, max: number): Promise<Buffer |
     }
     chunks.push(value);
   }
-  return Buffer.concat(chunks);
+  return Buffer.concat(chunks, size);
 }

@@ -23,6 +23,7 @@ import { CAN_SERVICE_TEST, VerificationQueue } from './verification-queue';
     ConnectQueueConsumer,
     {
       provide: CAN_SERVICE_TEST,
+      // Queue only accounts this consumer can authenticate in the selected environment.
       useFactory: (consumer: ConnectQueueConsumer) => (carrierCode: string, environment: string) =>
         consumer.canServiceCarrier(carrierCode, environment),
       inject: [ConnectQueueConsumer],

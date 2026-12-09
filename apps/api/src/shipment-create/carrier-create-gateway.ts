@@ -32,6 +32,15 @@ export interface CarrierCreateRequest {
     ward: string | null;
     address_line: string;
   }> | null;
+  /** GHTK pickup: the order's origin warehouse, resolved again for every attempt (FEAT-CAR-11 D2). */
+  pickup?: Readonly<{
+    contact_name: string;
+    contact_phone: string;
+    address_line: string;
+    ward: string | null;
+    district: string;
+    city: string;
+  }> | null;
   recipient?: Readonly<{
     recipient_name: string;
     recipient_phone: string;

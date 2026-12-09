@@ -48,9 +48,11 @@ export async function recordProbeEvidence(
   target: { merchant_id: string; account_id: string; environment: string | null },
   command_id: string,
   observed_at: Date,
-  result: TestResult
+  result: TestResult,
+  carrier: string
 ) {
   for (const evidence of connectionEvidence(result)) {
+    if (carrier === 'GHTK' && evidence.capability !== 'AUTHENTICATE') continue;
     await registry.record(
       {
         ...evidence,

@@ -15,7 +15,7 @@ export type ClaimedConnect = {
   version: number;
   /** Claims of this request so far, this one included. */
   attempts: number;
-  carrier_code: 'GHN' | 'VIETTEL_POST';
+  carrier_code: 'GHN' | 'GHTK' | 'VIETTEL_POST';
   environment: string;
 };
 

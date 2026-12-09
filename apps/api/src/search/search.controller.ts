@@ -19,8 +19,10 @@ import { RbacService } from '../rbac/rbac.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { normalizeCorrelationId } from '@shipde/config';
 import { extractClientIp } from '../utils/ip.util';
+import { ThrottleBucket } from '../throttle/throttle.policy';
 
 @Controller(['api/v1/search', 'search'])
+@ThrottleBucket('list')
 @UseGuards(RbacSeedGuard, SessionGuard, PermissionsGuard)
 @UseFilters(CanonicalExceptionFilter)
 export class SearchController {
