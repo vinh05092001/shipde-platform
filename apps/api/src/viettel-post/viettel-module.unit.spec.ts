@@ -11,10 +11,16 @@ import { test } from 'node:test';
 import { Test } from '@nestjs/testing';
 import { APP_CONFIG } from '../config.token';
 import { PrismaService } from '../prisma/prisma.service';
-import { GhnModule } from '../ghn/ghn.module';
+import { GhnClient } from '../ghn/ghn-client';
+import { CARRIER_LABEL_DOCUMENT_ACTIVE, GhnModule, carrierLabelGateway } from '../ghn/ghn.module';
+import { JtClient } from '../jt/jt-client';
 import { CARRIER_CREATE_GATEWAY } from '../shipment-create/carrier-create-gateway';
 import { CARRIER_CANCEL_GATEWAY } from '../shipment-cancel/cancel-gateway';
-import { CARRIER_LABEL_GATEWAY } from '../labels/label-carrier-gateway';
+import {
+  CARRIER_LABEL_GATEWAY,
+  type CarrierLabelRequest,
+  UnconfirmedLabelGateway,
+} from '../labels/label-carrier-gateway';
 import { CARRIER_PROBE } from '../carrier-accounts/carrier-probe';
 
 for (const mode of ['live', 'disabled', 'mock']) {
@@ -29,13 +35,22 @@ for (const mode of ['live', 'disabled', 'mock']) {
       for (const [token, method] of [
         [CARRIER_CREATE_GATEWAY, 'supportsCreate'],
         [CARRIER_CANCEL_GATEWAY, 'supportsCancel'],
-        [CARRIER_LABEL_GATEWAY, 'supportsLabel'],
       ] as const) {
         const port = app.get(token);
         assert.equal(port[method]('VIETTEL_POST'), mode === 'live');
         assert.equal(port[method]('GHN'), mode === 'live');
         assert.equal(port[method]('JT'), false);
       }
+      // D9: the live label document stays behind the shared switch, which is off.
+      assert.equal(CARRIER_LABEL_DOCUMENT_ACTIVE, false);
+      assert.ok(app.get(CARRIER_LABEL_GATEWAY) instanceof UnconfirmedLabelGateway);
+      // D10: the create eligibility check reads the Viettel Post connector's own environment.
+      const create = app.get(CARRIER_CREATE_GATEWAY);
+      assert.equal(
+        create.environmentFor?.('VIETTEL_POST'),
+        mode === 'live' ? 'sandbox' : undefined
+      );
+      assert.equal(create.configurationIssue?.('VIETTEL_POST'), undefined);
       assert.equal(app.get(CARRIER_PROBE).canProbe('sandbox', 'VIETTEL_POST'), mode === 'live');
       assert.equal(app.get(CARRIER_PROBE).canProbe('production', 'VIETTEL_POST'), false);
     } finally {
@@ -64,7 +79,7 @@ test('a queued inventory probe activates its own account and the live port uses 
       return Response.json({
         status: 200,
         error: false,
-        data: path.endsWith('/listInventory') ? [{ groupaddressId: 21 }] : true,
+        data: path.endsWith('/listInventory') ? [{ groupaddressId: 21 }] : null,
       });
     }
   );
@@ -142,4 +157,34 @@ test('a queued inventory probe activates its own account and the live port uses 
     await app.close();
     await local.close();
   }
+});
+
+test('D9: with the label switch on, the label port dispatches Viettel Post to its own client', async () => {
+  const labels: string[] = [];
+  const vtp = {
+    label: async (r: CarrierLabelRequest) => {
+      labels.push(r.tracking_code);
+      return { kind: 'NOT_SENT' };
+    },
+  } as unknown as ViettelPostClient;
+  const ghn = {} as GhnClient;
+  const jt = { configured: false } as JtClient;
+  const request = {
+    merchant_id: randomUUID(),
+    carrier_account_id: randomUUID(),
+    carrier_code: 'VIETTEL_POST',
+    environment: 'sandbox',
+    tracking_code: 'VTP123',
+  } as CarrierLabelRequest;
+  const signal = new AbortController().signal;
+  const off = carrierLabelGateway(ghn, jt, false, vtp);
+  assert.ok(off instanceof UnconfirmedLabelGateway);
+  const on = carrierLabelGateway(ghn, jt, true, vtp);
+  assert.equal(on.supportsLabel('VIETTEL_POST'), true);
+  await on.getLabel(request, signal);
+  assert.deepEqual(labels, ['VTP123']);
+  const without = carrierLabelGateway(ghn, jt, true);
+  assert.equal(without.supportsLabel('VIETTEL_POST'), false);
+  assert.deepEqual(await without.getLabel(request, signal), { kind: 'NOT_SENT' });
+  assert.deepEqual(labels, ['VTP123']);
 });

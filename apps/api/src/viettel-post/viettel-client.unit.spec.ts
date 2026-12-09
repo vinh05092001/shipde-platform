@@ -173,9 +173,15 @@ test('cancel posts type 4 once and classifies HTTP and VTP outcomes without expo
   for (const [reply, expected] of [
     [ok(null), { kind: 'SUCCEEDED' }],
     [ok({ ORDER_NUMBER: 'another' }), { kind: 'OUTCOME_UNKNOWN' }],
+    // D7: only `data: null` or this waybill's row acknowledges the cancel.
+    [ok({ ORDER_NUMBER: order.tracking_code }), { kind: 'SUCCEEDED' }],
+    [ok(true), { kind: 'OUTCOME_UNKNOWN' }],
+    [ok([{ ORDER_NUMBER: order.tracking_code }]), { kind: 'OUTCOME_UNKNOWN' }],
+    [Response.json({ status: 200, error: false, message: 'OK' }), { kind: 'OUTCOME_UNKNOWN' }],
+    // D5: an unlisted business refusal may still have applied, so it reconciles.
     [
       Response.json({ status: 400, error: true, message: 'Invalid payment' }),
-      { kind: 'REJECTED', failure_code: 'CARRIER_REJECTED' },
+      { kind: 'OUTCOME_UNKNOWN' },
     ],
     [
       Response.json({ status: 401, error: true, message: token }),
@@ -266,5 +272,44 @@ test('HTML, invalid, oversized and credential-bearing reports take the normalize
       normalizeCarrierLabel(await f.client.label(order, signal), order.tracking_code),
       null
     );
+  }
+});
+
+test('D5: a createOrder refusal reconciles; a refusal before createOrder is final', async () => {
+  const refusal = () => Response.json({ status: 400, error: true, message: 'Invalid phone' });
+  const sent = fixture([ok([store]), ok([{ MA_DV_CHINH: 'VCN' }]), refusal()]);
+  assert.deepEqual(await sent.client.create(order), { kind: 'OUTCOME_UNKNOWN' });
+  assert.equal(sent.calls.length, 3);
+  const early = fixture([refusal()]);
+  assert.deepEqual(await early.client.create(order), {
+    kind: 'REJECTED',
+    failure_code: 'CARRIER_REJECTED',
+  });
+  assert.equal(early.calls.length, 1);
+  const auth = fixture([
+    ok([store]),
+    ok([{ MA_DV_CHINH: 'VCN' }]),
+    Response.json({ status: 401, error: true, message: 'Token invalid' }),
+  ]);
+  assert.deepEqual(await auth.client.create(order), {
+    kind: 'REJECTED',
+    failure_code: 'CARRIER_AUTH_REQUIRED',
+  });
+});
+
+test('D6: a waybill counts only with our reference echo or none', async () => {
+  for (const [data, expected] of [
+    [{ ORDER_NUMBER: 'VTP123' }, 'SUCCEEDED'],
+    [{ ORDER_NUMBER: 'VTP123', ORDER_REFERENCE: order.client_reference }, 'SUCCEEDED'],
+    [{ ORDER_NUMBER: 'VTP123', ORDER_REFERENCE: 'SD' + '0'.repeat(32) }, 'OUTCOME_UNKNOWN'],
+    [{ ORDER_NUMBER: 'VTP123', ORDER_REFERENCE: null }, 'OUTCOME_UNKNOWN'],
+    [{ ORDER_NUMBER: 'VTP123', ORDER_REFERENCE: '' }, 'OUTCOME_UNKNOWN'],
+    [{ ORDER_NUMBER: 'VTP123', ORDER_REFERENCE: 42 }, 'OUTCOME_UNKNOWN'],
+    [{ ORDER_NUMBER: order.client_reference }, 'OUTCOME_UNKNOWN'],
+  ] as const) {
+    const f = fixture([ok([store]), ok([{ MA_DV_CHINH: 'VCN' }]), ok(data)]);
+    const result = await f.client.create(order);
+    assert.equal(result.kind, expected);
+    if (expected === 'OUTCOME_UNKNOWN') assert.ok(!('waybill_code' in result));
   }
 });

@@ -74,9 +74,17 @@ test('authenticated callbacks received before shipment creation reconcile once a
     });
     await assert.rejects(receive(), { code: 'SERVICE_UNAVAILABLE' });
     assert.deepEqual(await status.byReference(target), { kind: 'FOUND', waybill_code: '12345' });
+    // D8: another shop's account can never answer this lookup, so it goes to MANUAL.
     assert.deepEqual(await status.byReference({ ...target, merchant_id: randomUUID() }), {
-      kind: 'UNKNOWN',
+      kind: 'UNSUPPORTED',
     });
+    // D8: this active account with status webhooks waits for evidence of another reference.
+    assert.deepEqual(
+      await status.byReference({ ...target, client_reference: 'SD' + '0'.repeat(32) }),
+      {
+        kind: 'UNKNOWN',
+      }
+    );
     const order = await db.order.create({
       data: {
         merchant_id: merchant,
@@ -122,7 +130,25 @@ test('reconciliation uses only positive account-scoped evidence and leaves missi
     environment: 'sandbox',
     account: { carrier_code: 'VIETTEL_POST', status: 'ACTIVE', environment: 'sandbox' },
   };
+  const active = true;
+  const decision = { allowed: true };
+  const registry = {
+    check: async () => decision,
+  } as unknown as CapabilityRegistry;
   const db = {
+    $transaction: async (fn: (tx: unknown) => unknown) => fn(db),
+    carrierAccount: {
+      findFirst: async ({ where }: { where: unknown }) => {
+        assert.deepEqual(where, {
+          merchant_id: merchant,
+          id: account,
+          carrier_code: 'VIETTEL_POST',
+          environment: 'sandbox',
+          status: 'ACTIVE',
+        });
+        return active ? { id: account } : null;
+      },
+    },
     viettelPostStatusEvent: {
       groupBy: async ({ where }: { where: unknown }) => {
         assert.deepEqual(where, { ...scope, client_reference: reference });
@@ -134,13 +160,9 @@ test('reconciliation uses only positive account-scoped evidence and leaves missi
       },
     },
   };
-  const status = new ViettelStatus(
-    db as unknown as PrismaService,
-    vault,
-    {} as CapabilityRegistry,
-    'sandbox'
-  );
+  const status = new ViettelStatus(db as unknown as PrismaService, vault, registry, 'sandbox');
   const unknown = { kind: 'UNKNOWN' };
+  const unsupported = { kind: 'UNSUPPORTED' };
   assert.deepEqual(await status.byReference(target), unknown);
   waybills = [{ waybill: '12345' }];
   assert.deepEqual(await status.byReference(target), { kind: 'FOUND', waybill_code: '12345' });
@@ -151,7 +173,32 @@ test('reconciliation uses only positive account-scoped evidence and leaves missi
   assert.deepEqual(await status.detail(target), unknown);
   scans = [{ raw_status: '107', occurred_at: when }];
   assert.deepEqual(await status.detail(target), { kind: 'CANCELLED' });
-  assert.deepEqual(await status.detail({ ...target, environment: 'production' }), unknown);
+  // D8: a lookup in another environment can never be answered here.
+  assert.deepEqual(await status.detail({ ...target, environment: 'production' }), unsupported);
+  assert.deepEqual(await status.byReference({ ...target, environment: 'production' }), unsupported);
   scans.push({ raw_status: '105', occurred_at: when });
   assert.deepEqual(await status.detail(target), unknown);
+});
+
+test('D8: without evidence, an inactive account or a refused status webhook is UNSUPPORTED', async () => {
+  let active = true;
+  let decision: { allowed: boolean; outcome?: string } = { allowed: true };
+  const db = {
+    $transaction: async (fn: (tx: unknown) => unknown) => fn(db),
+    carrierAccount: { findFirst: async () => (active ? { id: account } : null) },
+    viettelPostStatusEvent: { groupBy: async () => [], findMany: async () => [] },
+  };
+  const registry = { check: async () => decision } as unknown as CapabilityRegistry;
+  const status = new ViettelStatus(db as unknown as PrismaService, vault, registry, 'sandbox');
+  assert.deepEqual(await status.byReference(target), { kind: 'UNKNOWN' });
+  assert.deepEqual(await status.detail(target), { kind: 'UNKNOWN' });
+  decision = { allowed: false, outcome: 'TEMPORARILY_UNAVAILABLE' };
+  assert.deepEqual(await status.byReference(target), { kind: 'UNKNOWN' });
+  decision = { allowed: false, outcome: 'UNSUPPORTED' };
+  assert.deepEqual(await status.byReference(target), { kind: 'UNSUPPORTED' });
+  assert.deepEqual(await status.detail(target), { kind: 'UNSUPPORTED' });
+  decision = { allowed: true };
+  active = false;
+  assert.deepEqual(await status.byReference(target), { kind: 'UNSUPPORTED' });
+  assert.deepEqual(await status.detail(target), { kind: 'UNSUPPORTED' });
 });

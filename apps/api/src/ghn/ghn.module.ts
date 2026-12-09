@@ -43,10 +43,11 @@ import { ViettelPostClient, isViettelPost } from '../viettel-post/viettel-client
 import { ViettelStatus } from '../viettel-post/viettel-status';
 
 /**
- * FEAT-CAR-10 D6, extended to J&T by FEAT-CAR-13 D7: a live carrier label document stays off until
- * FEAT-LBL-01 Slice C ships the screen that shows a CARRIER answer and its permission tests pass.
- * While off, the label port binds the unconfirmed gateway, never asks GHN or J&T and the read serves
- * the SHIPDE_NORMALIZED label the web decoder accepts.
+ * FEAT-CAR-10 D6, extended to J&T by FEAT-CAR-13 D7 and to Viettel Post by FEAT-CAR-12 D9: a live
+ * carrier label document stays off until FEAT-LBL-01 Slice C ships the screen that shows a CARRIER
+ * answer and its permission tests pass. While off, the label port binds the unconfirmed gateway,
+ * never asks GHN, J&T or Viettel Post and the read serves the SHIPDE_NORMALIZED label the web
+ * decoder accepts.
  */
 export const CARRIER_LABEL_DOCUMENT_ACTIVE: boolean = false;
 
@@ -55,19 +56,34 @@ export function ghnLabelGateway(client: GhnClient | null, active = CARRIER_LABEL
   return client && active ? new GhnLabelGateway(client) : new UnconfirmedLabelGateway();
 }
 
-/** The label port for live mode: dispatches GHN and J&T by carrier only when the switch is on. */
+/**
+ * The label port for live mode: dispatches GHN, J&T and Viettel Post by carrier only when the switch
+ * is on. Without a Viettel Post client its labels stay unsupported.
+ */
 export function carrierLabelGateway(
   ghn: GhnClient | null,
   jt: JtClient | null,
-  active = CARRIER_LABEL_DOCUMENT_ACTIVE
+  active = CARRIER_LABEL_DOCUMENT_ACTIVE,
+  vtp: ViettelPostClient | null = null
 ): CarrierLabelGateway {
   if (!ghn || !jt || !active) return new UnconfirmedLabelGateway();
   const ghnLabel = new GhnLabelGateway(ghn);
   const jtLabel = new JtGateways(jt);
   return {
-    supportsLabel: (code) => (code === 'JT' ? jt.configured : ghnLabel.supportsLabel(code)),
+    supportsLabel: (code) =>
+      code === 'JT'
+        ? jt.configured
+        : isViettelPost(code)
+          ? vtp !== null
+          : ghnLabel.supportsLabel(code),
     getLabel: (r, signal) =>
-      r.carrier_code === 'JT' ? jtLabel.label(r, signal) : ghnLabel.getLabel(r, signal),
+      r.carrier_code === 'JT'
+        ? jtLabel.label(r, signal)
+        : isViettelPost(r.carrier_code)
+          ? vtp
+            ? vtp.label(r, signal)
+            : Promise.resolve({ kind: 'NOT_SENT' })
+          : ghnLabel.getLabel(r, signal),
   };
 }
 
@@ -182,7 +198,13 @@ function binding<T>(
       (client, jt, vtp) => {
         const ghn = new GhnCreateGateway(client);
         return {
-          environmentFor: (code) => (code === 'JT' ? jt.client.environment : ghn.environment),
+          // FEAT-CAR-12 D10: each carrier's configured environment is checked before the draft claim.
+          environmentFor: (code) =>
+            code === 'JT'
+              ? jt.client.environment
+              : isViettelPost(code)
+                ? vtp.client.environment
+                : ghn.environment,
           supportsCreate: (code) =>
             code === 'JT' ? jt.client.configured : isViettelPost(code) || ghn.supportsCreate(code),
           configurationIssue: (code) =>
@@ -236,8 +258,9 @@ function binding<T>(
     ),
     {
       provide: CARRIER_LABEL_GATEWAY,
-      inject: [GhnClient, JtClient],
-      useFactory: (ghn: GhnClient | null, jt: JtClient | null) => carrierLabelGateway(ghn, jt),
+      inject: [GhnClient, JtClient, ViettelPostClient],
+      useFactory: (ghn: GhnClient | null, jt: JtClient | null, vtp: ViettelPostClient | null) =>
+        carrierLabelGateway(ghn, jt, CARRIER_LABEL_DOCUMENT_ACTIVE, vtp),
     },
   ],
   exports: [

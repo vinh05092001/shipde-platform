@@ -107,12 +107,15 @@ for (const mode of ['live', 'disabled']) {
         const port = module.get(token);
         assert.equal(port[method]('JT'), mode === 'live');
         assert.equal(port[method]('GHN'), mode === 'live');
-        assert.equal(port[method]('VIETTEL_POST'), false);
+        // FEAT-CAR-12: Viettel Post is dispatched alongside GHN and J&T in live mode.
+        assert.equal(port[method]('VIETTEL_POST'), mode === 'live');
+        assert.equal(port[method]('GHTK'), false);
       }
       // FEAT-CAR-10 D6 (FEAT-CAR-13 D7): the carrier label document stays off in every mode.
       const label: CarrierLabelGateway = module.get(CARRIER_LABEL_GATEWAY);
       assert.equal(label.supportsLabel('JT'), false);
       assert.equal(label.supportsLabel('GHN'), false);
+      assert.equal(label.supportsLabel('VIETTEL_POST'), false);
       assert.ok(label instanceof UnconfirmedLabelGateway);
       assert.equal(module.get(CARRIER_CREATE_GATEWAY).supportsLookup('JT'), false);
       assert.equal(module.get(CARRIER_UPDATE_GATEWAY).supportsUpdate('JT'), false);

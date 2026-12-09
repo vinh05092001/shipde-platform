@@ -14,9 +14,24 @@ const rejected = { kind: 'REJECTED', failure_code: 'CARRIER_REJECTED' } as const
 const unavailable = { kind: 'NOT_SENT', failure_code: 'CARRIER_UNAVAILABLE' } as const;
 type Reply =
   | { kind: 'OK'; data: unknown; message: unknown }
-  | { kind: 'AUTH' | 'REFUSED' | 'INVALID' | 'RATE_LIMITED' | 'UNAVAILABLE' };
+  | { kind: 'REFUSED'; message: unknown }
+  | { kind: 'AUTH' | 'INVALID' | 'RATE_LIMITED' | 'UNAVAILABLE' };
+/**
+ * D5 (FEAT-CAR-10 D7): VTP refusal messages that prove createOrder or UpdateOrder was refused
+ * without effect. VTP replies carry no machine-readable error code and no sandbox evidence names a
+ * definitive one yet, so the allowlist starts empty; sandbox evidence may extend it.
+ */
+const DEFINITIVE: ReadonlySet<string> = new Set<string>();
+/** A refusal before createOrder is sent cannot have booked anything, so it is final. */
 const refused = (reply: Reply) =>
   reply.kind === 'AUTH' ? auth : reply.kind === 'REFUSED' ? rejected : unknown;
+/** D5: after a create or cancel is sent, only an allowlisted refusal is final; the rest reconcile. */
+const settled = (reply: Reply) =>
+  reply.kind === 'AUTH'
+    ? auth
+    : reply.kind === 'REFUSED' && typeof reply.message === 'string' && DEFINITIVE.has(reply.message)
+      ? rejected
+      : unknown;
 
 export const isViettelPost = (code: string) => code === 'VIETTEL_POST';
 function id(value: unknown) {
@@ -87,7 +102,7 @@ export class ViettelPostClient implements CarrierProbe {
     const { status, error, data, message } = record(parsed);
     if (status === 401 || status === 403) return { kind: 'AUTH' };
     if (status === 429) return { kind: 'RATE_LIMITED' };
-    if (error === true && (status === 400 || status === 422)) return { kind: 'REFUSED' };
+    if (error === true && (status === 400 || status === 422)) return { kind: 'REFUSED', message };
     // Inspect decoded strings too: provider errors can echo headers using JSON escapes.
     if (JSON.stringify(parsed).includes(JSON.stringify(token).slice(1, -1)))
       return { kind: 'INVALID' };
@@ -195,9 +210,18 @@ export class ViettelPostClient implements CarrierProbe {
         PRODUCT_WIDTH: r.width_cm ?? undefined,
         PRODUCT_HEIGHT: r.height_cm ?? undefined,
       });
-      if (result.kind !== 'OK') return refused(result);
-      const code = waybill(record(result.data).ORDER_NUMBER);
-      return code ? { kind: 'SUCCEEDED', waybill_code: code } : unknown;
+      if (result.kind !== 'OK') return settled(result);
+      const data = record(result.data);
+      // D6 (FEAT-CAR-10 D8/D12): an echoed reference that is not ours may name another order's
+      // waybill, so reconcile it. An absent echo keeps the waybill of this request.
+      if (Object.hasOwn(data, 'ORDER_REFERENCE')) {
+        const echo = data.ORDER_REFERENCE;
+        if (typeof echo !== 'string' || !echo || echo !== r.client_reference) return unknown;
+      }
+      const code = waybill(data.ORDER_NUMBER);
+      return code && code !== r.client_reference
+        ? { kind: 'SUCCEEDED', waybill_code: code }
+        : unknown;
     } catch {
       return unknown;
     }
@@ -212,9 +236,15 @@ export class ViettelPostClient implements CarrierProbe {
         TYPE: 4,
         ORDER_NUMBER: r.tracking_code,
       });
-      if (reply.kind !== 'OK') return refused(reply);
-      const code = record(reply.data).ORDER_NUMBER;
-      return reply.data === null || reply.data === true || waybill(code) === r.tracking_code
+      if (reply.kind !== 'OK') return settled(reply);
+      // D7 (FEAT-CAR-10 D9): only an explicit `data: null` acknowledgement or a row for this
+      // waybill is final. `true`, an array, another waybill or a missing `data` reconciles.
+      if (reply.data === null) return { kind: 'SUCCEEDED' };
+      const data = reply.data;
+      return data &&
+        typeof data === 'object' &&
+        !Array.isArray(data) &&
+        waybill(record(data).ORDER_NUMBER) === r.tracking_code
         ? { kind: 'SUCCEEDED' }
         : unknown;
     } catch {

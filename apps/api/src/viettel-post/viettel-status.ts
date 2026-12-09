@@ -16,6 +16,7 @@ import { queueUnmapped } from '../tracking-poll/unmapped-queue';
 import { mapPolledScans } from '../tracking-poll/version-mapping';
 
 const unresolved = { kind: 'UNKNOWN' } as const;
+const unsupported = { kind: 'UNSUPPORTED' } as const;
 const invalid = () =>
   new CanonicalApiException(
     400,
@@ -70,18 +71,49 @@ export class ViettelStatus {
       },
     };
   }
+  /**
+   * D8 (FEAT-CAR-10 D10/D14): with no positive evidence, a lookup that can never be answered is
+   * UNSUPPORTED so reconciliation goes to MANUAL at once. That is another environment or carrier,
+   * an account that is no longer active here, or one refused status webhooks. A temporary
+   * capability outage stays UNKNOWN and waits.
+   */
+  private async unanswered(target: AccountTarget) {
+    const { merchant_id, carrier_account_id: account_id } = target;
+    return this.db.$transaction(async (tx) => {
+      const account = await tx.carrierAccount.findFirst({
+        where: {
+          merchant_id,
+          id: account_id,
+          carrier_code: 'VIETTEL_POST',
+          environment: this.environment,
+          status: 'ACTIVE',
+        },
+        select: { id: true },
+      });
+      if (!account) return unsupported;
+      const decision = await this.registry.check(tx, {
+        merchant_id,
+        account_id,
+        capability: 'STATUS_WEBHOOK',
+      });
+      return decision.allowed || decision.outcome === 'TEMPORARILY_UNAVAILABLE'
+        ? unresolved
+        : unsupported;
+    });
+  }
   async byReference(r: CarrierLookupRequest) {
-    if (r.environment !== this.environment || r.carrier_code !== 'VIETTEL_POST') return unresolved;
+    if (r.environment !== this.environment || r.carrier_code !== 'VIETTEL_POST') return unsupported;
     const rows = await this.db.viettelPostStatusEvent.groupBy({
       by: ['waybill'],
       where: { ...this.scope(r), client_reference: r.client_reference },
       orderBy: { waybill: 'asc' },
       take: 2,
     });
-    return rows.length === 1 ? { kind: 'FOUND', waybill_code: rows[0].waybill } : unresolved;
+    if (rows.length === 1) return { kind: 'FOUND', waybill_code: rows[0].waybill };
+    return rows.length ? unresolved : this.unanswered(r);
   }
   async detail(r: CarrierCancelRequest) {
-    if (r.environment !== this.environment || r.carrier_code !== 'VIETTEL_POST') return unresolved;
+    if (r.environment !== this.environment || r.carrier_code !== 'VIETTEL_POST') return unsupported;
     const rows = await this.db.viettelPostStatusEvent.findMany({
       where: { ...this.scope(r), waybill: r.tracking_code.toUpperCase() },
       orderBy: [{ occurred_at: 'desc' }, { raw_status: 'desc' }],
@@ -89,8 +121,8 @@ export class ViettelStatus {
       select: { raw_status: true, occurred_at: true },
     });
     const latest = rows[0];
-    if (!latest || latest.occurred_at.getTime() === rows[1]?.occurred_at.getTime())
-      return unresolved;
+    if (!latest) return this.unanswered(r);
+    if (latest.occurred_at.getTime() === rows[1]?.occurred_at.getTime()) return unresolved;
     // Earlier active scans cannot resolve an ambiguous cancel or authorize another write.
     return latest.raw_status === '107' || latest.raw_status === '503'
       ? { kind: 'CANCELLED' }
