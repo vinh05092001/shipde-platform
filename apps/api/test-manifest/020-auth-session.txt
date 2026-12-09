@@ -12,3 +12,4 @@ bun src/auth/admin-shops.supertest.spec.ts
 bun test ./src/auth/login-reset-race.unit.spec.ts
 bun test ./src/auth/verification-provider.unit.spec.ts
 bun test ./src/session/session-correlation.unit.spec.ts
+bun test ./src/auth/register-enumeration.unit.spec.ts

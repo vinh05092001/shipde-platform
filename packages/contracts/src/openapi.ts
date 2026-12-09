@@ -379,7 +379,7 @@ export interface paths {
     put?: never;
     /**
      * Self-register new merchant and owner user (API-AUTH-REGISTER)
-     * @description Creates a new merchant tenant and its initial owner user in a single transaction in pending-verification status.
+     * @description Accepts a registration with email, phone, or both. Creates a pending owner and merchant in a single transaction only when all submitted contacts are available. For the same inputs, the response is 201 with the same body whether the contacts are new, pending, or already registered, with no account identifiers.
      */
     post: operations['register'];
     delete?: never;
@@ -6478,25 +6478,25 @@ export interface components {
       };
       meta?: components['schemas']['Meta'];
     };
-    RegisterRequest: {
-      merchant_name: string;
-      full_name: string;
-      /** Format: email */
-      email?: string;
-      phone?: string;
-      /** Format: password */
-      password: string;
-      terms_accepted: boolean;
-      terms_version: string;
-    };
+    /** @description At least one of email and phone is required. Both are accepted when valid. */
+    RegisterRequest:
+      | {
+          merchant_name: string;
+          full_name: string;
+          /** Format: email */
+          email?: string;
+          phone?: string;
+          /** Format: password */
+          password: string;
+          terms_accepted: boolean;
+          terms_version: string;
+        }
+      | unknown
+      | unknown;
     RegistrationResponse: {
       data: {
-        /** Format: uuid */
-        user_id: string;
-        /** Format: uuid */
-        merchant_id: string;
         /** @enum {string} */
-        status: 'PENDING_VERIFICATION' | 'ACTIVE';
+        status: 'PENDING_VERIFICATION';
         email?: string;
         phone?: string;
         message?: string;
@@ -15870,7 +15870,7 @@ export interface operations {
       };
     };
     responses: {
-      /** @description Registration initiated, pending verification */
+      /** @description Registration accepted with generic instructions */
       201: {
         headers: {
           [name: string]: unknown;

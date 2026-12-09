@@ -30,7 +30,7 @@ import { RateLimitService } from './rate-limit.service';
 import { hashPassword, verifyPassword } from './password.util';
 import { resolveAccessTokenSecret, signAccessToken } from './token.util';
 import { VERIFICATION_ADAPTER } from './auth.tokens';
-import type { IVerificationDeliveryAdapter } from '@shipde/contracts';
+import type { IVerificationDeliveryAdapter, VerificationMessage } from '@shipde/contracts';
 import { formatStructuredLog, type AppConfig } from '@shipde/config';
 import { APP_CONFIG } from '../config.token';
 import { RoleEnum } from '@prisma/client';
@@ -285,16 +285,16 @@ export class AuthService {
       );
     }
 
-    // Record IP registration attempt upfront to bound enumeration probing (BR-AUTH-07)
-    await this.rateLimitService.recordRegistrationAttempt(clientIp, undefined, undefined);
+    // Charge the submitted contacts consistently, regardless of account state.
+    await this.rateLimitService.recordRegistrationAttempt(clientIp, email, phone);
+
+    // Hash before the uniqueness check so new and existing identifiers cost the same time.
+    const passwordHash = await hashPassword(dto.password);
 
     // 3. Global Uniqueness Check (BR-AUTH-03)
     const existingUsers = await this.prisma.user.findMany({
       where: {
         OR: [...(email ? [{ email }] : []), ...(phone ? [{ phone }] : [])],
-      },
-      include: {
-        merchant: true,
       },
     });
 
@@ -310,7 +310,6 @@ export class AuthService {
     }
 
     // 5. Atomic Creation of Merchant and User with Merchant Code Collision Retry (BR-AUTH-01, BR-AUTH-02, BR-AUTH-10)
-    const passwordHash = await hashPassword(dto.password);
     let merchant: { id: string } | null = null;
     let user: {
       id: string;
@@ -393,11 +392,8 @@ export class AuthService {
       );
     }
 
-    // Record rate limit attempt for identifiers on successful creation
-    await this.rateLimitService.recordRegistrationAttempt(undefined, email, phone);
-
     // Issue tokens and dispatch
-    await this.issueAndSendVerification(user, email, phone, correlationId);
+    await this.issueAndSendVerification(user, email, phone, correlationId, true);
 
     // Audit log (BR-AUTH-09)
     await this.logAudit({
@@ -414,14 +410,25 @@ export class AuthService {
       ipAddress: this.hashIp(clientIp),
     });
 
+    return this.registrationAccepted(email, phone, correlationId);
+  }
+
+  /**
+   * Leak-scrape P1-2: every accepted registration (new, pending retry, or an identifier that already
+   * has an account) gets this same body, so the response never reveals whether an account exists.
+   * Only the identifiers the caller submitted are echoed back.
+   */
+  private registrationAccepted(
+    email: string | undefined,
+    phone: string | undefined,
+    correlationId: string
+  ) {
     return {
       data: {
-        user_id: user.id,
-        merchant_id: merchant.id,
         status: 'PENDING_VERIFICATION' as const,
-        email: user.email || undefined,
-        phone: user.phone || undefined,
-        message: 'Đăng ký thành công. Vui lòng xác thực tài khoản qua email hoặc số điện thoại.',
+        email,
+        phone,
+        message: 'Kiểm tra email hoặc tin nhắn để xem hướng dẫn tiếp theo.',
       },
       meta: {
         correlation_id: correlationId,
@@ -2011,43 +2018,17 @@ export class AuthService {
     clientIp: string,
     correlationId: string
   ): Promise<{ data: Record<string, unknown>; meta: Record<string, unknown> } | null> {
-    const activeConflict = existingUsers.find(
-      (u) => u.status === 'active' || u.email_verified_at !== null || u.phone_verified_at !== null
-    );
+    if (existingUsers.length === 0) return null;
 
-    if (activeConflict) {
-      const conflictField = email && activeConflict.email === email ? 'email' : 'phone';
-      throw new CanonicalApiException(
-        HttpStatus.BAD_REQUEST,
-        'VALIDATION_ERROR',
-        `${conflictField === 'email' ? 'Email' : 'Số điện thoại'} đã được đăng ký trên hệ thống`,
-        false,
-        'Vui lòng đăng nhập hoặc sử dụng thông tin liên lạc khác',
-        [
-          {
-            field: conflictField,
-            code: 'DUPLICATE',
-            message: `${conflictField === 'email' ? 'Email' : 'Số điện thoại'} đã được đăng ký`,
-          },
-        ]
-      );
-    }
-
-    const pendingAccount = existingUsers.find((u) => u.status === 'pending_verification');
-
-    if (pendingAccount) {
-      await this.rateLimitService.recordRegistrationAttempt(
-        undefined,
-        pendingAccount.email || undefined,
-        pendingAccount.phone || undefined
-      );
-
-      await this.issueAndSendVerification(
-        pendingAccount,
-        pendingAccount.email || undefined,
-        pendingAccount.phone || undefined,
-        correlationId
-      );
+    const pendingAccount = existingUsers.length === 1 ? existingUsers[0] : undefined;
+    if (
+      pendingAccount?.status === 'pending_verification' &&
+      pendingAccount.email_verified_at === null &&
+      pendingAccount.phone_verified_at === null &&
+      (!email || pendingAccount.email === email) &&
+      (!phone || pendingAccount.phone === phone)
+    ) {
+      await this.issueAndSendVerification(pendingAccount, email, phone, correlationId, true);
 
       await this.logAudit({
         merchantId: pendingAccount.merchant_id,
@@ -2058,23 +2039,73 @@ export class AuthService {
         correlationId,
         ipAddress: this.hashIp(clientIp),
       });
-
-      return {
-        data: {
-          user_id: pendingAccount.id,
-          merchant_id: pendingAccount.merchant_id,
-          status: 'PENDING_VERIFICATION' as const,
-          email: pendingAccount.email || undefined,
-          phone: pendingAccount.phone || undefined,
-          message: 'Tài khoản đang chờ xác thực. Mã xác thực mới đã được gửi.',
-        },
-        meta: {
-          correlation_id: correlationId,
-        },
-      };
+    } else {
+      for (const account of existingUsers) {
+        if (account.status !== 'pending_verification') {
+          await this.notifyExistingAccount(account, email, phone);
+        }
+        await this.logAudit({
+          merchantId: account.merchant_id,
+          userId: account.id,
+          actor: this.hashIp(clientIp),
+          action: 'AUTH_REGISTER_EXISTING_ACCOUNT',
+          resource: `user:${account.id}`,
+          correlationId,
+          ipAddress: this.hashIp(clientIp),
+        });
+      }
     }
 
-    return null;
+    return this.registrationAccepted(email, phone, correlationId);
+  }
+
+  /** Sends "this identifier already has an account" to the owner's matching contact(s) only. */
+  private async notifyExistingAccount(
+    owner: { email: string | null; phone: string | null },
+    email: string | undefined,
+    phone: string | undefined
+  ): Promise<void> {
+    const link = `${(this.config?.FRONTEND_URL ?? '').replace(/\/$/, '')}/forgot-password`;
+    if (email && owner.email === email) {
+      await this.deliverQuietly({
+        channel: 'email',
+        recipient: email,
+        purpose: 'account_exists',
+        link,
+      });
+    }
+    if (phone && owner.phone === phone) {
+      await this.deliverQuietly({
+        channel: 'phone',
+        recipient: phone,
+        purpose: 'account_exists',
+        link,
+      });
+    }
+  }
+
+  /**
+   * Registration replies must not depend on delivery (security review P2-7): a provider error on
+   * any registration branch is logged (error class only) and the 201 stays the same.
+   */
+  private async deliverQuietly(message: Omit<VerificationMessage, 'sentAt'>): Promise<void> {
+    if (!this.deliveryAdapter) return;
+    try {
+      await this.deliveryAdapter.sendVerification(message);
+    } catch (error) {
+      console.error(
+        formatStructuredLog({
+          level: 'error',
+          service: 'api',
+          message: 'Registration delivery failed; reply unchanged',
+          metadata: {
+            channel: message.channel,
+            purpose: message.purpose ?? 'account_verification',
+            error: error instanceof Error ? error.constructor.name : typeof error,
+          },
+        })
+      );
+    }
   }
 
   /**
@@ -2288,8 +2319,11 @@ export class AuthService {
     user: { id: string; email: string | null; phone: string | null },
     email?: string,
     phone?: string,
-    correlationId?: string
+    correlationId?: string,
+    quiet = false
   ): Promise<void> {
+    const send = (message: Omit<VerificationMessage, 'sentAt'>) =>
+      quiet ? this.deliverQuietly(message) : this.deliveryAdapter?.sendVerification(message);
     if (email) {
       const rawEmailToken = randomBytes(32).toString('hex');
       const hashedToken = this.hashSecret(rawEmailToken);
@@ -2303,13 +2337,7 @@ export class AuthService {
         },
       });
 
-      if (this.deliveryAdapter) {
-        await this.deliveryAdapter.sendVerification({
-          channel: 'email',
-          recipient: email,
-          token: rawEmailToken,
-        });
-      }
+      await send({ channel: 'email', recipient: email, token: rawEmailToken });
     }
 
     if (phone) {
@@ -2329,14 +2357,7 @@ export class AuthService {
         },
       });
 
-      if (this.deliveryAdapter) {
-        await this.deliveryAdapter.sendVerification({
-          channel: 'phone',
-          recipient: phone,
-          otp: rawOtp,
-          token: rawPhoneToken,
-        });
-      }
+      await send({ channel: 'phone', recipient: phone, otp: rawOtp, token: rawPhoneToken });
     }
   }
 

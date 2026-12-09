@@ -8,7 +8,7 @@ Given an active verified user with valid credentials, when login and MFA succeed
 
 ### AC-AUTH-02
 
-Given a prospective shop owner on SCR-AUTH-02 (/register), when submitting valid shop name, owner name, email or phone, password, and accepted terms, then exactly one Merchant and User(OWNER, PENDING_VERIFICATION) are created atomically and a single-use expiring verification token is issued; when verified with a valid token, the user transitions to ACTIVE and verified timestamp is recorded; invalid inputs, duplicate verified identifiers, unaccepted terms, expired/consumed tokens, and rate-limit violations fail closed with distinct actionable errors.
+Given a prospective shop owner on SCR-AUTH-02 (/register), when submitting valid shop name, owner name, email and/or phone, password, and accepted terms, a new registration atomically creates one Merchant and one pending OWNER and issues expiring single-use verification for the submitted contacts. A valid token activates the account and records a verification timestamp. The public response and screen for the same inputs are identical when a contact already belongs to an account, with a sign-in link at every step. Existing contacts never create a second shop or owner. Invalid inputs, unaccepted terms, expired or consumed tokens and rate-limit violations have actionable errors.
 
 ### AC-AUTH-05
 

@@ -780,7 +780,7 @@ paths:
     post:
       tags: [Auth]
       summary: Self-register new merchant and owner user (API-AUTH-REGISTER)
-      description: Creates a new merchant tenant and its initial owner user in a single transaction in pending-verification status.
+      description: Accepts a registration with email, phone, or both. Creates a pending owner and merchant in a single transaction only when all submitted contacts are available. For the same inputs, the response is 201 with the same body whether the contacts are new, pending, or already registered, with no account identifiers.
       operationId: register
       security: []
       requestBody:
@@ -791,7 +791,7 @@ paths:
               $ref: '#/components/schemas/RegisterRequest'
       responses:
         '201':
-          description: Registration initiated, pending verification
+          description: Registration accepted with generic instructions
           content:
             application/json:
               schema:
@@ -15399,6 +15399,10 @@ components:
           $ref: '#/components/schemas/Meta'
     RegisterRequest:
       type: object
+      description: At least one of email and phone is required. Both are accepted when valid.
+      anyOf:
+        - required: [email]
+        - required: [phone]
       required: [merchant_name, full_name, password, terms_accepted, terms_version]
       properties:
         merchant_name:
@@ -15428,17 +15432,11 @@ components:
       properties:
         data:
           type: object
-          required: [user_id, merchant_id, status]
+          required: [status]
           properties:
-            user_id:
-              type: string
-              format: uuid
-            merchant_id:
-              type: string
-              format: uuid
             status:
               type: string
-              enum: [PENDING_VERIFICATION, ACTIVE]
+              enum: [PENDING_VERIFICATION]
             email:
               type: string
             phone:
