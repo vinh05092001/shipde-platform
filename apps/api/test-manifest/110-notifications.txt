@@ -1,3 +1,5 @@
 # Notifications
+bun test ./src/notifications/delivery-config.unit.spec.ts
+bun test ./src/notifications/smtp.unit.spec.ts
 bun test ./src/notifications/notifications.unit.spec.ts
 bun test ./src/notifications/notifications.inbox.supertest.spec.ts && bun test ./src/notifications/notifications.sessions.supertest.spec.ts && bun test ./src/notifications/notifications.recovery.supertest.spec.ts && bun test ./src/notifications/notifications.redeliver.supertest.spec.ts && bun test ./src/notifications/notifications.redeliver-repeat.supertest.spec.ts && bun test ./src/notifications/notifications.center-contract.supertest.spec.ts

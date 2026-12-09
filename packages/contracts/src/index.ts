@@ -53,7 +53,12 @@ export interface VerificationMessage {
   channel: 'email' | 'phone';
   recipient: string;
   /** `account_exists`: a registration used this identifier; tells the real owner (no token). */
-  purpose?: 'account_verification' | 'password_reset' | 'invitation' | 'account_exists';
+  purpose?:
+    | 'account_verification'
+    | 'password_reset'
+    | 'invitation'
+    | 'account_exists'
+    | 'login_otp';
   link?: string;
   token?: string;
   otp?: string;
@@ -62,7 +67,8 @@ export interface VerificationMessage {
 
 export interface IVerificationDeliveryAdapter {
   sendVerification(
-    message: Omit<VerificationMessage, 'sentAt'>
+    message: Omit<VerificationMessage, 'sentAt'>,
+    verifiedAlternateRecipient?: string
   ): Promise<{ success: boolean; messageId: string }>;
 }
 

@@ -101,7 +101,7 @@ Do not commit secret values or live credentials into this directory or into envi
 - `GHN_API_BASE_URL` selects the GHN environment when `CARRIER_MODE=live`. The default `https://dev-online-gateway.ghn.vn` serves sandbox accounts. Set `https://online-gateway.ghn.vn` for production accounts. Supply the origin only. The connector appends the API prefix and reads each shop's Token from the carrier credential vault (`CARRIER_VAULT_KEY`). The selected ShopId must belong to that token.
 - J&T defaults to `JT_API_BASE_URL=https://demoopenapi.jtexpress.vn`. Set the origin to `https://ylopenapi.jtexpress.vn` for production. Provision `JT_API_ACCOUNT` and `JT_PRIVATE_KEY` through the deployment secret store after enterprise certification and per-interface approval. Each partner-provisioned shop account needs a current vault credential containing JSON fields `customerCode` and `password`. Keep the branch-issued password exactly as supplied. The connection test submits a signed sample fee inquiry.
 - Install stable Google Chrome on the API host to print self-contained GHN HTML labels. Run the API as a user that can launch sandboxed headless Chrome. If rendering is unavailable, the label endpoint serves its normalized shipment label.
-- `VERIFICATION_DELIVERY_PROVIDER` (API): email/SMS provider for account verification and OTP. Only `stub` (default) is implemented and it delivers nothing. With `NODE_ENV=production` (or an unknown value) the API still starts, logs one error, reports `checks.verification_delivery: "down"` on the private `/health/ready` (readiness is not affected), and answers every flow that must send a code or link (registration, resend, forgot password, OTP login) with `503 VERIFICATION_UNAVAILABLE` and invitation dispatch with its existing `502 DELIVERY_FAILED`; it never reports a delivery that did not happen. Those flows stay unavailable until a real provider is added and selected here.
+- `VERIFICATION_DELIVERY_PROVIDER` (API): email/SMS provider for account verification and OTP. `stub` (default) delivers nothing. `smtp` (FEAT-COM-10) delivers through the SMTP relay and ZNS/SMS settings below, and is selected only when `NOTIFICATION_EMAIL_PROVIDER_MODE=smtp` and every SMTP setting is present. With the stub in `NODE_ENV=production`, `smtp` with incomplete settings, or an unknown value, the API still starts, logs one error, reports `checks.verification_delivery: "down"` on the private `/health/ready` (readiness is not affected), and answers every flow that must send a code or link (registration, resend, forgot password, OTP login) with `503 VERIFICATION_UNAVAILABLE` and invitation dispatch with its existing `502 DELIVERY_FAILED`; it never reports a delivery that did not happen. Those flows stay unavailable until `smtp` is selected with complete settings.
 - Name-only secrets (required in production by `validateConfig`; inject via secret manager):
   - `DATABASE_URL`
   - `REDIS_PASSWORD` (when Redis authentication is enabled)
@@ -111,6 +111,25 @@ Do not commit secret values or live credentials into this directory or into envi
   - `MFA_ENCRYPTION_KEY` (minimum 32 characters)
   - `CARRIER_VAULT_KEY` (32 bytes encoded as exactly 64 hex characters)
   - `AUDIT_IDENTIFIER_HMAC_KEY` (minimum 32 characters)
+
+### Email and OTP delivery
+
+Set `NOTIFICATION_EMAIL_PROVIDER_MODE=unconfigured` to disable SMTP. To enable it, supply the same seven settings to the API and worker, then select `smtp`. The API validates supplied values and disables verification delivery if a field is missing. Production workers require all seven settings at startup.
+
+| Key                                                 | Production value                                                                                                   |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `SMTP_HOST`                                         | SES regional SMTP hostname (use ap-southeast-1 for Singapore) or the Brevo relay hostname                          |
+| `SMTP_PORT`, `SMTP_SECURE`                          | Port 587 with `starttls` or port 465 with `tls`                                                                    |
+| `SMTP_USER`, `SMTP_PASS`                            | SMTP credentials injected from the secret manager                                                                  |
+| `SMTP_FROM`                                         | Provider-verified sender, e.g. `ShipDe <sender@example.invalid>`                                                   |
+| `SMTP_TIMEOUT_MS`                                   | Positive integer deadline for the whole submission, e.g. `10000`                                                   |
+| `OTP_CHANNEL_ORDER`                                 | Comma-separated, unique channels. Defaults to `email`. Use `zns,sms,email` for phone-first login OTP.              |
+| `ZNS_ACCESS_TOKEN`, `ZNS_TEMPLATE_ID_OTP`           | Current OA access token from secret storage and approved ZNS template with parameter `otp`                         |
+| `ESMS_API_KEY`, `ESMS_SECRET_KEY`, `ESMS_BRANDNAME` | Secret-manager credentials and registered brand name. Register the SMS text `Ma xac thuc ShipDe cua ban la <otp>`. |
+
+Register the eSMS link texts for phone invitations (`Loi moi tham gia ShipDe: <link>`), password setup/reset (`Thiet lap mat khau ShipDe: <link>`) and existing-account notices (`Tai khoan ShipDe da ton tai: <link>`). The configured ZNS template accepts only an OTP.
+
+An incomplete phone-provider configuration skips that provider. Login fallback uses the same user's verified contact details. Account verification sends only to the contact being verified. A timeout or missing provider receipt stops fallback. Investigate ambiguous notification sends using the recorded submission ID and provider records before releasing a retry.
 
 ### Worker queue and outbox retention
 

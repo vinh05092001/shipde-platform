@@ -37,6 +37,10 @@ export type EnvironmentMode = 'development' | 'production' | 'test';
 export type CarrierMode = 'disabled' | 'mock' | 'live';
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 
+import { deliverySettings, type DeliverySettings } from './delivery.js';
+export type { DeliverySettings, OtpChannelName } from './delivery.js';
+export * from './smtp.js';
+
 export const TRACKING_POLL_INTERVAL_MS = 120_000;
 export const DEFAULT_TRACKING_POLL = {
   TRACKING_POLL_BATCH_SIZE: 50,
@@ -47,7 +51,7 @@ export const DEFAULT_TRACKING_POLL = {
 };
 export type TrackingPollConfig = typeof DEFAULT_TRACKING_POLL;
 
-export interface AppConfig extends Partial<TrackingPollConfig> {
+export interface AppConfig extends DeliverySettings, Partial<TrackingPollConfig> {
   NODE_ENV: EnvironmentMode;
   PORT: number;
   METRICS_PORT?: number;
@@ -233,7 +237,10 @@ function parseStrictPort(val: string | undefined, defaultVal: number): number | 
  * Validates runtime environment configuration fail-closed.
  * Guarantees that sensitive values are NEVER exposed in error messages.
  */
-export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConfig {
+export function validateConfig(
+  rawEnv: NodeJS.ProcessEnv = process.env,
+  service: 'api' | 'worker' = 'api'
+): AppConfig {
   const invalidFields: string[] = [];
 
   const NODE_ENV = resolveEnvironmentMode(rawEnv);
@@ -708,6 +715,7 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
 
   const EXPORT_RULE_VERSION = (rawEnv.EXPORT_RULE_VERSION || 'RULES_V1_2026').trim();
 
+  const delivery = deliverySettings(rawEnv, invalidFields, service);
   if (invalidFields.length > 0) {
     throw new ConfigValidationError(invalidFields);
   }
@@ -749,6 +757,7 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
     MALWARE_SCANNER_ENABLED,
     ...attachmentConfig,
     ...draftConfig,
+    ...delivery,
     ...trackingPoll,
     SERVER_LIMITS,
     BULK_ACTION_MAX_ITEMS,
@@ -824,6 +833,8 @@ export function normalizeCorrelationId(candidate?: string | null): string {
 // --- Structured Logging & Secret Redaction ---
 const SENSITIVE_PATTERNS = [
   /password/i,
+  /^SMTP_(?:PASS|USER|FROM)$/i,
+  /^recipient$/i,
   /^(?:digest|bizContent|(?:jt_)?api_?account)$/i,
   /secret/i,
   /token/i,
