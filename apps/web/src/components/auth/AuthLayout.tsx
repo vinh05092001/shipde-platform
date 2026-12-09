@@ -3,6 +3,7 @@
 import React from 'react';
 import { MotionConfig, motion } from 'framer-motion';
 import { ClipboardCheck, PackageSearch, Truck } from 'lucide-react';
+import { AuthBrandScene } from './AuthBrandScene';
 
 interface AuthLayoutProps {
   title: string;
@@ -43,17 +44,16 @@ export const AuthLayout: React.FC<AuthLayoutProps> = ({
     <div className="auth-form-pane min-h-dvh font-sans lg:grid lg:grid-cols-12">
       <aside
         aria-label="Giới thiệu Ship Dễ"
-        className="auth-brand-panel relative isolate hidden flex-col justify-between gap-12 overflow-hidden p-10 text-white lg:col-span-5 lg:flex xl:p-14"
+        className="auth-brand-panel hidden flex-col gap-8 p-10 text-white lg:col-span-6 lg:flex xl:p-14"
       >
-        <div className="auth-brand-grid pointer-events-none absolute inset-0" aria-hidden="true" />
-        <div className="relative">
-          <Brand />
-        </div>
-        <div className="relative max-w-lg space-y-6">
-          <p className="max-w-xs text-4xl leading-tight font-bold tracking-tight xl:text-5xl">
-            Một nơi để vận hành giao hàng.
+        <Brand />
+        <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center">
+          <p className="relative z-10 text-4xl leading-tight font-bold tracking-tight xl:text-6xl">
+            Giao hàng trọn tuyến.
+            <span className="auth-brand-accent block">Theo dõi từng chặng.</span>
           </p>
-          <ul className="grid gap-2 border-t border-white/20 pt-5 text-sm text-slate-100">
+          <AuthBrandScene />
+          <ul className="relative z-10 flex flex-wrap gap-x-5 gap-y-2 pt-5 text-sm text-slate-100">
             {WORKFLOW.map(({ label, icon: Icon }) => (
               <li key={label} className="flex min-h-10 items-center gap-3">
                 <span className="grid size-9 place-items-center rounded-lg bg-white/10">
@@ -66,12 +66,14 @@ export const AuthLayout: React.FC<AuthLayoutProps> = ({
         </div>
       </aside>
 
-      <main className="flex flex-col justify-center px-4 py-5 sm:px-10 sm:py-10 lg:col-span-7 lg:px-14">
-        <div className={`mx-auto w-full ${wide ? 'max-w-lg' : 'max-w-md'}`}>
+      <main className="auth-stage relative isolate flex flex-col justify-center overflow-hidden px-4 py-5 sm:px-10 sm:py-10 lg:col-span-6 lg:px-14">
+        <span aria-hidden="true" className="auth-blob auth-blob-a" />
+        <span aria-hidden="true" className="auth-blob auth-blob-b" />
+        <div className={`auth-card-wrap relative mx-auto w-full ${wide ? 'max-w-lg' : 'max-w-md'}`}>
           <div className="mb-5 px-1 text-slate-900 lg:hidden">
             <Brand />
           </div>
-          <div className="overflow-hidden rounded-2xl border border-(--border-subtle) bg-white text-slate-900 shadow-sm">
+          <div className="auth-card relative overflow-hidden rounded-2xl border border-(--border-subtle) bg-white text-slate-900">
             <MotionConfig reducedMotion="user">
               {/* Move the step without fading actionable text below its contrast threshold. */}
               <motion.div
