@@ -75,24 +75,21 @@ export function useCodLedger(
     restored.current = onRestore;
   }, [onRestore]);
 
-  // Follow the address when it changes outside this screen's own history writes (a link, or Back
-  // and Forward). Its own writes match the shown filters, so they change nothing here.
-  const [followed, setFollowed] = useState(search);
-  if (search !== followed) {
-    setFollowed(search);
-    const filters = ledgerFiltersFromSearch(search);
-    if (!ownWrites.current.has(search) && filterKey(query) !== filterKey(filters)) {
-      onRestore(filters);
-      setQuery({ ...filters, page: 1 });
-    }
-  }
-  useEffect(() => {
-    ownWrites.current.delete(search);
-  }, [search]);
   const shown = useRef(query);
   useEffect(() => {
     shown.current = query;
   }, [query]);
+  // Follow the address when it changes outside this screen's own history writes (a link, or Back
+  // and Forward). A late report of an address this screen pushed itself changes nothing, even if
+  // the filters moved on meanwhile; other own writes match the shown filters anyway.
+  useEffect(() => {
+    if (ownWrites.current.delete(search)) return;
+    const filters = ledgerFiltersFromSearch(search);
+    if (filterKey(shown.current) === filterKey(filters)) return;
+    pendingHistory.current = null;
+    restored.current(filters);
+    setQuery({ ...filters, page: 1 });
+  }, [search]);
   useEffect(() => {
     // Next's search params follow Back and Forward too; this also covers a router that does not.
     const restore = () => {
