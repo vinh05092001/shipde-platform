@@ -14,7 +14,7 @@
 | Assigned author | `GEMINI` |
 | Risk            | `HIGH` |
 | Risk domains    | `tenant isolation`, `rbac`, `pii masking`, `cross-domain search`, `audit` |
-| Allowed paths   | `docs/product-spec/work-items/FEAT-COM-01.md`, `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/index.ts`, `packages/contracts/src/openapi.ts`, `apps/api/src/search/*`, `apps/api/src/app.module.ts`, `apps/web/src/components/GlobalSearchModal.tsx`, `apps/web/src/components/ui/OperationalComponents.tsx`, `apps/web/src/tests/global-search-states.test.ts`, `apps/web/src/tests/search-results-fixture.ts`, `apps/web/e2e/search.spec.ts`, `apps/web/e2e/app-shell.spec.ts`, `apps/web/src/components/*`, `apps/web/src/components/data-table/lib/data-table-utils.ts`, `apps/web/src/app/*`, `apps/web/src/tests/overview-entry.test.tsx`, `docs/ai-audit/shop-layout-by-role-20261208.md`, `prisma/schema.prisma`, `prisma/migrations/*`, tracking code copy slice: `apps/web/e2e/tracking-code-copy.interactions.spec.ts` |
+| Allowed paths   | `docs/product-spec/work-items/FEAT-COM-01.md`, `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/index.ts`, `packages/contracts/src/openapi.ts`, `apps/api/src/search/*`, `apps/api/src/app.module.ts`, `apps/web/src/components/GlobalSearchModal.tsx`, `apps/web/src/components/ui/OperationalComponents.tsx`, `apps/web/src/tests/global-search-states.test.ts`, `apps/web/src/tests/search-results-fixture.ts`, `apps/web/e2e/search.spec.ts`, `apps/web/e2e/app-shell.spec.ts`, `apps/web/src/components/*`, `apps/web/src/components/data-table/lib/data-table-utils.ts`, `apps/web/src/app/*`, `apps/web/src/tests/overview-entry.test.tsx`, `docs/ai-audit/shop-layout-by-role-20261208.md`, `prisma/schema.prisma`, `prisma/migrations/*`, tracking code copy slice: `apps/web/e2e/tracking-code-copy.interactions.spec.ts`, legacy view redirect slice: `apps/web/src/components/shell/legacy-destination.ts`, shell grants recovery slice: `apps/web/src/components/shell/AppShell.tsx`, `apps/web/src/tests/legacy-destination.test.ts`, `apps/web/src/tests/preservation-smoke.test.ts`, `apps/web/e2e/notification-settings.spec.ts` |
 | Reviewer        | Codex — fresh independent task |
 | Branch          | `feat/feat-com-01` |
 | Pull Request    | #464 |
@@ -277,6 +277,16 @@ bash "$heavy" bun run build &&
 - Use “Tính lại kỳ lọc” for the local date-window refresh. Allow CSV export from all filtered rows or selected rows with the existing spreadsheet sanitization. The list contains sample data and orders created in the session. A tenant-scoped live shipment list remains separate work.
 - `global-search-states.test.ts` reproduced a hidden historical in-session match before the fix and now passes all 13 scenarios.
 - The production build passed 10 shipment Chromium cases and three focused AppShell cases. Shipment screenshots at 1440 × 900 and 390 × 844 verified the visible filter controls, desktop action column and horizontal table scrolling on mobile. Recipient cells were masked in screenshots.
+
+## Sample tab removal verification
+
+The exceptions, reconciliation, claims, settings and platform-admin `/?view=` tabs now open their live routes and keep query filters. A forbidden view still shows its notice. The deleted sample components carried fake-success actions (`Lưu SĐT`, `Chốt Kỳ Đối Soát`, the discrepancy confirm and the settings section menu). Shift+K search results open their live entity screen; off-site URLs fall back to `/search`. The preservation smoke now checks the redirect wiring and live route files; it failed on the old page and its negative case 4 still exits 1. The legacy destination test, all 13 global search scenarios, 10/10 preservation surfaces, 239 web unit files, typecheck, targeted lint and the style guard passed.
+
+Legacy `/?view=` redirects now wait for `ShellGrantsKnown` and console grants: when /roles fails, `/?view=exceptions` stays on the shell recovery alert with no redirect and no `/api/v1/exceptions` read, and a successful retry opens `/exceptions` with its filters (new `app-shell.spec.ts` Chromium case; typecheck passed).
+
+Platform links (`admin_matrix` → `/admin/catalog`, `admin_unmapped` → `/admin/tracking-status-mappings`) now redirect only after the shell confirms PLATFORM_ADMIN through this session's /me (`ShellConfirmedRole` with `ShellGrantsKnown`), not the cached role. A new Chromium case serves /me 503 to a cached platform admin on `/?view=admin_matrix`: no redirect and no carrier-catalog read; after "Thử lại" it lands on `/admin/catalog`. The plain sign-in landing is unchanged. All 32 `app-shell.spec.ts` cases and the web typecheck passed.
+
+The confirmed audience uses the platform menu's own predicate (active and shopless): an inactive or shop-linked PLATFORM_ADMIN profile stays on `/?view=admin_matrix` with no catalog read (two app-shell cases).
 
 ## Tracking code copy verification
 
