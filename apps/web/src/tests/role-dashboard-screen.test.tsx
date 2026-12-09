@@ -116,7 +116,7 @@ test('AC-DASH-01-08: null sections are omitted completely and navigation registe
   assert.ok(!withoutOrderView.some((t) => t.id === 'role-dashboard'));
 });
 
-test('AC-DASH-01-09: quiet day shows one line with "Tạo đơn" and omits zero alerts', () => {
+test('AC-DASH-01-09: quiet day offers permitted setup links and omits zero alerts', () => {
   const quiet: RoleDashboardPayload = {
     ...FULL_PAYLOAD,
     data: {
@@ -130,15 +130,21 @@ test('AC-DASH-01-09: quiet day shows one line with "Tạo đơn" and omits zero 
     <RoleDashboardBody
       view={{ phase: 'ready', dashboard: quiet }}
       onReload={() => {}}
-      canCreateOrder
+      permissions={['order:view_create', 'iam:manage_users', 'iam:connect_observe_token']}
     />
   );
   assert.match(html, /data-testid="role-dashboard-empty"/);
   assert.match(html, /Chưa có việc cần xử lý/);
+  assert.match(html, /href="\/settings\/carriers"/);
+  assert.match(html, /href="\/settings\/users"/);
+  const limited = renderToStaticMarkup(
+    <RoleDashboardBody view={{ phase: 'ready', dashboard: quiet }} onReload={() => {}} />
+  );
+  assert.doesNotMatch(limited, /href="\/(orders|settings)\//);
   // One primary CTA: the empty state carries "Tạo đơn", the header does not repeat it
   assert.equal(html.match(/role-dashboard-create-order/g)?.length, 1);
   assert.match(tagOf(html, 'role-dashboard-create-order'), /href="\/orders\/new"/);
-  assert.match(html, /href="\/orders\/source-imports"[^>]*>Nhập Excel/);
+  assert.match(html, /href="\/orders\/source-imports"[^>]*>.*?Nhập Excel<\/a>/);
   assert.doesNotMatch(html, /status-risk-text|role-dashboard-exceptions-drill-down/);
 });
 

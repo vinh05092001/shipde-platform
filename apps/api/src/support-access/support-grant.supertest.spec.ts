@@ -81,6 +81,9 @@ async function session(merchant: string | null, role: RoleEnum) {
       expires_at: new Date(Date.now() + 3600000),
       last_active_at: new Date(),
       session_token_hash: createHash('sha256').update(token).digest('hex'),
+      ...(merchant === null && role === 'PLATFORM_ADMIN'
+        ? { auth_assurance: 'MFA', mfa_verified_at: new Date() }
+        : {}),
     },
   });
   return { token, id: user.id };
