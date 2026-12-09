@@ -163,6 +163,8 @@ model Merchant {
   require_mfa_all_staff Boolean         @default(false)
   security_version      Int             @default(0)
 
+  subscription ShopSubscription?
+  payment_intents PaymentIntent[]
   entitlements      ShopEntitlement[]
   users             User[]
   carrier_accounts  CarrierAccount[]
@@ -3966,6 +3968,79 @@ model ProductCapability {
   assignments     ShopEntitlement[]
 
   @@map("product_capabilities")
+}
+
+
+model Plan {
+  id String @id
+  name String
+  prices PlanPrice[]
+  subscriptions ShopSubscription[]
+  @@map("billing_plans")
+}
+
+model PlanPrice {
+  id String @id
+  plan_id String
+  term_months Int
+  net_vnd Int
+  vat_treatment String
+  effective_from DateTime @db.Timestamptz
+  effective_to DateTime? @db.Timestamptz
+  plan Plan @relation(fields: [plan_id], references: [id], onDelete: NoAction)
+  intents PaymentIntent[]
+  @@unique([plan_id, term_months, effective_from])
+  @@map("billing_plan_prices")
+}
+
+model ShopSubscription {
+  merchant_id String @id @db.Uuid
+  plan_id String
+  period_start DateTime @db.Timestamptz
+  period_end DateTime @db.Timestamptz
+  status String
+  merchant Merchant @relation(fields: [merchant_id], references: [id], onDelete: NoAction)
+  plan Plan @relation(fields: [plan_id], references: [id], onDelete: NoAction)
+  @@index([status, period_end])
+  @@map("shop_subscriptions")
+}
+
+model PaymentIntent {
+  id String @id @default(uuid()) @db.Uuid
+  merchant_id String @db.Uuid
+  price_id String
+  amount_vnd Int
+  payment_code String @unique
+  status String @default("PENDING")
+  created_at DateTime @default(now()) @db.Timestamptz
+  expires_at DateTime @db.Timestamptz
+  paid_at DateTime? @db.Timestamptz
+  period_start DateTime? @db.Timestamptz
+  period_end DateTime? @db.Timestamptz
+  merchant Merchant @relation(fields: [merchant_id], references: [id], onDelete: NoAction)
+  price PlanPrice @relation(fields: [price_id], references: [id], onDelete: NoAction)
+  transactions BillingBankTransaction[]
+  @@index([merchant_id, created_at])
+  @@index([status, expires_at])
+  @@map("billing_payment_intents")
+}
+
+model BillingBankTransaction {
+  sepay_id String @id
+  amount_vnd BigInt
+  content String
+  code String?
+  reference String?
+  received_at DateTime @default(now()) @db.Timestamptz
+  /// FEAT-BIL-03 D9: bank transaction time (SePay transactionDate, Vietnam local time) when valid.
+  transaction_date DateTime? @db.Timestamptz
+  /// True when transactionDate was missing, invalid or too far ahead and received_at was used instead.
+  transaction_date_fallback Boolean @default(false)
+  intent_id String? @db.Uuid
+  settled Boolean @default(false)
+  intent PaymentIntent? @relation(fields: [intent_id], references: [id])
+  @@index([settled, received_at])
+  @@map("billing_bank_transactions")
 }
 
 model ShopEntitlement {

@@ -32,7 +32,7 @@ Rate limits and audit need the real viewer address. The contract is defined by P
 - Only Cloudflare can reach the ingress: the nftables allow-list plus the AOP client certificate.
 - The ingress passes Cloudflare's `CF-Connecting-IP` unchanged and blanks `X-Forwarded-For`, `X-Real-IP`, `Forwarded` and `True-Client-IP`. A viewer-supplied copy of `CF-Connecting-IP` never survives Cloudflare, because Cloudflare overwrites it. The ingress itself never adds one.
 - Caddy trusts `CF-Connecting-IP` only from `EDGE_TRUSTED_PROXIES` (default loopback: the ingress), so the value always comes from a Cloudflare range. It strips `CF-Connecting-IP` and **overwrites** `X-Real-IP` and `X-Forwarded-For` with that one `{client_ip}`. It never deletes `X-Real-IP`. Any other peer is identified by its socket address.
-- Nest reads `X-Real-IP` only from `TRUSTED_PROXY_CIDRS` (#1400). Before #1400 lands, Express `req.ip` with `TRUST_PROXY_HOPS=1` reads the same single overwritten `X-Forwarded-For` value. Either way each viewer gets its own login rate-limit bucket.
+- Nest reads `X-Real-IP` only when the socket peer is in `TRUSTED_PROXY_CIDRS` (#1400, default loopback: Caddy); `X-Forwarded-For`, `Forwarded` and Express `req.ip` are never used for client identity. Each viewer therefore gets its own rate-limit bucket, and a client that sends `X-Real-IP` or `CF-Connecting-IP` itself is still identified by the address Cloudflare saw.
 
 Keep the ingress on the same host as Caddy. If it moves off-host, set `EDGE_TRUSTED_PROXIES` to its exact address, as #1400 documents.
 

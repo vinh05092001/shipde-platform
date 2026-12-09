@@ -177,9 +177,9 @@ test('D9: with the label switch on, the label port dispatches Viettel Post to it
     tracking_code: 'VTP123',
   } as CarrierLabelRequest;
   const signal = new AbortController().signal;
-  const off = carrierLabelGateway(ghn, jt, false, vtp);
+  const off = carrierLabelGateway(ghn, jt, false, { vtp });
   assert.ok(off instanceof UnconfirmedLabelGateway);
-  const on = carrierLabelGateway(ghn, jt, true, vtp);
+  const on = carrierLabelGateway(ghn, jt, true, { vtp });
   assert.equal(on.supportsLabel('VIETTEL_POST'), true);
   await on.getLabel(request, signal);
   assert.deepEqual(labels, ['VTP123']);

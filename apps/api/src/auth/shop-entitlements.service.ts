@@ -18,7 +18,7 @@ export type Operator = {
 const forbidden = () =>
   new CanonicalApiException(403, 'FORBIDDEN', 'Không có quyền quản lý báo cáo');
 
-async function liveOperator(tx: Prisma.TransactionClient, actor: Operator) {
+export async function liveOperator(tx: Prisma.TransactionClient, actor: Operator) {
   const now = new Date();
   const session = await tx.deviceSession.findFirst({
     where: {

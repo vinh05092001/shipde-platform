@@ -7,7 +7,8 @@ import { CapabilityRegistry } from '../carrier-capabilities/capability-registry'
 import { PrismaService } from '../prisma/prisma.service';
 import {
   CARRIER_PROBE,
-  type CarrierProbe,
+  type CarrierProbes,
+  accountProbe,
   classify,
   probeOnce,
   type TestResult,
@@ -30,7 +31,7 @@ export const RUN_BATCH = 20;
 /** Audit actor of the consumer; it has no user or client correlation id (D9). */
 export const CONSUMER_ACTOR = 'system:carrier-connect-consumer';
 /** Carriers whose queued connects this consumer claims and probes (connect-claim.ts, test()). */
-export const CONSUMED_CARRIERS: readonly string[] = ['GHN', 'VIETTEL_POST'];
+export const CONSUMED_CARRIERS: readonly string[] = ['GHN', 'GHTK', 'VIETTEL_POST'];
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
 export type ConsumeOutcome = { claimed: number; recorded: number; lost: number; failed: number };
@@ -43,7 +44,7 @@ type Probed = {
 };
 
 /**
- * FEAT-CAR-04 A2: tests every connect-queued GHN request once, with the A1 probe and outcome
+ * Tests each queued connection with its carrier-specific probe and outcome
  * rules, in each API instance. Requests are claimed one at a time with SKIP LOCKED and a lease;
  * only the claim holder may record, so a request gets exactly one outcome and a lost consumer's
  * claim is taken over after the lease.
@@ -56,17 +57,21 @@ export class ConnectQueueConsumer implements OnModuleInit, OnModuleDestroy {
   constructor(
     @Inject(PrismaService) private readonly db: PrismaService,
     @Inject(CarrierVault) private readonly vault: CarrierVault,
-    @Inject(CARRIER_PROBE) private readonly probe: CarrierProbe,
+    @Inject(CARRIER_PROBE) private readonly probe: CarrierProbes,
     @Inject(CapabilityRegistry) private readonly capabilities: CapabilityRegistry
   ) {}
 
   /** D9: connect opens for an environment only where this consumer can test it (CAR-02 D1). */
   canService(environment: string, carrierCode = 'GHN') {
-    return this.vault.ready && this.probe.canProbe(environment, carrierCode);
+    return (
+      this.vault.ready &&
+      !!accountProbe(this.probe, carrierCode)?.canProbe(environment, carrierCode)
+    );
   }
 
   /**
-   * Queue a connect only for a carrier and environment this consumer can authenticate.
+   * Queue a connect only for a carrier and environment this consumer can authenticate: GHN and
+   * Viettel Post through the dispatching probe, GHTK through its own (FEAT-CAR-11/12).
    */
   canServiceCarrier(carrierCode: string, environment: string) {
     return CONSUMED_CARRIERS.includes(carrierCode) && this.canService(environment, carrierCode);
@@ -157,12 +162,14 @@ export class ConnectQueueConsumer implements OnModuleInit, OnModuleDestroy {
       where: { merchant_id, account_id, version: claim.version },
       select: { id: true, ciphertext: true },
     });
-    if (!account || !version) return skipped();
+    const probe = accountProbe(this.probe, claim.carrier_code);
+    if (!account || !version || !probe?.canProbe(claim.environment, claim.carrier_code))
+      return skipped();
     const shopId = account.external_account_ref ?? '';
     const started = performance.now();
     const address = { merchant_id, account_id, version_id: version.id };
     const { result, ran } = await probeOnce(
-      this.probe,
+      probe,
       () => this.vault.open(address, version.ciphertext),
       {
         carrierCode: claim.carrier_code,
@@ -222,7 +229,15 @@ export class ConnectQueueConsumer implements OnModuleInit, OnModuleDestroy {
       account.encrypted_credentials === probed.versionId
     ) {
       const target = { merchant_id, account_id, environment: account.environment };
-      await recordProbeEvidence(this.capabilities, tx, target, claim.id, checked_at, probed.result);
+      await recordProbeEvidence(
+        this.capabilities,
+        tx,
+        target,
+        claim.id,
+        checked_at,
+        probed.result,
+        claim.carrier_code
+      );
     }
     await tx.auditLog.create({
       data: {

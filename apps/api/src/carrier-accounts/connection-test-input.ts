@@ -1,6 +1,7 @@
 import type { components } from '@shipde/contracts';
 import { CanonicalApiException } from '../auth/auth.service';
 import { uuid } from './carrier-account-input';
+import type { CarrierProbe } from './carrier-probe';
 
 export interface TestRow {
   id: string;
@@ -15,6 +16,7 @@ export interface TestRow {
 }
 
 export interface Prepared {
+  probe: CarrierProbe;
   request: string;
   account: {
     id: string;

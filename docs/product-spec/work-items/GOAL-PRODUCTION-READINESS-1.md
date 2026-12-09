@@ -35,7 +35,7 @@ Provide a portable Caddy v2.11.9 edge routing policy, a CRLF-safe synthetic loop
 
 ## Scope and authority
 
-- **In scope:** Portable Caddy v2.11.9 configuration (`infra/prod/Caddyfile`), CRLF-safe contract and synthetic loopback harness (`infra/prod/verify-edge.mjs`) including the `X-Real-IP` stripping invariant, and operator runbook with name-only environment and secret documentation (`infra/prod/README.md`).
+- **In scope:** Portable Caddy v2.11.9 configuration (`infra/prod/Caddyfile`), CRLF-safe contract and synthetic loopback harness (`infra/prod/verify-edge.mjs`) including the single `X-Real-IP` / `X-Forwarded-For` overwrite invariant (#1400 client-IP contract), and operator runbook with name-only environment and secret documentation (`infra/prod/README.md`).
 - **Out of scope (deferred to separate pending Work Items):**
   - **Pending OCI Packaging Work Item (separate):** Multi-stage Docker/OCI packaging (`api`, `worker`, `web`, and `assets` targets) is moved out of this slice because Docker/WSL cannot be built or started on this host. It must be authored and verified on an approved isolated Linux builder with dependency-backed startup proof.
   - **Pending TLS, CDN, and Replica Rollout Work Items (separate):** TLS termination, certificate provisioning/renewal, HTTP-to-HTTPS redirect, startup readiness admission gate, multi-replica API drain/recovery, CDN static-only caching, backup/restore, and production traffic testing.
@@ -65,7 +65,7 @@ The Phase 4 runbook at `infra/prod/phase-4-tls-cdn.md` records the public TLS, s
 
 ## WHERE
 
-- `infra/prod/Caddyfile:9` strips client-supplied `X-Real-IP` alongside `Forwarded` and sets `no-store`.
+- `infra/prod/Caddyfile` `(private_proxy)` strips client-supplied `Forwarded` and `CF-Connecting-IP`, overwrites `X-Real-IP` and `X-Forwarded-For` with `{client_ip}`, and sets `no-store`.
 - `infra/prod/verify-edge.mjs:7` implements CRLF-safe file reads, contract anchor checks, and the synthetic loopback fixture.
 - `apps/web/next.config.mjs:10` defines application compression and immutable static cache headers.
 - `apps/web/src/app/api/admin/shops/route.ts:4` defines the private server-side API address and `AUTH_TOKEN_SECRET` check.

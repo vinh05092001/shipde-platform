@@ -107,7 +107,9 @@ export function UsageStatementPanel({
           caught instanceof UsageStatementError &&
           (caught.kind === 'session' || caught.kind === 'stale-session')
         ) {
-          onSessionInvalid(session, caught.correlationId);
+          // A parallel billing read can sign out and abort this response body. Its
+          // client fallback ID must not replace the server ID from that first 401.
+          onSessionInvalid(session, controller.signal.aborted ? null : caught.correlationId);
           return;
         }
         if (controller.signal.aborted) return;

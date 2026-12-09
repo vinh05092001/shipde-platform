@@ -132,7 +132,7 @@ let ip = 10;
 const login = (email: string) =>
   request(app.getHttpServer())
     .post('/auth/login')
-    .set('x-forwarded-for', `203.0.113.${ip++}`)
+    .set('x-real-ip', `203.0.113.${ip++}`)
     .send({ identifier: email, password: PASSWORD });
 
 // The setup token from MFA_ENROLLMENT_REQUIRED reaches /auth/mfa/status (FEAT-ADM-07 follow-up).
@@ -148,14 +148,14 @@ const loginOtp = async (identifier: string, status: number) => {
   const server = app.getHttpServer();
   await request(server)
     .post('/auth/login/otp/request')
-    .set('x-forwarded-for', `203.0.113.${ip++}`)
+    .set('x-real-ip', `203.0.113.${ip++}`)
     .send({ identifier })
     .expect(200);
   const otp = otpDelivery.findMessagesByRecipient(identifier).at(-1)?.otp;
   assert.ok(otp);
   return request(server)
     .post('/auth/login/otp/verify')
-    .set('x-forwarded-for', `203.0.113.${ip++}`)
+    .set('x-real-ip', `203.0.113.${ip++}`)
     .send({ identifier, otp })
     .expect(status);
 };

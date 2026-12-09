@@ -6,6 +6,7 @@ import { normalizeCorrelationId } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
 import { RateLimitService } from '../auth/rate-limit.service';
 import { extractClientIp } from '../utils/ip.util';
+import { SkipThrottle } from '../throttle/throttle.policy';
 import { CarrierWebhooksErrorFilter } from './carrier-webhooks-error.filter';
 import { CarrierWebhooksService } from './carrier-webhooks.service';
 
@@ -15,7 +16,9 @@ import { CarrierWebhooksService } from './carrier-webhooks.service';
  * is the authentication, and the tenant comes from the verified account. A per-client-IP rate limit
  * (D8) runs before signature verification or any database lookup.
  */
+// Exempt from the global throttle: carrier traffic is not user traffic and has its own D8 limit.
 @Controller('api/v1/carrier-webhooks')
+@SkipThrottle()
 @UseFilters(CarrierWebhooksErrorFilter)
 export class CarrierWebhooksController {
   constructor(

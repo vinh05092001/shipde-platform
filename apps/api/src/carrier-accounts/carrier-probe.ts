@@ -6,6 +6,7 @@ export const CARRIER_PROBE = Symbol('carrier connection probe');
 export type ProbeOutcome =
   | { kind: 'ACCOUNT_VERIFIED' }
   | { kind: 'AUTHENTICATED'; shops: string[]; truncated?: boolean; pickupDistrict?: number }
+  | { kind: 'TOKEN_AUTHENTICATED' }
   | { kind: 'REJECTED' | 'RATE_LIMITED' | 'TIMEOUT' | 'UNAVAILABLE' | 'INVALID_RESPONSE' };
 
 export interface ProbeInput {
@@ -16,7 +17,32 @@ export interface ProbeInput {
   shopId?: string;
 }
 
+export interface CarrierProbes extends CarrierProbe {
+  ghtk?: CarrierProbe;
+}
+
+/**
+ * GHN, J&T and Viettel Post share the dispatching probe (it routes on `carrierCode`, so callers
+ * pass it to `canProbe` and `probe`); GHTK has its own. FEAT-CAR-12: Viettel Post routes through
+ * the dispatcher, whose `canProbe(environment, 'VIETTEL_POST')` is true only with a live VTP client.
+ */
+export function accountProbe(probes: CarrierProbes, carrier: string): CarrierProbe | undefined {
+  if (carrier === 'GHTK') return probes.ghtk;
+  if (carrier === 'GHN' || carrier === 'VIETTEL_POST') return probes;
+  return carrier === 'JT' && probes.supportsJt ? probes : undefined;
+}
+
+/** The carriers a connection test may select: GHN always, J&T and GHTK only when wired. */
+export function testableCarriers(probes: CarrierProbes): Array<'GHN' | 'JT' | 'GHTK'> {
+  return [
+    'GHN',
+    ...(probes.supportsJt ? (['JT'] as const) : []),
+    ...(probes.ghtk ? (['GHTK'] as const) : []),
+  ];
+}
+
 export interface CarrierProbe {
+  readonly configurationError?: string;
   /** False when no provider endpoint is configured for the environment; the test fails closed. */
   canProbe(environment: string, carrierCode?: string): boolean;
   supportsJt?: boolean;
@@ -33,7 +59,7 @@ export interface TestResult {
 }
 
 const FAILURE: Record<
-  Exclude<ProbeOutcome['kind'], 'AUTHENTICATED' | 'ACCOUNT_VERIFIED'>,
+  Exclude<ProbeOutcome['kind'], 'AUTHENTICATED' | 'ACCOUNT_VERIFIED' | 'TOKEN_AUTHENTICATED'>,
   string
 > = {
   REJECTED: 'CARRIER_AUTH_REQUIRED',
@@ -55,6 +81,14 @@ export function classify(outcome: ProbeOutcome, shopId: string): TestResult {
       capabilities: ['AUTHENTICATE', 'SHOP_ACCESS'],
       next: 'ACTIVE',
     };
+  if (outcome.kind === 'TOKEN_AUTHENTICATED') {
+    return {
+      status: 'SUCCEEDED',
+      error_code: null,
+      capabilities: ['AUTHENTICATE'],
+      next: 'ACTIVE',
+    };
+  }
   if (outcome.kind === 'AUTHENTICATED') {
     if (shopId && outcome.shops.includes(shopId)) {
       return {
