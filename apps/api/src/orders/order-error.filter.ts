@@ -1,25 +1,15 @@
 import { capabilityErrorFields } from '../auth/shop-entitlement';
-import { randomUUID } from 'node:crypto';
+import { logServerError } from '../observability/request-log-context';
+export { logCorrelation } from '../observability/request-log-context';
 import { ArgumentsHost, Catch, HttpException, HttpStatus } from '@nestjs/common';
 import type { ExceptionFilter } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import { CORRELATION_ID_HEADER, formatStructuredLog, normalizeCorrelationId } from '@shipde/config';
+import { CORRELATION_ID_HEADER, normalizeCorrelationId } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
 
 type ErrorBody = Record<string, unknown>;
 
 const GENERIC = 'Yêu cầu không được xử lý';
-
-const UUID = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
-
-/**
- * The correlation id may come from the client, and an OMS could send a recipient phone. A UUID (the
- * server's own form) cannot hold one and is logged as is; any other id is withheld, not hashed (a
- * phone number's hash is easy to reverse), and the line gets a fresh server UUID instead.
- */
-export function logCorrelation(id: string) {
-  return UUID.test(id) ? id : `withheld:${randomUUID()}`;
-}
 
 /** Fields are rebuilt from their three string members, so nothing else an error carries leaks out. */
 function cleanFields(value: unknown) {
@@ -73,12 +63,16 @@ export class OrderErrorFilter implements ExceptionFilter {
       correlation_id = normalizeCorrelationId();
       res.setHeader(CORRELATION_ID_HEADER, correlation_id);
     }
-    const send = (status: number, error: ErrorBody) =>
-      res
+    const send = (status: number, error: ErrorBody) => {
+      if (status >= 500) {
+        logServerError(req, correlation_id, status, 'Order request failed', exception);
+      }
+      return res
         .status(status)
         .setHeader('Cache-Control', 'private, no-store')
         .setHeader('Content-Type', 'application/json; charset=utf-8')
         .end(JSON.stringify({ error, meta: { correlation_id } }));
+    };
     if (exception instanceof CanonicalApiException && exception.retryAfterSeconds !== undefined)
       res.setHeader('Retry-After', exception.retryAfterSeconds.toString());
     const known = exception instanceof HttpException ? exception : bodyParserRejection(exception);
@@ -103,18 +97,6 @@ export class OrderErrorFilter implements ExceptionFilter {
         return send(503, { code: 'SERVICE_UNAVAILABLE', message: GENERIC, retryable: true });
       return send(status, { code: 'HTTP_ERROR', message: GENERIC, retryable: false });
     }
-    // Only the error class is logged: driver messages can echo recipient data.
-    console.error(
-      formatStructuredLog({
-        level: 'error',
-        service: 'api',
-        message: 'Order request failed',
-        correlationId: logCorrelation(correlation_id),
-        metadata: {
-          error: exception instanceof Error ? exception.constructor.name : typeof exception,
-        },
-      })
-    );
     return send(500, {
       code: 'INTERNAL_ERROR',
       message: 'Hệ thống đang gặp sự cố, vui lòng thử lại',

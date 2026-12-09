@@ -3,3 +3,6 @@ bun src/api.test.ts
 bun src/api.supertest.spec.ts
 bun test ./src/cors.supertest.spec.ts
 bun test ./src/errors/global-exception.filter.supertest.spec.ts
+bun test ./src/observability/metrics-registry.unit.spec.ts
+bun test ./src/observability/crash-handlers.unit.spec.ts
+bun test ./src/observability/observability.supertest.spec.ts

@@ -2667,3 +2667,10 @@ export type ShopLimitValues = components['schemas']['ShopLimitValues'];
 export type ShopLimitsCommand = components['schemas']['ShopLimitsCommand'];
 export type ShopLimitsResponse = components['schemas']['ShopLimitsResponse'];
 export type ShopLimitStatus = components['schemas']['ShopLimitStatus'];
+
+// FEAT-ADM-07 platform admin security operations on a shop
+export type ShopSecurityResponse = components['schemas']['ShopSecurityResponse'];
+export type ShopSecurityUser = components['schemas']['ShopSecurityUser'];
+export type ShopSecuritySettingsCommand = components['schemas']['ShopSecuritySettingsCommand'];
+export type ShopSessionRevokeCommand = components['schemas']['ShopSessionRevokeCommand'];
+export type ShopChangeControl = components['schemas']['ShopChangeControl'];

@@ -147,6 +147,9 @@ model Merchant {
   default_weight_unit String            @default("g") @db.VarChar(16)
   auto_routing_enabled Boolean          @default(false)
   operating_notes     String?           @db.VarChar(1000)
+  // FEAT-ADM-07 D7: platform security settings, changed only through the admin security endpoints.
+  require_mfa_all_staff Boolean         @default(false)
+  security_version      Int             @default(0)
 
   entitlements      ShopEntitlement[]
   limits            ShopLimit?
@@ -318,6 +321,8 @@ model User {
   timezone          String            @default("Asia/Ho_Chi_Minh") @db.VarChar(64)
   notification_preferences Json?          @db.JsonB
   default_warehouse_id String?          @db.Uuid
+  // FEAT-ADM-07 D7: set by a platform MFA reset; login sends a user without an active factor to setup.
+  mfa_enrollment_required_at DateTime?  @db.Timestamptz
   created_at        DateTime          @default(now()) @db.Timestamptz
   updated_at        DateTime          @updatedAt @db.Timestamptz
 
@@ -1168,7 +1173,7 @@ model CarrierWebhookEvent {
   dedupe_key         String   @db.VarChar(135)
   provider_event_id  String?  @db.VarChar(128)
   body_sha256        String   @db.Char(64)
-  raw_body           Bytes
+  raw_body           Bytes?
   signed_at          DateTime @db.Timestamptz
   timestamp_text     String?  @db.VarChar(12)
   sender_signature   String?  @db.VarChar(76)
@@ -1176,6 +1181,14 @@ model CarrierWebhookEvent {
 
   // Tenant comes from the account row; the composite key keeps merchant_id consistent with it.
   account CarrierAccount @relation(fields: [merchant_id, carrier_account_id], references: [merchant_id, id], onDelete: Cascade)
+
+  // Due-work and retention partial indexes are defined in the SQL migration.
+  status          String    @default("PENDING") @db.VarChar(16)
+  attempts        Int       @default(0)
+  next_attempt_at DateTime  @default(now()) @db.Timestamptz
+  claim_token     String?   @db.Uuid
+  processed_at    DateTime? @db.Timestamptz
+  last_error      String?   @db.VarChar(48)
 
   @@unique([carrier_account_id, dedupe_key])
   @@index([merchant_id, received_at])
