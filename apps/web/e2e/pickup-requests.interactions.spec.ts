@@ -102,7 +102,7 @@ test.beforeEach(async ({ page }) => {
 interface Answers {
   list?: (url: URL, n: number) => object | Promise<object>;
   cancel?: (n: number) => object;
-  warehouses?: (n: number) => object;
+  warehouses?: (n: number) => object | Promise<object>;
 }
 
 const warehousesOk = () =>
@@ -125,7 +125,7 @@ async function serve(page: Page, answers: Answers) {
     expect(req.method()).toBe('GET');
     expect(req.headers().authorization).toBe('Bearer session-token');
     warehouses.push(new URL(req.url()));
-    await route.fulfill(answers.warehouses?.(warehouses.length) ?? warehousesOk());
+    await route.fulfill(await (answers.warehouses?.(warehouses.length) ?? warehousesOk()));
   });
   await page.route(
     (url) => url.origin === ORIGIN && url.pathname.startsWith('/api/v1/pickup-requests'),
@@ -453,4 +453,41 @@ test('AC-13: invalid filters in the address fall back to the defaults', async ({
   await expect(page.getByTestId('pickup-clear-filters')).toHaveCount(0);
   await expect.poll(() => lists.at(-1)?.searchParams.has('warehouse_id')).toBe(false);
   expect(Object.fromEntries(lists.at(-1)?.searchParams ?? [])).toEqual({ pickup_date: DATE });
+});
+
+test('AC-13: an unknown address warehouse waits for a slow directory, then lists once unfiltered', async ({
+  page,
+}) => {
+  const other = '00000000-0000-4000-8000-0000000000d9';
+  await page.evaluate(
+    (w) => window.history.replaceState(null, '', `/?status=CANCELLED&warehouse_id=${w}`),
+    other
+  );
+  let release = () => {};
+  const directory = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let asked = () => {};
+  const directoryAsked = new Promise<void>((resolve) => {
+    asked = resolve;
+  });
+  const { lists } = await serve(page, {
+    list: () => listOk([cancelled(R1)]),
+    warehouses: () => {
+      asked();
+      return directory.then(warehousesOk);
+    },
+  });
+  await directoryAsked;
+  await expect(page.getByTestId('pickup-awaiting-warehouses')).toBeVisible();
+  await expect(page.getByTestId('pickup-row')).toHaveCount(0);
+  expect(lists).toHaveLength(0);
+
+  release();
+  await expect(page.getByTestId('pickup-row')).toHaveCount(1);
+  await expect(page).toHaveURL(/\/\?status=CANCELLED$/);
+  await expect(page.getByRole('combobox', { name: 'Kho lấy hàng' })).toHaveValue('');
+  expect(lists.map((url) => Object.fromEntries(url.searchParams))).toEqual([
+    { pickup_date: DATE, status: 'CANCELLED' },
+  ]);
 });

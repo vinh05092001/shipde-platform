@@ -110,6 +110,9 @@ function PickupFilters({
     if (url.href !== window.location.href) window.history.pushState(null, '', url);
   };
   const filtered = date !== today || status !== null || warehouseId !== null;
+  // A warehouse from the address is checked against the directory before the list asks for it,
+  // so a slow directory never sends a scoped request that an unknown ID then replaces.
+  const awaitingDirectory = filters.warehouseId !== null && warehouses.phase === 'loading';
   return (
     <>
       <div className="flex flex-wrap items-end gap-3 text-sm">
@@ -198,14 +201,24 @@ function PickupFilters({
           </button>
         </div>
       )}
-      <PickupListPanel
-        key={JSON.stringify([date, status, warehouseId])}
-        date={date}
-        status={status}
-        warehouseId={warehouseId}
-        token={token}
-        onSignedOut={onSignedOut}
-      />
+      {awaitingDirectory ? (
+        <p
+          role="status"
+          className="text-(--text-secondary) text-sm"
+          data-testid="pickup-awaiting-warehouses"
+        >
+          Đang kiểm tra kho lấy hàng…
+        </p>
+      ) : (
+        <PickupListPanel
+          key={JSON.stringify([date, status, warehouseId])}
+          date={date}
+          status={status}
+          warehouseId={warehouseId}
+          token={token}
+          onSignedOut={onSignedOut}
+        />
+      )}
     </>
   );
 }
