@@ -65,7 +65,7 @@ before(async () => {
       id,
       code: id,
       name: 'Usage fixture',
-      status: i === 2 ? 'suspended' : 'active',
+      status: ['active', 'Active', 'suspended'][i],
     })),
   });
   admin = await login('PLATFORM_ADMIN', null);
