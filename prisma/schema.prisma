@@ -1153,6 +1153,7 @@ model CarrierAccount {
   webhook_secret_previous_expires_at DateTime? @db.Timestamptz
   webhook_secret_rotated_at          DateTime? @db.Timestamptz
   warehouse            Warehouse? @relation(fields: [warehouse_id, merchant_id], references: [id, merchant_id], onDelete: NoAction)
+  viettel_status_events ViettelPostStatusEvent[]
   webhook_events       CarrierWebhookEvent[]
   webhook_secret_rotations CarrierWebhookSecretRotation[]
   credential_versions  CarrierCredentialVersion[]
@@ -1174,6 +1175,24 @@ model CarrierAccount {
   @@unique([merchant_id, carrier_code, label])
   @@index([merchant_id, carrier_code])
   @@map("carrier_accounts")
+}
+
+/// Minimal authenticated VTP observations, including callbacks received before create is settled.
+model ViettelPostStatusEvent {
+  id                String   @id @default(uuid()) @db.Uuid
+  merchant_id       String   @db.Uuid
+  carrier_account_id String  @db.Uuid
+  environment       String   @db.VarChar(16)
+  waybill           String   @db.VarChar(64)
+  client_reference  String?  @db.VarChar(64)
+  projected         Boolean  @default(false)
+  raw_status        String   @db.VarChar(3)
+  occurred_at       DateTime @db.Timestamptz(3)
+  account CarrierAccount @relation(fields: [merchant_id, carrier_account_id], references: [merchant_id, id], onDelete: Cascade)
+
+  @@unique([merchant_id, carrier_account_id, environment, waybill, occurred_at, raw_status], map: "vtp_order_scan_key")
+  @@index([merchant_id, carrier_account_id, environment, client_reference], map: "vtp_client_ref_idx")
+  @@map("viettel_post_status_events")
 }
 
 // FEAT-TRK-01: append-only ledger of verified carrier webhook deliveries, raw bytes kept as received.

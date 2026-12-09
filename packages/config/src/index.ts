@@ -4,6 +4,8 @@
  */
 import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { viettelPostOrigin } from './viettel-post.js';
+export { viettelPostOrigin, VTP_PRODUCTION } from './viettel-post.js';
 import { jtOrigin } from './jt.js';
 export { jtOrigin, JT_PRODUCTION, JT_SANDBOX } from './jt.js';
 import { ghnOrigin } from './ghn.js';
@@ -68,6 +70,7 @@ export interface AppConfig extends DeliverySettings, Partial<TrackingPollConfig>
   S3_FORCE_PATH_STYLE: boolean;
   CARRIER_MODE: CarrierMode;
   GHN_API_BASE_URL?: string;
+  VTP_API_BASE_URL?: string;
   JT_API_BASE_URL?: string;
   JT_API_ACCOUNT?: string;
   JT_PRIVATE_KEY?: string;
@@ -379,6 +382,9 @@ export function validateConfig(
     invalidFields.push('CARRIER_MODE (mock mode is strictly prohibited in production)');
   }
   const CARRIER_MODE = carrierModeRaw as CarrierMode;
+  const VTP_API_BASE_URL = viettelPostOrigin(rawEnv.VTP_API_BASE_URL);
+  if (!VTP_API_BASE_URL)
+    invalidFields.push('VTP_API_BASE_URL (must be a Viettel Post partner origin)');
   const JT_API_BASE_URL = jtOrigin(rawEnv.JT_API_BASE_URL);
   if (!JT_API_BASE_URL) invalidFields.push('JT_API_BASE_URL (must be a J&T gateway origin)');
   const GHN_API_BASE_URL = ghnOrigin(rawEnv.GHN_API_BASE_URL);
@@ -737,6 +743,7 @@ export function validateConfig(
     S3_FORCE_PATH_STYLE,
     CARRIER_MODE,
     GHN_API_BASE_URL: GHN_API_BASE_URL ?? undefined,
+    VTP_API_BASE_URL: VTP_API_BASE_URL ?? undefined,
     JT_API_BASE_URL: JT_API_BASE_URL ?? undefined,
     JT_API_ACCOUNT: rawEnv.JT_API_ACCOUNT,
     JT_PRIVATE_KEY: rawEnv.JT_PRIVATE_KEY,
