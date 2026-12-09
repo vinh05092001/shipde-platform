@@ -148,6 +148,7 @@ model Merchant {
   auto_routing_enabled Boolean          @default(false)
   operating_notes     String?           @db.VarChar(1000)
 
+  entitlements      ShopEntitlement[]
   users             User[]
   carrier_accounts  CarrierAccount[]
   rate_cards        RateCard[]
@@ -3894,4 +3895,25 @@ model BillingPriceVersion {
   @@unique([merchant_id, code])
   @@unique([merchant_id, effective_from])
   @@map("billing_price_versions")
+}
+
+model ProductCapability {
+  id              String            @id @db.VarChar(64)
+  default_enabled Boolean
+  assignments     ShopEntitlement[]
+
+  @@map("product_capabilities")
+}
+
+model ShopEntitlement {
+  merchant_id   String            @db.Uuid
+  capability_id String            @db.VarChar(64)
+  enabled       Boolean
+  version       Int
+  updated_at    DateTime          @default(now()) @db.Timestamptz
+  merchant      Merchant          @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  capability    ProductCapability @relation(fields: [capability_id], references: [id], onDelete: Restrict)
+
+  @@id([merchant_id, capability_id])
+  @@map("shop_entitlements")
 }

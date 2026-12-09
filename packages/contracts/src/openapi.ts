@@ -1606,6 +1606,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/admin/shops/{merchant_id}/entitlements/carrier-performance': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        merchant_id: string;
+      };
+      cookie?: never;
+    };
+    /** Read effective shop access */
+    get: operations['getShopEntitlement'];
+    /** Set shop access with an audited reason */
+    put: operations['setShopEntitlement'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/admin/shops': {
     parameters: {
       query?: never;
@@ -13383,6 +13403,28 @@ export interface components {
       scope: 'SHOP' | 'GRANTED';
       carriers: components['schemas']['CarrierPerformanceRow'][];
     };
+    ShopEntitlementCommand: {
+      enabled: boolean;
+      expected_version: number;
+      /** @enum {string} */
+      reason: 'SHOP_REQUEST' | 'PLATFORM_REVIEW';
+    };
+    ShopEntitlementResponse: {
+      data: {
+        /** Format: uuid */
+        merchant_id: string;
+        shop_name: string;
+        /** @enum {string} */
+        capability_id: 'CARRIER_PERFORMANCE_READ';
+        enabled: boolean;
+        /** @enum {string} */
+        source: 'default' | 'explicit';
+        version: number;
+      };
+      meta: {
+        correlation_id: string;
+      };
+    };
     CarrierPerformanceResponse: {
       data: components['schemas']['CarrierPerformance'];
       meta: {
@@ -17780,6 +17822,65 @@ export interface operations {
       400: components['responses']['Error'];
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getShopEntitlement: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        merchant_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Effective carrier performance access */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShopEntitlementResponse'];
+        };
+      };
+      401: components['responses']['Error'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  setShopEntitlement: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        merchant_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ShopEntitlementCommand'];
+      };
+    };
+    responses: {
+      /** @description Effective carrier performance access */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShopEntitlementResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['Error'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
       503: components['responses']['Error'];
     };
   };

@@ -3032,6 +3032,58 @@ paths:
         '401': { $ref: '#/components/responses/SessionInvalid' }
         '403': { $ref: '#/components/responses/Error' }
         '503': { $ref: '#/components/responses/Error' }
+  /admin/shops/{merchant_id}/entitlements/carrier-performance:
+    parameters:
+      - { name: merchant_id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [Admin]
+      summary: Read effective shop access
+      operationId: getShopEntitlement
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Effective carrier performance access
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShopEntitlementResponse' }
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+    put:
+      tags: [Admin]
+      summary: Set shop access with an audited reason
+      operationId: setShopEntitlement
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ShopEntitlementCommand' }
+      responses:
+        '200':
+          description: Effective carrier performance access
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShopEntitlementResponse' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /admin/shops:
     get:
       tags: [Admin]
@@ -28042,6 +28094,33 @@ components:
           maxItems: 4
           items:
             $ref: '#/components/schemas/CarrierPerformanceRow'
+    ShopEntitlementCommand:
+      type: object
+      additionalProperties: false
+      required: [enabled, expected_version, reason]
+      properties:
+        enabled: { type: boolean }
+        expected_version: { type: integer, minimum: 0, maximum: 2147483647 }
+        reason: { type: string, enum: [SHOP_REQUEST, PLATFORM_REVIEW] }
+    ShopEntitlementResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          required: [merchant_id, shop_name, capability_id, enabled, source, version]
+          properties:
+            merchant_id: { type: string, format: uuid }
+            shop_name: { type: string }
+            capability_id: { type: string, enum: [CARRIER_PERFORMANCE_READ] }
+            enabled: { type: boolean }
+            source: { type: string, enum: [default, explicit] }
+            version: { type: integer, minimum: 0 }
+        meta:
+          type: object
+          required: [correlation_id]
+          properties:
+            correlation_id: { type: string }
     CarrierPerformanceResponse:
       type: object
       required: [data, meta]

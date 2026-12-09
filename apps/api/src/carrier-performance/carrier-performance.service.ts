@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import type { CarrierPerformance } from '@shipde/contracts';
+import { effectiveAccess } from '../auth/shop-entitlement';
 import { CanonicalApiException } from '../auth/auth.service';
 import {
   inScopeSnapshot,
@@ -49,6 +50,8 @@ export class CarrierPerformanceService {
         throw new CanonicalApiException(403, 'FORBIDDEN', DENIED);
       throw err;
     });
+    if (!(await effectiveAccess(tx, actor.merchantId)).enabled)
+      throw new CanonicalApiException(403, 'FORBIDDEN', DENIED);
     const [{ now }] = await tx.$queryRaw<{ now: Date }[]>`SELECT now() AS now`;
     // Parameters are checked only after the permission, so a refused caller learns nothing more.
     const window = reportWindow(query, now);
