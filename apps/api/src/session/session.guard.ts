@@ -9,6 +9,7 @@ import {
 import { Request } from 'express';
 import { SessionService } from './session.service';
 import { verifyAccessToken, resolveAccessTokenSecret } from '../auth/token.util';
+import { closedShopRefusal } from '../shop-lifecycle/shop-lifecycle.policy';
 
 /**
  * Exact pathname allowlist for bounded setup-only tokens (FEAT-AUTH-05 AC-AUTH-05-12 / BR-SESS-01).
@@ -154,7 +155,34 @@ export class SessionGuard implements CanActivate {
       });
     }
 
+    // FEAT-ADM-05 D1: a CLOSED shop keeps only its owner, for reads, export and own sessions.
+    const closed = closedShopRefusal(
+      session.shopLifecycleState,
+      session.userRole,
+      req.method,
+      typeof req.path === 'string' ? req.path : ((req as any).url ?? '').split('?')[0],
+      session.sessionId
+    );
+    if (closed) throw closed;
+
+    // Platform routes using this guard must honor the same MFA boundary as AdminAuthGuard.
+    if (
+      session.merchantId === null &&
+      jwtClaims.role === 'PLATFORM_ADMIN' &&
+      (session.authAssurance !== 'MFA' || !session.mfaVerifiedAt)
+    ) {
+      throw new ForbiddenException({
+        error: {
+          code: 'MFA_REQUIRED',
+          message: 'Khu vực quản trị yêu cầu phiên đăng nhập đã xác thực hai yếu tố (MFA)',
+          retryable: false,
+          next_action: 'Vui lòng đăng xuất rồi đăng nhập lại và hoàn tất xác thực hai yếu tố',
+        },
+      });
+    }
+
     // Attach session context to request for downstream use
+    (req as any).shopLifecycleState = session.shopLifecycleState;
     (req as any).userId = session.userId;
     (req as any).merchantId = session.merchantId;
     (req as any).sessionId = session.sessionId;

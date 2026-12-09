@@ -112,6 +112,12 @@ function mfaVerificationFixture(correlationId = randomUUID() as string) {
       issuedAt?: Date
     ) => {
       const sql = strings.join('?');
+      if (sql.includes('FROM merchants')) {
+        assert.match(sql, /FOR SHARE/);
+        return userId === merchantId
+          ? [{ id: merchantId, lifecycle_state: 'ACTIVE', created_at: new Date() }]
+          : [];
+      }
       assert.match(sql, /FOR NO KEY UPDATE/);
       if (userId !== user.id || tenantId !== user.merchant_id) return [];
       if (sql.includes('FROM users')) return user.status === 'active' ? [user] : [];

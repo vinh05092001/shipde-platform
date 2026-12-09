@@ -136,6 +136,7 @@ test('FEAT-TRK-01 carrier webhook ingestion over HTTP + PostgreSQL', async (t) =
       const [row] = await stored(accountA);
       assert.equal(row.id, res.body.data.event_id);
       assert.equal(row.merchant_id, shopA);
+      assert.ok(row.raw_body);
       assert.ok(Buffer.from(row.raw_body).equals(Buffer.from(raw, 'utf8')));
       assert.equal(row.body_sha256, createHash('sha256').update(raw).digest('hex'));
       assert.equal(row.dedupe_key, `event:${eventId}`);
@@ -201,6 +202,7 @@ test('FEAT-TRK-01 carrier webhook ingestion over HTTP + PostgreSQL', async (t) =
     const tampered = { raw_body: new Uint8Array([0x7b, 0x7d]) };
     await assert.rejects(db.carrierWebhookEvent.update({ where: { id: row.id }, data: tampered }));
     const [kept] = await db.carrierWebhookEvent.findMany({ where: { id: row.id } });
+    assert.ok(kept.raw_body && row.raw_body);
     assert.ok(Buffer.from(kept.raw_body).equals(Buffer.from(row.raw_body)));
   });
 

@@ -52,7 +52,8 @@ export type VerificationChannel = (typeof VerificationChannel)[keyof typeof Veri
 export interface VerificationMessage {
   channel: 'email' | 'phone';
   recipient: string;
-  purpose?: 'account_verification' | 'password_reset' | 'invitation';
+  /** `account_exists`: a registration used this identifier; tells the real owner (no token). */
+  purpose?: 'account_verification' | 'password_reset' | 'invitation' | 'account_exists';
   link?: string;
   token?: string;
   otp?: string;
@@ -428,6 +429,8 @@ export const MfaErrorCode = {
   MFA_CODE_INVALID: 'MFA_CODE_INVALID',
   MFA_RECOVERY_CODE_INVALID: 'MFA_RECOVERY_CODE_INVALID',
   MFA_FRESH_AUTH_REQUIRED: 'MFA_FRESH_AUTH_REQUIRED',
+  /** Admin route reached with a platform-admin session that has not passed MFA. */
+  MFA_REQUIRED: 'MFA_REQUIRED',
   IDEMPOTENCY_CONFLICT: 'IDEMPOTENCY_CONFLICT',
 } as const;
 
@@ -773,6 +776,12 @@ export type UserPreferences = components['schemas']['UserPreferences'];
 export type GetMeResponse = components['schemas']['GetMeResponse'];
 export type UpdateMeRequest = components['schemas']['UpdateMeRequest'];
 export type UpdateMeResponse = components['schemas']['UpdateMeResponse'];
+// FEAT-ADM-05 shop lifecycle
+export type ShopLifecycleState = components['schemas']['ShopLifecycleState'];
+export type ShopLifecycleReason = components['schemas']['ShopLifecycleReason'];
+export type ShopLifecycleCommand = components['schemas']['ShopLifecycleCommand'];
+export type ShopLifecycleRecord = components['schemas']['ShopLifecycleRecord'];
+export type ShopLifecycleResponse = components['schemas']['ShopLifecycleResponse'];
 export type GetPreferencesResponse = components['schemas']['GetPreferencesResponse'];
 export type UpdatePreferencesRequest = components['schemas']['UpdatePreferencesRequest'];
 export type UpdatePreferencesResponse = components['schemas']['UpdatePreferencesResponse'];
@@ -1638,6 +1647,10 @@ export type AuditRunResponse = components['schemas']['AuditRunResponse'];
 export type SupportAccessGrant = components['schemas']['SupportAccessGrant'];
 export type SupportAccessGrantInput = components['schemas']['SupportAccessGrantInput'];
 export type SupportAccessGrantResponse = components['schemas']['SupportAccessGrantResponse'];
+export type SupportAccessScope = components['schemas']['SupportAccessScope'];
+export type SupportAccessRequestEvent = components['schemas']['SupportAccessRequestEvent'];
+export type SupportAccessRequestPage = components['schemas']['SupportAccessRequestPage'];
+export type SupportAccessRequestResponse = components['schemas']['SupportAccessRequestResponse'];
 export type RecommendationWeights = components['schemas']['RecommendationWeights'];
 export type RecommendationWeightsInput = components['schemas']['RecommendationWeightsInput'];
 export type RecommendationWeightsResponse = components['schemas']['RecommendationWeightsResponse'];
@@ -2648,3 +2661,13 @@ export type FindingCasePeriodsResponse = components['schemas']['FindingCasePerio
 
 // --- Generated OpenAPI Schema Types ---
 export type * from './openapi';
+
+export type ShopEntitlementResponse = components['schemas']['ShopEntitlementResponse'];
+export type ShopEntitlementCommand = components['schemas']['ShopEntitlementCommand'];
+
+// FEAT-ADM-07 platform admin security operations on a shop
+export type ShopSecurityResponse = components['schemas']['ShopSecurityResponse'];
+export type ShopSecurityUser = components['schemas']['ShopSecurityUser'];
+export type ShopSecuritySettingsCommand = components['schemas']['ShopSecuritySettingsCommand'];
+export type ShopSessionRevokeCommand = components['schemas']['ShopSessionRevokeCommand'];
+export type ShopChangeControl = components['schemas']['ShopChangeControl'];

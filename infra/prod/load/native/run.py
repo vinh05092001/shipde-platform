@@ -863,7 +863,8 @@ appendonly no
             "NODE_ENV": "production", "DATABASE_URL": self.database_url, "CARRIER_MODE": "disabled",
             "FRONTEND_URL": "http://console.test", "TRUST_PROXY_HOPS": "1",
             "AUTH_TOKEN_SECRET": signing_key, "MFA_ENCRYPTION_KEY": secrets.token_hex(32),
-            "AUDIT_IDENTIFIER_HMAC_KEY": secrets.token_hex(32), "LOG_LEVEL": "warn",
+            "AUDIT_IDENTIFIER_HMAC_KEY": secrets.token_hex(32), "CARRIER_VAULT_KEY": secrets.token_hex(32),
+            "LOG_LEVEL": "warn",
         }
         if self.cfg.get("pool_proof"):
             self.write("pool-probe.cjs", bounded_file(HERE / "pool-probe.cjs", 16 * 1024))
