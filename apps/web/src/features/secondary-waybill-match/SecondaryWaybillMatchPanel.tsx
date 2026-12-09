@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { CorrelationId, ErrorPanel, ForbiddenPanel } from '@/components/notifications/StatePanels';
 import { SessionScreen, type SessionInvalid } from '@/features/cod-ledger/SessionScreen';
 import { beginLedgerSession, isCurrentSession } from '@/features/cod-ledger/session-end';
@@ -25,6 +25,15 @@ const REASON_LABELS: Record<NonNullable<WaybillMatch['reason']>, string> = {
     'Không khớp theo mã vận đơn và chưa truyền mã đơn hàng nguồn (source_order_id) cho quy tắc phụ.',
 };
 
+type MatchField = 'carrierAccountId' | 'waybill' | 'sourceOrderId';
+
+// validateWaybillMatchQuery checks fields in this order and names the field in each message.
+function fieldForError(message: string): MatchField {
+  if (message.includes('tài khoản HVC')) return 'carrierAccountId';
+  if (message.includes('source_order_id')) return 'sourceOrderId';
+  return 'waybill';
+}
+
 function SecondaryWaybillMatchWorkspace({
   token,
   onSessionInvalid,
@@ -37,6 +46,22 @@ function SecondaryWaybillMatchWorkspace({
   const [sourceOrderId, setSourceOrderId] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [clientError, setClientError] = useState<string | null>(null);
+  const [errorField, setErrorField] = useState<MatchField | null>(null);
+  const fieldRefs = {
+    carrierAccountId: useRef<HTMLInputElement>(null),
+    waybill: useRef<HTMLInputElement>(null),
+    sourceOrderId: useRef<HTMLInputElement>(null),
+  };
+  const invalidProps = (field: MatchField) =>
+    errorField === field
+      ? { 'aria-invalid': true as const, 'aria-describedby': 'waybill-match-form-error' }
+      : {};
+  const clearMark = (field: MatchField) => {
+    if (errorField === field) {
+      setErrorField(null);
+      setClientError(null);
+    }
+  };
   const [forbiddenCid, setForbiddenCid] = useState<string | null | undefined>(undefined);
   const [notFoundCid, setNotFoundCid] = useState<string | null | undefined>(undefined);
   const [serverError, setServerError] = useState<{
@@ -55,9 +80,13 @@ function SecondaryWaybillMatchWorkspace({
       sourceOrderId,
     });
     if (validationError) {
+      const field = fieldForError(validationError);
       setClientError(validationError);
+      setErrorField(field);
+      fieldRefs[field].current?.focus();
       return;
     }
+    setErrorField(null);
 
     const session = beginLedgerSession(token);
     setClientError(null);
@@ -155,11 +184,16 @@ function SecondaryWaybillMatchWorkspace({
                 Mã tài khoản HVC (UUID)
               </label>
               <input
+                ref={fieldRefs.carrierAccountId}
+                {...invalidProps('carrierAccountId')}
                 id="match-account-id"
                 type="text"
                 placeholder="11111111-1111-4111-8111-111111111111"
                 value={carrierAccountId}
-                onChange={(e) => setCarrierAccountId(e.target.value)}
+                onChange={(e) => {
+                  setCarrierAccountId(e.target.value);
+                  clearMark('carrierAccountId');
+                }}
                 className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm text-slate-900"
               />
             </div>
@@ -169,11 +203,16 @@ function SecondaryWaybillMatchWorkspace({
                 Mã vận đơn (Waybill)
               </label>
               <input
+                ref={fieldRefs.waybill}
+                {...invalidProps('waybill')}
                 id="match-waybill"
                 type="text"
                 placeholder="VD: GHN999888"
                 value={waybill}
-                onChange={(e) => setWaybill(e.target.value)}
+                onChange={(e) => {
+                  setWaybill(e.target.value);
+                  clearMark('waybill');
+                }}
                 className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm text-slate-900"
               />
             </div>
@@ -186,18 +225,27 @@ function SecondaryWaybillMatchWorkspace({
                 Mã đơn hàng nguồn (tùy chọn, khớp chính xác hoa/thường)
               </label>
               <input
+                ref={fieldRefs.sourceOrderId}
+                {...invalidProps('sourceOrderId')}
                 id="match-source-order-id"
                 type="text"
                 placeholder="VD: DH-2026-001"
                 value={sourceOrderId}
-                onChange={(e) => setSourceOrderId(e.target.value)}
+                onChange={(e) => {
+                  setSourceOrderId(e.target.value);
+                  clearMark('sourceOrderId');
+                }}
                 className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm text-slate-900"
               />
             </div>
           </div>
 
           {clientError ? (
-            <p role="alert" className="text-sm font-medium text-rose-700">
+            <p
+              id="waybill-match-form-error"
+              role="alert"
+              className="text-sm font-medium text-rose-700"
+            >
               {clientError}
             </p>
           ) : null}

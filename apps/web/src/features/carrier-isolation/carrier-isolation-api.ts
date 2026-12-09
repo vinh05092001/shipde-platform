@@ -102,6 +102,37 @@ export function decodeCarrierCircuits(
   };
 }
 
+export const DEFAULT_ISOLATION_PAGE_SIZE: IsolationPageSize = 50;
+
+export interface IsolationView {
+  page: number;
+  pageSize: IsolationPageSize;
+}
+
+/** Reads the page and page size from the address; unknown values fall back to the defaults. */
+export function readIsolationView(search: string): IsolationView {
+  const params = new URLSearchParams(search);
+  const size = Number(params.get('page_size'));
+  const rawPage = params.get('page') ?? '';
+  const page = /^[1-9]\d{0,5}$/.test(rawPage) ? Number(rawPage) : 1;
+  return {
+    page,
+    pageSize: (ISOLATION_PAGE_SIZES as readonly number[]).includes(size)
+      ? (size as IsolationPageSize)
+      : DEFAULT_ISOLATION_PAGE_SIZE,
+  };
+}
+
+/** Writes the view into the address, keeping unrelated parameters and omitting defaults. */
+export function isolationViewParams(view: IsolationView, search = ''): URLSearchParams {
+  const params = new URLSearchParams(search);
+  if (view.page > 1) params.set('page', String(view.page));
+  else params.delete('page');
+  if (view.pageSize !== DEFAULT_ISOLATION_PAGE_SIZE) params.set('page_size', String(view.pageSize));
+  else params.delete('page_size');
+  return params;
+}
+
 export interface CarrierCircuitsQuery {
   page: number;
   pageSize: IsolationPageSize;
