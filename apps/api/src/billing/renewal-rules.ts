@@ -59,11 +59,24 @@ export function subscriptionStatus(end: Date, now: Date, days: number) {
   return end > graceCutoff(now, days) ? 'GRACE' : 'EXPIRED';
 }
 
-export function bankConfig() {
-  const bin = process.env.BILLING_BANK_BIN ?? '';
+/** The designated receiving account. Receipt intake needs only this and the webhook key (D15). */
+export function receivingAccount() {
   const account = process.env.BILLING_BANK_ACCOUNT_NO ?? '';
+  if (!/^[a-z0-9]{1,32}$/i.test(account))
+    throw new CanonicalApiException(
+      503,
+      'SERVICE_UNAVAILABLE',
+      'Chưa cấu hình tài khoản nhận tiền'
+    );
+  return account;
+}
+
+/** Bank instructions shown to the shop: the receiving account plus its QR display settings. */
+export function bankConfig() {
+  const account = receivingAccount();
+  const bin = process.env.BILLING_BANK_BIN ?? '';
   const name = process.env.BILLING_BANK_ACCOUNT_NAME?.trim();
-  if (!/^\d{6}$/.test(bin) || !/^[a-z0-9]{1,32}$/i.test(account) || !name)
+  if (!/^\d{6}$/.test(bin) || !name)
     throw new CanonicalApiException(
       503,
       'SERVICE_UNAVAILABLE',

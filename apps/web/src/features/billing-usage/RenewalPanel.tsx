@@ -27,6 +27,10 @@ const outcomes = {
   PAID: 'Đã nhận thanh toán và gia hạn gói.',
   MISMATCH: 'Số tiền chưa khớp. Vui lòng liên hệ bộ phận thanh toán.',
   EXPIRED: 'Yêu cầu đã hết hạn. Hãy tạo yêu cầu mới.',
+  SUPERSEDED:
+    'Đã nhận thanh toán cho một yêu cầu khác và gia hạn gói. Yêu cầu này đã đóng; đừng chuyển khoản cho yêu cầu này.',
+  REVIEW:
+    'Đã nhận khoản chuyển khoản cho yêu cầu này. Bộ phận thanh toán đang đối soát để gia hạn gói hoặc hoàn tiền; đừng chuyển lại.',
 };
 
 /** A billing request that failed, with the canonical error code when the API sent one. */
@@ -51,6 +55,29 @@ export function pollFailure(err: unknown): 'closed' | 'retry' {
     : 'retry';
 }
 
+/**
+ * D18: how the page answers a failed QR request. RENEWAL_NOT_ACTIVE closes the checkout. Any other
+ * 4xx means the checkout is no longer open (paid, superseded, checking) and the page refreshes it.
+ * Only a network or server/image failure keeps the manual-transfer fallback for a PENDING intent.
+ */
+export function qrFailure(err: unknown): 'closed' | 'refresh' | 'fallback' {
+  if (!(err instanceof BillingRequestError) || err.status >= 500) return 'fallback';
+  return err.code === 'RENEWAL_NOT_ACTIVE' ? 'closed' : err.status >= 400 ? 'refresh' : 'fallback';
+}
+
+/**
+ * D19: apply a poll result at once, so a PAID (or otherwise closed) intent drops the QR and bank
+ * details immediately. The overview is refreshed afterwards; its failure never undoes the result.
+ */
+export function settlePoll(
+  result: RenewalIntent,
+  show: (intent: RenewalIntent) => void,
+  refresh: () => Promise<unknown>
+) {
+  show(result);
+  if (!watchesIntent(result.status)) refresh().catch(() => undefined);
+}
+
 /** The outcome line of an intent. Never invites a new request while a payment is being checked. */
 export function RenewalIntentStatus({
   intent,
@@ -72,6 +99,78 @@ export function RenewalClosed() {
     <p role="status">
       Chức năng gia hạn gói chưa mở. Bạn chưa cần chuyển khoản; vui lòng quay lại sau.
     </p>
+  );
+}
+
+/**
+ * The status of the current request and, only while it is confirmed PENDING before its deadline,
+ * the QR and bank details. `qr` is the image data URL, '' while loading, 'failed' after a
+ * network or image failure (manual-transfer fallback) or 'refused' after a 4xx (D18).
+ */
+export function RenewalCheckout({
+  intent,
+  qr,
+  deadlinePassed,
+  copy,
+  onCopy,
+  onReload,
+}: {
+  intent: RenewalIntent;
+  qr: string;
+  deadlinePassed: boolean;
+  copy: string;
+  onCopy: () => void;
+  onReload: () => void;
+}) {
+  const open = intent.status === 'PENDING' && !deadlinePassed;
+  const bank = open && qr !== 'refused' ? intent.bank : null;
+  return (
+    <div className="space-y-2 border-t pt-3">
+      <RenewalIntentStatus intent={intent} deadlinePassed={deadlinePassed} />
+      {open && qr === 'refused' && (
+        <p>
+          Yêu cầu thanh toán vừa thay đổi. Đang cập nhật trạng thái; vui lòng chưa chuyển khoản.{' '}
+          <button type="button" className="btn-secondary" onClick={onReload}>
+            Tải lại thông tin
+          </button>
+        </p>
+      )}
+      {bank && (
+        <>
+          {qr && qr !== 'failed' ? (
+            <Image
+              unoptimized
+              src={qr}
+              width={260}
+              height={260}
+              alt="VietQR để thanh toán gói đã chọn"
+              className="h-auto max-w-full"
+            />
+          ) : (
+            <p>
+              {qr === 'failed'
+                ? 'Chưa tải được VietQR. Bạn có thể chuyển khoản theo thông tin bên dưới.'
+                : 'Đang tải VietQR…'}
+            </p>
+          )}
+          <p>
+            Ngân hàng (BIN) {bank.bin} · Số tài khoản <strong>{bank.account}</strong>
+          </p>
+          <p className="break-words">Chủ tài khoản {bank.name}</p>
+          <p className="tabular-nums">
+            Số tiền <strong>{formatVnd(intent.amount_vnd)}</strong>
+          </p>
+          <p>
+            Nội dung chuyển khoản <code>{intent.payment_code}</code>
+          </p>
+          <button type="button" className="btn-secondary" onClick={onCopy}>
+            Sao chép nội dung
+          </button>
+          <span role="status">{copy}</span>
+          <p>Chuyển trước {vnDate(intent.expires_at)} (giờ Việt Nam).</p>
+        </>
+      )}
+    </div>
   );
 }
 
@@ -168,7 +267,8 @@ export function RenewalPanel({
   const [denied, setDenied] = useState(false);
   const [closed, setClosed] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [qr, setQr] = useState('');
+  // The QR answer is kept per intent, so a reload or a new request never shows another intent's image.
+  const [qrFor, setQrFor] = useState({ id: '', src: '' });
   const [copy, setCopy] = useState('');
   const [reload, setReload] = useState(0);
   const sending = useRef(false);
@@ -198,7 +298,6 @@ export function RenewalPanel({
         setOffers(prices ?? []);
         setOverview(summary);
         setIntent(summary.pending);
-        setQr('');
         setCopy('');
         setError('');
       })
@@ -211,6 +310,7 @@ export function RenewalPanel({
 
   const live = !denied && !closed;
   const pendingId = live && intent?.status === 'PENDING' ? intent.id : null;
+  const qr = qrFor.id === pendingId ? qrFor.src : '';
   // D13: keep polling while the payment is being checked after the deadline.
   const watchId = live && intent && watchesIntent(intent.status) ? intent.id : null;
   const expiresAt = intent?.expires_at;
@@ -219,13 +319,24 @@ export function RenewalPanel({
     const ctrl = new AbortController();
     call<string>('payment-intents/' + pendingId + '/qr', ctrl.signal)
       .then((src) => {
-        if (!ctrl.signal.aborted) setQr(src);
+        if (!ctrl.signal.aborted) setQrFor({ id: pendingId, src });
       })
-      .catch(() => {
-        if (!ctrl.signal.aborted) setQr('failed');
+      .catch((err: unknown) => {
+        if (ctrl.signal.aborted) return;
+        const outcome = qrFailure(err);
+        if (outcome === 'closed') {
+          // D12/D18: renewal was closed. Show the closed notice, never a manual-transfer prompt.
+          setClosed(true);
+          setIntent(null);
+          setQrFor({ id: '', src: '' });
+          return;
+        }
+        // D18: a 4xx means this checkout is no longer open. Hide the bank details; the poll below
+        // (or a reload) shows the new state. Only a network or image failure keeps the fallback.
+        setQrFor({ id: pendingId, src: outcome === 'refresh' ? 'refused' : 'failed' });
       });
     return () => ctrl.abort();
-  }, [pendingId, call]);
+  }, [pendingId, call, reload]);
   useEffect(() => {
     if (!watchId || !expiresAt) return;
     const ctrl = new AbortController();
@@ -240,13 +351,23 @@ export function RenewalPanel({
       try {
         const result = await call<RenewalIntent>(path, ctrl.signal);
         if (ctrl.signal.aborted) return;
-        if (result.status === 'PAID') {
-          const updated = await call<RenewalOverview>('subscription', ctrl.signal);
-          if (ctrl.signal.aborted) return;
-          setOverview(updated);
-        }
-        setIntent(result);
-        setError('');
+        // D19: PAID (or SUPERSEDED, REVIEW) removes the QR and bank details now; the overview
+        // refresh follows and its failure never brings them back.
+        settlePoll(
+          result,
+          (shown) => {
+            setIntent(shown);
+            setError('');
+            if (shown.status !== 'PENDING') {
+              setQrFor({ id: '', src: '' });
+              setCopy('');
+            }
+          },
+          () =>
+            call<RenewalOverview>('subscription', ctrl.signal).then((updated) => {
+              if (!ctrl.signal.aborted) setOverview(updated);
+            })
+        );
         if (!watchesIntent(result.status)) return;
       } catch (err) {
         if (ctrl.signal.aborted) return;
@@ -254,7 +375,7 @@ export function RenewalPanel({
           // D12: renewal was closed. Drop the QR and bank details now and stop polling.
           setClosed(true);
           setIntent(null);
-          setQr('');
+          setQrFor({ id: '', src: '' });
           call<RenewalOverview>('subscription', ctrl.signal)
             .then((updated) => {
               if (!ctrl.signal.aborted) setOverview(updated);
@@ -281,7 +402,7 @@ export function RenewalPanel({
     setBusy(true);
     try {
       const result = await call<RenewalIntent>('payment-intents', undefined, price.id);
-      setQr('');
+      setQrFor({ id: '', src: '' });
       setCopy('');
       setIntent(result);
       setError('');
@@ -306,7 +427,8 @@ export function RenewalPanel({
     }
   }
   const checkingDeadline = pendingId !== null && elapsedIntentId === pendingId;
-  const bank = checkingDeadline || !pendingId ? null : intent?.bank;
+  // D16: an exact payment held for review is shown instead of the plan picker.
+  const held = intent?.status === 'REVIEW';
   return (
     <section aria-labelledby="renewal-title" className="modern-card min-w-0 space-y-4 p-4 sm:p-6">
       <h2 id="renewal-title" className="text-xl font-semibold">
@@ -336,7 +458,7 @@ export function RenewalPanel({
               <RenewalSummary overview={overview} />
               {closed ? (
                 <RenewalClosed />
-              ) : price && !watchId ? (
+              ) : price && !watchId && !held ? (
                 <div className="space-y-2">
                   <label htmlFor="renewal-price" className="block font-medium">
                     Gói và kỳ hạn
@@ -369,58 +491,24 @@ export function RenewalPanel({
                   </button>
                 </div>
               ) : (
-                !price && <p>Chưa có gói mở bán.</p>
+                !price && !held && <p>Chưa có gói mở bán.</p>
               )}
               {intent && !closed && (
-                <div className="space-y-2 border-t pt-3">
-                  <RenewalIntentStatus intent={intent} deadlinePassed={checkingDeadline} />
-                  {pendingId && bank && (
-                    <>
-                      {qr && qr !== 'failed' ? (
-                        <Image
-                          unoptimized
-                          src={qr}
-                          width={260}
-                          height={260}
-                          alt="VietQR để thanh toán gói đã chọn"
-                          className="h-auto max-w-full"
-                        />
-                      ) : (
-                        <p>
-                          {qr === 'failed'
-                            ? 'Chưa tải được VietQR. Bạn có thể chuyển khoản theo thông tin bên dưới.'
-                            : 'Đang tải VietQR…'}
-                        </p>
-                      )}
-                      <p>
-                        Ngân hàng (BIN) {bank.bin} · Số tài khoản <strong>{bank.account}</strong>
-                      </p>
-                      <p className="break-words">Chủ tài khoản {bank.name}</p>
-                      <p className="tabular-nums">
-                        Số tiền <strong>{formatVnd(intent.amount_vnd)}</strong>
-                      </p>
-                      <p>
-                        Nội dung chuyển khoản <code>{intent.payment_code}</code>
-                      </p>
-                      <button
-                        type="button"
-                        className="btn-secondary"
-                        onClick={async () => {
-                          try {
-                            await navigator.clipboard.writeText(intent.payment_code);
-                            setCopy('Đã sao chép nội dung.');
-                          } catch {
-                            setCopy('Hãy chọn và sao chép mã hiển thị ở trên.');
-                          }
-                        }}
-                      >
-                        Sao chép nội dung
-                      </button>
-                      <span role="status">{copy}</span>
-                      <p>Chuyển trước {vnDate(intent.expires_at)} (giờ Việt Nam).</p>
-                    </>
-                  )}
-                </div>
+                <RenewalCheckout
+                  intent={intent}
+                  qr={qr}
+                  deadlinePassed={checkingDeadline}
+                  copy={copy}
+                  onCopy={async () => {
+                    try {
+                      await navigator.clipboard.writeText(intent.payment_code);
+                      setCopy('Đã sao chép nội dung.');
+                    } catch {
+                      setCopy('Hãy chọn và sao chép mã hiển thị ở trên.');
+                    }
+                  }}
+                  onReload={() => setReload((n) => n + 1)}
+                />
               )}
             </>
           )}

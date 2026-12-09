@@ -286,7 +286,8 @@ test('shop checkout, concurrent bank delivery, isolation, reconciliation and exp
       'in',
       vn(new Date(+first2Deadline - 60000))
     );
-    assert.equal((await get('payment-intents/' + first2.id)).body.data.status, 'MISMATCH');
+    // D17: an exact payment held for review reads REVIEW, not a wrong amount.
+    assert.equal((await get('payment-intents/' + first2.id)).body.data.status, 'REVIEW');
     assert.equal((await get('subscription')).body.data.current.paid_through, paidThrough);
     const doubled = await db.billingBankTransaction.findUniqueOrThrow({
       where: { sepay_id: String(first + 12) },
@@ -301,6 +302,43 @@ test('shop checkout, concurrent bank delivery, isolation, reconciliation and exp
       await db.auditLog.count({ where: { merchant_id: shop, action: 'SUBSCRIPTION_RENEWED' } }),
       4
     );
+
+    // D15: the original request's grace window ended, so the shop opened a replacement. The
+    // original's on-time receipt then arrives: it pays, and the replacement is closed in the same
+    // transaction (SUPERSEDED) so no screen keeps asking for a second transfer.
+    const original = (await create()).body.data;
+    const originalDeadline = await expire(original.id, 40);
+    const replacement = (await create(laterPlan.id)).body.data;
+    assert.notEqual(replacement.id, original.id);
+    assert.ok(replacement.bank);
+    await receive(
+      first + 13,
+      original.payment_code,
+      original.amount_vnd,
+      'in',
+      vn(new Date(+originalDeadline - 60000))
+    );
+    assert.equal((await get('payment-intents/' + original.id)).body.data.status, 'PAID');
+    const superseded = await get('payment-intents/' + replacement.id).expect(200);
+    assert.equal(superseded.body.data.status, 'SUPERSEDED');
+    assert.equal(superseded.body.data.bank, null);
+    assert.equal(JSON.stringify(superseded.body).includes(settings.BILLING_BANK_ACCOUNT_NO), false);
+    await get('payment-intents/' + replacement.id + '/qr').expect(409);
+    const renewedOverview = (await get('subscription')).body.data;
+    assert.equal(renewedOverview.pending, null);
+    assert.equal(JSON.stringify(renewedOverview).includes(settings.BILLING_BANK_ACCOUNT_NO), false);
+    // A transfer for the closed replacement is linked and held for review, never a second term.
+    await receive(first + 14, replacement.payment_code, replacement.amount_vnd);
+    assert.equal((await get('payment-intents/' + replacement.id)).body.data.status, 'REVIEW');
+    assert.equal(
+      (await get('subscription')).body.data.current.paid_through,
+      renewedOverview.current.paid_through
+    );
+    const heldReplacement = await db.billingBankTransaction.findUniqueOrThrow({
+      where: { sepay_id: String(first + 14) },
+    });
+    assert.equal(heldReplacement.settled, false);
+    assert.equal(heldReplacement.intent_id, replacement.id);
 
     const late = (await create(laterPlan.id)).body.data;
     const lateDeadline = await expire(late.id, 40);
@@ -342,10 +380,16 @@ test('shop checkout, concurrent bank delivery, isolation, reconciliation and exp
       },
     });
     await receive(first + 6, parked.payment_code, parked.amount_vnd);
+    // D16: the receipt is linked to its intent and held for review; nothing is settled.
     assert.equal(
       (await db.paymentIntent.findUniqueOrThrow({ where: { id: parked.id } })).status,
-      'PENDING'
+      'REVIEW'
     );
+    const parkedReceipt = await db.billingBankTransaction.findUniqueOrThrow({
+      where: { sepay_id: String(first + 6) },
+    });
+    assert.equal(parkedReceipt.intent_id, parked.id);
+    assert.equal(parkedReceipt.settled, false);
     // D12: an open checkout gets no payment instructions once renewal is closed.
     for (const path of ['payment-intents/' + parked.id, 'payment-intents/' + parked.id + '/qr']) {
       const res = await get(path);
@@ -359,10 +403,40 @@ test('shop checkout, concurrent bank delivery, isolation, reconciliation and exp
         (r: { sepay_id: string }) => r.sepay_id === String(first + 6)
       )
     );
+    // D16: reopening renewal never asks for the money received while it was closed.
+    process.env.BILLING_RENEWAL_ENABLED = 'true';
+    const reopened = (await get('subscription')).body.data;
+    assert.equal(reopened.pending?.id, parked.id);
+    assert.equal(reopened.pending?.status, 'REVIEW');
+    assert.equal(reopened.pending?.bank, null);
+    assert.equal(JSON.stringify(reopened).includes(settings.BILLING_BANK_ACCOUNT_NO), false);
+    const parkedView = (await get('payment-intents/' + parked.id).expect(200)).body.data;
+    assert.equal(parkedView.status, 'REVIEW');
+    assert.equal(parkedView.bank, null);
+    await get('payment-intents/' + parked.id + '/qr').expect(409);
+    const blocked = await http
+      .post(root + 'payment-intents')
+      .set('Authorization', owner)
+      .send({ price_id: plan.id });
+    assert.equal(blocked.status, 409);
+    assert.equal(blocked.body.error.code, 'PAYMENT_IN_PROGRESS');
+    // The webhook retry stays idempotent and changes nothing.
+    await receive(first + 6, parked.payment_code, parked.amount_vnd);
+    assert.equal((await get('payment-intents/' + parked.id)).body.data.status, 'REVIEW');
+    // The platform resolves the held payment through the audited manual match, which renews.
+    await http
+      .post('/api/v1/admin/billing/transactions/' + (first + 6) + '/match')
+      .set('Authorization', admin)
+      .send({ intent_id: parked.id, reason: 'Received while renewal was closed' })
+      .expect(200);
+    assert.equal((await get('payment-intents/' + parked.id)).body.data.status, 'PAID');
+    assert.equal((await get('subscription')).body.data.pending, null);
   } finally {
     await db.billingBankTransaction.deleteMany({
       where: {
-        sepay_id: { in: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((n) => String(first + n)) },
+        sepay_id: {
+          in: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14].map((n) => String(first + n)),
+        },
       },
     });
     await db.paymentIntent.deleteMany({ where: { merchant_id: shop } });

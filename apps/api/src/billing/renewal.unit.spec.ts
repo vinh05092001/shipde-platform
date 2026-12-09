@@ -23,16 +23,23 @@ import { intentView, RenewalService } from './renewal.service';
 import type { PaymentIntent } from '@prisma/client';
 import type { BillingActor } from './billing.service';
 
-async function deliver(body: Record<string, unknown>, tx: Record<string, unknown>) {
+async function deliver(
+  body: Record<string, unknown>,
+  tx: Record<string, unknown>,
+  env: Record<string, string | undefined> = {
+    BILLING_BANK_BIN: '000000',
+    BILLING_BANK_ACCOUNT_NO: '00000001',
+    BILLING_BANK_ACCOUNT_NAME: 'Fixture',
+  }
+) {
   const db = { $transaction: (run: (client: typeof tx) => Promise<void>) => run(tx) };
   const keys = ['BILLING_BANK_BIN', 'BILLING_BANK_ACCOUNT_NO', 'BILLING_BANK_ACCOUNT_NAME'];
   const old = keys.map((k) => process.env[k]);
   try {
-    Object.assign(process.env, {
-      BILLING_BANK_BIN: '000000',
-      BILLING_BANK_ACCOUNT_NO: '00000001',
-      BILLING_BANK_ACCOUNT_NAME: 'Fixture',
-    });
+    for (const k of keys) {
+      if (env[k] === undefined) delete process.env[k];
+      else process.env[k] = env[k];
+    }
     await new SepayService(db as unknown as PrismaService).receive({
       accountNumber: '00000001',
       id: 1,
@@ -172,8 +179,10 @@ describe('prepaid renewal', () => {
 /** A transaction double for one webhook delivery that matches an intent. */
 function settlement(
   intent: { status: string; expires_at: Date },
-  otherPaid: { id: string; paid_at: Date } | null = null
+  otherPaid: { id: string; paid_at: Date } | null = null,
+  otherOpen: { id: string }[] = []
 ) {
+  const closedOthers: { where: Record<string, unknown>; data: Record<string, unknown> }[] = [];
   const renewals: unknown[] = [];
   const stored: Record<string, unknown>[] = [];
   const writes: { model: string; data: Record<string, unknown> }[] = [];
@@ -193,6 +202,14 @@ function settlement(
     paymentIntent: {
       findUnique: async () => ({ id: 'intent', merchant_id: 'shop' }),
       findFirst: async () => otherPaid,
+      findMany: async () => otherOpen,
+      updateMany: async (args: {
+        where: Record<string, unknown>;
+        data: Record<string, unknown>;
+      }) => {
+        closedOthers.push(args);
+        return { count: otherOpen.length };
+      },
       findFirstOrThrow: async () => ({
         id: 'intent',
         merchant_id: 'shop',
@@ -213,7 +230,7 @@ function settlement(
     },
   };
   const statuses = () => writes.filter((w) => w.model === 'intent').map((w) => w.data.status);
-  return { tx, stored, statuses, writes, renewals };
+  return { tx, stored, statuses, writes, renewals, closedOthers };
 }
 
 /** Vietnam wall-clock text for an instant, as SePay sends it. */
@@ -361,14 +378,21 @@ describe('D10 renewal stays closed in production until opened', () => {
     }
   });
 
-  test('a receipt that arrives while renewal is closed is stored unmatched', async () => {
+  test('D16: an exact receipt while renewal is closed is linked and held for review, not settled', async () => {
     const old = process.env.BILLING_RENEWAL_ENABLED;
     process.env.BILLING_RENEWAL_ENABLED = 'false';
     try {
       const run = settlement({ status: 'PENDING', expires_at: new Date(Date.now() + 60000) });
       await deliver({ transferType: 'in', content: 'SDABCDEFGH' }, run.tx);
       assert.equal(run.stored.length, 1);
-      assert.deepEqual(run.statuses(), []);
+      // The intent stops showing bank details, so reopening renewal never asks for this money again.
+      assert.deepEqual(run.statuses(), ['REVIEW']);
+      assert.equal(run.renewals.length, 0);
+      const receipt = run.writes.find((w) => w.model === 'receipt');
+      assert.deepEqual(receipt?.data, { intent_id: 'intent', settled: false });
+      const audit = run.writes.find((w) => w.model === 'audit');
+      assert.equal((audit?.data.new_value as { reason?: string }).reason, 'RENEWAL_CLOSED');
+      assert.equal(run.closedOthers.length, 0);
     } finally {
       if (old === undefined) delete process.env.BILLING_RENEWAL_ENABLED;
       else process.env.BILLING_RENEWAL_ENABLED = old;
@@ -581,12 +605,179 @@ describe('D13 a settlement grace window follows the transfer deadline', () => {
       },
       run.tx
     );
-    assert.deepEqual(run.statuses(), ['MISMATCH']);
+    // D17: an exact payment held for review reads REVIEW, not as a wrong amount (MISMATCH).
+    assert.deepEqual(run.statuses(), ['REVIEW']);
     assert.equal(run.renewals.length, 0);
     const receipt = run.writes.find((w) => w.model === 'receipt');
     assert.equal(receipt?.data.settled, false);
     const audit = run.writes.find((w) => w.model === 'audit');
     assert.equal(audit?.data.action, 'PAYMENT_MISMATCH');
     assert.equal((audit?.data.new_value as { reason?: string }).reason, 'ANOTHER_INTENT_PAID');
+  });
+});
+
+describe('D15 one settled payment closes every other open checkout of the shop', () => {
+  test("settling an intent supersedes the shop's other open intents in the same transaction", async () => {
+    const run = settlement(
+      { status: 'EXPIRED', expires_at: new Date(Date.now() - 40 * 60000) },
+      null,
+      [{ id: 'replacement' }]
+    );
+    await deliver(
+      {
+        transferType: 'in',
+        content: 'SDABCDEFGH',
+        transactionDate: vnText(new Date(Date.now() - 41 * 60000)),
+      },
+      run.tx
+    );
+    assert.deepEqual(run.statuses(), ['PAID']);
+    assert.equal(run.renewals.length, 1);
+    assert.equal(run.closedOthers.length, 1);
+    assert.deepEqual(run.closedOthers[0]?.data, { status: 'SUPERSEDED' });
+    const where = run.closedOthers[0]?.where as {
+      merchant_id: string;
+      id: { in: string[] };
+      status: { in: string[] };
+    };
+    assert.equal(where.merchant_id, 'shop');
+    assert.deepEqual(where.id, { in: ['replacement'] });
+    assert.deepEqual(where.status, { in: ['PENDING', 'EXPIRED'] });
+    const renewed = run.writes.find(
+      (w) => w.model === 'audit' && w.data.action === 'SUBSCRIPTION_RENEWED'
+    );
+    assert.deepEqual((renewed?.data.new_value as { superseded?: string[] }).superseded, [
+      'replacement',
+    ]);
+  });
+
+  test('the open-intent lookup excludes the paid intent and covers PENDING and the grace window', async () => {
+    const run = settlement({ status: 'PENDING', expires_at: new Date(Date.now() + 60000) });
+    const queries: unknown[] = [];
+    run.tx.paymentIntent.findMany = async (args?: unknown) => {
+      queries.push(args);
+      return [];
+    };
+    await deliver({ transferType: 'in', content: 'SDABCDEFGH' }, run.tx);
+    assert.deepEqual(run.statuses(), ['PAID']);
+    const where = (queries[0] as { where: Record<string, unknown> }).where;
+    assert.equal(where.merchant_id, 'shop');
+    assert.deepEqual(where.id, { not: 'intent' });
+    const or = where.OR as Record<string, unknown>[];
+    assert.deepEqual(or[0], { status: 'PENDING' });
+    assert.equal(or[1]?.status, 'EXPIRED');
+    assert.equal(run.closedOthers.length, 0, 'nothing to close, nothing written');
+  });
+
+  test('a superseded intent returns no bank details and its late exact receipt is held for review', async () => {
+    await withEnv(bankEnv, async () => {
+      const now = new Date('2026-12-09T10:00:00Z');
+      const view = intentView(intentRow('SUPERSEDED', new Date(+now + 10 * 60000)), now);
+      assert.equal(view.status, 'SUPERSEDED');
+      assert.equal(view.bank, null);
+      assert.equal(intentView(intentRow('REVIEW', new Date(+now + 10 * 60000)), now).bank, null);
+    });
+    const run = settlement(
+      { status: 'SUPERSEDED', expires_at: new Date(Date.now() + 10 * 60000) },
+      { id: 'original', paid_at: new Date() }
+    );
+    await deliver({ transferType: 'in', content: 'SDABCDEFGH' }, run.tx);
+    assert.deepEqual(run.statuses(), ['REVIEW']);
+    assert.equal(run.renewals.length, 0);
+    const receipt = run.writes.find((w) => w.model === 'receipt');
+    assert.deepEqual(receipt?.data, { intent_id: 'intent', settled: false });
+  });
+});
+
+describe('D16 money received while renewal is closed is never solicited again', () => {
+  const owner = {
+    deviceSession: {
+      findFirst: async () => ({
+        id: 's',
+        status: 'ACTIVE',
+        expires_at: new Date(Date.now() + 3600000),
+        last_active_at: new Date(),
+      }),
+    },
+    user: {
+      findFirst: async () => ({ role: 'OWNER', custom_role_id: null }),
+      findUnique: async () => ({ status: 'active', merchant_id: 'm' }),
+    },
+  };
+  const held = intentRow('REVIEW', new Date(Date.now() - 60 * 60000));
+  const lookup = async (args: { where: { status: unknown } }) =>
+    args.where.status === 'REVIEW' ? held : null;
+
+  test('after reopening, the overview shows the held payment without bank details', async () => {
+    const tx = {
+      ...owner,
+      shopSubscription: { findUnique: async () => null },
+      paymentIntent: { findMany: async () => [], findFirst: lookup },
+    };
+    const db = { $transaction: (run: (client: typeof tx) => unknown) => run(tx) };
+    const rbac = { getActorPermissions: async () => [] };
+    const overview = await withEnv({ BILLING_RENEWAL_ENABLED: 'true', ...bankEnv }, () =>
+      new RenewalService(
+        db as unknown as PrismaService,
+        rbac as unknown as RbacService
+      ).subscription({ userId: 'u', merchantId: 'm', sessionId: 's' } as BillingActor)
+    );
+    assert.equal(overview.pending?.status, 'REVIEW');
+    assert.equal(overview.pending?.bank, null);
+  });
+
+  test('a new request is refused while a held payment awaits review', async () => {
+    const created: unknown[] = [];
+    const tx = {
+      ...owner,
+      $queryRaw: async () => [],
+      planPrice: {
+        findFirst: async () => ({ id: 'basic-1', net_vnd: 100, vat_treatment: 'KCT' }),
+      },
+      paymentIntent: {
+        findMany: async () => [],
+        findFirst: lookup,
+        createManyAndReturn: async (args: unknown) => {
+          created.push(args);
+          return [];
+        },
+      },
+    };
+    const db = { $transaction: (run: (client: typeof tx) => unknown) => run(tx) };
+    const rbac = { lockAndAuthorizeActor: async () => ({ permSet: new Set() }) };
+    await withEnv({ BILLING_RENEWAL_ENABLED: 'true', ...bankEnv }, () =>
+      assert.rejects(
+        new RenewalService(db as unknown as PrismaService, rbac as unknown as RbacService).create(
+          { userId: 'u', merchantId: 'm', sessionId: 's' } as BillingActor,
+          { price_id: 'basic-1' }
+        ),
+        (err: { code?: string }) => err.code === 'PAYMENT_IN_PROGRESS'
+      )
+    );
+    assert.equal(created.length, 0);
+  });
+
+  test('receipt intake needs only the receiving account, not the QR display settings', async () => {
+    const stored: unknown[] = [];
+    const tx = {
+      billingBankTransaction: {
+        createMany: async (args: { data: unknown }) => {
+          stored.push(args.data);
+          return { count: 1 };
+        },
+      },
+      paymentIntent: { findUnique: async () => null },
+    };
+    await deliver({ transferType: 'in', content: 'SDZZZZZZZZ' }, tx, {
+      BILLING_BANK_ACCOUNT_NO: '00000001',
+      BILLING_BANK_BIN: undefined,
+      BILLING_BANK_ACCOUNT_NAME: undefined,
+    });
+    assert.equal(stored.length, 1);
+    // Another account's receipt is still ignored.
+    await deliver({ transferType: 'in', content: 'SDZZZZZZZZ', accountNumber: '9' }, tx, {
+      BILLING_BANK_ACCOUNT_NO: '00000001',
+    });
+    assert.equal(stored.length, 1);
   });
 });

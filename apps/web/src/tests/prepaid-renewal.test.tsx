@@ -6,10 +6,13 @@ import type { RenewalIntent } from '@shipde/contracts';
 import {
   BillingRequestError,
   pollFailure,
+  qrFailure,
+  RenewalCheckout,
   RenewalClosed,
   RenewalIntentStatus,
   RenewalSummary,
   requestBilling,
+  settlePoll,
   watchesIntent,
 } from '../features/billing-usage/RenewalPanel';
 
@@ -137,4 +140,116 @@ test('D13: after the deadline the page keeps checking and never invites a second
     renderToStaticMarkup(<RenewalIntentStatus intent={intent('EXPIRED')} />),
     /tạo yêu cầu mới/
   );
+});
+
+const bank = { bin: '000000', account: '00000001', name: 'SHOP TEST', qr_url: 'unused' };
+const checkout = (
+  status: RenewalIntent['status'],
+  withBank = status === 'PENDING'
+): RenewalIntent => ({
+  id: 'a0000000-0000-4000-8000-000000000001',
+  payment_code: 'SDABCDEFGH',
+  amount_vnd: 108000,
+  expires_at: '2026-12-09T10:00:00Z',
+  paid_at: status === 'PAID' ? '2026-12-09T09:50:00Z' : null,
+  status,
+  bank: withBank ? bank : null,
+});
+const png = 'data:image/png;base64,iVBORw0KGgo=';
+const view = (intent: RenewalIntent, qr: string, deadlinePassed = false) =>
+  renderToStaticMarkup(
+    <RenewalCheckout
+      intent={intent}
+      qr={qr}
+      deadlinePassed={deadlinePassed}
+      copy=""
+      onCopy={() => {}}
+      onReload={() => {}}
+    />
+  );
+const manualPrompt = /chuyển khoản theo thông tin/;
+const instructions = /<img|Số tài khoản|Nội dung chuyển khoản/;
+
+test('D18: a refused QR (409 or any 4xx) closes or refreshes the checkout, never prompts a manual transfer', () => {
+  assert.equal(qrFailure(new BillingRequestError(409, 'RENEWAL_NOT_ACTIVE')), 'closed');
+  for (const err of [
+    new BillingRequestError(409, 'CONFLICT'),
+    new BillingRequestError(409, null),
+    new BillingRequestError(404, 'RESOURCE_NOT_FOUND'),
+    new BillingRequestError(400, 'VALIDATION_ERROR'),
+    new BillingRequestError(429, null),
+  ])
+    assert.equal(qrFailure(err), 'refresh', String(err.status) + ' ' + err.code);
+  // Only a network or image failure may fall back to manual transfer details.
+  assert.equal(qrFailure(new BillingRequestError(503, 'SERVICE_UNAVAILABLE')), 'fallback');
+  assert.equal(qrFailure(new BillingRequestError(500, null)), 'fallback');
+  assert.equal(qrFailure(new TypeError('network')), 'fallback');
+  const refused = view(checkout('PENDING'), 'refused');
+  assert.doesNotMatch(refused, manualPrompt);
+  assert.doesNotMatch(refused, instructions);
+  assert.match(refused, /Tải lại thông tin/);
+  // The fallback is shown only while the intent is confirmed PENDING and before the deadline.
+  const fallback = view(checkout('PENDING'), 'failed');
+  assert.match(fallback, manualPrompt);
+  assert.match(fallback, /Số tài khoản/);
+  assert.doesNotMatch(view(checkout('PENDING'), 'failed', true), manualPrompt);
+  for (const status of ['CHECKING', 'PAID', 'SUPERSEDED', 'REVIEW', 'EXPIRED'] as const)
+    assert.doesNotMatch(view(checkout(status, true), 'failed'), manualPrompt, status);
+});
+
+test('D19: a PAID poll removes the QR at once and a failed overview refresh never undoes it', async () => {
+  const shown: RenewalIntent[] = [];
+  // The overview request stalls: PAID is applied before it answers.
+  settlePoll(
+    checkout('PAID'),
+    (i) => shown.push(i),
+    () => new Promise(() => {})
+  );
+  assert.deepEqual(
+    shown.map((i) => i.status),
+    ['PAID']
+  );
+  // The overview request fails: nothing is reverted and nothing throws.
+  let refreshed = 0;
+  settlePoll(
+    checkout('PAID'),
+    (i) => shown.push(i),
+    async () => {
+      refreshed++;
+      throw new Error('overview unavailable');
+    }
+  );
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(refreshed, 1);
+  assert.deepEqual(
+    shown.map((i) => i.status),
+    ['PAID', 'PAID']
+  );
+  // A still-open intent does not refresh the overview on every poll.
+  settlePoll(
+    checkout('PENDING'),
+    (i) => shown.push(i),
+    async () => {
+      refreshed++;
+    }
+  );
+  assert.equal(refreshed, 1);
+  // What the page renders for the PAID result, even with a loaded QR: no transfer instructions.
+  const html = view(checkout('PAID', true), png);
+  assert.match(html, /Đã nhận thanh toán và gia hạn gói/);
+  assert.doesNotMatch(html, instructions);
+  assert.match(view(checkout('PENDING'), png), /<img/);
+});
+
+test('D15-D17: superseded and held payments have their own message and stop the checkout', () => {
+  for (const status of ['SUPERSEDED', 'REVIEW'] as const) {
+    assert.equal(watchesIntent(status), false, status);
+    const html = view(checkout(status, true), png);
+    assert.doesNotMatch(html, instructions, status);
+    assert.doesNotMatch(html, /Số tiền chưa khớp/, status);
+    assert.match(html, /đừng chuyển/i, status);
+  }
+  assert.match(view(checkout('SUPERSEDED'), ''), /yêu cầu khác/);
+  assert.match(view(checkout('REVIEW'), ''), /đang (kiểm tra|đối soát)/);
+  assert.match(view(checkout('MISMATCH'), ''), /Số tiền chưa khớp/);
 });

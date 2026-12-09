@@ -19,6 +19,8 @@ import {
 import { resolveBillingRenewalEnabled } from '@shipde/config';
 
 export type Tx = Prisma.TransactionClient;
+/** Stored statuses of a checkout that may still be paid: open, or elapsed inside the grace window. */
+export const OPEN_STATUSES: readonly string[] = ['PENDING', 'EXPIRED'];
 export function invalid(): never {
   throw new CanonicalApiException(400, 'VALIDATION_ERROR', 'Dữ liệu thanh toán không hợp lệ');
 }
@@ -52,7 +54,27 @@ export function checkingSince(now: Date, grace = settlementGraceMinutes()) {
   return new Date(+now - grace * 60000);
 }
 /**
- * D8/D13. Bank instructions only for an open PENDING intent. After the deadline and inside the
+ * D16. The latest exact payment held for review (REVIEW) that no later payment has overtaken.
+ * The shop is told it was received and may not open another request until the platform resolves it.
+ */
+async function heldPayment(tx: Tx, merchant_id: string) {
+  const lastPaid = await tx.paymentIntent.findFirst({
+    where: { merchant_id, status: 'PAID' },
+    orderBy: { paid_at: 'desc' },
+    select: { paid_at: true },
+  });
+  return tx.paymentIntent.findFirst({
+    where: {
+      merchant_id,
+      status: 'REVIEW',
+      ...(lastPaid?.paid_at && { created_at: { gt: lastPaid.paid_at } }),
+    },
+    orderBy: { created_at: 'desc' },
+  });
+}
+/**
+ * D8/D13. Bank instructions only for an open PENDING intent. SUPERSEDED (D15) and REVIEW (D16)
+ * intents never carry them. After the deadline and inside the
  * settlement grace window the intent reads CHECKING: a transfer made in time may still arrive.
  */
 export function intentView(row: PaymentIntent, now = new Date()) {
@@ -175,15 +197,16 @@ export class RenewalService {
       });
       // D12: a closed renewal never shows payment instructions. D13: an elapsed intent inside the
       // settlement grace window is still shown, as CHECKING, so the shop is not invited to pay again.
+      // D16: otherwise a payment held for review is shown, without bank details.
       const pending = resolveBillingRenewalEnabled()
-        ? await tx.paymentIntent.findFirst({
+        ? ((await tx.paymentIntent.findFirst({
             where: {
               merchant_id,
-              status: { in: ['PENDING', 'EXPIRED'] },
+              status: { in: [...OPEN_STATUSES] },
               expires_at: { gt: checkingSince(now) },
             },
             orderBy: { created_at: 'desc' },
-          })
+          })) ?? (await heldPayment(tx, merchant_id)))
         : null;
       return {
         current: row && {
@@ -224,7 +247,7 @@ export class RenewalService {
       const open = await tx.paymentIntent.findFirst({
         where: {
           merchant_id,
-          status: { in: ['PENDING', 'EXPIRED'] },
+          status: { in: [...OPEN_STATUSES] },
           expires_at: { gt: checkingSince(now) },
         },
         orderBy: { created_at: 'desc' },
@@ -234,6 +257,8 @@ export class RenewalService {
           return intentView(open, now);
         return inProgress();
       }
+      // D16: money already received for this shop is waiting for platform review.
+      if (await heldPayment(tx, merchant_id)) return inProgress();
       const quote = {
         merchant_id,
         price_id: price.id,
