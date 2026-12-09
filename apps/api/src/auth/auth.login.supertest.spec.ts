@@ -15,6 +15,8 @@ import { RoleEnum } from '@prisma/client';
 import { AppModule } from '../app.module';
 import { PrismaService } from '../prisma/prisma.service';
 import { RateLimitService } from './rate-limit.service';
+import { AuthController } from './auth.controller';
+import { AuthService } from './auth.service';
 import { VERIFICATION_ADAPTER } from './auth.tokens';
 import { APP_CONFIG } from '../config.token';
 import { AppConfig } from '@shipde/config';
@@ -135,7 +137,12 @@ async function runAuthLoginSupertestSuite() {
   await app.init();
 
   const prisma = app.get(PrismaService);
-  const rateLimitService = app.get(RateLimitService);
+  // Several modules provide their own RateLimitService (TASK-FOUND-03 added ExportsModule's), so
+  // reset the instance the auth routes actually use: the one inside AuthController's AuthService.
+  const authService = (app.get(AuthController) as unknown as { authService: AuthService })
+    .authService;
+  const rateLimitService = (authService as unknown as { rateLimitService: RateLimitService })
+    .rateLimitService;
 
   const dbStatus =
     process.env.TEST_FORCE_READINESS === 'down' ? 'down' : await prisma.checkReadiness();
