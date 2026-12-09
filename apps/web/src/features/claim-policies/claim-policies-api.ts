@@ -26,6 +26,34 @@ export interface ClaimPolicyFilters {
   category: '' | ClaimPolicy['claim_category'];
 }
 
+/** The URL parameters that keep the list filters (the API's own names). */
+const FILTER_PARAMS = { carrier: 'carrier_code', category: 'claim_category' } as const;
+
+/** The list filters from a page URL: unknown carriers or categories fall back to "all". */
+export function filtersFromSearch(search: string): ClaimPolicyFilters {
+  const params = new URLSearchParams(search);
+  const carrier = params.get(FILTER_PARAMS.carrier);
+  const category = params.get(FILTER_PARAMS.category);
+  return {
+    carrier: (CARRIERS as readonly string[]).includes(carrier ?? '')
+      ? (carrier as ClaimPolicyFilters['carrier'])
+      : '',
+    category: (CATEGORIES as readonly string[]).includes(category ?? '')
+      ? (category as ClaimPolicyFilters['category'])
+      : '',
+  };
+}
+
+/** `search` with the filters set (empty ones removed) and every other parameter kept. */
+export function filterSearch(filters: ClaimPolicyFilters, search = ''): URLSearchParams {
+  const params = new URLSearchParams(search);
+  for (const key of Object.keys(FILTER_PARAMS) as (keyof ClaimPolicyFilters)[]) {
+    if (filters[key]) params.set(FILTER_PARAMS[key], filters[key]);
+    else params.delete(FILTER_PARAMS[key]);
+  }
+  return params;
+}
+
 /** `session` is a 401 for the stored token; `replaced` means another tab signed in (D22). */
 export type FailureKind = 'session' | 'replaced' | 'forbidden' | 'validation' | 'unavailable';
 
@@ -172,8 +200,7 @@ export async function fetchClaimPolicies(
   signal: AbortSignal
 ): Promise<ClaimPolicyPage> {
   const query = new URLSearchParams({ page: String(page), page_size: String(PAGE_SIZE) });
-  if (filters.carrier) query.set('carrier_code', filters.carrier);
-  if (filters.category) query.set('claim_category', filters.category);
+  for (const [key, value] of filterSearch(filters)) query.set(key, value);
   let answer;
   try {
     answer = await sessionRequest(owner, `/api/v1/policies/claims?${query}`, { signal });

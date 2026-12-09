@@ -118,7 +118,7 @@ export function RecipientActionForm({
   return (
     <section className="modern-card p-5 sm:p-7" aria-labelledby="recipient-action-heading">
       <h2 id="recipient-action-heading" className="text-lg font-semibold">
-        Yêu cầu giao hàng
+        Yêu cầu giao
       </h2>
       <form className="mt-4 grid gap-4" onSubmit={(event) => void submit(event)}>
         <fieldset disabled={pending !== null} className="grid min-w-0 gap-4">
@@ -133,12 +133,12 @@ export function RecipientActionForm({
               }}
             >
               <option value="RESCHEDULE">Đổi ngày giao</option>
-              <option value="DELIVERY_INSTRUCTIONS">Gửi ghi chú giao hàng</option>
+              <option value="DELIVERY_INSTRUCTIONS">Gửi ghi chú</option>
             </select>
           </label>
           {type === 'RESCHEDULE' ? (
             <label className="grid gap-1.5 text-sm font-medium">
-              Ngày giao mong muốn
+              Ngày giao mới
               <input
                 className="modern-input w-full min-w-0"
                 type="date"
@@ -151,7 +151,7 @@ export function RecipientActionForm({
             </label>
           ) : (
             <label className="grid gap-1.5 text-sm font-medium">
-              Ghi chú cho lần giao
+              Lời nhắn
               <input
                 className="modern-input w-full min-w-0"
                 required
