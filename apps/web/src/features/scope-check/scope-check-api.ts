@@ -39,11 +39,16 @@ const hasControlOrHtml = (value: string): boolean => {
 const isStringArray = (v: unknown): v is string[] =>
   Array.isArray(v) && v.every((item) => typeof item === 'string' && item.length <= MAX_SCOPE_LEN);
 
+/** The form field a validation message belongs to (event audit 08/12: mark and focus it). */
+export type ScopeCheckField = 'storeId' | 'warehouseId' | 'carrierAccountId';
+
 export function validateScopeCheckForm(input: {
   storeId: string;
   warehouseId: string;
   carrierAccountId: string;
-}): { ok: true; payload: CheckScopeRequest } | { ok: false; message: string } {
+}):
+  | { ok: true; payload: CheckScopeRequest }
+  | { ok: false; message: string; field: ScopeCheckField } {
   const store = input.storeId.trim();
   const warehouse = input.warehouseId.trim();
   const carrier = input.carrierAccountId.trim();
@@ -52,20 +57,21 @@ export function validateScopeCheckForm(input: {
     return {
       ok: false,
       message: 'Vui lòng nhập ít nhất một mã chi nhánh, kho hàng hoặc tài khoản vận chuyển.',
+      field: 'storeId',
     };
   }
 
-  for (const [label, value] of [
-    ['Mã chi nhánh', store],
-    ['Mã kho hàng', warehouse],
-    ['Mã tài khoản vận chuyển', carrier],
+  for (const [label, value, field] of [
+    ['Mã chi nhánh', store, 'storeId'],
+    ['Mã kho hàng', warehouse, 'warehouseId'],
+    ['Mã tài khoản vận chuyển', carrier, 'carrierAccountId'],
   ] as const) {
     if (!value) continue;
     if (value.length > MAX_SCOPE_LEN) {
-      return { ok: false, message: `${label} tối đa ${MAX_SCOPE_LEN} ký tự.` };
+      return { ok: false, message: `${label} tối đa ${MAX_SCOPE_LEN} ký tự.`, field };
     }
     if (hasControlOrHtml(value)) {
-      return { ok: false, message: `${label} chứa ký tự không hợp lệ.` };
+      return { ok: false, message: `${label} chứa ký tự không hợp lệ.`, field };
     }
   }
 

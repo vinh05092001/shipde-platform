@@ -1,10 +1,9 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import { AuthLayout } from './AuthLayout';
 import {
-  ShieldCheck,
   Store,
   Phone,
   Mail,
@@ -12,7 +11,7 @@ import {
   ArrowRight,
   User,
   CheckCircle2,
-  AlertTriangle,
+  AlertTriangle as StatusAlertIcon,
   Clock,
   RefreshCw,
   KeyRound,
@@ -51,6 +50,15 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin }) => {
   const [verifyError, setVerifyError] = useState<string | null>(null);
   const [resendCooldown, setResendCooldown] = useState(0);
   const [resendMessage, setResendMessage] = useState<string | null>(null);
+  const [resendError, setResendError] = useState<string | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  const focusInvalidField = useRef(false);
+
+  useEffect(() => {
+    if (loading || verifyLoading || !focusInvalidField.current) return;
+    focusInvalidField.current = false;
+    formRef.current?.querySelector<HTMLInputElement>('[aria-invalid="true"]')?.focus();
+  });
 
   // Countdown timer for resend cooldown
   useEffect(() => {
@@ -84,8 +92,9 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin }) => {
     setFieldErrors({});
 
     if (!termsAccepted) {
+      focusInvalidField.current = true;
       setFieldErrors({
-        terms_accepted: 'Vui lòng đồng ý với Điều khoản dịch vụ và Chính sách bảo mật.',
+        terms_accepted: 'Đánh dấu đồng ý điều khoản để tiếp tục.',
       });
       return;
     }
@@ -107,9 +116,7 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin }) => {
     if (!res.success) {
       if (res.code === 'RATE_LIMITED') {
         setRateLimitMessage(
-          res.nextAction ||
-            res.error ||
-            'Quá nhiều yêu cầu đăng ký từ địa chỉ của bạn. Vui lòng thử lại sau.'
+          res.nextAction || res.error || 'Quá nhiều lượt đăng ký. Đợi vài phút rồi thử lại.'
         );
       } else if (
         res.fields?.some((f) => f.code === 'DUPLICATE') ||
@@ -117,18 +124,17 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin }) => {
       ) {
         const dupField = res.fields?.find((f) => f.code === 'DUPLICATE')?.field || 'thông tin';
         setDuplicateIdentifier(
-          dupField === 'email'
-            ? 'Email này đã được đăng ký tài khoản.'
-            : 'Số điện thoại này đã được đăng ký tài khoản.'
+          dupField === 'email' ? 'Email này đã có tài khoản.' : 'Số điện thoại này đã có tài khoản.'
         );
       } else if (res.fields && res.fields.length > 0) {
         const errMap: Record<string, string> = {};
         res.fields.forEach((f) => {
           errMap[f.field] = f.message;
         });
+        focusInvalidField.current = true;
         setFieldErrors(errMap);
       } else {
-        setGeneralError(res.error || 'Đăng ký thất bại. Vui lòng kiểm tra lại thông tin.');
+        setGeneralError(res.error || 'Chưa đăng ký được. Kiểm tra thông tin rồi thử lại.');
       }
       return;
     }
@@ -142,8 +148,10 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin }) => {
 
   const handleVerify = async (e: React.FormEvent) => {
     e.preventDefault();
+    setResendError(null);
     if (!verificationCode.trim()) {
-      setVerifyError('Vui lòng nhập mã xác thực');
+      focusInvalidField.current = true;
+      setVerifyError('Nhập mã trong email hoặc tin nhắn.');
       return;
     }
 
@@ -163,10 +171,11 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin }) => {
     if (res.success) {
       setStep('VERIFIED_SUCCESS');
     } else {
+      focusInvalidField.current = true;
       setVerifyError(
         res.error ||
           res.nextAction ||
-          'Mã xác thực không đúng hoặc đã hết hạn. Vui lòng kiểm tra lại.'
+          'Mã sai hoặc đã hết hạn. Nhập mã mới nhất hoặc bấm Gửi lại mã.'
       );
     }
   };
@@ -182,10 +191,11 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin }) => {
       setResendMessage(
         `Đã gửi lại mã xác thực tới ${channel === 'email' ? 'email' : 'số điện thoại'}.`
       );
-      setVerifyError(null);
+      setResendError(null);
     } else {
-      setVerifyError(res.error || 'Gửi lại mã thất bại. Vui lòng thử lại.');
+      setResendError(res.error || 'Chưa gửi lại được mã. Đợi giây lát rồi thử lại.');
     }
+    setVerifyError(null);
   };
 
   const maskIdentifier = (val: string): string => {
@@ -199,28 +209,35 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin }) => {
 
   const authTitle =
     step === 'FORM'
-      ? 'Đăng ký cửa hàng mới'
+      ? 'Đăng ký cửa hàng'
       : step === 'PENDING_VERIFICATION'
         ? 'Xác thực tài khoản'
-        : 'Kích hoạt thành công';
+        : 'Đã kích hoạt';
 
-  const authSubtitle =
-    step === 'FORM'
-      ? 'Khởi tạo không gian điều hành vận chuyển và đối soát COD cho cửa hàng của bạn.'
-      : step === 'PENDING_VERIFICATION'
-        ? 'Hoàn tất xác thực để bảo vệ an toàn cho tài khoản cửa hàng.'
-        : 'Cửa hàng của bạn đã sẵn sàng hoạt động trên Ship Dễ.';
+  const fieldInput = (error?: string) =>
+    `modern-input w-full pl-10 h-11 text-sm font-medium ${error ? 'border-rose-500 bg-rose-50/20' : ''}`;
+  const fieldErrorText = (id: string, error?: string) =>
+    error ? (
+      <p id={id} role="alert" className="mt-1 text-xs font-semibold text-rose-700">
+        {error}
+      </p>
+    ) : null;
 
   return (
     <AuthLayout
       wide
       title={authTitle}
-      subtitle={authSubtitle}
       footer={
-        <div className="flex items-center justify-center gap-1.5 text-emerald-700 font-semibold text-xs">
-          <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" aria-hidden="true" />
-          <span>Dữ liệu mỗi cửa hàng được tách biệt và bảo vệ độc lập</span>
-        </div>
+        <>
+          Đã có tài khoản?{' '}
+          <button
+            type="button"
+            onClick={onSwitchToLogin}
+            className="font-bold text-(--primary) hover:underline"
+          >
+            Đăng nhập
+          </button>
+        </>
       }
     >
       {/* STEP 1: Registration Form */}
@@ -230,18 +247,15 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin }) => {
           {duplicateIdentifier && (
             <div className="p-4 bg-amber-50 border border-amber-200 text-amber-900 rounded-2xl text-xs space-y-2">
               <div className="flex items-center gap-2 font-bold text-amber-800">
-                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <StatusAlertIcon className="w-4 h-4 shrink-0" />
                 <span>{duplicateIdentifier}</span>
               </div>
-              <p className="text-amber-700">
-                Bạn đã có tài khoản trên Ship Dễ? Vui lòng chuyển sang đăng nhập.
-              </p>
               <button
                 type="button"
                 onClick={onSwitchToLogin}
                 className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg font-bold text-xs inline-flex items-center gap-1.5 shadow-sm"
               >
-                <span>Chuyển sang Đăng Nhập</span>
+                <span>Đăng nhập</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
             </div>
@@ -249,31 +263,34 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin }) => {
 
           {/* Rate Limited Alert */}
           {rateLimitMessage && (
-            <div className="p-4 bg-rose-50 border border-rose-200 text-rose-800 rounded-2xl text-xs space-y-1">
-              <div className="flex items-center gap-2 font-bold text-rose-900">
-                <Clock className="w-4 h-4 shrink-0" />
-                <span>Giới hạn tần suất thao tác (Rate Limit)</span>
-              </div>
-              <p>{rateLimitMessage}</p>
+            <div
+              role="alert"
+              className="p-3.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-sm flex items-start gap-2"
+            >
+              <Clock className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+              <span>{rateLimitMessage}</span>
             </div>
           )}
 
           {/* General Server Error */}
           {generalError && (
-            <div className="p-3.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-semibold flex items-center gap-2">
+            <div
+              role="alert"
+              className="p-3.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-sm font-semibold flex items-center gap-2"
+            >
               <span className="w-1.5 h-1.5 rounded-full bg-rose-600 shrink-0" />
               <span>{generalError}</span>
             </div>
           )}
 
-          <form onSubmit={handleRegister} className="space-y-4 text-xs">
+          <form ref={formRef} onSubmit={handleRegister} className="space-y-4 text-sm">
             {/* Merchant Name */}
             <div>
               <label
                 htmlFor="register-merchant-name"
                 className="text-sm font-semibold text-slate-800 block mb-1.5"
               >
-                Tên cửa hàng / thương hiệu <span className="text-rose-600">*</span>
+                Tên cửa hàng <span className="text-rose-600">*</span>
               </label>
               <div className="relative">
                 <Store
@@ -289,31 +306,40 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin }) => {
                     if (fieldErrors.merchant_name)
                       setFieldErrors({ ...fieldErrors, merchant_name: '' });
                   }}
-                  placeholder="Ví dụ: Tiệm Bánh Nhà Mây, Thời Trang An An"
+                  placeholder="Tiệm Bánh Nhà Mây"
                   aria-invalid={Boolean(fieldErrors.merchant_name)}
-                  className={`modern-input w-full pl-10 h-11 text-sm font-medium ${
-                    fieldErrors.merchant_name ? 'border-rose-500 bg-rose-50/20' : ''
-                  }`}
+                  aria-describedby={
+                    fieldErrors.merchant_name ? 'register-merchant-name-error' : undefined
+                  }
+                  className={fieldInput(fieldErrors.merchant_name)}
                   disabled={loading}
                   required
                 />
               </div>
-              {fieldErrors.merchant_name && (
-                <p className="mt-1 text-rose-600 font-semibold text-[11px]">
-                  {fieldErrors.merchant_name}
-                </p>
-              )}
+              {fieldErrorText('register-merchant-name-error', fieldErrors.merchant_name)}
             </div>
 
             {/* Full Name & Phone */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="text-xs font-bold text-slate-700 block mb-1.5">
-                  Họ và Tên Chủ Shop <span className="text-rose-500">*</span>
+                <label
+                  htmlFor="register-full-name"
+                  className="text-sm font-semibold text-slate-800 block mb-1.5"
+                >
+                  Họ tên <span className="text-rose-600">*</span>
                 </label>
                 <div className="relative">
-                  <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+                  <User
+                    className="w-4 h-4 text-slate-500 absolute left-3.5 top-3.5"
+                    aria-hidden="true"
+                  />
                   <input
+                    id="register-full-name"
+                    autoComplete="name"
+                    aria-invalid={Boolean(fieldErrors.full_name)}
+                    aria-describedby={
+                      fieldErrors.full_name ? 'register-full-name-error' : undefined
+                    }
                     type="text"
                     value={fullName}
                     onChange={(e) => {
@@ -321,27 +347,31 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin }) => {
                       if (fieldErrors.full_name) setFieldErrors({ ...fieldErrors, full_name: '' });
                     }}
                     placeholder="Nguyễn Văn A"
-                    className={`modern-input w-full pl-10 h-11 text-xs font-medium ${
-                      fieldErrors.full_name ? 'border-rose-400 bg-rose-50/20' : ''
-                    }`}
+                    className={fieldInput(fieldErrors.full_name)}
                     disabled={loading}
                     required
                   />
                 </div>
-                {fieldErrors.full_name && (
-                  <p className="mt-1 text-rose-600 font-semibold text-[11px]">
-                    {fieldErrors.full_name}
-                  </p>
-                )}
+                {fieldErrorText('register-full-name-error', fieldErrors.full_name)}
               </div>
 
               <div>
-                <label className="text-xs font-bold text-slate-700 block mb-1.5">
-                  Số Điện Thoại
+                <label
+                  htmlFor="register-phone"
+                  className="text-sm font-semibold text-slate-800 block mb-1.5"
+                >
+                  Số điện thoại
                 </label>
                 <div className="relative">
-                  <Phone className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+                  <Phone
+                    className="w-4 h-4 text-slate-500 absolute left-3.5 top-3.5"
+                    aria-hidden="true"
+                  />
                   <input
+                    id="register-phone"
+                    autoComplete="tel"
+                    aria-invalid={Boolean(fieldErrors.phone)}
+                    aria-describedby={fieldErrors.phone ? 'register-phone-error' : undefined}
                     type="tel"
                     value={phone}
                     onChange={(e) => {
@@ -349,28 +379,32 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin }) => {
                       if (fieldErrors.phone) setFieldErrors({ ...fieldErrors, phone: '' });
                     }}
                     placeholder="0901234567"
-                    className={`modern-input w-full pl-10 h-11 text-xs font-medium ${
-                      fieldErrors.phone ? 'border-rose-400 bg-rose-50/20' : ''
-                    }`}
+                    className={fieldInput(fieldErrors.phone)}
                     disabled={loading}
                   />
                 </div>
-                {fieldErrors.phone && (
-                  <p className="mt-1 text-rose-600 font-semibold text-[11px]">
-                    {fieldErrors.phone}
-                  </p>
-                )}
+                {fieldErrorText('register-phone-error', fieldErrors.phone)}
               </div>
             </div>
 
             {/* Email */}
             <div>
-              <label className="text-xs font-bold text-slate-700 block mb-1.5">
-                Email Đăng Nhập & Nhận Thông Báo
+              <label
+                htmlFor="register-email"
+                className="text-sm font-semibold text-slate-800 block mb-1.5"
+              >
+                Email
               </label>
               <div className="relative">
-                <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+                <Mail
+                  className="w-4 h-4 text-slate-500 absolute left-3.5 top-3.5"
+                  aria-hidden="true"
+                />
                 <input
+                  id="register-email"
+                  autoComplete="email"
+                  aria-invalid={Boolean(fieldErrors.email)}
+                  aria-describedby={fieldErrors.email ? 'register-email-error' : undefined}
                   type="email"
                   value={email}
                   onChange={(e) => {
@@ -378,25 +412,31 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin }) => {
                     if (fieldErrors.email) setFieldErrors({ ...fieldErrors, email: '' });
                   }}
                   placeholder="chushop@gmail.com"
-                  className={`modern-input w-full pl-10 h-11 text-xs font-medium ${
-                    fieldErrors.email ? 'border-rose-400 bg-rose-50/20' : ''
-                  }`}
+                  className={fieldInput(fieldErrors.email)}
                   disabled={loading}
                 />
               </div>
-              {fieldErrors.email && (
-                <p className="mt-1 text-rose-600 font-semibold text-[11px]">{fieldErrors.email}</p>
-              )}
+              {fieldErrorText('register-email-error', fieldErrors.email)}
             </div>
 
             {/* Password */}
             <div>
-              <label className="text-xs font-bold text-slate-700 block mb-1.5">
-                Mật Khẩu Thiết Lập <span className="text-rose-500">*</span>
+              <label
+                htmlFor="register-password"
+                className="text-sm font-semibold text-slate-800 block mb-1.5"
+              >
+                Mật khẩu <span className="text-rose-600">*</span>
               </label>
               <div className="relative">
-                <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+                <Lock
+                  className="w-4 h-4 text-slate-500 absolute left-3.5 top-3.5"
+                  aria-hidden="true"
+                />
                 <input
+                  id="register-password"
+                  autoComplete="new-password"
+                  aria-invalid={Boolean(fieldErrors.password)}
+                  aria-describedby={fieldErrors.password ? 'register-password-error' : undefined}
                   type="password"
                   value={password}
                   onChange={(e) => {
@@ -404,18 +444,12 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin }) => {
                     if (fieldErrors.password) setFieldErrors({ ...fieldErrors, password: '' });
                   }}
                   placeholder="Tối thiểu 8 ký tự"
-                  className={`modern-input w-full pl-10 h-11 text-xs font-medium ${
-                    fieldErrors.password ? 'border-rose-400 bg-rose-50/20' : ''
-                  }`}
+                  className={fieldInput(fieldErrors.password)}
                   disabled={loading}
                   required
                 />
               </div>
-              {fieldErrors.password && (
-                <p className="mt-1 text-rose-600 font-semibold text-[11px]">
-                  {fieldErrors.password}
-                </p>
-              )}
+              {fieldErrorText('register-password-error', fieldErrors.password)}
             </div>
 
             {/* Terms Acceptance (BR-AUTH-04) */}
@@ -424,6 +458,8 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin }) => {
                 <input
                   type="checkbox"
                   checked={termsAccepted}
+                  aria-invalid={Boolean(fieldErrors.terms_accepted)}
+                  aria-describedby={fieldErrors.terms_accepted ? 'register-terms-error' : undefined}
                   onChange={(e) => {
                     setTermsAccepted(e.target.checked);
                     if (fieldErrors.terms_accepted) {
@@ -433,68 +469,46 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin }) => {
                   disabled={loading}
                   className="w-4 h-4 mt-0.5 rounded border-slate-300 text-[#c23807] focus:ring-[#c23807]"
                 />
-                <span className="text-[11px] leading-relaxed text-slate-600 font-normal">
-                  Tôi đã đọc và đồng ý với{' '}
-                  <span className="text-[#c23807] font-semibold hover:underline">
-                    Điều khoản dịch vụ
-                  </span>{' '}
-                  và{' '}
-                  <span className="text-[#c23807] font-semibold hover:underline">
-                    Chính sách bảo mật
-                  </span>{' '}
-                  của Ship Dễ (Phiên bản 2026.1).
+                <span className="text-sm leading-relaxed text-slate-700">
+                  Tôi đồng ý với <strong>Điều khoản dịch vụ</strong> và{' '}
+                  <strong>Chính sách bảo mật</strong> của Ship Dễ.
                 </span>
               </label>
-              {fieldErrors.terms_accepted && (
-                <p className="mt-1 text-rose-600 font-semibold text-[11px]">
-                  {fieldErrors.terms_accepted}
-                </p>
-              )}
+              {fieldErrorText('register-terms-error', fieldErrors.terms_accepted)}
             </div>
 
             {/* Submit Button */}
             <button
               type="submit"
               disabled={loading}
-              className="w-full h-12 bg-[#c23807] hover:bg-[#a8300a] disabled:bg-slate-300 text-white rounded-xl text-sm font-bold flex items-center justify-center gap-2 shadow-md shadow-orange-500/25 transition-all mt-2 cursor-pointer disabled:cursor-not-allowed"
+              className="btn-primary h-11 w-full justify-center mt-2"
             >
               {loading ? (
                 <span className="flex items-center gap-2">
                   <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                  <span>Đang khởi tạo tài khoản cửa hàng...</span>
+                  <span>Đang tạo cửa hàng…</span>
                 </span>
               ) : (
                 <span className="flex items-center gap-1.5">
-                  <span>Đăng Ký & Kích Hoạt Cửa Hàng</span>
+                  <span>Tạo cửa hàng</span>
                   <ArrowRight className="w-4 h-4" />
                 </span>
               )}
             </button>
           </form>
-
-          <div className="pt-3 text-center border-t border-slate-100">
-            <button
-              type="button"
-              onClick={onSwitchToLogin}
-              className="text-xs text-[#c23807] hover:text-[#a8300a] font-bold hover:underline"
-            >
-              ← Đã có tài khoản? Quay lại đăng nhập
-            </button>
-          </div>
         </div>
       )}
 
       {/* STEP 2: Pending Verification Screen */}
       {step === 'PENDING_VERIFICATION' && (
-        <div className="bg-white py-8 px-6 sm:px-10 shadow-xl shadow-slate-200/50 rounded-3xl border border-slate-200/80 space-y-6">
-          <div className="text-center space-y-2">
-            <div className="w-12 h-12 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center mx-auto">
-              <Mail className="w-6 h-6" />
+        <div className="space-y-5">
+          <div className="flex items-center gap-3">
+            <div className="size-10 shrink-0 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center">
+              <Mail className="size-5" aria-hidden="true" />
             </div>
-            <h3 className="text-lg font-bold text-slate-900">Kiểm tra hòm thư / tin nhắn</h3>
-            <p className="text-xs text-slate-600 leading-relaxed">
-              Mã xác thực tài khoản đã được gửi tới:{' '}
-              <span className="font-bold text-slate-800">
+            <p className="text-sm text-slate-700">
+              Mã đã gửi tới{' '}
+              <span className="font-bold text-slate-900">
                 {registeredEmail
                   ? maskIdentifier(registeredEmail)
                   : maskIdentifier(registeredPhone)}
@@ -509,29 +523,45 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin }) => {
             </div>
           )}
 
-          {verifyError && (
-            <div className="p-3.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-semibold flex items-center gap-2">
-              <AlertTriangle className="w-4 h-4 shrink-0 text-rose-600" />
-              <span>{verifyError}</span>
+          {(verifyError || resendError) && (
+            <div
+              id={verifyError ? 'register-verification-error' : undefined}
+              role="alert"
+              className="p-3.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-semibold flex items-center gap-2"
+            >
+              <StatusAlertIcon aria-hidden="true" className="w-4 h-4 shrink-0 text-rose-600" />
+              <span>{verifyError || resendError}</span>
             </div>
           )}
 
-          <form onSubmit={handleVerify} className="space-y-4 text-xs">
+          <form ref={formRef} onSubmit={handleVerify} className="space-y-4 text-sm">
             <div>
-              <label className="text-xs font-bold text-slate-700 block mb-1.5">
-                Nhập mã xác thực hoặc mã OTP
+              <label
+                htmlFor="register-verification-code"
+                className="text-sm font-semibold text-slate-800 block mb-1.5"
+              >
+                Mã xác thực
               </label>
               <div className="relative">
-                <KeyRound className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+                <KeyRound
+                  className="w-4 h-4 text-slate-500 absolute left-3.5 top-3.5"
+                  aria-hidden="true"
+                />
                 <input
+                  id="register-verification-code"
+                  aria-invalid={Boolean(verifyError)}
+                  aria-describedby={verifyError ? 'register-verification-error' : undefined}
+                  autoComplete="one-time-code"
+                  autoFocus
                   type="text"
                   value={verificationCode}
                   onChange={(e) => {
                     setVerificationCode(e.target.value);
                     if (verifyError) setVerifyError(null);
+                    if (resendError) setResendError(null);
                   }}
-                  placeholder={registeredPhone ? 'Ví dụ: 123456' : 'Nhập mã xác thực nhận từ email'}
-                  className="modern-input w-full pl-10 h-11 text-xs font-mono font-medium"
+                  placeholder={registeredPhone ? '123456' : 'Mã trong email'}
+                  className="modern-input w-full pl-10 h-11 text-sm font-mono font-medium"
                   disabled={verifyLoading}
                   required
                 />
@@ -541,7 +571,7 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin }) => {
             <button
               type="submit"
               disabled={verifyLoading}
-              className="w-full h-11 bg-[#c23807] hover:bg-[#a8300a] disabled:bg-slate-300 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 shadow-md shadow-orange-500/20"
+              className="btn-primary h-11 w-full justify-center"
             >
               {verifyLoading ? (
                 <span className="flex items-center gap-2">
@@ -549,7 +579,7 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin }) => {
                   <span>Đang kiểm tra...</span>
                 </span>
               ) : (
-                <span>Xác Thực Ngay</span>
+                <span>Xác nhận mã</span>
               )}
             </button>
           </form>
@@ -560,7 +590,7 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin }) => {
               onClick={() => setStep('FORM')}
               className="text-slate-500 hover:text-slate-700 font-medium"
             >
-              ← Sửa thông tin đăng ký
+              Sửa thông tin
             </button>
 
             <button
@@ -570,7 +600,9 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin }) => {
               className="text-[#c23807] hover:text-[#a8300a] disabled:text-slate-400 font-bold inline-flex items-center gap-1 cursor-pointer disabled:cursor-not-allowed"
             >
               <RefreshCw className="w-3 h-3" />
-              <span>{resendCooldown > 0 ? `Gửi lại sau (${resendCooldown}s)` : 'Gửi lại mã'}</span>
+              <span>
+                {resendCooldown > 0 ? `Gửi lại sau ${resendCooldown} giây` : 'Gửi lại mã'}
+              </span>
             </button>
           </div>
         </div>
@@ -578,25 +610,20 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin }) => {
 
       {/* STEP 3: Verification Success Screen */}
       {step === 'VERIFIED_SUCCESS' && (
-        <div className="text-center space-y-6 py-4">
-          <div className="w-16 h-16 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center mx-auto">
-            <CheckCircle2 className="w-10 h-10" />
+        <div className="text-center space-y-5">
+          <div className="w-14 h-14 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center mx-auto">
+            <CheckCircle2 className="w-8 h-8" aria-hidden="true" />
           </div>
-
-          <div className="space-y-2">
-            <h2 className="text-xl font-extrabold text-slate-900">Xác thực thành công</h2>
-            <p className="text-sm text-slate-600 max-w-sm mx-auto leading-relaxed">
-              Tài khoản cửa hàng của bạn đã được kích hoạt. Bạn có thể đăng nhập ngay để kết nối
-              hãng vận chuyển và bắt đầu đối soát COD.
-            </p>
-          </div>
+          <p role="status" className="text-sm text-slate-700">
+            Cửa hàng đã sẵn sàng. Đăng nhập để bắt đầu.
+          </p>
 
           <button
             type="button"
             onClick={onSwitchToLogin}
             className="btn-primary w-full h-11 justify-center text-sm font-bold"
           >
-            <span>Tiến hành đăng nhập</span>
+            <span>Đăng nhập</span>
             <ArrowRight className="w-4 h-4" />
           </button>
         </div>

@@ -36,11 +36,8 @@ function ResetPasswordLayout({ children, onBackToLogin }: React.PropsWithChildre
         </div>
         <div className="rounded-2xl border border-(--border-subtle) bg-(--bg-card) text-(--text-primary) shadow-xl">
           <div className="space-y-6 p-6 sm:p-8">
-            <header className="space-y-2 border-b border-(--border-subtle) pb-4">
+            <header className="border-b border-(--border-subtle) pb-4">
               <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Đặt lại mật khẩu</h1>
-              <p className="text-sm leading-relaxed text-slate-600">
-                Tạo mật khẩu mới để tiếp tục sử dụng tài khoản Ship Dễ của bạn.
-              </p>
             </header>
             {children}
           </div>
@@ -117,7 +114,7 @@ export const ResetPasswordView: React.FC<Props> = ({ onBackToLogin }) => {
         setChannel(res.data?.channel || null);
       } catch {
         setState('ERROR');
-        setErrorMessage('Lỗi kết nối máy chủ. Vui lòng thử lại.');
+        setErrorMessage('Mất kết nối máy chủ. Kiểm tra mạng rồi mở lại liên kết.');
       }
     };
     verify();
@@ -145,7 +142,9 @@ export const ResetPasswordView: React.FC<Props> = ({ onBackToLogin }) => {
     setFieldErrors([]);
 
     if (password !== passwordConfirm) {
-      setFieldErrors([{ field: 'newPassword', message: 'Mật khẩu không khớp.' }]);
+      setFieldErrors([
+        { field: 'newPassword', message: 'Hai mật khẩu chưa khớp. Nhập lại ô xác nhận.' },
+      ]);
       return;
     }
 
@@ -192,7 +191,7 @@ export const ResetPasswordView: React.FC<Props> = ({ onBackToLogin }) => {
       }, 5000);
     } catch {
       setState('ERROR');
-      setErrorMessage('Lỗi kết nối máy chủ. Vui lòng thử lại.');
+      setErrorMessage('Mất kết nối máy chủ. Kiểm tra mạng rồi bấm Đặt lại mật khẩu.');
     }
   };
 
@@ -237,7 +236,7 @@ export const ResetPasswordView: React.FC<Props> = ({ onBackToLogin }) => {
           >
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
             <div>
-              <p className="font-bold">Lỗi</p>
+              <p className="font-bold">Không kết nối được</p>
               <p className="text-rose-700 mt-1">{errorMessage}</p>
             </div>
           </div>
@@ -291,7 +290,7 @@ export const ResetPasswordView: React.FC<Props> = ({ onBackToLogin }) => {
             <div>
               <p className="font-bold">Liên kết đã hết hạn</p>
               <p className="text-amber-700 mt-1">
-                {errorMessage || 'Vui lòng yêu cầu liên kết mới.'}
+                {errorMessage || 'Bấm Yêu cầu liên kết mới bên dưới.'}
               </p>
             </div>
           </div>
@@ -475,7 +474,7 @@ export const ResetPasswordView: React.FC<Props> = ({ onBackToLogin }) => {
           </div>
           <div className="text-center space-y-1">
             <p className="text-sm font-bold text-slate-900">Đặt lại mật khẩu thành công</p>
-            <p className="text-xs text-slate-500">Vui lòng đăng nhập lại với mật khẩu mới.</p>
+            <p className="text-xs text-slate-500">Đăng nhập lại bằng mật khẩu mới.</p>
           </div>
           <button
             type="button"

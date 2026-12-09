@@ -124,8 +124,8 @@ export function ReturnScanPanel({
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center gap-3 text-sm">
-        <Link href="/returns/expected" className="text-(--text-secondary) underline">
-          Xem hàng hoàn chờ nhập kho
+        <Link href="/returns/expected" className="btn-secondary">
+          Xem hoàn chờ nhập
         </Link>
       </div>
 
@@ -188,15 +188,14 @@ export function ReturnScanPanel({
         aria-labelledby="return-scan-heading"
         className="modern-card space-y-4 p-4 sm:p-5"
       >
-        <div>
-          <h2 id="return-scan-heading" className="flex items-center gap-2 font-semibold">
-            <ScanBarcode aria-hidden="true" className="h-5 w-5 text-(--status-ok-text)" />
-            Quét mã vận đơn nhận hàng hoàn
-          </h2>
-          <p className="mt-0.5 text-sm text-(--text-secondary)">
-            Hệ thống kiểm tra quyền sở hữu kho, chặn quét trùng và đóng dấu thời gian máy chủ.
-          </p>
-        </div>
+        <h2
+          id="return-scan-heading"
+          title="Kiểm tra quyền kho, chặn quét trùng, đóng dấu giờ máy chủ."
+          className="flex items-center gap-2 font-semibold"
+        >
+          <ScanBarcode aria-hidden="true" className="h-5 w-5 text-(--status-ok-text)" />
+          Quét vận đơn
+        </h2>
 
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
           <div className="min-w-0 flex-1 space-y-1.5">
@@ -234,9 +233,7 @@ export function ReturnScanPanel({
           Phiếu đã quét trong phiên ({receipts.length})
         </h2>
         {receipts.length === 0 ? (
-          <p className="text-sm text-(--text-secondary)">
-            Chưa có kiện hàng hoàn nào được quét trong phiên làm việc này.
-          </p>
+          <p className="text-sm text-(--text-secondary)">Chưa quét kiện nào.</p>
         ) : (
           <div className="overflow-x-auto">
             <table aria-labelledby="recent-scans-heading" className="w-full min-w-max text-sm">
@@ -249,7 +246,7 @@ export function ReturnScanPanel({
                     Hãng
                   </th>
                   <th scope="col" className="pb-2 px-2 text-left">
-                    Giờ nhận (máy chủ)
+                    Giờ nhận
                   </th>
                   <th scope="col" className="pb-2 pl-2 text-right">
                     Bước tiếp theo

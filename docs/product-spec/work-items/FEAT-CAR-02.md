@@ -13,7 +13,7 @@
 | Difficulty | `L4` |
 | Reuse Decision | `IN_REPO` |
 | Risk | `HIGH` — tenant isolation, delegated access and recoverable carrier credentials |
-| Allowed paths | Planning: `docs/product-spec/work-items/FEAT-CAR-02.md` and only the FEAT-CAR-02 row of `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`. Proposed implementation paths are listed under Author boundary. |
+| Allowed paths | Planning: `docs/product-spec/work-items/FEAT-CAR-02.md` and only the FEAT-CAR-02 row of `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`. Proposed implementation paths are listed under Author boundary. Event-audit slice (2026-12-09): `apps/web/src/features/carriers/catalog/CarrierCatalogView.tsx`. |
 | Reviewer | Claude reviewed the plan. Slices A1, A2a, A2b and B contain Claude-written code, so Codex performs the cross-family exact-head review |
 | Branch | `feat/feat-car-02-b5-action-connect` |
 | Pull Request | Slice A1 merged as #709 (`8addb12a`). Slice B merged as #729 (`e79843e0`, `feat/feat-car-02-b`). Slice A2b merged as #938 (`875f3f35`, `feat/feat-car-02-a2b`). Slice A2a merged as #779 (`feat/feat-car-02-a2`). |
@@ -380,3 +380,9 @@ Slice A1: connect accepts GHN OBSERVE only. No CAR-04 consumer exists, so the de
 The operator owns the four open product choices. Claude owns technical review, including legacy migration and queue integration. Live carrier verification, partner confirmation and production vault provisioning have no delivery evidence in this plan. The register row is IN_PROGRESS for Slice A2b.
 
 Slice A2b: AC-09 adds tests only, because the consumer is FEAT-CAR-04's (D20); GHTK, ACTION and partner availability stay with A2a. Legacy credentials are not imported into the vault (D21), so a legacy account becomes usable only after the shop re-enters it through connect. The DB-backed A2b Supertest was written but not run locally (no database); CI runs it. Onboarding now needs a real successful connection test, so a shop whose environment has no consumer configured cannot finish step 4 until one is (D1, D22).
+
+## Carrier capability links (2026-12-09)
+
+Event-audit slice line, allowed path: `apps/web/src/features/carriers/catalog/CarrierCatalogView.tsx` (one optional `onCarriersLoaded` callback that reports the codes of the live catalog list).
+
+"Xem khả năng của GHTK" on the Accounts tab opened `GET /api/v1/carrier-catalog/carriers/:code` for every connected account. The preview's live catalog revision has no carrier rows, so each detail read answered 404. The page now passes the codes the catalog list returned to the Accounts panel, and the panel shows the capability button only for those carriers; while the list is unknown no button is shown. `apps/web/e2e/carrier-accounts.interactions.spec.ts` covers an empty catalog (no capability button) and a catalog that lists GHN and GHTK (only the GHTK button shows). The catalog API and its lookup rules are unchanged.

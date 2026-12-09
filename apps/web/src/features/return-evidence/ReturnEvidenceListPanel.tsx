@@ -723,6 +723,12 @@ function ReadWorkspace({
   } = useReturnEvidenceRead(token, onSignedOut, canQuarantine);
 
   const feedbackRef = useRef<HTMLDivElement | null>(null);
+  // Event audit 08/12 (P2): a rejected filter is marked invalid and focused on every submit.
+  const filterInputRef = useRef<HTMLInputElement | null>(null);
+  const [filterSubmits, setFilterSubmits] = useState(0);
+  useEffect(() => {
+    if (filterSubmits > 0 && filterProblem) filterInputRef.current?.focus();
+  }, [filterSubmits, filterProblem]);
   const desktopSelectAllRef = useRef<HTMLInputElement | null>(null);
   const mobileSelectAllRef = useRef<HTMLInputElement | null>(null);
 
@@ -755,19 +761,17 @@ function ReadWorkspace({
     event.preventDefault();
     if (deleteState.deleting) return;
     applyFilter();
+    setFilterSubmits((n) => n + 1);
   };
 
   return (
     <section data-testid="evidence-read-panel" className="modern-card space-y-4 p-4 text-sm">
-      <div className="space-y-1">
-        <h2 className="text-base font-semibold text-(--text-primary)">
-          Danh sách bằng chứng hàng hoàn
-        </h2>
-        <p className="text-(--text-secondary)">
-          Tra cứu, tải xuống và xác nhận xóa các tệp bằng chứng hàng hoàn trong phạm vi kho và chi
-          nhánh của phiên hiện tại. Mọi lượt tải và xóa đều được ghi nhận nhật ký kiểm toán.
-        </p>
-      </div>
+      <h2
+        className="text-base font-semibold text-(--text-primary)"
+        title="Trong phạm vi kho và chi nhánh của bạn. Mọi lượt tải và xóa đều ghi nhật ký."
+      >
+        Bằng chứng đã lưu
+      </h2>
 
       <form
         onSubmit={onFilterSubmit}
@@ -779,7 +783,10 @@ function ReadWorkspace({
             Lọc theo mã vận đơn hoặc mã hồ sơ hàng hoàn
           </span>
           <input
+            ref={filterInputRef}
             type="text"
+            aria-invalid={filterProblem ? true : undefined}
+            aria-describedby={filterProblem ? 'evidence-filter-error' : undefined}
             className="modern-input w-full font-mono"
             data-testid="evidence-filter-input"
             disabled={deleteState.deleting}
@@ -823,7 +830,12 @@ function ReadWorkspace({
       </form>
 
       {filterProblem && (
-        <p role="alert" data-testid="evidence-filter-error" className="text-(--status-risk-text)">
+        <p
+          id="evidence-filter-error"
+          role="alert"
+          data-testid="evidence-filter-error"
+          className="text-(--status-risk-text)"
+        >
           {FILTER_PROBLEM_TEXT[filterProblem]}
         </p>
       )}
@@ -876,22 +888,17 @@ function ReadWorkspace({
               ? 'Không có bằng chứng nào khớp mã hồ sơ đã nhập'
               : 'Chưa có bằng chứng hàng hoàn nào trong phạm vi của bạn'}
           </p>
-          <p className="text-(--text-secondary)">
-            {appliedFilter
-              ? 'Kiểm tra lại mã vận đơn/UUID hoặc xóa bộ lọc để xem toàn bộ danh sách.'
-              : 'Tải lại danh sách để xem tệp bằng chứng vừa lưu.'}
-          </p>
           <div className="flex flex-wrap justify-center gap-2">
-            {appliedFilter && (
+            {appliedFilter ? (
               <button type="button" className="btn-secondary" onClick={clearFilter}>
                 Xóa bộ lọc
               </button>
+            ) : (
+              <button type="button" className="btn-secondary" onClick={reload}>
+                Tải lại danh sách
+              </button>
             )}
-            <button type="button" className="btn-secondary" onClick={reload}>
-              Tải lại danh sách
-            </button>
           </div>
-          <CorrelationId value={list.correlationId} />
         </div>
       )}
 

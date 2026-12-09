@@ -5,7 +5,8 @@ const createPath = '/admin/shops/new';
 const shop = 'Cửa hàng thử nghiệm';
 const email = 'owner@example.test';
 
-test.use({ serviceWorkers: 'block' });
+// Axe must measure settled colours, not the success card's entrance fade.
+test.use({ serviceWorkers: 'block', reducedMotion: 'reduce' });
 
 async function openCreate(page: Page, baseURL: string, role: 'PLATFORM_ADMIN' | 'OWNER') {
   const origin = new URL(baseURL).origin;
@@ -109,7 +110,7 @@ for (const viewport of [
     const { posts, problems } = await openCreate(page, baseURL!, 'PLATFORM_ADMIN');
     const name = page.getByRole('textbox', { name: /^Tên cửa hàng$/i });
     const contact = page.getByRole('textbox', { name: 'Email liên hệ' });
-    const submit = page.getByRole('button', { name: 'Khởi tạo cửa hàng', exact: true });
+    const submit = page.getByRole('button', { name: 'Tạo cửa hàng', exact: true });
     await expect(name).toBeVisible();
     await capture(page, info, 'form');
 
@@ -119,11 +120,11 @@ for (const viewport of [
     await expect(name).toBeFocused();
     await page.keyboard.insertText(shop);
     for (const field of [
-      page.getByLabel(/Họ và tên chủ cửa hàng/),
+      page.getByLabel('Tên chủ shop'),
       contact,
       page.getByLabel('Số điện thoại'),
       page.getByLabel(/Mật khẩu khởi tạo/),
-      page.getByRole('link', { name: 'Hủy bỏ' }),
+      page.getByRole('link', { name: 'Hủy', exact: true }),
       submit,
     ]) {
       await page.keyboard.press('Tab');
@@ -154,9 +155,12 @@ for (const viewport of [
 
 test('tenant owner sees the denial without a create action', async ({ page, baseURL }) => {
   const { posts, problems } = await openCreate(page, baseURL!, 'OWNER');
-  await expect(page.getByRole('heading', { name: 'Truy cập bị từ chối (403)' })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Đăng nhập ngay' })).toHaveAttribute('href', '/');
-  await expect(page.getByRole('button', { name: 'Khởi tạo cửa hàng' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Không có quyền truy cập' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Đăng nhập', exact: true })).toHaveAttribute(
+    'href',
+    '/'
+  );
+  await expect(page.getByRole('button', { name: 'Tạo cửa hàng' })).toHaveCount(0);
   await audit(page, 'tenant denial');
   expect(posts).toEqual([]);
   expect(problems).toEqual([]);
