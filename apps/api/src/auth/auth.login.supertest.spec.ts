@@ -137,8 +137,8 @@ async function runAuthLoginSupertestSuite() {
   await app.init();
 
   const prisma = app.get(PrismaService);
-  // Several modules provide their own RateLimitService (TASK-FOUND-03 added ExportsModule's), so
-  // reset the instance the auth routes actually use: the one inside AuthController's AuthService.
+  // Take the limiter the auth routes actually use (AuthController's AuthService), so a module that
+  // provides its own RateLimitService can never make these resets miss.
   const authService = (app.get(AuthController) as unknown as { authService: AuthService })
     .authService;
   const rateLimitService = (authService as unknown as { rateLimitService: RateLimitService })
