@@ -1314,18 +1314,16 @@ export class AuthService {
         );
       }
 
-      if (resetUser.merchant_id) {
-        await tx.mfaChallenge.updateMany({
-          where: {
-            user_id: tokenRecord.user_id,
-            merchant_id: resetUser.merchant_id,
-            purpose: PASSWORD_MFA_PURPOSE,
-            consumed_at: null,
-            invalidated_at: null,
-          },
-          data: { invalidated_at: new Date() },
-        });
-      }
+      await tx.mfaChallenge.updateMany({
+        where: {
+          user_id: tokenRecord.user_id,
+          merchant_id: resetUser.merchant_id,
+          purpose: PASSWORD_MFA_PURPOSE,
+          consumed_at: null,
+          invalidated_at: null,
+        },
+        data: { invalidated_at: new Date() },
+      });
       await tx.deviceSession.updateMany({
         where: { user_id: tokenRecord.user_id, status: 'ACTIVE' },
         data: {
@@ -2600,7 +2598,7 @@ export class AuthService {
   private async assertMfaPasswordCurrent(
     tx: Prisma.TransactionClient,
     userId: string,
-    merchantId: string,
+    merchantId: string | null,
     verifiedHash: string
   ) {
     const unchangedCredential = await tx.user.findFirst({
