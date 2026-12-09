@@ -25,6 +25,12 @@ import { NotificationJobData } from '../notifications/notifications.worker';
 import { NotificationProcessor } from '../notifications/notification.processor';
 import { deadLetterUnsentRetry } from '../notifications/notification-email.retry';
 import { type SyncDb, dispatchSourceOrderSync } from './source-order-sync';
+import {
+  type RetentionConfig,
+  boundedJobRemoval,
+  purgeDeliveredOutbox,
+  resolveRetentionConfig,
+} from './outbox-retention';
 
 // BullMQ 5 forbids ':' in custom jobId; keep full colon-delimited idempotencyKey in DB & job payload,
 // and use deterministic colon-free UUID + attempt generation for BullMQ jobId dedupe.
@@ -48,7 +54,11 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
   private notificationQueue: Queue<NotificationJobData> | null = null;
   private pollInterval: NodeJS.Timeout | null = null;
   private isTickRunning = false;
+  private cleanupInterval: NodeJS.Timeout | null = null;
+  private isCleanupRunning = false;
   private readonly config: AppConfig;
+  /** Risk 5 (P1): bounded BullMQ job retention and delivered-outbox cleanup. */
+  readonly retention: RetentionConfig = resolveRetentionConfig();
 
   constructor(
     @Inject(APP_CONFIG) config: AppConfig,
@@ -71,8 +81,8 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
           type: 'exponential',
           delay: 1000,
         },
-        removeOnComplete: false,
-        removeOnFail: false,
+        // Risk 5 (P1): finished jobs leave Redis after a bounded age/count instead of never.
+        ...boundedJobRemoval(this.retention),
       },
     };
     this.queue = new Queue<SmokeJobData>(SMOKE_QUEUE_NAME, queueOpts);
@@ -98,6 +108,51 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
         this.isTickRunning = false;
       }
     }, 1000);
+
+    if (this.retention.outboxCleanupIntervalMs > 0) {
+      // eslint-disable-next-line @typescript-eslint/no-misused-promises -- errors are caught inside
+      this.cleanupInterval = setInterval(async () => {
+        await this.purgeDeliveredOutbox();
+      }, this.retention.outboxCleanupIntervalMs);
+      this.cleanupInterval.unref?.();
+    }
+  }
+
+  /**
+   * Deletes delivered (PUBLISHED) outbox rows older than OUTBOX_RETENTION_DAYS. FAILED rows stay for
+   * the /admin/jobs requeue. Never throws: a failed run is logged and retried on the next interval.
+   */
+  async purgeDeliveredOutbox(now: Date = new Date()): Promise<{ deleted: number } | null> {
+    if (this.isCleanupRunning) return null;
+    this.isCleanupRunning = true;
+    try {
+      const result = await purgeDeliveredOutbox(this.prisma, this.retention, now);
+      console.log(
+        formatStructuredLog({
+          level: 'info',
+          service: 'worker',
+          message: `Outbox retention removed ${result.deleted} delivered event(s)`,
+          metadata: {
+            deleted: result.deleted,
+            batches: result.batches,
+            cutoff: result.cutoff.toISOString(),
+            retentionDays: this.retention.outboxRetentionDays,
+          },
+        })
+      );
+      return { deleted: result.deleted };
+    } catch (err: unknown) {
+      console.error(
+        formatStructuredLog({
+          level: 'error',
+          service: 'worker',
+          message: `Outbox retention run failed: ${sanitizeErrorMessage(err)}`,
+        })
+      );
+      return null;
+    } finally {
+      this.isCleanupRunning = false;
+    }
   }
 
   getQueue(): Queue<SmokeJobData> {
@@ -517,6 +572,10 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
     if (this.pollInterval) {
       clearInterval(this.pollInterval);
       this.pollInterval = null;
+    }
+    if (this.cleanupInterval) {
+      clearInterval(this.cleanupInterval);
+      this.cleanupInterval = null;
     }
     if (this.queue) {
       await this.queue.close();

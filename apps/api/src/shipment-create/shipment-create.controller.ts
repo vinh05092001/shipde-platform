@@ -24,6 +24,7 @@ import { ShipmentBulkCreateJobService } from './shipment-bulk-create-job.service
 import { ShipmentBulkCreateService } from './shipment-bulk-create.service';
 import { ShipmentManualSettleService } from './shipment-create-manual';
 import { ShipmentCreateService } from './shipment-create.service';
+import { ShopLifecycleGuard } from '../shop-lifecycle/shop-lifecycle.guard';
 
 type ShopRequest = IncomingMessage & {
   merchantId?: string;
@@ -48,6 +49,7 @@ export class ShipmentCreateController {
   ) {}
 
   /** FEAT-SHP-03: many drafts in one request, one outcome per row (no all-or-nothing answer). */
+  @UseGuards(ShopLifecycleGuard)
   @Post('bulk-create')
   @RequirePermissions(SHIPMENT_DRAFT_PERMISSION)
   async bulkCreate(
@@ -62,6 +64,7 @@ export class ShipmentCreateController {
   }
 
   /** FEAT-SHP-03 A2: up to 100 drafts as a background job; 202 with the job (D9). */
+  @UseGuards(ShopLifecycleGuard)
   @Post('bulk-create-jobs')
   @RequirePermissions(SHIPMENT_DRAFT_PERMISSION)
   async startBulkJob(
@@ -84,6 +87,7 @@ export class ShipmentCreateController {
     sendJson(res, 200, await this.jobs.get(actor, id, cid));
   }
 
+  @UseGuards(ShopLifecycleGuard)
   @Post(':id/create')
   @RequirePermissions(SHIPMENT_DRAFT_PERMISSION)
   async create(

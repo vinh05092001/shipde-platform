@@ -24,6 +24,14 @@ export interface CarrierCreateRequest {
   note: string | null;
   /** The recipient address in the carrier's identifiers, resolved before the call (FEAT-ADR-02 D10). */
   recipient_address: CarrierAddressIds;
+  sender?: Readonly<{
+    contact_name: string;
+    contact_phone: string;
+    city: string;
+    district: string;
+    ward: string | null;
+    address_line: string;
+  }> | null;
   recipient?: Readonly<{
     recipient_name: string;
     recipient_phone: string;
@@ -51,15 +59,24 @@ export type CreateOutcome =
   | { kind: 'REJECTED' | 'NOT_SENT'; failure_code: FailureCode }
   | { kind: 'OUTCOME_UNKNOWN' };
 
-/** FOUND by client reference, verified NOT_FOUND, or UNKNOWN (timeout, error, unsupported). */
+/**
+ * FOUND by client reference, verified NOT_FOUND, UNSUPPORTED (the account can never answer this
+ * lookup, so waiting proves nothing: FEAT-CAR-10 D10) or UNKNOWN (timeout, error, transient).
+ */
 export type LookupOutcome =
   | { kind: 'FOUND'; waybill_code: string }
   | { kind: 'NOT_FOUND' }
+  | { kind: 'UNSUPPORTED' }
   | { kind: 'UNKNOWN' };
 
 export interface CarrierCreateGateway {
+  /** Set by adapters bound to one environment. Checked before claiming the draft. */
+  readonly environment?: string;
+  /** A live gateway serving multiple carriers resolves each connector's configured origin. */
+  environmentFor?(carrier_code: string): string;
   /** True only when a create adapter with confirmed capability evidence exists for the carrier. */
   supportsCreate(carrier_code: string): boolean;
+  configurationIssue?(carrier_code: string): string | undefined;
   supportsLookup(carrier_code: string): boolean;
   create(request: CarrierCreateRequest): Promise<unknown>;
   lookup(request: CarrierLookupRequest): Promise<unknown>;
@@ -127,7 +144,7 @@ export function normalizeLookup(raw: unknown): LookupOutcome {
   const waybill = field(raw, 'waybill_code');
   if (kind === 'FOUND' && typeof waybill === 'string' && WAYBILL.test(waybill))
     return Object.freeze({ kind, waybill_code: waybill });
-  if (kind === 'NOT_FOUND') return Object.freeze({ kind });
+  if (kind === 'NOT_FOUND' || kind === 'UNSUPPORTED') return Object.freeze({ kind });
   return Object.freeze({ kind: 'UNKNOWN' });
 }
 

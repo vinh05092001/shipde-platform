@@ -5,6 +5,9 @@ import { CarrierCapabilitiesModule } from '../carrier-capabilities/carrier-capab
 import { CapabilityRegistry } from '../carrier-capabilities/capability-registry';
 import { CarrierVault } from '../carrier-accounts/carrier-vault';
 import { CARRIER_PROBE, GhnProbe, type CarrierProbe } from '../carrier-accounts/carrier-probe';
+import { JtClient, unconfigured } from '../jt/jt-client';
+import { openJtShop } from '../jt/jt-credentials';
+import { JtGateways } from '../jt/jt-gateways';
 import { PrismaModule } from '../prisma/prisma.module';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -19,6 +22,7 @@ import {
 } from '../shipment-cancel/cancel-gateway';
 import {
   CARRIER_UPDATE_GATEWAY,
+  type CarrierUpdateGateway,
   UnconfirmedCarrierUpdateGateway,
 } from '../shipment-update/carrier-update-gateway';
 import {
@@ -38,7 +42,56 @@ import {
 import { ViettelPostClient, isViettelPost } from '../viettel-post/viettel-client';
 import { ViettelStatus } from '../viettel-post/viettel-status';
 
-const liveCarrier = (code: string) => code === 'GHN' || isViettelPost(code);
+/**
+ * FEAT-CAR-10 D6, extended to J&T by FEAT-CAR-13 D7: a live carrier label document stays off until
+ * FEAT-LBL-01 Slice C ships the screen that shows a CARRIER answer and its permission tests pass.
+ * While off, the label port binds the unconfirmed gateway, never asks GHN or J&T and the read serves
+ * the SHIPDE_NORMALIZED label the web decoder accepts.
+ */
+export const CARRIER_LABEL_DOCUMENT_ACTIVE: boolean = false;
+
+/** The GHN label port for live mode: GHN only when the document switch is on, otherwise unconfirmed. */
+export function ghnLabelGateway(client: GhnClient | null, active = CARRIER_LABEL_DOCUMENT_ACTIVE) {
+  return client && active ? new GhnLabelGateway(client) : new UnconfirmedLabelGateway();
+}
+
+/** The label port for live mode: dispatches GHN and J&T by carrier only when the switch is on. */
+export function carrierLabelGateway(
+  ghn: GhnClient | null,
+  jt: JtClient | null,
+  active = CARRIER_LABEL_DOCUMENT_ACTIVE
+): CarrierLabelGateway {
+  if (!ghn || !jt || !active) return new UnconfirmedLabelGateway();
+  const ghnLabel = new GhnLabelGateway(ghn);
+  const jtLabel = new JtGateways(jt);
+  return {
+    supportsLabel: (code) => (code === 'JT' ? jt.configured : ghnLabel.supportsLabel(code)),
+    getLabel: (r, signal) =>
+      r.carrier_code === 'JT' ? jtLabel.label(r, signal) : ghnLabel.getLabel(r, signal),
+  };
+}
+
+type ViettelPost = { client: ViettelPostClient; status: ViettelStatus };
+
+function binding<T>(
+  provide: symbol,
+  live: (ghn: GhnClient, jt: JtGateways, vtp: ViettelPost) => T,
+  Disabled: new () => T
+) {
+  return {
+    provide,
+    inject: [GhnClient, JtClient, ViettelPostClient, ViettelStatus],
+    useFactory: (
+      ghn: GhnClient | null,
+      jt: JtClient | null,
+      vtp: ViettelPostClient | null,
+      status: ViettelStatus | null
+    ) =>
+      ghn && jt && vtp && status
+        ? live(ghn, new JtGateways(jt), { client: vtp, status })
+        : new Disabled(),
+  };
+}
 
 @Module({
   imports: [PrismaModule, CarrierCapabilitiesModule],
@@ -56,6 +109,19 @@ const liveCarrier = (code: string) => code === 'GHN' || isViettelPost(code);
       ) =>
         config.CARRIER_MODE === 'live'
           ? new GhnClient(config.GHN_API_BASE_URL, accountCredentials(db, vault, registry))
+          : null,
+    },
+    {
+      provide: JtClient,
+      inject: [APP_CONFIG, PrismaService, CarrierVault, CapabilityRegistry],
+      useFactory: (
+        config: AppConfig,
+        db: PrismaService,
+        vault: CarrierVault,
+        registry: CapabilityRegistry
+      ) =>
+        config.CARRIER_MODE === 'live'
+          ? new JtClient(config, openJtShop(db, vault, registry))
           : null,
     },
     {
@@ -86,79 +152,97 @@ const liveCarrier = (code: string) => code === 'GHN' || isViettelPost(code);
     },
     {
       provide: CARRIER_PROBE,
-      inject: [GhnClient, ViettelPostClient],
-      useFactory: (ghn: GhnClient | null, vtp: ViettelPostClient | null): CarrierProbe => {
-        if (!ghn || !vtp) return new GhnProbe({});
-        const select = (code = 'GHN') => (isViettelPost(code) ? vtp : code === 'GHN' ? ghn : null);
-        return {
-          canProbe: (environment, code) => select(code)?.canProbe(environment) ?? false,
-          probe: (input, signal) =>
-            select(input.carrierCode)?.probe(input, signal) ??
-            Promise.resolve({ kind: 'UNAVAILABLE' }),
-        };
-      },
-    },
-    {
-      provide: CARRIER_CREATE_GATEWAY,
-      inject: [GhnClient, ViettelPostClient, ViettelStatus],
+      inject: [GhnClient, JtClient, ViettelPostClient],
       useFactory: (
         ghn: GhnClient | null,
-        vtp: ViettelPostClient | null,
-        status: ViettelStatus | null
-      ): CarrierCreateGateway => {
-        if (!ghn || !vtp || !status) return new UnconfirmedCarrierGateway();
-        const gateway = new GhnCreateGateway(ghn);
+        jt: JtClient | null,
+        vtp: ViettelPostClient | null
+      ): CarrierProbe =>
+        ghn && jt && vtp
+          ? {
+              supportsJt: true,
+              jtCertificationPending: !jt.configured,
+              canProbe: (environment, code) =>
+                code === 'JT'
+                  ? jt.configured && jt.environment === environment
+                  : code !== undefined && isViettelPost(code)
+                    ? vtp.canProbe(environment)
+                    : ghn.canProbe(environment),
+              probe: (input, signal) =>
+                input.carrierCode === 'JT'
+                  ? jt.probe(input, signal)
+                  : input.carrierCode !== undefined && isViettelPost(input.carrierCode)
+                    ? vtp.probe(input, signal)
+                    : ghn.probe(input, signal),
+            }
+          : new GhnProbe({}),
+    },
+    binding<CarrierCreateGateway>(
+      CARRIER_CREATE_GATEWAY,
+      (client, jt, vtp) => {
+        const ghn = new GhnCreateGateway(client);
         return {
-          supportsCreate: liveCarrier,
-          supportsLookup: liveCarrier,
-          create: (r) => (isViettelPost(r.carrier_code) ? vtp.create(r) : gateway.create(r)),
+          environmentFor: (code) => (code === 'JT' ? jt.client.environment : ghn.environment),
+          supportsCreate: (code) =>
+            code === 'JT' ? jt.client.configured : isViettelPost(code) || ghn.supportsCreate(code),
+          configurationIssue: (code) =>
+            code === 'JT' && !jt.client.configured ? unconfigured.message : undefined,
+          create: (r) =>
+            r.carrier_code === 'JT'
+              ? jt.create(r)
+              : isViettelPost(r.carrier_code)
+                ? vtp.client.create(r)
+                : ghn.create(r),
+          supportsLookup: (code) => isViettelPost(code) || ghn.supportsLookup(code),
           lookup: (r) =>
-            isViettelPost(r.carrier_code) ? status.byReference(r) : gateway.lookup(r),
+            r.carrier_code === 'JT'
+              ? Promise.resolve({ kind: 'UNSUPPORTED' })
+              : isViettelPost(r.carrier_code)
+                ? vtp.status.byReference(r)
+                : ghn.lookup(r),
         };
       },
-    },
-    {
-      provide: CARRIER_CANCEL_GATEWAY,
-      inject: [GhnClient, ViettelPostClient, ViettelStatus],
-      useFactory: (
-        ghn: GhnClient | null,
-        vtp: ViettelPostClient | null,
-        status: ViettelStatus | null
-      ): CarrierCancelGateway => {
-        if (!ghn || !vtp || !status) return new UnconfirmedCancelGateway();
-        const gateway = new GhnCancelGateway(ghn);
+      UnconfirmedCarrierGateway
+    ),
+    binding<CarrierCancelGateway>(
+      CARRIER_CANCEL_GATEWAY,
+      (client, jt, vtp) => {
+        const ghn = new GhnCancelGateway(client);
         return {
-          supportsCancel: liveCarrier,
-          supportsLookup: liveCarrier,
+          supportsCancel: (code) =>
+            code === 'JT' ? jt.client.configured : isViettelPost(code) || ghn.supportsCancel(code),
+          supportsLookup: (code) =>
+            code === 'JT' ? jt.client.configured : isViettelPost(code) || ghn.supportsLookup(code),
           cancel: (r, signal) =>
-            isViettelPost(r.carrier_code) ? vtp.cancel(r, signal) : gateway.cancel(r, signal),
+            r.carrier_code === 'JT'
+              ? jt.cancel(r, signal)
+              : isViettelPost(r.carrier_code)
+                ? vtp.client.cancel(r, signal)
+                : ghn.cancel(r, signal),
           lookup: (r, signal) =>
-            isViettelPost(r.carrier_code) ? status.detail(r) : gateway.lookup(r, signal),
+            r.carrier_code === 'JT'
+              ? jt.cancelState(r, signal)
+              : isViettelPost(r.carrier_code)
+                ? vtp.status.detail(r)
+                : ghn.lookup(r, signal),
         };
       },
-    },
+      UnconfirmedCancelGateway
+    ),
+    binding<CarrierUpdateGateway>(
+      CARRIER_UPDATE_GATEWAY,
+      (client) => new GhnUpdateGateway(client),
+      UnconfirmedCarrierUpdateGateway
+    ),
     {
       provide: CARRIER_LABEL_GATEWAY,
-      inject: [GhnClient, ViettelPostClient],
-      useFactory: (ghn: GhnClient | null, vtp: ViettelPostClient | null): CarrierLabelGateway => {
-        if (!ghn || !vtp) return new UnconfirmedLabelGateway();
-        const gateway = new GhnLabelGateway(ghn);
-        return {
-          supportsLabel: liveCarrier,
-          getLabel: (r, signal) =>
-            isViettelPost(r.carrier_code) ? vtp.label(r, signal) : gateway.getLabel(r, signal),
-        };
-      },
-    },
-    {
-      provide: CARRIER_UPDATE_GATEWAY,
-      inject: [GhnClient],
-      useFactory: (ghn: GhnClient | null) =>
-        ghn ? new GhnUpdateGateway(ghn) : new UnconfirmedCarrierUpdateGateway(),
+      inject: [GhnClient, JtClient],
+      useFactory: (ghn: GhnClient | null, jt: JtClient | null) => carrierLabelGateway(ghn, jt),
     },
   ],
   exports: [
     APP_CONFIG,
+    JtClient,
     ViettelStatus,
     CarrierVault,
     CARRIER_PROBE,

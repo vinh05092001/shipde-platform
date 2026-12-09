@@ -2,9 +2,20 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { GHN_STAGING, GHN_PRODUCTION, validateConfig } from '@shipde/config';
+import { CanonicalApiException } from '../auth/auth.service';
 import { CarrierVault } from '../carrier-accounts/carrier-vault';
+import { everyCodeMapped } from '../carrier-address-mapping/carrier-address-gate.unit-support';
+import { accountOutcome } from '../carrier-switch/carrier-switch-plan';
 import { normalizeCarrierLabel } from '../labels/label-carrier-gateway';
-import { accountCredentials } from './ghn-credentials';
+import { normalizeCreate, normalizeLookup } from '../shipment-create/carrier-create-gateway';
+import { createRefusal } from '../shipment-create/shipment-create-account';
+import { ShipmentCreateService } from '../shipment-create/shipment-create.service';
+import { SHIPMENT_DRAFT_PERMISSION } from '../shipment-drafts/shipment-draft-access';
+import { createResult, reconcileStep } from '../shipment-create/shipment-create-policy';
+import { backgroundAction } from '../shipment-create/shipment-create-reconciler';
+import { normalizeUpdate, normalizeUpdateLookup } from '../shipment-update/carrier-update-gateway';
+import { reconcileStep as updateStep } from '../shipment-update/shipment-update-reconcile';
+import { accountCredentials, type OpenCredentials } from './ghn-credentials';
 import { GhnClient } from './ghn-client';
 import {
   GhnCreateGateway,
@@ -48,14 +59,19 @@ const shops = { shops: [{ _id: shopId, district_id: 10 }] };
 const services = [{ service_id: 22, service_type_id: 2 }];
 const ok = (data: unknown) => Response.json({ code: 200, data });
 type Fetch = (url: string, init: RequestInit) => Promise<Response>;
-function fixture(reply: Fetch, timeout = 500) {
+function fixture(
+  reply: Fetch,
+  timeout = 500,
+  open: OpenCredentials = async () => ({ token, shopId }),
+  origin = GHN_STAGING
+) {
   const calls: { path: string; init: RequestInit; body: Record<string, unknown> | undefined }[] =
     [];
   const client = new GhnClient(
-    undefined,
-    async () => ({ token, shopId }),
+    origin,
+    open,
     async (url, init) => {
-      assert.equal(new URL(url).origin, GHN_STAGING);
+      assert.equal(new URL(url).origin, origin);
       const body = init.body ? JSON.parse(String(init.body)) : undefined;
       calls.push({ path: new URL(url).pathname, init, body });
       return reply(url, init);
@@ -326,4 +342,219 @@ test('config defaults to staging and rejects destinations that could receive ano
     () => validateConfig({ ...env, GHN_API_BASE_URL: 'https://example.org' }),
     /GHN_API_BASE_URL/
   );
+});
+
+const routed = (create: () => Response) =>
+  fixture(async (url) =>
+    url.includes('/shop/all')
+      ? ok(shops)
+      : url.endsWith('/available-services')
+        ? ok(services)
+        : create()
+  );
+
+test('D7: create reaches CREATE_FAILED only on a listed GHN rejection, never on a timeout in message', async () => {
+  const status = async (reply: () => Response) =>
+    createResult(normalizeCreate(await routed(reply).create.create(r))).status;
+  // The reviewer's reply: HTTP 400, code 400, the timeout only in `message`.
+  const timeout = () =>
+    Response.json({ code: 400, message: 'Timeout khi tạo đơn', data: null }, { status: 400 });
+  assert.equal(await status(timeout), 'CREATE_OUTCOME_UNKNOWN');
+  for (const code_message of ['USER_ERR_COMMON', 'PROCESSING', 'SOMETHING_NEW', 42]) {
+    const reply = () =>
+      Response.json({ code: 400, message: 'Đang xử lý', code_message }, { status: 400 });
+    assert.equal(await status(reply), 'CREATE_OUTCOME_UNKNOWN');
+  }
+  for (const code of [500, 502, 504]) {
+    const reply = () => Response.json({ code, message: 'error' }, { status: code });
+    assert.equal(await status(reply), 'CREATE_OUTCOME_UNKNOWN');
+  }
+  const listed = () =>
+    Response.json(
+      { code: 400, code_message: 'VALIDATION_ERROR', message: 'timeout' },
+      { status: 400 }
+    );
+  assert.equal(await status(listed), 'CREATE_FAILED');
+});
+
+test('D8: create never accepts a waybill whose echoed reference is another order', async () => {
+  const run = (data: Record<string, unknown>) => routed(() => ok(data)).create.create(r);
+  assert.equal(
+    (await run({ order_code: code, client_order_code: 'SD-other' })).kind,
+    'OUTCOME_UNKNOWN'
+  );
+  assert.equal((await run({ order_code: code, client_order_code: 7 })).kind, 'OUTCOME_UNKNOWN');
+  assert.deepEqual(await run({ order_code: code, client_order_code: r.client_reference }), {
+    kind: 'SUCCEEDED',
+    waybill_code: code,
+  });
+  // No echo: GHN's documented create reply; the waybill answers this request.
+  assert.deepEqual(await run({ order_code: code }), { kind: 'SUCCEEDED', waybill_code: code });
+});
+
+test('D9: update succeeds only on a well-formed acknowledgement for this waybill', async () => {
+  const run = async (data: unknown) =>
+    normalizeUpdate(await fixture(async () => ok(data)).update.update(r)).kind;
+  assert.equal(await run([{ order_code: code, result: 'false' }]), 'OUTCOME_UNKNOWN');
+  assert.equal(await run({ order_code: code, result: 'false' }), 'OUTCOME_UNKNOWN');
+  assert.equal(await run({ order_code: code, result: 'true' }), 'OUTCOME_UNKNOWN');
+  assert.equal(await run({ order_code: code }), 'OUTCOME_UNKNOWN');
+  assert.equal(await run({ order_code: 'other', result: true }), 'OUTCOME_UNKNOWN');
+  assert.equal(await run(true), 'OUTCOME_UNKNOWN');
+  assert.equal(await run([]), 'OUTCOME_UNKNOWN');
+  assert.equal(await run({ order_code: code, result: false }), 'REJECTED');
+  assert.equal(await run({ order_code: code, result: true }), 'SUCCEEDED');
+  assert.equal(await run(null), 'SUCCEEDED');
+});
+
+test('D10: a client-reference lookup the account can never make goes to a person, not WAIT', async () => {
+  const opened: (string | undefined)[] = [];
+  const f = fixture(
+    async () => assert.fail('no carrier call'),
+    500,
+    async (_target, _mutation, capability) => {
+      opened.push(capability);
+      return { kind: 'NOT_SENT', failure_code: 'CARRIER_UNSUPPORTED' };
+    }
+  );
+  const lookup = normalizeLookup(await f.create.lookup(r));
+  assert.deepEqual(lookup, { kind: 'UNSUPPORTED' });
+  assert.deepEqual(opened, ['LOOKUP_BY_CLIENT_REF']);
+  assert.equal(f.calls.length, 0);
+  const now = Date.now();
+  const step = reconcileStep(lookup, 1, new Date(now - 7 * 24 * 3600_000), now);
+  assert.deepEqual(step, { step: 'MANUAL' });
+  assert.equal(backgroundAction(step), 'MANUAL');
+  // A capability that is only temporarily unavailable still waits for the next tick.
+  const busy = fixture(
+    async () => assert.fail('no carrier call'),
+    500,
+    async () => ({
+      kind: 'NOT_SENT',
+      failure_code: 'CARRIER_UNAVAILABLE',
+    })
+  );
+  assert.deepEqual(normalizeLookup(await busy.create.lookup(r)), { kind: 'UNKNOWN' });
+});
+
+test('D12: a present malformed reference echo leaves the create unresolved', async () => {
+  for (const client_order_code of [null, '', false, 0, {}, []]) {
+    const f = routed(() => ok({ order_code: code, client_order_code }));
+    assert.deepEqual(createResult(normalizeCreate(await f.create.create(r))), {
+      status: 'CREATE_OUTCOME_UNKNOWN',
+      waybill_code: null,
+      failure_code: null,
+    });
+  }
+});
+
+const sandboxAccount = {
+  id: r.carrier_account_id,
+  carrier_code: 'GHN',
+  environment: 'sandbox',
+  status: 'ACTIVE',
+  permission_profile: 'ACTION',
+  warehouse_id: null,
+};
+const createAllowed = { check: async () => ({ allowed: true }) };
+
+test('D13: a production connector refuses a sandbox account before claiming a valid draft', async () => {
+  const f = fixture(async () => ok({ order_code: code }), 500, undefined, GHN_PRODUCTION);
+  const actor = { role: 'OWNER', userId: randomUUID(), merchantId: r.merchant_id };
+  const draft = {
+    id: randomUUID(),
+    version: 1,
+    status: 'DRAFT',
+    order: {
+      branch_id: null,
+      warehouse_id: 'W1',
+      recipient_province_code: '1',
+      recipient_district_code: '2',
+      recipient_ward_code: '003',
+    },
+  };
+  const tx = {
+    user: { findFirst: async () => actor },
+    warehouse: { findMany: async () => [{ id: randomUUID(), code: 'W1' }] },
+    shipmentDraft: {
+      findFirst: async () => draft,
+      updateMany: async () => assert.fail('sandbox draft claimed by production connector'),
+    },
+    shipmentCreateCommand: {
+      findFirst: async () => null,
+      create: async () => assert.fail('create command written for mismatched account'),
+    },
+    carrierAccount: { findFirst: async () => sandboxAccount },
+  };
+  const db = { extended: { $transaction: (work: (tx: unknown) => unknown) => work(tx) } };
+  const rbac = {
+    lockAndAuthorizeActor: async () => ({
+      actorSnapshot: actor,
+      permSet: new Set([SHIPMENT_DRAFT_PERMISSION]),
+    }),
+  };
+  const svc = new ShipmentCreateService(
+    db as never,
+    rbac as never,
+    createAllowed as never,
+    f.create,
+    everyCodeMapped
+  );
+  await assert.rejects(
+    svc.create(
+      actor,
+      draft.id,
+      { version: 1, carrier_account_id: sandboxAccount.id },
+      randomUUID(),
+      'cid'
+    ),
+    (error) => {
+      assert.ok(error instanceof CanonicalApiException);
+      assert.equal(error.getStatus(), 422);
+      assert.equal(error.code, 'CARRIER_UNSUPPORTED');
+      assert.equal(error.next_action, 'CHOOSE_ANOTHER_ACCOUNT');
+      const response = error.getResponse() as { error: { message: string } };
+      assert.match(response.error.message, /môi trường/i);
+      return true;
+    }
+  );
+  assert.equal(draft.status, 'DRAFT');
+  assert.equal(f.calls.length, 0);
+});
+
+test('D13: carrier-switch readiness requires a GHN account in the connector environment', async () => {
+  const f = fixture(async () => ok({}), 500, undefined, GHN_PRODUCTION);
+  const outcome = async (environment: string) =>
+    accountOutcome(
+      true,
+      await createRefusal({} as never, createAllowed as never, f.create, r.merchant_id, {
+        ...sandboxAccount,
+        environment,
+      })
+    );
+  assert.equal(await outcome('production'), 'READY');
+  assert.equal(await outcome('sandbox'), 'ACCOUNT_NOT_USABLE');
+  assert.equal(f.calls.length, 0);
+});
+
+test('D14: sandbox create and update lookups go to manual settlement after switching to production', async () => {
+  const f = fixture(async () => ok({}), 500, undefined, GHN_PRODUCTION);
+  const now = Date.now();
+  const sent = new Date(now - 7 * 24 * 3600_000);
+  const created = normalizeLookup(await f.create.lookup(r));
+  assert.deepEqual(created, { kind: 'UNSUPPORTED' });
+  assert.equal(backgroundAction(reconcileStep(created, 1, sent, now)), 'MANUAL');
+  const updated = normalizeUpdateLookup(await f.update.lookup(r));
+  assert.deepEqual(updated, { kind: 'UNSUPPORTED' });
+  assert.deepEqual(updateStep(updated, ['note'], { ...r, note: null }, r, sent, now), {
+    step: 'MANUAL',
+  });
+  assert.equal(f.calls.length, 0);
+
+  const busy = fixture(async () => new Response(null, { status: 503 }));
+  const temporary = normalizeUpdateLookup(await busy.update.lookup(r));
+  assert.deepEqual(temporary, { kind: 'UNKNOWN' });
+  assert.deepEqual(updateStep(temporary, ['note'], { ...r, note: null }, r, sent, now), {
+    step: 'WAIT',
+  });
 });

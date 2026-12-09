@@ -20,6 +20,8 @@ export class AdminFinanceService {
     return this.db.$transaction(
       async (tx) => {
         if (!actor.userId || !actor.sessionId || !actor.sessionTokenHash) throw sessionInvalid();
+        // Bound the cross-shop aggregate: a slow plan answers 503 instead of holding the pool.
+        await tx.$executeRaw`SET LOCAL statement_timeout = '5s'`;
         const [{ observed }] = await tx.$queryRaw<
           { observed: Date }[]
         >`SELECT transaction_timestamp() AS observed`;

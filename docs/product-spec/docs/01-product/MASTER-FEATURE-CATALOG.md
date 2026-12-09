@@ -8,7 +8,7 @@ All features below are in the target product. Build order is a dependency sequen
 |---|---|---|
 | FEAT-AUTH-01 | Self-registration | Email/phone verification, terms acceptance, anti-abuse |
 | FEAT-AUTH-02 | Admin-created shop account | Operator can create initial owner without public signup |
-| FEAT-AUTH-03 | Login | Password or configured OTP; disabled/unverified states handled |
+| FEAT-AUTH-03 | Login | Password or configured OTP; disabled/unverified states handled. Production signing key enforced at startup (TASK-FOUND-03). |
 | FEAT-AUTH-04 | Password recovery | Expiring one-time reset; revoke previous sessions |
 | FEAT-AUTH-05 | MFA | Setup, verify, recovery and admin reset |
 | FEAT-AUTH-06 | Session management | List/revoke sessions, inactivity expiry, logout all |
@@ -35,6 +35,7 @@ All features below are in the target product. Build order is a dependency sequen
 | FEAT-COM-07 | Activity timeline | Actor, time, before/after and correlation ID |
 | FEAT-COM-08 | Draft recovery | Preserve user input after timeout/session expiry |
 | FEAT-COM-09 | Notification center | In-app/email, unread, severity, dedupe and deep link |
+| FEAT-COM-11 | Console visual consistency | One type and spacing scale, single-row tab bar and useful empty states |
 | FEAT-SUP-01 | Support requests | Context links, attachments, status and consented support access |
 
 ## 3. Carrier accounts and configuration
@@ -52,6 +53,7 @@ All features below are in the target product. Build order is a dependency sequen
 | FEAT-CAR-09 | Manual/file fallback | Explicit when API is unavailable or unsupported |
 | FEAT-CAR-10 | GHN live connector | Create, cancel, label, update and shop discovery against GHN when CARRIER_MODE=live |
 | FEAT-CAR-12 | Viettel Post live connector | Create, cancel, label and status against Viettel Post when CARRIER_MODE=live |
+| FEAT-CAR-13 | J&T Express live connector | Create, cancel, label and status against J&T Express when CARRIER_MODE=live |
 
 ## 4. Orders, addresses and quotes
 
@@ -92,10 +94,11 @@ All features below are in the target product. Build order is a dependency sequen
 
 | ID | Feature | Key behavior |
 |---|---|---|
-| FEAT-TRK-01 | Webhook ingestion | Signature, dedupe, raw preservation and replay safety |
+| FEAT-TRK-01 | Webhook ingestion | Signature, dedupe, raw preservation and replay safety. Signed callbacks update shipment status and completed payloads expire (AC-TRK-01-09..12). |
 | FEAT-TRK-02 | Polling/backfill | For missing webhooks and initial history |
 | FEAT-TRK-03 | Canonical tracking | Versioned mapping; unknown raw status preserved |
 | FEAT-TRK-04 | Timeline/current state | Event history plus derived current state and freshness |
+| FEAT-TRK-05 | Tracking poll throughput | The tracking poller drains its due backlog each run within configured carrier call budgets |
 | FEAT-RECIP-01 | Protected tracking page | Signed link or OTP, minimum necessary data |
 | FEAT-RECIP-02 | Recipient action | Reschedule/instructions only if carrier capability allows |
 | FEAT-EXC-01 | Exception detection | Slow pickup, stuck, delivery failure and return risk |
@@ -187,6 +190,8 @@ All features below are in the target product. Build order is a dependency sequen
 | FEAT-ADM-02 | Job/queue operations | Inspect, retry safely and dead-letter recovery |
 | FEAT-ADM-03 | Audit log | Immutable actor/action/resource/change history |
 | FEAT-ADM-04 | Shop report availability | Grant or revoke a shop's carrier performance report with version and audit |
+| FEAT-ADM-05 | Shop lifecycle | Restrict, suspend, close or reopen a shop with reason and audit. Staff of a closed shop retain self sign-out. |
+| FEAT-ADM-07 | Shop security operations | Force sign-out, owner MFA reset and require MFA for all staff |
 | FEAT-SEC-01 | Privacy controls | Minimize, mask, export, retain and delete |
 | FEAT-SEC-02 | Support access | Tenant-approved, time-bound and audited |
 

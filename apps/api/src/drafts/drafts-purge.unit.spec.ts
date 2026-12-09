@@ -6,6 +6,7 @@ import { DraftsPurge } from './drafts-purge';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const env = {
+  NODE_ENV: 'test',
   DATABASE_URL: 'postgresql://localhost:5432/unit',
   S3_ACCESS_KEY: 'unit',
   S3_SECRET_KEY: 'unit',

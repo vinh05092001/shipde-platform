@@ -66,6 +66,16 @@ describe('FEAT-SHP-05 A2 reconcile decision (AC-SHP-05-09)', () => {
     assert.equal(step(null), 'MANUAL');
   });
 
+  it('FEAT-CAR-10 D11: a cleared note read back as "" counts as applied', () => {
+    const cleared: DraftContent = { ...before, note: 'Gọi trước' };
+    const step = (note: string | null) =>
+      reconcileStep(found({ note }), ['note'], cleared, before, SENT, INSIDE).step;
+    assert.equal(step(''), 'APPLIED');
+    assert.equal(step(null), 'APPLIED');
+    assert.equal(step('Gọi trước'), 'WAIT');
+    assert.equal(step('other'), 'MANUAL');
+  });
+
   it('reads a lookup answer once and never trusts a malformed field or fee', () => {
     assert.deepEqual(found({ weight_gram: 900, note: null }, 41000), {
       kind: 'FOUND',

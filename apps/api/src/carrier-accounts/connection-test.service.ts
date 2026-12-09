@@ -109,7 +109,11 @@ export class ConnectionTestService {
             merchant_id,
             id: input.id,
             carrier_code: {
-              in: this.config.CARRIER_MODE === 'live' ? ['GHN', 'VIETTEL_POST'] : ['GHN'],
+              in: [
+                'GHN' as const,
+                ...(this.config.CARRIER_MODE === 'live' ? (['VIETTEL_POST'] as const) : []),
+                ...(this.probe.supportsJt ? (['JT'] as const) : []),
+              ],
             },
             environment: { not: null },
           },
@@ -120,8 +124,8 @@ export class ConnectionTestService {
         id: true,
         status: true,
         environment: true,
-        carrier_code: true,
         external_account_ref: true,
+        carrier_code: true,
         encrypted_credentials: true,
       },
     });
@@ -150,12 +154,28 @@ export class ConnectionTestService {
         'Cập nhật thông tin xác thực trước khi kiểm tra lại'
       );
     }
+    if (account.carrier_code === 'JT' && this.probe.jtCertificationPending) {
+      throw new CanonicalApiException(
+        503,
+        'CARRIER_VERIFICATION_UNAVAILABLE',
+        'J&T đang chờ chứng nhận doanh nghiệp (enterprise certification pending)',
+        false
+      );
+    }
     if (!this.probe.canProbe(account.environment as string, account.carrier_code)) {
       throw new CanonicalApiException(503, 'CARRIER_VERIFICATION_UNAVAILABLE', UNAVAILABLE, true);
     }
     await this.cooldown(tx, merchant_id, account.id);
     const version = await tx.carrierCredentialVersion.findFirst({
-      where: { merchant_id, account_id: account.id, id: account.encrypted_credentials },
+      where: {
+        merchant_id,
+        account_id: account.id,
+        id: account.encrypted_credentials,
+        ...(account.carrier_code === 'JT' && {
+          status: 'CURRENT',
+          OR: [{ expires_at: null }, { expires_at: { gt: new Date() } }],
+        }),
+      },
       select: { id: true, version: true, ciphertext: true },
     });
     if (!version) {

@@ -35,4 +35,4 @@ WITH version AS (
 INSERT INTO audit_logs (id, actor, action, entity_type, entity_id, new_value, reason)
 SELECT gen_random_uuid(), 'system:migration', 'TRACKING_STATUS_MAPPING_VERSION_PUBLISHED',
   'TrackingStatusMappingVersion', id::text, to_jsonb(version) || jsonb_build_object('entry_count',(SELECT count(*) FROM entries)),
-  'migration:20261209423000_feat_car_12_viettel_post_status' FROM version;
+  'migration:20261209900001_feat_car_12_viettel_post_status' FROM version;

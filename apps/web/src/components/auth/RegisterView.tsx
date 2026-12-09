@@ -1,8 +1,10 @@
 'use client';
 
+import Link from 'next/link';
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import { AuthLayout } from './AuthLayout';
+import { pendingVerificationContact } from './register-outcome';
 import {
   Store,
   Phone,
@@ -39,7 +41,6 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin }) => {
   const [loading, setLoading] = useState(false);
   const [generalError, setGeneralError] = useState<string | null>(null);
   const [rateLimitMessage, setRateLimitMessage] = useState<string | null>(null);
-  const [duplicateIdentifier, setDuplicateIdentifier] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   // Verification Step States
@@ -88,7 +89,6 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin }) => {
     e.preventDefault();
     setGeneralError(null);
     setRateLimitMessage(null);
-    setDuplicateIdentifier(null);
     setFieldErrors({});
 
     if (!termsAccepted) {
@@ -118,14 +118,6 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin }) => {
         setRateLimitMessage(
           res.nextAction || res.error || 'Quá nhiều lượt đăng ký. Đợi vài phút rồi thử lại.'
         );
-      } else if (
-        res.fields?.some((f) => f.code === 'DUPLICATE') ||
-        res.error?.includes('đã được đăng ký')
-      ) {
-        const dupField = res.fields?.find((f) => f.code === 'DUPLICATE')?.field || 'thông tin';
-        setDuplicateIdentifier(
-          dupField === 'email' ? 'Email này đã có tài khoản.' : 'Số điện thoại này đã có tài khoản.'
-        );
       } else if (res.fields && res.fields.length > 0) {
         const errMap: Record<string, string> = {};
         res.fields.forEach((f) => {
@@ -140,8 +132,9 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin }) => {
     }
 
     // Success -> Transition to verification pending screen
-    setRegisteredEmail(res.data?.email || email);
-    setRegisteredPhone(res.data?.phone || phone);
+    const contact = pendingVerificationContact(res.data, { email, phone });
+    setRegisteredEmail(contact.email);
+    setRegisteredPhone(contact.phone);
     setResendCooldown(60);
     setStep('PENDING_VERIFICATION');
   };
@@ -207,6 +200,13 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin }) => {
     return `${val.slice(0, 4)}****${val.slice(-3)}`;
   };
 
+  const verificationChannels =
+    registeredEmail && registeredPhone
+      ? 'email và tin nhắn'
+      : registeredEmail
+        ? 'email'
+        : 'tin nhắn';
+
   const authTitle =
     step === 'FORM'
       ? 'Đăng ký cửa hàng'
@@ -230,37 +230,22 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin }) => {
       footer={
         <>
           Đã có tài khoản?{' '}
-          <button
-            type="button"
-            onClick={onSwitchToLogin}
+          <Link
+            href="/"
+            onNavigate={(event) => {
+              event.preventDefault();
+              onSwitchToLogin();
+            }}
             className="font-bold text-(--primary) hover:underline"
           >
             Đăng nhập
-          </button>
+          </Link>
         </>
       }
     >
       {/* STEP 1: Registration Form */}
       {step === 'FORM' && (
         <div className="space-y-5">
-          {/* Duplicate Identifier Banner */}
-          {duplicateIdentifier && (
-            <div className="p-4 bg-amber-50 border border-amber-200 text-amber-900 rounded-2xl text-xs space-y-2">
-              <div className="flex items-center gap-2 font-bold text-amber-800">
-                <StatusAlertIcon className="w-4 h-4 shrink-0" />
-                <span>{duplicateIdentifier}</span>
-              </div>
-              <button
-                type="button"
-                onClick={onSwitchToLogin}
-                className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg font-bold text-xs inline-flex items-center gap-1.5 shadow-sm"
-              >
-                <span>Đăng nhập</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          )}
-
           {/* Rate Limited Alert */}
           {rateLimitMessage && (
             <div
@@ -506,12 +491,10 @@ export const RegisterView: React.FC<Props> = ({ onSwitchToLogin }) => {
             <div className="size-10 shrink-0 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center">
               <Mail className="size-5" aria-hidden="true" />
             </div>
-            <p className="text-sm text-slate-700">
-              Mã đã gửi tới{' '}
+            <p role="status" className="text-sm text-slate-700">
+              Kiểm tra {verificationChannels} để xem hướng dẫn tiếp theo.{' '}
               <span className="font-bold text-slate-900">
-                {registeredEmail
-                  ? maskIdentifier(registeredEmail)
-                  : maskIdentifier(registeredPhone)}
+                {[registeredEmail, registeredPhone].filter(Boolean).map(maskIdentifier).join(' · ')}
               </span>
             </p>
           </div>

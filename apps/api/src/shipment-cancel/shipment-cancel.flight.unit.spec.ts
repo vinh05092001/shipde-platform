@@ -70,30 +70,32 @@ test('D6: at the call limit the call is aborted; a later confirmation is still a
   ]);
 });
 
-test('D6: a late confirmation reaches the shipment even after a retry claimed the request', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const writes: string[] = [];
-  const row = { ...request };
-  const carrier = deferred<unknown>();
-  const svc = service(fakeDb([], recorder(writes, row)), { cancel: () => carrier.promise });
-  (svc as unknown as { begin: () => unknown }).begin = async () => plan;
-  const answered = svc.cancel(actor, S, body, key, R);
-  await flush();
-  t.mock.timers.tick(20_000);
-  await answered;
-  await flush();
-  t.mock.timers.tick(10_000);
-  for (let i = 0; i < 5; i++) await flush();
-  // A same-key retry claimed the unknown row for attempt 2 (its reconciliation is in flight).
-  Object.assign(row, { status: 'PENDING', attempt: 2 });
-  carrier.resolve({ kind: 'SUCCEEDED' });
-  for (let i = 0; i < 5; i++) await flush();
-  assert.deepEqual(writes, [
-    'PENDING->OUTCOME_UNKNOWN',
-    'PENDING->CANCELLED',
-    'shipment->CANCELLED',
-  ]);
-});
+for (const status of ['PENDING', 'MANUAL_REQUIRED']) {
+  test(`D6: a late confirmation settles a reconciliation request in ${status}`, async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const writes: string[] = [];
+    const row = { ...request };
+    const carrier = deferred<unknown>();
+    const svc = service(fakeDb([], recorder(writes, row)), { cancel: () => carrier.promise });
+    (svc as unknown as { begin: () => unknown }).begin = async () => plan;
+    const answered = svc.cancel(actor, S, body, key, R);
+    await flush();
+    t.mock.timers.tick(20_000);
+    await answered;
+    await flush();
+    t.mock.timers.tick(10_000);
+    for (let i = 0; i < 5; i++) await flush();
+    // Attempt 2 either holds the claim or has handed a permanently refused lookup to the operator.
+    Object.assign(row, { status, attempt: 2 });
+    carrier.resolve({ kind: 'SUCCEEDED' });
+    for (let i = 0; i < 5; i++) await flush();
+    assert.deepEqual(writes, [
+      'PENDING->OUTCOME_UNKNOWN',
+      `${status}->CANCELLED`,
+      'shipment->CANCELLED',
+    ]);
+  });
+}
 
 test('D6: a failed OUTCOME_UNKNOWN write at the limit does not drop a later confirmation', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
@@ -182,6 +184,26 @@ test('D6: reconciling an unknown outcome never resends the cancel on a live carr
   assert.deepEqual(writes, ['PENDING->OUTCOME_UNKNOWN']);
   assert.equal(answered.data.status, 'OUTCOME_UNKNOWN');
   assert.equal(answered.data.next_action, 'RETRY_SAME_KEY');
+});
+
+test('AC-CAR-13-10: an unsupported J&T cancel lookup records manual action without resending', async () => {
+  const writes: string[] = [];
+  const row = { ...request, attempt: 2 };
+  const cancel = mock.fn(async () => ({ kind: 'SUCCEEDED' }));
+  const lookup = mock.fn(async () => ({ kind: 'UNSUPPORTED' }));
+  const svc = service(fakeDb([], recorder(writes, row)), { cancel, lookup });
+  (svc as unknown as { begin: () => unknown }).begin = async () => ({
+    ...plan,
+    kind: 'RECONCILE',
+    request: row,
+    target: { ...plan.target, carrier_code: 'JT' },
+  });
+  const answered = await svc.cancel(actor, S, body, key, R);
+  assert.equal(answered.data.status, 'MANUAL_REQUIRED');
+  assert.equal(answered.data.next_action, 'CANCEL_ON_CARRIER_PORTAL');
+  assert.deepEqual(writes, ['PENDING->MANUAL_REQUIRED']);
+  assert.equal(lookup.mock.callCount(), 1);
+  assert.equal(cancel.mock.callCount(), 0);
 });
 
 test('D6: a same-key retry while the first call is in flight sends nothing', async () => {

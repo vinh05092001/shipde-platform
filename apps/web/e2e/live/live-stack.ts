@@ -52,6 +52,8 @@ const env: NodeJS.ProcessEnv = {
   REDIS_HOST: '127.0.0.1',
   REDIS_PASSWORD: '',
   AUTH_TOKEN_SECRET: secret,
+  AUDIT_IDENTIFIER_HMAC_KEY: randomBytes(32).toString('hex'),
+  MFA_ENCRYPTION_KEY: randomBytes(32).toString('hex'),
   FRONTEND_URL: WEB,
   // Required at startup but not used here. The closed port keeps the shared MinIO out of reach.
   S3_ENDPOINT: 'http://127.0.0.1:9',

@@ -15,6 +15,11 @@ import { GhnClient, record, unknown, unsupported } from './ghn-client';
 
 const isGhn = (code: string) => code === 'GHN';
 const unresolved = { kind: 'UNKNOWN' } as const;
+function failedLookup(response: Awaited<ReturnType<GhnClient['detail']>>) {
+  return response.kind === 'NOT_SENT' && response.failure_code === 'CARRIER_UNSUPPORTED'
+    ? ({ kind: 'UNSUPPORTED' } as const)
+    : unresolved;
+}
 const payment = (payer: string) => (payer === 'SHOP' ? 1 : payer === 'RECIPIENT' ? 2 : null);
 const validCode = (value: unknown): value is string =>
   typeof value === 'string' && WAYBILL.test(value);
@@ -23,6 +28,9 @@ const validId = (value: string | null) =>
 
 export class GhnCreateGateway implements CarrierCreateGateway {
   constructor(private readonly client: GhnClient) {}
+  get environment() {
+    return this.client.environment;
+  }
   supportsCreate = isGhn;
   supportsLookup = isGhn;
   async create(r: CarrierCreateRequest) {
@@ -75,13 +83,21 @@ export class GhnCreateGateway implements CarrierCreateGateway {
       true
     );
     if (response.kind !== 'OK') return response.kind === 'ABSENT' ? unknown : response;
-    const waybill_code = record(response.data).order_code;
-    return validCode(waybill_code) ? { kind: 'SUCCEEDED', waybill_code } : unknown;
+    const data = record(response.data);
+    // D8: an echoed reference that is not ours may name another order's waybill, so reconcile it.
+    // GHN's documented create reply has no echo; an absent one keeps the waybill of this request.
+    if (Object.hasOwn(data, 'client_order_code')) {
+      const echo = data.client_order_code;
+      if (typeof echo !== 'string' || !echo || echo !== r.client_reference) return unknown;
+    }
+    return validCode(data.order_code)
+      ? { kind: 'SUCCEEDED', waybill_code: data.order_code }
+      : unknown;
   }
   async lookup(r: CarrierLookupRequest) {
     const response = await this.client.detail(r, 'client_order_code', r.client_reference);
     if (response.kind === 'ABSENT') return { kind: 'NOT_FOUND' };
-    if (response.kind !== 'OK') return unresolved;
+    if (response.kind !== 'OK') return failedLookup(response);
     const data = record(response.data);
     return data.client_order_code === r.client_reference && validCode(data.order_code)
       ? { kind: 'FOUND', waybill_code: data.order_code }
@@ -159,21 +175,17 @@ export class GhnUpdateGateway implements CarrierUpdateGateway {
     }
     const response = await this.client.call(r, 'shipping-order/update', patch, true);
     if (response.kind !== 'OK') return response.kind === 'ABSENT' ? unknown : response;
+    // D9: only GHN's documented `data: null` acknowledgement, or a row for this waybill with a
+    // boolean `result`, is final. Anything else (`"false"`, another waybill, no result) reconciles.
+    if (response.data === null) return { kind: 'SUCCEEDED', fee_vnd: null };
     const data = record(response.data);
-    if (data.order_code === r.waybill_code && data.result === false)
-      return { kind: 'REJECTED', failure_code: 'CARRIER_REJECTED' };
-    if (
-      response.data !== null &&
-      response.data !== true &&
-      !(Array.isArray(response.data) && !response.data.length) &&
-      data.order_code !== r.waybill_code
-    )
-      return unknown;
-    return { kind: 'SUCCEEDED', fee_vnd: data.total_fee ?? null };
+    if (data.order_code !== r.waybill_code) return unknown;
+    if (data.result === false) return { kind: 'REJECTED', failure_code: 'CARRIER_REJECTED' };
+    return data.result === true ? { kind: 'SUCCEEDED', fee_vnd: data.total_fee ?? null } : unknown;
   }
   async lookup(r: CarrierUpdateLookupRequest) {
     const response = await this.client.detail(r, 'order_code', r.waybill_code);
-    if (response.kind !== 'OK') return unresolved;
+    if (response.kind !== 'OK') return failedLookup(response);
     const data = record(response.data);
     if (data.order_code !== r.waybill_code) return unresolved;
     const content: Record<string, unknown> = {};
