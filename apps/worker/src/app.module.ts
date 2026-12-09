@@ -17,7 +17,7 @@ import { APP_CONFIG } from './config.token';
   providers: [
     {
       provide: APP_CONFIG,
-      useFactory: (): AppConfig => validateConfig(),
+      useFactory: (): AppConfig => validateConfig(process.env, 'worker'),
     },
     PrismaService,
     RedisService,

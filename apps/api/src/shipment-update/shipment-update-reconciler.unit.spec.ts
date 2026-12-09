@@ -99,6 +99,17 @@ function world(over: Partial<ShipmentUpdateCommand>, carrier: { lookup?: unknown
   return { row, draft, audits, calls, reconciler: new ShipmentUpdateReconciler(db, gateway) };
 }
 
+/** Every [key, primitive value] pair in an audit, at any depth (array items keep their parent key). */
+function auditEntries(value: unknown, key = ''): [string, unknown][] {
+  if (Array.isArray(value)) return value.flatMap((item) => auditEntries(item, key));
+  if (value !== null && typeof value === 'object')
+    return Object.entries(value).flatMap(([k, v]) => [
+      [k, v] as [string, unknown],
+      ...auditEntries(v, k),
+    ]);
+  return [[key, value]];
+}
+
 describe('FEAT-SHP-05 A2 background update reconciler (AC-SHP-05-09)', () => {
   it('settles an unknown update the carrier applied, without sending it again', async () => {
     const answer = { kind: 'FOUND', content: { weight_gram: 900 }, fee_vnd: 41000 };
@@ -111,7 +122,13 @@ describe('FEAT-SHP-05 A2 background update reconciler (AC-SHP-05-09)', () => {
       [w.audits[0].action, w.audits[0].user_id, w.audits[0].reconciled],
       ['SHIPMENT_UPDATE_OUTCOME', null, true]
     );
-    assert.equal(JSON.stringify(w.audits).includes('900'), false);
+    // The audit holds ids and codes only: no new value (900 g) and no fee (41000) anywhere.
+    // Checked per value, not as a substring: random ids in the audit may contain "900".
+    const leaked = auditEntries(w.audits).filter(
+      ([key, value]) =>
+        ['weight_gram', 'fee_vnd'].includes(key) || [900, 41000].includes(Number(value))
+    );
+    assert.deepEqual(leaked, []);
   });
 
   it('records the old values past the window as not applied; the old version stays', async () => {

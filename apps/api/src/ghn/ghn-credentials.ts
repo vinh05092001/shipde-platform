@@ -22,7 +22,8 @@ export type OpenCredentials = (
 export function accountCredentials(
   db: PrismaService,
   vault: CarrierVault,
-  registry: Pick<CapabilityRegistry, 'check'>
+  registry: Pick<CapabilityRegistry, 'check'>,
+  carrier: 'GHN' | 'VIETTEL_POST' = 'GHN'
 ): OpenCredentials {
   return async (
     { merchant_id, carrier_account_id: account_id, environment },
@@ -36,7 +37,7 @@ export function accountCredentials(
           where: {
             merchant_id,
             id: account_id,
-            carrier_code: 'GHN',
+            carrier_code: carrier,
             environment,
             status: 'ACTIVE',
             ...(mutation && { permission_profile: 'ACTION' }),
