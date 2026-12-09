@@ -173,7 +173,21 @@ test('AC-IMP-01-17 links are append-only and cannot join tenants or source types
 
 test('P1-3 SOURCE_ORDER files need order:view + pii:unmask to read and order:view_create to store', async () => {
   const owner = await session('OWNER');
-  const finance = await session('FINANCE');
+  // A FINANCE user holds a shop custom role (as FEAT-ORG-01 provisions it): the import permission
+  // and order:view, but no pii:unmask (rbac.constants FINANCE template).
+  const finance = await session('ACCOUNTANT');
+  const codes = ['reconciliation:import_settlement_bank', 'order:view'];
+  const perms = await db.permission.findMany({ where: { code: { in: codes } } });
+  assert.equal(perms.length, codes.length);
+  const financeRole = await db.role.create({
+    data: {
+      merchant_id: shop,
+      name: 'Finance P1-3',
+      name_lower: 'finance p1-3',
+      permissions: { create: perms.map((p) => ({ permission_id: p.id })) },
+    },
+  });
+  await db.user.update({ where: { id: finance.id }, data: { custom_role_id: financeRole.id } });
   const [a, b] = [
     await stored(owner.token, 'SOURCE_ORDER'),
     await stored(owner.token, 'SOURCE_ORDER'),
