@@ -1,0 +1,26 @@
+# /etc/systemd/system/shipde-worker.service (admin-access.md). Sandbox: shipde-sandbox.conf drop-in.
+[Unit]
+Description=Ship De worker (queues, exports, imports, reconciliation)
+Wants=network-online.target
+After=network-online.target postgresql.service redis-server.service
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/shipde/current/apps/worker
+# Non-secret settings and secrets come from root-owned 0640 files readable by group shipde.
+EnvironmentFile=/etc/shipde/common.env
+EnvironmentFile=/etc/shipde/worker.env
+Environment=NODE_ENV=production WORKER_HEALTH_PORT=3002
+ExecStart=/usr/local/bin/bun dist/main.js
+Restart=on-failure
+RestartSec=5
+# Drain: Nest shutdown hooks run on SIGTERM; Caddy's readiness probe withdraws the upstream.
+KillSignal=SIGTERM
+TimeoutStopSec=30
+LimitNOFILE=65536
+StateDirectory=shipde-worker
+StateDirectoryMode=0700
+ReadWritePaths=/var/lib/shipde-worker
+
+[Install]
+WantedBy=multi-user.target
