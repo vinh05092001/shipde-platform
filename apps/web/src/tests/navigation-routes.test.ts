@@ -92,10 +92,11 @@ it('resolves section indexes using only destinations permitted by the shell', ()
     section: Parameters<typeof sectionDestination>[0],
     ...permissions: string[]
   ) => sectionDestination(section, getNavigation(permissions));
-  assert.equal(destination('orders', 'order:view_create'), '/?view=shipments');
-  assert.equal(destination('orders', 'order:view'), '/?view=shipments');
+  assert.equal(destination('orders', 'order:view_create'), '/orders/new');
+  assert.equal(destination('orders', 'order:view'), '/orders');
+  assert.equal(destination('shipments', 'order:view'), '/orders');
   assert.equal(destination('shipments', 'shipment:print_handover'), '/shipments/labels');
-  assert.equal(destination('shipments', 'shipment:track_exceptions'), '/?view=shipments');
+  assert.equal(destination('shipments', 'shipment:track_exceptions'), undefined);
   assert.equal(destination('returns', 'shipment:receive_return'), '/returns/expected');
   assert.equal(
     destination('reconciliation', 'reconciliation:run_review_audit'),

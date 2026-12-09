@@ -13,11 +13,6 @@ import { LoginView } from '../components/auth/LoginView';
 import { RegisterView } from '../components/auth/RegisterView';
 import { AuthProvider, useAuth } from '../context/AuthContext';
 import ShipDeConsoleApp from '../app/page';
-import { ControlTowerTab } from '../components/ControlTowerTab';
-import { ShipmentListTab } from '../components/ShipmentListTab';
-import { UnifiedTrackingModal } from '../components/UnifiedTrackingModal';
-import { CreateOrderModal } from '../components/CreateOrderModal';
-import { ThreeLedgersTab } from '../components/ThreeLedgersTab';
 import { ReturnScanTab } from '../components/ReturnScanTab';
 import { MobileSimulatorTab } from '../components/MobileSimulatorTab';
 import { UserManagementTab } from '../components/UserManagementTab';
@@ -58,13 +53,10 @@ export interface AppShellNavigationSpec {
   hasAuthGate: boolean;
   roleTabs: Record<string, string[]>;
   viewportComponents: Record<string, string>;
-  modalMounts: string[];
   /** Legacy `/?view=` tabs with a live screen are replaced by it (router.replace). */
   legacyRedirect: boolean;
-  modalOpeners: {
-    createOrder: boolean;
-    unifiedTracking: boolean;
-  };
+  /** The toolbar opens the real source-order form instead of a simulated create modal. */
+  createOrderLink: boolean;
 }
 
 export interface SurfaceReachabilityResult {
@@ -109,25 +101,18 @@ export function analyzeAppShellSource(pageSource: string): AppShellNavigationSpe
 
   // 3. Viewport conditional component rendering
   const viewportComponents: Record<string, string> = {};
-  const viewportRegex = /activeTab\s*===\s*['"]([^'"]+)['"]\s*&&\s*\(?\s*<([A-Za-z0-9]+)/g;
+  const viewportRegex = /activeTab\s*===\s*['"]([^'"]+)['"]\s*(?:&&|\?)\s*\(?\s*<([A-Za-z0-9]+)/g;
   let vpMatch: RegExpExecArray | null;
   while ((vpMatch = viewportRegex.exec(pageSource)) !== null) {
     viewportComponents[vpMatch[1]] = vpMatch[2];
   }
 
-  // 4. Modal mounts & Opener Wiring
-  const modalMounts: string[] = [];
-  if (pageSource.includes('<CreateOrderModal')) modalMounts.push('CreateOrderModal');
-  if (pageSource.includes('<UnifiedTrackingModal')) modalMounts.push('UnifiedTrackingModal');
-
-  const modalOpeners = {
-    createOrder:
-      pageSource.includes('setCreateOrderOpen(true)') &&
-      pageSource.includes('isOpen={createOrderOpen}'),
-    unifiedTracking:
-      pageSource.includes('setSelectedGlobalTracking(') &&
-      pageSource.includes('trackingCode={selectedGlobalTracking}'),
-  };
+  // 4. Order creation entry (09/12): the simulated CreateOrderModal was removed; the toolbar links
+  // to the real /orders/new form and no sample modal is mounted.
+  const createOrderLink =
+    pageSource.includes('href="/orders/new"') &&
+    !pageSource.includes('<CreateOrderModal') &&
+    !pageSource.includes('<UnifiedTrackingModal');
 
   const legacyRedirect =
     /legacyDestination\(searchParams\.get\('view'\)/.test(pageSource) &&
@@ -138,9 +123,8 @@ export function analyzeAppShellSource(pageSource: string): AppShellNavigationSpe
     hasAuthGate,
     roleTabs,
     viewportComponents,
-    modalMounts,
     legacyRedirect,
-    modalOpeners,
+    createOrderLink,
   };
 }
 
@@ -356,8 +340,8 @@ export function runPreservationSmokeTests(customPageSource?: string): {
   // 3. Control Tower / Dashboard Surface (UI Component + Metric Calculator + Viewport + Roles)
   // --------------------------------------------------------------------------
   try {
-    const hasDashboardUI = typeof ControlTowerTab === 'function';
-    const reachResult = verifySurfaceReachability(shellSpec, 'dashboard', 'ControlTowerTab', [
+    // 09/12: the sample Control Tower was removed; the dashboard tab opens the live /dashboard.
+    const reachResult = verifyRedirectedSurface(shellSpec, 'dashboard', '/dashboard', [
       'OPS_CSKH',
       'ACCOUNTANT',
       'OWNER',
@@ -370,16 +354,16 @@ export function runPreservationSmokeTests(customPageSource?: string): {
       metrics.openDiscrepanciesCount >= 0 &&
       metrics.totalDiscrepancyAmount >= 0;
 
-    const dashValid = hasDashboardUI && reachResult.reachable && hasCoreMetrics;
+    const dashValid = reachResult.reachable && hasCoreMetrics;
 
     recordSmoke(
       'SMOKE-DASH-01',
-      'Bảng điều khiển Tháp chỉ huy (ControlTowerTab + Viewport Reachability + Control Tower Metrics)',
+      'Tổng quan theo vai trò (/dashboard + Role Reachability + Control Tower Metrics)',
       'Dashboard',
       'CORE_LOGIC',
       dashValid,
       dashValid
-        ? `Component ControlTowerTab gắn đúng viewport 'dashboard' (vai trò: ${reachResult.mappedRoles.join(', ')}), chỉ số: ${metrics.totalShipments} vận đơn, ${metrics.openExceptionsCount} sự cố mở, ${metrics.openDiscrepanciesCount} khoản lệch`
+        ? `Tab 'dashboard' mở màn hình thật /dashboard (vai trò: ${reachResult.mappedRoles.join(', ')}), bộ tính chỉ số lõi: ${metrics.totalShipments} vận đơn, ${metrics.openExceptionsCount} sự cố mở, ${metrics.openDiscrepanciesCount} khoản lệch`
         : `Lỗi: ${reachResult.reason || 'Dữ liệu chỉ số tháp chỉ huy không hợp lệ'}`
     );
   } catch (err: any) {
@@ -397,17 +381,14 @@ export function runPreservationSmokeTests(customPageSource?: string): {
   // 4. Shipment & Tracking Surface (UI Table + Timeline Modal + Master Data + Viewport + Roles + Modal Opener)
   // --------------------------------------------------------------------------
   try {
-    const hasShipmentListUI = typeof ShipmentListTab === 'function';
-    const hasTrackingModalUI = typeof UnifiedTrackingModal === 'function';
-    const reachResult = verifySurfaceReachability(shellSpec, 'shipments', 'ShipmentListTab', [
+    // 09/12: the sample shipment list and tracking modal were removed; the shipments tab opens the
+    // real source-order list at /orders.
+    const reachResult = verifyRedirectedSurface(shellSpec, 'shipments', '/orders', [
       'OPS_CSKH',
       'ACCOUNTANT',
       'WAREHOUSE',
       'OWNER',
     ]);
-    const isTrackingModalMounted =
-      shellSpec.modalMounts.includes('UnifiedTrackingModal') &&
-      shellSpec.modalOpeners.unifiedTracking;
     const hasShipments = MASTER_SHIPMENTS && MASTER_SHIPMENTS.length >= 50;
     const sampleShipment = MASTER_SHIPMENTS[0];
     const hasRequiredFields =
@@ -418,23 +399,17 @@ export function runPreservationSmokeTests(customPageSource?: string): {
       sampleShipment.timeline &&
       sampleShipment.timeline.length > 0;
 
-    const shipmentSurfaceValid =
-      hasShipmentListUI &&
-      hasTrackingModalUI &&
-      reachResult.reachable &&
-      isTrackingModalMounted &&
-      hasShipments &&
-      hasRequiredFields;
+    const shipmentSurfaceValid = reachResult.reachable && hasShipments && hasRequiredFields;
 
     recordSmoke(
       'SMOKE-SHP-01',
-      'Danh sách vận đơn & Tra cứu hành trình (ShipmentListTab + UnifiedTrackingModal + Reachability & Opener)',
+      'Danh sách đơn hàng thật (/orders + Role Reachability + dữ liệu lõi vận đơn)',
       'Shipments',
       'DEMO_MOCK',
       Boolean(shipmentSurfaceValid),
       shipmentSurfaceValid
-        ? `ShipmentListTab gắn đúng viewport 'shipments' (vai trò: ${reachResult.mappedRoles.join(', ')}) và UnifiedTrackingModal gắn modal root với trigger tra cứu hợp lệ (${MASTER_SHIPMENTS.length} vận đơn mẫu)`
-        : `Lỗi: ${reachResult.reason || 'Thiếu modal tra cứu, trigger tra cứu hoặc dữ liệu vận đơn'}`
+        ? `Tab 'shipments' mở màn hình thật /orders (vai trò: ${reachResult.mappedRoles.join(', ')}), dữ liệu lõi ${MASTER_SHIPMENTS.length} vận đơn cho bộ máy nghiệp vụ`
+        : `Lỗi: ${reachResult.reason || 'Thiếu dữ liệu lõi vận đơn'}`
     );
   } catch (err: any) {
     recordSmoke('SMOKE-SHP-01', 'Danh sách vận đơn', 'Shipments', 'DEMO_MOCK', false, err.message);
@@ -444,9 +419,8 @@ export function runPreservationSmokeTests(customPageSource?: string): {
   // 5. Create Order / POS Ingestion Surface (UI Form Modal + POS Normalizer + Modal Opener)
   // --------------------------------------------------------------------------
   try {
-    const hasCreateOrderUI = typeof CreateOrderModal === 'function';
-    const isCreateOrderMounted =
-      shellSpec.modalMounts.includes('CreateOrderModal') && shellSpec.modalOpeners.createOrder;
+    const hasCreateOrderRoute = fs.existsSync(path.join(__dirname, '../app/orders/new/page.tsx'));
+    const isCreateOrderLinked = shellSpec.createOrderLink;
     const hasPancakeAdapter = typeof PancakePosAdapter === 'function';
 
     const rawOrder = {
@@ -467,17 +441,17 @@ export function runPreservationSmokeTests(customPageSource?: string): {
       rawOrder.weight_g === 350;
 
     const orderSurfaceValid =
-      hasCreateOrderUI && isCreateOrderMounted && hasPancakeAdapter && isOrderNormalized;
+      hasCreateOrderRoute && isCreateOrderLinked && hasPancakeAdapter && isOrderNormalized;
 
     recordSmoke(
       'SMOKE-ORD-01',
-      'Cổng tiếp nhận & Chuẩn hóa đơn hàng (CreateOrderModal + App Shell Modal Opener + PancakePosAdapter)',
+      'Cổng tiếp nhận & Chuẩn hóa đơn hàng (/orders/new + App Shell Link + PancakePosAdapter)',
       'Orders',
       'CORE_LOGIC',
       orderSurfaceValid,
       orderSurfaceValid
-        ? 'CreateOrderModal gắn vào App Shell với trigger tạo đơn hợp lệ và PancakePosAdapter sẵn sàng chuẩn hóa đơn hàng'
-        : 'Lỗi: CreateOrderModal không được gắn trong app shell, thiếu nút kích hoạt tạo đơn hoặc adapter POS bị lỗi'
+        ? 'App Shell mở form tạo đơn thật /orders/new và PancakePosAdapter sẵn sàng chuẩn hóa đơn hàng'
+        : 'Lỗi: App Shell mất liên kết tới /orders/new, lại gắn modal tạo đơn giả lập hoặc adapter POS bị lỗi'
     );
   } catch (err: any) {
     recordSmoke(
@@ -620,10 +594,13 @@ export function runPreservationSmokeTests(customPageSource?: string): {
   // 8. Three Ledgers Surface (UI Tab + Viewport + Roles + Ledger Calculator)
   // --------------------------------------------------------------------------
   try {
-    const hasThreeLedgersUI = typeof ThreeLedgersTab === 'function';
-    const reachResult = verifySurfaceReachability(shellSpec, 'three_ledgers', 'ThreeLedgersTab', [
-      'ACCOUNTANT',
-    ]);
+    // 09/12: the sample three-ledger report was removed; its tab opens the live COD dashboard.
+    const reachResult = verifyRedirectedSurface(
+      shellSpec,
+      'three_ledgers',
+      '/reconciliation/cod-dashboard',
+      ['ACCOUNTANT']
+    );
     const calc = new ThreeLedgersCalculator();
     const report = calc.generateReport(
       'merc_test',
@@ -650,7 +627,6 @@ export function runPreservationSmokeTests(customPageSource?: string): {
     );
 
     const ledgersValid =
-      hasThreeLedgersUI &&
       reachResult.reachable &&
       report &&
       report.ledger1_real_cash &&
@@ -660,12 +636,12 @@ export function runPreservationSmokeTests(customPageSource?: string): {
 
     recordSmoke(
       'SMOKE-LED-01',
-      'Báo cáo Ba Sổ Giá Trị độc lập (ThreeLedgersTab + Viewport Reachability + ThreeLedgersCalculator)',
+      'Báo cáo Ba Sổ Giá Trị (/reconciliation/cod-dashboard + Role Reachability + ThreeLedgersCalculator)',
       'Three Ledgers',
       'CORE_LOGIC',
       Boolean(ledgersValid),
       ledgersValid
-        ? `ThreeLedgersTab gắn đúng viewport 'three_ledgers' (vai trò: ${reachResult.mappedRoles.join(', ')}), Sổ 1 (${report.ledger1_real_cash.total_recovered_amount.toLocaleString()} đ thực nhận), Sổ 2 (${report.ledger2_rescued_orders.total_return_fee_saved.toLocaleString()} đ), Sổ 3 (${report.ledger3_control_metrics.total_active_shipments} đơn)`
+        ? `Tab 'three_ledgers' mở màn hình thật /reconciliation/cod-dashboard (vai trò: ${reachResult.mappedRoles.join(', ')}), Sổ 1 (${report.ledger1_real_cash.total_recovered_amount.toLocaleString()} đ thực nhận), Sổ 2 (${report.ledger2_rescued_orders.total_return_fee_saved.toLocaleString()} đ), Sổ 3 (${report.ledger3_control_metrics.total_active_shipments} đơn)`
         : `Lỗi: ${reachResult.reason || 'Báo cáo Ba Sổ Giá Trị tính toán không hợp lệ'}`
     );
   } catch (err: any) {
@@ -864,7 +840,7 @@ if (require.main === module) {
       '--- [KIỂM THỬ ÂM TÍNH 1]: Gỡ bỏ tab "exceptions" khỏi toàn bộ Menu Điều hướng Vai trò (Full Nav Removal) ---'
     );
     const navRemovedSource = realPageSource.replace(
-      /\{\s*id:\s*'exceptions'[\s\S]*?countType:\s*'risk',\s*\},/g,
+      /\{\s*id:\s*'exceptions'[^}]*\},/g,
       `/* Removed exceptions from role navigation */`
     );
     verifyMutationApplied('Full Nav Removal', navRemovedSource, realPageSource);
@@ -884,10 +860,7 @@ if (require.main === module) {
     const partialNavRemovedSource = realPageSource.replace(
       /case\s+'OPS_CSKH':[\s\S]*?return\s*\[([\s\S]*?)\];/,
       (match, body) => {
-        const cleanedBody = body.replace(
-          /\{\s*id:\s*'exceptions'[\s\S]*?countType:\s*'risk',\s*\},/g,
-          ''
-        );
+        const cleanedBody = body.replace(/\{\s*id:\s*'exceptions'[^}]*\},/g, '');
         return `case 'OPS_CSKH':\n        return [${cleanedBody}];`;
       }
     );
@@ -940,13 +913,13 @@ if (require.main === module) {
     );
     console.log(`Chi tiết: ${excVpResult?.notes}\n`);
 
-    // Test Case 5: Modal Opener Severance (Removes setCreateOrderOpen(true) trigger while CreateOrderModal JSX remains mounted)
+    // Test Case 5: Create-order link severance (removes the toolbar link to the real /orders/new form)
     console.log(
-      '--- [KIỂM THỬ ÂM TÍNH 5]: Ngắt trigger mở modal tạo đơn (Modal Opener Trigger Severance) ---'
+      '--- [KIỂM THỬ ÂM TÍNH 5]: Ngắt liên kết tạo đơn thật (Create Order Link Severance) ---'
     );
     const modalOpenerSeveredSource = realPageSource.replace(
-      /setCreateOrderOpen\(true\)/g,
-      '/* Severed create order modal trigger */'
+      /href="\/orders\/new"/g,
+      'href="/orders"'
     );
     verifyMutationApplied(
       'Modal Opener Trigger Severance',

@@ -66,19 +66,6 @@ export interface NavigationContext {
 // Permission codes belong to the existing live RBAC catalog, never a client role fallback.
 const targets: NavTarget[] = [
   {
-    id: 'dashboard',
-    label: 'Tổng hợp',
-    href: '/?view=dashboard',
-    group: 'Tổng quan',
-    icon: LayoutDashboard,
-    permissions: [
-      'order:view',
-      'order:view_create',
-      'reconciliation:run_review_audit',
-      'shipment:track_exceptions',
-    ],
-  },
-  {
     id: 'role-dashboard',
     label: 'Tổng quan',
     href: '/dashboard',
@@ -130,10 +117,11 @@ const targets: NavTarget[] = [
   {
     id: 'shipments',
     label: 'Quản lý vận đơn',
-    href: '/?view=shipments',
+    // SCR-ORD-01: the real source-order list (GET /api/v1/orders needs order:view).
+    href: '/orders',
     group: 'Đơn hàng',
     icon: Package,
-    permissions: ['order:view', 'order:view_create', 'shipment:track_exceptions'],
+    permissions: ['order:view'],
   },
   {
     id: 'source-order-new',
@@ -387,14 +375,6 @@ const targets: NavTarget[] = [
     group: 'Đối soát',
     icon: Banknote,
     permissions: ['reconciliation:run_review_audit'],
-  },
-  {
-    id: 'three_ledgers',
-    label: 'Báo cáo ba sổ',
-    href: '/?view=three_ledgers',
-    group: 'Báo cáo',
-    icon: TrendingUp,
-    permissions: ['reconciliation:allocate_bank_receipt'],
   },
   {
     id: 'claims',

@@ -4,8 +4,6 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { SearchParamsContext } from 'next/dist/shared/lib/hooks-client-context.shared-runtime';
 import { GlobalSearchModal, GlobalSearchContent } from '@/components/GlobalSearchModal';
 import SearchPage, { SearchPageContent } from '@/app/search/page';
-import { ShipmentListTab } from '@/components/ShipmentListTab';
-import { MASTER_SHIPMENTS } from '@/services/unifiedDataStore';
 import { consoleResultDestination } from '@/components/shell/legacy-destination';
 import { SAMPLE_ITEMS as mockItems } from './search-results-fixture';
 
@@ -394,110 +392,8 @@ async function runGlobalSearchTestSuite() {
   // 13. RESULT ACTIVATION & RECORD SELECTION (Finding 2 / Real Outcome)
   console.log('🧪 13. Testing RESULT ACTIVATION & RECORD SELECTION (Finding 2)...');
 
-  // 13a. ORDER activation: selects real order in ShipmentListTab; rejects fabricated records on missing
-  const realOrderTabHtml = renderToStaticMarkup(
-    React.createElement(ShipmentListTab, {
-      onOpenTrackingModal: () => {},
-      selectedOrderId: 'shp_001',
-      selectedOrderCode: 'ORD_ANAN_1042',
-    })
-  );
-  assert.ok(
-    realOrderTabHtml.includes('data-selected="true"'),
-    'ShipmentListTab must flag real activated order with data-selected="true"'
-  );
-  assert.ok(
-    realOrderTabHtml.includes('data-testid="selected-order-ORD_ANAN_1042"'),
-    'ShipmentListTab must render data-testid for the real selected order'
-  );
-  assert.ok(
-    realOrderTabHtml.includes('Nguyễn Văn Hùng'),
-    'ShipmentListTab must render actual recipient name from real record'
-  );
-  assert.ok(
-    !realOrderTabHtml.includes('ord-shim-'),
-    'ShipmentListTab must NEVER fabricate dummy order IDs'
-  );
-  assert.ok(
-    !realOrderTabHtml.includes('data-testid="activated-order-not-found"'),
-    'ShipmentListTab must not show not-found alert for existing order'
-  );
-  const historicalSessionOrder = {
-    ...MASTER_SHIPMENTS[0],
-    id: 'session-shipment-history',
-    created_at: '2022-01-01T00:00:00Z',
-    order_code: 'ORD_SESSION_HISTORY',
-  };
-  const historicalOrderHtml = renderToStaticMarkup(
-    React.createElement(
-      SearchParamsContext.Provider,
-      { value: new URLSearchParams('period=today') },
-      React.createElement(ShipmentListTab, {
-        onOpenTrackingModal: () => {},
-        selectedOrderCode: historicalSessionOrder.order_code,
-        sessionShipments: [historicalSessionOrder],
-      })
-    )
-  );
-  assert.ok(
-    historicalOrderHtml.includes('data-testid="selected-order-ORD_SESSION_HISTORY"'),
-    'ShipmentListTab must show a selected in-session shipment outside the saved date window'
-  );
-
-  // Missing order: must show real not-found state with recovery, never invent DELIVERED record
-  const missingOrderTabHtml = renderToStaticMarkup(
-    React.createElement(ShipmentListTab, {
-      onOpenTrackingModal: () => {},
-      selectedOrderId: 'ord-missing-9999',
-      selectedOrderCode: 'ORD-NONEXISTENT',
-    })
-  );
-  assert.ok(
-    missingOrderTabHtml.includes('data-testid="activated-order-not-found"'),
-    'ShipmentListTab must render activated-order-not-found when order does not exist'
-  );
-  assert.ok(
-    missingOrderTabHtml.includes('ORD-NONEXISTENT'),
-    'ShipmentListTab not-found banner must display missing order code'
-  );
-  assert.ok(
-    missingOrderTabHtml.includes('Quay lại danh sách'),
-    'ShipmentListTab not-found banner must offer recovery action'
-  );
-  // The legacy list reads only sample and in-session shipments, so a "Thử lại" button would
-  // re-run nothing; the banner offers the one action that changes the outcome (FEAT-COM-01).
-  assert.ok(
-    !missingOrderTabHtml.includes('Thử lại'),
-    'ShipmentListTab not-found banner must not offer a retry that fetches nothing'
-  );
-  assert.ok(
-    !missingOrderTabHtml.includes('data-selected="true"'),
-    'ShipmentListTab must never fabricate a selected row for missing order'
-  );
-
-  // Recovery: an available shipment within the default creation window remains visible.
-  const recentShipment = {
-    ...MASTER_SHIPMENTS[0],
-    created_at: new Date().toISOString(),
-    order_code: 'ORD_RECOVERY_CURRENT',
-  };
-  const recoveredOrderTabHtml = renderToStaticMarkup(
-    React.createElement(ShipmentListTab, {
-      onOpenTrackingModal: () => {},
-      selectedOrderId: null,
-      selectedOrderCode: null,
-      sessionShipments: [recentShipment],
-    })
-  );
-  assert.ok(
-    !recoveredOrderTabHtml.includes('data-testid="activated-order-not-found"'),
-    'ShipmentListTab must not show not-found alert after recovery'
-  );
-  assert.ok(
-    recoveredOrderTabHtml.includes('ORD_RECOVERY_CURRENT'),
-    'ShipmentListTab must restore authorized shipment list after recovery'
-  );
-  console.log('   ✅ Order activation & missing-order recovery verified');
+  // 13a (09/12): the sample shipment list that highlighted activated orders was removed; ORDER
+  // results open the live order screen (13f) and `/?view=shipments` opens the real `/orders` list.
 
   // 13b–13e (event audit 08/12): the sample exceptions, claims and reconciliation tabs were
   // removed; case, claim, batch and transaction results open their live screens (13f).

@@ -103,10 +103,10 @@ test('AC-DASH-01-08: null sections are omitted completely and navigation registe
   assert.doesNotMatch(html, /role-dashboard-tile-returns/);
   assert.doesNotMatch(html, /href="\/exceptions"/);
 
-  // Navigation keeps existing Control Tower and adds /dashboard only for order:view holders
+  // Navigation offers /dashboard only to order:view holders; the sample Control Tower entry is gone
   const withOrderView = getNavigation(['order:view']);
   assert.ok(withOrderView.some((t) => t.id === 'role-dashboard' && t.href === '/dashboard'));
-  assert.ok(withOrderView.some((t) => t.id === 'dashboard' && t.href === '/?view=dashboard'));
+  assert.ok(!withOrderView.some((t) => t.href === '/?view=dashboard'));
   assert.deepEqual(
     deriveBreadcrumbs('/dashboard', '', withOrderView).map((c) => c.label),
     ['Ship Dễ', 'Tổng quan']
