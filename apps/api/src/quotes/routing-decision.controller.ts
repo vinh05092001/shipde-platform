@@ -28,6 +28,7 @@ import {
   weightsUsed,
 } from './routing-settings';
 import { QuotesErrorFilter } from './quotes-error.filter';
+import { requireCapability } from '../auth/capability-gate';
 import { ShopLifecycleGuard } from '../shop-lifecycle/shop-lifecycle.guard';
 
 type ShopRequest = Request &
@@ -79,6 +80,9 @@ export class RoutingDecisionController {
       receivedAt,
       correlation_id,
       async (tx) => {
+        // FEAT-ADM-06 D4: without a strategy the shop policy would decide automatically, which
+        // needs AUTO_ROUTING; an operator-chosen strategy is not an automatic decision.
+        if (!input.strategy) await requireCapability(tx, merchantId, 'AUTO_ROUTING', actor);
         const settings = await readRoutingSettings(tx, merchantId);
         return { weights: settings.weights, ...routeStrategy(input.strategy, settings.policy) };
       }

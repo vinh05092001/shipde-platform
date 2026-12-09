@@ -72,6 +72,7 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
         },
       },
       async $queryRaw(sql: TemplateStringsArray, id: string) {
+        if (sql.join('?').includes('AS occupied')) return [{ occupied: 2n }];
         if (sql[0].includes('FROM users')) {
           const row = await this.user.findFirst({ where: { id, merchant_id: MERCHANT_ID } });
           return row ? [row] : [];
@@ -157,6 +158,8 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
         }),
         deleteMany: async () => ({ count: 0 }),
       },
+      $executeRaw: async () => 0,
+      shopLimit: { findUnique: async () => null },
       $transaction: async (arg: any) =>
         typeof arg === 'function' ? arg(mockPrisma) : Promise.all(arg),
     };
@@ -339,6 +342,48 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
 
   // AC-USR-01-01: Owner invites new operator with valid email and warehouse scope
   describe('AC-USR-01-01: Owner invites new operator with email and warehouse scope', () => {
+    it('FEAT-ADM-06 D5: an invitation at the seat limit (users + pending invitations) is 409 and creates nothing', async () => {
+      const seatsFull = (limit: number) => {
+        let locks = 0;
+        mockPrisma.shopLimit = {
+          findUnique: async () => ({
+            max_active_users: limit,
+            max_warehouses: null,
+            max_branches: null,
+            max_carrier_accounts: null,
+          }),
+        };
+        mockPrisma.$executeRaw = async () => (locks++, 1);
+        return () => locks;
+      };
+      const locks = seatsFull(2);
+      let created = false;
+      mockPrisma.invitation.create = async () => {
+        created = true;
+        throw new Error('must not create');
+      };
+      const actor = { userId: OWNER_USER_ID, merchantId: MERCHANT_ID, role: RoleEnum.OWNER };
+      await assert.rejects(
+        service.createInvitation(
+          { email: 'full@shipde.vn', role: RoleEnum.OPS_CSKH, warehouse_scopes: ['WH-HCM-01'] },
+          actor,
+          '127.0.0.1',
+          'corr-full'
+        ),
+        (err: any) => {
+          assert.strictEqual(err.getStatus(), 409);
+          const body = err.getResponse().error;
+          assert.deepStrictEqual(
+            [body.code, body.limit_key, body.current, body.limit],
+            ['SHOP_LIMIT_REACHED', 'max_active_users', 2, 2]
+          );
+          return true;
+        }
+      );
+      assert.strictEqual(created, false);
+      assert.strictEqual(locks(), 2);
+    });
+
     it('creates invitation with PENDING status, SHA-256 hashed token, 7-day expiry and INVITATION_SENT audit log', async () => {
       let createdInviteData: any = null;
       let createdAuditData: any = null;
@@ -1195,6 +1240,55 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
 
   // AC-USR-01-09: Owner resends an expired invitation
   describe('AC-USR-01-09: Resending expired invitation', () => {
+    it('FEAT-ADM-06 D5: reviving an expired invitation needs a seat; refreshing a live one does not', async () => {
+      const seatsFull = (limit: number) => {
+        let locks = 0;
+        mockPrisma.shopLimit = {
+          findUnique: async () => ({
+            max_active_users: limit,
+            max_warehouses: null,
+            max_branches: null,
+            max_carrier_accounts: null,
+          }),
+        };
+        mockPrisma.$executeRaw = async () => (locks++, 1);
+        return () => locks;
+      };
+      const locks = seatsFull(2);
+      const base = {
+        id: 'inv-limit',
+        merchant_id: MERCHANT_ID,
+        email: 'seat@shipde.vn',
+        role: RoleEnum.OPS_CSKH,
+        consumed_at: null,
+        token_hash: 'old-hash',
+      };
+      let row: any = {
+        ...base,
+        status: InvitationStatusEnum.EXPIRED,
+        expires_at: new Date(Date.now() - 3600000),
+      };
+      let updates = 0;
+      mockPrisma.invitation.findUnique = async () => row;
+      mockPrisma.invitation.updateMany = async () => (updates++, { count: 1 });
+      const actor = { userId: OWNER_USER_ID, merchantId: MERCHANT_ID, role: RoleEnum.OWNER };
+      const corr = '00000000-0000-0000-0000-000000000019';
+      await assert.rejects(
+        service.resendInvitation('inv-limit', actor, '127.0.0.1', corr),
+        (err: any) => err.getResponse().error.code === 'SHOP_LIMIT_REACHED'
+      );
+      assert.strictEqual(updates, 0);
+      assert.strictEqual(locks(), 2);
+      row = {
+        ...base,
+        status: InvitationStatusEnum.PENDING,
+        expires_at: new Date(Date.now() + 3600000),
+      };
+      const res = await service.resendInvitation('inv-limit', actor, '127.0.0.1', corr);
+      assert.strictEqual(res.data.status, InvitationStatusEnum.PENDING);
+      assert.strictEqual(locks(), 2);
+    });
+
     it('regenerates token, sets status to PENDING, extends expiry 7 days, and writes INVITATION_RESENT audit log', async () => {
       const existingExpired = {
         id: 'expired-inv-id',
@@ -2383,6 +2477,7 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
 
       const customPrisma = {
         ...txPrisma,
+        shopLimit: { findUnique: async () => null },
         $transaction: async (cb: any) => {
           transactionCalled = true;
           return cb(txPrisma);
@@ -2458,6 +2553,7 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
             return { count: 1 };
           },
         },
+        shopLimit: { findUnique: async () => null },
         $transaction: async (arg: any) => {
           if (Array.isArray(arg)) {
             for (const item of arg) {
@@ -2551,6 +2647,7 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
             throw new Error('Audit deletion prohibited');
           },
         },
+        shopLimit: { findUnique: async () => null },
         $transaction: async (cb: any) => cb(mockPrismaConcurrent),
       };
 
@@ -2643,6 +2740,7 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
             return { count: 1 };
           },
         },
+        shopLimit: { findUnique: async () => null },
         $transaction: async (arg: any) => {
           if (Array.isArray(arg)) {
             for (const item of arg) {
@@ -2746,6 +2844,7 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
             throw new Error('Audit deletion prohibited');
           },
         },
+        shopLimit: { findUnique: async () => null },
         $transaction: async (cb: any) => cb(mockPrismaConcurrent),
       };
 
@@ -2825,6 +2924,7 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
         auditLog: {
           create: async (args: any) => ({ id: 'phone-audit-id', ...args.data }),
         },
+        shopLimit: { findUnique: async () => null },
         $transaction: async (cb: any) =>
           typeof cb === 'function' ? cb(mockPrismaPhone) : Promise.all(cb),
       };
@@ -3139,6 +3239,7 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
           },
         },
         auditLog: { create: async (a: any) => ({ id: 'a', ...a.data }) },
+        shopLimit: { findUnique: async () => null },
         $transaction: async (fn: any) => fn(prisma),
       };
       return { prisma, calls };
@@ -3240,6 +3341,7 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
           },
         },
         auditLog: { create: async (a: any) => ({ id: 'a', ...a.data }) },
+        shopLimit: { findUnique: async () => null },
         $transaction: async (fn: any) => fn(prisma),
       };
       const rl = new RateLimitService();
@@ -3296,6 +3398,7 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
             return { id: 'a', ...a.data };
           },
         },
+        shopLimit: { findUnique: async () => null },
         $transaction: async (fn: any) => fn(prisma),
       };
       let leakedLink = '';
@@ -3578,6 +3681,7 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
             warehouse_scopes: [],
           }),
         },
+        shopLimit: { findUnique: async () => null },
         $transaction: async (fn: any) => fn(resendPrisma),
       };
 
@@ -3810,6 +3914,7 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
           ...mockPrisma.invitation,
           findFirst: async () => null,
         },
+        shopLimit: { findUnique: async () => null },
         $transaction: async (fn: any) => fn(prisma),
       };
 
@@ -4137,6 +4242,7 @@ CREATE INDEX "some_other_idx" ON "invitations"("created_at");
           findFirst: async () => null,
           findMany: async () => [],
         },
+        shopLimit: { findUnique: async () => null },
         $transaction: async (_cb: any, opts: any) => {
           assert.strictEqual(opts?.isolationLevel, 'Serializable');
           const err: any = new Error(
@@ -4186,6 +4292,7 @@ CREATE INDEX "some_other_idx" ON "invitations"("created_at");
           findFirst: async () => null,
           findMany: async () => [],
         },
+        shopLimit: { findUnique: async () => null },
         $transaction: async () => {
           const err: any = new Error('Unique constraint failed on the fields: (`email`)');
           err.code = 'P2002';

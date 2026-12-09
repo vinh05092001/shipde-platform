@@ -33,6 +33,7 @@ import { auditCorrelationId } from '../audit/audit-correlation';
 import { assertAuditExportReader, canReadAuditExports } from './audit-log-export.rows';
 import { readExportHistory } from './export-history';
 import type { ExportHistoryQuery } from './export-history.query';
+import { requireCapability } from '../auth/capability-gate';
 
 /** The capability each exportable resource requires, checked on create, inspect and download. */
 const EXPORT_PERMISSIONS: Record<string, string> = {
@@ -124,6 +125,10 @@ export class ExportsService {
     idempotencyKey?: string
   ): Promise<CreateExportJobResponse> {
     await this.authorize(actor, dto.resource, dto.format);
+    // FEAT-ADM-06 D4: a new general export (users, warehouses, audit logs) needs DATA_EXPORT.
+    // Listing and downloading jobs created earlier stay open. No COD export runs through here (D1).
+    // Checked before the shop export quota, so a refused shop does not use up its quota.
+    await requireCapability(this.prisma, merchantId, 'DATA_EXPORT', actor);
     await this.consumeShopExportQuota(merchantId);
     const ttlSeconds = resolveExportJobTtlSeconds();
     const expiresAt = new Date(Date.now() + ttlSeconds * 1000);

@@ -1,3 +1,4 @@
+import { capabilityErrorFields } from '../auth/shop-entitlement';
 import { randomUUID } from 'node:crypto';
 import { ArgumentsHost, Catch, ExceptionFilter, HttpException } from '@nestjs/common';
 import type { Request, Response } from 'express';
@@ -49,10 +50,18 @@ export function canonicalError(payload: unknown, status: number): CanonicalError
   if (!payload || typeof payload !== 'object' || !('error' in payload)) return null;
   const error = (payload as { error: unknown }).error;
   if (!error || typeof error !== 'object' || Array.isArray(error)) return null;
-  const { code, message, retryable, next_action, fields } = error as Record<string, unknown>;
+  const { code, message, retryable, next_action, fields, capability } = error as Record<
+    string,
+    unknown
+  >;
   if (typeof code !== 'string' || typeof message !== 'string' || typeof retryable !== 'boolean')
     return null;
-  const out: CanonicalError = { code, message, retryable };
+  const out: CanonicalError = {
+    code,
+    message,
+    retryable,
+    ...capabilityErrorFields(code, capability),
+  };
   if (typeof next_action === 'string') out.next_action = next_action;
   if (status === 401 && code === 'SESSION_INVALID') out.next_action = 'LOGIN';
   const rebuilt = fieldsOf(fields);

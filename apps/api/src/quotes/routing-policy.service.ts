@@ -13,6 +13,7 @@ import {
 } from '../recommendation-weights/weights-access';
 import type { RoutingPolicyInput } from './routing-policy-input';
 import { type RoutingPolicy, toPolicy } from './routing-settings';
+import { requireCapability } from '../auth/capability-gate';
 
 /** D8: read with shipment:quote_carrier, save with iam:shop_config (the SEL-02 permissions). */
 export const POLICY_VIEW_PERMISSION = VIEW_PERMISSION;
@@ -69,6 +70,8 @@ export class RoutingPolicyService {
         // The locked recheck omits the inactivity limit; apply the full session rule as well.
         await assertLiveActor(tx, actor);
         if (!permSet.has(POLICY_EDIT_PERMISSION)) policyForbidden();
+        // FEAT-ADM-06 D4: enabling the shop policy needs AUTO_ROUTING; disabling never does.
+        if (enabled) await requireCapability(tx, merchantId, 'AUTO_ROUTING', actor);
         const last = await tx.routingPolicyVersion.findFirst({
           where: { merchant_id: merchantId },
           orderBy: { version: 'desc' },

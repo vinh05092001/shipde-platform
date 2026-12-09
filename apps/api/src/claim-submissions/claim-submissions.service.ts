@@ -22,6 +22,7 @@ import {
   type CarrierSubmissionStatus,
   type SubmissionMode,
 } from './claim-submission-input';
+import { requireCapability } from '../auth/capability-gate';
 
 /** RBAC matrix "Verify/submit claim" (OWNER, ACCOUNTANT, FINANCE). No new grant. */
 export const SUBMIT_PERMISSION = 'claim:verify_submit';
@@ -132,6 +133,8 @@ export class ClaimSubmissionsService {
       SUBMIT_PERMISSION,
     ]);
     const merchant_id = sessionActor.merchantId;
+    // FEAT-ADM-06 D4: submitting a claim needs CLAIMS; reading existing claims never does.
+    await requireCapability(tx, merchant_id, 'CLAIMS', sessionActor);
     const claim = isUuid(id) ? await this.lockClaim(tx, merchant_id, id.toLowerCase()) : null;
     if (!claim) return notFound();
     const scopes = await orderScopes(tx, actorSnapshot, permSet);

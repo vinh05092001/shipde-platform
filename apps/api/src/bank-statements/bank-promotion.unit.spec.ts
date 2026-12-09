@@ -10,6 +10,10 @@ import {
 } from './bank-promotion-route-guard';
 import { BankPromotionService } from './bank-promotion.service';
 import type { BankActor } from './bank-statements.service';
+import { capabilityStore } from '../auth/capability-store.fixture';
+
+/** FEAT-ADM-06: every capability on unless a test disables one. */
+const capabilities = capabilityStore();
 
 const IMPORT = '33333333-3333-4333-8333-333333333333';
 const MERCHANT = '66666666-6666-4666-8666-666666666666';
@@ -44,6 +48,7 @@ function fakeService(opts: Fake) {
     promoted_at: new Date('2026-12-01T00:00:00.000Z'),
   };
   const tx = {
+    productCapability: capabilities,
     $queryRaw: async (sql: TemplateStringsArray) => {
       const text = sql.join('?');
       if (text.includes('FOR NO KEY UPDATE')) return void calls.push({ op: 'lock', args: null });
@@ -246,4 +251,22 @@ test('AC-IMP-05-16 the route guard rewrites an undecodable id and refuses any bo
   handler(zero, res, () => (passed = true));
   assert.equal(passed, true);
   assert.equal((zero.headers as Record<string, unknown>)['content-length'], undefined);
+});
+
+test('FEAT-ADM-06 a shop without COD_BANK_RECONCILIATION cannot promote; nothing is written', async () => {
+  capabilities.disable('COD_BANK_RECONCILIATION');
+  try {
+    const f = fakeService({});
+    await assert.rejects(
+      f.service.promote({ ...actor }, IMPORT, 'c'),
+      refused(403, 'CAPABILITY_DISABLED')
+    );
+    assert.deepEqual(writes(f.calls), []);
+    assert.deepEqual(
+      f.calls.map((c) => c.op),
+      ['transaction', 'lock', 'authorize']
+    );
+  } finally {
+    capabilities.reset();
+  }
 });

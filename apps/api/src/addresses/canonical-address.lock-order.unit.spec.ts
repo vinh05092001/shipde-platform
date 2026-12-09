@@ -90,6 +90,12 @@ function database(activateOn?: string, serializeOnce = false) {
       return [];
     },
     $executeRaw: async () => 0, // the hold's savepoint (D15.3 round 5)
+    shopLimit: {
+      findUnique: async ({ where }: { where: { merchant_id: string } }) => {
+        assert.deepEqual(where, { merchant_id: M });
+        return null; // The fixture's shop has no configured warehouse limit.
+      },
+    },
     warehouse: {
       count: async () => 1,
       findUnique: async () => null,

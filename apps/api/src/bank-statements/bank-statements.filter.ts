@@ -1,3 +1,4 @@
+import { capabilityErrorFields } from '../auth/shop-entitlement';
 import { randomUUID } from 'node:crypto';
 import { ArgumentsHost, Catch, ExceptionFilter, HttpException } from '@nestjs/common';
 import type { Request, Response } from 'express';
@@ -26,11 +27,19 @@ export function canonicalError(payload: unknown): CanonicalError | null {
   if (!payload || typeof payload !== 'object' || !('error' in payload)) return null;
   const error = (payload as { error: unknown }).error;
   if (!error || typeof error !== 'object') return null;
-  const { code, message, retryable, next_action, fields } = error as Record<string, unknown>;
+  const { code, message, retryable, next_action, fields, capability } = error as Record<
+    string,
+    unknown
+  >;
   if (typeof code !== 'string' || typeof message !== 'string' || typeof retryable !== 'boolean') {
     return null;
   }
-  const out: CanonicalError = { code, message, retryable };
+  const out: CanonicalError = {
+    code,
+    message,
+    retryable,
+    ...capabilityErrorFields(code, capability),
+  };
   if (typeof next_action === 'string') out.next_action = next_action;
   if (Array.isArray(fields)) {
     out.fields = fields

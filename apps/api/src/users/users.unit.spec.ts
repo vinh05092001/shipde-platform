@@ -109,6 +109,9 @@ class MockPrismaService {
     },
   };
 
+  $executeRaw = async () => 0;
+  shopLimit = { findUnique: async () => null };
+
   // Row locks: the merchant lock returns nothing; a users lock returns the tenant-scoped row.
   $queryRaw = async (sql: TemplateStringsArray, ...values: any[]) => {
     if (!sql.join('?').includes('FROM users')) return [];
@@ -610,6 +613,45 @@ describe('FEAT-USR-02 — UsersService Unit Tests', () => {
       const audit = mockPrisma.auditLogs.find((a) => a.action === 'USER_ACTIVATED');
       assert.ok(audit);
       assert.strictEqual(audit.entity_id, OPERATOR_USER_ID);
+    });
+
+    test('FEAT-ADM-06 D5: reactivation at the seat limit (pending invitations count) is 409 and changes nothing', async () => {
+      const target = mockPrisma.users.find((u) => u.id === OPERATOR_USER_ID);
+      target.status = 'suspended';
+      const limitRow = {
+        max_active_users: 2,
+        max_warehouses: null,
+        max_branches: null,
+        max_carrier_accounts: null,
+      };
+      const db = mockPrisma as any;
+      db.shopLimit = { findUnique: async () => limitRow };
+      db.$executeRaw = async () => 1;
+      db.$queryRaw = async () => [{ occupied: 2n }];
+      const actor = { userId: OWNER_USER_ID, merchantId: MERCHANT_ID, role: 'OWNER' };
+      await assert.rejects(
+        usersService.activateUser(OPERATOR_USER_ID, { reason: 'x' }, actor, '10.0.0.1', 'corr'),
+        (err: any) => {
+          assert.strictEqual(err.status, 409);
+          const body = err.response?.error;
+          assert.deepStrictEqual(
+            [body.code, body.limit_key, body.current, body.limit],
+            ['SHOP_LIMIT_REACHED', 'max_active_users', 2, 2]
+          );
+          return true;
+        }
+      );
+      assert.strictEqual(target.status, 'suspended');
+      assert.ok(!mockPrisma.auditLogs.some((a) => a.action === 'USER_ACTIVATED'));
+      limitRow.max_active_users = 3;
+      const res = await usersService.activateUser(
+        OPERATOR_USER_ID,
+        { reason: 'x' },
+        actor,
+        '10.0.0.1',
+        'corr'
+      );
+      assert.strictEqual(res.data.status, 'ACTIVE');
     });
   });
 

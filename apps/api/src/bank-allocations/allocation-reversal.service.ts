@@ -10,6 +10,7 @@ import type { ReversalInput, ReversalReason } from './allocation-reversal-input'
 import { safeVnd } from './allocation-rules';
 import { accountInScope, assertSession, notFound, type AllocationActor } from './allocation-scope';
 import { ALLOCATE_PERMISSION } from './bank-allocations.service';
+import { requireCapability } from '../auth/capability-gate';
 
 /** D12: the Finance approver grant (as FEAT-BAT-03 reopen): Owner and Finance, not Accountant. */
 export const REVERSE_PERMISSION = 'reconciliation:approve_rate_policy';
@@ -40,6 +41,7 @@ export class AllocationReversalService {
         async (tx) => {
           await this.rbac.lockAndAuthorizeActor(tx, actor, REVERSE_PERMISSIONS);
           await assertSession(tx, actor);
+          await requireCapability(tx, merchantId, 'COD_BANK_RECONCILIATION', actor);
           // D14: the link row lock serializes reversals of this link; a request that waited
           // finds the link gone (READ COMMITTED) and the reversal committed meanwhile.
           const locked = await tx.$queryRaw<Array<{ id: string }>>`

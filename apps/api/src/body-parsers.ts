@@ -266,6 +266,13 @@ export function applyBodyParsers(
     1024,
     'PUT'
   );
+  // FEAT-ADM-06: a capability override or the limits, each with a note of at most 500 characters.
+  registerRouteJsonReader(
+    app,
+    /^\/api\/v1\/admin\/shops\/[^/]+\/(?:entitlements\/(?!carrier-performance\/?$)[A-Za-z_]+|limits)\/?$/i,
+    4096,
+    'PUT'
+  );
   registerAddressBodyParser(app);
   registerClaimPolicyBodyParser(app);
   registerRouteJsonReader(app, CARRIER_CONNECT_PATH, CARRIER_CONNECT_LIMIT);

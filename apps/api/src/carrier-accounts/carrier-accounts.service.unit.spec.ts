@@ -65,6 +65,8 @@ function harness(
   };
   const refuse = () => Promise.reject(new Error('read outside the transaction'));
   const tx = {
+    $executeRaw: async () => 0,
+    shopLimit: { findUnique: async () => null },
     $queryRaw: async () => [],
     deviceSession: { findFirst: async () => (calls.push('session'), { id: actor.sessionId }) },
     user: { findFirst: async () => (calls.push('grants'), member) },

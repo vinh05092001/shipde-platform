@@ -19,6 +19,7 @@ import {
   stagedRow,
   type Revision,
 } from './source-order-staging';
+import { requireCapability } from '../auth/capability-gate';
 
 export type StagingActor = ActorContext & { merchantId: string; userId: string };
 export type StagingInput = { bytes: Buffer; text: string; fileName: string };
@@ -50,6 +51,8 @@ export class SourceOrderStagingService {
           // D12: the shop lock serializes revision numbers and replay.
           await tx.$queryRaw`SELECT id FROM merchants WHERE id = ${merchantId}::uuid FOR NO KEY UPDATE`;
           await this.rbac.lockAndAuthorizeActor(tx, actor, [ORDER_CREATE]);
+          // FEAT-ADM-06 D4: staging a source-order file needs BULK_IMPORT.
+          await requireCapability(tx, merchantId, 'BULK_IMPORT', actor);
           const where = { merchant_id: merchantId };
           const same = await tx.sourceOrderImport.findFirst({
             where: { ...where, file_sha256: hash },

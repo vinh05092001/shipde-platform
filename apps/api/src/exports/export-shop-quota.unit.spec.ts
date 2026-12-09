@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { it } from 'node:test';
 import type { AppConfig } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
+import { capabilityStore } from '../auth/capability-store.fixture';
 import { RateLimitService } from '../auth/rate-limit.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { RbacService } from '../rbac/rbac.service';
@@ -16,6 +17,8 @@ const reachedWork = new Error('export work started');
 function setup() {
   let allowed = false;
   const prisma = {
+    // FEAT-ADM-06: createExportJob checks DATA_EXPORT (on by default) before the quota.
+    productCapability: capabilityStore(),
     $transaction: async () => {
       throw reachedWork;
     },

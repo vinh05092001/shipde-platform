@@ -1,3 +1,4 @@
+import { capabilityErrorFields } from '../auth/shop-entitlement';
 import { ArgumentsHost, Catch, ExceptionFilter, HttpException } from '@nestjs/common';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { formatStructuredLog } from '@shipde/config';
@@ -60,6 +61,7 @@ function canonical(value: unknown): Payload | null {
     code: e.code,
     message: e.message,
     retryable: e.retryable,
+    ...capabilityErrorFields(e.code, e.capability),
     ...(str(e.next_action) && { next_action: e.next_action }),
     ...(fields && { fields }),
     ...(isUuid(e.draft_id) && { draft_id: e.draft_id }),

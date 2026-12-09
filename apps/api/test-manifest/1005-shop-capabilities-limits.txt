@@ -1,0 +1,8 @@
+# FEAT-ADM-06 Shop capability catalog and resource limits
+bun test ./src/auth/shop-capabilities.unit.spec.ts
+bun test ./src/bulk/bulk-limits.unit.spec.ts
+bun test ./src/carrier-accounts/carrier-account-limit.unit.spec.ts
+bun test ./src/auth/shop-catalog-admin.supertest.spec.ts
+bun test ./src/auth/shop-capabilities.supertest.spec.ts
+bun test ./src/auth/shop-limits-enforcement.supertest.spec.ts
+bun test ./src/auth/shop-limits-races.supertest.spec.ts

@@ -3233,6 +3233,92 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /admin/shops/{merchant_id}/entitlements:
+    parameters:
+      - { name: merchant_id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [Admin]
+      summary: List every catalog capability of a shop with its default, override and expiry (FEAT-ADM-06)
+      operationId: listShopCapabilities
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Effective capabilities
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShopCapabilityListResponse' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /admin/shops/{merchant_id}/entitlements/{capability}:
+    parameters:
+      - { name: merchant_id, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: capability, in: path, required: true, schema: { $ref: '#/components/schemas/ShopCapabilityId' } }
+    put:
+      tags: [Admin]
+      summary: Override one capability of a shop, optionally until an expiry, with reason, note and audit (FEAT-ADM-06)
+      operationId: setShopCapability
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ShopCapabilityCommand' }
+      responses:
+        '200':
+          description: The capability after the change (or unchanged on replay)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShopCapabilityResponse' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /admin/shops/{merchant_id}/limits:
+    parameters:
+      - { name: merchant_id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [Admin]
+      summary: Read a shop's resource limits with current usage (FEAT-ADM-06)
+      operationId: getShopLimits
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Limits and usage
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShopLimitsResponse' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+    put:
+      tags: [Admin]
+      summary: Set a shop's resource limits with reason, note and audit; lowering below usage only blocks new additions (FEAT-ADM-06)
+      operationId: setShopLimits
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ShopLimitsCommand' }
+      responses:
+        '200':
+          description: Limits and usage after the change
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShopLimitsResponse' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
   /admin/shops/{merchant_id}/security:
     parameters:
       - { name: merchant_id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -28898,6 +28984,117 @@ components:
         mfa_active: { type: boolean }
         mfa_enrollment_required: { type: boolean }
         active_sessions: { type: integer, minimum: 0 }
+    ShopCapabilityId:
+      type: string
+      enum: [CARRIER_PERFORMANCE_READ, COD_BANK_RECONCILIATION, AUTO_ROUTING, BULK_IMPORT, DATA_EXPORT, CLAIMS]
+    ShopChangeReason:
+      type: string
+      enum: [SHOP_REQUEST, PLATFORM_REVIEW, TRIAL]
+    ShopCapabilityState:
+      type: object
+      required: [capability_id, enabled, default_enabled, source, version, override]
+      properties:
+        capability_id: { $ref: '#/components/schemas/ShopCapabilityId' }
+        enabled: { type: boolean }
+        default_enabled: { type: boolean }
+        source: { type: string, enum: [default, explicit] }
+        version: { type: integer, minimum: 0 }
+        override:
+          type: object
+          nullable: true
+          required: [enabled, effective_until, lapsed]
+          properties:
+            enabled: { type: boolean }
+            effective_until: { type: string, format: date-time, nullable: true }
+            lapsed: { type: boolean }
+    ShopCapabilityCommand:
+      type: object
+      additionalProperties: false
+      required: [enabled, expected_version, reason, note]
+      properties:
+        enabled: { type: boolean }
+        expected_version: { type: integer, minimum: 0, maximum: 2147483647 }
+        reason: { $ref: '#/components/schemas/ShopChangeReason' }
+        note: { type: string, minLength: 1, maxLength: 500 }
+        effective_until:
+          type: string
+          format: date-time
+          nullable: true
+          description: Future instant, at most one year ahead. After it the capability default applies again.
+    ShopCapabilityListResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          required: [merchant_id, shop_name, capabilities]
+          properties:
+            merchant_id: { type: string, format: uuid }
+            shop_name: { type: string }
+            capabilities:
+              type: array
+              items: { $ref: '#/components/schemas/ShopCapabilityState' }
+        meta: { type: object, required: [correlation_id], properties: { correlation_id: { type: string } } }
+    ShopCapabilityResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          required: [merchant_id, shop_name, capability]
+          properties:
+            merchant_id: { type: string, format: uuid }
+            shop_name: { type: string }
+            capability: { $ref: '#/components/schemas/ShopCapabilityState' }
+        meta: { type: object, required: [correlation_id], properties: { correlation_id: { type: string } } }
+    ShopLimitValues:
+      type: object
+      additionalProperties: false
+      required: [max_active_users, max_warehouses, max_branches, max_carrier_accounts]
+      description: Null is unlimited. max_active_users counts active users plus pending, unexpired invitations.
+      properties:
+        max_active_users: { type: [integer, "null"], minimum: 0, maximum: 100000 }
+        max_warehouses: { type: [integer, "null"], minimum: 0, maximum: 100000 }
+        max_branches: { type: [integer, "null"], minimum: 0, maximum: 100000 }
+        max_carrier_accounts: { type: [integer, "null"], minimum: 0, maximum: 100000 }
+    ShopLimitUsage:
+      type: object
+      required: [max_active_users, max_warehouses, max_branches, max_carrier_accounts]
+      properties:
+        max_active_users: { type: integer, minimum: 0 }
+        max_warehouses: { type: integer, minimum: 0 }
+        max_branches: { type: integer, minimum: 0 }
+        max_carrier_accounts: { type: integer, minimum: 0 }
+    ShopLimitsCommand:
+      type: object
+      additionalProperties: false
+      required: [expected_version, reason, note, limits]
+      properties:
+        expected_version: { type: integer, minimum: 0, maximum: 2147483647 }
+        reason: { $ref: '#/components/schemas/ShopChangeReason' }
+        note: { type: string, minLength: 1, maxLength: 500 }
+        limits: { $ref: '#/components/schemas/ShopLimitValues' }
+    ShopLimitsResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          required: [merchant_id, shop_name, version, limits, usage]
+          properties:
+            merchant_id: { type: string, format: uuid }
+            shop_name: { type: string }
+            version: { type: integer, minimum: 0 }
+            limits: { $ref: '#/components/schemas/ShopLimitValues' }
+            usage: { $ref: '#/components/schemas/ShopLimitUsage' }
+        meta: { type: object, required: [correlation_id], properties: { correlation_id: { type: string } } }
+    ShopLimitStatus:
+      type: object
+      required: [limit, used, reached]
+      properties:
+        limit: { type: integer, minimum: 0 }
+        used: { type: integer, minimum: 0 }
+        reached: { type: boolean }
     ShopSecurityResponse:
       type: object
       required: [data, meta]
@@ -30070,6 +30267,18 @@ components:
           type: string
           format: uuid
           nullable: true
+        capabilities:
+          type: object
+          nullable: true
+          readOnly: true
+          description: GET /me only (FEAT-ADM-06). Effective capability on/off of the user's shop; null for shopless users or when unavailable. Hiding UI is a convenience; each module enforces CAPABILITY_DISABLED.
+          additionalProperties: { type: boolean }
+        shop_limits:
+          type: object
+          nullable: true
+          readOnly: true
+          description: GET /me only (FEAT-ADM-06). Only the limits that are set; a create button shows the limit message when reached is true.
+          additionalProperties: { $ref: '#/components/schemas/ShopLimitStatus' }
         notification_preferences:
           $ref: '#/components/schemas/NotificationPreferences'
         merchant:

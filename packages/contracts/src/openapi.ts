@@ -1709,6 +1709,65 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/admin/shops/{merchant_id}/entitlements': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        merchant_id: string;
+      };
+      cookie?: never;
+    };
+    /** List every catalog capability of a shop with its default, override and expiry (FEAT-ADM-06) */
+    get: operations['listShopCapabilities'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/admin/shops/{merchant_id}/entitlements/{capability}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        merchant_id: string;
+        capability: components['schemas']['ShopCapabilityId'];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    /** Override one capability of a shop, optionally until an expiry, with reason, note and audit (FEAT-ADM-06) */
+    put: operations['setShopCapability'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/admin/shops/{merchant_id}/limits': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        merchant_id: string;
+      };
+      cookie?: never;
+    };
+    /** Read a shop's resource limits with current usage (FEAT-ADM-06) */
+    get: operations['getShopLimits'];
+    /** Set a shop's resource limits with reason, note and audit; lowering below usage only blocks new additions (FEAT-ADM-06) */
+    put: operations['setShopLimits'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/admin/shops/{merchant_id}/security': {
     parameters: {
       query?: never;
@@ -13949,6 +14008,100 @@ export interface components {
       mfa_enrollment_required: boolean;
       active_sessions: number;
     };
+    /** @enum {string} */
+    ShopCapabilityId:
+      | 'CARRIER_PERFORMANCE_READ'
+      | 'COD_BANK_RECONCILIATION'
+      | 'AUTO_ROUTING'
+      | 'BULK_IMPORT'
+      | 'DATA_EXPORT'
+      | 'CLAIMS';
+    /** @enum {string} */
+    ShopChangeReason: 'SHOP_REQUEST' | 'PLATFORM_REVIEW' | 'TRIAL';
+    ShopCapabilityState: {
+      capability_id: components['schemas']['ShopCapabilityId'];
+      enabled: boolean;
+      default_enabled: boolean;
+      /** @enum {string} */
+      source: 'default' | 'explicit';
+      version: number;
+      override: {
+        enabled: boolean;
+        /** Format: date-time */
+        effective_until: string | null;
+        lapsed: boolean;
+      } | null;
+    };
+    ShopCapabilityCommand: {
+      enabled: boolean;
+      expected_version: number;
+      reason: components['schemas']['ShopChangeReason'];
+      note: string;
+      /**
+       * Format: date-time
+       * @description Future instant, at most one year ahead. After it the capability default applies again.
+       */
+      effective_until?: string | null;
+    };
+    ShopCapabilityListResponse: {
+      data: {
+        /** Format: uuid */
+        merchant_id: string;
+        shop_name: string;
+        capabilities: components['schemas']['ShopCapabilityState'][];
+      };
+      meta: {
+        correlation_id: string;
+      };
+    };
+    ShopCapabilityResponse: {
+      data: {
+        /** Format: uuid */
+        merchant_id: string;
+        shop_name: string;
+        capability: components['schemas']['ShopCapabilityState'];
+      };
+      meta: {
+        correlation_id: string;
+      };
+    };
+    /** @description Null is unlimited. max_active_users counts active users plus pending, unexpired invitations. */
+    ShopLimitValues: {
+      max_active_users: number | null;
+      max_warehouses: number | null;
+      max_branches: number | null;
+      max_carrier_accounts: number | null;
+    };
+    ShopLimitUsage: {
+      max_active_users: number;
+      max_warehouses: number;
+      max_branches: number;
+      max_carrier_accounts: number;
+    };
+    ShopLimitsCommand: {
+      expected_version: number;
+      reason: components['schemas']['ShopChangeReason'];
+      note: string;
+      limits: components['schemas']['ShopLimitValues'];
+    };
+    ShopLimitsResponse: {
+      data: {
+        /** Format: uuid */
+        merchant_id: string;
+        shop_name: string;
+        version: number;
+        limits: components['schemas']['ShopLimitValues'];
+        usage: components['schemas']['ShopLimitUsage'];
+      };
+      meta: {
+        correlation_id: string;
+      };
+    };
+    ShopLimitStatus: {
+      limit: number;
+      used: number;
+      reached: boolean;
+    };
     ShopSecurityResponse: {
       data: {
         /** Format: uuid */
@@ -14562,6 +14715,14 @@ export interface components {
       warehouse_scopes?: string[];
       /** Format: uuid */
       custom_role_id?: string | null;
+      /** @description GET /me only (FEAT-ADM-06). Effective capability on/off of the user's shop; null for shopless users or when unavailable. Hiding UI is a convenience; each module enforces CAPABILITY_DISABLED. */
+      readonly capabilities?: {
+        [key: string]: boolean;
+      } | null;
+      /** @description GET /me only (FEAT-ADM-06). Only the limits that are set; a create button shows the limit message when reached is true. */
+      readonly shop_limits?: {
+        [key: string]: components['schemas']['ShopLimitStatus'];
+      } | null;
       notification_preferences?: components['schemas']['NotificationPreferences'];
       merchant?: {
         /** Format: uuid */
@@ -18576,6 +18737,125 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['ShopEntitlementResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['Error'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  listShopCapabilities: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        merchant_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Effective capabilities */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShopCapabilityListResponse'];
+        };
+      };
+      401: components['responses']['Error'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  setShopCapability: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        merchant_id: string;
+        capability: components['schemas']['ShopCapabilityId'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ShopCapabilityCommand'];
+      };
+    };
+    responses: {
+      /** @description The capability after the change (or unchanged on replay) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShopCapabilityResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['Error'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getShopLimits: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        merchant_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Limits and usage */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShopLimitsResponse'];
+        };
+      };
+      401: components['responses']['Error'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  setShopLimits: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        merchant_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ShopLimitsCommand'];
+      };
+    };
+    responses: {
+      /** @description Limits and usage after the change */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShopLimitsResponse'];
         };
       };
       400: components['responses']['Error'];
