@@ -259,11 +259,15 @@ export const ProfileSettingsTab: React.FC<{
           setServerPhone(res.data.phone || '');
           setPhoneVerified(res.data.phone_verified);
         }
-        setSuccessMsg(
-          phoneChanged && res.data?.phone
-            ? 'Đã lưu. Nhập mã OTP gửi tới số điện thoại mới để xác minh; các thiết bị khác đã được đăng xuất.'
-            : 'Đã cập nhật thông tin cá nhân thành công'
-        );
+        if (phoneChanged && res.data?.phone) {
+          setSuccessMsg(
+            res.data.phone_verification_sent
+              ? 'Đã lưu số điện thoại mới. Nhập mã OTP để xác minh.'
+              : 'Đã lưu số điện thoại mới. Chưa gửi được mã OTP, hãy chọn Gửi lại mã.'
+          );
+        } else {
+          setSuccessMsg('Đã cập nhật thông tin cá nhân thành công');
+        }
       } else if (res.code === 'REAUTH_REQUIRED' || res.code === 'INVALID_CURRENT_PASSWORD') {
         setFieldErrors({ current_password: res.error || 'Mật khẩu hiện tại không đúng' });
         passwordRef.current?.focus();

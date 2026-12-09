@@ -25,6 +25,7 @@ function createMockPrismaService() {
       if (cond && typeof cond === 'object' && !(cond instanceof Date)) {
         if ('not' in cond) return row[key] !== cond.not;
         if ('in' in cond) return cond.in.includes(row[key]);
+        if ('gt' in cond) return row[key] > cond.gt;
       }
       return row[key] === cond;
     });
@@ -457,6 +458,52 @@ describe('MeService Unit Tests (FEAT-PRO-01)', () => {
       assert.ok(mockPrisma.auditLogs.find((l) => l.action === 'PROFILE_PHONE_CHANGED'));
     });
 
+    it('isolates profile OTPs from registration verification and keeps phone numbers out of audit records', async () => {
+      const oldPhone = '0901234567';
+      const nextPhone = '0933445566';
+      const result = await meService.updateMe(
+        TEST_USER_ID,
+        { phone: nextPhone, current_password: CURRENT_PASSWORD },
+        '127.0.0.1',
+        'c'
+      );
+      assert.strictEqual(result.data.phone_verification_sent, true);
+      const registrationToken = await mockPrisma.verificationToken.findFirst({
+        where: { identifier: nextPhone, channel: 'phone', purpose: 'VERIFICATION' },
+      });
+      assert.ok(registrationToken === null, 'profile OTP must stay outside registration lookup');
+
+      const otp = sentMessages[0].otp as string;
+      await meService.verifyMyPhone(TEST_USER_ID, { otp }, '127.0.0.1', 'c');
+      const audit = JSON.stringify(mockPrisma.auditLogs);
+      assert.ok(!audit.includes(oldPhone));
+      assert.ok(!audit.includes(nextPhone));
+    });
+
+    it('reports unsuccessful delivery after saving the new number and returns 503 on resend', async () => {
+      const service = new MeService(mockPrisma as any, undefined, {
+        sendVerification: async () => ({ success: false, messageId: 'test' }),
+      });
+      const result = await service.updateMe(
+        TEST_USER_ID,
+        { phone: '0933445566', current_password: CURRENT_PASSWORD },
+        '127.0.0.1',
+        'c'
+      );
+      assert.strictEqual(result.data.phone, '0933445566');
+      assert.strictEqual(result.data.phone_verified, false);
+      assert.strictEqual(result.data.phone_verification_sent, false);
+      await assert.rejects(
+        service.requestPhoneVerification(TEST_USER_ID, '127.0.0.1', 'c'),
+        expectCode('SERVICE_UNAVAILABLE', 503)
+      );
+      assert.ok(
+        mockPrisma.auditLogs.some(
+          (entry) => entry.action === 'PROFILE_PHONE_VERIFICATION_REQUESTED'
+        )
+      );
+    });
+
     it('the same number in +84 form is not a change and needs no password', async () => {
       const res = await meService.updateMe(
         TEST_USER_ID,
@@ -525,7 +572,7 @@ describe('MeService Unit Tests (FEAT-PRO-01)', () => {
       await meService.requestPhoneVerification(TEST_USER_ID, '127.0.0.1', 'c');
       assert.strictEqual(sentMessages.length, 2);
       const live = mockPrisma.tokens.filter(
-        (t) => t.user_id === TEST_USER_ID && t.purpose === 'VERIFICATION' && !t.consumed_at
+        (t) => t.user_id === TEST_USER_ID && t.identifier === '0933445566' && !t.consumed_at
       );
       assert.strictEqual(live.length, 1);
       assert.strictEqual(

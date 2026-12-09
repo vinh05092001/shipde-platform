@@ -18,6 +18,7 @@ import { auditCorrelationId } from '../audit/audit-correlation';
 
 const VIETNAMESE_PHONE_REGEX = /^(0|\+84)[3|5|7|8|9][0-9]{8}$/;
 const SUPPORTED_LANGUAGES = new Set(['vi', 'en']);
+const PROFILE_PHONE_OTP_PURPOSE = 'PROFILE_PHONE';
 const PHONE_OTP_TTL_MS = 15 * 60 * 1000;
 const REAUTH_MAX_FAILURES = 5;
 
@@ -319,7 +320,7 @@ export class MeService {
     // Execute update in transaction with immutable audit log
     const oldSnapshot = {
       full_name: user.full_name,
-      phone: user.phone,
+      phone_present: Boolean(user.phone),
       avatar_url: user.avatar_url,
       language: user.language,
       timezone: user.timezone,
@@ -372,7 +373,7 @@ export class MeService {
 
       const newSnapshot = {
         full_name: updated.full_name,
-        phone: updated.phone,
+        phone_present: Boolean(updated.phone),
         avatar_url: updated.avatar_url,
         language: updated.language,
         timezone: updated.timezone,
@@ -400,13 +401,16 @@ export class MeService {
           data: {
             merchant_id: updated.merchant_id,
             user_id: updated.id,
-            actor: updated.full_name || updated.email || updated.id,
+            actor: `user:${updated.id}`,
             action: 'PROFILE_PHONE_CHANGED',
             entity_type: 'User',
             entity_id: updated.id,
-            old_value: { phone: user.phone, phone_verified: Boolean(user.phone_verified_at) },
+            old_value: {
+              phone_present: Boolean(user.phone),
+              phone_verified: Boolean(user.phone_verified_at),
+            },
             new_value: {
-              phone: updated.phone,
+              phone_present: Boolean(updated.phone),
               phone_verified: false,
               other_sessions_revoked: revokedSessions,
             },
@@ -419,9 +423,10 @@ export class MeService {
       return updated;
     });
 
-    if (phoneOtp && updatedUser.phone) {
-      await this.dispatchPhoneOtp(updatedUser.phone, phoneOtp);
-    }
+    const phoneVerificationSent =
+      phoneOtp && updatedUser.phone
+        ? await this.dispatchPhoneOtp(updatedUser.phone, phoneOtp)
+        : false;
 
     return {
       data: {
@@ -430,7 +435,7 @@ export class MeService {
         email: updatedUser.email,
         phone: updatedUser.phone,
         phone_verified: Boolean(updatedUser.phone && updatedUser.phone_verified_at),
-        phone_verification_sent: Boolean(phoneOtp),
+        phone_verification_sent: phoneVerificationSent,
         other_sessions_revoked: revokedSessions,
         full_name: updatedUser.full_name,
         role: updatedUser.role,
@@ -502,7 +507,13 @@ export class MeService {
     const phone = user.phone;
     const issued = await this.prisma.$transaction(async (tx) => {
       await tx.verificationToken.updateMany({
-        where: { user_id: userId, channel: 'phone', purpose: 'VERIFICATION', consumed_at: null },
+        where: {
+          user_id: userId,
+          identifier: phone,
+          channel: 'phone',
+          purpose: PROFILE_PHONE_OTP_PURPOSE,
+          consumed_at: null,
+        },
         data: { consumed_at: new Date() },
       });
       const created = await this.createPhoneVerificationToken(tx, userId, phone);
@@ -510,17 +521,24 @@ export class MeService {
         data: {
           merchant_id: user.merchant_id,
           user_id: user.id,
-          actor: user.full_name || user.email || user.id,
-          action: 'PROFILE_PHONE_VERIFICATION_SENT',
+          actor: `user:${user.id}`,
+          action: 'PROFILE_PHONE_VERIFICATION_REQUESTED',
           entity_type: 'User',
           entity_id: user.id,
           ip_address: clientIp,
-          reason: 'Gửi mã xác minh số điện thoại',
+          reason: 'Yêu cầu gửi mã xác minh số điện thoại',
         },
       });
       return created;
     });
-    await this.dispatchPhoneOtp(phone, issued);
+    if (!(await this.dispatchPhoneOtp(phone, issued))) {
+      throw new CanonicalApiException(
+        HttpStatus.SERVICE_UNAVAILABLE,
+        'SERVICE_UNAVAILABLE',
+        'Chưa gửi được mã OTP. Vui lòng thử lại sau.',
+        true
+      );
+    }
 
     return {
       data: { status: 'SENT' as const, channel: 'phone' as const, cooldown_seconds: 60 },
@@ -588,7 +606,7 @@ export class MeService {
         user_id: userId,
         identifier: phone,
         channel: 'phone',
-        purpose: 'VERIFICATION',
+        purpose: PROFILE_PHONE_OTP_PURPOSE,
         consumed_at: null,
       },
       orderBy: { created_at: 'desc' },
@@ -623,7 +641,11 @@ export class MeService {
     const verifiedAt = new Date();
     await this.prisma.$transaction(async (tx) => {
       const consumed = await tx.verificationToken.updateMany({
-        where: { id: tokenRecord.id, consumed_at: null },
+        where: {
+          id: tokenRecord.id,
+          expires_at: { gt: verifiedAt },
+          consumed_at: null,
+        },
         data: { consumed_at: verifiedAt },
       });
       if (!consumed?.count) {
@@ -651,11 +673,11 @@ export class MeService {
         data: {
           merchant_id: user.merchant_id,
           user_id: user.id,
-          actor: user.full_name || user.email || user.id,
+          actor: `user:${user.id}`,
           action: 'PROFILE_PHONE_VERIFIED',
           entity_type: 'User',
           entity_id: user.id,
-          new_value: { phone, phone_verified: true },
+          new_value: { phone_verified: true },
           ip_address: clientIp,
           reason: 'Xác minh số điện thoại bằng OTP',
         },
@@ -728,7 +750,7 @@ export class MeService {
         channel: 'phone',
         identifier: phone,
         otp: hashSecret(otp),
-        purpose: 'VERIFICATION',
+        purpose: PROFILE_PHONE_OTP_PURPOSE,
         expires_at: new Date(Date.now() + PHONE_OTP_TTL_MS),
       },
     });
@@ -737,18 +759,18 @@ export class MeService {
 
   /** Delivery failure leaves the number unverified; the user can ask for a new code. */
   private async dispatchPhoneOtp(phone: string, issued: { otp: string; token: string }) {
-    if (!this.deliveryAdapter) return;
+    if (!this.deliveryAdapter) return false;
     try {
-      await this.deliveryAdapter.sendVerification({
+      const result = await this.deliveryAdapter.sendVerification({
         channel: 'phone',
         recipient: phone,
         otp: issued.otp,
         token: issued.token,
       });
-    } catch (err) {
-      this.logger.warn(
-        `Phone verification delivery failed: ${(err as Error)?.message ?? 'unknown'}`
-      );
+      return result.success;
+    } catch {
+      this.logger.warn('Phone verification delivery failed');
+      return false;
     }
   }
 

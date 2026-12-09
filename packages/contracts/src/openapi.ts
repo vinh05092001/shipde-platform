@@ -16768,6 +16768,8 @@ export interface operations {
       409: components['responses']['Error'];
       /** @description RATE_LIMITED */
       429: components['responses']['Error'];
+      /** @description Verification provider could not send the code */
+      503: components['responses']['Error'];
     };
   };
   verifyMyPhone: {

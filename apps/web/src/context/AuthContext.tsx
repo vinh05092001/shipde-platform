@@ -1,6 +1,13 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect, useSyncExternalStore } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useState,
+  useEffect,
+  useSyncExternalStore,
+} from 'react';
 import { User, Merchant, Role } from '@/types/domain';
 import { emitAuthTokenChange } from './auth-events';
 import { forgetOtherSessionEnd } from '@/features/exceptions/session-end';
@@ -898,7 +905,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     localStorage.setItem('shipde_user', JSON.stringify(updated));
   };
 
-  const getProfile = async () => {
+  const getProfile = useCallback(async () => {
     try {
       const res = await fetch(`${API_BASE}/api/v1/me`, {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
@@ -911,7 +918,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch (err: any) {
       return { success: false, error: err.message || 'Lỗi mạng khi tải hồ sơ' };
     }
-  };
+  }, [API_BASE, token]);
 
   const updateProfile = async (payload: any) => {
     try {

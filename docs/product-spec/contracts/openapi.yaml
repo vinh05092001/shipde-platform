@@ -1883,6 +1883,9 @@ paths:
         '429':
           description: RATE_LIMITED
           $ref: '#/components/responses/Error'
+        '503':
+          description: Verification provider could not send the code
+          $ref: '#/components/responses/Error'
   /me/phone/verify:
     post:
       tags: [Auth, Profile]
