@@ -89,3 +89,25 @@ test('401 ends the session cleanly without echoing raw server text', async ({ pa
   await expect(page.getByTestId('signed-out')).toBeVisible();
   await expect(page.getByText(SECRET)).toHaveCount(0);
 });
+
+test('a rejected shop id marks and focuses the field without a request', async ({ page }) => {
+  const sent: string[] = [];
+  await serve(
+    page,
+    (_url, route) => {
+      sent.push(route.request().method());
+      return { status: 404, json: {} };
+    },
+    { match: /\/tracking-reconciliation/ }
+  );
+
+  const field = page.getByLabel('Mã cửa hàng (merchant_id UUID)');
+  await page.getByRole('button', { name: 'Chạy đối soát vận trình' }).click();
+  await expect(field).toHaveAttribute('aria-invalid', 'true');
+  await expect(field).toHaveAttribute('aria-describedby', 'trk02-merchant-id-error');
+  await expect(page.locator('#trk02-merchant-id-error')).toHaveAttribute('role', 'alert');
+  await expect(field).toBeFocused();
+  await field.fill('not-a-uuid');
+  await expect(field).not.toHaveAttribute('aria-invalid', 'true');
+  expect(sent).toEqual([]);
+});

@@ -317,6 +317,26 @@ for (const width of [1440, 390]) {
   });
 }
 
+for (const width of [1440, 390]) {
+  test(`header icon buttons keep a touch-sized target at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: width === 1440 ? 900 : 844 });
+    await session(page);
+    await page.goto('/');
+    const palette = page.getByRole('button', { name: /^Chuyển đến trang/ });
+    const targets =
+      width === 390
+        ? [page.getByRole('button', { name: 'Mở điều hướng', exact: true }), palette]
+        : [palette];
+    const min = width === 390 ? 44 : 32;
+    for (const target of targets) {
+      await expect(target).toBeVisible();
+      const box = await target.boundingBox();
+      expect(box?.height ?? 0).toBeGreaterThanOrEqual(min);
+      expect(box?.width ?? 0).toBeGreaterThanOrEqual(min);
+    }
+  });
+}
+
 test('shop read access does not expose branch imports in navigation or search', async ({
   page,
 }) => {
@@ -604,5 +624,85 @@ for (const status of [403, 503]) {
       .withTags(['wcag2a', 'wcag2aa'])
       .analyze();
     expect(results.violations).toEqual([]);
+  });
+}
+
+test('legacy exceptions link waits for grants before opening the workbox', async ({ page }) => {
+  await session(page, permissions, 503);
+  const workboxReads: string[] = [];
+  await page.route('**/api/v1/exceptions**', (route) => {
+    workboxReads.push(route.request().url());
+    return route.fulfill({ status: 503, json: {} });
+  });
+  await page.goto('/?view=exceptions&status=OPEN');
+  const alert = page.getByRole('alert').filter({ hasText: /điều hướng/ });
+  await expect(alert).toContainText('Không thể tải');
+  // Missing grants are not permissive: the shell keeps recovery and nothing is redirected or read.
+  await expect(page).toHaveURL(/\/\?view=exceptions&status=OPEN$/);
+  await expect(page.getByRole('heading', { name: 'Hộp việc ngoại lệ giao hàng' })).toHaveCount(0);
+  expect(workboxReads).toEqual([]);
+  await page.route('**/api/v1/roles', (route) =>
+    route.fulfill({
+      json: {
+        data: {
+          roles: [
+            {
+              id: 'shell-role',
+              is_system: false,
+              code: null,
+              permissions: [...permissions, 'shipment:track_exceptions'].map((code) => ({ code })),
+            },
+          ],
+        },
+      },
+    })
+  );
+  await alert.getByRole('button', { name: 'Thử lại', exact: true }).click();
+  await expect(page).toHaveURL(/\/exceptions\?status=OPEN$/);
+  await expect(page.getByRole('heading', { name: 'Hộp việc ngoại lệ giao hàng' })).toBeVisible();
+});
+
+test('legacy platform link waits for the confirmed platform audience', async ({ page }) => {
+  // Cached PLATFORM_ADMIN role, but this session's /me fails first.
+  await session(page, [], 200, 'PLATFORM_ADMIN');
+  let meStatus = 503;
+  await page.route('**/api/v1/me', (route) =>
+    meStatus === 200
+      ? route.fulfill({
+          json: { data: { role: 'PLATFORM_ADMIN', merchant_id: null, status: 'active' } },
+        })
+      : route.fulfill({ status: meStatus, json: {} })
+  );
+  const catalogReads: string[] = [];
+  await page.route('**/api/v1/admin/carrier-catalog/**', (route) => {
+    catalogReads.push(route.request().url());
+    return route.fulfill({ status: 503, json: {} });
+  });
+  await page.goto('/?view=admin_matrix');
+  const alert = page.getByRole('alert').filter({ hasText: /điều hướng/ });
+  await expect(alert).toContainText('Không thể tải');
+  await expect(page).toHaveURL(/\/\?view=admin_matrix$/);
+  expect(catalogReads).toEqual([]);
+  meStatus = 200;
+  await alert.getByRole('button', { name: 'Thử lại', exact: true }).click();
+  await expect(page).toHaveURL(/\/admin\/catalog$/);
+});
+
+for (const [label, profile] of [
+  ['an inactive', { role: 'PLATFORM_ADMIN', merchant_id: null, status: 'suspended' }],
+  ['a shop-linked', { role: 'PLATFORM_ADMIN', merchant_id: 'm-1', status: 'active' }],
+] as const) {
+  test(`legacy platform link stays put for ${label} platform profile`, async ({ page }) => {
+    await session(page, [], 200, 'PLATFORM_ADMIN');
+    await page.route('**/api/v1/me', (route) => route.fulfill({ json: { data: profile } }));
+    const catalogReads: string[] = [];
+    await page.route('**/api/v1/admin/carrier-catalog/**', (route) => {
+      catalogReads.push(route.request().url());
+      return route.fulfill({ status: 503, json: {} });
+    });
+    await page.goto('/?view=admin_matrix');
+    await page.waitForLoadState('networkidle');
+    await expect(page).toHaveURL(/\/\?view=admin_matrix$/);
+    expect(catalogReads).toEqual([]);
   });
 }

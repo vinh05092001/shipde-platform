@@ -152,6 +152,30 @@ test('shows safe warning on 403 without leaking raw server text', async ({ page 
   await expect(page.locator('body')).not.toContainText(SECRET);
 });
 
+test('a rejected compare marks and focuses the first empty origin field and sends nothing', async ({
+  page,
+}) => {
+  const seen = await serve(page, () => ({ status: 500, json: {} }), options);
+  await page.locator('#qc-origin-district').fill('');
+  await page.locator('#qc-origin-ward').fill('');
+  await page.getByRole('button', { name: 'So sánh báo giá trực tiếp' }).click();
+
+  const district = page.locator('#qc-origin-district');
+  const ward = page.locator('#qc-origin-ward');
+  await expect(district).toHaveAttribute('aria-invalid', 'true');
+  await expect(district).toHaveAttribute('aria-describedby', 'qc-form-error');
+  await expect(ward).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('#qc-origin-province')).not.toHaveAttribute('aria-invalid', 'true');
+  await expect(district).toBeFocused();
+  await expect(page.locator('#qc-form-error')).toHaveAttribute('role', 'alert');
+  expect(seen).toHaveLength(0);
+
+  await district.fill('760');
+  await ward.fill('26734');
+  await expect(district).not.toHaveAttribute('aria-invalid', 'true');
+  await expect(ward).not.toHaveAttribute('aria-describedby', 'qc-form-error');
+});
+
 test('401 ends session cleanly', async ({ page }) => {
   allow(page, 401);
   await serve(page, () => failure(401, 'SESSION_INVALID'), options);

@@ -154,3 +154,28 @@ test('shows clean 404, 403, and 401 states without echoing raw server text', asy
   await expect(page.getByTestId('signed-out')).toBeVisible();
   await expect(page.getByText(SECRET)).toHaveCount(0);
 });
+
+test('an empty lookup marks, describes and focuses the waybill field without sending', async ({
+  page,
+}) => {
+  const seen: string[] = [];
+  await serve(
+    page,
+    (url) => {
+      seen.push(url.pathname);
+      return failure(404, 'RESOURCE_NOT_FOUND');
+    },
+    { match: API_MATCH }
+  );
+
+  const input = page.getByLabel('Mã vận đơn', { exact: true });
+  await page.getByRole('button', { name: 'Tra cứu hành trình' }).click();
+  await expect(input).toHaveAttribute('aria-invalid', 'true');
+  await expect(input).toHaveAttribute('aria-describedby', 'waybill-form-error');
+  await expect(input).toBeFocused();
+  await expect(page.locator('#waybill-form-error')).toHaveAttribute('role', 'alert');
+  await input.fill('GHN');
+  await expect(input).not.toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('#waybill-form-error')).toHaveCount(0);
+  expect(seen).toEqual([]);
+});

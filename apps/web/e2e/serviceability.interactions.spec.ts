@@ -109,7 +109,7 @@ test('blocks partial dimensions client-side and handles 403 without leaking raw 
   page,
 }) => {
   allow(page, 403);
-  await serve(
+  const seen = await serve(
     page,
     () => ({
       status: 403,
@@ -122,7 +122,11 @@ test('blocks partial dimensions client-side and handles 403 without leaking raw 
   );
 
   await page.getByLabel('Dài (cm, tùy chọn)').fill('20');
-  await expect(page.getByRole('button', { name: 'Kiểm tra khả năng phục vụ' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Kiểm tra khả năng phục vụ' }).click();
+  await expect(page.getByLabel('Rộng (cm, tùy chọn)')).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.getByLabel('Cao (cm, tùy chọn)')).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.getByLabel('Rộng (cm, tùy chọn)')).toBeFocused();
+  expect(seen).toHaveLength(0);
   await page.getByLabel('Dài (cm, tùy chọn)').fill('');
   await page.getByRole('button', { name: 'Kiểm tra khả năng phục vụ' }).click();
 
@@ -137,4 +141,25 @@ test('401 on check ends session cleanly', async ({ page }) => {
   await page.getByRole('button', { name: 'Kiểm tra khả năng phục vụ' }).click();
   await expect(page.getByTestId('signed-out')).toBeVisible();
   await expect(page.getByText('corr-401')).toBeVisible();
+});
+
+test('marks and focuses an empty origin province without sending a check', async ({ page }) => {
+  const seen = await serve(page, () => ({ status: 500, json: {} }), options);
+
+  const province = page.getByLabel('Mã tỉnh/TP *').first();
+  await province.fill('');
+  await page.getByRole('button', { name: 'Kiểm tra khả năng phục vụ' }).click();
+
+  const error = page.getByText('Vui lòng nhập mã tỉnh/thành phố gửi hàng.');
+  await expect(error).toHaveAttribute('role', 'alert');
+  await expect(province).toHaveAttribute('aria-invalid', 'true');
+  await expect(province).toHaveAttribute(
+    'aria-describedby',
+    (await error.getAttribute('id')) ?? ''
+  );
+  await expect(province).toBeFocused();
+  expect(seen).toHaveLength(0);
+
+  await province.fill('79');
+  await expect(province).not.toHaveAttribute('aria-invalid', 'true');
 });

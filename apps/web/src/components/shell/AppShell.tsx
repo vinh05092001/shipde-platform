@@ -47,6 +47,16 @@ import {
 
 export const ShellTargets = React.createContext<readonly NavTarget[]>([]);
 export const ShellPermissions = React.createContext<readonly string[] | null>(null);
+/**
+ * False while /me or /roles failed or belongs to an older session. `ShellPermissions` is then
+ * `[]` as a placeholder, which is not proof of denial: gates and redirects must wait.
+ */
+export const ShellGrantsKnown = React.createContext<boolean>(true);
+/**
+ * The role confirmed by this session's fresh /me, or null while unknown or failed. Unlike the
+ * cached user role it never survives a 503, so platform-only redirects can rely on it.
+ */
+export const ShellConfirmedRole = React.createContext<string | null>(null);
 
 export function ShellSkeleton() {
   return (
@@ -523,6 +533,7 @@ export function AppShell({
     token: string;
     permissions: string[];
     targets: NavTarget[];
+    role?: string;
     error?: 'forbidden' | 'error';
     setupOnly?: boolean;
     retrying?: boolean;
@@ -566,6 +577,8 @@ export function AppShell({
               token,
               permissions: [],
               targets: platformSession ? getNavigation([], profile.role) : [],
+              // Confirm the platform audience only for the same active, shopless session.
+              role: platformSession ? profile.role : undefined,
             });
           return;
         }
@@ -592,6 +605,7 @@ export function AppShell({
             token,
             permissions,
             targets: getNavigation(permissions, profile.role),
+            role: profile.role,
           });
       } catch {
         if (!abort.signal.aborted)
@@ -631,6 +645,8 @@ export function AppShell({
   // While navigation (re)loads the last known navigation stays rendered so the
   // current page and its unsaved state remain mounted.
   if (isHydrating || !navigation) return <ShellSkeleton />;
+  const confirmedRole =
+    navigation.token === token && !navigation.error ? (navigation.role ?? null) : null;
   return (
     <SidebarProvider defaultOpen={defaultOpen}>
       <ShellChrome
@@ -674,11 +690,17 @@ export function AppShell({
             </Link>
           </section>
         )}
-        <ShellPermissions.Provider value={navigation.token === token ? navigation.permissions : []}>
-          <ShellTargets.Provider value={navigation.token === token ? navigation.targets : []}>
-            {children}
-          </ShellTargets.Provider>
-        </ShellPermissions.Provider>
+        <ShellGrantsKnown.Provider value={navigation.token === token && !navigation.error}>
+          <ShellPermissions.Provider
+            value={navigation.token === token ? navigation.permissions : []}
+          >
+            <ShellTargets.Provider value={navigation.token === token ? navigation.targets : []}>
+              <ShellConfirmedRole.Provider value={confirmedRole}>
+                {children}
+              </ShellConfirmedRole.Provider>
+            </ShellTargets.Provider>
+          </ShellPermissions.Provider>
+        </ShellGrantsKnown.Provider>
       </ShellChrome>
     </SidebarProvider>
   );

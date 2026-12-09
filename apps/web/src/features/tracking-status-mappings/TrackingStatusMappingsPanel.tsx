@@ -17,7 +17,7 @@ import {
   type TrackingStatusMappingVersionPublished,
   type TrackingStatusResolution,
   type UnmappedStatusPage,
-  validatePublishInput,
+  publishInputProblem,
 } from './tracking-status-mappings-api';
 
 type QueueState =
@@ -46,6 +46,14 @@ const CANONICAL_LABELS: Record<TrackingCanonicalStatus, string> = {
   LOST: 'LOST (Thất lạc)',
   DAMAGED: 'DAMAGED (Hư hỏng)',
 };
+
+const PUBLISH_FIELD_IDS = {
+  carrier_code: 'trk03-pub-carrier',
+  version: 'trk03-pub-version',
+  source: 'trk03-pub-source',
+  evidence_ref: 'trk03-pub-evidence',
+  effective_from: 'trk03-pub-effective',
+} as const;
 
 function TrackingStatusMappingsWorkspace({
   token,
@@ -82,6 +90,9 @@ function TrackingStatusMappingsWorkspace({
   const [resRawStatus, setResRawStatus] = useState('');
   const [resAt, setResAt] = useState('');
   const [resolving, setResolving] = useState(false);
+  // Id of the field a rejected submit points at (aria-invalid + focus); cleared when it is edited.
+  const [pubInvalid, setPubInvalid] = useState<string | null>(null);
+  const [resInvalid, setResInvalid] = useState(false);
   const [resolveResult, setResolveResult] = useState<
     | { ok: true; data: TrackingStatusResolution; correlationId: string | null }
     | { ok: false; message: string; correlationId: string | null }
@@ -154,13 +165,17 @@ function TrackingStatusMappingsWorkspace({
   async function handlePublish(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const entries: TrackingStatusMappingEntry[] = [];
+    const reject = (fieldId: string, message: string) => {
+      setPubInvalid(fieldId);
+      setPublishNotice({ tone: 'error', message, correlationId: null });
+      document.getElementById(fieldId)?.focus();
+    };
     for (const [index, row] of draftEntries.entries()) {
       if (row.canonicalStatus === '') {
-        setPublishNotice({
-          tone: 'error',
-          message: `Chọn trạng thái chuẩn cho dòng ${index + 1} trước khi phát hành. Chưa có phiên bản nào được phát hành từ lần bấm này.`,
-          correlationId: null,
-        });
+        reject(
+          `trk03-canon-${row.id}`,
+          `Chọn trạng thái chuẩn cho dòng ${index + 1} trước khi phát hành. Chưa có phiên bản nào được phát hành từ lần bấm này.`
+        );
         return;
       }
       entries.push({ raw_status: row.rawStatus, canonical_status: row.canonicalStatus });
@@ -173,11 +188,17 @@ function TrackingStatusMappingsWorkspace({
       evidence_ref: pubEvidenceRef,
       entries,
     };
-    const err = validatePublishInput(payload);
-    if (err) {
-      setPublishNotice({ tone: 'error', message: err, correlationId: null });
+    const problem = publishInputProblem(payload);
+    if (problem) {
+      const row = problem.entry === undefined ? draftEntries[0] : draftEntries[problem.entry];
+      const fieldId =
+        problem.field === 'entries'
+          ? `trk03-${problem.part === 'canonical_status' ? 'canon' : 'raw'}-${row?.id ?? 1}`
+          : PUBLISH_FIELD_IDS[problem.field];
+      reject(fieldId, problem.message);
       return;
     }
+    setPubInvalid(null);
 
     const session = beginLedgerSession(token);
     setPublishing(true);
@@ -230,6 +251,8 @@ function TrackingStatusMappingsWorkspace({
   async function handleResolve(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!resRawStatus.trim()) {
+      setResInvalid(true);
+      document.getElementById('trk03-res-raw')?.focus();
       setResolveResult({
         ok: false,
         message: 'Vui lòng nhập nguyên văn mã trạng thái gốc của hãng để tra cứu.',
@@ -237,6 +260,7 @@ function TrackingStatusMappingsWorkspace({
       });
       return;
     }
+    setResInvalid(false);
     const session = beginLedgerSession(token);
     setResolving(true);
     setResolveResult(null);
@@ -269,6 +293,15 @@ function TrackingStatusMappingsWorkspace({
       if (isCurrentSession(session)) setResolving(false);
     }
   }
+
+  /** Marks the field a rejected publish points at and ties it to the error message. */
+  const pubMark = (id: string) =>
+    pubInvalid === id
+      ? ({ 'aria-invalid': true, 'aria-describedby': 'trk03-publish-error' } as const)
+      : {};
+  const clearPub = (id: string) => {
+    if (pubInvalid === id) setPubInvalid(null);
+  };
 
   if (queueState.kind === 'forbidden') {
     return (
@@ -450,10 +483,12 @@ function TrackingStatusMappingsWorkspace({
               </label>
               <select
                 id="trk03-pub-carrier"
+                {...pubMark('trk03-pub-carrier')}
                 value={pubCarrier}
-                onChange={(e) =>
-                  setPubCarrier(e.target.value as 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT')
-                }
+                onChange={(e) => {
+                  clearPub('trk03-pub-carrier');
+                  setPubCarrier(e.target.value as 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT');
+                }}
                 className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
               >
                 {CANONICAL_CARRIERS.map((code) => (
@@ -472,9 +507,13 @@ function TrackingStatusMappingsWorkspace({
               </label>
               <input
                 id="trk03-pub-version"
+                {...pubMark('trk03-pub-version')}
                 type="text"
                 value={pubVersion}
-                onChange={(e) => setPubVersion(e.target.value)}
+                onChange={(e) => {
+                  clearPub('trk03-pub-version');
+                  setPubVersion(e.target.value);
+                }}
                 placeholder="VD: GHN-2026-12-06-v2"
                 className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
               />
@@ -488,9 +527,13 @@ function TrackingStatusMappingsWorkspace({
               </label>
               <input
                 id="trk03-pub-source"
+                {...pubMark('trk03-pub-source')}
                 type="text"
                 value={pubSource}
-                onChange={(e) => setPubSource(e.target.value)}
+                onChange={(e) => {
+                  clearPub('trk03-pub-source');
+                  setPubSource(e.target.value);
+                }}
                 placeholder="VD: GHN API Spec v2.4"
                 className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
               />
@@ -504,9 +547,13 @@ function TrackingStatusMappingsWorkspace({
               </label>
               <input
                 id="trk03-pub-evidence"
+                {...pubMark('trk03-pub-evidence')}
                 type="text"
                 value={pubEvidenceRef}
-                onChange={(e) => setPubEvidenceRef(e.target.value)}
+                onChange={(e) => {
+                  clearPub('trk03-pub-evidence');
+                  setPubEvidenceRef(e.target.value);
+                }}
                 placeholder="VD: TICKET-TRK-2026-1206"
                 className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
               />
@@ -520,9 +567,13 @@ function TrackingStatusMappingsWorkspace({
               </label>
               <input
                 id="trk03-pub-effective"
+                {...pubMark('trk03-pub-effective')}
                 type="text"
                 value={pubEffectiveFrom}
-                onChange={(e) => setPubEffectiveFrom(e.target.value)}
+                onChange={(e) => {
+                  clearPub('trk03-pub-effective');
+                  setPubEffectiveFrom(e.target.value);
+                }}
                 placeholder="2026-12-07T00:00:00Z"
                 className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs text-slate-900"
               />
@@ -557,15 +608,17 @@ function TrackingStatusMappingsWorkspace({
                   </label>
                   <input
                     id={`trk03-raw-${row.id}`}
+                    {...pubMark(`trk03-raw-${row.id}`)}
                     type="text"
                     value={row.rawStatus}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      clearPub(`trk03-raw-${row.id}`);
                       setDraftEntries((prev) =>
                         prev.map((item) =>
                           item.id === row.id ? { ...item, rawStatus: e.target.value } : item
                         )
-                      )
-                    }
+                      );
+                    }}
                     placeholder="VD: delivery_fail"
                     className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 font-mono text-xs text-slate-900"
                   />
@@ -577,8 +630,10 @@ function TrackingStatusMappingsWorkspace({
                   <select
                     id={`trk03-canon-${row.id}`}
                     aria-required="true"
+                    {...pubMark(`trk03-canon-${row.id}`)}
                     value={row.canonicalStatus}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      clearPub(`trk03-canon-${row.id}`);
                       setDraftEntries((prev) =>
                         prev.map((item) =>
                           item.id === row.id
@@ -588,8 +643,8 @@ function TrackingStatusMappingsWorkspace({
                               }
                             : item
                         )
-                      )
-                    }
+                      );
+                    }}
                     className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs text-slate-900"
                   >
                     <option value="">Chọn trạng thái chuẩn</option>
@@ -626,6 +681,7 @@ function TrackingStatusMappingsWorkspace({
 
           {publishNotice ? (
             <div
+              id="trk03-publish-error"
               role={publishNotice.tone === 'error' ? 'alert' : 'status'}
               className={`rounded-lg border p-3 text-sm space-y-1 ${
                 publishNotice.tone === 'error'
@@ -681,7 +737,12 @@ function TrackingStatusMappingsWorkspace({
               id="trk03-res-raw"
               type="text"
               value={resRawStatus}
-              onChange={(e) => setResRawStatus(e.target.value)}
+              aria-invalid={resInvalid ? true : undefined}
+              aria-describedby={resInvalid ? 'trk03-resolve-error' : undefined}
+              onChange={(e) => {
+                setResInvalid(false);
+                setResRawStatus(e.target.value);
+              }}
               placeholder="delivery_fail"
               className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 font-mono text-xs text-slate-900"
             />
@@ -728,6 +789,7 @@ function TrackingStatusMappingsWorkspace({
             </div>
           ) : (
             <div
+              id="trk03-resolve-error"
               role="alert"
               className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900 space-y-1"
             >

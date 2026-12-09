@@ -123,20 +123,22 @@ test('a profile that fails to load cannot be saved over real preferences', async
   await expect(page.getByRole('button', { name: 'Lưu thay đổi' })).toBeVisible();
 });
 
-test('the shop notification tab links to the real screens', async ({ page }, info) => {
+test('legacy settings keeps the notification center reachable', async ({ page }, info) => {
   await signIn(page);
   await installApi(page, {
     'GET /notifications/unread-count': (route) => ok(route, { unread_count: 0 }),
     'GET /notifications': (route) => ok(route, { items: [], next_cursor: null }),
   });
   await page.goto('/?view=settings');
-  await page.getByRole('button', { name: /^Thông báo/ }).click();
-  const open = page.getByRole('link', { name: 'Mở trang Thông báo' });
-  await expect(open).toBeVisible();
-  await expect(page.getByText(/FCM|APNS|Bắn Test Thử|Lưu Cấu Hình/)).toHaveCount(0);
-  await checkState(page, info, 'shop-notification-tab', '[data-testid="shop-notifications"]');
+  await expect(page).toHaveURL(/\/settings\/shop$/);
+  await page.locator('summary').filter({ hasText: 'Menu tài khoản' }).click();
+  const open = page
+    .locator('.shell-user-content')
+    .getByRole('link', { name: 'Thông báo', exact: true });
+  await expect(open).toHaveAttribute('href', '/settings/notifications');
   await open.click();
   await expect(page.getByText('Bạn chưa có thông báo nào')).toBeVisible();
+  await checkState(page, info, 'shop-notification-center');
   await expect(page.getByRole('link', { name: 'Hàng đợi thông báo' })).toHaveAttribute(
     'href',
     '/admin/jobs/notification-deliveries'

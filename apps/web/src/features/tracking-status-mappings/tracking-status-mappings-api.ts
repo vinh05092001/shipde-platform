@@ -88,19 +88,39 @@ function codePointLength(value: string): number {
   return Array.from(value).length;
 }
 
+/** The field a rejected publish input points at; `entry` is the row index for entry problems. */
+export type PublishInputProblem = {
+  field: 'carrier_code' | 'version' | 'source' | 'evidence_ref' | 'effective_from' | 'entries';
+  message: string;
+  entry?: number;
+  part?: 'raw_status' | 'canonical_status';
+};
+
 export function validatePublishInput(
   input: TrackingStatusMappingVersionPublishRequest
 ): string | null {
+  return publishInputProblem(input)?.message ?? null;
+}
+
+export function publishInputProblem(
+  input: TrackingStatusMappingVersionPublishRequest
+): PublishInputProblem | null {
   if (!isCarrierCode(input.carrier_code)) {
-    return 'Mã hãng vận chuyển phải là mã chuẩn (GHN, GHTK, VIETTEL_POST hoặc JT).';
+    return {
+      field: 'carrier_code',
+      message: 'Mã hãng vận chuyển phải là mã chuẩn (GHN, GHTK, VIETTEL_POST hoặc JT).',
+    };
   }
   const versionLen = codePointLength(input.version);
   if (!input.version.trim() || versionLen < 1 || versionLen > 40 || hasControlChar(input.version)) {
-    return 'Nhãn phiên bản phải từ 1–40 ký tự, không để trống và không chứa ký tự điều khiển.';
+    return {
+      field: 'version',
+      message: 'Nhãn phiên bản phải từ 1–40 ký tự, không để trống và không chứa ký tự điều khiển.',
+    };
   }
   const sourceLen = codePointLength(input.source);
   if (!input.source.trim() || sourceLen < 1 || sourceLen > 200 || hasControlChar(input.source)) {
-    return 'Nguồn ánh xạ (source) phải từ 1–200 ký tự hợp lệ.';
+    return { field: 'source', message: 'Nguồn ánh xạ (source) phải từ 1–200 ký tự hợp lệ.' };
   }
   const evidenceLen = codePointLength(input.evidence_ref);
   if (
@@ -109,16 +129,23 @@ export function validatePublishInput(
     evidenceLen > 200 ||
     hasControlChar(input.evidence_ref)
   ) {
-    return 'Tham chiếu bằng chứng (evidence_ref) phải từ 1–200 ký tự hợp lệ.';
+    return {
+      field: 'evidence_ref',
+      message: 'Tham chiếu bằng chứng (evidence_ref) phải từ 1–200 ký tự hợp lệ.',
+    };
   }
   if (input.effective_from !== undefined && !isIsoDateTime(input.effective_from)) {
-    return 'Thời điểm hiệu lực (effective_from) phải theo định dạng RFC 3339 (ví dụ 2026-12-07T00:00:00Z).';
+    return {
+      field: 'effective_from',
+      message:
+        'Thời điểm hiệu lực (effective_from) phải theo định dạng RFC 3339 (ví dụ 2026-12-07T00:00:00Z).',
+    };
   }
   if (!Array.isArray(input.entries) || input.entries.length < 1 || input.entries.length > 500) {
-    return 'Cần từ 1 đến 500 dòng ánh xạ trạng thái.';
+    return { field: 'entries', message: 'Cần từ 1 đến 500 dòng ánh xạ trạng thái.' };
   }
   const seenRaw = new Set<string>();
-  for (const entry of input.entries) {
+  for (const [index, entry] of input.entries.entries()) {
     const rawLen = codePointLength(entry.raw_status);
     if (
       !entry.raw_status.trim() ||
@@ -126,14 +153,29 @@ export function validatePublishInput(
       rawLen > 100 ||
       hasControlChar(entry.raw_status)
     ) {
-      return 'Mỗi raw_status phải từ 1–100 ký tự, không trống và không chứa ký tự điều khiển.';
+      return {
+        field: 'entries',
+        message: 'Mỗi raw_status phải từ 1–100 ký tự, không trống và không chứa ký tự điều khiển.',
+        entry: index,
+        part: 'raw_status',
+      };
     }
     if (seenRaw.has(entry.raw_status)) {
-      return `Trùng raw_status "${entry.raw_status}" trong cùng một phiên bản ánh xạ.`;
+      return {
+        field: 'entries',
+        message: `Trùng raw_status "${entry.raw_status}" trong cùng một phiên bản ánh xạ.`,
+        entry: index,
+        part: 'raw_status',
+      };
     }
     seenRaw.add(entry.raw_status);
     if (!isTrackingCanonicalStatus(entry.canonical_status)) {
-      return 'Trạng thái chuẩn phải thuộc 12 trạng thái vận hành hợp lệ (không dùng DRAFT).';
+      return {
+        field: 'entries',
+        message: 'Trạng thái chuẩn phải thuộc 12 trạng thái vận hành hợp lệ (không dùng DRAFT).',
+        entry: index,
+        part: 'canonical_status',
+      };
     }
   }
   return null;

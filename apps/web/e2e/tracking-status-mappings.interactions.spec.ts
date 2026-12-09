@@ -144,3 +144,50 @@ test('401 ends the session cleanly without echoing raw server text', async ({ pa
   await expect(page.getByTestId('signed-out')).toBeVisible();
   await expect(page.getByText(SECRET)).toHaveCount(0);
 });
+
+test('a rejected publish or lookup marks, describes and focuses the bad field without sending', async ({
+  page,
+}) => {
+  const writes: string[] = [];
+  await serve(
+    page,
+    (url, route) => {
+      if (url.pathname.endsWith('/unmapped-statuses')) {
+        return {
+          status: 200,
+          json: {
+            data: [],
+            meta: { correlation_id: 'c', carrier_code: null, page: 1, page_size: 50, total: 0 },
+          },
+        };
+      }
+      writes.push(`${route.request().method()} ${url.pathname}`);
+      return { status: 404, json: {} };
+    },
+    { match: API_MATCH }
+  );
+
+  const publish = page.getByRole('button', { name: 'Phát hành phiên bản ánh xạ' });
+  const canonical = page.getByLabel('Trạng thái chuẩn #1');
+  await publish.click();
+  await expect(canonical).toHaveAttribute('aria-invalid', 'true');
+  await expect(canonical).toHaveAttribute('aria-describedby', 'trk03-publish-error');
+  await expect(canonical).toBeFocused();
+  await expect(page.locator('#trk03-publish-error')).toHaveAttribute('role', 'alert');
+
+  await canonical.selectOption('DELIVERY_FAILED');
+  await expect(canonical).not.toHaveAttribute('aria-invalid', 'true');
+  await publish.click();
+  const version = page.getByLabel('Nhãn phiên bản (1–40 ký tự)');
+  await expect(version).toHaveAttribute('aria-invalid', 'true');
+  await expect(version).toBeFocused();
+
+  const raw = page.getByLabel('Raw status', { exact: true });
+  await page.getByRole('button', { name: 'Tra cứu trạng thái' }).click();
+  await expect(raw).toHaveAttribute('aria-invalid', 'true');
+  await expect(raw).toHaveAttribute('aria-describedby', 'trk03-resolve-error');
+  await expect(raw).toBeFocused();
+  await raw.fill('13');
+  await expect(raw).not.toHaveAttribute('aria-invalid', 'true');
+  expect(writes).toEqual([]);
+});

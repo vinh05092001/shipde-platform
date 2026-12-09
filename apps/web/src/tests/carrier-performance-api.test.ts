@@ -360,3 +360,23 @@ test('AC-DASH-02-06: integer VND, counts, dates and basis-point formatting stay 
   assert.equal(uncharged.amountText, '—');
   assert.equal(uncharged.directionLabel, 'Chưa có cước hãng');
 });
+
+test('report window URL: reads valid windows, drops invalid ones and keeps unrelated params', async () => {
+  const { readReportWindow, reportWindowParams } = await import(
+    '@/features/carrier-performance/useCarrierPerformance'
+  );
+  assert.deepEqual(readReportWindow('?from=2026-11-01&to=2026-11-15'), {
+    from: '2026-11-01',
+    to: '2026-11-15',
+  });
+  assert.deepEqual(readReportWindow('?from=2026-11-01'), { from: '2026-11-01' });
+  assert.equal(readReportWindow(''), null);
+  assert.equal(readReportWindow('?from=2026-02-30'), null);
+  assert.equal(readReportWindow('?from=2026-11-20&to=2026-11-10'), null);
+  assert.equal(readReportWindow('?from=2026-01-01&to=2026-12-31'), null);
+  assert.equal(
+    reportWindowParams({ from: '2026-11-01', to: '2026-11-15' }, '?tab=x&page=3').toString(),
+    'tab=x&page=3&from=2026-11-01&to=2026-11-15'
+  );
+  assert.equal(reportWindowParams(null, '?tab=x&from=2026-11-01').toString(), 'tab=x');
+});

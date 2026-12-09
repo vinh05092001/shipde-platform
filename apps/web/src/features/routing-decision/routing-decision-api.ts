@@ -175,8 +175,17 @@ function parseStrictInt(raw: string, min: number, max: number): number | null {
 
 export function validateRoutingDecisionDraft(
   draft: RoutingDecisionDraft
-): { ok: true; payload: RoutingDecisionRequestPayload } | { ok: false; errors: string[] } {
+):
+  | { ok: true; payload: RoutingDecisionRequestPayload }
+  | { ok: false; errors: string[]; fields: (keyof RoutingDecisionDraft)[] } {
   const errors: string[] = [];
+  /** The draft fields behind `errors`, in form order, so the form can mark and focus them. */
+  const fields: (keyof RoutingDecisionDraft)[] = [];
+  const badCodes = (keys: (keyof RoutingDecisionDraft)[]) => {
+    const bad = keys.filter((key) => !CODE_RE.test(String(draft[key]).trim()));
+    fields.push(...bad);
+    return bad.length > 0;
+  };
 
   const origin = {
     province_code: draft.originProvince.trim(),
@@ -189,20 +198,12 @@ export function validateRoutingDecisionDraft(
     ward_code: draft.destWard.trim(),
   };
 
-  if (
-    !CODE_RE.test(origin.province_code) ||
-    !CODE_RE.test(origin.district_code) ||
-    !CODE_RE.test(origin.ward_code)
-  ) {
+  if (badCodes(['originProvince', 'originDistrict', 'originWard'])) {
     errors.push(
       'Mã địa chỉ lấy hàng (tỉnh/quận/phường) phải hợp lệ (1–32 ký tự chữ, số, _ hoặc -).'
     );
   }
-  if (
-    !CODE_RE.test(destination.province_code) ||
-    !CODE_RE.test(destination.district_code) ||
-    !CODE_RE.test(destination.ward_code)
-  ) {
+  if (badCodes(['destProvince', 'destDistrict', 'destWard'])) {
     errors.push(
       'Mã địa chỉ giao hàng (tỉnh/quận/phường) phải hợp lệ (1–32 ký tự chữ, số, _ hoặc -).'
     );
@@ -210,16 +211,19 @@ export function validateRoutingDecisionDraft(
 
   const weightGram = parseStrictInt(draft.weightGram, 1, 1_000_000);
   if (weightGram === null) {
+    fields.push('weightGram');
     errors.push('Cân nặng phải là số nguyên từ 1 đến 1.000.000 g.');
   }
 
   const declaredValueVnd = parseStrictInt(draft.declaredValueVnd, 0, 1_000_000_000_000);
   if (declaredValueVnd === null) {
+    fields.push('declaredValueVnd');
     errors.push('Giá trị khai giá phải là số nguyên VND không âm.');
   }
 
   const codAmountVnd = parseStrictInt(draft.codAmountVnd, 0, 1_000_000_000_000);
   if (codAmountVnd === null) {
+    fields.push('codAmountVnd');
     errors.push('Tiền thu hộ COD phải là số nguyên VND không âm.');
   }
 
@@ -250,6 +254,8 @@ export function validateRoutingDecisionDraft(
   let override: RoutingOverrideInput | undefined;
   if (ovAcc !== '' || ovSvc !== '') {
     if (!isUuid(ovAcc) || !CODE_RE.test(ovSvc)) {
+      if (!isUuid(ovAcc)) fields.push('overrideAccountId');
+      if (!CODE_RE.test(ovSvc)) fields.push('overrideServiceCode');
       errors.push('Ghi đè thủ công cần đủ cả mã tài khoản hãng (UUID) và mã dịch vụ hợp lệ.');
     } else {
       override = { carrier_account_id: ovAcc.toLowerCase(), service_code: ovSvc };
@@ -262,7 +268,7 @@ export function validateRoutingDecisionDraft(
     declaredValueVnd === null ||
     codAmountVnd === null
   ) {
-    return { ok: false, errors };
+    return { ok: false, errors, fields };
   }
 
   const payload: RoutingDecisionRequestPayload = {

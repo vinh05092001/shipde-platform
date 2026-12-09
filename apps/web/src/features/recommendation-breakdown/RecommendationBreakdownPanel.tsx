@@ -38,6 +38,45 @@ const INITIAL_DRAFT: QuoteComparisonDraft = {
   heightCm: '',
 };
 
+type DraftField =
+  | 'originProvince'
+  | 'originDistrict'
+  | 'originWard'
+  | 'destProvince'
+  | 'destDistrict'
+  | 'destWard'
+  | 'weightGram'
+  | 'declaredValueVnd'
+  | 'codVnd';
+
+const FIELD_IDS: Record<DraftField, string> = {
+  originProvince: 'rb-orig-prov',
+  originDistrict: 'rb-orig-dist',
+  originWard: 'rb-orig-ward',
+  destProvince: 'rb-dest-prov',
+  destDistrict: 'rb-dest-dist',
+  destWard: 'rb-dest-ward',
+  weightGram: 'rb-weight',
+  declaredValueVnd: 'rb-declared',
+  codVnd: 'rb-cod',
+};
+const ERROR_ID = 'rb-form-error';
+const isNonNegInt = (v: string) => /^\d+$/.test(v.trim()) && Number.isSafeInteger(Number(v.trim()));
+const isPosInt = (v: string) => isNonNegInt(v) && Number(v.trim()) >= 1;
+
+/** The fields behind the first rejection of `buildQuoteComparisonRequest`, in the same order. */
+function rejectedFields(draft: QuoteComparisonDraft): DraftField[] {
+  const empty = (keys: DraftField[]) => keys.filter((key) => !draft[key].trim());
+  const origin = empty(['originProvince', 'originDistrict', 'originWard']);
+  if (origin.length) return origin;
+  const dest = empty(['destProvince', 'destDistrict', 'destWard']);
+  if (dest.length) return dest;
+  if (!isPosInt(draft.weightGram)) return ['weightGram'];
+  if (!isNonNegInt(draft.declaredValueVnd)) return ['declaredValueVnd'];
+  if (!isNonNegInt(draft.codVnd)) return ['codVnd'];
+  return [];
+}
+
 type WeightsLoadState =
   | { status: 'loading' }
   | { status: 'forbidden'; correlationId: string | null }
@@ -59,6 +98,7 @@ function RecommendationBreakdownContent({
     message: string;
     correlationId: string | null;
   } | null>(null);
+  const [invalid, setInvalid] = useState<DraftField[]>([]);
   const [breakdown, setBreakdown] = useState<{
     summary: RecommendationBreakdownSummary;
     correlationId: string | null;
@@ -109,11 +149,15 @@ function RecommendationBreakdownContent({
 
     const built = buildQuoteComparisonRequest(draft);
     if (!built.ok) {
+      const fields = rejectedFields(draft);
       setErrorBanner({ message: built.error, correlationId: null });
+      setInvalid(fields);
+      if (fields.length) document.getElementById(FIELD_IDS[fields[0]])?.focus();
       return;
     }
 
     setErrorBanner(null);
+    setInvalid([]);
     setSubmitting(true);
     const controller = new AbortController();
     const session = beginLedgerSession(token);
@@ -200,6 +244,12 @@ function RecommendationBreakdownContent({
   }
 
   const effective = computeEffectiveWeights(weightsState.weights);
+  const edit = (key: DraftField, value: string) => {
+    setDraft((p) => ({ ...p, [key]: value }));
+    setInvalid((keys) => keys.filter((k) => k !== key));
+  };
+  const markProps = (key: DraftField) =>
+    invalid.includes(key) ? ({ 'aria-invalid': true, 'aria-describedby': ERROR_ID } as const) : {};
 
   return (
     <div className="space-y-6">
@@ -261,7 +311,8 @@ function RecommendationBreakdownContent({
                 id="rb-orig-prov"
                 type="text"
                 value={draft.originProvince}
-                onChange={(e) => setDraft((p) => ({ ...p, originProvince: e.target.value }))}
+                onChange={(e) => edit('originProvince', e.target.value)}
+                {...markProps('originProvince')}
                 className="w-full rounded-md border border-(--border-subtle) bg-(--bg-surface) px-3 py-2 text-sm"
               />
             </div>
@@ -273,7 +324,8 @@ function RecommendationBreakdownContent({
                 id="rb-orig-dist"
                 type="text"
                 value={draft.originDistrict}
-                onChange={(e) => setDraft((p) => ({ ...p, originDistrict: e.target.value }))}
+                onChange={(e) => edit('originDistrict', e.target.value)}
+                {...markProps('originDistrict')}
                 className="w-full rounded-md border border-(--border-subtle) bg-(--bg-surface) px-3 py-2 text-sm"
               />
             </div>
@@ -285,7 +337,8 @@ function RecommendationBreakdownContent({
                 id="rb-orig-ward"
                 type="text"
                 value={draft.originWard}
-                onChange={(e) => setDraft((p) => ({ ...p, originWard: e.target.value }))}
+                onChange={(e) => edit('originWard', e.target.value)}
+                {...markProps('originWard')}
                 className="w-full rounded-md border border-(--border-subtle) bg-(--bg-surface) px-3 py-2 text-sm"
               />
             </div>
@@ -297,7 +350,8 @@ function RecommendationBreakdownContent({
                 id="rb-dest-prov"
                 type="text"
                 value={draft.destProvince}
-                onChange={(e) => setDraft((p) => ({ ...p, destProvince: e.target.value }))}
+                onChange={(e) => edit('destProvince', e.target.value)}
+                {...markProps('destProvince')}
                 className="w-full rounded-md border border-(--border-subtle) bg-(--bg-surface) px-3 py-2 text-sm"
               />
             </div>
@@ -309,7 +363,8 @@ function RecommendationBreakdownContent({
                 id="rb-dest-dist"
                 type="text"
                 value={draft.destDistrict}
-                onChange={(e) => setDraft((p) => ({ ...p, destDistrict: e.target.value }))}
+                onChange={(e) => edit('destDistrict', e.target.value)}
+                {...markProps('destDistrict')}
                 className="w-full rounded-md border border-(--border-subtle) bg-(--bg-surface) px-3 py-2 text-sm"
               />
             </div>
@@ -321,7 +376,8 @@ function RecommendationBreakdownContent({
                 id="rb-dest-ward"
                 type="text"
                 value={draft.destWard}
-                onChange={(e) => setDraft((p) => ({ ...p, destWard: e.target.value }))}
+                onChange={(e) => edit('destWard', e.target.value)}
+                {...markProps('destWard')}
                 className="w-full rounded-md border border-(--border-subtle) bg-(--bg-surface) px-3 py-2 text-sm"
               />
             </div>
@@ -337,7 +393,8 @@ function RecommendationBreakdownContent({
                 type="text"
                 inputMode="numeric"
                 value={draft.weightGram}
-                onChange={(e) => setDraft((p) => ({ ...p, weightGram: e.target.value }))}
+                onChange={(e) => edit('weightGram', e.target.value)}
+                {...markProps('weightGram')}
                 className="w-full rounded-md border border-(--border-subtle) bg-(--bg-surface) px-3 py-2 text-sm tabular-nums"
               />
             </div>
@@ -350,7 +407,8 @@ function RecommendationBreakdownContent({
                 type="text"
                 inputMode="numeric"
                 value={draft.declaredValueVnd}
-                onChange={(e) => setDraft((p) => ({ ...p, declaredValueVnd: e.target.value }))}
+                onChange={(e) => edit('declaredValueVnd', e.target.value)}
+                {...markProps('declaredValueVnd')}
                 className="w-full rounded-md border border-(--border-subtle) bg-(--bg-surface) px-3 py-2 text-sm tabular-nums"
               />
             </div>
@@ -363,7 +421,8 @@ function RecommendationBreakdownContent({
                 type="text"
                 inputMode="numeric"
                 value={draft.codVnd}
-                onChange={(e) => setDraft((p) => ({ ...p, codVnd: e.target.value }))}
+                onChange={(e) => edit('codVnd', e.target.value)}
+                {...markProps('codVnd')}
                 className="w-full rounded-md border border-(--border-subtle) bg-(--bg-surface) px-3 py-2 text-sm tabular-nums"
               />
             </div>
@@ -371,6 +430,7 @@ function RecommendationBreakdownContent({
 
           {errorBanner && (
             <div
+              id={ERROR_ID}
               role="alert"
               data-testid="rec-breakdown-error"
               className="space-y-1 text-sm text-(--status-risk-text)"
