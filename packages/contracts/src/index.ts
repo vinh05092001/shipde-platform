@@ -52,7 +52,7 @@ export type VerificationChannel = (typeof VerificationChannel)[keyof typeof Veri
 export interface VerificationMessage {
   channel: 'email' | 'phone';
   recipient: string;
-  purpose?: 'account_verification' | 'password_reset' | 'invitation';
+  purpose?: 'account_verification' | 'password_reset' | 'invitation' | 'login_otp';
   link?: string;
   token?: string;
   otp?: string;
@@ -61,7 +61,8 @@ export interface VerificationMessage {
 
 export interface IVerificationDeliveryAdapter {
   sendVerification(
-    message: Omit<VerificationMessage, 'sentAt'>
+    message: Omit<VerificationMessage, 'sentAt'>,
+    verifiedAlternateRecipient?: string
   ): Promise<{ success: boolean; messageId: string }>;
 }
 

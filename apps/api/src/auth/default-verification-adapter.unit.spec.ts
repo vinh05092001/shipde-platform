@@ -1,3 +1,4 @@
+import type { AppConfig } from '@shipde/config';
 import { Logger } from '@nestjs/common';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -18,7 +19,9 @@ for (const environment of ['production', 'development']) {
 
     try {
       process.env.NODE_ENV = environment;
-      await new DefaultVerificationAdapter().sendVerification({
+      const res = await new DefaultVerificationAdapter({
+        NODE_ENV: environment,
+      } as AppConfig).sendVerification({
         channel: 'email',
         recipient,
         token,
@@ -26,6 +29,7 @@ for (const environment of ['production', 'development']) {
         link: 'https://example.invalid/verification-fixture',
       });
 
+      assert.deepEqual(res, { success: false, messageId: '' });
       assert.equal(calls.length, 1);
       const logged = calls.flat().map(String).join('\n');
       const verificationData = [recipient, token, otp, 'verification-fixture'];

@@ -1544,13 +1544,19 @@ export class AuthService {
       },
     });
 
-    if (this.deliveryAdapter) {
-      await this.deliveryAdapter.sendVerification({
+    const alternate =
+      channel === 'email'
+        ? user.phone_verified_at && user.phone
+        : user.email_verified_at && user.email;
+    const delivery = await this.deliveryAdapter?.sendVerification(
+      {
         channel,
-        recipient: (channel === 'email' ? user.email : user.phone) as string,
+        recipient: normalized.stored,
+        purpose: 'login_otp',
         otp: rawOtp,
-      });
-    }
+      },
+      alternate ?? undefined
+    );
 
     await this.logAudit({
       merchantId: user.merchant_id,
@@ -1560,7 +1566,7 @@ export class AuthService {
       resource: `user:${user.id}`,
       correlationId,
       ipAddress: this.hashIp(clientIp),
-      details: { delivered: true, channel },
+      details: { delivered: delivery?.success === true, channel },
     });
 
     return genericResponse;
@@ -3438,12 +3444,13 @@ export class AuthService {
           if (this.deliveryAdapter) {
             const baseUrl = this.config?.FRONTEND_URL || 'http://localhost:3000';
             try {
-              await this.deliveryAdapter.sendVerification({
+              const result = await this.deliveryAdapter.sendVerification({
                 channel,
                 recipient: identifier,
                 purpose: 'password_reset',
                 link: `${baseUrl}/reset-password?token=${rawRetrySetupToken}`,
               });
+              if (!result.success) throw new Error('DELIVERY_FAILED');
             } catch {
               throw new CanonicalApiException(
                 HttpStatus.SERVICE_UNAVAILABLE,
@@ -3635,12 +3642,13 @@ export class AuthService {
       const channel = email ? 'email' : 'phone';
       const identifier = (email || phone)!;
       try {
-        await this.deliveryAdapter.sendVerification({
+        const result = await this.deliveryAdapter.sendVerification({
           channel,
           recipient: identifier,
           purpose: 'password_reset',
           link: `${baseUrl}/reset-password?token=${rawSetupToken}`,
         });
+        if (!result.success) throw new Error('DELIVERY_FAILED');
       } catch (deliverErr: any) {
         throw new CanonicalApiException(
           HttpStatus.SERVICE_UNAVAILABLE,

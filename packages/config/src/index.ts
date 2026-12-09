@@ -25,7 +25,11 @@ export type EnvironmentMode = 'development' | 'production' | 'test';
 export type CarrierMode = 'disabled' | 'mock' | 'live';
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 
-export interface AppConfig {
+import { deliverySettings, type DeliverySettings } from './delivery.js';
+export type { DeliverySettings, OtpChannelName } from './delivery.js';
+export * from './smtp.js';
+
+export interface AppConfig extends DeliverySettings {
   NODE_ENV: EnvironmentMode;
   PORT: number;
   WORKER_HEALTH_PORT: number;
@@ -593,6 +597,7 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
 
   const EXPORT_RULE_VERSION = (rawEnv.EXPORT_RULE_VERSION || 'RULES_V1_2026').trim();
 
+  const delivery = deliverySettings(rawEnv, invalidFields);
   if (invalidFields.length > 0) {
     throw new ConfigValidationError(invalidFields);
   }
@@ -629,6 +634,7 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
     MALWARE_SCANNER_ENABLED,
     ...attachmentConfig,
     ...draftConfig,
+    ...delivery,
     BULK_ACTION_MAX_ITEMS,
     NOTIFICATION_EMAIL_PROVIDER_MODE,
     NOTIFICATION_EMAIL_LOOKUP_SUPPORTED,
@@ -701,6 +707,8 @@ export function normalizeCorrelationId(candidate?: string | null): string {
 // --- Structured Logging & Secret Redaction ---
 const SENSITIVE_PATTERNS = [
   /password/i,
+  /^SMTP_(?:PASS|USER|FROM)$/i,
+  /^recipient$/i,
   /secret/i,
   /token/i,
   /auth/i,

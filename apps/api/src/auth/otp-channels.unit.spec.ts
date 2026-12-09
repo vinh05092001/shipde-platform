@@ -1,0 +1,140 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { AppConfig, EmailContent } from '@shipde/config';
+import type { VerificationMessage } from '@shipde/contracts';
+import { VerificationDelivery } from './otp-channels';
+
+const cfg: Partial<AppConfig> = {
+  OTP_CHANNEL_ORDER: ['zns', 'sms', 'email'],
+  ZNS_ACCESS_TOKEN: 'fixture',
+  ZNS_TEMPLATE_ID_OTP: '1001',
+  ESMS_API_KEY: 'fixture',
+  ESMS_SECRET_KEY: 'fixture',
+  ESMS_BRANDNAME: 'TEST',
+};
+const login: VerificationMessage = {
+  purpose: 'login_otp',
+  channel: 'phone',
+  recipient: '0900000000',
+  otp: '012345',
+};
+const email = 'verified@example.invalid';
+
+function provider(replies: unknown[], config = cfg) {
+  const posts: { url: string; headers: Headers; body: Record<string, unknown> }[] = [];
+  const emails: EmailContent[] = [];
+  const delivery = new VerificationDelivery(
+    config,
+    async (content) => {
+      emails.push(content);
+      return { outcome: 'SENT', providerMessageId: 'mail-id' };
+    },
+    async (url, init) => {
+      posts.push({ url, headers: new Headers(init.headers), body: JSON.parse(String(init.body)) });
+      const response = replies.shift();
+      if (response instanceof Error) throw response;
+      return response instanceof Response ? response : Response.json(response);
+    }
+  );
+  return { delivery, posts, emails };
+}
+test('ZNS uses its approved OTP template and eSMS receives the same code after rejection', async () => {
+  const { delivery, posts, emails } = provider([
+    { error: -118 },
+    { CodeResult: '100', SMSID: 'sms-id' },
+  ]);
+  assert.deepEqual(await delivery.send(login, email), {
+    outcome: 'SENT',
+    providerMessageId: 'sms-id',
+  });
+  assert.equal(posts.length, 2);
+  assert.equal(emails.length, 0);
+  const [zns, sms] = posts;
+  assert.equal(zns.url, 'https://business.openapi.zalo.me/message/template');
+  assert.equal(zns.headers.get('access_token'), cfg.ZNS_ACCESS_TOKEN);
+  assert.deepEqual(zns.body, {
+    phone: '84900000000',
+    template_id: '1001',
+    template_data: { otp: '012345' },
+    tracking_id: zns.body.tracking_id,
+  });
+  assert.match(String(zns.body.tracking_id), /^[a-z0-9]{32}$/);
+  assert.equal(
+    sms.url,
+    'https://rest.esms.vn/MainService.svc/json/SendMultipleMessage_V4_post_json/'
+  );
+  assert.deepEqual(sms.body, {
+    Phone: '84900000000',
+    ApiKey: 'fixture',
+    SecretKey: 'fixture',
+    Brandname: 'TEST',
+    SmsType: '2',
+    Content: 'Ma xac thuc ShipDe cua ban la 012345',
+    RequestId: sms.body.RequestId,
+  });
+});
+test('ZNS acceptance stops delivery; unconfigured ZNS and rejected SMS permit verified email fallback', async () => {
+  const first = provider([{ error: 0, data: { msg_id: 'z-id' } }]);
+  assert.deepEqual(await first.delivery.send(login, email), {
+    outcome: 'SENT',
+    providerMessageId: 'z-id',
+  });
+  assert.equal(first.posts.length, 1);
+  const { delivery, posts, emails } = provider([{ CodeResult: '101' }], {
+    ...cfg,
+    ZNS_ACCESS_TOKEN: undefined,
+  });
+  assert.deepEqual(await delivery.send(login, email), {
+    outcome: 'SENT',
+    providerMessageId: 'mail-id',
+  });
+  assert.equal(posts.length, 1);
+  assert.equal(emails[0].to, email);
+  assert.equal(emails[0].body, login.otp);
+});
+test('timeouts, missing receipts, ambiguous codes and HTTP 5xx stop all further channels', async () => {
+  for (const response of [
+    new Error('timeout'),
+    { error: 0, data: {} },
+    { error: -201 },
+    new Response('', { status: 503 }),
+    new Response('invalid'),
+  ]) {
+    const { delivery, posts, emails } = provider([response]);
+    assert.equal((await delivery.send(login, email)).outcome, 'UNKNOWN');
+    assert.equal(posts.length, 1);
+    assert.equal(emails.length, 0);
+  }
+});
+test('eSMS duplicate request id holds the OTP on both success and error HTTP responses', async () => {
+  for (const status of [200, 400]) {
+    const { delivery, emails } = provider([Response.json({ CodeResult: '124' }, { status })], {
+      ...cfg,
+      OTP_CHANNEL_ORDER: ['sms', 'email'],
+    });
+    assert.equal((await delivery.send(login, email)).outcome, 'UNKNOWN');
+    assert.equal(emails.length, 0);
+  }
+});
+test('account verification stays bound to the requested destination; links and tokens use SMTP directly', async () => {
+  const { delivery, posts, emails } = provider([], { OTP_CHANNEL_ORDER: ['sms', 'email'] });
+  assert.equal(
+    (await delivery.send({ ...login, purpose: 'account_verification' }, email)).outcome,
+    'NOT_CONFIGURED'
+  );
+  assert.equal(posts.length, 0);
+  assert.equal(emails.length, 0);
+  for (const m of [
+    { token: 'verification-fixture' },
+    {
+      link: 'https://example.invalid/reset-password?token=fixture',
+      purpose: 'password_reset' as const,
+    },
+  ]) {
+    assert.equal(
+      (await delivery.send({ channel: 'email', recipient: email, ...m })).outcome,
+      'SENT'
+    );
+    assert.equal(emails.at(-1)?.body, m.token || m.link);
+  }
+});

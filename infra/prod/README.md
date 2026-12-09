@@ -64,6 +64,23 @@ Do not commit secret values or live credentials into this directory or into envi
   - `MFA_ENCRYPTION_KEY` (minimum 32 characters)
   - `AUDIT_IDENTIFIER_HMAC_KEY` (minimum 32 characters)
 
+### Email and OTP delivery
+
+Set `NOTIFICATION_EMAIL_PROVIDER_MODE=unconfigured` to disable SMTP. To enable it, supply the same seven settings to the API and worker, then select `smtp`. Startup validates them in production.
+
+| Key                                                 | Production value                                                                                                   |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `SMTP_HOST`                                         | SES regional SMTP hostname (use ap-southeast-1 for Singapore) or the Brevo relay hostname                          |
+| `SMTP_PORT`, `SMTP_SECURE`                          | Port 587 with `starttls` or port 465 with `tls`                                                                    |
+| `SMTP_USER`, `SMTP_PASS`                            | SMTP credentials injected from the secret manager                                                                  |
+| `SMTP_FROM`                                         | Provider-verified sender, e.g. `ShipDe <sender@example.invalid>`                                                   |
+| `SMTP_TIMEOUT_MS`                                   | Positive integer deadline for the whole submission, e.g. `10000`                                                   |
+| `OTP_CHANNEL_ORDER`                                 | Comma-separated, unique channels. Defaults to `email`. Use `zns,sms,email` for phone-first login OTP.              |
+| `ZNS_ACCESS_TOKEN`, `ZNS_TEMPLATE_ID_OTP`           | Current OA access token from secret storage and approved ZNS template with parameter `otp`                         |
+| `ESMS_API_KEY`, `ESMS_SECRET_KEY`, `ESMS_BRANDNAME` | Secret-manager credentials and registered brand name. Register the SMS text `Ma xac thuc ShipDe cua ban la <otp>`. |
+
+An incomplete phone-provider configuration skips that provider. Login fallback uses the same user's verified contact details. Account verification sends only to the contact being verified. A timeout or missing provider receipt stops fallback. Investigate ambiguous notification sends using the recorded submission ID and provider records before releasing a retry.
+
 ## Deferred work items (out of scope for this slice)
 
 1. **Pending OCI Packaging Work Item (separate):** Multi-stage Docker/OCI build recipe (`api`, `worker`, `web`, and static-only `assets` targets using `bun@1.4.5`, `--frozen-lockfile`, and Prisma generation) cannot be built or started on this Windows host without Docker/WSL. Deliver and verify it in a dedicated pending OCI Work Item on an approved isolated Linux builder with disposable PostgreSQL, Redis, and S3 dependencies, recording source SHA, base image digest, output digests, `bun run db:migrate`, and dependency-backed readiness.
