@@ -21,13 +21,18 @@ const ID = randomUUID();
 const BYTES = Buffer.from('waybill,cod_vnd\nGHN1,150000\n');
 
 function harness(
-  opts: { permissions?: string[]; object?: () => Promise<Buffer>; auditFails?: () => boolean } = {}
+  opts: {
+    permissions?: string[];
+    object?: () => Promise<Buffer>;
+    auditFails?: () => boolean;
+    sourceType?: string;
+  } = {}
 ) {
   const audits: any[] = [];
   const row = {
     id: ID,
     merchant_id: SHOP,
-    source_type: 'CARRIER_STATEMENT',
+    source_type: opts.sourceType ?? 'CARRIER_STATEMENT',
     file_name: 'sao kê 1.csv',
     content_type: 'text/csv',
     size_bytes: BYTES.length,
@@ -222,4 +227,23 @@ test('AC-IMP-01-12 helpers: integrity verdicts, attachment name, digest and filt
   assert.equal(sent.s, 500);
   assert.equal(sent.j.error.code, 'RAW_IMPORT_INTEGRITY_FAILED');
   assert.equal(sent.j.error.retryable, false);
+});
+
+test('P1-3 a SOURCE_ORDER file downloads only with order:view + pii:unmask; otherwise 404, no audit', async () => {
+  const importOnly = ['reconciliation:import_settlement_bank'];
+  for (const permissions of [
+    importOnly,
+    [...importOnly, 'order:view'],
+    [...importOnly, 'pii:unmask'],
+  ]) {
+    const { service, ctx, audits } = harness({ sourceType: 'SOURCE_ORDER', permissions });
+    await rejectsWith(service.download(ID, ctx), 404, 'RAW_IMPORT_NOT_FOUND');
+    assert.equal(audits.length, 0);
+  }
+  const { service, ctx, audits } = harness({
+    sourceType: 'SOURCE_ORDER',
+    permissions: [...importOnly, 'order:view', 'pii:unmask'],
+  });
+  assert.deepEqual((await service.download(ID, ctx)).bytes, BYTES);
+  assert.equal(audits[0].action, 'RAW_IMPORT_DOWNLOADED');
 });

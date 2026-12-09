@@ -137,6 +137,17 @@ export class AdminAuthGuard implements CanActivate {
       );
     }
 
+    // A platform-admin session must have passed MFA; a password-only session never reaches admin data.
+    if (session.auth_assurance !== 'MFA' || !session.mfa_verified_at) {
+      throw new CanonicalApiException(
+        HttpStatus.FORBIDDEN,
+        'MFA_REQUIRED',
+        'Khu vực quản trị yêu cầu phiên đăng nhập đã xác thực hai yếu tố (MFA)',
+        false,
+        'Vui lòng đăng xuất rồi đăng nhập lại và hoàn tất xác thực hai yếu tố'
+      );
+    }
+
     (req as any).userId = session.user.id;
     (req as any).merchantId = validatedSession.merchantId;
     (req as any).sessionId = validatedSession.sessionId;

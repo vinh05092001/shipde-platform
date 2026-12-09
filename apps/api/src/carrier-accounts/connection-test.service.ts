@@ -15,6 +15,7 @@ import {
   accountProbe,
   type ProbeRun,
   probeOnce,
+  testableCarriers,
 } from './carrier-probe';
 import { CarrierVault } from './carrier-vault';
 import { recordProbeEvidence } from './connection-evidence';
@@ -111,7 +112,7 @@ export class ConnectionTestService {
           {
             merchant_id,
             id: input.id,
-            carrier_code: { in: this.probe.ghtk ? ['GHN', 'GHTK'] : ['GHN'] },
+            carrier_code: { in: testableCarriers(this.probe) },
             environment: { not: null },
           },
           accountScope(grants),
@@ -151,8 +152,16 @@ export class ConnectionTestService {
         'Cập nhật thông tin xác thực trước khi kiểm tra lại'
       );
     }
+    if (account.carrier_code === 'JT' && this.probe.jtCertificationPending) {
+      throw new CanonicalApiException(
+        503,
+        'CARRIER_VERIFICATION_UNAVAILABLE',
+        'J&T đang chờ chứng nhận doanh nghiệp (enterprise certification pending)',
+        false
+      );
+    }
     const probe = accountProbe(this.probe, account.carrier_code);
-    if (!probe?.canProbe(account.environment as string)) {
+    if (!probe?.canProbe(account.environment as string, account.carrier_code)) {
       throw new CanonicalApiException(
         503,
         'CARRIER_VERIFICATION_UNAVAILABLE',
@@ -162,7 +171,15 @@ export class ConnectionTestService {
     }
     await this.cooldown(tx, merchant_id, account.id);
     const version = await tx.carrierCredentialVersion.findFirst({
-      where: { merchant_id, account_id: account.id, id: account.encrypted_credentials },
+      where: {
+        merchant_id,
+        account_id: account.id,
+        id: account.encrypted_credentials,
+        ...(account.carrier_code === 'JT' && {
+          status: 'CURRENT',
+          OR: [{ expires_at: null }, { expires_at: { gt: new Date() } }],
+        }),
+      },
       select: { id: true, version: true, ciphertext: true },
     });
     if (!version) {
@@ -216,6 +233,7 @@ export class ConnectionTestService {
       () => this.vault.open(address, p.version.ciphertext),
       {
         environment: p.account.environment as string,
+        ...(p.account.carrier_code === 'JT' && { carrierCode: 'JT' }),
         shopId: p.account.external_account_ref ?? undefined,
       },
       p.account.external_account_ref ?? '',

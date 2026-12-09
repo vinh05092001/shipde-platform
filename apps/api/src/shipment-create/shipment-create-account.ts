@@ -21,6 +21,7 @@ export type Account = {
   permission_profile: string | null;
   warehouse_id: string | null;
 };
+export type CreateRefusal = 'CARRIER_UNSUPPORTED' | 'CARRIER_UNAVAILABLE' | 'ENVIRONMENT_MISMATCH';
 
 export function accountNotUsable(): never {
   throw new CanonicalApiException(
@@ -104,9 +105,12 @@ export async function createRefusal(
   gateway: CarrierCreateGateway,
   merchant_id: string,
   account: Account
-): Promise<'CARRIER_UNSUPPORTED' | 'CARRIER_UNAVAILABLE' | null> {
-  if (gateway.configurationError?.(account.carrier_code)) return 'CARRIER_UNAVAILABLE';
+): Promise<CreateRefusal | null> {
+  if (gateway.configurationIssue?.(account.carrier_code)) return 'CARRIER_UNAVAILABLE';
   if (!gateway.supportsCreate(account.carrier_code)) return 'CARRIER_UNSUPPORTED';
+  const environment = gateway.environmentFor?.(account.carrier_code) ?? gateway.environment;
+  if (environment !== undefined && environment !== account.environment)
+    return 'ENVIRONMENT_MISMATCH';
   const decision = await registry.check(tx, {
     merchant_id,
     account_id: account.id,
@@ -118,15 +122,20 @@ export async function createRefusal(
     : 'CARRIER_UNSUPPORTED';
 }
 
-export function refuse(
-  code: 'CARRIER_UNSUPPORTED' | 'CARRIER_UNAVAILABLE',
-  configurationError?: string
-): never {
+export function refuse(code: CreateRefusal, configurationIssue?: string): never {
+  if (code === 'ENVIRONMENT_MISMATCH')
+    throw new CanonicalApiException(
+      422,
+      'CARRIER_UNSUPPORTED',
+      'Môi trường của tài khoản khác với môi trường kết nối của hãng vận chuyển',
+      false,
+      'CHOOSE_ANOTHER_ACCOUNT'
+    );
   const unavailable = code === 'CARRIER_UNAVAILABLE';
   throw new CanonicalApiException(
     422,
     code,
-    configurationError ??
+    configurationIssue ??
       (unavailable
         ? 'Hãng vận chuyển đang tạm gián đoạn, chưa gửi yêu cầu tạo vận đơn'
         : 'Chưa có xác nhận năng lực tạo vận đơn cho tài khoản này (cần đối tác xác nhận)'),
@@ -143,7 +152,8 @@ export async function createRequest(
   tx: Tx,
   command: { id: string; merchant_id: string; draft_id: string; draft_version: number },
   account: Account,
-  recipient_address: CarrierAddressIds
+  recipient_address: CarrierAddressIds,
+  pickupWarehouse?: string | null
 ): Promise<CarrierCreateRequest> {
   const row = await tx.shipmentDraftVersion.findFirst({
     where: {
@@ -175,6 +185,21 @@ export async function createRequest(
   });
   // The booked version is written before its command and never changes; a gap is a data fault.
   if (!row) throw new Error('booked draft version missing');
+  const warehouse = pickupWarehouse || account.warehouse_id;
+  const sender =
+    account.carrier_code === 'JT' && warehouse
+      ? await tx.warehouse.findFirst({
+          where: { merchant_id: command.merchant_id, id: warehouse },
+          select: {
+            contact_name: true,
+            contact_phone: true,
+            city: true,
+            district: true,
+            ward: true,
+            address_line: true,
+          },
+        })
+      : null;
   const { warehouse_id, ...recipient } = row.draft.order;
   let pickup;
   if (account.carrier_code === 'GHTK') {
@@ -200,6 +225,7 @@ export async function createRequest(
     environment: account.environment,
     client_reference: clientReference(command.id),
     ...versionContent(row),
+    ...(account.carrier_code === 'JT' && { sender }),
     ...(pickup !== undefined && { pickup }),
     recipient,
     recipient_address,

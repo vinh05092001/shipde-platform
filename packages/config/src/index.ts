@@ -2,7 +2,10 @@
  * @shipde/config
  * Shared workspace configuration, environment validation, correlation, and structured logging.
  */
+import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { jtOrigin } from './jt.js';
+export { jtOrigin, JT_PRODUCTION, JT_SANDBOX } from './jt.js';
 import { ghnOrigin } from './ghn.js';
 import { ghtkOrigin } from './ghtk.js';
 export { ghtkOrigin, GHTK_STAGING, GHTK_PRODUCTION } from './ghtk.js';
@@ -10,6 +13,13 @@ export { ghnOrigin, GHN_STAGING, GHN_PRODUCTION } from './ghn.js';
 import { attachmentDefaults, attachmentLimits } from './attachments.js';
 export { ATTACHMENT_DISALLOWED_EXTENSIONS } from './attachments.js';
 import { draftLimits } from './drafts.js';
+import { serverLimits, type ServerLimits } from './server-limits.js';
+export {
+  serverLimitDefaults,
+  serverLimits,
+  withPostgresSessionTimeouts,
+  type ServerLimits,
+} from './server-limits.js';
 export { DEFAULT_FORM_DRAFT_TTL_DAYS, resolveFormDraftTtlMs } from './drafts.js';
 
 export const WORKSPACE_ENV = {
@@ -29,9 +39,20 @@ export type EnvironmentMode = 'development' | 'production' | 'test';
 export type CarrierMode = 'disabled' | 'mock' | 'live';
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 
-export interface AppConfig {
+export const TRACKING_POLL_INTERVAL_MS = 120_000;
+export const DEFAULT_TRACKING_POLL = {
+  TRACKING_POLL_BATCH_SIZE: 50,
+  TRACKING_POLL_MAX_BATCHES: 10,
+  TRACKING_POLL_RUN_BUDGET_MS: 100_000,
+  TRACKING_POLL_CARRIER_CONCURRENCY: 4,
+  TRACKING_POLL_CARRIER_RPS: 5,
+};
+export type TrackingPollConfig = typeof DEFAULT_TRACKING_POLL;
+
+export interface AppConfig extends Partial<TrackingPollConfig> {
   NODE_ENV: EnvironmentMode;
   PORT: number;
+  METRICS_PORT?: number;
   WORKER_HEALTH_PORT: number;
   DATABASE_URL: string;
   REDIS_HOST: string;
@@ -45,6 +66,9 @@ export interface AppConfig {
   S3_FORCE_PATH_STYLE: boolean;
   CARRIER_MODE: CarrierMode;
   GHN_API_BASE_URL?: string;
+  JT_API_BASE_URL?: string;
+  JT_API_ACCOUNT?: string;
+  JT_PRIVATE_KEY?: string;
   GHTK_API_BASE_URL?: string;
   GHTK_CLIENT_SOURCE?: string;
   LOG_LEVEL: LogLevel;
@@ -82,6 +106,8 @@ export interface AppConfig {
   EXPORT_JOB_TTL_SECONDS?: number;
   /** Current business/data rule version embedded in export metadata (FEAT-COM-05). Default 'RULES_V1_2026'. */
   EXPORT_RULE_VERSION?: string;
+  /** HTTP server, body and database session limits (TASK-FOUND-03 hardening); always set by validateConfig. */
+  SERVER_LIMITS?: ServerLimits;
   /** Maximum allowed size in bytes for attachment uploads (FEAT-COM-06). Default 10MB (10485760). */
   MAX_ATTACHMENT_SIZE_BYTES: number;
   /** Default retention period in days for evidence attachments (FEAT-COM-06). Default 90 days. */
@@ -97,6 +123,7 @@ export interface AppConfig {
   NOTIFICATION_EMAIL_BACKOFF_MS?: number[];
   NOTIFICATION_LIST_DEFAULT_LIMIT?: number;
   NOTIFICATION_LIST_MAX_LIMIT?: number;
+  CARRIER_WEBHOOK_RETENTION_DAYS?: number;
   NOTIFICATION_RETENTION_DAYS?: number;
   NOTIFICATION_DIGEST_HOUR_LOCAL?: number;
   NOTIFICATION_ESCALATION_HOURS?: number[];
@@ -133,6 +160,61 @@ export function resolveNotificationDeliveryConfig(
   };
 }
 
+export function resolveEnvironmentMode(env: NodeJS.ProcessEnv = process.env): EnvironmentMode {
+  const mode = env.NODE_ENV;
+  return mode === 'development' || mode === 'test' ? mode : 'production';
+}
+
+export function isProductionEnvironment(env: NodeJS.ProcessEnv = process.env): boolean {
+  return resolveEnvironmentMode(env) === 'production';
+}
+
+export function loadLocalEnvFiles(service: string, moduleDirectory: string): void {
+  if (process.env.NODE_ENV === undefined && process.argv.includes('--development')) {
+    process.env.NODE_ENV = 'development';
+  }
+  if (isProductionEnvironment()) return;
+
+  const files = new Set([
+    resolve(process.cwd(), '../../.env'),
+    resolve(moduleDirectory, '../../.env'),
+    resolve(moduleDirectory, '../../../.env'),
+    resolve(process.cwd(), '.env'),
+  ]);
+  for (const file of files) {
+    try {
+      process.loadEnvFile(file);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+        console.warn(
+          formatStructuredLog({ level: 'warn', service, message: 'Failed to load local .env file' })
+        );
+      }
+    }
+  }
+}
+
+export function allowsDevDefaults(env: NodeJS.ProcessEnv = process.env): boolean {
+  return (
+    env.NODE_ENV === 'test' || (env.NODE_ENV === 'development' && env.ALLOW_DEV_DEFAULTS === '1')
+  );
+}
+
+const DEV_AUDIT_KEY = 'default-dev-audit-hmac-key-override-32-chars';
+const DEV_MFA_KEY = 'shipde_dev_mfa_encryption_key_32bytes_aes256gcm_secret!';
+
+export function resolveAuditIdentifierHmacKey(
+  env: NodeJS.ProcessEnv = process.env
+): string | undefined {
+  const key = env.AUDIT_IDENTIFIER_HMAC_KEY;
+  if (allowsDevDefaults(env)) return key?.trim() ? key : DEV_AUDIT_KEY;
+  return key && key.trim().length >= 32 && key.trim() !== DEV_AUDIT_KEY ? key : undefined;
+}
+
+export function isCarrierVaultKey(key: string | undefined): key is string {
+  return key !== undefined && /^[a-f0-9]{64}$/i.test(key);
+}
+
 export class ConfigValidationError extends Error {
   public readonly invalidFields: string[];
 
@@ -158,11 +240,11 @@ function parseStrictPort(val: string | undefined, defaultVal: number): number | 
 export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConfig {
   const invalidFields: string[] = [];
 
-  const nodeEnvRaw = rawEnv.NODE_ENV || 'development';
-  if (!['development', 'production', 'test'].includes(nodeEnvRaw)) {
+  const NODE_ENV = resolveEnvironmentMode(rawEnv);
+  if (rawEnv.NODE_ENV?.trim() && rawEnv.NODE_ENV !== NODE_ENV) {
     invalidFields.push('NODE_ENV (must be development, production, or test)');
   }
-  const NODE_ENV = nodeEnvRaw as EnvironmentMode;
+  const allowDevDefaults = allowsDevDefaults(rawEnv);
 
   const portParsed = parseStrictPort(rawEnv.PORT, 3001);
   if (portParsed === null) {
@@ -171,6 +253,11 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
     );
   }
   const PORT = portParsed ?? 3001;
+
+  const metricsPort = parseStrictPort(rawEnv.METRICS_PORT, 0);
+  if (metricsPort === null || metricsPort === PORT) {
+    invalidFields.push('METRICS_PORT (must be blank or a valid port distinct from PORT)');
+  }
 
   const workerHealthPortParsed = parseStrictPort(rawEnv.WORKER_HEALTH_PORT, 3002);
   if (workerHealthPortParsed === null) {
@@ -198,6 +285,11 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
   const DATABASE_URL = databaseUrlRaw || '';
 
   if (NODE_ENV === 'production') {
+    if (!isCarrierVaultKey(rawEnv.CARRIER_VAULT_KEY)) {
+      invalidFields.push(
+        'CARRIER_VAULT_KEY (required in production with exactly 64 hex characters)'
+      );
+    }
     if (!rawEnv.REDIS_HOST || rawEnv.REDIS_HOST.trim().length === 0) {
       invalidFields.push('REDIS_HOST (required in production)');
     }
@@ -284,6 +376,8 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
     invalidFields.push('CARRIER_MODE (mock mode is strictly prohibited in production)');
   }
   const CARRIER_MODE = carrierModeRaw as CarrierMode;
+  const JT_API_BASE_URL = jtOrigin(rawEnv.JT_API_BASE_URL);
+  if (!JT_API_BASE_URL) invalidFields.push('JT_API_BASE_URL (must be a J&T gateway origin)');
   const GHTK_API_BASE_URL = ghtkOrigin(rawEnv.GHTK_API_BASE_URL);
   if (!GHTK_API_BASE_URL) invalidFields.push('GHTK_API_BASE_URL (must be a GHTK service origin)');
   const GHTK_CLIENT_SOURCE = rawEnv.GHTK_CLIENT_SOURCE?.trim() || undefined;
@@ -300,10 +394,8 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
 
   // --- FEAT-AUTH-03: session token secret + TTL + OTP login gate ---
   const authTokenSecretRaw = rawEnv.AUTH_TOKEN_SECRET;
-  if (NODE_ENV === 'production') {
-    if (!authTokenSecretRaw || authTokenSecretRaw.trim().length < 32) {
-      invalidFields.push('AUTH_TOKEN_SECRET (required in production with at least 32 characters)');
-    }
+  if (!allowDevDefaults && (!authTokenSecretRaw || authTokenSecretRaw.trim().length < 32)) {
+    invalidFields.push('AUTH_TOKEN_SECRET (requires a configured key of at least 32 characters)');
   }
   const AUTH_TOKEN_SECRET = authTokenSecretRaw || undefined;
 
@@ -336,12 +428,13 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
 
   // --- FEAT-AUTH-05: dedicated MFA encryption key ---
   const mfaEncryptionKeyRaw = rawEnv.MFA_ENCRYPTION_KEY;
-  if (NODE_ENV === 'production') {
-    if (!mfaEncryptionKeyRaw || mfaEncryptionKeyRaw.trim().length < 32) {
-      invalidFields.push(
-        'MFA_ENCRYPTION_KEY (required in production with at least 32 characters or 64 hex characters)'
-      );
-    }
+  if (
+    !allowDevDefaults &&
+    (!mfaEncryptionKeyRaw ||
+      mfaEncryptionKeyRaw.trim().length < 32 ||
+      mfaEncryptionKeyRaw.trim() === DEV_MFA_KEY)
+  ) {
+    invalidFields.push('MFA_ENCRYPTION_KEY (requires a configured key of at least 32 characters)');
   }
   const MFA_ENCRYPTION_KEY = mfaEncryptionKeyRaw || undefined;
 
@@ -351,16 +444,12 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
     invalidFields.push('PASSWORD_RESET_TTL_SECONDS (must be positive number)');
   }
 
-  const auditHmacKeyRaw = rawEnv.AUDIT_IDENTIFIER_HMAC_KEY;
-  if (NODE_ENV === 'production') {
-    if (!auditHmacKeyRaw || auditHmacKeyRaw.trim().length < 32) {
-      invalidFields.push(
-        'AUDIT_IDENTIFIER_HMAC_KEY (required in production with at least 32 characters)'
-      );
-    }
+  const AUDIT_IDENTIFIER_HMAC_KEY = resolveAuditIdentifierHmacKey(rawEnv);
+  if (!AUDIT_IDENTIFIER_HMAC_KEY) {
+    invalidFields.push(
+      'AUDIT_IDENTIFIER_HMAC_KEY (requires a configured key of at least 32 characters)'
+    );
   }
-  const AUDIT_IDENTIFIER_HMAC_KEY =
-    auditHmacKeyRaw || 'default-dev-audit-hmac-key-override-32-chars';
 
   const trustProxyRaw = rawEnv.TRUST_PROXY_HOPS;
   let TRUST_PROXY_HOPS = 0;
@@ -468,6 +557,7 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
   }
   const attachmentConfig = attachmentLimits(rawEnv, invalidFields);
   const draftConfig = draftLimits(rawEnv, invalidFields);
+  const SERVER_LIMITS = serverLimits(rawEnv, invalidFields);
   // --- FEAT-COM-03: Bulk action max items ---
   const bulkActionMaxItemsRaw = rawEnv.BULK_ACTION_MAX_ITEMS;
   let bulkActionMaxItemsParsed: number | null = 100;
@@ -540,6 +630,20 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
     return values;
   };
 
+  const pollInt = (key: keyof TrackingPollConfig, max: number) =>
+    parsePositiveIntField(key, DEFAULT_TRACKING_POLL[key], 1, max);
+  const trackingPoll: TrackingPollConfig = {
+    TRACKING_POLL_BATCH_SIZE: pollInt('TRACKING_POLL_BATCH_SIZE', 1000),
+    TRACKING_POLL_MAX_BATCHES: pollInt('TRACKING_POLL_MAX_BATCHES', 100),
+    // Leave room for the existing ten-second isolated call timeout and final writes.
+    TRACKING_POLL_RUN_BUDGET_MS: pollInt(
+      'TRACKING_POLL_RUN_BUDGET_MS',
+      TRACKING_POLL_INTERVAL_MS - 15_000
+    ),
+    TRACKING_POLL_CARRIER_CONCURRENCY: pollInt('TRACKING_POLL_CARRIER_CONCURRENCY', 32),
+    TRACKING_POLL_CARRIER_RPS: pollInt('TRACKING_POLL_CARRIER_RPS', 100),
+  };
+
   const NOTIFICATION_EMAIL_BACKOFF_MS = parsePositiveIntListField(
     'NOTIFICATION_EMAIL_BACKOFF_MS',
     [1000, 5000, 30000],
@@ -572,6 +676,12 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
     100,
     1,
     200
+  );
+  const CARRIER_WEBHOOK_RETENTION_DAYS = parsePositiveIntField(
+    'CARRIER_WEBHOOK_RETENTION_DAYS',
+    30,
+    1,
+    3650
   );
   const NOTIFICATION_RETENTION_DAYS = parsePositiveIntField(
     'NOTIFICATION_RETENTION_DAYS',
@@ -614,6 +724,7 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
   return {
     NODE_ENV,
     PORT,
+    METRICS_PORT: metricsPort || undefined,
     WORKER_HEALTH_PORT,
     DATABASE_URL,
     REDIS_HOST,
@@ -627,6 +738,9 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
     S3_FORCE_PATH_STYLE,
     CARRIER_MODE,
     GHN_API_BASE_URL: GHN_API_BASE_URL ?? undefined,
+    JT_API_BASE_URL: JT_API_BASE_URL ?? undefined,
+    JT_API_ACCOUNT: rawEnv.JT_API_ACCOUNT,
+    JT_PRIVATE_KEY: rawEnv.JT_PRIVATE_KEY,
     GHTK_API_BASE_URL: GHTK_API_BASE_URL ?? undefined,
     GHTK_CLIENT_SOURCE,
     LOG_LEVEL,
@@ -634,7 +748,7 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
     AUTH_TOKEN_TTL_SECONDS,
     AUTH_LOGIN_OTP_ENABLED,
     PASSWORD_RESET_TTL_SECONDS,
-    AUDIT_IDENTIFIER_HMAC_KEY,
+    AUDIT_IDENTIFIER_HMAC_KEY: AUDIT_IDENTIFIER_HMAC_KEY!,
     TRUST_PROXY_HOPS,
     FRONTEND_URL,
     MFA_ENCRYPTION_KEY,
@@ -646,6 +760,8 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
     MALWARE_SCANNER_ENABLED,
     ...attachmentConfig,
     ...draftConfig,
+    ...trackingPoll,
+    SERVER_LIMITS,
     BULK_ACTION_MAX_ITEMS,
     NOTIFICATION_EMAIL_PROVIDER_MODE,
     NOTIFICATION_EMAIL_LOOKUP_SUPPORTED,
@@ -653,6 +769,7 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
     NOTIFICATION_EMAIL_BACKOFF_MS,
     NOTIFICATION_LIST_DEFAULT_LIMIT,
     NOTIFICATION_LIST_MAX_LIMIT,
+    CARRIER_WEBHOOK_RETENTION_DAYS,
     NOTIFICATION_RETENTION_DAYS,
     NOTIFICATION_DIGEST_HOUR_LOCAL,
     NOTIFICATION_ESCALATION_HOURS,
@@ -718,6 +835,7 @@ export function normalizeCorrelationId(candidate?: string | null): string {
 // --- Structured Logging & Secret Redaction ---
 const SENSITIVE_PATTERNS = [
   /password/i,
+  /^(?:digest|bizContent|(?:jt_)?api_?account)$/i,
   /secret/i,
   /token/i,
   /auth/i,
@@ -759,7 +877,7 @@ export function redactSensitiveData(data: unknown): unknown {
     sanitized = sanitized.replace(/(bearer\s+)([^\s,;]+)/gi, `$1${REDACTED_MARKER}`);
     // Redact inline secrets, passwords, and tokens
     sanitized = sanitized.replace(
-      /(password|passwd|secret|token|api_?key|access_?key|credential)([:=\s]+)([^\s,;]+)/gi,
+      /(password|passwd|secret|token|api_?key|access_?key|private_?key|api_?account|digest|credential)([:=\s]+)([^\s,;]+)/gi,
       `$1$2${REDACTED_MARKER}`
     );
     return sanitized;
@@ -843,15 +961,16 @@ export function formatStructuredLog(entry: StructuredLogEntry): string {
 
 export * from './telemetry.js';
 
-let ephemeralMfaKey: string | undefined;
-export function resolveMfaEncryptionKey(configuredKey?: string): string {
-  if (configuredKey && configuredKey.trim().length >= 32) {
-    return configuredKey.trim();
-  }
-  if (!ephemeralMfaKey) {
-    ephemeralMfaKey = 'shipde_dev_mfa_encryption_key_32bytes_aes256gcm_secret!';
-  }
-  return ephemeralMfaKey;
+export function resolveMfaEncryptionKey(
+  configuredKey?: string,
+  env: NodeJS.ProcessEnv = process.env
+): string {
+  const key = configuredKey?.trim();
+  if (key && key.length >= 32 && key !== DEV_MFA_KEY) return key;
+  if (allowsDevDefaults(env)) return DEV_MFA_KEY;
+  throw new ConfigValidationError([
+    'MFA_ENCRYPTION_KEY (requires a configured key of at least 32 characters)',
+  ]);
 }
 
 export {

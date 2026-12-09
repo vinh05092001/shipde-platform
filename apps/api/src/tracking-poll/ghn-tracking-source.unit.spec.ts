@@ -214,7 +214,11 @@ test('AC-TRK-02-10 HTTP refusals, malformed or foreign answers and transport err
     [new Response(new Uint8Array([0xff, 0xfe]), { status: 200 }), 'INVALID_RESPONSE'],
   ];
   for (const [response, kind] of cases) {
-    assert.deepEqual(await trackWith(response), { kind }, `${response.status} -> ${kind}`);
+    assert.deepEqual(
+      await trackWith(response),
+      { kind, ...(response.status >= 500 ? { serverError: true } : {}) },
+      `${response.status} -> ${kind}`
+    );
   }
   assert.deepEqual(await trackWith(json(200, answer(null))), { kind: 'EVENTS', events: [] });
   const failing = setup({ fetchThrows: true });
