@@ -15,7 +15,7 @@
 | Base / checkout | 4e464159e8dd2c403286187abd871d97f5f6b548 / 1209-pool-found07 |
 | Difficulty | L3 |
 | Reuse Decision | IN_REPO — existing Prisma migrations and order-list PostgreSQL supertest |
-| Allowed paths | prisma/schema.prisma, prisma/migrations/20261209800000_feat_com_12_query_indexes/migration.sql, apps/api/src/orders/orders.list.supertest.spec.ts, apps/api/test-manifest/480-order-list.txt, infra/prod/README.md, this item, FEATURE-DELIVERY-REGISTER.csv, MASTER-FEATURE-CATALOG.md, TRACEABILITY.md |
+| Allowed paths | prisma/schema.prisma, prisma/migrations/20261209910000_feat_com_12_query_indexes/migration.sql, apps/api/src/orders/orders.list.supertest.spec.ts, apps/api/test-manifest/480-order-list.txt, infra/prod/README.md, this item, FEATURE-DELIVERY-REGISTER.csv, MASTER-FEATURE-CATALOG.md, TRACEABILITY.md |
 
 ## Source requirements
 

@@ -37,7 +37,7 @@ bun infra/prod/verify-edge.mjs
 
 ## Prebuild list and search indexes on large PostgreSQL tables
 
-Before deploying `20261209800000_feat_com_12_query_indexes`, connect to the application database as the table owner with the application's schema search path. Install the PostgreSQL contrib package for the server version if `pg_trgm` is unavailable. In a psql session with autocommit enabled, run each statement separately so writes can continue during index builds.
+Before deploying `20261209910000_feat_com_12_query_indexes`, connect to the application database as the table owner with the application's schema search path. Install the PostgreSQL contrib package for the server version if `pg_trgm` is unavailable. In a psql session with autocommit enabled, run each statement separately so writes can continue during index builds.
 
 ```sql
 \set ON_ERROR_STOP on
