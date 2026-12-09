@@ -2,6 +2,7 @@
 
 import type { SettlementThreshold } from '@shipde/contracts';
 import { Info } from 'lucide-react';
+import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   CorrelationId,
@@ -34,6 +35,39 @@ type ListState =
   | { kind: 'error'; message: string; correlationId: string | null }
   | { kind: 'ready'; items: SettlementThreshold[]; correlationId: string };
 
+/**
+ * URL parameters: the version list filter (sent to the API as `carrier_account_id`) and the
+ * effective lookup (account and day). Invalid values open as empty; other parameters are kept.
+ */
+const LIST_PARAM = 'carrier_account_id';
+const LOOKUP_ACCOUNT_PARAM = 'effective_account_id';
+const LOOKUP_DATE_PARAM = 'effective_on';
+const DEFAULT_LOOKUP_DATE = '2026-12-06';
+
+function urlState(search: string) {
+  const params = new URLSearchParams(search);
+  const uuid = (key: string) => {
+    const value = params.get(key)?.trim() ?? '';
+    return isUuid(value) ? value : '';
+  };
+  const day = params.get(LOOKUP_DATE_PARAM)?.trim() ?? '';
+  return {
+    account: uuid(LIST_PARAM),
+    lookupAccount: uuid(LOOKUP_ACCOUNT_PARAM),
+    lookupDate: isValidCalendarDate(day) ? day : '',
+  };
+}
+
+/** Pushes one history entry with `values` set (empty ones removed), keeping other parameters. */
+function pushUrl(values: Record<string, string>) {
+  const url = new URL(window.location.href);
+  for (const [key, value] of Object.entries(values)) {
+    if (value) url.searchParams.set(key, value);
+    else url.searchParams.delete(key);
+  }
+  if (url.href !== window.location.href) window.history.pushState(null, '', url);
+}
+
 type ActionFeedback =
   | { kind: 'none' }
   | { kind: 'success'; message: string; correlationId: string }
@@ -52,10 +86,17 @@ function SettlementThresholdsContent({
   token: string;
   onSessionInvalid: SessionInvalid;
 }) {
+  const searchParams = useSearchParams();
+  const [initial] = useState(() => urlState(searchParams?.toString() ?? ''));
   const [listState, setListState] = useState<ListState>({ kind: 'loading' });
-  const [accountFilter, setAccountFilter] = useState('');
+  const [accountFilter, setAccountFilter] = useState(initial.account);
   const [filterError, setFilterError] = useState<string | null>(null);
-  const [appliedAccountFilter, setAppliedAccountFilter] = useState<string | undefined>(undefined);
+  const [appliedAccountFilter, setAppliedAccountFilter] = useState<string | undefined>(
+    initial.account || undefined
+  );
+  // The applied list filter waiting for an answer ('' = none). Keyed by value, so an answer after
+  // "Thử lại" (same filter, new request) still writes the URL; a refused filter never does.
+  const pendingListUrl = useRef<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
 
   const [carrierAccountId, setCarrierAccountId] = useState('');
@@ -66,8 +107,8 @@ function SettlementThresholdsContent({
   const [busyAction, setBusyAction] = useState(false);
   const [feedback, setFeedback] = useState<ActionFeedback>({ kind: 'none' });
 
-  const [effAccountId, setEffAccountId] = useState('');
-  const [effDate, setEffDate] = useState('2026-12-06');
+  const [effAccountId, setEffAccountId] = useState(initial.lookupAccount);
+  const [effDate, setEffDate] = useState(initial.lookupDate || DEFAULT_LOOKUP_DATE);
   const [effValidation, setEffValidation] = useState<string | null>(null);
   const [effectiveState, setEffectiveState] = useState<EffectiveState>({ kind: 'idle' });
 
@@ -91,6 +132,10 @@ function SettlementThresholdsContent({
     )
       .then((res) => {
         if (tick !== reloadTick || !isCurrentSession(session)) return;
+        if (pendingListUrl.current === (appliedAccountFilter ?? '')) {
+          pendingListUrl.current = null;
+          pushUrl({ [LIST_PARAM]: appliedAccountFilter ?? '' });
+        }
         setListState({
           kind: 'ready',
           items: res.items,
@@ -128,6 +173,13 @@ function SettlementThresholdsContent({
     };
   }, [appliedAccountFilter, onSessionInvalid, reloadTick, token]);
 
+  const applyListFilter = useCallback((value: string) => {
+    pendingListUrl.current = value;
+    setListState({ kind: 'loading' });
+    setAppliedAccountFilter(value || undefined);
+    setReloadTick((n) => n + 1);
+  }, []);
+
   const handleFilterSubmit = useCallback(
     (e: React.FormEvent) => {
       e.preventDefault();
@@ -137,12 +189,16 @@ function SettlementThresholdsContent({
         setFilterError('Mã tài khoản hãng lọc phải là UUID hợp lệ.');
         return;
       }
-      setListState({ kind: 'loading' });
-      setAppliedAccountFilter(trimmed || undefined);
-      setReloadTick((n) => n + 1);
+      applyListFilter(trimmed);
     },
-    [accountFilter]
+    [accountFilter, applyListFilter]
   );
+
+  const clearListFilter = useCallback(() => {
+    setFilterError(null);
+    setAccountFilter('');
+    applyListFilter('');
+  }, [applyListFilter]);
 
   const handleCreateSubmit = useCallback(
     async (e: React.FormEvent) => {
@@ -247,26 +303,17 @@ function SettlementThresholdsContent({
     [onSessionInvalid, token, triggerReload]
   );
 
-  const handleEffectiveLookup = useCallback(
-    async (e: React.FormEvent) => {
-      e.preventDefault();
-      setEffValidation(null);
-      const acct = effAccountId.trim();
-      const date = effDate.trim();
-      if (!isUuid(acct)) {
-        setEffValidation('Mã tài khoản hãng tra cứu hiệu lực phải là UUID hợp lệ.');
-        return;
-      }
-      if (!isValidCalendarDate(date)) {
-        setEffValidation('Ngày tra cứu phải là ngày lịch hợp lệ dạng YYYY-MM-DD.');
-        return;
-      }
-
+  // Each lookup gets a number; only the newest one may render or write the URL.
+  const lookupSeq = useRef(0);
+  const runLookup = useCallback(
+    async (acct: string, date: string, record: boolean) => {
+      const seq = ++lookupSeq.current;
       const session = beginLedgerSession(token);
       setEffectiveState({ kind: 'loading' });
       try {
         const res = await fetchEffectiveSettlementThreshold(acct, date);
-        if (!isCurrentSession(session)) return;
+        if (seq !== lookupSeq.current || !isCurrentSession(session)) return;
+        if (record) pushUrl({ [LOOKUP_ACCOUNT_PARAM]: acct, [LOOKUP_DATE_PARAM]: date });
         setEffectiveState({
           kind: 'result',
           item: res.item,
@@ -274,7 +321,7 @@ function SettlementThresholdsContent({
           onDate: date,
         });
       } catch (err) {
-        if (!isCurrentSession(session)) return;
+        if (seq !== lookupSeq.current || !isCurrentSession(session)) return;
         if (err instanceof SettlementThresholdError) {
           if (err.kind === 'session' || err.kind === 'stale-session') {
             onSessionInvalid(session, err.correlationId);
@@ -294,8 +341,65 @@ function SettlementThresholdsContent({
         });
       }
     },
-    [effAccountId, effDate, onSessionInvalid, token]
+    [onSessionInvalid, token]
   );
+
+  const handleEffectiveLookup = useCallback(
+    (e: React.FormEvent) => {
+      e.preventDefault();
+      setEffValidation(null);
+      const acct = effAccountId.trim();
+      const date = effDate.trim();
+      if (!isUuid(acct)) {
+        setEffValidation('Mã tài khoản hãng tra cứu hiệu lực phải là UUID hợp lệ.');
+        return;
+      }
+      if (!isValidCalendarDate(date)) {
+        setEffValidation('Ngày tra cứu phải là ngày lịch hợp lệ dạng YYYY-MM-DD.');
+        return;
+      }
+      void runLookup(acct, date, true);
+    },
+    [effAccountId, effDate, runLookup]
+  );
+
+  // Open with the lookup from the URL, and let Back/Forward restore both the filter and lookup.
+  const restoreLookup = useCallback(
+    (state: ReturnType<typeof urlState>) => {
+      setEffValidation(null);
+      setEffAccountId(state.lookupAccount);
+      setEffDate(state.lookupDate || DEFAULT_LOOKUP_DATE);
+      if (state.lookupAccount && state.lookupDate) {
+        void runLookup(state.lookupAccount, state.lookupDate, false);
+      } else {
+        lookupSeq.current += 1;
+        setEffectiveState({ kind: 'idle' });
+      }
+    },
+    [runLookup]
+  );
+  const opened = useRef(false);
+  useEffect(() => {
+    if (opened.current) return;
+    opened.current = true;
+    if (!initial.lookupAccount || !initial.lookupDate) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- initial lookup fetch from the URL
+    restoreLookup(initial);
+  }, [initial, restoreLookup]);
+  useEffect(() => {
+    const restore = () => {
+      const state = urlState(window.location.search);
+      pendingListUrl.current = null;
+      setFilterError(null);
+      setAccountFilter(state.account);
+      setListState({ kind: 'loading' });
+      setAppliedAccountFilter(state.account || undefined);
+      setReloadTick((n) => n + 1);
+      restoreLookup(state);
+    };
+    window.addEventListener('popstate', restore);
+    return () => window.removeEventListener('popstate', restore);
+  }, [restoreLookup]);
 
   return (
     <div className="space-y-6">
@@ -541,6 +645,15 @@ function SettlementThresholdsContent({
             >
               Lọc phiên bản
             </button>
+            {accountFilter || appliedAccountFilter ? (
+              <button
+                type="button"
+                onClick={clearListFilter}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50"
+              >
+                Xóa bộ lọc
+              </button>
+            ) : null}
           </form>
         </div>
 

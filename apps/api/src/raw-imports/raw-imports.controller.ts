@@ -16,6 +16,7 @@ import { normalizeCorrelationId } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
 import { PermissionsGuard, RbacSeedGuard, RequirePermissions } from '../rbac/rbac.guard';
 import type { ActorContext } from '../rbac/rbac.dto';
+import { RbacService } from '../rbac/rbac.service';
 import { SessionGuard } from '../session/session.guard';
 import { extractClientIp } from '../utils/ip.util';
 import type { BankBodyRequest } from '../bank-statements/bank-statement-body-parser';
@@ -27,6 +28,11 @@ import { readSupersedeBody } from './raw-import-supersede-body';
 import { contentDisposition, reprDigest } from './raw-import-integrity';
 import { RawImportsExceptionFilter } from './raw-imports-exception.filter';
 import { RawImportsService } from './raw-imports.service';
+import {
+  canWriteSourceType,
+  orderFileForbidden,
+  readableSourceTypes,
+} from './raw-import-source-access';
 
 const IMPORT_PERMISSION = 'reconciliation:import_settlement_bank';
 type ShopRequest = Request &
@@ -49,8 +55,14 @@ export class RawImportsController {
   constructor(
     @Inject(RawImportsService) private readonly rawImports: RawImportsService,
     @Inject(RawImportDownloadService) private readonly downloads: RawImportDownloadService,
-    @Inject(RawImportLineageService) private readonly lineages: RawImportLineageService
+    @Inject(RawImportLineageService) private readonly lineages: RawImportLineageService,
+    @Inject(RbacService) private readonly rbac: RbacService
   ) {}
+
+  /** Live permissions: SOURCE_ORDER files also need order permissions (review 09/12 P1-3). */
+  private async permissionsOf(actor: ActorContext): Promise<ReadonlySet<string>> {
+    return new Set(await this.rbac.getActorPermissions(actor));
+  }
 
   @Post()
   async upload(
@@ -61,8 +73,14 @@ export class RawImportsController {
   ) {
     const correlationId = req.correlationId || normalizeCorrelationId();
     const actor = actorOf(req);
-    const data = await this.rawImports.upload(uploadInput(query, body), {
+    const input = uploadInput(query, body);
+    const permissions = await this.permissionsOf(actor);
+    if (!canWriteSourceType(permissions, input.sourceType)) {
+      throw orderFileForbidden();
+    }
+    const data = await this.rawImports.upload(input, {
       actor,
+      permissions,
       correlationId,
       clientIp: extractClientIp(req),
     });
@@ -73,13 +91,17 @@ export class RawImportsController {
 
   @Get()
   async list(@Query() query: Record<string, unknown>, @Req() req: ShopRequest) {
-    const data = await this.rawImports.list(actorOf(req).merchantId, query);
+    const actor = actorOf(req);
+    const readable = readableSourceTypes(await this.permissionsOf(actor));
+    const data = await this.rawImports.list(actor.merchantId, query, readable);
     return { data, meta: { correlation_id: req.correlationId || normalizeCorrelationId() } };
   }
 
   @Get(':id')
   async get(@Param('id') id: string, @Req() req: ShopRequest) {
-    const data = await this.rawImports.get(actorOf(req).merchantId, id);
+    const actor = actorOf(req);
+    const readable = readableSourceTypes(await this.permissionsOf(actor));
+    const data = await this.rawImports.get(actor.merchantId, id, readable);
     return { data, meta: { correlation_id: req.correlationId || normalizeCorrelationId() } };
   }
 
@@ -92,6 +114,7 @@ export class RawImportsController {
     const replacementId = supersedeInput(await readSupersedeBody(req));
     const data = await this.lineages.supersede(id, replacementId, {
       actor,
+      permissions: await this.permissionsOf(actor),
       correlationId,
       clientIp: extractClientIp(req),
     });
@@ -103,7 +126,9 @@ export class RawImportsController {
   /** A3 D16: the file's revision and its whole lineage. */
   @Get(':id/lineage')
   async lineage(@Param('id') id: string, @Req() req: ShopRequest) {
-    const data = await this.lineages.lineage(actorOf(req).merchantId, id);
+    const actor = actorOf(req);
+    const readable = readableSourceTypes(await this.permissionsOf(actor));
+    const data = await this.lineages.lineage(actor.merchantId, id, readable);
     return { data, meta: { correlation_id: req.correlationId || normalizeCorrelationId() } };
   }
 

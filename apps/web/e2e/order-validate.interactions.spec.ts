@@ -6,6 +6,8 @@ import { allow, failure, registerLedgerHarness, SECRET, serve } from './cod-ledg
 const options = {
   list: ORDER_VALIDATE_PATH,
   at: '/orders/validate',
+  // The page is gated on the create permission the API requires (event audit 08/12).
+  permissions: ['order:view_create'],
 };
 
 registerLedgerHarness(`

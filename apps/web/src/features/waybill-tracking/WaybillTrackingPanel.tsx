@@ -1,14 +1,9 @@
 'use client';
 
-import type { ShipmentTracking } from '@shipde/contracts';
+import { RefreshCw, Search } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  CorrelationId,
-  ErrorPanel,
-  ForbiddenPanel,
-  LoadingPanel,
-} from '@/components/notifications/StatePanels';
+import { CorrelationId, ErrorPanel, ForbiddenPanel } from '@/components/notifications/StatePanels';
 import { type SessionInvalid, SessionScreen } from '@/features/cod-ledger/SessionScreen';
 import { beginLedgerSession, isCurrentSession } from '@/features/cod-ledger/session-end';
 import {
@@ -19,7 +14,7 @@ import {
   freshnessNote,
   STATUS_LABEL,
 } from '@/features/tracking/labels';
-import { TrackingTimeline } from '@/features/tracking/TrackingTimeline';
+import { DeliveryTimeline, DeliverySkeleton } from '@/features/tracking/DeliveryTimeline';
 import { CARRIERS, type TrackingRead } from '@/features/tracking/tracking-api';
 import {
   buildWaybillLookupQuery,
@@ -72,6 +67,25 @@ function initialLookupOf(initialWaybill?: string): WaybillLookupQuery | null {
   return 'query' in built ? built.query : null;
 }
 
+function lookupLocation() {
+  const entry: unknown = window.history.state?.waybillLookupEntry;
+  return {
+    entry: typeof entry === 'string' ? entry : null,
+    search: window.location.search,
+  };
+}
+
+const WAYBILL_FIELD = 'waybill-code-input';
+const CARRIER_FIELD = 'waybill-carrier-select';
+
+/** Only an unknown carrier code concerns the select; every other problem is the waybill. */
+function rejectedField(message: string): { message: string; field: string } {
+  return {
+    message,
+    field: message === 'Hãng vận chuyển không hợp lệ.' ? CARRIER_FIELD : WAYBILL_FIELD,
+  };
+}
+
 function WaybillTrackingContent({
   token,
   initialWaybill,
@@ -87,12 +101,15 @@ function WaybillTrackingContent({
   const [formError, setFormError] = useState<{ message: string; field: string } | null>(() => {
     if (!initialWaybill || initialQuery) return null;
     const built = buildWaybillLookupQuery({ waybill: initialWaybill, carrier: '' });
-    return 'error' in built ? { message: built.error, field: 'waybill-code-input' } : null;
+    return 'error' in built ? { message: built.error, field: WAYBILL_FIELD } : null;
   });
   const [view, setView] = useState<ViewState>(() =>
     initialQuery ? { kind: 'loading' } : { kind: 'idle' }
   );
 
+  // Typed codes stay in memory for this mounted session. History stores only an opaque entry ID.
+  const submittedWaybills = useRef(new Map<string, string>());
+  const appliedLocation = useRef<ReturnType<typeof lookupLocation> | null>(null);
   const lastQueryRef = useRef<WaybillLookupQuery | null>(initialQuery);
   const abortRef = useRef<AbortController | null>(null);
   const moreAbortRef = useRef<AbortController | null>(null);
@@ -108,7 +125,7 @@ function WaybillTrackingContent({
 
       try {
         const read = await fetchTrackingByWaybill(query, ctrl.signal);
-        if (!isCurrentSession(session)) return;
+        if (ctrl.signal.aborted || !isCurrentSession(session)) return;
         const oldest = read.tracking.events.at(-1)?.id ?? null;
         const hasMore = read.tracking.events_truncated && oldest !== null;
         setView({
@@ -122,7 +139,7 @@ function WaybillTrackingContent({
         });
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') return;
-        if (!isCurrentSession(session)) return;
+        if (ctrl.signal.aborted || !isCurrentSession(session)) return;
         if (err instanceof WaybillTrackingError) {
           if (err.kind === 'session' || err.kind === 'stale-session') {
             onSessionInvalid(session, err.correlationId);
@@ -154,10 +171,37 @@ function WaybillTrackingContent({
   );
 
   useEffect(() => {
-    const query = initialLookupOf(initialWaybill);
-    if (!query) return;
-    void executeLookup(query);
+    function readLocation(location: ReturnType<typeof lookupLocation>) {
+      appliedLocation.current = location;
+      abortRef.current?.abort();
+      moreAbortRef.current?.abort();
+      const params = new URLSearchParams(location.search);
+      const submitted = location.entry ? submittedWaybills.current.get(location.entry) : undefined;
+      const code = submitted ?? initialWaybill ?? '';
+      const scope = CARRIERS.find((value) => value === params.get('carrier')) ?? '';
+      setWaybillInput(code);
+      setCarrier(scope);
+      const built = buildWaybillLookupQuery({ waybill: code, carrier: scope });
+      if (!code || 'error' in built) {
+        setFormError(code && 'error' in built ? rejectedField(built.error) : null);
+        setView({ kind: 'idle' });
+        lastQueryRef.current = null;
+        return;
+      }
+      setFormError(null);
+      setView({ kind: 'loading' });
+      void executeLookup(built.query);
+    }
+    function restoreSearch() {
+      const location = lookupLocation();
+      const applied = appliedLocation.current;
+      if (location.entry !== applied?.entry || location.search !== applied?.search)
+        readLocation(location);
+    }
+    readLocation(lookupLocation());
+    window.addEventListener('popstate', restoreSearch);
     return () => {
+      window.removeEventListener('popstate', restoreSearch);
       abortRef.current?.abort();
       moreAbortRef.current?.abort();
     };
@@ -169,14 +213,23 @@ function WaybillTrackingContent({
       setFormError(null);
       const built = buildWaybillLookupQuery({ waybill: waybillInput, carrier });
       if ('error' in built) {
-        // Only an unknown carrier code concerns the select; every other problem is the waybill.
-        const field =
-          built.error === 'Hãng vận chuyển không hợp lệ.'
-            ? 'waybill-carrier-select'
-            : 'waybill-code-input';
-        setFormError({ message: built.error, field });
-        document.getElementById(field)?.focus();
+        const rejected = rejectedField(built.error);
+        setFormError(rejected);
+        document.getElementById(rejected.field)?.focus();
         return;
+      }
+      const url = new URL(window.location.href);
+      url.searchParams.delete('waybill');
+      if (carrier) url.searchParams.set('carrier', carrier);
+      else url.searchParams.delete('carrier');
+      if (
+        url.href !== window.location.href ||
+        built.query.waybill !== lastQueryRef.current?.waybill
+      ) {
+        const entry = crypto.getRandomValues(new Uint32Array(4)).join('-');
+        window.history.pushState({ waybillLookupEntry: entry }, '', url);
+        submittedWaybills.current.set(entry, built.query.waybill);
+        appliedLocation.current = { entry, search: url.search };
       }
       setView({ kind: 'loading' });
       void executeLookup(built.query);
@@ -210,7 +263,7 @@ function WaybillTrackingContent({
         DEFAULT_EVENTS_PAGE_LIMIT,
         ctrl.signal
       );
-      if (!isCurrentSession(session)) return;
+      if (ctrl.signal.aborted || !isCurrentSession(session)) return;
       setView((prev) => {
         if (prev.kind !== 'ready' || prev.read.tracking.shipment_id !== shipmentId) return prev;
         return {
@@ -224,7 +277,7 @@ function WaybillTrackingContent({
       });
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
-      if (!isCurrentSession(session)) return;
+      if (ctrl.signal.aborted || !isCurrentSession(session)) return;
       if (err instanceof WaybillTrackingError) {
         if (err.kind === 'session' || err.kind === 'stale-session') {
           onSessionInvalid(session, err.correlationId);
@@ -256,16 +309,9 @@ function WaybillTrackingContent({
     }
   }, [onSessionInvalid, token, view]);
 
-  const mergedTracking: ShipmentTracking | null =
-    view.kind === 'ready'
-      ? {
-          ...view.read.tracking,
-          events: view.events,
-          events_truncated: view.hasMore,
-        }
-      : null;
+  const tracking = view.kind === 'ready' ? view.read.tracking : null;
 
-  /** The field a rejected lookup names is marked invalid and tied to the message. */
+  /** The field a rejected lookup names is marked invalid and tied to the message (#1388). */
   const markInvalid = (field: string) =>
     formError?.field === field
       ? ({ 'aria-invalid': true, 'aria-describedby': 'waybill-form-error' } as const)
@@ -275,88 +321,149 @@ function WaybillTrackingContent({
   };
 
   return (
-    <div className="space-y-6">
-      <section
-        aria-labelledby="waybill-lookup-heading"
-        className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs"
-      >
-        <h2 id="waybill-lookup-heading" className="text-base font-semibold text-slate-900">
-          Tra cứu hành trình theo mã vận đơn
-        </h2>
-        <p className="mt-1 text-xs text-slate-600">
-          Hệ thống tự chuẩn hoá mã vận đơn (xoá khoảng trắng, viết hoa) và chỉ tìm trong phạm vi cửa
-          hàng, chi nhánh và kho bạn được cấp quyền.
-        </p>
-
-        <form onSubmit={handleSubmit} className="mt-4 space-y-4" noValidate>
-          <div className="grid gap-4 sm:grid-cols-3">
-            <div className="sm:col-span-2">
-              <label
-                htmlFor="waybill-code-input"
-                className="block text-sm font-medium text-slate-700"
+    <div className="mx-auto max-w-3xl space-y-4">
+      {view.kind === 'ready' && tracking && (
+        <section
+          data-testid="waybill-tracking-result"
+          aria-labelledby="waybill-result-heading"
+          className="modern-card border-t-4 border-t-(--primary) p-5 sm:p-6"
+        >
+          <div data-testid="waybill-tracking-summary">
+            <div className="flex items-center justify-between gap-3">
+              <span
+                data-testid="waybill-freshness-badge"
+                title={freshnessNote(tracking)}
+                className={FRESHNESS_BADGE[tracking.freshness.state].className}
               >
-                Mã vận đơn
-              </label>
-              <input
-                id="waybill-code-input"
-                type="text"
-                value={waybillInput}
-                {...markInvalid('waybill-code-input')}
-                onChange={(e) => {
-                  clearInvalid('waybill-code-input');
-                  setWaybillInput(e.target.value);
-                }}
-                placeholder="Ví dụ: GHN-2026-000123"
-                autoComplete="off"
-                spellCheck={false}
-                className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm text-slate-900"
-              />
+                {FRESHNESS_BADGE[tracking.freshness.state].label}
+              </span>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={handleRefresh}
+                aria-label="Làm mới"
+              >
+                <RefreshCw size={16} />
+              </button>
             </div>
-
-            <div>
-              <label
-                htmlFor="waybill-carrier-select"
-                className="block text-sm font-medium text-slate-700"
-              >
-                Hãng vận chuyển (tuỳ chọn)
-              </label>
-              <select
-                id="waybill-carrier-select"
-                value={carrier}
-                {...markInvalid('waybill-carrier-select')}
-                onChange={(e) => {
-                  clearInvalid('waybill-carrier-select');
-                  setCarrier(e.target.value as WaybillCarrierFilter);
-                }}
-                className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
-              >
-                <option value="">Tất cả hãng</option>
-                {CARRIERS.map((code) => (
-                  <option key={code} value={code}>
-                    {CARRIER_LABEL[code]}
-                  </option>
-                ))}
-              </select>
+            <h2
+              id="waybill-result-heading"
+              className="mt-3 text-3xl font-bold tracking-tight sm:text-4xl"
+            >
+              {STATUS_LABEL[tracking.current_status]}
+            </h2>
+            <div className="mt-1 text-sm text-(--text-secondary)">
+              {tracking.current_status_at ? (
+                <time dateTime={tracking.current_status_at}>
+                  {formatTime(tracking.current_status_at)}
+                </time>
+              ) : (
+                'Chưa nhận tin từ hãng'
+              )}
+              {tracking.freshness.last_received_at && (
+                <span title={formatTime(tracking.freshness.last_received_at)}>
+                  {' '}
+                  · Nhận tin {ageText(tracking.freshness.last_received_at, view.read.evaluatedAt)}
+                </span>
+              )}
             </div>
+            {tracking.recorded_status !== tracking.current_status && (
+              <p
+                data-testid="waybill-recorded-mismatch"
+                className="mt-1 text-xs text-(--status-warn-text)"
+              >
+                Trạng thái đã lưu · {STATUS_LABEL[tracking.recorded_status]}
+              </p>
+            )}
           </div>
-
-          {formError ? (
-            <p id="waybill-form-error" role="alert" className="text-sm font-medium text-rose-700">
-              {formError.message}
-            </p>
-          ) : null}
-
-          <button
-            type="submit"
-            disabled={view.kind === 'loading'}
-            className="inline-flex items-center justify-center rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-(--border-subtle) pt-3 text-sm">
+            <span className="min-w-0 break-all">
+              <strong>{CARRIER_LABEL[tracking.carrier_code]}</strong> ·{' '}
+              <span className="font-mono" data-testid="waybill-tracking-code">
+                {tracking.tracking_code}
+              </span>
+            </span>
+            <Link
+              href={`/shipments/${tracking.shipment_id}/tracking`}
+              className="font-semibold text-(--primary) underline"
+            >
+              Xem vận đơn
+            </Link>
+          </div>
+        </section>
+      )}
+      <form
+        onSubmit={handleSubmit}
+        className="modern-card grid items-end gap-3 p-5 sm:grid-cols-4"
+        noValidate
+      >
+        <div className="sm:col-span-2">
+          <label
+            htmlFor="waybill-code-input"
+            className="block text-sm font-medium text-(--text-secondary)"
           >
-            Tra cứu hành trình
-          </button>
-        </form>
-      </section>
+            Mã vận đơn
+          </label>
+          <input
+            id="waybill-code-input"
+            type="text"
+            value={waybillInput}
+            {...markInvalid(WAYBILL_FIELD)}
+            onChange={(e) => {
+              setWaybillInput(e.target.value);
+              clearInvalid(WAYBILL_FIELD);
+            }}
+            placeholder="Ví dụ: GHN-2026-000123"
+            autoComplete="off"
+            spellCheck={false}
+            className="modern-input mt-1 block w-full min-w-0 font-mono"
+          />
+        </div>
 
-      {view.kind === 'loading' ? <LoadingPanel label="Đang tải hành trình vận đơn..." /> : null}
+        <div>
+          <label
+            htmlFor="waybill-carrier-select"
+            className="block text-sm font-medium text-(--text-secondary)"
+          >
+            Hãng vận chuyển
+          </label>
+          <select
+            id="waybill-carrier-select"
+            value={carrier}
+            {...markInvalid(CARRIER_FIELD)}
+            onChange={(e) => {
+              clearInvalid(CARRIER_FIELD);
+              setCarrier(e.target.value as WaybillCarrierFilter);
+            }}
+            className="modern-input mt-1 block w-full min-w-0"
+          >
+            <option value="">Tất cả hãng</option>
+            {CARRIERS.map((code) => (
+              <option key={code} value={code}>
+                {CARRIER_LABEL[code]}
+              </option>
+            ))}
+          </select>
+        </div>
+        <button
+          type="submit"
+          disabled={view.kind === 'loading'}
+          className="btn-primary inline-flex items-center justify-center gap-2"
+        >
+          <Search size={16} aria-hidden="true" />
+          Tra vận đơn
+        </button>
+        {formError && (
+          <p
+            id="waybill-form-error"
+            role="alert"
+            className="text-sm text-(--status-risk-text) sm:col-span-4"
+          >
+            {formError.message}
+          </p>
+        )}
+      </form>
+      {view.kind === 'loading' && <DeliverySkeleton />}
 
       {view.kind === 'forbidden' ? (
         <ForbiddenPanel
@@ -370,12 +477,12 @@ function WaybillTrackingContent({
         <section
           role="alert"
           data-testid="waybill-not-found"
-          className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950"
+          className="space-y-2 rounded-xl border border-(--status-warn-border) bg-(--status-warn-bg) p-5 text-sm text-(--status-warn-text)"
         >
           <h2 className="text-base font-semibold">Không tìm thấy vận đơn</h2>
           <p>
-            Không có vận đơn <span className="font-mono font-semibold">{view.waybill}</span> thuộc
-            cửa hàng hiện tại, khớp hãng đã chọn hoặc nằm trong phạm vi chi nhánh, kho bạn được xem.
+            Kiểm tra mã <span className="font-mono font-semibold break-all">{view.waybill}</span> và
+            hãng vận chuyển rồi tìm lại.
           </p>
           <CorrelationId value={view.correlationId} />
         </section>
@@ -389,138 +496,51 @@ function WaybillTrackingContent({
         />
       ) : null}
 
-      {view.kind === 'ready' && mergedTracking ? (
-        <section
-          aria-labelledby="waybill-result-heading"
-          data-testid="waybill-tracking-result"
-          className="space-y-5 rounded-xl border border-slate-200 bg-white p-5 shadow-xs"
+      {view.kind === 'ready' && tracking && (
+        <DeliveryTimeline
+          events={view.events.map((event) => ({
+            id: event.id,
+            occurred_at: event.occurred_at,
+            status: event.normalized_status,
+          }))}
+          empty="Chưa có sự kiện hành trình nào."
         >
-          <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200 pb-4">
-            <div className="space-y-1">
-              <h2 id="waybill-result-heading" className="text-lg font-semibold text-slate-900">
-                {CARRIER_LABEL[mergedTracking.carrier_code]} ·{' '}
-                <span data-testid="waybill-tracking-code" className="font-mono break-all">
-                  {mergedTracking.tracking_code}
-                </span>
-              </h2>
-              <p className="text-xs text-slate-600">
-                Mã đơn hàng: <code className="font-mono break-all">{mergedTracking.order_id}</code>
-              </p>
+          {view.moreError ? (
+            <div
+              role="alert"
+              data-testid="waybill-load-more-error"
+              className="rounded-lg border border-(--status-risk-border) bg-(--status-risk-bg) px-4 py-3 text-xs text-(--status-risk-text)"
+            >
+              <p className="font-medium">{view.moreError.message}</p>
+              <CorrelationId value={view.moreError.correlationId} />
             </div>
-            <div className="flex flex-wrap items-center gap-3">
+          ) : null}
+
+          {view.hasMore ? (
+            <div className="mt-4">
               <button
                 type="button"
-                onClick={handleRefresh}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50"
+                data-testid="waybill-load-more"
+                disabled={view.loadingMore}
+                onClick={() => void handleLoadMore()}
+                className="btn-secondary"
               >
-                Làm mới
+                {view.loadingMore ? 'Đang tải thêm sự kiện…' : 'Xem mốc cũ'}
               </button>
-              <Link
-                href={`/shipments/${mergedTracking.shipment_id}/tracking`}
-                className="text-xs font-medium text-sky-700 underline hover:text-sky-900"
-              >
-                Mở trang chi tiết vận đơn →
-              </Link>
             </div>
-          </div>
-
-          <dl className="grid gap-4 sm:grid-cols-3" data-testid="waybill-tracking-summary">
-            <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
-              <dt className="text-xs font-medium text-slate-500">Trạng thái hiện tại</dt>
-              <dd className="mt-1 text-base font-semibold text-slate-900">
-                {STATUS_LABEL[mergedTracking.current_status]}
-              </dd>
-              <dd className="mt-1 text-xs text-slate-600">
-                {mergedTracking.current_status_at
-                  ? `Theo sự kiện lúc ${formatTime(mergedTracking.current_status_at)}`
-                  : 'Theo trạng thái lưu trên vận đơn'}
-              </dd>
-              {mergedTracking.recorded_status !== mergedTracking.current_status ? (
-                <dd
-                  data-testid="waybill-recorded-mismatch"
-                  className="mt-1 text-xs font-medium text-amber-800"
-                >
-                  Trạng thái lưu trên vận đơn: {STATUS_LABEL[mergedTracking.recorded_status]}
-                </dd>
-              ) : null}
-            </div>
-
-            <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
-              <dt className="text-xs font-medium text-slate-500">Độ mới thông tin</dt>
-              <dd className="mt-1">
-                <span
-                  data-testid="waybill-freshness-badge"
-                  className={`${FRESHNESS_BADGE[mergedTracking.freshness.state].className} rounded px-2 py-0.5 text-xs`}
-                >
-                  {FRESHNESS_BADGE[mergedTracking.freshness.state].label}
-                </span>
-              </dd>
-              <dd className="mt-1 text-xs text-slate-600">{freshnessNote(mergedTracking)}</dd>
-            </div>
-
-            <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
-              <dt className="text-xs font-medium text-slate-500">Tin gần nhất từ hãng</dt>
-              <dd className="mt-1 text-sm font-medium tabular-nums text-slate-900">
-                {mergedTracking.freshness.last_received_at
-                  ? `${formatTime(mergedTracking.freshness.last_received_at)} · ${ageText(
-                      mergedTracking.freshness.last_received_at,
-                      view.read.evaluatedAt
-                    )}`
-                  : 'Chưa nhận'}
-              </dd>
-              <dd className="mt-1 text-xs text-slate-500">
-                Kiểm tra lúc{' '}
-                <span className="tabular-nums">{formatTime(view.read.evaluatedAt)}</span> (giờ Việt
-                Nam)
-              </dd>
-            </div>
-          </dl>
-
-          <div className="space-y-3 border-t border-slate-200 pt-4">
-            <h3 className="text-sm font-semibold text-slate-900">Lịch sử hành trình</h3>
-            <TrackingTimeline tracking={mergedTracking} />
-
-            {view.moreError ? (
-              <div
-                role="alert"
-                data-testid="waybill-load-more-error"
-                className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-900"
-              >
-                <p className="font-medium">{view.moreError.message}</p>
-                <CorrelationId value={view.moreError.correlationId} />
-              </div>
-            ) : null}
-
-            {view.hasMore ? (
-              <div>
-                <button
-                  type="button"
-                  data-testid="waybill-load-more"
-                  disabled={view.loadingMore}
-                  onClick={() => void handleLoadMore()}
-                  className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-900 hover:bg-slate-50 disabled:opacity-50"
-                >
-                  {view.loadingMore ? 'Đang tải thêm sự kiện…' : 'Tải thêm sự kiện cũ hơn'}
-                </button>
-              </div>
-            ) : null}
-          </div>
-
-          <CorrelationId value={view.read.correlationId} />
-        </section>
-      ) : null}
+          ) : null}
+        </DeliveryTimeline>
+      )}
     </div>
   );
 }
 
 export function WaybillTrackingPanel({ initialWaybill }: { initialWaybill?: string }) {
   return (
-    <SessionScreen
-      title="Tra cứu hành trình theo mã vận đơn"
-      intro="Xem trạng thái hiện tại, thời điểm cập nhật và lịch sử sự kiện từ hãng vận chuyển theo mã vận đơn của cửa hàng."
-    >
+    <SessionScreen title="Tra vận đơn" compact>
       {(token, onSessionInvalid) => (
         <WaybillTrackingContent
+          key={token}
           token={token}
           initialWaybill={initialWaybill}
           onSessionInvalid={onSessionInvalid}
