@@ -4,16 +4,19 @@ import { CanonicalApiException } from '../auth/auth.service';
 import { bulkFixture } from './bulk-fixture.test';
 
 test('AC-COM-03-06 replays a matching reservation through current user scope', async () => {
-  const { suspended, owner, batches, audits, execute } = bulkFixture();
+  const { suspended, staff, batches, audits, execute } = bulkFixture();
+  // A shop-wide manager, not the Owner: the system Owner is unscoped and never loses reach.
+  staff.store_scopes = ['*'];
+  staff.warehouse_scopes = ['*'];
   const key = { idempotency_key: 'replay' };
-  const first = await execute([suspended.id], key);
+  const first = await execute([suspended.id], key, staff);
   assert.equal(first.success_count, 1);
-  assert.deepEqual(await execute([suspended.id.toUpperCase(), suspended.id], key), first);
+  assert.deepEqual(await execute([suspended.id.toUpperCase(), suspended.id], key, staff), first);
   assert.equal(batches.length, 1);
   assert.equal(batches[0].status, 'COMPLETED');
   assert.deepEqual(batches[0].results, first);
-  owner.warehouse_scopes = [];
-  const restricted = await execute([suspended.id], key);
+  staff.warehouse_scopes = [];
+  const restricted = await execute([suspended.id], key, staff);
   assert.equal(restricted.results[0].error?.code, 'SCOPE_FORBIDDEN');
   assert.equal(restricted.results[0].data, undefined);
   assert.deepEqual(restricted.failed_ids, [suspended.id]);

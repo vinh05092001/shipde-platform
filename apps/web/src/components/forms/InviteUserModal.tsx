@@ -69,6 +69,18 @@ export function getGrantableRoles(actorRole?: string | null): GrantableRoleOptio
   return [];
 }
 
+/** Blank invite form; the role starts at the first role the actor may grant. */
+export function initialInviteForm(grantableRoles: readonly GrantableRoleOption[]) {
+  return {
+    channel: 'email' as 'email' | 'phone',
+    email: '',
+    phone: '',
+    role: (grantableRoles[0]?.value || 'OPS_CSKH') as GrantableRoleOption['value'],
+    storeScopeInput: '',
+    whScopeInput: '',
+  };
+}
+
 export function validateInviteForm(params: {
   channel: 'email' | 'phone';
   email: string;
@@ -114,6 +126,19 @@ export const InviteUserModal: React.FC<Props> = ({ isOpen, onClose, onUserInvite
   const effectiveRole = grantableRoles.some((r) => r.value === role)
     ? role
     : grantableRoles[0]?.value || 'OPS_CSKH';
+
+  // After a sent invitation the next one starts blank: no email, phone, role or scope carries over.
+  const resetForm = () => {
+    const initial = initialInviteForm(grantableRoles);
+    setChannel(initial.channel);
+    setEmail(initial.email);
+    setPhone(initial.phone);
+    setRole(initial.role);
+    setStoreScopeInput(initial.storeScopeInput);
+    setWhScopeInput(initial.whScopeInput);
+    setErrorMsg(null);
+    setFieldErrors({});
+  };
 
   if (!isOpen) return null;
 
@@ -175,6 +200,7 @@ export const InviteUserModal: React.FC<Props> = ({ isOpen, onClose, onUserInvite
         throw new Error(message);
       }
 
+      resetForm();
       onUserInvited(json.data);
       onClose();
     } catch (err: any) {
@@ -332,6 +358,10 @@ export const InviteUserModal: React.FC<Props> = ({ isOpen, onClose, onUserInvite
             {fieldErrors.role && (
               <p className="text-red-700 text-[11px] mt-1">{fieldErrors.role}</p>
             )}
+            <p className="text-[11px] text-slate-500 mt-1">
+              Vai trò Tài chính phê duyệt (Finance) chưa thể chọn khi mời; danh sách này chỉ gồm các
+              vai trò hệ thống cho phép gán.
+            </p>
             {!isOwner && (
               <p className="text-[11px] text-slate-500 mt-1 italic">
                 * Theo hạn mức phân quyền (BR-INV-01), bạn chỉ có thể mời thành viên với vai trò và

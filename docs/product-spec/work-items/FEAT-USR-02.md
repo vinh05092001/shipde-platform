@@ -259,3 +259,16 @@ Native verification on 2026-12-07: all 18 user lifecycle Supertest criteria pass
 - The scope editor lists active branches and warehouses returned by the session-authorized APIs. It uses the actor's grantable identifiers and retains assignments missing from the displayed pages. Toggling a wildcard on and back off restores the prior selection. Failed directory reads show an inline recovery action. If branch directory access is denied, staff managers can still grant only the branch identifiers or wildcard supplied by their own profile. The server continues to enforce the grant ceiling.
 - The suspend, activate and deactivate confirmation dialogs have a programmatic name, retain keyboard focus and return it to the opener. API and authorization policy stay unchanged.
 - Focused Chromium coverage exercises the existing list filters and writes, and opening the scope editor with real contract-shaped directory data.
+
+### Follow-up: user management QA fixes (09/12)
+
+UI QA as OWNER on main found eight user-management defects; this follow-up fixes them.
+
+- **Bulk scope rule (P1).** `POST /bulk-actions` on users failed every target whose store or warehouse scope list was empty with `SCOPE_FORBIDDEN`, even for the Owner. `apps/api/src/bulk/bulk-user.executor.ts` now applies the rule already used for bulk branches and warehouses (FEAT-COM-03 A4): the system Owner is unscoped and reaches every user of the shop; a `*` grant is shop-wide for that dimension (FEAT-ADM-03 D2) and also reaches users with an empty list; any other caller still needs an overlapping grant, so a scoped manager never acts on an unscoped user, and an empty caller grant reaches nobody. This supersedes the FEAT-COM-03 A2 D2 remark that an empty-scope user is outside every bulk caller's scope; `EMPTY_SCOPE_LIST` is unchanged.
+- **Bulk "Tạm dừng" (P1).** Verified, not changed: the users bulk contract has no `suspend` action, and `deactivate` on users is the suspension (status SUSPENDED, reason, session revocation). The label stays "Tạm dừng"; permanent disabling stays the per-row "Vô hiệu hóa" control. A code comment records this.
+- **Owner removal confirmation.** Saving the "Phân quyền" dialog with a change that removes OWNER (self or another owner) now shows a second step; the self case says owner access is lost immediately.
+- **Invite form reset.** After a sent invitation the form returns to blank values, so no scope carries into the next invite.
+- **FINANCE role.** The API cannot assign FINANCE as a base role (RoleEnum and the invite/PATCH validators accept OWNER, OPS_CSKH, WAREHOUSE, ACCOUNTANT), so it is not offered; a user whose role is outside the editable list is shown read-only and the dialog never sends a different role (previously it silently became OPS_CSKH).
+- **Table at 1366 px.** Identity and scope cells wrap within bounded widths, cell padding is tighter and the sticky actions column shows the "Phân quyền" button icon-only below 2xl, so the table fits or scrolls inside its card.
+- **Denied state.** Without staff management the page shows no invite button, header actions or invitations tab.
+- **Invitations badge.** The pending count is loaded up front with `GET /invitations?status=PENDING&limit=1` (`meta.total`); the badge is hidden until the count is known.
