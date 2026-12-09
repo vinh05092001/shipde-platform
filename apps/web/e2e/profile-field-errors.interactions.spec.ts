@@ -101,3 +101,42 @@ test('profile: an empty name is announced on the field and focused, and nothing 
   await expect(page.getByLabel('Số điện thoại')).toHaveAttribute('aria-invalid', 'true');
   expect(writes.get(page)).toEqual([]);
 });
+
+test('profile: saving a number with unsuccessful OTP delivery offers a retry', async ({ page }) => {
+  const phone = '0912334455';
+  await page.route(`${ORIGIN}/api/v1/me`, async (route) => {
+    if (route.request().method() !== 'PATCH') return route.fallback();
+    await route.fulfill({
+      json: {
+        data: {
+          id: 'u1',
+          phone,
+          phone_verified: false,
+          phone_verification_sent: false,
+        },
+      },
+    });
+  });
+  await open(page, 'profile');
+  await page.getByLabel('Số điện thoại').fill(phone);
+  await page.getByLabel(/Mật khẩu hiện tại/).fill('current-password');
+  await page.getByRole('button', { name: /Lưu thay đổi/ }).click();
+  await expect(page.getByText(/Chưa gửi được mã OTP/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Gửi lại mã' })).toBeVisible();
+  expect(writes.get(page)).toEqual(['PATCH /api/v1/me']);
+});
+
+test('profile: a new phone number asks for the current password before anything is saved', async ({
+  page,
+}) => {
+  // security-1208 review P1-2: a phone change needs re-authentication.
+  await open(page, 'profile');
+  await page.getByLabel('Số điện thoại').fill('0912334455');
+  const password = page.getByLabel(/Mật khẩu hiện tại/);
+  await expect(password).toBeVisible();
+  await page.getByRole('button', { name: /Lưu thay đổi/ }).click();
+  await expect(password).toHaveAttribute('aria-invalid', 'true');
+  await expect(password).toHaveAccessibleDescription('Nhập mật khẩu hiện tại để đổi số điện thoại');
+  await expect(password).toBeFocused();
+  expect(writes.get(page)).toEqual([]);
+});

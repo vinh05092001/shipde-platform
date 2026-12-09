@@ -782,6 +782,10 @@ export type UserPreferences = components['schemas']['UserPreferences'];
 export type GetMeResponse = components['schemas']['GetMeResponse'];
 export type UpdateMeRequest = components['schemas']['UpdateMeRequest'];
 export type UpdateMeResponse = components['schemas']['UpdateMeResponse'];
+export type VerifyMyPhoneRequest = components['schemas']['VerifyMyPhoneRequest'];
+export type VerifyMyPhoneResponse = components['schemas']['VerifyMyPhoneResponse'];
+export type MyPhoneVerificationSentResponse =
+  components['schemas']['MyPhoneVerificationSentResponse'];
 // FEAT-ADM-05 shop lifecycle
 export type ShopLifecycleState = components['schemas']['ShopLifecycleState'];
 export type ShopLifecycleReason = components['schemas']['ShopLifecycleReason'];

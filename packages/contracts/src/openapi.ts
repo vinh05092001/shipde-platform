@@ -1078,8 +1078,51 @@ export interface paths {
     delete?: never;
     options?: never;
     head?: never;
-    /** Update current authenticated user profile (FEAT-PRO-01) */
+    /**
+     * Update current authenticated user profile (FEAT-PRO-01)
+     * @description A phone change (security-1208 review P1-2) needs current_password, or MFA verified within the fresh window on this session (REAUTH_REQUIRED / INVALID_CURRENT_PASSWORD otherwise). The number is stored in the 0… form; +84… and 0… are the same number for uniqueness. The new number starts unverified (phone_verified false) so it cannot receive login or password-reset OTPs until POST /me/phone/verify confirms the code sent to it. The change revokes the user's other sessions and voids phone codes issued earlier, in the same transaction as the PROFILE_PHONE_CHANGED audit row. Sending the current number again is not a change.
+     */
     patch: operations['updateMe'];
+    trace?: never;
+  };
+  '/me/phone/verification': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Send an OTP to the caller's own unverified phone (FEAT-PRO-01, security-1208 P1-2)
+     * @description Voids earlier unconsumed verification codes and sends a new one. Same cooldown and hourly cap as resend-verification.
+     */
+    post: operations['requestMyPhoneVerification'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/me/phone/verify': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Confirm the OTP sent to the caller's own phone (FEAT-PRO-01, security-1208 P1-2)
+     * @description Sets phone_verified_at only if the phone is still the number the code was sent to, and writes a PROFILE_PHONE_VERIFIED audit row. Five wrong codes void the code.
+     */
+    post: operations['verifyMyPhone'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
     trace?: never;
   };
   '/me/preferences': {
@@ -14231,6 +14274,12 @@ export interface components {
       /** @description Returned by GET /me only. True when the user has an email address and it is verified. */
       readonly email_usable?: boolean;
       phone?: string | null;
+      /** @description True when the user has a phone and it is verified. An unverified phone receives no login or password-reset OTP. */
+      readonly phone_verified?: boolean;
+      /** @description Returned by PATCH /me only. True when the change sent an OTP to the new phone. */
+      readonly phone_verification_sent?: boolean;
+      /** @description Returned by PATCH /me only. Sessions signed out by a phone change. */
+      readonly other_sessions_revoked?: number;
       full_name: string;
       role: string;
       status?: string;
@@ -14278,9 +14327,31 @@ export interface components {
       /** Format: uuid */
       default_warehouse_id?: string | null;
       notification_preferences?: components['schemas']['NotificationPreferences'];
+      /** @description Required to change phone unless this session verified MFA within the fresh window. */
+      current_password?: string;
     };
     UpdateMeResponse: {
       data: components['schemas']['UserProfile'];
+      meta?: components['schemas']['Meta'];
+    };
+    VerifyMyPhoneRequest: {
+      otp: string;
+    };
+    VerifyMyPhoneResponse: {
+      data: {
+        phone: string;
+        phone_verified: boolean;
+      };
+      meta?: components['schemas']['Meta'];
+    };
+    MyPhoneVerificationSentResponse: {
+      data: {
+        /** @enum {string} */
+        status: 'SENT';
+        /** @enum {string} */
+        channel: 'phone';
+        cooldown_seconds: number;
+      };
       meta?: components['schemas']['Meta'];
     };
     GetPreferencesResponse: {
@@ -16966,10 +17037,74 @@ export interface operations {
       /** @description Validation error or invalid phone/timezone format */
       400: components['responses']['Error'];
       401: components['responses']['SessionInvalid'];
-      /** @description Privilege escalation denied or warehouse scope unauthorized */
+      /** @description Privilege escalation denied, warehouse scope unauthorized, REAUTH_REQUIRED or INVALID_CURRENT_PASSWORD */
       403: components['responses']['Error'];
       /** @description Phone number already exists */
       409: components['responses']['Error'];
+      /** @description Too many wrong current passwords */
+      429: components['responses']['Error'];
+    };
+  };
+  requestMyPhoneVerification: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Code sent */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['MyPhoneVerificationSentResponse'];
+        };
+      };
+      /** @description PHONE_MISSING */
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      /** @description PHONE_ALREADY_VERIFIED */
+      409: components['responses']['Error'];
+      /** @description RATE_LIMITED */
+      429: components['responses']['Error'];
+      /** @description Verification provider could not send the code */
+      503: components['responses']['Error'];
+    };
+  };
+  verifyMyPhone: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['VerifyMyPhoneRequest'];
+      };
+    };
+    responses: {
+      /** @description Phone verified */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['VerifyMyPhoneResponse'];
+        };
+      };
+      /** @description INVALID_INPUT, INVALID_OTP or PHONE_MISSING */
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      /** @description PHONE_ALREADY_VERIFIED or PHONE_CHANGED */
+      409: components['responses']['Error'];
+      /** @description OTP_EXPIRED or OTP_ALREADY_CONSUMED */
+      410: components['responses']['Error'];
+      /** @description RATE_LIMITED */
+      429: components['responses']['Error'];
     };
   };
   getMyPreferences: {
