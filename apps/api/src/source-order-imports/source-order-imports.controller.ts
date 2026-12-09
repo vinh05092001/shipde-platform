@@ -24,6 +24,7 @@ import { csvBodyError, type CsvBody } from './source-order-body-reader';
 import { profileSourceOrders } from './source-order-profile';
 import { stagingFileName } from './source-order-staging';
 import { SourceOrderStagingService, type StagingActor } from './source-order-staging.service';
+import { ShopLifecycleGuard } from '../shop-lifecycle/shop-lifecycle.guard';
 
 type ProfileEnvelope = components['schemas']['SourceOrderImportProfileEnvelope'];
 
@@ -63,6 +64,7 @@ export class SourceOrderImportsController {
   }
 
   /** A2: 201 for a new revision, 200 with the stored one when the same bytes were staged (D12). */
+  @UseGuards(ShopLifecycleGuard)
   @Post()
   @RequirePermissions(ORDER_CREATE)
   async stage(@Req() req: ShopRequest, @Res() res: Response) {

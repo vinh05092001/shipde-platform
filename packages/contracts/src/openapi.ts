@@ -379,7 +379,7 @@ export interface paths {
     put?: never;
     /**
      * Self-register new merchant and owner user (API-AUTH-REGISTER)
-     * @description Creates a new merchant tenant and its initial owner user in a single transaction in pending-verification status.
+     * @description Accepts a registration with email, phone, or both. Creates a pending owner and merchant in a single transaction only when all submitted contacts are available. For the same inputs, the response is 201 with the same body whether the contacts are new, pending, or already registered, with no account identifiers.
      */
     post: operations['register'];
     delete?: never;
@@ -626,7 +626,7 @@ export interface paths {
     put?: never;
     /**
      * Password login (API-AUTH-LOGIN, FEAT-AUTH-03)
-     * @description Authenticates with email/Vietnamese phone + password. Identical INVALID_CREDENTIALS response for unknown identifier or wrong password. Non-active statuses are rejected with distinct 403 codes (AUTH_PENDING_VERIFICATION, AUTH_ACCOUNT_SUSPENDED, AUTH_ACCOUNT_DISABLED, AUTH_INVITATION_PENDING). Rate limited per IP and per identifier.
+     * @description Authenticates with email/Vietnamese phone + password. Identical INVALID_CREDENTIALS response for unknown identifier or wrong password. Non-active statuses are rejected with distinct 403 codes (AUTH_PENDING_VERIFICATION, AUTH_ACCOUNT_SUSPENDED, AUTH_ACCOUNT_DISABLED, AUTH_INVITATION_PENDING). Rate limited per IP and per identifier. OWNER and PLATFORM_ADMIN accounts (shopless included) never get a password-only session: with an active MFA factor the answer is an MFA_REQUIRED challenge, without one it is 403 MFA_ENROLLMENT_REQUIRED carrying a 10-minute setup-scope token that reaches only MFA setup.
      */
     post: operations['login'];
     delete?: never;
@@ -1658,7 +1658,7 @@ export interface paths {
     };
     /**
      * Shop registry and account counts for platform administrators
-     * @description Shopless platform sessions only. Inclusive Asia/Ho_Chi_Minh calendar dates, up to 93 days. Weeks start on Monday. Only registration counts are windowed.
+     * @description Shopless platform sessions that passed MFA only (403 MFA_REQUIRED otherwise). Inclusive Asia/Ho_Chi_Minh calendar dates, up to 93 days. Weeks start on Monday. Only registration counts are windowed.
      */
     get: operations['getAdminOverview'];
     put?: never;
@@ -1689,6 +1689,65 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/admin/shops/{merchant_id}/security': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        merchant_id: string;
+      };
+      cookie?: never;
+    };
+    /** Read shop security settings and users (FEAT-ADM-07) */
+    get: operations['getShopSecurity'];
+    /** Change shop security settings with an audited reason */
+    put: operations['setShopSecurity'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/admin/shops/{merchant_id}/sessions/revoke': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        merchant_id: string;
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Force sign-out of every session of the shop, or of one user */
+    post: operations['revokeShopSessions'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/admin/shops/{merchant_id}/users/{user_id}/mfa-reset': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        merchant_id: string;
+        user_id: string;
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Reset a shop user's MFA, sign the user out and require enrollment */
+    post: operations['resetShopUserMfa'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/admin/shops': {
     parameters: {
       query?: never;
@@ -1696,12 +1755,15 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** List all shops (admin) (API-ADMIN-SHOP-LIST, FEAT-AUTH-02) */
+    /**
+     * List all shops (admin) (API-ADMIN-SHOP-LIST, FEAT-AUTH-02)
+     * @description Active, shopless platform administrator whose session passed MFA (403 MFA_REQUIRED otherwise).
+     */
     get: operations['listAdminShops'];
     put?: never;
     /**
      * Admin-created shop account (API-ADMIN-SHOP-CREATE, FEAT-AUTH-02)
-     * @description Platform operator provisions initial shop owner account without exposing public self-registration.
+     * @description Platform operator provisions initial shop owner account without exposing public self-registration. The operator's session must have passed MFA (403 MFA_REQUIRED otherwise).
      */
     post: operations['createAdminShop'];
     delete?: never;
@@ -2029,7 +2091,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description FEAT-CAR-04 A1. Authenticates a connected GHN account with its stored credential and records the outcome and the capabilities the probe exercised. Success moves TESTING to ACTIVE; a rejected credential or unreachable declared shop moves TESTING to INVALID; timeouts, provider outages and rate limits keep the state. The same Idempotency-Key replays the recorded result; reuse for another account or command returns 409 IDEMPOTENCY_CONFLICT. A new test of the same account within 30 seconds returns 429 CARRIER_TEST_RATE_LIMITED with Retry-After. Foreign, missing and out-of-scope accounts return the same 404. An environment without a configured provider endpoint returns 503 CARRIER_VERIFICATION_UNAVAILABLE and records nothing. */
+    /** @description FEAT-CAR-04 A1, FEAT-CAR-13. Authenticates a connected GHN account or, in live mode, a provisioned J&T account using a signed fee inquiry. Missing J&T platform credentials return 503 CARRIER_VERIFICATION_UNAVAILABLE with enterprise certification pending. Uses the account's stored credential and records the outcome and the capabilities the probe exercised. Success moves TESTING to ACTIVE; a rejected credential or unreachable declared shop moves TESTING to INVALID; timeouts, provider outages and rate limits keep the state. The same Idempotency-Key replays the recorded result; reuse for another account or command returns 409 IDEMPOTENCY_CONFLICT. A new test of the same account within 30 seconds returns 429 CARRIER_TEST_RATE_LIMITED with Retry-After. Foreign, missing and out-of-scope accounts return the same 404. An environment without a configured provider endpoint returns 503 CARRIER_VERIFICATION_UNAVAILABLE and records nothing. */
     post: operations['testCarrierAccount'];
     delete?: never;
     options?: never;
@@ -5675,6 +5737,32 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/admin/shops/{merchant_id}/lifecycle': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        merchant_id: string;
+      };
+      cookie?: never;
+    };
+    /**
+     * Read a shop's lifecycle state and change history (FEAT-ADM-05)
+     * @description Active, shopless PLATFORM_ADMIN with an MFA session only (403 MFA_REQUIRED otherwise). Returns the state, its version and the latest 20 history rows. RESTRICTED and SUSPENDED shops get 403 SHOP_RESTRICTED on new work (shipment create, update and cancel, bulk create, source-order imports, quotes, pickup requests and carrier-account connect). A CLOSED shop keeps only its owner for reads and export; other users get 403 SHOP_CLOSED at login and on every request.
+     */
+    get: operations['getShopLifecycle'];
+    /**
+     * Change a shop's lifecycle state with a reason and note (FEAT-ADM-05)
+     * @description Needs MFA assurance on the admin session (403 MFA_REQUIRED). The shop row is locked, the expected_version must match (409 VERSION_CONFLICT) and the immutable audit row is written in the same transaction. Repeating the current state changes nothing. REOPEN is only valid for a move to ACTIVE.
+     */
+    put: operations['setShopLifecycle'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/admin/finance/usage-preview': {
     parameters: {
       query?: never;
@@ -5682,7 +5770,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description Monthly recorded billing usage across all active shops for an active, shopless platform administrator. Authorization and totals share a repeatable-read snapshot. Private, no-store. */
+    /** @description Monthly recorded billing usage across all active shops for an active, shopless platform administrator whose session passed MFA (403 MFA_REQUIRED otherwise). Authorization and totals share a repeatable-read snapshot. Private, no-store. */
     get: operations['getAdminFinanceUsagePreview'];
     put?: never;
     post?: never;
@@ -5788,6 +5876,39 @@ export interface components {
       value: null;
       /** @constant */
       reason: 'SOURCE_ABSENT';
+    };
+    /** @enum {string} */
+    ShopLifecycleState: 'ACTIVE' | 'RESTRICTED' | 'SUSPENDED' | 'CLOSED';
+    /** @enum {string} */
+    ShopLifecycleReason: 'NON_PAYMENT' | 'ABUSE' | 'SHOP_REQUEST' | 'PLATFORM_REVIEW' | 'REOPEN';
+    ShopLifecycleCommand: {
+      state: components['schemas']['ShopLifecycleState'];
+      expected_version: number;
+      reason: components['schemas']['ShopLifecycleReason'];
+      note: string;
+    };
+    ShopLifecycleRecord: {
+      /** Format: uuid */
+      merchant_id: string;
+      shop_name: string;
+      state: components['schemas']['ShopLifecycleState'];
+      version: number;
+      history: {
+        version: number;
+        state: components['schemas']['ShopLifecycleState'];
+        previous_state: components['schemas']['ShopLifecycleState'] | null;
+        reason: components['schemas']['ShopLifecycleReason'] | null;
+        note: string | null;
+        actor_id: string | null;
+        /** Format: date-time */
+        changed_at: string;
+      }[];
+    };
+    ShopLifecycleResponse: {
+      data: components['schemas']['ShopLifecycleRecord'];
+      meta: {
+        correlation_id: string;
+      };
     };
     AdminFinanceUsage: {
       period: string;
@@ -6461,6 +6582,7 @@ export interface components {
           name: string;
           code: string;
           status: string;
+          lifecycle_state?: components['schemas']['ShopLifecycleState'];
           /** Format: date-time */
           created_at: string;
           user_count?: number;
@@ -6475,25 +6597,25 @@ export interface components {
       };
       meta?: components['schemas']['Meta'];
     };
-    RegisterRequest: {
-      merchant_name: string;
-      full_name: string;
-      /** Format: email */
-      email?: string;
-      phone?: string;
-      /** Format: password */
-      password: string;
-      terms_accepted: boolean;
-      terms_version: string;
-    };
+    /** @description At least one of email and phone is required. Both are accepted when valid. */
+    RegisterRequest:
+      | {
+          merchant_name: string;
+          full_name: string;
+          /** Format: email */
+          email?: string;
+          phone?: string;
+          /** Format: password */
+          password: string;
+          terms_accepted: boolean;
+          terms_version: string;
+        }
+      | unknown
+      | unknown;
     RegistrationResponse: {
       data: {
-        /** Format: uuid */
-        user_id: string;
-        /** Format: uuid */
-        merchant_id: string;
         /** @enum {string} */
-        status: 'PENDING_VERIFICATION' | 'ACTIVE';
+        status: 'PENDING_VERIFICATION';
         email?: string;
         phone?: string;
         message?: string;
@@ -6610,6 +6732,28 @@ export interface components {
       /** @description Email or Vietnamese phone number of the account. */
       identifier: string;
       otp: string;
+    };
+    ShopEntitlementCommand: {
+      enabled: boolean;
+      expected_version: number;
+      /** @enum {string} */
+      reason: 'SHOP_REQUEST' | 'PLATFORM_REVIEW';
+    };
+    ShopEntitlementResponse: {
+      data: {
+        /** Format: uuid */
+        merchant_id: string;
+        shop_name: string;
+        /** @enum {string} */
+        capability_id: 'CARRIER_PERFORMANCE_READ';
+        enabled: boolean;
+        /** @enum {string} */
+        source: 'default' | 'explicit';
+        version: number;
+      };
+      meta: {
+        correlation_id: string;
+      };
     };
     ShopInput: {
       name: string;
@@ -13503,23 +13647,54 @@ export interface components {
       scope: 'SHOP' | 'GRANTED';
       carriers: components['schemas']['CarrierPerformanceRow'][];
     };
-    ShopEntitlementCommand: {
-      enabled: boolean;
+    ShopChangeControl: {
       expected_version: number;
       /** @enum {string} */
-      reason: 'SHOP_REQUEST' | 'PLATFORM_REVIEW';
+      reason: 'SHOP_REQUEST' | 'SECURITY_INCIDENT' | 'ACCOUNT_RECOVERY' | 'PLATFORM_REVIEW';
+      note?: string | null;
     };
-    ShopEntitlementResponse: {
+    ShopSecuritySettingsCommand: {
+      require_mfa_all_staff: boolean;
+      expected_version: number;
+      /** @enum {string} */
+      reason: 'SHOP_REQUEST' | 'SECURITY_INCIDENT' | 'ACCOUNT_RECOVERY' | 'PLATFORM_REVIEW';
+      note?: string | null;
+    };
+    ShopSessionRevokeCommand: {
+      /**
+       * Format: uuid
+       * @description Omit to sign out every user of the shop
+       */
+      user_id?: string | null;
+      expected_version: number;
+      /** @enum {string} */
+      reason: 'SHOP_REQUEST' | 'SECURITY_INCIDENT' | 'ACCOUNT_RECOVERY' | 'PLATFORM_REVIEW';
+      note?: string | null;
+    };
+    ShopSecurityUser: {
+      /** Format: uuid */
+      user_id: string;
+      full_name: string;
+      role: string;
+      status: string;
+      mfa_active: boolean;
+      mfa_enrollment_required: boolean;
+      active_sessions: number;
+    };
+    ShopSecurityResponse: {
       data: {
         /** Format: uuid */
         merchant_id: string;
         shop_name: string;
-        /** @enum {string} */
-        capability_id: 'CARRIER_PERFORMANCE_READ';
-        enabled: boolean;
-        /** @enum {string} */
-        source: 'default' | 'explicit';
+        require_mfa_all_staff: boolean;
         version: number;
+        users_truncated: boolean;
+        users: components['schemas']['ShopSecurityUser'][];
+        outcome?: {
+          changed?: boolean;
+          revoked_sessions_count?: number;
+          factors_reset_count?: number;
+        };
       };
       meta: {
         correlation_id: string;
@@ -14124,6 +14299,7 @@ export interface components {
         /** Format: uuid */
         id?: string;
         name?: string;
+        lifecycle_state?: components['schemas']['ShopLifecycleState'];
       } | null;
       /** Format: date-time */
       created_at?: string;
@@ -15865,7 +16041,7 @@ export interface operations {
       };
     };
     responses: {
-      /** @description Registration initiated, pending verification */
+      /** @description Registration accepted with generic instructions */
       201: {
         headers: {
           [name: string]: unknown;
@@ -18100,6 +18276,129 @@ export interface operations {
       404: components['responses']['Error'];
       409: components['responses']['Error'];
       413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getShopSecurity: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        merchant_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Shop security state */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShopSecurityResponse'];
+        };
+      };
+      401: components['responses']['Error'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  setShopSecurity: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        merchant_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ShopSecuritySettingsCommand'];
+      };
+    };
+    responses: {
+      /** @description Shop security state after the change */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShopSecurityResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['Error'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  revokeShopSessions: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        merchant_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ShopSessionRevokeCommand'];
+      };
+    };
+    responses: {
+      /** @description Shop security state with the revoked session count */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShopSecurityResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['Error'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  resetShopUserMfa: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        merchant_id: string;
+        user_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ShopChangeControl'];
+      };
+    };
+    responses: {
+      /** @description Shop security state with the reset outcome */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShopSecurityResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['Error'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
       503: components['responses']['Error'];
     };
   };
@@ -26969,6 +27268,64 @@ export interface operations {
           'application/json': components['schemas']['ErrorResponse'];
         };
       };
+    };
+  };
+  getShopLifecycle: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        merchant_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Lifecycle state and history */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShopLifecycleResponse'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  setShopLifecycle: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        merchant_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ShopLifecycleCommand'];
+      };
+    };
+    responses: {
+      /** @description The committed lifecycle state */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShopLifecycleResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   getAdminFinanceUsagePreview: {
