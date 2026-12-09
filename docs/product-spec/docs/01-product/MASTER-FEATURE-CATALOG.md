@@ -36,6 +36,7 @@ All features below are in the target product. Build order is a dependency sequen
 | FEAT-COM-08 | Draft recovery | Preserve user input after timeout/session expiry |
 | FEAT-COM-09 | Notification center | In-app/email, unread, severity, dedupe and deep link |
 | FEAT-COM-10 | Email and OTP delivery | SMTP email and ZNS/SMS OTP adapters selected by configuration |
+| FEAT-COM-11 | Console visual consistency | One type and spacing scale, single-row tab bar and useful empty states |
 | FEAT-SUP-01 | Support requests | Context links, attachments, status and consented support access |
 
 ## 3. Carrier accounts and configuration

@@ -30,7 +30,7 @@ import { RateLimitService } from './rate-limit.service';
 import { hashPassword, verifyPassword } from './password.util';
 import { resolveAccessTokenSecret, signAccessToken } from './token.util';
 import { VERIFICATION_ADAPTER } from './auth.tokens';
-import type { IVerificationDeliveryAdapter } from '@shipde/contracts';
+import type { IVerificationDeliveryAdapter, VerificationMessage } from '@shipde/contracts';
 import { formatStructuredLog, type AppConfig } from '@shipde/config';
 import { APP_CONFIG } from '../config.token';
 import { RoleEnum } from '@prisma/client';
@@ -127,6 +127,11 @@ function mfaAuditCorrelationId(value?: string): string | null {
   return value?.length === 36 && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(value)
     ? value
     : null;
+}
+
+/** Roles that never receive a session without MFA (FEAT-AUTH-05, security review 09/12 P1-1). */
+export function isMfaRequiredRole(role: RoleEnum | string | null | undefined): boolean {
+  return role === RoleEnum.OWNER || role === RoleEnum.PLATFORM_ADMIN;
 }
 
 export interface CanonicalFieldError {
@@ -284,16 +289,16 @@ export class AuthService {
       );
     }
 
-    // Record IP registration attempt upfront to bound enumeration probing (BR-AUTH-07)
-    await this.rateLimitService.recordRegistrationAttempt(clientIp, undefined, undefined);
+    // Charge the submitted contacts consistently, regardless of account state.
+    await this.rateLimitService.recordRegistrationAttempt(clientIp, email, phone);
+
+    // Hash before the uniqueness check so new and existing identifiers cost the same time.
+    const passwordHash = await hashPassword(dto.password);
 
     // 3. Global Uniqueness Check (BR-AUTH-03)
     const existingUsers = await this.prisma.user.findMany({
       where: {
         OR: [...(email ? [{ email }] : []), ...(phone ? [{ phone }] : [])],
-      },
-      include: {
-        merchant: true,
       },
     });
 
@@ -309,7 +314,6 @@ export class AuthService {
     }
 
     // 5. Atomic Creation of Merchant and User with Merchant Code Collision Retry (BR-AUTH-01, BR-AUTH-02, BR-AUTH-10)
-    const passwordHash = await hashPassword(dto.password);
     let merchant: { id: string } | null = null;
     let user: {
       id: string;
@@ -392,11 +396,8 @@ export class AuthService {
       );
     }
 
-    // Record rate limit attempt for identifiers on successful creation
-    await this.rateLimitService.recordRegistrationAttempt(undefined, email, phone);
-
     // Issue tokens and dispatch
-    await this.issueAndSendVerification(user, email, phone, correlationId);
+    await this.issueAndSendVerification(user, email, phone, correlationId, true);
 
     // Audit log (BR-AUTH-09)
     await this.logAudit({
@@ -413,14 +414,25 @@ export class AuthService {
       ipAddress: this.hashIp(clientIp),
     });
 
+    return this.registrationAccepted(email, phone, correlationId);
+  }
+
+  /**
+   * Leak-scrape P1-2: every accepted registration (new, pending retry, or an identifier that already
+   * has an account) gets this same body, so the response never reveals whether an account exists.
+   * Only the identifiers the caller submitted are echoed back.
+   */
+  private registrationAccepted(
+    email: string | undefined,
+    phone: string | undefined,
+    correlationId: string
+  ) {
     return {
       data: {
-        user_id: user.id,
-        merchant_id: merchant.id,
         status: 'PENDING_VERIFICATION' as const,
-        email: user.email || undefined,
-        phone: user.phone || undefined,
-        message: 'Đăng ký thành công. Vui lòng xác thực tài khoản qua email hoặc số điện thoại.',
+        email,
+        phone,
+        message: 'Kiểm tra email hoặc tin nhắn để xem hướng dẫn tiếp theo.',
       },
       meta: {
         correlation_id: correlationId,
@@ -1309,18 +1321,16 @@ export class AuthService {
         );
       }
 
-      if (resetUser.merchant_id) {
-        await tx.mfaChallenge.updateMany({
-          where: {
-            user_id: tokenRecord.user_id,
-            merchant_id: resetUser.merchant_id,
-            purpose: PASSWORD_MFA_PURPOSE,
-            consumed_at: null,
-            invalidated_at: null,
-          },
-          data: { invalidated_at: new Date() },
-        });
-      }
+      await tx.mfaChallenge.updateMany({
+        where: {
+          user_id: tokenRecord.user_id,
+          merchant_id: resetUser.merchant_id,
+          purpose: PASSWORD_MFA_PURPOSE,
+          consumed_at: null,
+          invalidated_at: null,
+        },
+        data: { invalidated_at: new Date() },
+      });
       await tx.deviceSession.updateMany({
         where: { user_id: tokenRecord.user_id, status: 'ACTIVE' },
         data: {
@@ -1824,49 +1834,14 @@ export class AuthService {
 
     // FEAT-AUTH-05: Check MFA factor enrollment (AC-AUTH-05-06, AC-AUTH-05-12)
     const otpUser = tokenRecord.user;
-    const activeFactor = otpUser.merchant_id
-      ? await this.prisma.mfaFactor.findFirst({
-          where: { user_id: otpUser.id, merchant_id: otpUser.merchant_id, status: 'ACTIVE' },
-        })
-      : null;
-
+    const activeFactor = await this.findActiveMfaFactor(otpUser);
     if (activeFactor) {
       return this.issueMfaLoginChallenge(otpUser, activeFactor.id, correlationId, {
         method: 'OTP',
       });
     }
-
-    if (tokenRecord.user.role === RoleEnum.OWNER) {
-      const setupTtlSeconds = 600;
-      const secret = resolveAccessTokenSecret(this.config?.AUTH_TOKEN_SECRET);
-      const { token: setupToken } = signAccessToken(
-        {
-          sub: tokenRecord.user.id,
-          sid: 'mfa-setup-session',
-          mid: tokenRecord.user.merchant_id,
-          role: tokenRecord.user.role,
-          st: tokenRecord.user.status,
-          scope: 'setup',
-        },
-        secret,
-        setupTtlSeconds
-      );
-
-      throw new CanonicalApiException(
-        HttpStatus.FORBIDDEN,
-        'MFA_ENROLLMENT_REQUIRED',
-        'Tài khoản Chủ shop (Owner) bắt buộc phải hoàn thành thiết lập xác thực hai yếu tố (MFA)',
-        false,
-        'Vui lòng hoàn thành thiết lập MFA bằng mã token được cấp',
-        undefined,
-        undefined,
-        {
-          setup_token: setupToken,
-          access_token: setupToken,
-          expires_in: setupTtlSeconds,
-        }
-      );
-    }
+    // OWNER and PLATFORM_ADMIN never get a session without MFA (AC-AUTH-05-12).
+    if (isMfaRequiredRole(otpUser.role)) this.throwMfaEnrollmentRequired(otpUser);
 
     return this.createLoginSessionAndResponse(
       tokenRecord.user,
@@ -2011,50 +1986,15 @@ export class AuthService {
     await this.rateLimitService.resetLoginIdentifierFailures(normalized.stored);
 
     // FEAT-AUTH-05: Check MFA factor enrollment (AC-AUTH-05-05, AC-AUTH-05-12)
-    const activeFactor = user.merchant_id
-      ? await this.prisma.mfaFactor.findFirst({
-          where: { user_id: user.id, merchant_id: user.merchant_id, status: 'ACTIVE' },
-        })
-      : null;
-
+    const activeFactor = await this.findActiveMfaFactor(user);
     if (activeFactor) {
       return this.issueMfaLoginChallenge(user, activeFactor.id, correlationId, {
         method: 'PASSWORD',
         verifiedHash: user.password_hash,
       });
     }
-
-    if (user.role === RoleEnum.OWNER) {
-      const setupTtlSeconds = 600;
-      const secret = resolveAccessTokenSecret(this.config?.AUTH_TOKEN_SECRET);
-      const { token: setupToken } = signAccessToken(
-        {
-          sub: user.id,
-          sid: 'mfa-setup-session',
-          mid: user.merchant_id,
-          role: user.role,
-          st: user.status,
-          scope: 'setup',
-        },
-        secret,
-        setupTtlSeconds
-      );
-
-      throw new CanonicalApiException(
-        HttpStatus.FORBIDDEN,
-        'MFA_ENROLLMENT_REQUIRED',
-        'Tài khoản Chủ shop (Owner) bắt buộc phải hoàn thành thiết lập xác thực hai yếu tố (MFA)',
-        false,
-        'Vui lòng hoàn thành thiết lập MFA bằng mã token được cấp',
-        undefined,
-        undefined,
-        {
-          setup_token: setupToken,
-          access_token: setupToken,
-          expires_in: setupTtlSeconds,
-        }
-      );
-    }
+    // OWNER and PLATFORM_ADMIN never get a session without MFA (AC-AUTH-05-12).
+    if (isMfaRequiredRole(user.role)) this.throwMfaEnrollmentRequired(user);
 
     // Prior P1 #17: the password was checked outside any transaction. Lock the user row and
     // re-check that the hash (and status) are still the ones verified, then create the session in
@@ -2104,43 +2044,17 @@ export class AuthService {
     clientIp: string,
     correlationId: string
   ): Promise<{ data: Record<string, unknown>; meta: Record<string, unknown> } | null> {
-    const activeConflict = existingUsers.find(
-      (u) => u.status === 'active' || u.email_verified_at !== null || u.phone_verified_at !== null
-    );
+    if (existingUsers.length === 0) return null;
 
-    if (activeConflict) {
-      const conflictField = email && activeConflict.email === email ? 'email' : 'phone';
-      throw new CanonicalApiException(
-        HttpStatus.BAD_REQUEST,
-        'VALIDATION_ERROR',
-        `${conflictField === 'email' ? 'Email' : 'Số điện thoại'} đã được đăng ký trên hệ thống`,
-        false,
-        'Vui lòng đăng nhập hoặc sử dụng thông tin liên lạc khác',
-        [
-          {
-            field: conflictField,
-            code: 'DUPLICATE',
-            message: `${conflictField === 'email' ? 'Email' : 'Số điện thoại'} đã được đăng ký`,
-          },
-        ]
-      );
-    }
-
-    const pendingAccount = existingUsers.find((u) => u.status === 'pending_verification');
-
-    if (pendingAccount) {
-      await this.rateLimitService.recordRegistrationAttempt(
-        undefined,
-        pendingAccount.email || undefined,
-        pendingAccount.phone || undefined
-      );
-
-      await this.issueAndSendVerification(
-        pendingAccount,
-        pendingAccount.email || undefined,
-        pendingAccount.phone || undefined,
-        correlationId
-      );
+    const pendingAccount = existingUsers.length === 1 ? existingUsers[0] : undefined;
+    if (
+      pendingAccount?.status === 'pending_verification' &&
+      pendingAccount.email_verified_at === null &&
+      pendingAccount.phone_verified_at === null &&
+      (!email || pendingAccount.email === email) &&
+      (!phone || pendingAccount.phone === phone)
+    ) {
+      await this.issueAndSendVerification(pendingAccount, email, phone, correlationId, true);
 
       await this.logAudit({
         merchantId: pendingAccount.merchant_id,
@@ -2151,23 +2065,73 @@ export class AuthService {
         correlationId,
         ipAddress: this.hashIp(clientIp),
       });
-
-      return {
-        data: {
-          user_id: pendingAccount.id,
-          merchant_id: pendingAccount.merchant_id,
-          status: 'PENDING_VERIFICATION' as const,
-          email: pendingAccount.email || undefined,
-          phone: pendingAccount.phone || undefined,
-          message: 'Tài khoản đang chờ xác thực. Mã xác thực mới đã được gửi.',
-        },
-        meta: {
-          correlation_id: correlationId,
-        },
-      };
+    } else {
+      for (const account of existingUsers) {
+        if (account.status !== 'pending_verification') {
+          await this.notifyExistingAccount(account, email, phone);
+        }
+        await this.logAudit({
+          merchantId: account.merchant_id,
+          userId: account.id,
+          actor: this.hashIp(clientIp),
+          action: 'AUTH_REGISTER_EXISTING_ACCOUNT',
+          resource: `user:${account.id}`,
+          correlationId,
+          ipAddress: this.hashIp(clientIp),
+        });
+      }
     }
 
-    return null;
+    return this.registrationAccepted(email, phone, correlationId);
+  }
+
+  /** Sends "this identifier already has an account" to the owner's matching contact(s) only. */
+  private async notifyExistingAccount(
+    owner: { email: string | null; phone: string | null },
+    email: string | undefined,
+    phone: string | undefined
+  ): Promise<void> {
+    const link = `${(this.config?.FRONTEND_URL ?? '').replace(/\/$/, '')}/forgot-password`;
+    if (email && owner.email === email) {
+      await this.deliverQuietly({
+        channel: 'email',
+        recipient: email,
+        purpose: 'account_exists',
+        link,
+      });
+    }
+    if (phone && owner.phone === phone) {
+      await this.deliverQuietly({
+        channel: 'phone',
+        recipient: phone,
+        purpose: 'account_exists',
+        link,
+      });
+    }
+  }
+
+  /**
+   * Registration replies must not depend on delivery (security review P2-7): a provider error on
+   * any registration branch is logged (error class only) and the 201 stays the same.
+   */
+  private async deliverQuietly(message: Omit<VerificationMessage, 'sentAt'>): Promise<void> {
+    if (!this.deliveryAdapter) return;
+    try {
+      await this.deliveryAdapter.sendVerification(message);
+    } catch (error) {
+      console.error(
+        formatStructuredLog({
+          level: 'error',
+          service: 'api',
+          message: 'Registration delivery failed; reply unchanged',
+          metadata: {
+            channel: message.channel,
+            purpose: message.purpose ?? 'account_verification',
+            error: error instanceof Error ? error.constructor.name : typeof error,
+          },
+        })
+      );
+    }
   }
 
   /**
@@ -2381,8 +2345,11 @@ export class AuthService {
     user: { id: string; email: string | null; phone: string | null },
     email?: string,
     phone?: string,
-    correlationId?: string
+    correlationId?: string,
+    quiet = false
   ): Promise<void> {
+    const send = (message: Omit<VerificationMessage, 'sentAt'>) =>
+      quiet ? this.deliverQuietly(message) : this.deliveryAdapter?.sendVerification(message);
     if (email) {
       const rawEmailToken = randomBytes(32).toString('hex');
       const hashedToken = this.hashSecret(rawEmailToken);
@@ -2396,13 +2363,7 @@ export class AuthService {
         },
       });
 
-      if (this.deliveryAdapter) {
-        await this.deliveryAdapter.sendVerification({
-          channel: 'email',
-          recipient: email,
-          token: rawEmailToken,
-        });
-      }
+      await send({ channel: 'email', recipient: email, token: rawEmailToken });
     }
 
     if (phone) {
@@ -2422,14 +2383,7 @@ export class AuthService {
         },
       });
 
-      if (this.deliveryAdapter) {
-        await this.deliveryAdapter.sendVerification({
-          channel: 'phone',
-          recipient: phone,
-          otp: rawOtp,
-          token: rawPhoneToken,
-        });
-      }
+      await send({ channel: 'phone', recipient: phone, otp: rawOtp, token: rawPhoneToken });
     }
   }
 
@@ -2547,7 +2501,7 @@ export class AuthService {
       });
     }
 
-    const isRequired = role === RoleEnum.OWNER || role === 'OWNER';
+    const isRequired = isMfaRequiredRole(role);
 
     return {
       data: {
@@ -2560,13 +2514,61 @@ export class AuthService {
     };
   }
 
+  /** A shop user's factor carries the shop; a shopless PLATFORM_ADMIN's factor carries none. */
+  private findActiveMfaFactor(user: { id: string; merchant_id: string | null }) {
+    return this.prisma.mfaFactor.findFirst({
+      where: { user_id: user.id, merchant_id: user.merchant_id ?? null, status: 'ACTIVE' },
+      select: { id: true },
+    });
+  }
+
+  /** Bounded setup-only token (10 min) that reaches MFA enrollment and nothing else (BR-SESS-01). */
+  private throwMfaEnrollmentRequired(user: {
+    id: string;
+    merchant_id: string | null;
+    role: RoleEnum | string;
+    status: string;
+  }): never {
+    const setupTtlSeconds = 600;
+    const secret = resolveAccessTokenSecret(this.config?.AUTH_TOKEN_SECRET);
+    const { token: setupToken } = signAccessToken(
+      {
+        sub: user.id,
+        sid: 'mfa-setup-session',
+        mid: user.merchant_id,
+        role: user.role,
+        st: user.status,
+        scope: 'setup',
+      },
+      secret,
+      setupTtlSeconds
+    );
+    throw new CanonicalApiException(
+      HttpStatus.FORBIDDEN,
+      'MFA_ENROLLMENT_REQUIRED',
+      user.role === RoleEnum.PLATFORM_ADMIN
+        ? 'Tài khoản Quản trị viên nền tảng bắt buộc phải hoàn thành thiết lập xác thực hai yếu tố (MFA)'
+        : 'Tài khoản Chủ shop (Owner) bắt buộc phải hoàn thành thiết lập xác thực hai yếu tố (MFA)',
+      false,
+      'Vui lòng hoàn thành thiết lập MFA bằng mã token được cấp',
+      undefined,
+      undefined,
+      {
+        setup_token: setupToken,
+        access_token: setupToken,
+        expires_in: setupTtlSeconds,
+      }
+    );
+  }
+
   private async lockActiveMfaUser(
     tx: Prisma.TransactionClient,
     userId: string,
-    merchantId: string
+    merchantId: string | null
   ) {
+    // IS NOT DISTINCT FROM also matches the shopless PLATFORM_ADMIN (merchant_id NULL).
     const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM users
-      WHERE id = ${userId}::uuid AND merchant_id = ${merchantId}::uuid
+      WHERE id = ${userId}::uuid AND merchant_id IS NOT DISTINCT FROM ${merchantId}::uuid
         AND status IN ('active', 'ACTIVE')
       FOR NO KEY UPDATE`;
     return rows.length > 0;
@@ -2586,8 +2588,7 @@ export class AuthService {
       'FORBIDDEN',
       'Phiên đăng nhập không hợp lệ. Vui lòng đăng nhập lại.'
     );
-    const merchantId = user.merchant_id;
-    if (!merchantId) throw unavailable;
+    const merchantId = user.merchant_id ?? null;
     const scope = { user_id: user.id, merchant_id: merchantId };
     await this.prisma.$transaction(async (tx) => {
       // Serialize challenge creation with suspension and reset, which invalidate under this lock.
@@ -2624,7 +2625,7 @@ export class AuthService {
   private async assertMfaPasswordCurrent(
     tx: Prisma.TransactionClient,
     userId: string,
-    merchantId: string,
+    merchantId: string | null,
     verifiedHash: string
   ) {
     const unchangedCredential = await tx.user.findFirst({
@@ -2645,7 +2646,7 @@ export class AuthService {
    */
   async startMfaSetup(
     userId: string,
-    merchantId: string,
+    merchantId: string | null,
     dto: MfaSetupDto,
     clientIp: string,
     correlationId: string
@@ -2757,7 +2758,7 @@ export class AuthService {
    */
   async verifyMfaSetup(
     userId: string,
-    merchantId: string,
+    merchantId: string | null,
     dto: MfaSetupVerifyDto,
     clientIp: string,
     correlationId: string
@@ -2807,7 +2808,16 @@ export class AuthService {
         orderBy: { created_at: 'desc' },
         include: { user: { include: { merchant: true } } },
       });
-      if (!factor) {
+      // Password reset is serialized on the same user row. A reset after enrollment started
+      // invalidates the pending platform factor before it can issue an MFA session.
+      const resetAfterSetup =
+        factor && merchantId === null
+          ? await tx.passwordResetToken.findFirst({
+              where: { user_id: userId, consumed_at: { gte: factor.created_at } },
+              select: { id: true },
+            })
+          : null;
+      if (!factor || resetAfterSetup) {
         throw new CanonicalApiException(
           HttpStatus.BAD_REQUEST,
           'MFA_CHALLENGE_INVALID',
@@ -3073,7 +3083,8 @@ export class AuthService {
           last_accepted_step: bigint | null;
         }[]
       >`SELECT id, secret_ciphertext, last_accepted_step FROM mfa_factors
-        WHERE user_id = ${scope.user_id}::uuid AND merchant_id = ${scope.merchant_id}::uuid
+        WHERE user_id = ${scope.user_id}::uuid
+          AND merchant_id IS NOT DISTINCT FROM ${scope.merchant_id}::uuid
           AND status = 'ACTIVE' AND type = 'TOTP' AND created_at <= ${binding.created_at}
           AND (activated_at IS NULL OR activated_at <= ${binding.created_at})
         FOR NO KEY UPDATE`;
@@ -3224,7 +3235,7 @@ export class AuthService {
    */
   async regenerateRecoveryCodes(
     userId: string,
-    merchantId: string,
+    merchantId: string | null,
     dto: MfaRegenerateRecoveryCodesDto,
     clientIp: string,
     correlationId: string

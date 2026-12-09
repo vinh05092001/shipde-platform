@@ -52,7 +52,13 @@ export type VerificationChannel = (typeof VerificationChannel)[keyof typeof Veri
 export interface VerificationMessage {
   channel: 'email' | 'phone';
   recipient: string;
-  purpose?: 'account_verification' | 'password_reset' | 'invitation' | 'login_otp';
+  /** `account_exists`: a registration used this identifier; tells the real owner (no token). */
+  purpose?:
+    | 'account_verification'
+    | 'password_reset'
+    | 'invitation'
+    | 'account_exists'
+    | 'login_otp';
   link?: string;
   token?: string;
   otp?: string;
@@ -429,6 +435,8 @@ export const MfaErrorCode = {
   MFA_CODE_INVALID: 'MFA_CODE_INVALID',
   MFA_RECOVERY_CODE_INVALID: 'MFA_RECOVERY_CODE_INVALID',
   MFA_FRESH_AUTH_REQUIRED: 'MFA_FRESH_AUTH_REQUIRED',
+  /** Admin route reached with a platform-admin session that has not passed MFA. */
+  MFA_REQUIRED: 'MFA_REQUIRED',
   IDEMPOTENCY_CONFLICT: 'IDEMPOTENCY_CONFLICT',
 } as const;
 

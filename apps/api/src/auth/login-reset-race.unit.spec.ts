@@ -17,7 +17,8 @@ before(async () => {
 
 function service(
   lockedRow: { password_hash: string; status: string } | undefined,
-  enrolled = false
+  enrolled = false,
+  platformAdmin = false
 ) {
   const outside: string[] = [];
   const inside: string[] = [];
@@ -25,24 +26,26 @@ function service(
   const locks: string[] = [];
   const user = {
     id: '11111111-1111-4111-8111-111111111111',
-    merchant_id: '22222222-2222-4222-8222-222222222222',
+    merchant_id: platformAdmin ? null : '22222222-2222-4222-8222-222222222222',
     full_name: 'Fixture',
     email: 'race@example.test',
     phone: null,
-    role: 'OPS_CSKH',
+    role: platformAdmin ? 'PLATFORM_ADMIN' : 'OPS_CSKH',
     status: 'active',
     password_hash: oldHash,
     email_verified_at: new Date(),
     phone_verified_at: null,
     created_at: new Date(),
-    merchant: { id: 'm', name: 'Shop', code: 'S', status: 'active', created_at: new Date() },
+    merchant: platformAdmin
+      ? null
+      : { id: 'm', name: 'Shop', code: 'S', status: 'active', created_at: new Date() },
   };
   const factor = enrolled ? { id: 'fixture-factor' } : null;
   type Challenge = {
     challenge_hash: string;
     purpose: string;
     user_id: string;
-    merchant_id: string;
+    merchant_id: string | null;
     consumed_at: Date | null;
     invalidated_at: Date | null;
   };
@@ -56,7 +59,7 @@ function service(
       findFirst: async ({
         where,
       }: {
-        where: { id: string; merchant_id: string; password_hash: string };
+        where: { id: string; merchant_id: string | null; password_hash: string };
       }) =>
         where.id === user.id &&
         where.merchant_id === user.merchant_id &&
@@ -239,4 +242,17 @@ it('a password reset invalidates the pending challenge in the password and sessi
   );
   assert.ok(!s.inside.includes('session'));
   assert.deepEqual(s.outside, []);
+});
+
+it('a password reset invalidates a shopless admin challenge under the same user lock', async () => {
+  const s = service({ password_hash: oldHash, status: 'active' }, true, true);
+  const reply = await s.login();
+  assert.ok(reply.data.status === 'MFA_REQUIRED');
+  const [passwordChallenge] = s.challenges;
+  assert.equal(passwordChallenge.merchant_id, null);
+
+  await s.reset();
+
+  assert.ok(passwordChallenge.invalidated_at instanceof Date);
+  assert.deepEqual(s.transactions[1].sort(), ['invalidate', 'password', 'revoke']);
 });
