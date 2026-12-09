@@ -29,7 +29,7 @@ export function ShipmentCancelPage({ shipmentId }: { shipmentId: string }) {
           notFound={
             <NotFoundPanel
               message="Không tìm thấy vận đơn này trong cửa hàng của bạn."
-              back={{ href: '/shipments', label: 'Về danh sách vận đơn' }}
+              back={{ href: '/shipments', label: 'Về tra cứu vận đơn' }}
             />
           }
         >

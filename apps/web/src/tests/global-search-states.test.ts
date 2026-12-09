@@ -393,7 +393,7 @@ async function runGlobalSearchTestSuite() {
   console.log('🧪 13. Testing RESULT ACTIVATION & RECORD SELECTION (Finding 2)...');
 
   // 13a (09/12): the sample shipment list that highlighted activated orders was removed; ORDER
-  // results open the live order screen (13f) and `/?view=shipments` opens the real `/orders` list.
+  // results open the live order screen (13f) and `/?view=shipments` opens the shipment section.
 
   // 13b–13e (event audit 08/12): the sample exceptions, claims and reconciliation tabs were
   // removed; case, claim, batch and transaction results open their live screens (13f).
