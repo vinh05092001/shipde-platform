@@ -1,0 +1,312 @@
+'use client';
+
+import Image from 'next/image';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { PrepaidOffer, RenewalIntent, RenewalOverview } from '@shipde/contracts';
+import { beginLedgerSession } from '@/features/cod-ledger/session-end';
+import type { SessionInvalid } from '@/features/cod-ledger/SessionScreen';
+import { formatVnd } from '@/features/finding-cases/case-labels';
+
+const base = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001') + '/api/v1/billing/';
+const vnDate = (iso: string) =>
+  new Date(iso).toLocaleString('vi-VN', {
+    dateStyle: 'short',
+    timeStyle: 'short',
+    timeZone: 'Asia/Ho_Chi_Minh',
+  });
+const states = {
+  ACTIVE: 'Đang hoạt động',
+  GRACE: 'Đang trong thời gian ân hạn. Hãy gia hạn gói.',
+  EXPIRED: 'Gói đã hết hạn. Hãy chọn kỳ mới.',
+};
+const outcomes = {
+  PENDING: 'Đang chờ thanh toán',
+  PAID: 'Đã nhận thanh toán và gia hạn gói.',
+  MISMATCH: 'Số tiền chưa khớp. Vui lòng liên hệ bộ phận thanh toán.',
+  EXPIRED: 'Yêu cầu đã hết hạn. Hãy tạo yêu cầu mới.',
+};
+
+export function RenewalSummary({ overview }: { overview: RenewalOverview }) {
+  const current = overview.current;
+  return (
+    <>
+      {current ? (
+        <div>
+          <strong>{current.plan_name}</strong>
+          <p>
+            {vnDate(current.period_start)} – {vnDate(current.period_end)}
+          </p>
+          <p
+            role="status"
+            className={current.status !== 'ACTIVE' ? 'font-semibold text-(--status-warn-text)' : ''}
+          >
+            {states[current.status]}
+          </p>
+        </div>
+      ) : (
+        <p>Chưa có gói trả trước. Chọn gói và kỳ hạn bên dưới.</p>
+      )}
+      <details>
+        <summary className="cursor-pointer font-medium">
+          Lịch sử thanh toán ({overview.history.length} gần nhất)
+        </summary>
+        {overview.history.length ? (
+          <ul className="divide-y">
+            {overview.history.map((p) => (
+              <li key={p.id} className="flex flex-wrap justify-between gap-2 py-2">
+                <span>
+                  {vnDate(p.paid_at)} · <code>{p.payment_code}</code>
+                </span>
+                <span className="tabular-nums">{formatVnd(p.amount_vnd)}</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p>Chưa ghi nhận khoản thanh toán.</p>
+        )}
+      </details>
+    </>
+  );
+}
+
+export function RenewalPanel({
+  token,
+  onSessionInvalid,
+}: {
+  token: string;
+  onSessionInvalid: SessionInvalid;
+}) {
+  const [offers, setOffers] = useState<PrepaidOffer[]>([]);
+  const [overview, setOverview] = useState<RenewalOverview | null>(null);
+  const [intent, setIntent] = useState<RenewalIntent | null>(null);
+  const [choice, setChoice] = useState('');
+  const [error, setError] = useState('');
+  const [denied, setDenied] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [qr, setQr] = useState('');
+  const [copy, setCopy] = useState('');
+  const [reload, setReload] = useState(0);
+  const sending = useRef(false);
+  const call = useCallback(
+    async <T,>(path: string, signal?: AbortSignal, price?: string): Promise<T> => {
+      const session = beginLedgerSession(token);
+      const res = await fetch(base + path, {
+        method: price ? 'POST' : 'GET',
+        cache: 'no-store',
+        signal,
+        headers: {
+          Authorization: 'Bearer ' + token,
+          ...(price && { 'Content-Type': 'application/json' }),
+        },
+        ...(price && { body: JSON.stringify({ price_id: price }) }),
+      });
+      if (res.status === 401) onSessionInvalid(session, res.headers.get('x-correlation-id'));
+      if (res.status === 403) setDenied(true);
+      if (!res.ok) throw new Error('billing');
+      return (await res.json()).data;
+    },
+    [token, onSessionInvalid]
+  );
+
+  useEffect(() => {
+    const ctrl = new AbortController();
+    Promise.all([
+      call<PrepaidOffer[]>('plans', ctrl.signal),
+      call<RenewalOverview>('subscription', ctrl.signal),
+    ])
+      .then(([prices, summary]) => {
+        if (ctrl.signal.aborted) return;
+        setOffers(prices);
+        setOverview(summary);
+        setIntent(summary.pending);
+        setError('');
+      })
+      .catch(() => {
+        if (!ctrl.signal.aborted)
+          setError('Chưa tải được gói và lịch sử thanh toán. Vui lòng tải lại.');
+      });
+    return () => ctrl.abort();
+  }, [call, reload]);
+
+  const pendingId = !denied && intent?.status === 'PENDING' ? intent.id : null;
+  useEffect(() => {
+    if (!pendingId) return;
+    const ctrl = new AbortController();
+    const path = 'payment-intents/' + pendingId;
+    let timer: ReturnType<typeof setTimeout>;
+    setQr('');
+    setCopy('');
+    call<string>(path + '/qr', ctrl.signal)
+      .then((src) => {
+        if (!ctrl.signal.aborted) setQr(src);
+      })
+      .catch(() => {
+        if (!ctrl.signal.aborted) setQr('failed');
+      });
+    async function poll() {
+      try {
+        const result = await call<RenewalIntent>(path, ctrl.signal);
+        if (ctrl.signal.aborted) return;
+        if (result.status === 'PAID') {
+          const updated = await call<RenewalOverview>('subscription', ctrl.signal);
+          if (ctrl.signal.aborted) return;
+          setOverview(updated);
+        }
+        setIntent(result);
+        setError('');
+        if (result.status !== 'PENDING') return;
+      } catch {
+        if (ctrl.signal.aborted) return;
+        setError('Chưa kiểm tra được giao dịch. Hệ thống sẽ thử lại. Nếu đã chuyển, vui lòng chờ.');
+      }
+      timer = setTimeout(poll, 5000);
+    }
+    timer = setTimeout(poll, 5000);
+    return () => {
+      ctrl.abort();
+      clearTimeout(timer);
+    };
+  }, [pendingId, call]);
+
+  const price = offers.find((p) => p.id === choice) ?? offers[0];
+  async function pay() {
+    if (!price || sending.current || denied) return;
+    sending.current = true;
+    setBusy(true);
+    try {
+      const result = await call<RenewalIntent>('payment-intents', undefined, price.id);
+      setIntent(result);
+      setError('');
+    } catch {
+      setOverview(null);
+      setError(
+        'Chưa xác định được yêu cầu thanh toán. Tải lại để kiểm tra trước khi tạo yêu cầu khác.'
+      );
+    } finally {
+      sending.current = false;
+      setBusy(false);
+    }
+  }
+  const bank = intent?.bank;
+  return (
+    <section aria-labelledby="renewal-title" className="modern-card min-w-0 space-y-4 p-4 sm:p-6">
+      <h2 id="renewal-title" className="text-xl font-semibold">
+        Gói cước và gia hạn
+      </h2>
+      {denied ? (
+        <p role="alert">Bạn cần quyền thanh toán trên toàn cửa hàng để xem và gia hạn gói.</p>
+      ) : (
+        <>
+          {error && (
+            <div role="alert">
+              {error}{' '}
+              {!pendingId && (
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => setReload((n) => n + 1)}
+                >
+                  Tải lại thông tin
+                </button>
+              )}
+            </div>
+          )}
+          {!overview && !error && <p role="status">Đang tải thông tin gói…</p>}
+          {overview && (
+            <>
+              <RenewalSummary overview={overview} />
+              {price && !pendingId ? (
+                <div className="space-y-2">
+                  <label htmlFor="renewal-price" className="block font-medium">
+                    Gói và kỳ hạn
+                  </label>
+                  <select
+                    id="renewal-price"
+                    className="w-full max-w-md rounded border p-2"
+                    value={price.id}
+                    disabled={busy}
+                    onChange={(e) => setChoice(e.target.value)}
+                  >
+                    {offers.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.plan_name} · {p.term_months} tháng
+                      </option>
+                    ))}
+                  </select>
+                  <p className="tabular-nums">
+                    Giá gói {formatVnd(price.net_vnd)} ·{' '}
+                    {price.vat_treatment === 'KCT'
+                      ? 'Không chịu thuế GTGT'
+                      : 'VAT ' + price.vat_treatment.slice(3) + '%'}{' '}
+                    · Tiền thuế {formatVnd(price.amount_vnd - price.net_vnd)}
+                  </p>
+                  <p className="font-semibold tabular-nums">
+                    Tổng thanh toán {formatVnd(price.amount_vnd)}
+                  </p>
+                  <button type="button" className="btn-primary" disabled={busy} onClick={pay}>
+                    {busy ? 'Đang tạo yêu cầu…' : 'Thanh toán'}
+                  </button>
+                </div>
+              ) : (
+                !price && <p>Chưa có gói mở bán.</p>
+              )}
+              {intent && (
+                <div className="space-y-2 border-t pt-3">
+                  <p role="status" className="font-semibold">
+                    {outcomes[intent.status]}
+                  </p>
+                  {pendingId && bank && new Date(intent.expires_at).getTime() > Date.now() && (
+                    <>
+                      {qr && qr !== 'failed' ? (
+                        <Image
+                          unoptimized
+                          src={qr}
+                          width={260}
+                          height={260}
+                          alt="VietQR để thanh toán gói đã chọn"
+                          className="h-auto max-w-full"
+                        />
+                      ) : (
+                        <p>
+                          {qr === 'failed'
+                            ? 'Chưa tải được VietQR. Bạn có thể chuyển khoản theo thông tin bên dưới.'
+                            : 'Đang tải VietQR…'}
+                        </p>
+                      )}
+                      <p>
+                        Ngân hàng (BIN) {bank.bin} · Số tài khoản <strong>{bank.account}</strong>
+                      </p>
+                      <p className="break-words">Chủ tài khoản {bank.name}</p>
+                      <p className="tabular-nums">
+                        Số tiền <strong>{formatVnd(intent.amount_vnd)}</strong>
+                      </p>
+                      <p>
+                        Nội dung chuyển khoản <code>{intent.payment_code}</code>
+                      </p>
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={async () => {
+                          try {
+                            await navigator.clipboard.writeText(intent.payment_code);
+                            setCopy('Đã sao chép nội dung.');
+                          } catch {
+                            setCopy('Hãy chọn và sao chép mã hiển thị ở trên.');
+                          }
+                        }}
+                      >
+                        Sao chép nội dung
+                      </button>
+                      <span role="status">{copy}</span>
+                      <p>Chuyển trước {vnDate(intent.expires_at)} (giờ Việt Nam).</p>
+                    </>
+                  )}
+                </div>
+              )}
+            </>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
