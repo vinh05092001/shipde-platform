@@ -44,6 +44,11 @@ function EffectiveRateContent({
   const [dateValue, setDateValue] = useState('2026-12-06');
   const [atValue, setAtValue] = useState('2026-12-05T17:00:00Z');
   const [formError, setFormError] = useState<string | null>(null);
+  const [errorField, setErrorField] = useState<string | null>(null);
+  const invalidProps = (field: string) =>
+    errorField === field
+      ? { 'aria-invalid': true as const, 'aria-describedby': 'eff-rate-form-error' }
+      : {};
   const [view, setView] = useState<ViewState>({ kind: 'idle' });
 
   const lastQueryRef = useRef<EffectiveRateQuery | null>(null);
@@ -91,6 +96,7 @@ function EffectiveRateContent({
     (e?: React.FormEvent) => {
       if (e) e.preventDefault();
       setFormError(null);
+      setErrorField(null);
       const built = buildEffectiveRateQuery({
         carrierAccountId,
         serviceCode,
@@ -99,6 +105,16 @@ function EffectiveRateContent({
       });
       if ('error' in built) {
         setFormError(built.error);
+        // The validator checks account, then service code, then the date or instant.
+        const field = built.error.startsWith('Mã tài khoản')
+          ? 'eff-rate-account'
+          : built.error.startsWith('Mã dịch vụ')
+            ? 'eff-rate-service'
+            : basis === 'date'
+              ? 'eff-rate-date'
+              : 'eff-rate-at';
+        setErrorField(field);
+        document.getElementById(field)?.focus();
         return;
       }
       void runLookup(built.query);
@@ -141,9 +157,13 @@ function EffectiveRateContent({
               </label>
               <input
                 id="eff-rate-account"
+                {...invalidProps('eff-rate-account')}
                 type="text"
                 value={carrierAccountId}
-                onChange={(e) => setCarrierAccountId(e.target.value)}
+                onChange={(e) => {
+                  setCarrierAccountId(e.target.value);
+                  if (errorField === 'eff-rate-account') setErrorField(null);
+                }}
                 placeholder="11111111-1111-4111-8111-111111111111"
                 className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
               />
@@ -158,9 +178,13 @@ function EffectiveRateContent({
               </label>
               <input
                 id="eff-rate-service"
+                {...invalidProps('eff-rate-service')}
                 type="text"
                 value={serviceCode}
-                onChange={(e) => setServiceCode(e.target.value)}
+                onChange={(e) => {
+                  setServiceCode(e.target.value);
+                  if (errorField === 'eff-rate-service') setErrorField(null);
+                }}
                 placeholder="STANDARD"
                 className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm text-slate-900"
               />
@@ -199,9 +223,13 @@ function EffectiveRateContent({
                 </label>
                 <input
                   id="eff-rate-date"
+                  {...invalidProps('eff-rate-date')}
                   type="text"
                   value={dateValue}
-                  onChange={(e) => setDateValue(e.target.value)}
+                  onChange={(e) => {
+                    setDateValue(e.target.value);
+                    if (errorField === 'eff-rate-date') setErrorField(null);
+                  }}
                   className="mt-1 block w-full max-w-xs rounded-lg border border-slate-300 px-3 py-1.5 font-mono text-sm text-slate-900"
                 />
               </div>
@@ -212,9 +240,13 @@ function EffectiveRateContent({
                 </label>
                 <input
                   id="eff-rate-at"
+                  {...invalidProps('eff-rate-at')}
                   type="text"
                   value={atValue}
-                  onChange={(e) => setAtValue(e.target.value)}
+                  onChange={(e) => {
+                    setAtValue(e.target.value);
+                    if (errorField === 'eff-rate-at') setErrorField(null);
+                  }}
                   className="mt-1 block w-full max-w-md rounded-lg border border-slate-300 px-3 py-1.5 font-mono text-sm text-slate-900"
                 />
               </div>
@@ -222,7 +254,7 @@ function EffectiveRateContent({
           </fieldset>
 
           {formError ? (
-            <p role="alert" className="text-sm font-medium text-rose-700">
+            <p id="eff-rate-form-error" role="alert" className="text-sm font-medium text-rose-700">
               {formError}
             </p>
           ) : null}
