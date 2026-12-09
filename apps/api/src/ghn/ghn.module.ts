@@ -39,6 +39,35 @@ import {
   GhnUpdateGateway,
 } from './ghn-gateways';
 
+/**
+ * FEAT-CAR-10 D6, extended to J&T by FEAT-CAR-13 D7: a live carrier label document stays off until
+ * FEAT-LBL-01 Slice C ships the screen that shows a CARRIER answer and its permission tests pass.
+ * While off, the label port binds the unconfirmed gateway, never asks GHN or J&T and the read serves
+ * the SHIPDE_NORMALIZED label the web decoder accepts.
+ */
+export const CARRIER_LABEL_DOCUMENT_ACTIVE: boolean = false;
+
+/** The GHN label port for live mode: GHN only when the document switch is on, otherwise unconfirmed. */
+export function ghnLabelGateway(client: GhnClient | null, active = CARRIER_LABEL_DOCUMENT_ACTIVE) {
+  return client && active ? new GhnLabelGateway(client) : new UnconfirmedLabelGateway();
+}
+
+/** The label port for live mode: dispatches GHN and J&T by carrier only when the switch is on. */
+export function carrierLabelGateway(
+  ghn: GhnClient | null,
+  jt: JtClient | null,
+  active = CARRIER_LABEL_DOCUMENT_ACTIVE
+): CarrierLabelGateway {
+  if (!ghn || !jt || !active) return new UnconfirmedLabelGateway();
+  const ghnLabel = new GhnLabelGateway(ghn);
+  const jtLabel = new JtGateways(jt);
+  return {
+    supportsLabel: (code) => (code === 'JT' ? jt.configured : ghnLabel.supportsLabel(code)),
+    getLabel: (r, signal) =>
+      r.carrier_code === 'JT' ? jtLabel.label(r, signal) : ghnLabel.getLabel(r, signal),
+  };
+}
+
 function binding<T>(
   provide: symbol,
   live: (ghn: GhnClient, jt: JtGateways) => T,
@@ -139,18 +168,11 @@ function binding<T>(
       (client) => new GhnUpdateGateway(client),
       UnconfirmedCarrierUpdateGateway
     ),
-    binding<CarrierLabelGateway>(
-      CARRIER_LABEL_GATEWAY,
-      (client, jt) => {
-        const ghn = new GhnLabelGateway(client);
-        return {
-          supportsLabel: (code) => (code === 'JT' ? jt.client.configured : ghn.supportsLabel(code)),
-          getLabel: (r, signal) =>
-            r.carrier_code === 'JT' ? jt.label(r, signal) : ghn.getLabel(r, signal),
-        };
-      },
-      UnconfirmedLabelGateway
-    ),
+    {
+      provide: CARRIER_LABEL_GATEWAY,
+      inject: [GhnClient, JtClient],
+      useFactory: (ghn: GhnClient | null, jt: JtClient | null) => carrierLabelGateway(ghn, jt),
+    },
   ],
   exports: [
     JtClient,

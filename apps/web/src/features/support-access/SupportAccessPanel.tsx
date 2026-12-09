@@ -14,10 +14,13 @@ import {
   parseDurationHours,
   revokeActiveSupportAccess,
   SUPPORT_PURPOSES,
+  SUPPORT_SCOPES,
   SupportAccessError,
   type SupportAccessFailureKind,
   type SupportAccessPurpose,
+  type SupportAccessScope,
 } from './support-access-api';
+import { SupportRequestLog } from './SupportRequestLog';
 
 const PURPOSE_LABELS: Record<SupportAccessPurpose, { label: string; description: string }> = {
   SUPPORT_REQUEST: {
@@ -35,6 +38,18 @@ const PURPOSE_LABELS: Record<SupportAccessPurpose, { label: string; description:
   CARRIER_CONNECTION: {
     label: 'Hỗ trợ kết nối đơn vị vận chuyển',
     description: 'Kiểm tra kết nối tài khoản hãng vận chuyển và năng lực API.',
+  },
+};
+
+/** FEAT-SEC-02 D9: read-only is the default; writes need the owner's explicit choice. */
+const SCOPE_LABELS: Record<SupportAccessScope, { label: string; description: string }> = {
+  READ_ONLY: {
+    label: 'Chỉ xem (mặc định)',
+    description: 'Nhân viên hỗ trợ chỉ xem được dữ liệu; mọi thao tác thay đổi đều bị chặn.',
+  },
+  READ_WRITE: {
+    label: 'Xem và thay đổi',
+    description: 'Cho phép nhân viên hỗ trợ thay đổi dữ liệu trong thời hạn cấp quyền.',
   },
 };
 
@@ -71,6 +86,7 @@ export function SupportAccessPanel({
 }) {
   const [purpose, setPurpose] = useState<SupportAccessPurpose>('SUPPORT_REQUEST');
   const [durationRaw, setDurationRaw] = useState('24');
+  const [scope, setScope] = useState<SupportAccessScope>('READ_ONLY');
   const [busyAction, setBusyAction] = useState<'grant' | 'revoke' | null>(null);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [history, setHistory] = useState<SupportAccessGrant[]>([]);
@@ -101,11 +117,12 @@ export function SupportAccessPanel({
     try {
       const res = await grantSupportAccess(
         token,
-        { purpose, duration_hours: parsedDuration },
+        { purpose, duration_hours: parsedDuration, scope },
         controller.signal
       );
       if (controller.signal.aborted || !isCurrentSession(session)) return;
       setHistory((prev) => [res.grant, ...prev.filter((item) => item.id !== res.grant.id)]);
+      setScope('READ_ONLY');
       setFeedback({
         tone: 'success',
         message: `Đã cấp quyền truy cập hỗ trợ (${PURPOSE_LABELS[res.grant.purpose].label}) đến ${formatDateTime(res.grant.expires_at)}.`,
@@ -313,6 +330,28 @@ export function SupportAccessPanel({
             )}
           </div>
 
+          <fieldset className="space-y-1.5" disabled={locked}>
+            <legend className="text-sm font-semibold">Phạm vi quyền</legend>
+            {SUPPORT_SCOPES.map((code) => (
+              <label key={code} className="flex items-start gap-2 text-sm">
+                <input
+                  type="radio"
+                  name="support-access-scope"
+                  value={code}
+                  checked={scope === code}
+                  onChange={() => setScope(code)}
+                  className="mt-1"
+                />
+                <span>
+                  <span className="font-semibold">{SCOPE_LABELS[code].label}</span>
+                  <span className="block text-xs text-(--text-secondary)">
+                    {SCOPE_LABELS[code].description}
+                  </span>
+                </span>
+              </label>
+            ))}
+          </fieldset>
+
           <div className="flex justify-end">
             <button
               type="submit"
@@ -379,6 +418,9 @@ export function SupportAccessPanel({
                     Mục đích
                   </th>
                   <th scope="col" className="pb-2 px-2 text-left">
+                    Phạm vi
+                  </th>
+                  <th scope="col" className="pb-2 px-2 text-left">
                     Cấp lúc
                   </th>
                   <th scope="col" className="pb-2 px-2 text-left">
@@ -406,6 +448,7 @@ export function SupportAccessPanel({
                     <th scope="row" className="py-2.5 px-2 text-left font-semibold">
                       {PURPOSE_LABELS[grant.purpose].label}
                     </th>
+                    <td className="py-2.5 px-2">{SCOPE_LABELS[grant.scope].label}</td>
                     <td className="py-2.5 px-2 tabular-nums text-(--text-secondary)">
                       {formatDateTime(grant.granted_at)}
                     </td>
@@ -422,6 +465,8 @@ export function SupportAccessPanel({
           </div>
         )}
       </section>
+
+      <SupportRequestLog token={token} canManage={canManage} onSessionInvalid={onSessionInvalid} />
     </div>
   );
 }
