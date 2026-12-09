@@ -57,3 +57,32 @@ test('registration focuses terms and the first server error, then links verifica
   await expect.soft(code).toHaveAccessibleDescription('Mã xác thực không đúng.');
   await expect.soft(code).toBeFocused();
 });
+
+test('registration accepts both contacts and offers a sign-in link in both steps', async ({
+  page,
+}) => {
+  const submitted = { email: 'shop@example.test', phone: '0912345678' };
+  await page.route('**/auth/register', async (route) => {
+    expect(route.request().postDataJSON()).toMatchObject(submitted);
+    await route.fulfill({
+      status: 201,
+      json: { data: { status: 'PENDING_VERIFICATION', ...submitted } },
+    });
+  });
+  await page.goto('/register');
+  const signIn = page.getByRole('link', { name: 'Đăng nhập', exact: true });
+  await expect(signIn).toBeVisible();
+  await page.locator('#register-merchant-name').fill('Cửa hàng mẫu');
+  await page.locator('#register-full-name').fill('Người dùng mẫu');
+  await page.locator('#register-email').fill(submitted.email);
+  await page.locator('#register-phone').fill(submitted.phone);
+  await page.locator('#register-password').fill('Fixture!123abc');
+  await page.getByRole('checkbox').check();
+  await page.getByRole('button', { name: 'Tạo cửa hàng' }).click();
+  await expect(
+    page.getByText('Kiểm tra email và tin nhắn để xem hướng dẫn tiếp theo.')
+  ).toBeVisible();
+  await expect(signIn).toBeVisible();
+  await signIn.click();
+  await expect(page.getByRole('heading', { name: 'Đăng nhập', exact: true })).toBeVisible();
+});
