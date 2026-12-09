@@ -51,6 +51,7 @@ All features below are in the target product. Build order is a dependency sequen
 | FEAT-CAR-08 | Failure isolation | One carrier/account does not block another |
 | FEAT-CAR-09 | Manual/file fallback | Explicit when API is unavailable or unsupported |
 | FEAT-CAR-10 | GHN live connector | Create, cancel, label, update and shop discovery against GHN when CARRIER_MODE=live |
+| FEAT-CAR-12 | Viettel Post live connector | Create, cancel, label and status against Viettel Post when CARRIER_MODE=live |
 
 ## 4. Orders, addresses and quotes
 

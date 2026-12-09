@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { redactSensitiveData } from '@shipde/config';
+import { APP_CONFIG } from '../config.token';
+import { type AppConfig, redactSensitiveData } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
 import { accountStatuses } from '../carrier-health/call-stats';
 import { PrismaService } from '../prisma/prisma.service';
@@ -46,7 +47,9 @@ export class CarrierAccountsService {
     @Inject(PrismaService) private readonly db: PrismaService,
     @Inject(RbacService) private readonly rbac: RbacService,
     @Inject(CarrierVault) private readonly vault: CarrierVault,
-    @Inject(VerificationQueue) private readonly queue: VerificationQueue
+    @Inject(VerificationQueue) private readonly queue: VerificationQueue,
+    @Inject(APP_CONFIG)
+    private readonly config: Pick<AppConfig, 'CARRIER_MODE'> = { CARRIER_MODE: 'disabled' }
   ) {}
 
   async list(actor: ActorContext, page: Page, correlationId: string) {
@@ -124,7 +127,7 @@ export class CarrierAccountsService {
       throw new CanonicalApiException(403, 'FORBIDDEN', 'Cần phiên làm việc của cửa hàng');
     }
     const caller = { merchantId, userId, correlationId };
-    const request = connectRequest(body, key);
+    const request = connectRequest(body, key, this.config.CARRIER_MODE === 'live');
     // Set once the write may start: only then can a failure hide a committed command.
     const progress = { commandStarted: false };
     try {
@@ -258,7 +261,7 @@ function legacyFingerprint(
   };
 }
 
-/** OI-001/002: Viettel Post and J&T stay manual until partner confirmation (AC-08). */
+/** Manual fallback for carrier connections without a live adapter. */
 function partnerRequired(): never {
   throw new CanonicalApiException(
     409,

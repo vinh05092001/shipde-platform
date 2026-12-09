@@ -3,6 +3,8 @@
  * Shared workspace configuration, environment validation, correlation, and structured logging.
  */
 import { randomUUID } from 'node:crypto';
+import { viettelPostOrigin } from './viettel-post.js';
+export { viettelPostOrigin, VTP_PRODUCTION } from './viettel-post.js';
 import { ghnOrigin } from './ghn.js';
 export { ghnOrigin, GHN_STAGING, GHN_PRODUCTION } from './ghn.js';
 import { attachmentDefaults, attachmentLimits } from './attachments.js';
@@ -43,6 +45,7 @@ export interface AppConfig {
   S3_FORCE_PATH_STYLE: boolean;
   CARRIER_MODE: CarrierMode;
   GHN_API_BASE_URL?: string;
+  VTP_API_BASE_URL?: string;
   LOG_LEVEL: LogLevel;
   /** HMAC secret for access-token signing (FEAT-AUTH-03). Required in production (>= 32 chars). */
   AUTH_TOKEN_SECRET?: string;
@@ -280,6 +283,9 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
     invalidFields.push('CARRIER_MODE (mock mode is strictly prohibited in production)');
   }
   const CARRIER_MODE = carrierModeRaw as CarrierMode;
+  const VTP_API_BASE_URL = viettelPostOrigin(rawEnv.VTP_API_BASE_URL);
+  if (!VTP_API_BASE_URL)
+    invalidFields.push('VTP_API_BASE_URL (must be a Viettel Post partner origin)');
   const GHN_API_BASE_URL = ghnOrigin(rawEnv.GHN_API_BASE_URL);
   if (!GHN_API_BASE_URL) invalidFields.push('GHN_API_BASE_URL (must be a GHN gateway origin)');
 
@@ -618,6 +624,7 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
     S3_FORCE_PATH_STYLE,
     CARRIER_MODE,
     GHN_API_BASE_URL: GHN_API_BASE_URL ?? undefined,
+    VTP_API_BASE_URL: VTP_API_BASE_URL ?? undefined,
     LOG_LEVEL,
     AUTH_TOKEN_SECRET,
     AUTH_TOKEN_TTL_SECONDS,

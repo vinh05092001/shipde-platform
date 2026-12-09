@@ -87,6 +87,7 @@ async function manualTest(opts: { sealedBy: CarrierVault; current?: string }) {
     request: randomUUID(),
     account: {
       id: randomUUID(),
+      carrier_code: 'GHN',
       status: 'ACTIVE',
       environment: 'sandbox',
       external_account_ref: '12345',

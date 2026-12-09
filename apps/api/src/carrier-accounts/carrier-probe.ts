@@ -8,6 +8,7 @@ export type ProbeOutcome =
   | { kind: 'REJECTED' | 'RATE_LIMITED' | 'TIMEOUT' | 'UNAVAILABLE' | 'INVALID_RESPONSE' };
 
 export interface ProbeInput {
+  carrierCode?: string;
   environment: string;
   token: string;
   /** Declared GHN shop; paging stops once it is found. */
@@ -16,7 +17,7 @@ export interface ProbeInput {
 
 export interface CarrierProbe {
   /** False when no provider endpoint is configured for the environment; the test fails closed. */
-  canProbe(environment: string): boolean;
+  canProbe(environment: string, carrierCode?: string): boolean;
   probe(input: ProbeInput, signal: AbortSignal): Promise<ProbeOutcome>;
 }
 

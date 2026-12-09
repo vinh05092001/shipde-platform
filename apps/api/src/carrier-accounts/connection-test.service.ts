@@ -1,7 +1,8 @@
 import { performance } from 'node:perf_hooks';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
-import { redactSensitiveData } from '@shipde/config';
+import { APP_CONFIG } from '../config.token';
+import { type AppConfig, redactSensitiveData } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
 import { CapabilityRegistry } from '../carrier-capabilities/capability-registry';
 import { PrismaService } from '../prisma/prisma.service';
@@ -43,7 +44,7 @@ type Input = { id: string; key: string };
 
 const isUniqueViolation = (err: unknown) => (err as { code?: unknown } | null)?.code === 'P2002';
 
-/** FEAT-CAR-04 A1: authenticate a connected GHN account and record what the token grants. */
+/** FEAT-CAR-04 A1: authenticate a connected carrier account and record what the token grants. */
 @Injectable()
 export class ConnectionTestService {
   private readonly logger = new Logger(ConnectionTestService.name);
@@ -53,7 +54,9 @@ export class ConnectionTestService {
     @Inject(RbacService) private readonly rbac: RbacService,
     @Inject(CarrierVault) private readonly vault: CarrierVault,
     @Inject(CARRIER_PROBE) private readonly probe: CarrierProbe,
-    @Inject(CapabilityRegistry) private readonly capabilities: CapabilityRegistry
+    @Inject(CapabilityRegistry) private readonly capabilities: CapabilityRegistry,
+    @Inject(APP_CONFIG)
+    private readonly config: Pick<AppConfig, 'CARRIER_MODE'> = { CARRIER_MODE: 'disabled' }
   ) {}
 
   async test(actor: ActorContext, id: string, key: unknown, correlationId: string) {
@@ -102,7 +105,14 @@ export class ConnectionTestService {
     const account = await tx.carrierAccount.findFirst({
       where: {
         AND: [
-          { merchant_id, id: input.id, carrier_code: 'GHN', environment: { not: null } },
+          {
+            merchant_id,
+            id: input.id,
+            carrier_code: {
+              in: this.config.CARRIER_MODE === 'live' ? ['GHN', 'VIETTEL_POST'] : ['GHN'],
+            },
+            environment: { not: null },
+          },
           accountScope(grants),
         ],
       },
@@ -110,6 +120,7 @@ export class ConnectionTestService {
         id: true,
         status: true,
         environment: true,
+        carrier_code: true,
         external_account_ref: true,
         encrypted_credentials: true,
       },
@@ -139,7 +150,7 @@ export class ConnectionTestService {
         'Cập nhật thông tin xác thực trước khi kiểm tra lại'
       );
     }
-    if (!this.probe.canProbe(account.environment as string)) {
+    if (!this.probe.canProbe(account.environment as string, account.carrier_code)) {
       throw new CanonicalApiException(503, 'CARRIER_VERIFICATION_UNAVAILABLE', UNAVAILABLE, true);
     }
     await this.cooldown(tx, merchant_id, account.id);
@@ -198,6 +209,7 @@ export class ConnectionTestService {
       () => this.vault.open(address, p.version.ciphertext),
       {
         environment: p.account.environment as string,
+        carrierCode: p.account.carrier_code,
         shopId: p.account.external_account_ref ?? undefined,
       },
       p.account.external_account_ref ?? '',

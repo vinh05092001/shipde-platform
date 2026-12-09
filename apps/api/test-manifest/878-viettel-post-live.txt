@@ -1,0 +1,4 @@
+# FEAT-CAR-12 Viettel Post protocol, status and live dispatch
+bun test ./src/viettel-post/viettel-client.unit.spec.ts
+bun test ./src/viettel-post/viettel-module.unit.spec.ts
+bun test ./src/viettel-post/viettel-status.unit.spec.ts

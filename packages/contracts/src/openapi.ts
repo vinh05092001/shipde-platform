@@ -288,6 +288,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/carrier-webhooks/viettel-post/{account_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Receive a Viettel Post order status for a live carrier account
+     * @description The partner console sends the account webhook secret in TOKEN. Only order identifiers, scan time and status are stored. Duplicate deliveries also receive HTTP 200.
+     */
+    post: operations['receiveViettelPostStatus'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/carrier-webhooks/{account_id}': {
     parameters: {
       query?: never;
@@ -1952,7 +1972,7 @@ export interface paths {
     /** @description FEAT-CAR-02. Redacted metadata of connected accounts, visible only to owners and principals allowed to connect in the same scope (D2). Credentials and vault references are never returned. Sent with Cache-Control private, no-store and no ETag. */
     get: operations['listCarrierAccounts'];
     put?: never;
-    /** @description FEAT-CAR-02. Saves the credential in the vault and queues a connection test in one commit. The same Idempotency-Key and body replay the original command; a changed body returns 409 IDEMPOTENCY_CONFLICT. When no test consumer can service the environment the call returns 503 CARRIER_VERIFICATION_UNAVAILABLE and saves nothing (D1); an already accepted key still replays. A request missing the header or required fields gets 400 VALIDATION_ERROR listing each missing name (D11); a body that is not JSON gets 400 and one over 16 KB gets 413 PAYLOAD_TOO_LARGE. Viettel Post and J&T (also VTP and JT_EXPRESS) return 409 PARTNER_CONFIRMATION_REQUIRED with manual guidance; nothing, including the credential, is read or saved. An ACTION request reuses FEAT-CAR-03 authorization (built-in owner or explicitly delegated operations manager with iam:grant_action_permission and active scopes, plus fresh MFA — 403 MFA_FRESH_AUTH_REQUIRED otherwise) and is stored as a request only. */
+    /** @description FEAT-CAR-02. Saves the credential in the vault and queues a connection test in one commit. The same Idempotency-Key and body replay the original command; a changed body returns 409 IDEMPOTENCY_CONFLICT. When no test consumer can service the environment the call returns 503 CARRIER_VERIFICATION_UNAVAILABLE and saves nothing (D1); an already accepted key still replays. A request missing the header or required fields gets 400 VALIDATION_ERROR listing each missing name (D11); a body that is not JSON gets 400 and one over 16 KB gets 413 PAYLOAD_TOO_LARGE. J&T always and Viettel Post outside live mode return 409 PARTNER_CONFIRMATION_REQUIRED with manual guidance; nothing, including the credential, is read or saved. An ACTION request reuses FEAT-CAR-03 authorization (built-in owner or explicitly delegated operations manager with iam:grant_action_permission and active scopes, plus fresh MFA — 403 MFA_FRESH_AUTH_REQUIRED otherwise) and is stored as a request only. */
     post: operations['connectCarrierAccount'];
     delete?: never;
     options?: never;
@@ -1986,7 +2006,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description FEAT-CAR-04 A1. Authenticates a connected GHN account with its stored credential and records the outcome and the capabilities the probe exercised. Success moves TESTING to ACTIVE; a rejected credential or unreachable declared shop moves TESTING to INVALID; timeouts, provider outages and rate limits keep the state. The same Idempotency-Key replays the recorded result; reuse for another account or command returns 409 IDEMPOTENCY_CONFLICT. A new test of the same account within 30 seconds returns 429 CARRIER_TEST_RATE_LIMITED with Retry-After. Foreign, missing and out-of-scope accounts return the same 404. An environment without a configured provider endpoint returns 503 CARRIER_VERIFICATION_UNAVAILABLE and records nothing. */
+    /** @description FEAT-CAR-04 A1. Authenticates the connected GHN shop or live Viettel Post inventory with its stored credential and records the outcome and the capabilities the probe exercised. Success moves TESTING to ACTIVE; a rejected credential or unreachable declared shop moves TESTING to INVALID; timeouts, provider outages and rate limits keep the state. The same Idempotency-Key replays the recorded result; reuse for another account or command returns 409 IDEMPOTENCY_CONFLICT. A new test of the same account within 30 seconds returns 429 CARRIER_TEST_RATE_LIMITED with Retry-After. Foreign, missing and out-of-scope accounts return the same 404. An environment without a configured provider endpoint returns 503 CARRIER_VERIFICATION_UNAVAILABLE and records nothing. */
     post: operations['testCarrierAccount'];
     delete?: never;
     options?: never;
@@ -6213,6 +6233,16 @@ export interface components {
       data: components['schemas']['SavedListView'][];
       meta: components['schemas']['Meta'];
     };
+    ViettelPostStatusNotification: {
+      TOKEN: string;
+      DATA: {
+        ORDER_NUMBER: string | number;
+        ORDER_REFERENCE?: string | null;
+        ORDER_STATUS: number | string;
+        /** @description RFC 3339 or local Viet Nam time in DD/MM/YYYY HH:mm:ss format. */
+        ORDER_STATUSDATE: string;
+      };
+    };
     CarrierWebhookReceipt: {
       /**
        * Format: uuid
@@ -7525,12 +7555,12 @@ export interface components {
         correlation_id: string;
       };
     };
-    /** @description D3: the reference rule depends on carrier_code, so each carrier is its own variant. GHN needs its numeric shop ID; GHTK sends null until verification; partner-only carriers are answered 409 before the credential is read. */
+    /** @description D3: the reference rule depends on carrier_code, so each carrier is its own variant. GHN needs its numeric shop ID; live Viettel Post needs its numeric inventory ID; GHTK sends null until verification; partner-only carriers are answered 409 before the credential is read. */
     CarrierAccountInput: components['schemas']['CarrierAccountFields'] &
       (
         | {
             /** @enum {string} */
-            carrier_code: 'GHN';
+            carrier_code: 'GHN' | 'VIETTEL_POST' | 'VTP';
             external_account_ref: string;
           }
         | {
@@ -7540,12 +7570,12 @@ export interface components {
           }
         | {
             /** @enum {string} */
-            carrier_code: 'VIETTEL_POST' | 'JT' | 'VTP' | 'JT_EXPRESS';
+            carrier_code: 'JT' | 'JT_EXPRESS';
           }
       );
     CarrierAccountFields: {
       /**
-       * @description Canonical carrier code or a legacy alias (VTP, JT_EXPRESS), matched case-sensitively and normalized. GHN and GHTK can be connected; VIETTEL_POST and JT return 409 PARTNER_CONFIRMATION_REQUIRED.
+       * @description Canonical carrier code or a legacy alias (VTP, JT_EXPRESS), matched case-sensitively and normalized. Live mode accepts VIETTEL_POST. Outside live mode VIETTEL_POST, and in all modes JT, return 409 PARTNER_CONFIRMATION_REQUIRED.
        * @enum {string}
        */
       carrier_code: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT' | 'VTP' | 'JT_EXPRESS';
@@ -15640,6 +15670,46 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       404: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  receiveViettelPostStatus: {
+    parameters: {
+      query?: {
+        key_version?: number;
+      };
+      header?: never;
+      path: {
+        account_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description Uncompressed JSON up to 64 KiB. */
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ViettelPostStatusNotification'];
+      };
+    };
+    responses: {
+      /** @description Authenticated observation recorded */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            data: {
+              /** @enum {string} */
+              status: 'ACCEPTED' | 'DUPLICATE';
+            };
+            meta: components['schemas']['Meta'];
+          };
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['Error'];
+      413: components['responses']['Error'];
+      429: components['responses']['RateLimited'];
       503: components['responses']['Error'];
     };
   };
