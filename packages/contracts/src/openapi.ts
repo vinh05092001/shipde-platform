@@ -5592,6 +5592,32 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/admin/shops/{merchant_id}/lifecycle': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        merchant_id: string;
+      };
+      cookie?: never;
+    };
+    /**
+     * Read a shop's lifecycle state and change history (FEAT-ADM-05)
+     * @description Active, shopless PLATFORM_ADMIN only. Returns the state, its version and the latest 20 history rows. RESTRICTED and SUSPENDED shops get 403 SHOP_RESTRICTED on new work (shipment create, update and cancel, bulk create, source-order imports, quotes, pickup requests and carrier-account connect). A CLOSED shop keeps only its owner for reads and export; other users get 403 SHOP_CLOSED at login and on every request.
+     */
+    get: operations['getShopLifecycle'];
+    /**
+     * Change a shop's lifecycle state with a reason and note (FEAT-ADM-05)
+     * @description Needs MFA assurance on the admin session (403 MFA_REQUIRED). The shop row is locked, the expected_version must match (409 VERSION_CONFLICT) and the immutable audit row is written in the same transaction. Repeating the current state changes nothing. REOPEN is only valid for a move to ACTIVE.
+     */
+    put: operations['setShopLifecycle'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/admin/finance/usage-preview': {
     parameters: {
       query?: never;
@@ -5705,6 +5731,39 @@ export interface components {
       value: null;
       /** @constant */
       reason: 'SOURCE_ABSENT';
+    };
+    /** @enum {string} */
+    ShopLifecycleState: 'ACTIVE' | 'RESTRICTED' | 'SUSPENDED' | 'CLOSED';
+    /** @enum {string} */
+    ShopLifecycleReason: 'NON_PAYMENT' | 'ABUSE' | 'SHOP_REQUEST' | 'PLATFORM_REVIEW' | 'REOPEN';
+    ShopLifecycleCommand: {
+      state: components['schemas']['ShopLifecycleState'];
+      expected_version: number;
+      reason: components['schemas']['ShopLifecycleReason'];
+      note: string;
+    };
+    ShopLifecycleRecord: {
+      /** Format: uuid */
+      merchant_id: string;
+      shop_name: string;
+      state: components['schemas']['ShopLifecycleState'];
+      version: number;
+      history: {
+        version: number;
+        state: components['schemas']['ShopLifecycleState'];
+        previous_state: components['schemas']['ShopLifecycleState'] | null;
+        reason: components['schemas']['ShopLifecycleReason'] | null;
+        note: string | null;
+        actor_id: string | null;
+        /** Format: date-time */
+        changed_at: string;
+      }[];
+    };
+    ShopLifecycleResponse: {
+      data: components['schemas']['ShopLifecycleRecord'];
+      meta: {
+        correlation_id: string;
+      };
     };
     AdminFinanceUsage: {
       period: string;
@@ -6378,6 +6437,7 @@ export interface components {
           name: string;
           code: string;
           status: string;
+          lifecycle_state?: components['schemas']['ShopLifecycleState'];
           /** Format: date-time */
           created_at: string;
           user_count?: number;
@@ -13976,6 +14036,7 @@ export interface components {
         /** Format: uuid */
         id?: string;
         name?: string;
+        lifecycle_state?: components['schemas']['ShopLifecycleState'];
       } | null;
       /** Format: date-time */
       created_at?: string;
@@ -26649,6 +26710,64 @@ export interface operations {
           'application/json': components['schemas']['ErrorResponse'];
         };
       };
+    };
+  };
+  getShopLifecycle: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        merchant_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Lifecycle state and history */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShopLifecycleResponse'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  setShopLifecycle: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        merchant_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ShopLifecycleCommand'];
+      };
+    };
+    responses: {
+      /** @description The committed lifecycle state */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShopLifecycleResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   getAdminFinanceUsagePreview: {

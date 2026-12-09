@@ -24,6 +24,7 @@ import { SessionGuard } from '../session/session.guard';
 import { SELECT_PERMISSIONS } from './quote-selection-access';
 import { quoteSelectionInput } from './quote-selection-input';
 import { QuoteSelectionService } from './quote-selection.service';
+import { ShopLifecycleGuard } from '../shop-lifecycle/shop-lifecycle.guard';
 
 type ShopRequest = Request & {
   correlationId?: string;
@@ -51,6 +52,7 @@ export class QuoteSnapshotsController {
     return actor;
   }
 
+  @UseGuards(ShopLifecycleGuard)
   @Post('orders/:id/quote-snapshots')
   @RequirePermissions(...SELECT_PERMISSIONS)
   async capture(

@@ -194,6 +194,9 @@ export class SessionService implements OnApplicationBootstrap {
     sessionId: string;
     authAssurance: string;
     mfaVerifiedAt: Date | null;
+    /** FEAT-ADM-05: the shop's lifecycle state and the user's role, read with the session. */
+    shopLifecycleState?: string;
+    userRole?: string;
   } | null> {
     if (!scope || !scope.userId) {
       return null;
@@ -217,6 +220,10 @@ export class SessionService implements OnApplicationBootstrap {
 
     const session = await this.prisma.deviceSession.findFirst({
       where,
+      include: {
+        merchant: { select: { lifecycle_state: true } },
+        user: { select: { role: true } },
+      },
     });
 
     if (!session || session.status !== SessionStatusEnum.ACTIVE) {
@@ -243,6 +250,8 @@ export class SessionService implements OnApplicationBootstrap {
       sessionId: session.id,
       authAssurance: session.auth_assurance,
       mfaVerifiedAt: session.mfa_verified_at,
+      shopLifecycleState: session.merchant?.lifecycle_state,
+      userRole: session.user?.role,
     };
   }
 

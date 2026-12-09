@@ -2208,6 +2208,7 @@ export class AuthService {
         name: string;
         code: string;
         status: string;
+        lifecycle_state?: string;
         created_at: Date;
       } | null;
     },
@@ -2221,6 +2222,16 @@ export class AuthService {
   ) {
     const ttlSeconds = this.config?.AUTH_TOKEN_TTL_SECONDS ?? 43200;
     const merchant = user.merchant;
+    // FEAT-ADM-05 D1: a CLOSED shop issues sessions to its owner only (read and export).
+    if (merchant?.lifecycle_state === 'CLOSED' && user.role !== RoleEnum.OWNER) {
+      throw new CanonicalApiException(
+        HttpStatus.FORBIDDEN,
+        'SHOP_CLOSED',
+        'Cửa hàng đã đóng. Chỉ chủ cửa hàng còn đăng nhập được.',
+        false,
+        'Liên hệ chủ cửa hàng hoặc CSKH Ship Dễ'
+      );
+    }
 
     const sessionId = randomUUID();
     const secret = resolveAccessTokenSecret(this.config?.AUTH_TOKEN_SECRET);
@@ -3762,6 +3773,7 @@ export class AuthService {
         name: m.name,
         code: m.code,
         status: m.status,
+        lifecycle_state: m.lifecycle_state,
         created_at: m.created_at,
         user_count: m._count.users,
         owner: owner
