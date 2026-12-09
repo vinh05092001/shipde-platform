@@ -170,3 +170,63 @@ test('AC-IMP-01-17 links are append-only and cannot join tenants or source types
   });
   assert.equal(await db.rawSourceFileRevision.count({ where: { raw_source_file_id: b } }), 0);
 });
+
+test('P1-3 SOURCE_ORDER files need order:view + pii:unmask to read and order:view_create to store', async () => {
+  const owner = await session('OWNER');
+  // A FINANCE user holds a shop custom role (as FEAT-ORG-01 provisions it): the import permission
+  // and order:view, but no pii:unmask (rbac.constants FINANCE template).
+  const finance = await session('ACCOUNTANT');
+  const codes = ['reconciliation:import_settlement_bank', 'order:view'];
+  const perms = await db.permission.findMany({ where: { code: { in: codes } } });
+  assert.equal(perms.length, codes.length);
+  const financeRole = await db.role.create({
+    data: {
+      merchant_id: shop,
+      name: 'Finance P1-3',
+      name_lower: 'finance p1-3',
+      permissions: { create: perms.map((p) => ({ permission_id: p.id })) },
+    },
+  });
+  await db.user.update({ where: { id: finance.id }, data: { custom_role_id: financeRole.id } });
+  const [a, b] = [
+    await stored(owner.token, 'SOURCE_ORDER'),
+    await stored(owner.token, 'SOURCE_ORDER'),
+  ];
+  const carrierFile = await stored(finance.token);
+
+  // ACCOUNTANT holds the import permission but not order:view_create.
+  const refused = await upload(accountant.token, csv('p13'), { source_type: 'SOURCE_ORDER' });
+  assert.equal(refused.status, 403);
+  assert.equal(refused.body.error.code, 'FORBIDDEN');
+  assert.equal(
+    (await supersede(a, { replacement_raw_import_id: b }).expect(403)).body.error.code,
+    'FORBIDDEN'
+  );
+
+  // FINANCE: import permission + order:view, no pii:unmask -> order files do not exist.
+  const listed = (await get('?limit=100', finance.token).expect(200)).body.data.items;
+  assert.ok(listed.some((i: any) => i.id === carrierFile));
+  assert.ok(listed.every((i: any) => i.source_type !== 'SOURCE_ORDER'));
+  const filtered = await get('?source_type=SOURCE_ORDER', finance.token).expect(200);
+  assert.deepEqual(filtered.body.data, { items: [], has_more: false });
+  for (const path of [`/${a}`, `/${a}/lineage`, `/${a}/content`]) {
+    const res = await get(path, finance.token).expect(404);
+    assert.equal(res.body.error.code, 'RAW_IMPORT_NOT_FOUND', path);
+  }
+  const hidden = await supersede(a, { replacement_raw_import_id: b }, finance.token).expect(404);
+  assert.equal(hidden.body.error.code, 'RAW_IMPORT_NOT_FOUND');
+  assert.equal(await audits(a), 0);
+  const downloads = await db.auditLog.count({
+    where: { merchant_id: shop, action: 'RAW_IMPORT_DOWNLOADED', entity_id: a },
+  });
+  assert.equal(downloads, 0);
+
+  // ACCOUNTANT (order:view + pii:unmask) reads them; OWNER may supersede.
+  assert.ok(
+    (await get('?source_type=SOURCE_ORDER', accountant.token).expect(200)).body.data.items.some(
+      (i: any) => i.id === a
+    )
+  );
+  await get(`/${a}/content`, accountant.token).expect(200);
+  await supersede(a, { replacement_raw_import_id: b }, owner.token).expect(201);
+});
