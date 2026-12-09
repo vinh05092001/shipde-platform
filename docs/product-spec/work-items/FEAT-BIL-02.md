@@ -238,3 +238,15 @@ No price version can be published yet (A3b), so every shop's lines stay unpriced
 ## Residual limitations
 
 Slice A2 writes adjustments from shop finance users; `GOODWILL` and a Ship Dễ operator command wait for A2b. Amounts wait for a price version (A3). The branch must merge after FEAT-BIL-01. The HTTP + PostgreSQL suite was not executed locally.
+
+## Platform-only adjustment verification (review-0912 P1-4)
+
+Security review `review-0912-authz.md` P1-4 found that an Owner or Accountant could loop `POST /api/v1/billing/adjustments` with fresh Idempotency-Keys and waive the shop's own usage charges, which also lowered Ship Dễ revenue. The shop route is removed. `POST /api/v1/admin/shops/{merchant_id}/billing/adjustments` replaces it behind `AdminAuthGuard`. Inside the writing transaction the service locks the operator's session and user `FOR SHARE` and checks again that the user is an active `PLATFORM_ADMIN` without a shop. A required `note` of 10 to 500 characters becomes the `reason` of the `BILLING_ADJUSTED` audit row, which is written in the same transaction in the shop's log. `GOODWILL` is now accepted, since only Ship Dễ adjusts. The request hash (v2) binds the note. Shops still read every adjustment on the usage statement. The web statement drops the adjust form and its column and says that only Ship Dễ adjusts.
+
+The service unit file passed 5/5. With the role check removed, AC-BIL-02-08 failed (RED) and passed again when it was restored. The supertest file covers shop roles getting 404 on the old route and 403 on the admin route, suspended and revoked admins, another shop's charge under the path shop, the note in the idempotency binding, and the audit row's actor and reason. It was type-checked but not run locally, because no PostgreSQL was available. The API and spec typechecks, the web typecheck, `bun run contract:check`, the web decode tests and `git diff --check` passed. The Playwright statement spec was rewritten so it asserts no adjust control and no POST, but it was not run locally.
+
+### Review 6c4a fixes
+
+- **MFA.** The writing transaction also requires the live session's `auth_assurance = MFA` with an `mfa_verified_at`, the same check as the ADM-05 shop lifecycle and the merged `AdminAuthGuard`. A password-only platform-admin session gets 403 `MFA_REQUIRED` and nothing is written.
+- **No credentials in the audit note.** A note that the shared `redactSensitiveData` helper would change (a bearer token, `password:`, `api_key=`, a credential URI) is refused with 400 `VALIDATION_ERROR` on `note`. The value is never echoed or stored, so the operator rewrites the note.
+- **Length in code points.** The 10–500 note bounds count Unicode code points, as the OpenAPI `minLength` and `maxLength` do.
