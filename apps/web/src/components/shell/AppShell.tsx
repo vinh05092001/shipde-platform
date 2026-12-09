@@ -50,6 +50,8 @@ import {
   UNKNOWN_ENTITLEMENTS,
   type ShopEntitlements,
 } from '@/features/shop-entitlements/shop-entitlements';
+import type { ShopLifecycleState } from '@shipde/contracts';
+import { ShopLifecycleBanner, stateOf } from '@/features/shop-lifecycle/lifecycle';
 
 export const ShellTargets = React.createContext<readonly NavTarget[]>([]);
 export const ShellPermissions = React.createContext<readonly string[] | null>(null);
@@ -555,6 +557,8 @@ export function AppShell({
     error?: 'forbidden' | 'error';
     setupOnly?: boolean;
     retrying?: boolean;
+    /** FEAT-ADM-05: the shop's lifecycle state from /me, for the console banner. */
+    shopState?: ShopLifecycleState | null;
   } | null>(null);
   const [retry, setRetry] = useState(0);
   const refreshGrants = useCallback(() => setRetry((value) => value + 1), []);
@@ -584,9 +588,15 @@ export function AppShell({
       try {
         const options = { headers: { Authorization: 'Bearer ' + token }, signal: abort.signal };
         const profileResponse = await fetch(api + '/api/v1/me', options);
+        const profileBody = await profileResponse.json().catch(() => undefined);
         const profile: ShellProfile | undefined = profileResponse.ok
-          ? (await profileResponse.json()).data
+          ? profileBody?.data
           : undefined;
+        // A CLOSED shop refuses its non-owners with SHOP_CLOSED; the banner still says why.
+        const shopState =
+          profileBody?.error?.code === 'SHOP_CLOSED'
+            ? 'CLOSED'
+            : stateOf(profileBody?.data?.merchant?.lifecycle_state);
         if (profile?.role === 'PLATFORM_ADMIN') {
           // Only an active, shopless platform session gets the platform menu; the API still decides.
           const platformSession =
@@ -608,6 +618,7 @@ export function AppShell({
               token,
               permissions: [],
               targets: [],
+              shopState,
               error: [profileResponse.status, rolesResponse.status].some(
                 (status) => status === 401 || status === 403
               )
@@ -627,6 +638,7 @@ export function AppShell({
             targets: getNavigation(permissions, profile.role, entitlements.capabilities),
             role: profile.role,
             entitlements,
+            shopState,
           });
       } catch {
         if (!abort.signal.aborted)
@@ -676,6 +688,9 @@ export function AppShell({
         logoutPending={logoutPending}
         onRefreshGrants={refreshGrants}
       >
+        <ShopLifecycleBanner
+          state={navigation.token === token ? navigation.shopState : undefined}
+        />
         {navigation.error && (
           <section role="alert" className="m-4 modern-card p-4">
             <h1 className="font-semibold">
