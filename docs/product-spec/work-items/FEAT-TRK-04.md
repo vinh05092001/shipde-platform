@@ -204,3 +204,7 @@ Slice B review record:
 ## Residual limitations
 
 Timelines stay empty in production until FEAT-TRK-01/02 store events. The timeline returns the newest 200 events (D3); older ones are read through the A2 events page. Waybills stored in another form than D8's would not be found by the lookup. Slice B has no link into SCR-TRACK-01 yet (the SCR-SHIP-01 panel and the waybill screen route will add one) and was verified against stubbed answers only. The HTTP + PostgreSQL suite was not executed locally.
+
+## Field error verification
+
+On `/tracking`, an empty or invalid waybill lookup now marks the waybill input `aria-invalid`, ties it to the message through `aria-describedby` (the message keeps `role="alert"`) and moves focus to the input. Typing clears the mark. Nothing is sent. `apps/web/e2e/waybill-tracking.interactions.spec.ts` covers an empty lookup. It failed on the original panel. Validation rules and messages are unchanged. Typecheck and targeted lint and format passed.
