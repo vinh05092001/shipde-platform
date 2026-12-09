@@ -27,6 +27,7 @@ import type { DraftListQuery } from './shipment-draft-lifecycle';
 import { ShipmentDraftLifecycleService } from './shipment-draft-lifecycle.service';
 import { correlationOf, sendJson } from './shipment-draft-http';
 import { ShipmentDraftsService } from './shipment-drafts.service';
+import { ShopLifecycleGuard } from '../shop-lifecycle/shop-lifecycle.guard';
 
 type ShopRequest = IncomingMessage & {
   userId?: string;
@@ -55,6 +56,7 @@ export class ShipmentDraftsController {
     return actor;
   }
 
+  @UseGuards(ShopLifecycleGuard)
   @Post()
   @RequirePermissions(SHIPMENT_DRAFT_PERMISSION)
   async create(
@@ -96,6 +98,7 @@ export class ShipmentDraftsController {
     sendJson(res, 200, await this.history.versions(actor, id, query, correlationOf(req, res)));
   }
 
+  @UseGuards(ShopLifecycleGuard)
   @Patch(':id')
   @RequirePermissions(SHIPMENT_DRAFT_PERMISSION)
   async update(

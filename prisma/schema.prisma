@@ -13,6 +13,14 @@ generator client {
   provider = "prisma-client-js"
 }
 
+/// FEAT-ADM-05 D1: RESTRICTED and SUSPENDED refuse new work; CLOSED keeps owner login, reads and export.
+enum ShopLifecycleState {
+  ACTIVE
+  RESTRICTED
+  SUSPENDED
+  CLOSED
+}
+
 enum RoleEnum {
   OWNER
   OPS_CSKH
@@ -125,7 +133,11 @@ model Merchant {
   id                String            @id @default(uuid()) @db.Uuid
   name              String            @db.VarChar(255)
   code              String            @unique @db.VarChar(64)
+  // Lower-case mirror of lifecycle_state kept for legacy readers (FEAT-ADM-05).
   status            String            @default("active") @db.VarChar(32)
+  // FEAT-ADM-05 D1: changed only by the platform admin lifecycle endpoint.
+  lifecycle_state   ShopLifecycleState @default(ACTIVE)
+  lifecycle_version Int               @default(0)
   created_at        DateTime          @default(now()) @db.Timestamptz
   updated_at        DateTime          @updatedAt @db.Timestamptz
 
@@ -2110,6 +2122,17 @@ model TrackingPollState {
 
   @@index([next_poll_at])
   @@map("tracking_poll_states")
+}
+
+// Cluster-wide tracking call slots. Each carrier shares one configured calls/second budget.
+model TrackingPollPermit {
+  carrier_code CarrierCodeEnum
+  slot         Int
+  token        String?         @db.Uuid
+  available_at DateTime        @db.Timestamptz
+
+  @@id([carrier_code, slot])
+  @@map("tracking_poll_permits")
 }
 
 // FEAT-TRK-02 A3: raw carrier statuses no FEAT-TRK-03 version maps, one row per carrier and raw

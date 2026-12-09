@@ -539,7 +539,7 @@ async function runApiTests() {
         tempEnv,
         'PORT=3099\nDATABASE_URL=postgresql://postgres:test@localhost:5433/shipde_dev\nREDIS_HOST=localhost\nREDIS_PORT=6379\nS3_ACCESS_KEY=minioadmin\nS3_SECRET_KEY=minioadmin\n'
       );
-      // Start the runtime the way `start` does (TASK-AI-270: Bun, --env-file) and read the variable back.
+      // Local tooling can explicitly load a file. Service startup policy is tested in environment-mode.unit.spec.ts.
       const cleanEnv = { ...process.env };
       delete cleanEnv.PORT;
       const out = execSync(

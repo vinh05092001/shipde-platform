@@ -38,29 +38,34 @@ export function pollFilter(
 }
 
 /** D1 backfill: every pollable shipment without a schedule gets one, due at once. */
-export function seedSchedules(db: PrismaService, filter: Prisma.Sql) {
+export function seedSchedules(db: PrismaService, filter: Prisma.Sql, size: number) {
   return db.$executeRaw`
     INSERT INTO tracking_poll_states (shipment_id, next_poll_at)
     SELECT s.id, now() FROM shipments s
     WHERE ${filter} AND s.current_status::text IN (${Prisma.join(POLLABLE)})
       AND NOT EXISTS (SELECT 1 FROM tracking_poll_states p WHERE p.shipment_id = s.id)
     ORDER BY s.created_at, s.id
-    LIMIT ${POLL_LIMITS.seedSize}
+    LIMIT ${size}
     ON CONFLICT (shipment_id) DO NOTHING`;
 }
 
 /**
  * One READ COMMITTED statement: due rows are locked with SKIP LOCKED, leased and stamped with
  * this run's token. The outer WHERE re-checks the due time on the locked row version. The bounds
- * are fixed (D5); callers cannot widen the batch or shorten the lease.
+ * come from deployment configuration (D15 keeps its fixed batch); the lease is fixed.
  */
-export function claimDue(db: PrismaService, filter: Prisma.Sql, runId: string): Promise<Claimed[]> {
+export function claimDue(
+  db: PrismaService,
+  filter: Prisma.Sql,
+  runId: string,
+  size: number
+): Promise<Claimed[]> {
   return db.$queryRaw<Claimed[]>`
     WITH due AS (
       SELECT p.shipment_id FROM tracking_poll_states p JOIN shipments s ON s.id = p.shipment_id
       WHERE p.next_poll_at <= now() AND ${filter}
       ORDER BY p.next_poll_at, p.shipment_id
-      LIMIT ${POLL_LIMITS.batchSize}
+      LIMIT ${size}
       FOR UPDATE OF p SKIP LOCKED
     )
     UPDATE tracking_poll_states AS t
@@ -70,6 +75,22 @@ export function claimDue(db: PrismaService, filter: Prisma.Sql, runId: string): 
     WHERE t.shipment_id = due.shipment_id AND t.next_poll_at <= now()
     RETURNING t.shipment_id::text AS shipment_id, t.consecutive_failures AS consecutive_failures,
       t.last_unmapped AS last_unmapped`;
+}
+
+export async function countDue(db: PrismaService, filter: Prisma.Sql) {
+  const [row] = await db.$queryRaw<{ due: bigint }[]>`
+    SELECT count(*) AS due FROM shipments s LEFT JOIN tracking_poll_states p ON s.id = p.shipment_id
+    WHERE ${filter} AND (p.next_poll_at <= now() OR
+      (p.shipment_id IS NULL AND s.current_status::text IN (${Prisma.join(POLLABLE)})))`;
+  return Number(row.due);
+}
+
+/** Yield only unstarted claims still owned by this run, preserving D6 outcome and history. */
+export async function yieldClaims(db: PrismaService, ids: string[], runId: string) {
+  if (ids.length === 0) return;
+  await db.$executeRaw`
+    UPDATE tracking_poll_states SET claim_token = NULL, next_poll_at = now()
+    WHERE claim_token = ${runId}::uuid AND shipment_id IN (${Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`))})`;
 }
 
 /** The claimed shipments, re-checked for account ownership after the claim (D8). */

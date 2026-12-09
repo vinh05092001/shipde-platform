@@ -66,6 +66,14 @@ Do not commit secret values or live credentials into this directory or into envi
 ### API and Worker runtime variables (`packages/config/src/index.ts`)
 
 - Non-secret runtime settings: `NODE_ENV=production`, `PORT`, `WORKER_HEALTH_PORT`, `FRONTEND_URL` (exact Web origin for CORS), `TRUST_PROXY_HOPS=1`, `TRUSTED_PROXY_CIDRS` (comma-separated CIDRs of the Caddy edge as seen by Nest; default `127.0.0.1/32,::1/128`), `CARRIER_MODE` (`disabled` or `live`; `mock` is rejected in production), `REDIS_HOST`, `REDIS_PORT`, `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_FORCE_PATH_STYLE`.
+
+- API and worker read production settings from the service environment. An absent or blank `NODE_ENV` uses production checks and skips local `.env` files. Unknown modes fail validation. Only exact `development` and `test` enable local file loading.
+- Generate the release Prisma client from a clean checkout without root or schema `.env` files. Prisma 6 records dotenv paths it finds during generation and can read those paths on import.
+- Leave `ALLOW_DEV_DEFAULTS` unset in production. Only explicit development with `ALLOW_DEV_DEFAULTS=1`, or test mode, permits fallback signing, audit and MFA keys.
+- Non-secret runtime settings: `NODE_ENV=production`, `PORT`, `WORKER_HEALTH_PORT`, `FRONTEND_URL` (exact Web origin for CORS), `TRUST_PROXY_HOPS=1`, `CARRIER_MODE` (`disabled` or `live`; `mock` is rejected in production), `REDIS_HOST`, `REDIS_PORT`, `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_FORCE_PATH_STYLE`.
+- `GHN_API_BASE_URL` selects the GHN environment when `CARRIER_MODE=live`. The default `https://dev-online-gateway.ghn.vn` serves sandbox accounts. Set `https://online-gateway.ghn.vn` for production accounts. Supply the origin only. The connector appends the API prefix and reads each shop's Token from the carrier credential vault (`CARRIER_VAULT_KEY`). The selected ShopId must belong to that token.
+- J&T defaults to `JT_API_BASE_URL=https://demoopenapi.jtexpress.vn`. Set the origin to `https://ylopenapi.jtexpress.vn` for production. Provision `JT_API_ACCOUNT` and `JT_PRIVATE_KEY` through the deployment secret store after enterprise certification and per-interface approval. Each partner-provisioned shop account needs a current vault credential containing JSON fields `customerCode` and `password`. Keep the branch-issued password exactly as supplied. The connection test submits a signed sample fee inquiry.
+- Install stable Google Chrome on the API host to print self-contained GHN HTML labels. Run the API as a user that can launch sandboxed headless Chrome. If rendering is unavailable, the label endpoint serves its normalized shipment label.
 - `VERIFICATION_DELIVERY_PROVIDER` (API): email/SMS provider for account verification and OTP. Only `stub` (default) is implemented and it delivers nothing. With `NODE_ENV=production` (or an unknown value) the API still starts, logs one error, reports `checks.verification_delivery: "down"` on the private `/health/ready` (readiness is not affected), and answers every flow that must send a code or link (registration, resend, forgot password, OTP login) with `503 VERIFICATION_UNAVAILABLE` and invitation dispatch with its existing `502 DELIVERY_FAILED`; it never reports a delivery that did not happen. Those flows stay unavailable until a real provider is added and selected here.
 - Name-only secrets (required in production by `validateConfig`; inject via secret manager):
   - `DATABASE_URL`
@@ -74,6 +82,7 @@ Do not commit secret values or live credentials into this directory or into envi
   - `S3_SECRET_KEY`
   - `AUTH_TOKEN_SECRET` (minimum 32 characters)
   - `MFA_ENCRYPTION_KEY` (minimum 32 characters)
+  - `CARRIER_VAULT_KEY` (32 bytes encoded as exactly 64 hex characters)
   - `AUDIT_IDENTIFIER_HMAC_KEY` (minimum 32 characters)
 
 ### Worker queue and outbox retention
@@ -92,6 +101,22 @@ Both BullMQ queues prune completed and failed jobs as jobs finish. The worker ac
 | `OUTBOX_CLEANUP_MAX_BATCHES`           |      50 | 1–50 statements per run per replica           |
 
 The database purge deletes only `PUBLISHED` outbox rows older than the retention window. Each replica skips rows another transaction has locked.
+
+## Tracking poll capacity
+
+Each API replica starts a scheduled run every 120 seconds. Apply the tracking permit migration before rollout and use the same carrier limits on every replica. PostgreSQL shares both the shipment leases and the carrier call slots across replicas.
+
+| Environment key                     | Default | Accepted range | Controls                                                                           |
+| ----------------------------------- | ------: | -------------: | ---------------------------------------------------------------------------------- |
+| `TRACKING_POLL_BATCH_SIZE`          |      50 |        1–1,000 | Due shipments per scheduled claim                                                  |
+| `TRACKING_POLL_MAX_BATCHES`         |      10 |          1–100 | Nonempty claims per scheduled run across all configured carriers                   |
+| `TRACKING_POLL_RUN_BUDGET_MS`       | 100,000 |      1–105,000 | Deadline for claims and carrier calls. Final database writes can finish afterward. |
+| `TRACKING_POLL_CARRIER_CONCURRENCY` |       4 |           1–32 | Maximum in-flight calls per carrier across replicas                                |
+| `TRACKING_POLL_CARRIER_RPS`         |       5 |          1–100 | Maximum call starts per carrier in a rolling second across replicas                |
+
+For an hourly target, divide active shipments by 30 runs/hour and round up. For 10,000 shipments this requires **334 completed polls per run**. The default batch ceiling is 50 × 10 = 500. A single healthy carrier with 5 starts/second has a rate budget of 500 starts in 100 seconds. Size for observed carrier latency, sequential calls within an account, database overhead and the provider's approved quota. Extra replicas share the carrier budget.
+
+The `Tracking poll run` structured log reports `claimed`, `polled` (actual call starts), `deferred` (pre-call deferrals and unstarted claims returned to the queue) and `remainingDue` (eligible due schedules plus pollable shipments awaiting their first schedule). An HTTP 429 or 5xx pauses new calls to that carrier for the rest of its run. Its attempted shipment keeps the normal failure backoff. The shop reconciliation command keeps its single batch of 50.
 
 ## Deferred work items (out of scope for this slice)
 
