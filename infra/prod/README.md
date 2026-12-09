@@ -91,6 +91,7 @@ Both BullMQ queues prune completed and failed jobs as jobs finish. The worker ac
 | `OUTBOX_CLEANUP_MAX_BATCHES`           |      50 | 1–50 statements per run per replica           |
 
 The database purge deletes only `PUBLISHED` outbox rows older than the retention window. Each replica skips rows another transaction has locked.
+
 ## Tracking poll capacity
 
 Each API replica starts a scheduled run every 120 seconds. Apply the tracking permit migration before rollout and use the same carrier limits on every replica. PostgreSQL shares both the shipment leases and the carrier call slots across replicas.
