@@ -180,6 +180,7 @@ class FakeSessionGuard {
       userId?: string;
       merchantId?: string;
       sessionId?: string;
+      shopLifecycleState?: string;
     }>();
     const header = req.headers.authorization;
     const token = header?.startsWith('Bearer ') ? header.slice(7) : null;
@@ -189,6 +190,8 @@ class FakeSessionGuard {
     }
     req.userId = user.id;
     req.merchantId = user.merchant_id;
+    // As SessionGuard does: the shop's lifecycle state rides with the session (FEAT-ADM-05).
+    req.shopLifecycleState = 'ACTIVE';
     req.sessionId = 'sess-' + user.id;
     req.actorContext = {
       userId: user.id,

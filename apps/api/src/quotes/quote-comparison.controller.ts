@@ -21,6 +21,7 @@ import type { QuoteRequest } from './quote-body-parser';
 import { compareQuotes } from './quote-comparison';
 import { liveQuoteInput } from './quote-input';
 import { QuotesErrorFilter } from './quotes-error.filter';
+import { ShopLifecycleGuard } from '../shop-lifecycle/shop-lifecycle.guard';
 
 type ShopRequest = Request &
   Pick<QuoteRequest, 'quoteReceivedAt'> & {
@@ -45,6 +46,7 @@ export class QuoteComparisonController {
     @Inject(RbacService) private readonly rbac: RbacService
   ) {}
 
+  @UseGuards(ShopLifecycleGuard)
   @Post('comparison')
   @HttpCode(200)
   @UseGuards(PermissionsGuard)
