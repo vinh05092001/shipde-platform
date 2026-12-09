@@ -40,9 +40,10 @@ export type CarrierUpdateLookupRequest = Pick<
   | 'client_reference'
 >;
 
-/** FOUND with the well-typed fields the carrier reported (and its fee, if any), or UNKNOWN. */
+/** FOUND with reported fields and fee, UNSUPPORTED for a refused lookup, or UNKNOWN. */
 export type UpdateLookupOutcome =
   | { kind: 'FOUND'; content: Partial<DraftContent>; fee_vnd: number | null }
+  | { kind: 'UNSUPPORTED' }
   | { kind: 'UNKNOWN' };
 
 export interface CarrierUpdateGateway {
@@ -112,8 +113,10 @@ const CONTENT: readonly (keyof DraftContent)[] = [
  * reading never settles an update. A fee is kept only as safe integer VND.
  */
 export function normalizeUpdateLookup(raw: unknown): UpdateLookupOutcome {
+  const kind = field(raw, 'kind');
+  if (kind === 'UNSUPPORTED') return Object.freeze({ kind });
   const reported = field(raw, 'content');
-  if (field(raw, 'kind') !== 'FOUND' || !reported || typeof reported !== 'object')
+  if (kind !== 'FOUND' || !reported || typeof reported !== 'object')
     return Object.freeze({ kind: 'UNKNOWN' });
   const content: Record<string, unknown> = {};
   for (const name of CONTENT) {

@@ -8,7 +8,7 @@
       "filePath": "apps/web/src/components/ControlTowerTab.tsx",
       "viewport": { "width": 1280, "height": 800 },
       "requiredVisualTokens": [
-        "Bàn Điều Khiển Vận Hành & Đối Soát Ba Sổ",
+        "Tổng quan vận hành &amp; đối soát COD",
         "modern-card",
         "grid grid-cols-1",
         "TrackingCode"
@@ -23,7 +23,8 @@
       "requiredVisualTokens": [
         "MASTER_SHIPMENTS",
         "onOpenTrackingModal",
-        "unmaskedRows",
+        "const maskedPhone = shipment.recipient_phone.replace",
+        "{maskedPhone}",
         "TrackingCode"
       ],
       "layoutType": "data-table"
@@ -43,27 +44,27 @@
     },
     {
       "id": "SMOKE-EXC-01",
-      "component": "ExceptionWorkboxTab",
-      "filePath": "apps/web/src/components/ExceptionWorkboxTab.tsx",
+      "component": "ExceptionWorkbox",
+      "filePath": "apps/web/src/features/exceptions/ExceptionWorkbox.tsx",
       "viewport": { "width": 1280, "height": 800 },
       "requiredVisualTokens": [
-        "MASTER_EXCEPTIONS",
-        "UIExceptionItem",
-        "reattemptNote",
-        "TrackingCode"
+        "<FilterControls",
+        "ExceptionWorkboxTable",
+        "Mã vận đơn",
+        "item.tracking_code"
       ],
       "layoutType": "workbox-stream"
     },
     {
       "id": "SMOKE-REC-01",
-      "component": "ReconciliationTab",
-      "filePath": "apps/web/src/components/ReconciliationTab.tsx",
+      "component": "AuditSummary",
+      "filePath": "apps/web/src/features/audit-dashboard/AuditSummary.tsx",
       "viewport": { "width": 1280, "height": 800 },
       "requiredVisualTokens": [
-        "MASTER_DISCREPANCIES",
-        "DiscrepancyResolution",
-        "statementSummary",
-        "TrackingCode"
+        "quality-heading",
+        "evidence-heading",
+        "findings-heading",
+        "<AuditDrillDown"
       ],
       "layoutType": "financial-dashboard"
     },
@@ -99,14 +100,14 @@
     },
     {
       "id": "SMOKE-RBAC-01",
-      "component": "SettingsWorkspace",
-      "filePath": "apps/web/src/components/SettingsWorkspace.tsx",
+      "component": "RolePermissionMatrix",
+      "filePath": "apps/web/src/app/settings/roles/RolePermissionMatrix.tsx",
       "viewport": { "width": 1280, "height": 800 },
       "requiredVisualTokens": [
-        "PublicTrackingTab",
-        "NotificationMatrixTab",
-        "UserManagementTab",
-        "carrierGhnTier"
+        "role-matrix-title",
+        "scope=\"colgroup\"",
+        "type=\"checkbox\"",
+        "readOnly"
       ],
       "layoutType": "settings-pane"
     },
@@ -125,16 +126,17 @@
     },
     {
       "id": "SMOKE-UPL-01",
-      "component": "UploadStatementModal",
-      "filePath": "apps/web/src/components/UploadStatementModal.tsx",
+      "component": "CarrierStatementCard",
+      "filePath": "apps/web/src/features/carrier-statements/CarrierStatementCard.tsx",
       "viewport": { "width": 640, "height": 480 },
       "requiredVisualTokens": [
-        "UploadStatementModal",
-        "UPLOAD_STATEMENT",
-        "carrierCode",
-        "checksum"
+        "statement-upload-heading",
+        "onSubmit={onSubmit}",
+        "Mã tài khoản hãng (UUID)",
+        "type=\"file\"",
+        "<StatementResult"
       ],
-      "layoutType": "upload-dialog"
+      "layoutType": "upload-form"
     }
   ]
 }

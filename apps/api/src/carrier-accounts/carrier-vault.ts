@@ -1,3 +1,4 @@
+import { isCarrierVaultKey } from '@shipde/config';
 import { createHmac } from 'node:crypto';
 import { decryptMfaSecret, encryptMfaSecret } from '../auth/totp.util';
 
@@ -8,9 +9,7 @@ export class CarrierVault {
 
   static fromEnvironment() {
     const hex = process.env.CARRIER_VAULT_KEY;
-    return new CarrierVault(
-      hex && /^[a-f0-9]{64}$/i.test(hex) ? Buffer.from(hex, 'hex') : undefined
-    );
+    return new CarrierVault(isCarrierVaultKey(hex) ? Buffer.from(hex, 'hex') : undefined);
   }
 
   /** False without a configured key: nothing can be sealed or opened (CAR-04 A2 D9). */

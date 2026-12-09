@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import type { CodLedgerState } from '@shipde/contracts';
 import {
@@ -31,13 +31,34 @@ export function CodLedgerList({
   /** Receives each 401 report (status line, then body id), which the page keeps beside its sign-in panel. */
   onSessionInvalid: (session: LedgerSession, correlationId: string | null) => void;
 }) {
-  const { carrier, period, setCarrier, setPeriod, page, setPage, retry, loading, data, failure } =
-    useCodLedger(token, onSessionInvalid);
   // The API filters by carrier and period, so the state filter narrows the loaded page (D2).
   const [state, setState] = useState<'' | CodLedgerState>('');
-  const [fromDraft, setFromDraft] = useState('');
-  const [toDraft, setToDraft] = useState('');
+  const [fromDraft, setFromDraft] = useState<string | null>(null);
+  const [toDraft, setToDraft] = useState<string | null>(null);
   const [periodError, setPeriodError] = useState<string | null>(null);
+  // A new address (link, Back or Forward) replaces the filters, so the inputs drop their edits.
+  const onRestore = useCallback(() => {
+    setFromDraft(null);
+    setToDraft(null);
+    setPeriodError(null);
+    setState('');
+  }, []);
+  const {
+    carrier,
+    period,
+    setCarrier,
+    setPeriod,
+    setFilters,
+    page,
+    setPage,
+    retry,
+    loading,
+    data,
+    failure,
+  } = useCodLedger(token, onSessionInvalid, onRestore);
+  // Untouched inputs show the applied period, so a period opened from the address is visible.
+  const fromValue = fromDraft ?? period?.from ?? '';
+  const toValue = toDraft ?? period?.to ?? '';
   const items = data?.items ?? [];
   const bankLegs = data?.bankLegs ?? null;
   const summary = data?.summary ?? null;
@@ -62,7 +83,7 @@ export function CodLedgerList({
   };
   const applyPeriod = (event: React.FormEvent) => {
     event.preventDefault();
-    const check = validateLedgerPeriod(fromDraft, toDraft);
+    const check = validateLedgerPeriod(fromValue, toValue);
     if (!check.ok) {
       setPeriodError(check.error);
       return;
@@ -76,8 +97,7 @@ export function CodLedgerList({
     setToDraft('');
     setPeriodError(null);
     setState('');
-    setCarrier('');
-    setPeriod(null);
+    setFilters({ carrier: '', period: null });
   };
   const changePage = (next: number) => {
     setState('');
@@ -117,7 +137,7 @@ export function CodLedgerList({
             type="text"
             className="modern-input w-40 tabular-nums"
             placeholder="YYYY-MM-DD"
-            value={fromDraft}
+            value={fromValue}
             aria-invalid={periodError !== null}
             onChange={(event) => setFromDraft(event.target.value)}
           />
@@ -128,7 +148,7 @@ export function CodLedgerList({
             type="text"
             className="modern-input w-40 tabular-nums"
             placeholder="YYYY-MM-DD"
-            value={toDraft}
+            value={toValue}
             aria-invalid={periodError !== null}
             onChange={(event) => setToDraft(event.target.value)}
           />
@@ -150,6 +170,11 @@ export function CodLedgerList({
             }}
           >
             Xoá kỳ
+          </button>
+        )}
+        {(carrier !== '' || period !== null) && (
+          <button type="button" className="btn-secondary" onClick={clearAllFilters}>
+            Xóa bộ lọc
           </button>
         )}
       </form>

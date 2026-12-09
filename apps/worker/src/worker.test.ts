@@ -31,6 +31,8 @@ async function runWorkerTests() {
     const validConfig = createValidTestConfig();
     const validated = validateConfig({
       ...process.env,
+      // Risk 3: an unset NODE_ENV is production; this case checks the test-mode defaults.
+      NODE_ENV: validConfig.NODE_ENV,
       DATABASE_URL: validConfig.DATABASE_URL,
       REDIS_HOST: validConfig.REDIS_HOST,
       REDIS_PORT: String(validConfig.REDIS_PORT),

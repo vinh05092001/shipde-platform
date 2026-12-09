@@ -102,7 +102,12 @@ export class ConnectionTestService {
     const account = await tx.carrierAccount.findFirst({
       where: {
         AND: [
-          { merchant_id, id: input.id, carrier_code: 'GHN', environment: { not: null } },
+          {
+            merchant_id,
+            id: input.id,
+            carrier_code: this.probe.supportsJt ? { in: ['GHN', 'JT'] } : 'GHN',
+            environment: { not: null },
+          },
           accountScope(grants),
         ],
       },
@@ -111,6 +116,7 @@ export class ConnectionTestService {
         status: true,
         environment: true,
         external_account_ref: true,
+        carrier_code: true,
         encrypted_credentials: true,
       },
     });
@@ -139,12 +145,28 @@ export class ConnectionTestService {
         'Cập nhật thông tin xác thực trước khi kiểm tra lại'
       );
     }
-    if (!this.probe.canProbe(account.environment as string)) {
+    if (account.carrier_code === 'JT' && this.probe.jtCertificationPending) {
+      throw new CanonicalApiException(
+        503,
+        'CARRIER_VERIFICATION_UNAVAILABLE',
+        'J&T đang chờ chứng nhận doanh nghiệp (enterprise certification pending)',
+        false
+      );
+    }
+    if (!this.probe.canProbe(account.environment as string, account.carrier_code)) {
       throw new CanonicalApiException(503, 'CARRIER_VERIFICATION_UNAVAILABLE', UNAVAILABLE, true);
     }
     await this.cooldown(tx, merchant_id, account.id);
     const version = await tx.carrierCredentialVersion.findFirst({
-      where: { merchant_id, account_id: account.id, id: account.encrypted_credentials },
+      where: {
+        merchant_id,
+        account_id: account.id,
+        id: account.encrypted_credentials,
+        ...(account.carrier_code === 'JT' && {
+          status: 'CURRENT',
+          OR: [{ expires_at: null }, { expires_at: { gt: new Date() } }],
+        }),
+      },
       select: { id: true, version: true, ciphertext: true },
     });
     if (!version) {
@@ -198,6 +220,7 @@ export class ConnectionTestService {
       () => this.vault.open(address, p.version.ciphertext),
       {
         environment: p.account.environment as string,
+        ...(p.account.carrier_code === 'JT' && { carrierCode: 'JT' }),
         shopId: p.account.external_account_ref ?? undefined,
       },
       p.account.external_account_ref ?? '',

@@ -1,0 +1,2 @@
+# FEAT-ADM-04 Platform admin shop report access
+bun test ./src/auth/shop-entitlements.unit.spec.ts

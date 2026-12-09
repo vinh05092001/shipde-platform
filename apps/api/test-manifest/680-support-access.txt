@@ -1,3 +1,5 @@
 # FEAT-SEC-02 Support access grants
 bun test ./src/support-access/support-access.unit.spec.ts
 bun test ./src/support-access/support-access.supertest.spec.ts
+bun test ./src/support-access/support-grant.unit.spec.ts
+bun test ./src/support-access/support-grant.supertest.spec.ts

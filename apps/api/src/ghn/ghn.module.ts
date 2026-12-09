@@ -1,0 +1,188 @@
+import { Module } from '@nestjs/common';
+import { validateConfig, type AppConfig } from '@shipde/config';
+import { APP_CONFIG } from '../config.token';
+import { CarrierCapabilitiesModule } from '../carrier-capabilities/carrier-capabilities.module';
+import { CapabilityRegistry } from '../carrier-capabilities/capability-registry';
+import { CarrierVault } from '../carrier-accounts/carrier-vault';
+import { CARRIER_PROBE, GhnProbe, type CarrierProbe } from '../carrier-accounts/carrier-probe';
+import { JtClient, unconfigured } from '../jt/jt-client';
+import { openJtShop } from '../jt/jt-credentials';
+import { JtGateways } from '../jt/jt-gateways';
+import { PrismaModule } from '../prisma/prisma.module';
+import { PrismaService } from '../prisma/prisma.service';
+import {
+  CARRIER_CREATE_GATEWAY,
+  type CarrierCreateGateway,
+  UnconfirmedCarrierGateway,
+} from '../shipment-create/carrier-create-gateway';
+import {
+  CARRIER_CANCEL_GATEWAY,
+  type CarrierCancelGateway,
+  UnconfirmedCancelGateway,
+} from '../shipment-cancel/cancel-gateway';
+import {
+  CARRIER_UPDATE_GATEWAY,
+  type CarrierUpdateGateway,
+  UnconfirmedCarrierUpdateGateway,
+} from '../shipment-update/carrier-update-gateway';
+import {
+  CARRIER_LABEL_GATEWAY,
+  type CarrierLabelGateway,
+  UnconfirmedLabelGateway,
+} from '../labels/label-carrier-gateway';
+import { GhnClient } from './ghn-client';
+import { accountCredentials } from './ghn-credentials';
+import {
+  GhnCreateGateway,
+  GhnCancelGateway,
+  GhnLabelGateway,
+  GhnUpdateGateway,
+} from './ghn-gateways';
+
+/**
+ * FEAT-CAR-10 D6, extended to J&T by FEAT-CAR-13 D7: a live carrier label document stays off until
+ * FEAT-LBL-01 Slice C ships the screen that shows a CARRIER answer and its permission tests pass.
+ * While off, the label port binds the unconfirmed gateway, never asks GHN or J&T and the read serves
+ * the SHIPDE_NORMALIZED label the web decoder accepts.
+ */
+export const CARRIER_LABEL_DOCUMENT_ACTIVE: boolean = false;
+
+/** The GHN label port for live mode: GHN only when the document switch is on, otherwise unconfirmed. */
+export function ghnLabelGateway(client: GhnClient | null, active = CARRIER_LABEL_DOCUMENT_ACTIVE) {
+  return client && active ? new GhnLabelGateway(client) : new UnconfirmedLabelGateway();
+}
+
+/** The label port for live mode: dispatches GHN and J&T by carrier only when the switch is on. */
+export function carrierLabelGateway(
+  ghn: GhnClient | null,
+  jt: JtClient | null,
+  active = CARRIER_LABEL_DOCUMENT_ACTIVE
+): CarrierLabelGateway {
+  if (!ghn || !jt || !active) return new UnconfirmedLabelGateway();
+  const ghnLabel = new GhnLabelGateway(ghn);
+  const jtLabel = new JtGateways(jt);
+  return {
+    supportsLabel: (code) => (code === 'JT' ? jt.configured : ghnLabel.supportsLabel(code)),
+    getLabel: (r, signal) =>
+      r.carrier_code === 'JT' ? jtLabel.label(r, signal) : ghnLabel.getLabel(r, signal),
+  };
+}
+
+function binding<T>(
+  provide: symbol,
+  live: (ghn: GhnClient, jt: JtGateways) => T,
+  Disabled: new () => T
+) {
+  return {
+    provide,
+    inject: [GhnClient, JtClient],
+    useFactory: (ghn: GhnClient | null, jt: JtClient | null) =>
+      ghn && jt ? live(ghn, new JtGateways(jt)) : new Disabled(),
+  };
+}
+
+@Module({
+  imports: [PrismaModule, CarrierCapabilitiesModule],
+  providers: [
+    { provide: APP_CONFIG, useFactory: () => validateConfig() },
+    { provide: CarrierVault, useFactory: () => CarrierVault.fromEnvironment() },
+    {
+      provide: GhnClient,
+      inject: [APP_CONFIG, PrismaService, CarrierVault, CapabilityRegistry],
+      useFactory: (
+        config: AppConfig,
+        db: PrismaService,
+        vault: CarrierVault,
+        registry: CapabilityRegistry
+      ) =>
+        config.CARRIER_MODE === 'live'
+          ? new GhnClient(config.GHN_API_BASE_URL, accountCredentials(db, vault, registry))
+          : null,
+    },
+    {
+      provide: JtClient,
+      inject: [APP_CONFIG, PrismaService, CarrierVault, CapabilityRegistry],
+      useFactory: (
+        config: AppConfig,
+        db: PrismaService,
+        vault: CarrierVault,
+        registry: CapabilityRegistry
+      ) =>
+        config.CARRIER_MODE === 'live'
+          ? new JtClient(config, openJtShop(db, vault, registry))
+          : null,
+    },
+    {
+      provide: CARRIER_PROBE,
+      inject: [GhnClient, JtClient],
+      useFactory: (ghn: GhnClient | null, jt: JtClient | null): CarrierProbe =>
+        ghn && jt
+          ? {
+              supportsJt: true,
+              jtCertificationPending: !jt.configured,
+              canProbe: (environment, code) =>
+                code === 'JT'
+                  ? jt.configured && jt.environment === environment
+                  : ghn.canProbe(environment),
+              probe: (input, signal) =>
+                input.carrierCode === 'JT' ? jt.probe(input, signal) : ghn.probe(input, signal),
+            }
+          : new GhnProbe({}),
+    },
+    binding<CarrierCreateGateway>(
+      CARRIER_CREATE_GATEWAY,
+      (client, jt) => {
+        const ghn = new GhnCreateGateway(client);
+        return {
+          environmentFor: (code) => (code === 'JT' ? jt.client.environment : ghn.environment),
+          supportsCreate: (code) =>
+            code === 'JT' ? jt.client.configured : ghn.supportsCreate(code),
+          configurationIssue: (code) =>
+            code === 'JT' && !jt.client.configured ? unconfigured.message : undefined,
+          create: (r) => (r.carrier_code === 'JT' ? jt.create(r) : ghn.create(r)),
+          supportsLookup: ghn.supportsLookup,
+          lookup: (r) =>
+            r.carrier_code === 'JT' ? Promise.resolve({ kind: 'UNSUPPORTED' }) : ghn.lookup(r),
+        };
+      },
+      UnconfirmedCarrierGateway
+    ),
+    binding<CarrierCancelGateway>(
+      CARRIER_CANCEL_GATEWAY,
+      (client, jt) => {
+        const ghn = new GhnCancelGateway(client);
+        return {
+          supportsCancel: (code) =>
+            code === 'JT' ? jt.client.configured : ghn.supportsCancel(code),
+          supportsLookup: (code) =>
+            code === 'JT' ? jt.client.configured : ghn.supportsLookup(code),
+          cancel: (r, signal) =>
+            r.carrier_code === 'JT' ? jt.cancel(r, signal) : ghn.cancel(r, signal),
+          lookup: (r, signal) =>
+            r.carrier_code === 'JT' ? jt.cancelState(r, signal) : ghn.lookup(r, signal),
+        };
+      },
+      UnconfirmedCancelGateway
+    ),
+    binding<CarrierUpdateGateway>(
+      CARRIER_UPDATE_GATEWAY,
+      (client) => new GhnUpdateGateway(client),
+      UnconfirmedCarrierUpdateGateway
+    ),
+    {
+      provide: CARRIER_LABEL_GATEWAY,
+      inject: [GhnClient, JtClient],
+      useFactory: (ghn: GhnClient | null, jt: JtClient | null) => carrierLabelGateway(ghn, jt),
+    },
+  ],
+  exports: [
+    JtClient,
+    CarrierVault,
+    CARRIER_PROBE,
+    CARRIER_CREATE_GATEWAY,
+    CARRIER_CANCEL_GATEWAY,
+    CARRIER_LABEL_GATEWAY,
+    CARRIER_UPDATE_GATEWAY,
+  ],
+})
+export class GhnModule {}

@@ -1,0 +1,81 @@
+import type { PrismaService } from '../prisma/prisma.service';
+import type { CapabilityRegistry } from '../carrier-capabilities/capability-registry';
+import type { CarrierVault } from '../carrier-accounts/carrier-vault';
+
+export type AccountTarget = {
+  merchant_id: string;
+  carrier_account_id: string;
+  carrier_code: string;
+  environment: string;
+};
+export type GhnCredentials = { token: string; shopId: string };
+export type OpenCredentials = (
+  target: AccountTarget,
+  mutation: boolean,
+  capability?: 'SERVICEABILITY' | 'LOOKUP_BY_CLIENT_REF'
+) => Promise<
+  | GhnCredentials
+  | null
+  | { kind: 'NOT_SENT'; failure_code: 'CARRIER_UNSUPPORTED' | 'CARRIER_UNAVAILABLE' }
+>;
+
+export function accountCredentials(
+  db: PrismaService,
+  vault: CarrierVault,
+  registry: Pick<CapabilityRegistry, 'check'>
+): OpenCredentials {
+  return async (
+    { merchant_id, carrier_account_id: account_id, environment },
+    mutation,
+    capability
+  ) => {
+    if (!vault.ready) return null;
+    return db.$transaction(
+      async (tx) => {
+        const account = await tx.carrierAccount.findFirst({
+          where: {
+            merchant_id,
+            id: account_id,
+            carrier_code: 'GHN',
+            environment,
+            status: 'ACTIVE',
+            ...(mutation && { permission_profile: 'ACTION' }),
+          },
+          select: { external_account_ref: true, encrypted_credentials: true },
+        });
+        if (!account?.external_account_ref || !/^[1-9]\d{0,31}$/.test(account.external_account_ref))
+          return null;
+        if (capability) {
+          const decision = await registry.check(tx, { merchant_id, account_id, capability });
+          if (!decision.allowed)
+            return {
+              kind: 'NOT_SENT' as const,
+              failure_code:
+                decision.outcome === 'TEMPORARILY_UNAVAILABLE'
+                  ? ('CARRIER_UNAVAILABLE' as const)
+                  : ('CARRIER_UNSUPPORTED' as const),
+            };
+        }
+        const version = await tx.carrierCredentialVersion.findFirst({
+          where: {
+            merchant_id,
+            account_id,
+            id: account.encrypted_credentials,
+            status: 'CURRENT',
+            OR: [{ expires_at: null }, { expires_at: { gt: new Date() } }],
+          },
+          select: { id: true, ciphertext: true },
+        });
+        if (!version) return null;
+        return {
+          shopId: account.external_account_ref,
+          token: vault.open(
+            { merchant_id, account_id, version_id: version.id },
+            version.ciphertext
+          ),
+        };
+      },
+      { isolationLevel: 'RepeatableRead' }
+    );
+  };
+}

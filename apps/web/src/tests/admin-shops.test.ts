@@ -532,6 +532,11 @@ async function runAdminShopsFrontendSuite() {
     successListHtml.includes('href="/admin/shops/m-shop-1/audit-logs"'),
     'Each row must link to the shop audit log'
   );
+  assert.ok(
+    successListHtml.includes('href="/admin/shops/m-shop-1/entitlements"') &&
+      successListHtml.includes('Quyền dùng'),
+    'Each row must link to the shop access control'
+  );
   assert.ok(successListHtml.includes('Hoạt động'), 'Status badge must be Vietnamese');
 
   // Scope and period filters run over the API rows and drive the filtered-empty state.
