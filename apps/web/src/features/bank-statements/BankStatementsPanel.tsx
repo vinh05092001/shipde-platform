@@ -76,6 +76,18 @@ function BankStatementsWorkspace({
     'transaction_id,posted_at,amount_vnd,direction,transfer_reference,counterparty_name\nFT20261206001,2026-12-06T09:00:00+07:00,1500000,CREDIT,GHN-BATCH-01,Giao Hang Nhanh'
   );
   const [uploading, setUploading] = useState(false);
+  const [uploadErrorField, setUploadErrorField] = useState<'fileName' | 'csvContent' | null>(null);
+  const fileNameRef = useRef<HTMLInputElement>(null);
+  const csvContentRef = useRef<HTMLTextAreaElement>(null);
+  const uploadInvalidProps = (field: 'fileName' | 'csvContent') =>
+    uploadErrorField === field
+      ? { 'aria-invalid': true as const, 'aria-describedby': 'bank-upload-error' }
+      : {};
+  const clearUploadMark = (field: 'fileName' | 'csvContent') => {
+    if (uploadErrorField !== field) return;
+    setUploadErrorField(null);
+    setUploadNotice(null);
+  };
   const [uploadNotice, setUploadNotice] = useState<{
     tone: 'success' | 'info' | 'error';
     message: string;
@@ -352,6 +364,8 @@ function BankStatementsWorkspace({
     const nameError = validateBankFileName(fileName);
     if (nameError) {
       setUploadNotice({ tone: 'error', message: nameError, correlationId: null });
+      setUploadErrorField('fileName');
+      fileNameRef.current?.focus();
       return;
     }
     if (!csvContent.trim()) {
@@ -360,8 +374,11 @@ function BankStatementsWorkspace({
         message: 'Nội dung CSV sao kê không được để trống.',
         correlationId: null,
       });
+      setUploadErrorField('csvContent');
+      csvContentRef.current?.focus();
       return;
     }
+    setUploadErrorField(null);
 
     const session = beginLedgerSession(token);
     const selectionAtUpload = activeSelection.current;
@@ -548,10 +565,15 @@ function BankStatementsWorkspace({
                 Tên tệp CSV
               </label>
               <input
+                ref={fileNameRef}
+                {...uploadInvalidProps('fileName')}
                 id="bank-file-name"
                 type="text"
                 value={fileName}
-                onChange={(e) => setFileName(e.target.value)}
+                onChange={(e) => {
+                  setFileName(e.target.value);
+                  clearUploadMark('fileName');
+                }}
                 className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
               />
             </div>
@@ -571,6 +593,7 @@ function BankStatementsWorkspace({
                   if (!file) return;
                   setFileName(file.name);
                   setCsvContent(await file.text());
+                  setUploadErrorField(null);
                 }}
                 className="mt-1 block w-full text-sm text-slate-700"
               />
@@ -582,10 +605,15 @@ function BankStatementsWorkspace({
               Nội dung CSV (UTF-8, có cột transaction_id, posted_at, amount_vnd, direction)
             </label>
             <textarea
+              ref={csvContentRef}
+              {...uploadInvalidProps('csvContent')}
               id="bank-csv-content"
               rows={4}
               value={csvContent}
-              onChange={(e) => setCsvContent(e.target.value)}
+              onChange={(e) => {
+                setCsvContent(e.target.value);
+                clearUploadMark('csvContent');
+              }}
               className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs text-slate-900"
             />
           </div>
@@ -603,6 +631,7 @@ function BankStatementsWorkspace({
 
         {uploadNotice ? (
           <div
+            id="bank-upload-error"
             role={uploadNotice.tone === 'error' ? 'alert' : 'status'}
             className={`mt-4 rounded-lg border p-3 text-sm ${
               uploadNotice.tone === 'error'

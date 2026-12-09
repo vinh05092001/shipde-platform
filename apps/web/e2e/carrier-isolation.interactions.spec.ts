@@ -110,3 +110,44 @@ test('401 ends session and shows sign-in recovery', async ({ page }) => {
   await expect(page.getByTestId('signed-out')).toBeVisible();
   await expect(page.getByText('corr-401')).toBeVisible();
 });
+
+test('keeps the page size in the address across Back and Forward', async ({ page }) => {
+  const echo = (url: URL) => reply(sampleAccounts(), 1, Number(url.searchParams.get('page_size')));
+  const seen = await serve(page, echo, {
+    ...options,
+    at: `${options.at}?tab=x&page_size=7`,
+  });
+  const size = page.getByLabel('Mỗi trang');
+  await expect(page.getByTestId('isolation-total')).toHaveText('2');
+  await expect(size).toHaveValue('50');
+  await expect(page.getByRole('button', { name: 'Xóa bộ lọc' })).toHaveCount(0);
+
+  await size.selectOption('20');
+  await expect(page).toHaveURL(/\?tab=x&page_size=20$/);
+  await expect(page.getByRole('button', { name: 'Xóa bộ lọc' })).toBeVisible();
+  await page.goBack();
+  await expect(size).toHaveValue('50');
+  await page.goForward();
+  await expect(size).toHaveValue('20');
+
+  await page.getByRole('button', { name: 'Xóa bộ lọc' }).click();
+  await expect(page).toHaveURL(/\?tab=x$/);
+  await expect(size).toHaveValue('50');
+  expect(seen.map((url) => url.searchParams.get('page_size'))).toEqual([
+    '50',
+    '20',
+    '50',
+    '20',
+    '50',
+  ]);
+});
+
+test('opens a page-size address with one scoped request', async ({ page }) => {
+  const seen = await serve(page, () => reply(sampleAccounts(), 1, 100), {
+    ...options,
+    at: `${options.at}?page_size=100`,
+  });
+  await expect(page.getByTestId('isolation-total')).toHaveText('2');
+  await expect(page.getByLabel('Mỗi trang')).toHaveValue('100');
+  expect(seen.map((url) => url.search)).toEqual(['?page=1&page_size=100']);
+});

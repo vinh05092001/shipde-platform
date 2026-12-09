@@ -317,6 +317,26 @@ for (const width of [1440, 390]) {
   });
 }
 
+for (const width of [1440, 390]) {
+  test(`header icon buttons keep a touch-sized target at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: width === 1440 ? 900 : 844 });
+    await session(page);
+    await page.goto('/');
+    const palette = page.getByRole('button', { name: /^Chuyển đến trang/ });
+    const targets =
+      width === 390
+        ? [page.getByRole('button', { name: 'Mở điều hướng', exact: true }), palette]
+        : [palette];
+    const min = width === 390 ? 44 : 32;
+    for (const target of targets) {
+      await expect(target).toBeVisible();
+      const box = await target.boundingBox();
+      expect(box?.height ?? 0).toBeGreaterThanOrEqual(min);
+      expect(box?.width ?? 0).toBeGreaterThanOrEqual(min);
+    }
+  });
+}
+
 test('shop read access does not expose branch imports in navigation or search', async ({
   page,
 }) => {

@@ -135,10 +135,26 @@ test('role, status, sort, page size and search send canonical params from page 1
   await page.getByTestId('users-page-size').selectOption('50');
   await expect(page.getByTestId('users-page-size')).toBeEnabled();
 
+  // Event audit 08/12: "Tìm" with an empty query explains itself and sends nothing.
+  await page.getByTestId('user-search-input').fill('   ');
+  await page.getByTestId('user-search-submit').click();
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Nhập tên, email hoặc số điện thoại để tìm.' })
+  ).toBeVisible();
+  await expect(page.getByTestId('user-search-input')).toHaveAccessibleDescription(
+    'Nhập tên, email hoặc số điện thoại để tìm.'
+  );
+  await page.getByTestId('user-search-clear').click();
+  await expect(page.getByTestId('user-search-hint')).toBeEmpty();
+  expect(h.lists).toHaveLength(6);
+
   // Over-limit search (>100 code points) fails closed on the client without issuing a request.
   await page.getByTestId('user-search-input').fill('a'.repeat(101));
   await page.getByTestId('user-search-submit').click();
   await expect(page.getByTestId('user-search-error')).toContainText('100 ký tự');
+  await expect(page.getByTestId('user-search-input')).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.getByTestId('user-search-input')).toHaveAccessibleDescription(/100 ký tự/);
+  await expect(page.getByTestId('user-search-hint')).toBeEmpty();
   expect(h.lists).toHaveLength(6);
 
   // Valid trimmed search sends search param and clears the validation hint.
@@ -147,6 +163,19 @@ test('role, status, sort, page size and search send canonical params from page 1
   await page.getByTestId('user-search-submit').click();
   await expect(page.getByTestId('users-empty-state')).toBeVisible();
   await expect(page.getByTestId('users-clear-filters')).toBeVisible();
+
+  await page.getByTestId('user-search-input').fill('   ');
+  await page.getByTestId('user-search-submit').click();
+  await expect
+    .poll(() => h.lists.at(-1))
+    .toEqual({
+      page: '1',
+      limit: '50',
+      sort: '-full_name',
+      role: 'OPS_CSKH',
+      status: 'PENDING_VERIFICATION',
+    });
+  await expect(page.getByTestId('user-search-hint')).toBeEmpty();
 
   h.listHandler = (route, q) => reply(route, 200, pageFor(q, 45));
   await page.getByTestId('users-clear-filters').click();
@@ -176,6 +205,13 @@ test('role, status, sort, page size and search send canonical params from page 1
       role: 'OPS_CSKH',
       status: 'PENDING_VERIFICATION',
       search: 'Hoa',
+    },
+    {
+      page: '1',
+      limit: '50',
+      sort: '-full_name',
+      role: 'OPS_CSKH',
+      status: 'PENDING_VERIFICATION',
     },
     { page: '1', limit: '50', sort: '-full_name' },
   ]);

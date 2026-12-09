@@ -197,6 +197,7 @@ export function AuditSummary({
   const [filters, setFilters] = useState(() => readSummaryFilters(searchParams?.toString() ?? ''));
   const [draft, setDraft] = useState(filters);
   const [showFindings, setShowFindings] = useState(false);
+  const acceptedFilters = useRef(filters);
   const pendingHistory = useRef<SummaryFilters | null>(null);
   const { loading, data, failure } = useSessionRequest(
     token,
@@ -217,8 +218,10 @@ export function AuditSummary({
   }, []);
 
   useEffect(() => {
+    if (!data) return;
+    acceptedFilters.current = filters;
     // Keep rejected filters editable locally. Only a successful submission becomes history.
-    if (!data || pendingHistory.current !== filters) return;
+    if (pendingHistory.current !== filters) return;
     pendingHistory.current = null;
     const url = new URL(window.location.href);
     url.search = summaryFilterParams(filters, url.search).toString();
@@ -227,6 +230,12 @@ export function AuditSummary({
 
   const apply = (next: SummaryFilters) => {
     pendingHistory.current = next;
+    setFilters(next);
+  };
+  const retry = () => {
+    const next = { ...filters };
+    // Retry a pending submission without adding history for a restored browser entry.
+    if (pendingHistory.current === filters) pendingHistory.current = next;
     setFilters(next);
   };
   if (failure?.error.kind === 'forbidden') {
@@ -279,9 +288,12 @@ export function AuditSummary({
             <select
               className="modern-input"
               value={draft.carrier}
-              onChange={(event) =>
-                setDraft({ ...draft, carrier: event.target.value as SummaryFilters['carrier'] })
-              }
+              onChange={(event) => {
+                // A carrier choice uses the accepted period and keeps unsubmitted dates editable.
+                const carrier = event.target.value as SummaryFilters['carrier'];
+                setDraft((current) => ({ ...current, carrier }));
+                apply({ ...acceptedFilters.current, carrier });
+              }}
             >
               <option value="">Tất cả hãng</option>
               {CARRIERS.map((code) => (
@@ -338,7 +350,7 @@ export function AuditSummary({
         <ErrorPanel
           title="Chưa tải được số liệu kiểm tra đối soát"
           error={{ message: 'Hãy thử tải lại số liệu.', correlationId: failure.correlationId }}
-          onRetry={() => setFilters({ ...filters })}
+          onRetry={retry}
         />
       ) : null}
     </>
