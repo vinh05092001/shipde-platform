@@ -698,7 +698,7 @@ export class WarehousesService {
         if (
           typeof dataToUpdate.status === 'string' &&
           dataToUpdate.status.toLowerCase() === 'active' &&
-          String(existing.status).toLowerCase() !== 'active'
+          pickup.status.toLowerCase() !== 'active'
         )
           await assertWithinLimit(tx, merchantId, 'max_warehouses');
         if (codes) Object.assign(dataToUpdate, codes);

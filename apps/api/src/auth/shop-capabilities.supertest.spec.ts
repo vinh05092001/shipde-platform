@@ -83,8 +83,7 @@ function setCapability(
 function disabled(res: request.Response, capability: string) {
   assert.equal(res.status, 403, `${capability}: ${res.text}`);
   assert.equal(res.body.error.code, 'CAPABILITY_DISABLED');
-  // The code is the contract; module filters that build their own body keep only code and message.
-  if ('capability' in res.body.error) assert.equal(res.body.error.capability, capability);
+  assert.equal(res.body.error.capability, capability);
 }
 
 /** One representative write per capability; each answers something other than 403 when open. */
@@ -206,6 +205,26 @@ test('FEAT-ADM-06 a disabled capability refuses its writes, keeps reads and spar
 
   for (const [capability, write] of Object.entries(writes))
     disabled(await write(owner), capability);
+  disabled(
+    await http()
+      .post('/api/v1/shipping-options/routing-decision')
+      .set(auth(owner))
+      .send({
+        origin: { province_code: '79', district_code: '760', ward_code: '26734' },
+        destination: { province_code: '01', district_code: '001', ward_code: '00001' },
+        parcel: { weight_gram: 500, declared_value_vnd: 200000 },
+        cod_amount_vnd: 150000,
+      }),
+    'AUTO_ROUTING'
+  );
+  disabled(
+    await http().post('/api/v1/shipping-options/routing-policy').set(auth(owner)).send({
+      expected_version: 0,
+      enabled: true,
+      strategy: 'FASTEST',
+    }),
+    'AUTO_ROUTING'
+  );
   // Turning automatic routing off is always allowed.
   const off = await http()
     .patch('/api/v1/shops/profile')

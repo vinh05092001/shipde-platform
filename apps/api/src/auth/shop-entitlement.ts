@@ -19,6 +19,11 @@ export function isCapability(value: unknown): value is Capability {
   return typeof value === 'string' && (CAPABILITIES as readonly string[]).includes(value);
 }
 
+/** Keep the documented catalog identifier when a module rebuilds its HTTP error envelope. */
+export function capabilityErrorFields(code: unknown, value: unknown): { capability?: Capability } {
+  return code === 'CAPABILITY_DISABLED' && isCapability(value) ? { capability: value } : {};
+}
+
 export function unavailable() {
   return new CanonicalApiException(503, 'SERVICE_UNAVAILABLE', 'Không thể đọc quyền báo cáo', true);
 }

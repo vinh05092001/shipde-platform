@@ -35,7 +35,8 @@ function tx(limits: Record<string, number | null>, active: number) {
         ...limits,
       }),
     },
-    $queryRaw: async () => [],
+    $queryRaw: async (sql: TemplateStringsArray) =>
+      sql.join('?').includes('AS occupied') ? [{ occupied: BigInt(active) }] : [],
     $executeRaw: async () => 1,
     branch: {
       ...counted,

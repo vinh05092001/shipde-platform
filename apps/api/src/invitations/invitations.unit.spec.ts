@@ -70,6 +70,7 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
         },
       },
       async $queryRaw(sql: TemplateStringsArray, id: string) {
+        if (sql.join('?').includes('AS occupied')) return [{ occupied: 2n }];
         if (sql[0].includes('FROM users')) {
           const row = await this.user.findFirst({ where: { id, merchant_id: MERCHANT_ID } });
           return row ? [row] : [];
@@ -155,6 +156,7 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
         }),
         deleteMany: async () => ({ count: 0 }),
       },
+      $executeRaw: async () => 0,
       shopLimit: { findUnique: async () => null },
       $transaction: async (arg: any) =>
         typeof arg === 'function' ? arg(mockPrisma) : Promise.all(arg),
@@ -350,8 +352,6 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
           }),
         };
         mockPrisma.$executeRaw = async () => (locks++, 1);
-        mockPrisma.user.count = async () => 1;
-        mockPrisma.invitation.count = async () => 1;
         return () => locks;
       };
       const locks = seatsFull(2);
@@ -379,7 +379,7 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
         }
       );
       assert.strictEqual(created, false);
-      assert.strictEqual(locks(), 1);
+      assert.strictEqual(locks(), 2);
     });
 
     it('creates invitation with PENDING status, SHA-256 hashed token, 7-day expiry and INVITATION_SENT audit log', async () => {
@@ -1233,8 +1233,6 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
           }),
         };
         mockPrisma.$executeRaw = async () => (locks++, 1);
-        mockPrisma.user.count = async () => 1;
-        mockPrisma.invitation.count = async () => 1;
         return () => locks;
       };
       const locks = seatsFull(2);
@@ -1261,7 +1259,7 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
         (err: any) => err.getResponse().error.code === 'SHOP_LIMIT_REACHED'
       );
       assert.strictEqual(updates, 0);
-      assert.strictEqual(locks(), 1);
+      assert.strictEqual(locks(), 2);
       row = {
         ...base,
         status: InvitationStatusEnum.PENDING,
@@ -1269,7 +1267,7 @@ describe('FEAT-USR-01 — User Invitations Unit Specification', () => {
       };
       const res = await service.resendInvitation('inv-limit', actor, '127.0.0.1', corr);
       assert.strictEqual(res.data.status, InvitationStatusEnum.PENDING);
-      assert.strictEqual(locks(), 1);
+      assert.strictEqual(locks(), 2);
     });
 
     it('regenerates token, sets status to PENDING, extends expiry 7 days, and writes INVITATION_RESENT audit log', async () => {

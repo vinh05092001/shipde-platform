@@ -5,7 +5,7 @@ import { CanonicalApiException } from './auth.service';
 import { capabilityMap, requireCapability } from './capability-gate';
 import { CAPABILITIES } from './shop-entitlement';
 import { capabilityCommand, ShopEntitlementsService } from './shop-entitlements.service';
-import { assertWithinLimit } from './shop-limits';
+import { assertWithinLimit, countUsage } from './shop-limits';
 import { limitsCommand, ShopLimitsService } from './shop-limits.service';
 
 const SHOP = '0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a';
@@ -53,7 +53,9 @@ function adminFixture({
         };
       },
     },
-    $queryRaw: async () => {
+    $queryRaw: async (sql: TemplateStringsArray) => {
+      if (sql.join('?').includes('AS occupied'))
+        return [{ occupied: BigInt(counts.users + counts.invitations) }];
       calls.push('lock');
       return [];
     },
@@ -89,7 +91,7 @@ function adminFixture({
     branch: { count: async () => counts.branches },
     carrierAccount: { count: async () => counts.accounts },
     $executeRaw: async () => {
-      calls.push('advisory');
+      calls.push('write lock');
       return 1;
     },
     auditLog: {
@@ -365,10 +367,10 @@ test('D5 the limits command needs all four keys as integers 0–100000 or null',
   }
 });
 
-test('D5 an addition at the limit is 409 SHOP_LIMIT_REACHED with the count; unlimited takes no lock', async () => {
+test('D5 an addition at the limit is 409 SHOP_LIMIT_REACHED with the count; unlimited skips the usage count', async () => {
   const none = adminFixture();
   await assertWithinLimit(none.tx as never, SHOP, 'max_warehouses');
-  assert.ok(!none.calls.includes('advisory'));
+  assert.ok(none.calls.includes('write lock'));
   const full = adminFixture({
     limitRow: {
       version: 1,
@@ -387,5 +389,47 @@ test('D5 an addition at the limit is 409 SHOP_LIMIT_REACHED with the count; unli
   const users = await outcome(() => assertWithinLimit(full.tx as never, SHOP, 'max_active_users'));
   assert.deepEqual([users.status, users.error?.current], [409, 3]);
   await assertWithinLimit(full.tx as never, SHOP, 'max_branches');
-  assert.ok(full.calls.includes('advisory'));
+  assert.ok(full.calls.includes('write lock'));
+});
+
+test('an addition waiting on a limit change reads the committed cap', async () => {
+  let cap = 3;
+  const tx = {
+    shopLimit: { findUnique: async () => ({ max_branches: cap }) },
+    $executeRaw: async () => {
+      cap = 1;
+      return 1;
+    },
+    branch: { count: async () => 1 },
+  };
+  const res = await outcome(() => assertWithinLimit(tx as never, SHOP, 'max_branches'));
+  assert.deepEqual([res.code, res.error?.limit], ['SHOP_LIMIT_REACHED', 1]);
+});
+
+test('accepting an invitation between reads cannot hide its occupied seat', async () => {
+  let users = 1;
+  let pending = 1;
+  const now = new Date();
+  const accept = () => {
+    users++;
+    pending--;
+  };
+  const tx = {
+    user: {
+      count: async () => {
+        const before = users;
+        accept();
+        return before;
+      },
+    },
+    invitation: { count: async () => pending },
+    $queryRaw: async (sql: TemplateStringsArray, ...args: unknown[]) => {
+      assert.match(sql.join('?'), /FROM users[\s\S]*FROM invitations/);
+      assert.deepEqual(args, [SHOP, SHOP, now]);
+      const occupied = BigInt(users + pending);
+      accept();
+      return [{ occupied }];
+    },
+  };
+  assert.equal(await countUsage(tx as never, SHOP, 'max_active_users', now), 2);
 });

@@ -109,6 +109,7 @@ class MockPrismaService {
     },
   };
 
+  $executeRaw = async () => 0;
   shopLimit = { findUnique: async () => null };
 
   // Row locks: the merchant lock returns nothing; a users lock returns the tenant-scoped row.
@@ -626,8 +627,7 @@ describe('FEAT-USR-02 — UsersService Unit Tests', () => {
       const db = mockPrisma as any;
       db.shopLimit = { findUnique: async () => limitRow };
       db.$executeRaw = async () => 1;
-      db.user = { ...db.user, count: async () => 1 };
-      db.invitation = { count: async () => 1 };
+      db.$queryRaw = async () => [{ occupied: 2n }];
       const actor = { userId: OWNER_USER_ID, merchantId: MERCHANT_ID, role: 'OWNER' };
       await assert.rejects(
         usersService.activateUser(OPERATOR_USER_ID, { reason: 'x' }, actor, '10.0.0.1', 'corr'),

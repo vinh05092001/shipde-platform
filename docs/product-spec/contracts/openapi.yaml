@@ -28349,10 +28349,10 @@ components:
       required: [max_active_users, max_warehouses, max_branches, max_carrier_accounts]
       description: Null is unlimited. max_active_users counts active users plus pending, unexpired invitations.
       properties:
-        max_active_users: { type: integer, minimum: 0, maximum: 100000, nullable: true }
-        max_warehouses: { type: integer, minimum: 0, maximum: 100000, nullable: true }
-        max_branches: { type: integer, minimum: 0, maximum: 100000, nullable: true }
-        max_carrier_accounts: { type: integer, minimum: 0, maximum: 100000, nullable: true }
+        max_active_users: { type: [integer, "null"], minimum: 0, maximum: 100000 }
+        max_warehouses: { type: [integer, "null"], minimum: 0, maximum: 100000 }
+        max_branches: { type: [integer, "null"], minimum: 0, maximum: 100000 }
+        max_carrier_accounts: { type: [integer, "null"], minimum: 0, maximum: 100000 }
     ShopLimitUsage:
       type: object
       required: [max_active_users, max_warehouses, max_branches, max_carrier_accounts]

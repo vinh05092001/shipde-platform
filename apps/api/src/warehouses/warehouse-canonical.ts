@@ -15,6 +15,7 @@ export const WAREHOUSE_CANONICAL_FIELD = 'canonical_address';
 type Store = ReferenceHolder;
 type PickupText = { city?: unknown; district?: unknown; ward?: unknown };
 export type StoredPickup = { city: string; district: string; ward: string | null };
+type LockedPickup = StoredPickup & { status: string };
 type StoredCodes = {
   address_reference: string | null;
   province_code: string | null;
@@ -123,9 +124,9 @@ export async function lockPickup(
   tx: Pick<Prisma.TransactionClient, '$queryRaw'>,
   id: string,
   merchantId: string
-): Promise<StoredPickup | null> {
-  const rows = await tx.$queryRaw<StoredPickup[]>`
-    SELECT city, district, ward FROM warehouses
+): Promise<LockedPickup | null> {
+  const rows = await tx.$queryRaw<LockedPickup[]>`
+    SELECT city, district, ward, status FROM warehouses
     WHERE id = ${id}::uuid AND merchant_id = ${merchantId}::uuid
     FOR UPDATE`;
   return rows[0] ?? null;

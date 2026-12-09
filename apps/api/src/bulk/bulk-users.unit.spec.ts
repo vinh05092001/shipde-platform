@@ -40,6 +40,8 @@ test('AC-COM-03-02 partitions a missing item and a successful sibling', async ()
     lockTarget,
     'SAVEPOINT bulk_item_sp_1',
     lockTarget,
+    'SELECT id FROM merchants WHERE id = ?::uuid FOR KEY SHARE',
+    'UPDATE shop_limits SET updated_at = updated_at WHERE merchant_id = ?::uuid',
   ]);
 });
 

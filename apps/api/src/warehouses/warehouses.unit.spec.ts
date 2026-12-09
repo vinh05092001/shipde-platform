@@ -128,12 +128,13 @@ function createMockPrismaService() {
   const auditLogs: any[] = [];
 
   const mockTx = {
+    $executeRaw: async () => 0,
     shopLimit: { findUnique: async () => null },
     // FEAT-ADR-01 A2: update locks the row and reads its pickup text again (lockPickup).
     $queryRaw: async (_sql: TemplateStringsArray, id: string, merchantId: string) =>
       warehouses
         .filter((w) => w.id === id && w.merchant_id === merchantId)
-        .map(({ city, district, ward }) => ({ city, district, ward })),
+        .map(({ city, district, ward, status }) => ({ city, district, ward, status })),
     addressReferenceVersion: { findFirst: async () => null },
     warehouse: {
       create: async ({ data }: any) => {
@@ -1052,6 +1053,22 @@ describe('FEAT-ADM-06 D5: warehouse limit', () => {
       );
       assert.strictEqual(res.success, true);
     }
+  });
+
+  it('checks the warehouse status committed after the scope read', async () => {
+    const { db, service } = limited(1);
+    const run = db.$transaction;
+    db.$transaction = async (cb: any) => {
+      const i = db.warehouses.findIndex((w) => w.id === 'wh-hn-01');
+      db.warehouses[i] = { ...db.warehouses[i], status: 'inactive' };
+      return run(cb);
+    };
+    await assert.rejects(
+      () =>
+        service.updateWarehouse('wh-hn-01', { status: 'active' }, 'm-tenant-1', owner, 'corr', ''),
+      (e: any) => e.getResponse().error.code === 'SHOP_LIMIT_REACHED'
+    );
+    assert.equal(db.warehouses.find((w) => w.id === 'wh-hn-01')!.status, 'inactive');
   });
 
   it('only an inactive-to-active update is checked', async () => {

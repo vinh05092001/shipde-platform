@@ -1,3 +1,4 @@
+import { capabilityErrorFields } from '../auth/shop-entitlement';
 import { randomUUID } from 'node:crypto';
 import { ArgumentsHost, Catch, HttpException, HttpStatus } from '@nestjs/common';
 import type { ExceptionFilter } from '@nestjs/common';
@@ -47,6 +48,7 @@ function canonicalError(payload: unknown): ErrorBody | null {
     code: e.code,
     message: e.message,
     retryable: e.retryable,
+    ...capabilityErrorFields(e.code, e.capability),
     ...(e.next_action !== undefined && { next_action: e.next_action }),
     ...(fields && { fields }),
     ...(typeof e.cooldown_seconds === 'number' && { cooldown_seconds: e.cooldown_seconds }),
