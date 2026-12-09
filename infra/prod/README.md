@@ -100,3 +100,7 @@ The database purge deletes only `PUBLISHED` outbox rows older than the retention
 
 1. **Pending OCI Packaging Work Item (separate):** Multi-stage Docker/OCI build recipe (`api`, `worker`, `web`, and static-only `assets` targets using `bun@1.4.5`, `--frozen-lockfile`, and Prisma generation) cannot be built or started on this Windows host without Docker/WSL. Deliver and verify it in a dedicated pending OCI Work Item on an approved isolated Linux builder with disposable PostgreSQL, Redis, and S3 dependencies, recording source SHA, base image digest, output digests, `bun run db:migrate`, and dependency-backed readiness.
 2. **Pending TLS, CDN, and Replica Rollout Work Items (separate):** Add HTTPS/TLS termination, certificate provisioning/renewal, HTTP-to-HTTPS redirect, startup readiness gating, multi-replica API drain/recovery, static-only CDN caching, and independent worker queue verification in follow-up Work Items using this same host and routing contract.
+
+### Carrier webhook payload retention
+
+Set `CARRIER_WEBHOOK_RETENTION_DAYS` in the API environment to retain completed webhook bodies for 1–3650 days. The default is 30. Each processor tick removes expired bytes in a bounded batch. Receipt hashes, verification headers and deduplication keys remain available after expiry.
