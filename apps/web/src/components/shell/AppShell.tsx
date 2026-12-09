@@ -577,7 +577,8 @@ export function AppShell({
               token,
               permissions: [],
               targets: platformSession ? getNavigation([], profile.role) : [],
-              role: profile.role,
+              // Confirm the platform audience only for the same active, shopless session.
+              role: platformSession ? profile.role : undefined,
             });
           return;
         }

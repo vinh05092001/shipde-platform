@@ -667,3 +667,22 @@ test('legacy platform link waits for the confirmed platform audience', async ({ 
   await alert.getByRole('button', { name: 'Thử lại', exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/catalog$/);
 });
+
+for (const [label, profile] of [
+  ['an inactive', { role: 'PLATFORM_ADMIN', merchant_id: null, status: 'suspended' }],
+  ['a shop-linked', { role: 'PLATFORM_ADMIN', merchant_id: 'm-1', status: 'active' }],
+] as const) {
+  test(`legacy platform link stays put for ${label} platform profile`, async ({ page }) => {
+    await session(page, [], 200, 'PLATFORM_ADMIN');
+    await page.route('**/api/v1/me', (route) => route.fulfill({ json: { data: profile } }));
+    const catalogReads: string[] = [];
+    await page.route('**/api/v1/admin/carrier-catalog/**', (route) => {
+      catalogReads.push(route.request().url());
+      return route.fulfill({ status: 503, json: {} });
+    });
+    await page.goto('/?view=admin_matrix');
+    await page.waitForLoadState('networkidle');
+    await expect(page).toHaveURL(/\/\?view=admin_matrix$/);
+    expect(catalogReads).toEqual([]);
+  });
+}
