@@ -3767,6 +3767,141 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/billing/plans': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-BIL-03 D10. While BILLING_RENEWAL_ENABLED is false (the production default) this answers 409 RENEWAL_NOT_ACTIVE. */
+    get: operations['listPrepaidOffers'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/billing/subscription': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-BIL-03 D12/D13. D20. pending is the latest intent holding money under review (REVIEW, or a legacy MISMATCH), without bank details; otherwise the shop's single open intent, PENDING or an elapsed one still inside the settlement grace window (status CHECKING). While renewal is closed pending is always null. */
+    get: operations['getRenewalOverview'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/billing/payment-intents': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-BIL-03 D10/D13. While BILLING_RENEWAL_ENABLED is false (the production default) this answers 409 RENEWAL_NOT_ACTIVE and creates nothing. An open intent for the same price is returned again; any other open intent, or an elapsed one still inside the settlement grace window, answers 409 PAYMENT_IN_PROGRESS. D20. A shop has at most one open intent (also enforced by a partial unique index), and any intent holding money under review (REVIEW or MISMATCH) also answers 409 PAYMENT_IN_PROGRESS. */
+    post: operations['createRenewalIntent'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/billing/payment-intents/{id}/qr': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-BIL-03 D12/D18. Only for an open PENDING intent (409 otherwise, including CHECKING, PAID and REVIEW, or while the shop holds money under review). While renewal is closed this answers 409 RENEWAL_NOT_ACTIVE. A 4xx answer means the checkout is closed or changed; the page shows no manual-transfer prompt for it. */
+    get: operations['getRenewalQr'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/billing/payment-intents/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-BIL-03 D12/D13. While renewal is closed this answers 409 RENEWAL_NOT_ACTIVE and returns no payment instructions. An elapsed intent inside the settlement grace window reads CHECKING. */
+    get: operations['getRenewalIntent'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/webhooks/sepay': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-BIL-03 D9/D10. The deadline is judged on transactionDate (Vietnam local time, UTC+7); a missing, invalid or more than 10 minutes future value falls back to the receive time. A transfer made before the deadline pays the intent even when delivered late, including after the intent was marked EXPIRED. Duplicate ids are ignored. While renewal is closed every receipt is stored unmatched. D11. Only a transferType of exactly the string in is stored; out is ignored and any other value (array, object, other case, missing) answers 400 and stores nothing. D20. Under the shop lock a receipt for a known intent settles it only when the intent is open (PENDING, or EXPIRED inside the grace window), the amount is exact, the transfer was made before the deadline and renewal is enabled. Every other receipt for a known intent is linked to it and the intent becomes REVIEW (audit reason NOT_OPEN, WRONG_AMOUNT, LATE or RENEWAL_CLOSED); a PAID intent stays PAID. D21. Granting a term (here or by manual match) closes every other PENDING or EXPIRED intent of the shop (no grace cutoff) as EXPIRED with its deadline 30 days back, in the same transaction (D22). Storing a receipt requires only BILLING_BANK_ACCOUNT_NO and the webhook key. */
+    post: operations['receiveSepayNotification'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/admin/billing/unmatched': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['listUnmatchedSepayReceipts'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/admin/billing/transactions/{id}/match': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-BIL-03 D20. Under the shop lock, settles an unsettled exact receipt against a PENDING, EXPIRED, REVIEW or MISMATCH intent and renews. A receipt already linked to an intent can only resolve that intent; an unlinked one may match any shop. A settled receipt or a PAID intent answers 409. */
+    post: operations['matchSepayReceipt'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/billing/usage-statement': {
     parameters: {
       query?: never;
@@ -5951,6 +6086,107 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    PrepaidOffer: {
+      id: string;
+      plan_name: string;
+      /** @enum {integer} */
+      term_months: 1 | 3 | 6 | 12;
+      net_vnd: number;
+      /** @enum {string} */
+      vat_treatment: 'VAT8' | 'VAT10' | 'KCT';
+      amount_vnd: number;
+    };
+    RenewalBank: {
+      bin: string;
+      account: string;
+      name: string;
+      /** Format: uri */
+      qr_url: string;
+    };
+    RenewalIntent: {
+      /** Format: uuid */
+      id: string;
+      payment_code: string;
+      amount_vnd: number;
+      /** Format: date-time */
+      expires_at: string;
+      /** Format: date-time */
+      paid_at: string | null;
+      /**
+       * @description FEAT-BIL-03 D13. CHECKING is an elapsed intent inside the settlement grace window (BILLING_SETTLEMENT_GRACE_MINUTES, default 30) whose on-time transfer may still be notified; it has no bank details and the shop must not pay again. D20. REVIEW is money received for this intent that did not settle automatically and waits for platform review; MISMATCH is the legacy wrong-amount state and is treated the same. bank is present only while PENDING.
+       * @enum {string}
+       */
+      status: 'PENDING' | 'CHECKING' | 'PAID' | 'EXPIRED' | 'MISMATCH' | 'REVIEW';
+      bank: components['schemas']['RenewalBank'] | null;
+    };
+    RenewalPeriod: {
+      plan_name: string;
+      /** Format: date-time */
+      paid_through: string;
+      /** Format: date-time */
+      period_start: string;
+      /** Format: date-time */
+      period_end: string;
+      /** @enum {string} */
+      status: 'ACTIVE' | 'GRACE' | 'EXPIRED';
+    };
+    RenewalPayment: {
+      /** Format: uuid */
+      id: string;
+      payment_code: string;
+      amount_vnd: number;
+      /** Format: date-time */
+      paid_at: string;
+    };
+    RenewalOverview: {
+      current: components['schemas']['RenewalPeriod'] | null;
+      history: components['schemas']['RenewalPayment'][];
+      pending: components['schemas']['RenewalIntent'] | null;
+    };
+    RenewalIntentRequest: {
+      price_id: string;
+    };
+    SepayNotification: {
+      id: number;
+      /** @enum {string} */
+      transferType: 'in' | 'out';
+      transferAmount: number;
+      accountNumber: string;
+      content: string;
+      code?: string | null;
+      referenceCode?: string | null;
+      /** @description Bank transaction time, Vietnam local time without offset (YYYY-MM-DD HH:mm:ss). */
+      transactionDate?: string | null;
+    } & {
+      [key: string]: unknown;
+    };
+    SepayReceipt: {
+      sepay_id: string;
+      amount_vnd: number;
+      content: string;
+      code: string | null;
+      reference: string | null;
+      /** Format: date-time */
+      received_at: string;
+      /** Format: date-time */
+      transaction_date: string | null;
+      transaction_date_fallback: boolean;
+      intent_id: string | null;
+      settled: boolean;
+    };
+    RenewalMatchRequest: {
+      /** Format: uuid */
+      intent_id: string;
+      reason: string;
+    };
+    SepayAcknowledgement: {
+      /** @constant */
+      success: true;
+    };
+    RenewalMatch: {
+      /** @constant */
+      matched: true;
+    };
     AbsentAccountingAmount: {
       value: null;
       /** @constant */
@@ -22700,6 +22936,254 @@ export interface operations {
           'application/json': components['schemas']['ErrorResponse'];
         };
       };
+    };
+  };
+  listPrepaidOffers: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description listPrepaidOffers */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            data: components['schemas']['PrepaidOffer'][];
+            meta: components['schemas']['Meta'];
+          };
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['Error'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getRenewalOverview: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description getRenewalOverview */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            data: components['schemas']['RenewalOverview'];
+            meta: components['schemas']['Meta'];
+          };
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['Error'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  createRenewalIntent: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['RenewalIntentRequest'];
+      };
+    };
+    responses: {
+      /** @description createRenewalIntent */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            data: components['schemas']['RenewalIntent'];
+            meta: components['schemas']['Meta'];
+          };
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['Error'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getRenewalQr: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description VietQR PNG data URL for the session shop's pending intent. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            data: string;
+            meta: components['schemas']['Meta'];
+          };
+        };
+      };
+      401: components['responses']['Error'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getRenewalIntent: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description getRenewalIntent */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            data: components['schemas']['RenewalIntent'];
+            meta: components['schemas']['Meta'];
+          };
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['Error'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  receiveSepayNotification: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SepayNotification'];
+      };
+    };
+    responses: {
+      /** @description receiveSepayNotification */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SepayAcknowledgement'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['Error'];
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  listUnmatchedSepayReceipts: {
+    parameters: {
+      query?: {
+        page?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description listUnmatchedSepayReceipts */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            data: components['schemas']['SepayReceipt'][];
+            meta: components['schemas']['Meta'];
+          };
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['Error'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  matchSepayReceipt: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['RenewalMatchRequest'];
+      };
+    };
+    responses: {
+      /** @description matchSepayReceipt */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            data: components['schemas']['RenewalMatch'];
+            meta: components['schemas']['Meta'];
+          };
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['Error'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   getUsageStatement: {

@@ -21,6 +21,8 @@ import {
 } from './shop-entitlement';
 
 export type { Operator } from './admin-shop-tx';
+// BIL-03 SePay matching imports the admin session check from here.
+export { liveOperator } from './admin-shop-tx';
 
 /** D4: an override may last at most a year; open-ended overrides pass `effective_until: null`. */
 const MAX_OVERRIDE_MS = 366 * 24 * 60 * 60 * 1000;
