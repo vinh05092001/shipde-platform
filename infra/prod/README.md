@@ -69,7 +69,3 @@ Do not commit secret values or live credentials into this directory or into envi
 
 1. **Pending OCI Packaging Work Item (separate):** Multi-stage Docker/OCI build recipe (`api`, `worker`, `web`, and static-only `assets` targets using `bun@1.4.5`, `--frozen-lockfile`, and Prisma generation) cannot be built or started on this Windows host without Docker/WSL. Deliver and verify it in a dedicated pending OCI Work Item on an approved isolated Linux builder with disposable PostgreSQL, Redis, and S3 dependencies, recording source SHA, base image digest, output digests, `bun run db:migrate`, and dependency-backed readiness.
 2. **Pending TLS, CDN, and Replica Rollout Work Items (separate):** Add HTTPS/TLS termination, certificate provisioning/renewal, HTTP-to-HTTPS redirect, startup readiness gating, multi-replica API drain/recovery, static-only CDN caching, and independent worker queue verification in follow-up Work Items using this same host and routing contract.
-
-## Backup, recovery and key custody
-
-Self-hosted PostgreSQL PITR, the offsite object copy, backup alerting and key custody live in [`recovery/`](recovery/README.md). For a new server, follow the [server setup checklist](recovery/SERVER-SETUP-CHECKLIST.md) in order. Add `CARRIER_VAULT_KEY` to the API and worker secrets above (64 hex characters; without it, carrier credentials cannot be stored). Keep the three copies of every key described in [KEY-CUSTODY.md](recovery/KEY-CUSTODY.md).

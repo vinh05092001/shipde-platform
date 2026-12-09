@@ -13,7 +13,7 @@
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | `HIGH` |
-| Allowed paths | `infra/prod/recovery/**`, this Work Item, its single additive delivery register row; self-hosted PITR slice (2026-12-09): `infra/prod/README.md` (append-only link section) |
+| Allowed paths | `infra/prod/recovery/**`, this Work Item, its single additive delivery register row |
 | Reviewer | Independent high-tier cross-family reviewer, pending Controller routing |
 | Branch | `feat/goal-production-readiness-2-postgres-recovery` |
 | Base SHA | `78b65590eddf60d0ee40fe0bbc14ec05451601aa` |
@@ -69,26 +69,3 @@ RED: with the pre-change implementation and the new tests, `ConnectionTest` repo
 ## Remaining evidence
 
 The generic S3 draft in `infra/prod/recovery/drafts/s3/` retains its source and offline tests for separate work. Real isolated transport and byte-for-byte recovery remain pending. Application builds, production execution, recovery-time objectives and cross-store consistency are outside this increment. Controller handoff, independent review and CI are pending.
-
-## Self-hosted PITR, offsite copy and alerting verification
-
-The owner chose to run PostgreSQL and its backups on their own Linux server, so this slice closes the two P0 storage gaps (no automated backup or PITR, no offsite object copy).
-
-- **PostgreSQL PITR** (`pitr/`). pgBackRest writes to two repositories: repo1 on local disk and repo2 on offsite S3 with `aes-256-cbc` encryption. The passphrase and S3 keys come from a root-only env file through the `pgbackrest-env` wrapper. Retention is 2 full plus 7 diff backups.
-- **Schedule** (`systemd/`). systemd timers run a weekly full backup, a daily diff, an hourly `check`, a monthly restore drill and a 5-minute alert.
-- **Database settings.** WAL archiving with `archive_timeout = 60` gives an RPO of about 1 to 2 minutes. `pg_stat_statements` and `log_min_duration_statement = 500` make slow queries visible.
-- **Restore runbook.** Covers restoring to the latest point and to a point in time (with pause, verify, then promote), a scratch rehearsal, verification queries and an RTO budget.
-- **Restore drill** (`restore_drill.py`). Restores repo2 into a scratch directory and port, then checks row counts and an order-independent checksum on merchants, orders, shipments, settlement, COD findings and audit logs. Audit logs are compared exactly against live data up to the recovered cutoff. The drill reports PASS or FAIL and the measured restore time.
-- **Offsite objects** (`offsite/`). `mc mirror --watch` runs as a service. A daily catch-up mirror then checks object counts and `mc diff`. The offsite bucket has versioning and a 30-day lifecycle for noncurrent versions.
-- **Alerting** (`alerting/backup_alert.py`). Sends to a generic JSON webhook when a backup is older than 26 hours, WAL archiving is failing or stale (idle databases are not flagged), disk use is above 80%, a unit has failed or the drill report is stale. Alerts are deduplicated and retried.
-- **Docs.** `infra/prod/recovery/KEY-CUSTODY.md` and a Vietnamese server setup checklist (`infra/prod/recovery/SERVER-SETUP-CHECKLIST.md`) with English commands.
-
-`python -B -m pytest -q -p no:cacheprovider infra/prod/recovery/alerting infra/prod/recovery/pitr infra/prod/recovery/test_ops_config.py` passed 44 tests offline:
-
-- **Alert:** threshold edges, errored backups, idle versus stale WAL, segment rollover, notify and dedupe, delivery retry.
-- **Drill:** identifier injection, overlap with live PGDATA or port, foreign directory refusal, PASS/FAIL rules, failure report and cleanup.
-- **Units and templates:** structure of the 13 unit files, schedule and retention, `$$` escaping, `OnFailure` wiring, placeholder-only env templates.
-
-`systemd-analyze` is not available on the Windows authoring host, so the units were checked by that structural test and by review. Both shell scripts pass `bash -n`.
-
-Not verified yet: pgBackRest, PostgreSQL and `mc` have not run against a real server. The first manual drill (checklist step 9) is the first real proof of the RPO and RTO.
