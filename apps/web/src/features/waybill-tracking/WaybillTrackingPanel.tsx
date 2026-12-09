@@ -222,7 +222,10 @@ function WaybillTrackingContent({
       url.searchParams.delete('waybill');
       if (carrier) url.searchParams.set('carrier', carrier);
       else url.searchParams.delete('carrier');
-      if (url.href !== window.location.href || built.query.waybill !== lastQueryRef.current?.waybill) {
+      if (
+        url.href !== window.location.href ||
+        built.query.waybill !== lastQueryRef.current?.waybill
+      ) {
         const entry = crypto.getRandomValues(new Uint32Array(4)).join('-');
         window.history.pushState({ waybillLookupEntry: entry }, '', url);
         submittedWaybills.current.set(entry, built.query.waybill);
