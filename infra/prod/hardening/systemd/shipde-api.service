@@ -1,0 +1,26 @@
+# /etc/systemd/system/shipde-api.service (admin-access.md). Sandbox: shipde-sandbox.conf drop-in.
+[Unit]
+Description=Ship De API (Nest on port 3001 behind Caddy; the firewall keeps 3001 private)
+Wants=network-online.target
+After=network-online.target postgresql.service redis-server.service
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/shipde/current/apps/api
+# Non-secret settings and secrets come from root-owned 0640 files readable by group shipde.
+EnvironmentFile=/etc/shipde/common.env
+EnvironmentFile=/etc/shipde/api.env
+Environment=NODE_ENV=production PORT=3001
+ExecStart=/usr/local/bin/bun dist/main.js
+Restart=on-failure
+RestartSec=5
+# Drain: Nest shutdown hooks run on SIGTERM; Caddy's readiness probe withdraws the upstream.
+KillSignal=SIGTERM
+TimeoutStopSec=30
+LimitNOFILE=65536
+StateDirectory=shipde-api
+StateDirectoryMode=0700
+ReadWritePaths=/var/lib/shipde-api
+
+[Install]
+WantedBy=multi-user.target

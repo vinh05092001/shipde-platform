@@ -1,0 +1,24 @@
+// /etc/apt/apt.conf.d/52shipde-unattended-upgrades (admin-access.md). Debian/Ubuntu.
+// Enable with: apt install unattended-upgrades && dpkg-reconfigure -plow unattended-upgrades
+// (creates 20auto-upgrades with Update-Package-Lists "1" and Unattended-Upgrade "1").
+// Security updates only; feature upgrades stay a planned change.
+Unattended-Upgrade::Origins-Pattern {
+        "origin=Debian,codename=${distro_codename},label=Debian-Security";
+        "origin=Debian,codename=${distro_codename}-security,label=Debian-Security";
+        "origin=Ubuntu,archive=${distro_codename}-security";
+        "origin=UbuntuESM,archive=${distro_codename}-infra-security";
+};
+// PostgreSQL restarts drop connections; hold it and patch it in a planned window instead.
+Unattended-Upgrade::Package-Blacklist {
+        "postgresql-";
+        "pgbouncer";
+};
+Unattended-Upgrade::Remove-Unused-Kernel-Packages "true";
+Unattended-Upgrade::Remove-Unused-Dependencies "true";
+// Kernel and libc fixes need a reboot. Reboot in the quiet window; the API/worker units restart
+// on boot and Caddy withdraws the upstream until /health/ready answers 200.
+Unattended-Upgrade::Automatic-Reboot "true";
+Unattended-Upgrade::Automatic-Reboot-WithUsers "false";
+Unattended-Upgrade::Automatic-Reboot-Time "03:30";
+Unattended-Upgrade::Mail "root";
+Unattended-Upgrade::MailReport "on-change";
