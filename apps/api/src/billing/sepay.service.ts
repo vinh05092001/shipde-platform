@@ -7,6 +7,8 @@ import { bankConfig, extractCode, periodAfterPayment, transferDecision } from '.
 import { conflict, invalid, lockShop, missing, type Tx } from './renewal.service';
 
 type Payload = Record<string, unknown>;
+// SePay waits up to 30 s for its 200. A webhook burst queues behind one shop lock.
+const TX = { maxWait: 10_000, timeout: 15_000 } as const;
 const shortText = (value: unknown, max: number) => typeof value === 'string' && value.length <= max;
 function optionalText(value: unknown, max: number) {
   if (value == null) return null;
@@ -47,7 +49,7 @@ export class SepayService {
         select: { id: true, merchant_id: true },
       });
       if (target) await this.apply(tx, data, target);
-    });
+    }, TX);
   }
 
   unmatched(page: unknown) {
@@ -91,7 +93,7 @@ export class SepayService {
         select: { id: true, merchant_id: true },
       });
       await this.apply(tx, row, target ?? missing(), { user: actor.userId, reason });
-    });
+    }, TX);
   }
 
   private async apply(
@@ -121,10 +123,7 @@ export class SepayService {
       where: { sepay_id: receipt.sepay_id },
       data: { intent_id: intent.id, settled: paid },
     });
-    await tx.paymentIntent.update({
-      where: target,
-      data: { status: decision, paid_at: paid ? now : null },
-    });
+
     const merchant_id = intent.merchant_id;
     const audit = {
       merchant_id,
@@ -140,7 +139,10 @@ export class SepayService {
         new_value: { sepay_id: receipt.sepay_id, amount_vnd: Number(receipt.amount_vnd) },
       },
     });
-    if (!paid) return;
+    if (!paid) {
+      await tx.paymentIntent.update({ where: target, data: { status: 'MISMATCH' } });
+      return;
+    }
     if (manual)
       await tx.auditLog.create({
         data: {
@@ -152,6 +154,10 @@ export class SepayService {
       });
     const current = await tx.shopSubscription.findUnique({ where: { merchant_id } });
     const period = periodAfterPayment(now, current?.period_end ?? null, intent.price.term_months);
+    await tx.paymentIntent.update({
+      where: target,
+      data: { status: 'PAID', paid_at: now, ...period },
+    });
     const data = { ...period, plan_id: intent.price.plan_id, status: 'ACTIVE' };
     await tx.shopSubscription.upsert({
       where: { merchant_id },

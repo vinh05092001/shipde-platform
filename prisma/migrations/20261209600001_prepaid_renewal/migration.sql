@@ -20,7 +20,9 @@ CREATE TABLE billing_payment_intents (
   price_id TEXT NOT NULL REFERENCES billing_plan_prices(id) ON UPDATE CASCADE,
   amount_vnd INTEGER NOT NULL CHECK (amount_vnd > 0), payment_code TEXT NOT NULL UNIQUE,
   status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING','PAID','EXPIRED','MISMATCH')),
-  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, expires_at TIMESTAMPTZ NOT NULL, paid_at TIMESTAMPTZ
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, expires_at TIMESTAMPTZ NOT NULL, paid_at TIMESTAMPTZ,
+  period_start TIMESTAMPTZ, period_end TIMESTAMPTZ,
+  CHECK (status <> 'PAID' OR (paid_at IS NOT NULL AND period_start IS NOT NULL AND period_end IS NOT NULL AND period_end > period_start))
 );
 CREATE INDEX billing_payment_intents_merchant_id_created_at_idx ON billing_payment_intents(merchant_id,created_at);
 CREATE INDEX billing_payment_intents_status_expires_at_idx ON billing_payment_intents(status,expires_at);

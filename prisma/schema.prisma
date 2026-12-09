@@ -3927,7 +3927,7 @@ model PlanPrice {
   vat_treatment String
   effective_from DateTime @db.Timestamptz
   effective_to DateTime? @db.Timestamptz
-  plan Plan @relation(fields: [plan_id], references: [id])
+  plan Plan @relation(fields: [plan_id], references: [id], onDelete: NoAction)
   intents PaymentIntent[]
   @@unique([plan_id, term_months, effective_from])
   @@map("billing_plan_prices")
@@ -3939,8 +3939,8 @@ model ShopSubscription {
   period_start DateTime @db.Timestamptz
   period_end DateTime @db.Timestamptz
   status String
-  merchant Merchant @relation(fields: [merchant_id], references: [id])
-  plan Plan @relation(fields: [plan_id], references: [id])
+  merchant Merchant @relation(fields: [merchant_id], references: [id], onDelete: NoAction)
+  plan Plan @relation(fields: [plan_id], references: [id], onDelete: NoAction)
   @@index([status, period_end])
   @@map("shop_subscriptions")
 }
@@ -3955,8 +3955,10 @@ model PaymentIntent {
   created_at DateTime @default(now()) @db.Timestamptz
   expires_at DateTime @db.Timestamptz
   paid_at DateTime? @db.Timestamptz
-  merchant Merchant @relation(fields: [merchant_id], references: [id])
-  price PlanPrice @relation(fields: [price_id], references: [id])
+  period_start DateTime? @db.Timestamptz
+  period_end DateTime? @db.Timestamptz
+  merchant Merchant @relation(fields: [merchant_id], references: [id], onDelete: NoAction)
+  price PlanPrice @relation(fields: [price_id], references: [id], onDelete: NoAction)
   transactions BillingBankTransaction[]
   @@index([merchant_id, created_at])
   @@index([status, expires_at])

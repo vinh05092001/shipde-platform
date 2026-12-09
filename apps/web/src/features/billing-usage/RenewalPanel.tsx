@@ -36,6 +36,9 @@ export function RenewalSummary({ overview }: { overview: RenewalOverview }) {
           <p>
             {vnDate(current.period_start)} – {vnDate(current.period_end)}
           </p>
+          {current.paid_through !== current.period_end && (
+            <p>Đã thanh toán đến {vnDate(current.paid_through)}</p>
+          )}
           <p
             role="status"
             className={current.status !== 'ACTIVE' ? 'font-semibold text-(--status-warn-text)' : ''}
@@ -69,6 +72,33 @@ export function RenewalSummary({ overview }: { overview: RenewalOverview }) {
   );
 }
 
+async function requestBilling<T>(
+  path: string,
+  token: string,
+  signal: AbortSignal | undefined,
+  price: string | undefined,
+  onStatus: (status: number, correlation: string | null) => void
+): Promise<T> {
+  const res = await fetch(base + path, {
+    method: price ? 'POST' : 'GET',
+    cache: 'no-store',
+    signal,
+    headers: {
+      Authorization: 'Bearer ' + token,
+      ...(price && { 'Content-Type': 'application/json' }),
+    },
+    ...(price && { body: JSON.stringify({ price_id: price }) }),
+  });
+  let correlation = res.headers.get('x-correlation-id');
+  if (res.status === 401 && !correlation) {
+    const body = await res.json().catch(() => null);
+    correlation = typeof body?.meta?.correlation_id === 'string' ? body.meta.correlation_id : null;
+  }
+  onStatus(res.status, correlation);
+  if (!res.ok) throw new Error('billing');
+  return (await res.json()).data;
+}
+
 export function RenewalPanel({
   token,
   onSessionInvalid,
@@ -90,20 +120,10 @@ export function RenewalPanel({
   const call = useCallback(
     async <T,>(path: string, signal?: AbortSignal, price?: string): Promise<T> => {
       const session = beginLedgerSession(token);
-      const res = await fetch(base + path, {
-        method: price ? 'POST' : 'GET',
-        cache: 'no-store',
-        signal,
-        headers: {
-          Authorization: 'Bearer ' + token,
-          ...(price && { 'Content-Type': 'application/json' }),
-        },
-        ...(price && { body: JSON.stringify({ price_id: price }) }),
+      return requestBilling<T>(path, token, signal, price, (status, correlation) => {
+        if (status === 401) onSessionInvalid(session, correlation);
+        if (status === 403) setDenied(true);
       });
-      if (res.status === 401) onSessionInvalid(session, res.headers.get('x-correlation-id'));
-      if (res.status === 403) setDenied(true);
-      if (!res.ok) throw new Error('billing');
-      return (await res.json()).data;
     },
     [token, onSessionInvalid]
   );
@@ -119,6 +139,8 @@ export function RenewalPanel({
         setOffers(prices);
         setOverview(summary);
         setIntent(summary.pending);
+        setQr('');
+        setCopy('');
         setError('');
       })
       .catch(() => {
@@ -129,13 +151,22 @@ export function RenewalPanel({
   }, [call, reload]);
 
   const pendingId = !denied && intent?.status === 'PENDING' ? intent.id : null;
+  const expiresAt = intent?.expires_at;
   useEffect(() => {
-    if (!pendingId) return;
+    if (!pendingId || !expiresAt) return;
     const ctrl = new AbortController();
     const path = 'payment-intents/' + pendingId;
     let timer: ReturnType<typeof setTimeout>;
-    setQr('');
-    setCopy('');
+    // Past expires_at the server no longer settles this code: offer a new intent instead.
+    const expiryTimer = setTimeout(
+      () =>
+        setIntent((i) =>
+          i?.id === pendingId && i.status === 'PENDING'
+            ? { ...i, status: 'EXPIRED', bank: null }
+            : i
+        ),
+      Math.max(0, Date.parse(expiresAt) - Date.now())
+    );
     call<string>(path + '/qr', ctrl.signal)
       .then((src) => {
         if (!ctrl.signal.aborted) setQr(src);
@@ -165,8 +196,9 @@ export function RenewalPanel({
     return () => {
       ctrl.abort();
       clearTimeout(timer);
+      clearTimeout(expiryTimer);
     };
-  }, [pendingId, call]);
+  }, [pendingId, expiresAt, call]);
 
   const price = offers.find((p) => p.id === choice) ?? offers[0];
   async function pay() {
@@ -175,6 +207,8 @@ export function RenewalPanel({
     setBusy(true);
     try {
       const result = await call<RenewalIntent>('payment-intents', undefined, price.id);
+      setQr('');
+      setCopy('');
       setIntent(result);
       setError('');
     } catch {
@@ -255,7 +289,7 @@ export function RenewalPanel({
                   <p role="status" className="font-semibold">
                     {outcomes[intent.status]}
                   </p>
-                  {pendingId && bank && new Date(intent.expires_at).getTime() > Date.now() && (
+                  {pendingId && bank && (
                     <>
                       {qr && qr !== 'failed' ? (
                         <Image

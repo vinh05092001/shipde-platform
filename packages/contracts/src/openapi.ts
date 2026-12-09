@@ -5902,6 +5902,8 @@ export interface components {
     RenewalPeriod: {
       plan_name: string;
       /** Format: date-time */
+      paid_through: string;
+      /** Format: date-time */
       period_start: string;
       /** Format: date-time */
       period_end: string;

@@ -94,7 +94,11 @@ export class RenewalService {
         }
         return run(tx, actor.merchantId);
       },
-      { isolationLevel: write ? 'ReadCommitted' : 'RepeatableRead' }
+      {
+        isolationLevel: write ? 'ReadCommitted' : 'RepeatableRead',
+        maxWait: 10_000,
+        timeout: 15_000,
+      }
     );
   }
 
@@ -124,6 +128,20 @@ export class RenewalService {
         where: { merchant_id },
         include: { plan: true },
       });
+      const now = new Date();
+      // The subscription tail can be several prepaid terms ahead of the plan in use today.
+      const active =
+        row && row.period_start > now
+          ? await tx.paymentIntent.findFirst({
+              where: {
+                merchant_id,
+                status: 'PAID',
+                period_start: { lte: now },
+                period_end: { gt: now },
+              },
+              include: { price: { include: { plan: true } } },
+            })
+          : null;
       const history = await tx.paymentIntent.findMany({
         where: { merchant_id, status: 'PAID' },
         orderBy: { paid_at: 'desc' },
@@ -136,9 +154,10 @@ export class RenewalService {
       });
       return {
         current: row && {
-          plan_name: row.plan.name,
-          period_start: row.period_start,
-          period_end: row.period_end,
+          plan_name: active?.price.plan.name ?? row.plan.name,
+          period_start: active?.period_start ?? row.period_start,
+          period_end: active?.period_end ?? row.period_end,
+          paid_through: row.period_end,
           status: subscriptionStatus(row.period_end, new Date(), graceDays()),
         },
         history,
@@ -168,16 +187,25 @@ export class RenewalService {
         where: { merchant_id, price_id: price.id, status: 'PENDING', expires_at: { gt: now } },
       });
       if (open) return intentView(open);
-      const row = await tx.paymentIntent.create({
-        data: {
-          merchant_id,
-          price_id: price.id,
-          amount_vnd: priceTotal(price.net_vnd, price.vat_treatment),
-          payment_code: paymentCode(),
-          expires_at: new Date(+now + 30 * 60000),
-        },
-      });
-      return intentView(row);
+      const quote = {
+        merchant_id,
+        price_id: price.id,
+        amount_vnd: priceTotal(price.net_vnd, price.vat_treatment),
+        expires_at: new Date(+now + 30 * 60000),
+      };
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const [row] = await tx.paymentIntent.createManyAndReturn({
+          data: { ...quote, payment_code: paymentCode() },
+          skipDuplicates: true,
+        });
+        if (row) return intentView(row);
+      }
+      throw new CanonicalApiException(
+        503,
+        'SERVICE_UNAVAILABLE',
+        'Chưa cấp được mã thanh toán',
+        true
+      );
     });
   }
 }

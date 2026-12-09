@@ -14713,9 +14713,10 @@ components:
     RenewalPeriod:
       type: object
       additionalProperties: false
-      required: [plan_name, period_start, period_end, status]
+      required: [plan_name, period_start, period_end, paid_through, status]
       properties:
         plan_name: { type: string }
+        paid_through: { type: string, format: date-time }
         period_start: { type: string, format: date-time }
         period_end: { type: string, format: date-time }
         status: {type: string, enum: [ACTIVE, GRACE, EXPIRED]}
