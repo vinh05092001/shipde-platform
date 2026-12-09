@@ -1,6 +1,6 @@
 import { ShopEntitlementsService } from './shop-entitlements.service';
 import { ShopEntitlementsController } from './shop-entitlements.controller';
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
 import { AuthController } from './auth.controller';
 import { AdminOverviewService } from './admin-overview';
 import { AdminOverviewController } from './admin-overview.controller';
@@ -19,7 +19,7 @@ import { validateConfig, AppConfig } from '@shipde/config';
 import { APP_CONFIG } from '../config.token';
 
 @Module({
-  imports: [PrismaModule, UsersModule, SessionModule],
+  imports: [PrismaModule, forwardRef(() => UsersModule), SessionModule],
   controllers: [
     AuthController,
     AdminShopsController,

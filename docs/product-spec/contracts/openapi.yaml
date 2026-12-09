@@ -1853,6 +1853,15 @@ paths:
     patch:
       tags: [Auth, Profile]
       summary: Update current authenticated user profile (FEAT-PRO-01)
+      description: >-
+        A phone change (security-1208 review P1-2) needs current_password, or MFA verified within
+        the fresh window on this session (REAUTH_REQUIRED / INVALID_CURRENT_PASSWORD otherwise).
+        The number is stored in the 0… form; +84… and 0… are the same number for uniqueness. The
+        new number starts unverified (phone_verified false) so it cannot receive login or
+        password-reset OTPs until POST /me/phone/verify confirms the code sent to it. The change
+        revokes the user's other sessions and voids phone codes issued earlier, in the same
+        transaction as the PROFILE_PHONE_CHANGED audit row. Sending the current number again is
+        not a change.
       operationId: updateMe
       requestBody:
         required: true
@@ -1873,10 +1882,77 @@ paths:
         '401':
           $ref: '#/components/responses/SessionInvalid'
         '403':
-          description: Privilege escalation denied or warehouse scope unauthorized
+          description: Privilege escalation denied, warehouse scope unauthorized, REAUTH_REQUIRED or INVALID_CURRENT_PASSWORD
           $ref: '#/components/responses/Error'
         '409':
           description: Phone number already exists
+          $ref: '#/components/responses/Error'
+        '429':
+          description: Too many wrong current passwords
+          $ref: '#/components/responses/Error'
+  /me/phone/verification:
+    post:
+      tags: [Auth, Profile]
+      summary: Send an OTP to the caller's own unverified phone (FEAT-PRO-01, security-1208 P1-2)
+      description: >-
+        Voids earlier unconsumed verification codes and sends a new one. Same cooldown and hourly
+        cap as resend-verification.
+      operationId: requestMyPhoneVerification
+      responses:
+        '200':
+          description: Code sent
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MyPhoneVerificationSentResponse'
+        '400':
+          description: PHONE_MISSING
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '409':
+          description: PHONE_ALREADY_VERIFIED
+          $ref: '#/components/responses/Error'
+        '429':
+          description: RATE_LIMITED
+          $ref: '#/components/responses/Error'
+        '503':
+          description: Verification provider could not send the code
+          $ref: '#/components/responses/Error'
+  /me/phone/verify:
+    post:
+      tags: [Auth, Profile]
+      summary: Confirm the OTP sent to the caller's own phone (FEAT-PRO-01, security-1208 P1-2)
+      description: >-
+        Sets phone_verified_at only if the phone is still the number the code was sent to, and
+        writes a PROFILE_PHONE_VERIFIED audit row. Five wrong codes void the code.
+      operationId: verifyMyPhone
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerifyMyPhoneRequest'
+      responses:
+        '200':
+          description: Phone verified
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VerifyMyPhoneResponse'
+        '400':
+          description: INVALID_INPUT, INVALID_OTP or PHONE_MISSING
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '409':
+          description: PHONE_ALREADY_VERIFIED or PHONE_CHANGED
+          $ref: '#/components/responses/Error'
+        '410':
+          description: OTP_EXPIRED or OTP_ALREADY_CONSUMED
+          $ref: '#/components/responses/Error'
+        '429':
+          description: RATE_LIMITED
           $ref: '#/components/responses/Error'
   /me/preferences:
     get:
@@ -29327,6 +29403,18 @@ components:
         phone:
           type: string
           nullable: true
+        phone_verified:
+          type: boolean
+          readOnly: true
+          description: True when the user has a phone and it is verified. An unverified phone receives no login or password-reset OTP.
+        phone_verification_sent:
+          type: boolean
+          readOnly: true
+          description: Returned by PATCH /me only. True when the change sent an OTP to the new phone.
+        other_sessions_revoked:
+          type: integer
+          readOnly: true
+          description: Returned by PATCH /me only. Sessions signed out by a phone change.
         full_name:
           type: string
         role:
@@ -29422,12 +29510,55 @@ components:
           nullable: true
         notification_preferences:
           $ref: '#/components/schemas/NotificationPreferences'
+        current_password:
+          type: string
+          writeOnly: true
+          description: Required to change phone unless this session verified MFA within the fresh window.
     UpdateMeResponse:
       type: object
       required: [data]
       properties:
         data:
           $ref: '#/components/schemas/UserProfile'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    VerifyMyPhoneRequest:
+      type: object
+      required: [otp]
+      properties:
+        otp:
+          type: string
+          pattern: '^[0-9]{6}$'
+    VerifyMyPhoneResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [phone, phone_verified]
+          properties:
+            phone:
+              type: string
+            phone_verified:
+              type: boolean
+        meta:
+          $ref: '#/components/schemas/Meta'
+    MyPhoneVerificationSentResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [status, channel, cooldown_seconds]
+          properties:
+            status:
+              type: string
+              enum: [SENT]
+            channel:
+              type: string
+              enum: [phone]
+            cooldown_seconds:
+              type: integer
         meta:
           $ref: '#/components/schemas/Meta'
     GetPreferencesResponse:

@@ -1,11 +1,36 @@
-import { Injectable, HttpStatus, Inject } from '@nestjs/common';
+import { Injectable, HttpStatus, Inject, Optional, Logger } from '@nestjs/common';
+import { createHash, randomBytes, randomInt } from 'node:crypto';
+import type { IVerificationDeliveryAdapter } from '@shipde/contracts';
 import { PrismaService } from '../prisma/prisma.service';
 import { CanonicalApiException } from '../auth/auth.service';
-import { UpdateMeDto, UpdatePreferencesDto, NotificationPreferencesDto } from './me.dto';
+import { RateLimitService } from '../auth/rate-limit.service';
+import { VERIFICATION_ADAPTER } from '../auth/auth.tokens';
+import { verifyPassword } from '../auth/password.util';
+import { isMfaAssuranceFresh } from '../rbac/rbac.service';
+import {
+  UpdateMeDto,
+  UpdatePreferencesDto,
+  NotificationPreferencesDto,
+  MeSessionContext,
+  VerifyMyPhoneDto,
+} from './me.dto';
 import { auditCorrelationId } from '../audit/audit-correlation';
 
 const VIETNAMESE_PHONE_REGEX = /^(0|\+84)[3|5|7|8|9][0-9]{8}$/;
 const SUPPORTED_LANGUAGES = new Set(['vi', 'en']);
+const PROFILE_PHONE_OTP_PURPOSE = 'PROFILE_PHONE';
+const PHONE_OTP_TTL_MS = 15 * 60 * 1000;
+const REAUTH_MAX_FAILURES = 5;
+
+/** Stores Vietnamese mobile numbers in the local `0…` form so `+84…` and `0…` cannot both be saved. */
+export function normalizeVietnamesePhone(phone: string): string {
+  const trimmed = phone.trim();
+  return trimmed.startsWith('+84') ? `0${trimmed.slice(3)}` : trimmed;
+}
+
+function hashSecret(secret: string): string {
+  return createHash('sha256').update(secret).digest('hex');
+}
 
 export const DEFAULT_NOTIFICATION_PREFERENCES = {
   channels: {
@@ -36,7 +61,17 @@ export function isValidIanaTimezone(tz: string): boolean {
 
 @Injectable()
 export class MeService {
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+  private readonly logger = new Logger(MeService.name);
+
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Optional()
+    @Inject(RateLimitService)
+    private readonly rateLimitService: RateLimitService = new RateLimitService(),
+    @Optional()
+    @Inject(VERIFICATION_ADAPTER)
+    private readonly deliveryAdapter?: IVerificationDeliveryAdapter
+  ) {}
 
   /**
    * GET /api/v1/me
@@ -74,6 +109,7 @@ export class MeService {
         // FEAT-COM-09 D3: same rule as the notification email worker
         email_usable: Boolean(user.email && user.email_verified_at),
         phone: user.phone,
+        phone_verified: Boolean(user.phone && user.phone_verified_at),
         full_name: user.full_name,
         role: user.role,
         status: user.status,
@@ -103,7 +139,13 @@ export class MeService {
    * PATCH /api/v1/me
    * Update personal profile with privilege escalation prevention & audit log (AC-PRO-01-02 to AC-PRO-01-08)
    */
-  async updateMe(userId: string, dto: UpdateMeDto, clientIp: string, correlationId: string) {
+  async updateMe(
+    userId: string,
+    dto: UpdateMeDto,
+    clientIp: string,
+    correlationId: string,
+    session: MeSessionContext = {}
+  ) {
     // BR-PRO-02: Privilege escalation prevention (AC-PRO-01-05)
     const forbiddenFields = [
       'role',
@@ -159,11 +201,13 @@ export class MeService {
       updates.full_name = trimmedName;
     }
 
-    // 2. Phone
+    // 2. Phone (security-1208 review P1-2). A new number is unverified until an OTP sent to it
+    // is confirmed, so it cannot receive login or password-reset codes; the change needs recent
+    // re-authentication and signs out the user's other sessions.
+    let phoneChanged = false;
     if (dto.phone !== undefined) {
-      if (dto.phone === null || dto.phone === '') {
-        updates.phone = null;
-      } else {
+      let nextPhone: string | null = null;
+      if (dto.phone !== null && dto.phone !== '') {
         const trimmedPhone = dto.phone.trim();
         if (!VIETNAMESE_PHONE_REGEX.test(trimmedPhone)) {
           throw new CanonicalApiException(
@@ -172,21 +216,30 @@ export class MeService {
             'Số điện thoại không đúng định dạng Việt Nam'
           );
         }
-        // Check uniqueness across other users
-        const existing = await this.prisma.user.findFirst({
-          where: {
-            phone: trimmedPhone,
-            id: { not: userId },
-          },
-        });
-        if (existing) {
-          throw new CanonicalApiException(
-            HttpStatus.CONFLICT,
-            'PHONE_ALREADY_EXISTS',
-            'Số điện thoại này đã được sử dụng bởi tài khoản khác'
-          );
+        nextPhone = normalizeVietnamesePhone(trimmedPhone);
+      }
+      const currentPhone = user.phone ? normalizeVietnamesePhone(user.phone) : null;
+      if (nextPhone !== currentPhone) {
+        if (nextPhone) {
+          // Check uniqueness across other users, in both stored forms
+          const existing = await this.prisma.user.findFirst({
+            where: {
+              phone: { in: [nextPhone, `+84${nextPhone.slice(1)}`] },
+              id: { not: userId },
+            },
+          });
+          if (existing) {
+            throw new CanonicalApiException(
+              HttpStatus.CONFLICT,
+              'PHONE_ALREADY_EXISTS',
+              'Số điện thoại này đã được sử dụng bởi tài khoản khác'
+            );
+          }
         }
-        updates.phone = trimmedPhone;
+        await this.assertRecentReauthentication(user, dto.current_password, session);
+        updates.phone = nextPhone;
+        updates.phone_verified_at = null;
+        phoneChanged = true;
       }
     }
 
@@ -267,7 +320,7 @@ export class MeService {
     // Execute update in transaction with immutable audit log
     const oldSnapshot = {
       full_name: user.full_name,
-      phone: user.phone,
+      phone_present: Boolean(user.phone),
       avatar_url: user.avatar_url,
       language: user.language,
       timezone: user.timezone,
@@ -275,7 +328,36 @@ export class MeService {
       notification_preferences: user.notification_preferences,
     };
 
+    let phoneOtp = null as { otp: string; token: string } | null;
+    let revokedSessions = 0;
+
     const updatedUser = await this.prisma.$transaction(async (tx) => {
+      if (phoneChanged) {
+        // Codes already issued for the old number must not verify or sign in anymore.
+        await tx.verificationToken.updateMany({
+          where: { user_id: userId, channel: 'phone', consumed_at: null },
+          data: { consumed_at: new Date() },
+        });
+        const revoked = await tx.deviceSession.updateMany({
+          where: {
+            user_id: userId,
+            status: 'ACTIVE',
+            ...(session.sessionId ? { id: { not: session.sessionId } } : {}),
+          },
+          data: {
+            status: 'REVOKED',
+            is_revoked: true,
+            revoked_at: new Date(),
+            revoked_by: userId,
+            revoke_reason: 'Phone number changed',
+          },
+        });
+        revokedSessions = revoked?.count ?? 0;
+        if (updates.phone) {
+          phoneOtp = await this.createPhoneVerificationToken(tx, userId, updates.phone);
+        }
+      }
+
       const updated = await tx.user.update({
         where: { id: userId },
         data: updates,
@@ -291,7 +373,7 @@ export class MeService {
 
       const newSnapshot = {
         full_name: updated.full_name,
-        phone: updated.phone,
+        phone_present: Boolean(updated.phone),
         avatar_url: updated.avatar_url,
         language: updated.language,
         timezone: updated.timezone,
@@ -314,8 +396,37 @@ export class MeService {
         },
       });
 
+      if (phoneChanged) {
+        await tx.auditLog.create({
+          data: {
+            merchant_id: updated.merchant_id,
+            user_id: updated.id,
+            actor: `user:${updated.id}`,
+            action: 'PROFILE_PHONE_CHANGED',
+            entity_type: 'User',
+            entity_id: updated.id,
+            old_value: {
+              phone_present: Boolean(user.phone),
+              phone_verified: Boolean(user.phone_verified_at),
+            },
+            new_value: {
+              phone_present: Boolean(updated.phone),
+              phone_verified: false,
+              other_sessions_revoked: revokedSessions,
+            },
+            ip_address: clientIp,
+            reason: 'Đổi số điện thoại: cần xác minh lại bằng OTP',
+          },
+        });
+      }
+
       return updated;
     });
+
+    const phoneVerificationSent =
+      phoneOtp && updatedUser.phone
+        ? await this.dispatchPhoneOtp(updatedUser.phone, phoneOtp)
+        : false;
 
     return {
       data: {
@@ -323,6 +434,9 @@ export class MeService {
         merchant_id: updatedUser.merchant_id,
         email: updatedUser.email,
         phone: updatedUser.phone,
+        phone_verified: Boolean(updatedUser.phone && updatedUser.phone_verified_at),
+        phone_verification_sent: phoneVerificationSent,
+        other_sessions_revoked: revokedSessions,
         full_name: updatedUser.full_name,
         role: updatedUser.role,
         status: updatedUser.status,
@@ -347,6 +461,317 @@ export class MeService {
         correlation_id: correlationId,
       },
     };
+  }
+
+  /**
+   * POST /api/v1/me/phone/verification
+   * Send (again) an OTP to the user's own unverified phone number (security-1208 P1-2).
+   */
+  async requestPhoneVerification(userId: string, clientIp: string, correlationId: string) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user) {
+      throw new CanonicalApiException(
+        HttpStatus.UNAUTHORIZED,
+        'SESSION_INVALID',
+        'Người dùng không tồn tại hoặc phiên đăng nhập không hợp lệ'
+      );
+    }
+    if (!user.phone) {
+      throw new CanonicalApiException(
+        HttpStatus.BAD_REQUEST,
+        'PHONE_MISSING',
+        'Bạn chưa có số điện thoại để xác minh'
+      );
+    }
+    if (user.phone_verified_at) {
+      throw new CanonicalApiException(
+        HttpStatus.CONFLICT,
+        'PHONE_ALREADY_VERIFIED',
+        'Số điện thoại đã được xác minh'
+      );
+    }
+    const rateCheck = await this.rateLimitService.checkResendLimit(user.phone, 'phone');
+    if (!rateCheck.allowed) {
+      throw new CanonicalApiException(
+        HttpStatus.TOO_MANY_REQUESTS,
+        'RATE_LIMITED',
+        rateCheck.reason || 'Vui lòng chờ trước khi yêu cầu gửi lại mã',
+        true,
+        `Vui lòng chờ ${rateCheck.retryAfterSeconds || 60} giây`,
+        undefined,
+        rateCheck.retryAfterSeconds
+      );
+    }
+    await this.rateLimitService.recordResendAttempt(user.phone, 'phone', 60);
+
+    const phone = user.phone;
+    const issued = await this.prisma.$transaction(async (tx) => {
+      await tx.verificationToken.updateMany({
+        where: {
+          user_id: userId,
+          identifier: phone,
+          channel: 'phone',
+          purpose: PROFILE_PHONE_OTP_PURPOSE,
+          consumed_at: null,
+        },
+        data: { consumed_at: new Date() },
+      });
+      const created = await this.createPhoneVerificationToken(tx, userId, phone);
+      await tx.auditLog.create({
+        data: {
+          merchant_id: user.merchant_id,
+          user_id: user.id,
+          actor: `user:${user.id}`,
+          action: 'PROFILE_PHONE_VERIFICATION_REQUESTED',
+          entity_type: 'User',
+          entity_id: user.id,
+          ip_address: clientIp,
+          reason: 'Yêu cầu gửi mã xác minh số điện thoại',
+        },
+      });
+      return created;
+    });
+    if (!(await this.dispatchPhoneOtp(phone, issued))) {
+      throw new CanonicalApiException(
+        HttpStatus.SERVICE_UNAVAILABLE,
+        'SERVICE_UNAVAILABLE',
+        'Chưa gửi được mã OTP. Vui lòng thử lại sau.',
+        true
+      );
+    }
+
+    return {
+      data: { status: 'SENT' as const, channel: 'phone' as const, cooldown_seconds: 60 },
+      meta: { correlation_id: correlationId },
+    };
+  }
+
+  /**
+   * POST /api/v1/me/phone/verify
+   * Confirm the OTP sent to the user's own phone; only then can the number be used for OTP
+   * login or password reset (security-1208 P1-2).
+   */
+  async verifyMyPhone(
+    userId: string,
+    dto: VerifyMyPhoneDto,
+    clientIp: string,
+    correlationId: string
+  ) {
+    const rawOtp = typeof dto?.otp === 'string' ? dto.otp.trim() : '';
+    if (!/^[0-9]{6}$/.test(rawOtp)) {
+      throw new CanonicalApiException(
+        HttpStatus.BAD_REQUEST,
+        'INVALID_INPUT',
+        'Mã OTP gồm 6 chữ số'
+      );
+    }
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user) {
+      throw new CanonicalApiException(
+        HttpStatus.UNAUTHORIZED,
+        'SESSION_INVALID',
+        'Người dùng không tồn tại hoặc phiên đăng nhập không hợp lệ'
+      );
+    }
+    if (!user.phone) {
+      throw new CanonicalApiException(
+        HttpStatus.BAD_REQUEST,
+        'PHONE_MISSING',
+        'Bạn chưa có số điện thoại để xác minh'
+      );
+    }
+    if (user.phone_verified_at) {
+      throw new CanonicalApiException(
+        HttpStatus.CONFLICT,
+        'PHONE_ALREADY_VERIFIED',
+        'Số điện thoại đã được xác minh'
+      );
+    }
+    const phone = user.phone;
+    const limit = await this.rateLimitService.checkOtpAttemptLimit(phone);
+    if (!limit.allowed) {
+      throw new CanonicalApiException(
+        HttpStatus.TOO_MANY_REQUESTS,
+        'RATE_LIMITED',
+        limit.reason || 'Quá nhiều lần thử mã OTP không chính xác. Vui lòng yêu cầu mã mới.',
+        true,
+        `Vui lòng chờ ${limit.retryAfterSeconds || 900} giây`,
+        undefined,
+        limit.retryAfterSeconds
+      );
+    }
+
+    const tokenRecord = await this.prisma.verificationToken.findFirst({
+      where: {
+        user_id: userId,
+        identifier: phone,
+        channel: 'phone',
+        purpose: PROFILE_PHONE_OTP_PURPOSE,
+        consumed_at: null,
+      },
+      orderBy: { created_at: 'desc' },
+    });
+    if (!tokenRecord || tokenRecord.expires_at < new Date()) {
+      throw new CanonicalApiException(
+        HttpStatus.GONE,
+        'OTP_EXPIRED',
+        'Mã OTP đã hết hạn hoặc không tồn tại',
+        false,
+        'Vui lòng yêu cầu gửi mã OTP mới'
+      );
+    }
+    if (tokenRecord.otp !== hashSecret(rawOtp)) {
+      const failCount = await this.rateLimitService.recordOtpFailure(phone);
+      if (failCount >= 5) {
+        await this.prisma.verificationToken.update({
+          where: { id: tokenRecord.id },
+          data: { consumed_at: new Date() },
+        });
+      }
+      throw new CanonicalApiException(
+        HttpStatus.BAD_REQUEST,
+        'INVALID_OTP',
+        `Mã OTP không chính xác (còn ${Math.max(0, 5 - failCount)} lần thử)`,
+        false,
+        'Vui lòng kiểm tra lại mã OTP vừa nhận qua SMS'
+      );
+    }
+    await this.rateLimitService.resetOtpAttempts(phone);
+
+    const verifiedAt = new Date();
+    await this.prisma.$transaction(async (tx) => {
+      const consumed = await tx.verificationToken.updateMany({
+        where: {
+          id: tokenRecord.id,
+          expires_at: { gt: verifiedAt },
+          consumed_at: null,
+        },
+        data: { consumed_at: verifiedAt },
+      });
+      if (!consumed?.count) {
+        throw new CanonicalApiException(
+          HttpStatus.GONE,
+          'OTP_ALREADY_CONSUMED',
+          'Mã OTP này đã được sử dụng',
+          false,
+          'Vui lòng yêu cầu gửi mã OTP mới'
+        );
+      }
+      // Bind to the number the code was sent to: a phone change in between leaves it unverified.
+      const updated = await tx.user.updateMany({
+        where: { id: userId, phone },
+        data: { phone_verified_at: verifiedAt },
+      });
+      if (!updated?.count) {
+        throw new CanonicalApiException(
+          HttpStatus.CONFLICT,
+          'PHONE_CHANGED',
+          'Số điện thoại đã thay đổi. Vui lòng yêu cầu mã mới.'
+        );
+      }
+      await tx.auditLog.create({
+        data: {
+          merchant_id: user.merchant_id,
+          user_id: user.id,
+          actor: `user:${user.id}`,
+          action: 'PROFILE_PHONE_VERIFIED',
+          entity_type: 'User',
+          entity_id: user.id,
+          new_value: { phone_verified: true },
+          ip_address: clientIp,
+          reason: 'Xác minh số điện thoại bằng OTP',
+        },
+      });
+    });
+
+    return {
+      data: { phone, phone_verified: true },
+      meta: { correlation_id: correlationId },
+    };
+  }
+
+  /**
+   * A phone change needs the current password, or MFA verified within the fresh window.
+   * Wrong passwords count toward a per-user limit so a stolen session cannot guess it.
+   */
+  private async assertRecentReauthentication(
+    user: { id: string; password_hash?: string | null },
+    currentPassword: string | undefined,
+    session: MeSessionContext
+  ) {
+    if (!currentPassword && isMfaAssuranceFresh(session.authAssurance, session.mfaVerifiedAt)) {
+      return;
+    }
+    if (!currentPassword) {
+      throw new CanonicalApiException(
+        HttpStatus.FORBIDDEN,
+        'REAUTH_REQUIRED',
+        'Vui lòng nhập mật khẩu hiện tại để đổi số điện thoại',
+        false,
+        'Nhập mật khẩu hiện tại rồi lưu lại'
+      );
+    }
+    const limiterKey = `reauth:${user.id}`;
+    const limit = await this.rateLimitService.checkOtpAttemptLimit(limiterKey);
+    if (!limit.allowed) {
+      throw new CanonicalApiException(
+        HttpStatus.TOO_MANY_REQUESTS,
+        'RATE_LIMITED',
+        'Quá nhiều lần nhập sai mật khẩu. Vui lòng thử lại sau.',
+        true,
+        `Vui lòng chờ ${limit.retryAfterSeconds || 900} giây`,
+        undefined,
+        limit.retryAfterSeconds
+      );
+    }
+    const matches = user.password_hash
+      ? await verifyPassword(currentPassword, user.password_hash).catch(() => false)
+      : false;
+    if (!matches) {
+      const failures = await this.rateLimitService.recordOtpFailure(limiterKey);
+      throw new CanonicalApiException(
+        HttpStatus.FORBIDDEN,
+        'INVALID_CURRENT_PASSWORD',
+        `Mật khẩu hiện tại không đúng (còn ${Math.max(0, REAUTH_MAX_FAILURES - failures)} lần thử)`,
+        false,
+        'Kiểm tra lại mật khẩu hiện tại'
+      );
+    }
+    await this.rateLimitService.resetOtpAttempts(limiterKey);
+  }
+
+  private async createPhoneVerificationToken(tx: any, userId: string, phone: string) {
+    const otp = randomInt(100000, 1000000).toString();
+    const token = randomBytes(16).toString('hex');
+    await tx.verificationToken.create({
+      data: {
+        user_id: userId,
+        token: hashSecret(token),
+        channel: 'phone',
+        identifier: phone,
+        otp: hashSecret(otp),
+        purpose: PROFILE_PHONE_OTP_PURPOSE,
+        expires_at: new Date(Date.now() + PHONE_OTP_TTL_MS),
+      },
+    });
+    return { otp, token };
+  }
+
+  /** Delivery failure leaves the number unverified; the user can ask for a new code. */
+  private async dispatchPhoneOtp(phone: string, issued: { otp: string; token: string }) {
+    if (!this.deliveryAdapter) return false;
+    try {
+      const result = await this.deliveryAdapter.sendVerification({
+        channel: 'phone',
+        recipient: phone,
+        otp: issued.otp,
+        token: issued.token,
+      });
+      return result.success;
+    } catch {
+      this.logger.warn('Phone verification delivery failed');
+      return false;
+    }
   }
 
   /**
