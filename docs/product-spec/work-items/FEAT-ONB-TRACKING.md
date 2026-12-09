@@ -7,7 +7,7 @@
 | Work Item ID | FEAT-ONB-TRACKING |
 | Feature ID | FEAT-ONB-01 / FEAT-TRK-04 / recipient tracking |
 | Status | READY_FOR_CODEX |
-| Delivery order | 413 |
+| Delivery order | 414 |
 | Difficulty | L2 |
 | Reuse Decision | IN_REPO |
 | Assigned author | Codex, operator-assigned UI wave of 2026-12-08 |
@@ -48,5 +48,5 @@ The UI wave reached the integration preview only. This branch re-applies it on f
 | `OnboardingFlow.tsx` against #1384 (FEAT-ONB-01) | The checklist never offers a bare "Hoàn thành" for the warehouse or carrier step, so the server never sees a bare completion. The #1384 reason text stays, now under the checklist row (`complete-reason-WAREHOUSE`, `complete-reason-CARRIER_ACCOUNT`) and tied to the row action with `aria-describedby`. The #1384 browser test now asserts no `complete-step-*` button and the visible reason. |
 | `WaybillTrackingPanel.tsx` against #1388 (FEAT-TRK-04) | The status-first layout keeps #1388's field marks: a rejected lookup marks the named field (`waybill-code-input`, or `waybill-carrier-select` for an unknown carrier) with `aria-invalid` and `aria-describedby="waybill-form-error"`, focuses it, and typing clears it. The #1388 test follows the new button name "Tra vận đơn". |
 
-Delivery order 413 is the next free row on main. The register `feature_id` is empty because FEAT-ONB-01 already owns its feature row.
+Delivery order 414 (413 went to FEAT-ADM-04 in #1405). The register `feature_id` is empty because FEAT-ONB-01 already owns its feature row.
 
