@@ -51,10 +51,14 @@ export type CreateOutcome =
   | { kind: 'REJECTED' | 'NOT_SENT'; failure_code: FailureCode }
   | { kind: 'OUTCOME_UNKNOWN' };
 
-/** FOUND by client reference, verified NOT_FOUND, or UNKNOWN (timeout, error, unsupported). */
+/**
+ * FOUND by client reference, verified NOT_FOUND, UNSUPPORTED (the account can never answer this
+ * lookup, so waiting proves nothing: FEAT-CAR-10 D10) or UNKNOWN (timeout, error, transient).
+ */
 export type LookupOutcome =
   | { kind: 'FOUND'; waybill_code: string }
   | { kind: 'NOT_FOUND' }
+  | { kind: 'UNSUPPORTED' }
   | { kind: 'UNKNOWN' };
 
 export interface CarrierCreateGateway {
@@ -127,7 +131,7 @@ export function normalizeLookup(raw: unknown): LookupOutcome {
   const waybill = field(raw, 'waybill_code');
   if (kind === 'FOUND' && typeof waybill === 'string' && WAYBILL.test(waybill))
     return Object.freeze({ kind, waybill_code: waybill });
-  if (kind === 'NOT_FOUND') return Object.freeze({ kind });
+  if (kind === 'NOT_FOUND' || kind === 'UNSUPPORTED') return Object.freeze({ kind });
   return Object.freeze({ kind: 'UNKNOWN' });
 }
 

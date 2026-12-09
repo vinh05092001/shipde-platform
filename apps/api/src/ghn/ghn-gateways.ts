@@ -75,12 +75,21 @@ export class GhnCreateGateway implements CarrierCreateGateway {
       true
     );
     if (response.kind !== 'OK') return response.kind === 'ABSENT' ? unknown : response;
-    const waybill_code = record(response.data).order_code;
-    return validCode(waybill_code) ? { kind: 'SUCCEEDED', waybill_code } : unknown;
+    const data = record(response.data);
+    // D8: an echoed reference that is not ours may name another order's waybill, so reconcile it.
+    // GHN's documented create reply has no echo; an absent one keeps the waybill of this request.
+    const echo = data.client_order_code;
+    if (echo !== undefined && echo !== null && echo !== r.client_reference) return unknown;
+    return validCode(data.order_code)
+      ? { kind: 'SUCCEEDED', waybill_code: data.order_code }
+      : unknown;
   }
   async lookup(r: CarrierLookupRequest) {
     const response = await this.client.detail(r, 'client_order_code', r.client_reference);
     if (response.kind === 'ABSENT') return { kind: 'NOT_FOUND' };
+    // D10: no lookup grant (or no matching account) will not pass on a later tick: a person settles.
+    if (response.kind === 'NOT_SENT' && response.failure_code === 'CARRIER_UNSUPPORTED')
+      return { kind: 'UNSUPPORTED' };
     if (response.kind !== 'OK') return unresolved;
     const data = record(response.data);
     return data.client_order_code === r.client_reference && validCode(data.order_code)
@@ -159,17 +168,13 @@ export class GhnUpdateGateway implements CarrierUpdateGateway {
     }
     const response = await this.client.call(r, 'shipping-order/update', patch, true);
     if (response.kind !== 'OK') return response.kind === 'ABSENT' ? unknown : response;
+    // D9: only GHN's documented `data: null` acknowledgement, or a row for this waybill with a
+    // boolean `result`, is final. Anything else (`"false"`, another waybill, no result) reconciles.
+    if (response.data === null) return { kind: 'SUCCEEDED', fee_vnd: null };
     const data = record(response.data);
-    if (data.order_code === r.waybill_code && data.result === false)
-      return { kind: 'REJECTED', failure_code: 'CARRIER_REJECTED' };
-    if (
-      response.data !== null &&
-      response.data !== true &&
-      !(Array.isArray(response.data) && !response.data.length) &&
-      data.order_code !== r.waybill_code
-    )
-      return unknown;
-    return { kind: 'SUCCEEDED', fee_vnd: data.total_fee ?? null };
+    if (data.order_code !== r.waybill_code) return unknown;
+    if (data.result === false) return { kind: 'REJECTED', failure_code: 'CARRIER_REJECTED' };
+    return data.result === true ? { kind: 'SUCCEEDED', fee_vnd: data.total_fee ?? null } : unknown;
   }
   async lookup(r: CarrierUpdateLookupRequest) {
     const response = await this.client.detail(r, 'order_code', r.waybill_code);

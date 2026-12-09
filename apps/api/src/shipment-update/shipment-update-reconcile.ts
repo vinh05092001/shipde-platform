@@ -29,11 +29,14 @@ export function reconcileStep(
 ): ReconcileStep {
   if (!lookup) return { step: 'MANUAL' };
   if (lookup.kind !== 'FOUND') return { step: 'WAIT' };
+  // FEAT-CAR-10 D11: a cleared note is stored as null but may read back as "": they are equal.
+  const same = (name: string, a: unknown, b: unknown) =>
+    name === 'note' ? (a ?? '') === (b ?? '') : a === b;
   const shows = (content: DraftContent) =>
     changed.every(
       (name) =>
         Object.hasOwn(lookup.content, name) &&
-        lookup.content[name as keyof DraftContent] === content[name as keyof DraftContent]
+        same(name, lookup.content[name as keyof DraftContent], content[name as keyof DraftContent])
     );
   if (shows(after)) return { step: 'APPLIED', fee_vnd: lookup.fee_vnd };
   if (!shows(before)) return { step: 'MANUAL' };
