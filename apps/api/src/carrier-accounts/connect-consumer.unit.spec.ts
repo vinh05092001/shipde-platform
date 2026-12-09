@@ -80,6 +80,7 @@ const claim = (attempts = 1): ClaimedConnect => ({
   account_id,
   version: 1,
   attempts,
+  carrier_code: 'GHN',
   environment: 'sandbox',
 });
 const kinds = (writes: Write[]) => writes.map(([kind]) => kind);
@@ -100,7 +101,7 @@ test('AC-CAR-04-08 connect opens only where the consumer has the vault key and a
   assert.equal(factory(consumer)('GHN', 'sandbox'), true);
   assert.equal(factory(consumer)('GHN', 'production'), false);
   assert.equal(factory(keyless)('GHN', 'sandbox'), false);
-  // Only GHN connects are claimed, so no other carrier opens connect yet (CAR-02 D14).
+  // A consumer configured only for GHN cannot claim a GHTK connection.
   assert.equal(factory(consumer)('GHTK', 'sandbox'), false);
 });
 
@@ -108,7 +109,9 @@ test('AC-CAR-04-08 a queued connect is probed with its own credential and record
   const { consumer, writes, probes } = harness();
   const c = claim();
   assert.equal(await consumer.consume(c, randomUUID()), true);
-  assert.deepEqual(probes, [{ environment: 'sandbox', token: secret, shopId: '12345' }]);
+  assert.deepEqual(probes, [
+    { carrierCode: 'GHN', environment: 'sandbox', token: secret, shopId: '12345' },
+  ]);
   assert.deepEqual(kinds(writes), ['transition', 'request', 'evidence', 'evidence', 'audit']);
   const [, transition] = writes[0] as [string, { where: object; data: object }];
   assert.deepEqual(transition.where, {

@@ -6,22 +6,25 @@ import {
   setBankBodyAside,
 } from '../bank-statements/bank-statement-body-parser';
 
-/** The adjustment route as Express matches it: case-insensitive, optional trailing slash. */
-const ADJUST_PATH = /^\/api\/v1\/billing\/adjustments\/?$/i;
-/** Three short fields fit many times over (D15). */
-export const ADJUSTMENT_BODY_LIMIT = 1024;
+/** The admin adjustment route as Express matches it: case-insensitive, optional trailing slash. */
+const ADJUST_PATH = /^\/api\/v1\/admin\/shops\/[^/]+\/billing\/adjustments\/?$/i;
+const RENEWAL_PATH =
+  /^\/api\/v1\/(?:billing\/payment-intents|admin\/billing\/transactions\/[^/]+\/match|webhooks\/sepay)\/?$/i;
+/** Three short fields and a note of at most 500 code points (UTF-8, up to 4 bytes each) fit (D15). */
+export const ADJUSTMENT_BODY_LIMIT = 4096;
 
 /**
- * FEAT-BIL-02 D15, registered in `applyBodyParsers` before the global JSON parser: a session without
- * its own shop gets 403 before the body is read, so this reader only sets the request aside, unread,
+ * FEAT-BIL-02 D15, registered in `applyBodyParsers` before the global JSON parser: a caller that
+ * AdminAuthGuard refuses gets 401/403 before the body is read, so this reader only sets the request aside, unread,
  * with the FEAT-IMP-05 helper; the controller reads it with `readAdjustmentBody` once authorized.
  */
 export function registerAdjustmentBodyReader(app: { use: (...args: any[]) => unknown }): void {
   // A distinct name keeps Nest from treating its global `jsonParser` as already registered.
   app.use(function billingAdjustmentReader(req: BankBodyRequest, _res: unknown, next: () => void) {
     const pathname = req.path ?? (req.url ?? '').split('?')[0];
-    if (req.method !== 'POST' || !ADJUST_PATH.test(pathname)) return next();
-    setBankBodyAside(req, ADJUSTMENT_BODY_LIMIT);
+    if (req.method !== 'POST' || !(ADJUST_PATH.test(pathname) || RENEWAL_PATH.test(pathname)))
+      return next();
+    setBankBodyAside(req, ADJUST_PATH.test(pathname) ? ADJUSTMENT_BODY_LIMIT : 16 * 1024);
     next();
   });
 }

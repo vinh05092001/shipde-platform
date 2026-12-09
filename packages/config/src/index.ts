@@ -3,14 +3,21 @@
  * Shared workspace configuration, environment validation, correlation, and structured logging.
  */
 import { resolve } from 'node:path';
+import { isIP } from 'node:net';
 import { randomUUID } from 'node:crypto';
+import { viettelPostOrigin } from './viettel-post.js';
+export { viettelPostOrigin, VTP_PRODUCTION } from './viettel-post.js';
 import { jtOrigin } from './jt.js';
 export { jtOrigin, JT_PRODUCTION, JT_SANDBOX } from './jt.js';
 import { ghnOrigin } from './ghn.js';
+import { ghtkOrigin } from './ghtk.js';
+export { ghtkOrigin, GHTK_STAGING, GHTK_PRODUCTION } from './ghtk.js';
 export { ghnOrigin, GHN_STAGING, GHN_PRODUCTION } from './ghn.js';
 import { attachmentDefaults, attachmentLimits } from './attachments.js';
 export { ATTACHMENT_DISALLOWED_EXTENSIONS } from './attachments.js';
 import { draftLimits } from './drafts.js';
+import { billingRenewalLimits } from './billing.js';
+export { resolveBillingRenewalEnabled } from './billing.js';
 import { serverLimits, type ServerLimits } from './server-limits.js';
 export {
   serverLimitDefaults,
@@ -37,6 +44,10 @@ export type EnvironmentMode = 'development' | 'production' | 'test';
 export type CarrierMode = 'disabled' | 'mock' | 'live';
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 
+import { deliverySettings, type DeliverySettings } from './delivery.js';
+export type { DeliverySettings, OtpChannelName } from './delivery.js';
+export * from './smtp.js';
+
 export const TRACKING_POLL_INTERVAL_MS = 120_000;
 export const DEFAULT_TRACKING_POLL = {
   TRACKING_POLL_BATCH_SIZE: 50,
@@ -47,9 +58,14 @@ export const DEFAULT_TRACKING_POLL = {
 };
 export type TrackingPollConfig = typeof DEFAULT_TRACKING_POLL;
 
-export interface AppConfig extends Partial<TrackingPollConfig> {
+export interface AppConfig extends DeliverySettings, Partial<TrackingPollConfig> {
   NODE_ENV: EnvironmentMode;
   PORT: number;
+  /**
+   * Interface the API and worker health listeners bind to. Production defaults to loopback so
+   * direct access never depends on the host firewall; undefined keeps every interface (local).
+   */
+  LISTEN_HOST?: string;
   METRICS_PORT?: number;
   WORKER_HEALTH_PORT: number;
   DATABASE_URL: string;
@@ -64,9 +80,12 @@ export interface AppConfig extends Partial<TrackingPollConfig> {
   S3_FORCE_PATH_STYLE: boolean;
   CARRIER_MODE: CarrierMode;
   GHN_API_BASE_URL?: string;
+  VTP_API_BASE_URL?: string;
   JT_API_BASE_URL?: string;
   JT_API_ACCOUNT?: string;
   JT_PRIVATE_KEY?: string;
+  GHTK_API_BASE_URL?: string;
+  GHTK_CLIENT_SOURCE?: string;
   LOG_LEVEL: LogLevel;
   /** HMAC secret for access-token signing (FEAT-AUTH-03). Required in production (>= 32 chars). */
   AUTH_TOKEN_SECRET?: string;
@@ -82,6 +101,11 @@ export interface AppConfig extends Partial<TrackingPollConfig> {
   AUDIT_IDENTIFIER_HMAC_KEY: string;
   /** Number of trusted reverse proxies for Express 'trust proxy'. Defaults to 0. */
   TRUST_PROXY_HOPS: number;
+  /**
+   * Proxy CIDRs whose `X-Real-IP` header the API believes (leak-scrape P0-1). Every other peer is
+   * identified by its socket address. Comma-separated in env; default loopback only.
+   */
+  TRUSTED_PROXY_CIDRS?: string[];
   /** Dedicated encryption key for MFA factor seeds at rest (FEAT-AUTH-05). Required in production (>= 32 chars). */
   MFA_ENCRYPTION_KEY?: string;
   /** Initial retry interval for RBAC platform seed in ms */
@@ -112,6 +136,8 @@ export interface AppConfig extends Partial<TrackingPollConfig> {
   BULK_ACTION_MAX_ITEMS: number;
   /** Days a form draft lives from its latest save (FEAT-COM-08 D3). Default 7, bounded 1..90. */
   FORM_DRAFT_TTL_DAYS?: number;
+  /** FEAT-BIL-03 D10: prepaid renewal is open. Defaults to false in production, true otherwise. */
+  BILLING_RENEWAL_ENABLED?: boolean;
   /** FEAT-COM-09 D5/D6 validated notification delivery & retention configuration */
   NOTIFICATION_EMAIL_PROVIDER_MODE?: 'unconfigured' | 'smtp';
   NOTIFICATION_EMAIL_LOOKUP_SUPPORTED?: boolean;
@@ -230,10 +256,59 @@ function parseStrictPort(val: string | undefined, defaultVal: number): number | 
 }
 
 /**
+ * Canonical text of an IP literal: IPv4 as given (Node accepts only dotted decimal), IPv6
+ * compressed and lowercase, so every spelling of one address compares equal. Returns undefined
+ * for anything that is not a plain IP literal (hostnames, IPv6 zone ids such as `%eth0`).
+ */
+function normalizeIp(raw: string): { family: 4 | 6; address: string } | undefined {
+  const family = isIP(raw);
+  if (family === 4) return { family, address: raw };
+  if (family !== 6) return undefined;
+  try {
+    const host = new URL(`http://[${raw}]/`).hostname;
+    return { family, address: host.slice(1, -1) };
+  } catch {
+    return undefined;
+  }
+}
+
+/** `0.0.0.0`, `::` and the IPv4-mapped `::ffff:0.0.0.0`, in any spelling once normalized. */
+const UNSPECIFIED_ADDRESSES = new Set(['0.0.0.0', '::', '::ffff:0:0']);
+
+/**
+ * GOAL-PRODUCTION-READINESS-1: the API and worker sit behind Caddy on the same host, so production
+ * binds loopback unless `LISTEN_HOST` names one specific private interface address. Any spelling
+ * of an unspecified (wildcard) address, a hostname or a zone id is rejected in production, so a
+ * firewall that failed to load can never expose the private ports. Development and test keep the
+ * previous all-interfaces default.
+ */
+function resolveListenHost(
+  raw: string | undefined,
+  mode: EnvironmentMode,
+  invalidFields: string[]
+): string | undefined {
+  const production = mode === 'production';
+  if (raw === undefined || raw === '') return production ? '127.0.0.1' : undefined;
+  const ip = normalizeIp(raw);
+  if (!ip || (production && UNSPECIFIED_ADDRESSES.has(ip.address))) {
+    invalidFields.push(
+      production
+        ? 'LISTEN_HOST (must be one specific IP address; wildcards are refused in production)'
+        : 'LISTEN_HOST (must be an IP address)'
+    );
+    return production ? '127.0.0.1' : undefined;
+  }
+  return ip.address;
+}
+
+/**
  * Validates runtime environment configuration fail-closed.
  * Guarantees that sensitive values are NEVER exposed in error messages.
  */
-export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConfig {
+export function validateConfig(
+  rawEnv: NodeJS.ProcessEnv = process.env,
+  service: 'api' | 'worker' = 'api'
+): AppConfig {
   const invalidFields: string[] = [];
 
   const NODE_ENV = resolveEnvironmentMode(rawEnv);
@@ -262,6 +337,8 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
     );
   }
   const WORKER_HEALTH_PORT = workerHealthPortParsed ?? 3002;
+
+  const LISTEN_HOST = resolveListenHost(rawEnv.LISTEN_HOST, NODE_ENV, invalidFields);
 
   const databaseUrlRaw = rawEnv.DATABASE_URL;
   if (!databaseUrlRaw) {
@@ -372,8 +449,16 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
     invalidFields.push('CARRIER_MODE (mock mode is strictly prohibited in production)');
   }
   const CARRIER_MODE = carrierModeRaw as CarrierMode;
+  const VTP_API_BASE_URL = viettelPostOrigin(rawEnv.VTP_API_BASE_URL);
+  if (!VTP_API_BASE_URL)
+    invalidFields.push('VTP_API_BASE_URL (must be a Viettel Post partner origin)');
   const JT_API_BASE_URL = jtOrigin(rawEnv.JT_API_BASE_URL);
   if (!JT_API_BASE_URL) invalidFields.push('JT_API_BASE_URL (must be a J&T gateway origin)');
+  const GHTK_API_BASE_URL = ghtkOrigin(rawEnv.GHTK_API_BASE_URL);
+  if (!GHTK_API_BASE_URL) invalidFields.push('GHTK_API_BASE_URL (must be a GHTK service origin)');
+  const GHTK_CLIENT_SOURCE = rawEnv.GHTK_CLIENT_SOURCE?.trim() || undefined;
+  if (GHTK_CLIENT_SOURCE && !/^[\x21-\x7e]+$/.test(GHTK_CLIENT_SOURCE))
+    invalidFields.push('GHTK_CLIENT_SOURCE (must be a printable partner code)');
   const GHN_API_BASE_URL = ghnOrigin(rawEnv.GHN_API_BASE_URL);
   if (!GHN_API_BASE_URL) invalidFields.push('GHN_API_BASE_URL (must be a GHN gateway origin)');
 
@@ -451,6 +536,19 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
     } else {
       TRUST_PROXY_HOPS = hopsParsed;
     }
+  }
+
+  const TRUSTED_PROXY_CIDRS = (rawEnv.TRUSTED_PROXY_CIDRS ?? '127.0.0.1/32,::1/128')
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  if (
+    TRUSTED_PROXY_CIDRS.some(
+      (entry) =>
+        !/^(?:\d{1,3}(?:\.\d{1,3}){3}|[0-9a-fA-F:]*:[0-9a-fA-F:.]*)(?:\/\d{1,3})?$/.test(entry)
+    )
+  ) {
+    invalidFields.push('TRUSTED_PROXY_CIDRS (comma-separated IPv4/IPv6 addresses or CIDRs)');
   }
 
   // Only a missing value gets the default; an empty one is a configuration error.
@@ -548,6 +646,7 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
   }
   const attachmentConfig = attachmentLimits(rawEnv, invalidFields);
   const draftConfig = draftLimits(rawEnv, invalidFields);
+  const billingConfig = billingRenewalLimits(rawEnv, invalidFields);
   const SERVER_LIMITS = serverLimits(rawEnv, invalidFields);
   // --- FEAT-COM-03: Bulk action max items ---
   const bulkActionMaxItemsRaw = rawEnv.BULK_ACTION_MAX_ITEMS;
@@ -708,6 +807,7 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
 
   const EXPORT_RULE_VERSION = (rawEnv.EXPORT_RULE_VERSION || 'RULES_V1_2026').trim();
 
+  const delivery = deliverySettings(rawEnv, invalidFields, service);
   if (invalidFields.length > 0) {
     throw new ConfigValidationError(invalidFields);
   }
@@ -715,6 +815,7 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
   return {
     NODE_ENV,
     PORT,
+    LISTEN_HOST,
     METRICS_PORT: metricsPort || undefined,
     WORKER_HEALTH_PORT,
     DATABASE_URL,
@@ -729,9 +830,12 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
     S3_FORCE_PATH_STYLE,
     CARRIER_MODE,
     GHN_API_BASE_URL: GHN_API_BASE_URL ?? undefined,
+    VTP_API_BASE_URL: VTP_API_BASE_URL ?? undefined,
     JT_API_BASE_URL: JT_API_BASE_URL ?? undefined,
     JT_API_ACCOUNT: rawEnv.JT_API_ACCOUNT,
     JT_PRIVATE_KEY: rawEnv.JT_PRIVATE_KEY,
+    GHTK_API_BASE_URL: GHTK_API_BASE_URL ?? undefined,
+    GHTK_CLIENT_SOURCE,
     LOG_LEVEL,
     AUTH_TOKEN_SECRET,
     AUTH_TOKEN_TTL_SECONDS,
@@ -739,6 +843,7 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
     PASSWORD_RESET_TTL_SECONDS,
     AUDIT_IDENTIFIER_HMAC_KEY: AUDIT_IDENTIFIER_HMAC_KEY!,
     TRUST_PROXY_HOPS,
+    TRUSTED_PROXY_CIDRS,
     FRONTEND_URL,
     MFA_ENCRYPTION_KEY,
     RBAC_SEED_RETRY_INTERVAL_MS,
@@ -749,6 +854,8 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
     MALWARE_SCANNER_ENABLED,
     ...attachmentConfig,
     ...draftConfig,
+    ...billingConfig,
+    ...delivery,
     ...trackingPoll,
     SERVER_LIMITS,
     BULK_ACTION_MAX_ITEMS,
@@ -824,6 +931,8 @@ export function normalizeCorrelationId(candidate?: string | null): string {
 // --- Structured Logging & Secret Redaction ---
 const SENSITIVE_PATTERNS = [
   /password/i,
+  /^SMTP_(?:PASS|USER|FROM)$/i,
+  /^recipient$/i,
   /^(?:digest|bizContent|(?:jt_)?api_?account)$/i,
   /secret/i,
   /token/i,
@@ -864,9 +973,15 @@ export function redactSensitiveData(data: unknown): unknown {
     }
     // Redact Bearer tokens
     sanitized = sanitized.replace(/(bearer\s+)([^\s,;]+)/gi, `$1${REDACTED_MARKER}`);
+    // Redact the whole value of a quoted JSON field whose name contains a secret word
+    // ("password": " x y", "access_token": "…", "X-API-Key": "…"), quotes kept.
+    sanitized = sanitized.replace(
+      /("[^"]*(?:password|passwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|api[_-]?account|digest|credential)[^"]*"\s*:\s*")((?:[^"\\]|\\.)*)(")/gi,
+      `$1${REDACTED_MARKER}$3`
+    );
     // Redact inline secrets, passwords, and tokens
     sanitized = sanitized.replace(
-      /(password|passwd|secret|token|api_?key|access_?key|private_?key|api_?account|digest|credential)([:=\s]+)([^\s,;]+)/gi,
+      /(password|passwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|api[_-]?account|digest|credential)([:=\s]+)([^\s,;]+)/gi,
       `$1$2${REDACTED_MARKER}`
     );
     return sanitized;

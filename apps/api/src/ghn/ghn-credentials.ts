@@ -12,7 +12,7 @@ export type GhnCredentials = { token: string; shopId: string };
 export type OpenCredentials = (
   target: AccountTarget,
   mutation: boolean,
-  capability?: 'SERVICEABILITY' | 'LOOKUP_BY_CLIENT_REF'
+  capability?: 'SERVICEABILITY' | 'LOOKUP_BY_CLIENT_REF' | 'TRACKING_POLL'
 ) => Promise<
   | GhnCredentials
   | null
@@ -22,28 +22,33 @@ export type OpenCredentials = (
 export function accountCredentials(
   db: PrismaService,
   vault: CarrierVault,
-  registry: Pick<CapabilityRegistry, 'check'>
+  registry: Pick<CapabilityRegistry, 'check'>,
+  carrier: 'GHN' | 'GHTK' | 'VIETTEL_POST' = 'GHN'
 ): OpenCredentials {
   return async (
-    { merchant_id, carrier_account_id: account_id, environment },
+    { merchant_id, carrier_account_id: account_id, carrier_code, environment },
     mutation,
     capability
   ) => {
-    if (!vault.ready) return null;
+    if (!vault.ready || carrier_code !== carrier) return null;
     return db.$transaction(
       async (tx) => {
         const account = await tx.carrierAccount.findFirst({
           where: {
             merchant_id,
             id: account_id,
-            carrier_code: 'GHN',
+            carrier_code: carrier,
             environment,
             status: 'ACTIVE',
             ...(mutation && { permission_profile: 'ACTION' }),
           },
           select: { external_account_ref: true, encrypted_credentials: true },
         });
-        if (!account?.external_account_ref || !/^[1-9]\d{0,31}$/.test(account.external_account_ref))
+        if (
+          !account ||
+          // GHN and Viettel Post bind a numeric shop/inventory id; GHTK binds no shop reference.
+          (carrier !== 'GHTK' && !/^[1-9]\d{0,31}$/.test(account.external_account_ref ?? ''))
+        )
           return null;
         if (capability) {
           const decision = await registry.check(tx, { merchant_id, account_id, capability });
@@ -68,7 +73,7 @@ export function accountCredentials(
         });
         if (!version) return null;
         return {
-          shopId: account.external_account_ref,
+          shopId: account.external_account_ref ?? '',
           token: vault.open(
             { merchant_id, account_id, version_id: version.id },
             version.ciphertext

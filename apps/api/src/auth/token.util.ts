@@ -103,6 +103,10 @@ export function signAccessToken(
   return { token: `${TOKEN_VERSION}.${payload}.${signature}`, claims };
 }
 
+export function parseBearerToken(header: string | undefined): string | undefined {
+  if (typeof header === 'string' && header.startsWith('Bearer ')) return header.slice(7).trim();
+}
+
 export function verifyAccessToken(token: string, secret: string): AccessTokenClaims {
   const parts = token.split('.');
   if (parts.length !== 3) {

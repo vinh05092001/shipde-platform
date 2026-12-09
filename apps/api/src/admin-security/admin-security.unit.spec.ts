@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { CanonicalApiException } from '../auth/auth.service';
+import { AuthService, CanonicalApiException } from '../auth/auth.service';
 import { enrollmentRequiredMessage, lockMfaEnrollmentPolicy } from '../auth/mfa-enrollment-policy';
+import { inactivityThreshold } from '../session/session.service';
 import { mfaResetCommand, revokeCommand, settingsCommand } from './admin-security.input';
 import { AdminSecurityService, assertOperator, type Operator } from './admin-security.service';
 
@@ -21,6 +22,7 @@ const fieldOf = (fn: () => unknown) => {
     assert.ok(err instanceof CanonicalApiException);
     const e = err as CanonicalApiException;
     assert.equal(e.getStatus(), 400);
+    assert.equal(e.code, 'VALIDATION_ERROR');
     return e.fields?.[0];
   }
   throw new Error('expected a validation error');
@@ -76,10 +78,54 @@ describe('FEAT-ADM-07 command input', () => {
     expect(revokeCommand({ ...control, user_id: id }).user_id).toBe(id);
     expect(fieldOf(() => revokeCommand({ ...control, user_id: 'abc' }))?.field).toBe('user_id');
   });
+
+  test('all security actions reject ASCII control characters before trimming the note', () => {
+    const controls = [...Array.from({ length: 32 }, (_, code) => code), 127];
+    for (const code of controls) {
+      const char = String.fromCharCode(code);
+      for (const note of [char + 'ticket', 'ticket' + char, 'ticket' + char + '7']) {
+        const body = { ...control, note };
+        assert.equal(
+          fieldOf(() => settingsCommand({ ...body, require_mfa_all_staff: true }))?.field,
+          'note'
+        );
+        assert.equal(fieldOf(() => revokeCommand(body))?.field, 'note');
+        assert.equal(fieldOf(() => mfaResetCommand(body))?.field, 'note');
+      }
+    }
+  });
 });
 
 describe('FEAT-ADM-07 login enrollment policy', () => {
   const staff = { id: 'u', role: 'OPS_CSKH', merchant_id: 'm' } as const;
+
+  test('MFA status reflects the shop policy, an individual reset, and required roles', async () => {
+    for (const [role, shopRequired, resetAt, required] of [
+      ['OPS_CSKH', true, null, true],
+      ['OPS_CSKH', false, new Date(), true],
+      ['OPS_CSKH', false, null, false],
+      ['OWNER', false, null, true],
+      ['PLATFORM_ADMIN', false, null, true],
+    ] as const) {
+      const merchantId = role === 'PLATFORM_ADMIN' ? null : staff.merchant_id;
+      const prisma = {
+        mfaFactor: { findFirst: async () => null },
+        user: {
+          findFirst: async ({ where }: { where: unknown }) => {
+            assert.deepEqual(where, { id: staff.id, merchant_id: merchantId });
+            return {
+              merchant: { require_mfa_all_staff: shopRequired },
+              mfa_enrollment_required_at: resetAt,
+            };
+          },
+        },
+      };
+      const service = new AuthService(prisma as never, {} as never);
+      const { data } = await service.getMfaStatus(staff.id, merchantId, role);
+      assert.equal(data.required, required);
+      assert.equal(data.status, 'NOT_ENROLLED');
+    }
+  });
 
   test('locks the current shop policy before the scoped user with compatible reader locks', async () => {
     const current = {
@@ -194,5 +240,33 @@ describe('FEAT-ADM-07 operator check', () => {
     );
     assert.deepEqual(locks, ['merchants', 'users', 'device_sessions']);
     assert.equal(shopRead, false);
+  });
+
+  test('the shop view counts sessions strictly inside both expiry cutoffs', async () => {
+    type CountFilter = { expires_at: { gt: Date }; last_active_at?: { gt: Date } };
+    let filter: CountFilter | undefined;
+    const transaction = {
+      deviceSession: { findFirst: async () => admin() },
+      merchant: { findUnique: async () => ({ id: 'shop' }) },
+      user: {
+        findMany: async ({
+          select,
+        }: {
+          select: { _count: { select: { device_sessions: { where: CountFilter } } } };
+        }) => {
+          filter = select._count.select.device_sessions.where;
+          return [];
+        },
+      },
+    };
+    const db = {
+      $transaction: async (work: (tx: typeof transaction) => unknown) => work(transaction),
+    };
+    await new AdminSecurityService(db as never, {} as never).read(
+      '00000000-0000-0000-0000-000000000001',
+      actor
+    );
+    assert.ok(filter?.expires_at.gt instanceof Date);
+    assert.deepEqual(filter.last_active_at, { gt: inactivityThreshold(filter.expires_at.gt) });
   });
 });

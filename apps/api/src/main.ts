@@ -6,6 +6,7 @@ import { CorrelationMiddleware } from './correlation/correlation.middleware';
 import { enableWebCors } from './cors';
 import { applyServerTimeouts } from './http/server-timeouts';
 import { applySecurityHeaders } from './security-headers';
+import { configureTrustedProxies, warnIfTrustedProxiesDefaulted } from './utils/ip.util';
 import {
   validateConfig,
   loadLocalEnvFiles,
@@ -53,6 +54,10 @@ export async function bootstrap(): Promise<void> {
   });
 
   app.set('trust proxy', config.TRUST_PROXY_HOPS);
+  // Client IP for rate limits and audit comes only from X-Real-IP sent by these proxies (P0-1).
+  // Configured before any middleware so every later reader of the client IP uses the trusted list.
+  configureTrustedProxies(config.TRUSTED_PROXY_CIDRS);
+  warnIfTrustedProxiesDefaulted();
   app.use(new CorrelationMiddleware().use);
   app.use(createAccessLogMiddleware(app.get(API_METRICS)));
   applySecurityHeaders(app, config.NODE_ENV);
@@ -70,7 +75,10 @@ export async function bootstrap(): Promise<void> {
 
   app.enableShutdownHooks();
 
-  await app.listen(config.PORT);
+  // Loopback in production (LISTEN_HOST): only Caddy on this host reaches the API port.
+  await (config.LISTEN_HOST
+    ? app.listen(config.PORT, config.LISTEN_HOST)
+    : app.listen(config.PORT));
   await app.get(MetricsServer).listen(config.METRICS_PORT);
 
   console.log(
@@ -80,6 +88,7 @@ export async function bootstrap(): Promise<void> {
       message: `Ship Dễ API service started successfully on port ${config.PORT}`,
       metadata: {
         port: config.PORT,
+        listenHost: config.LISTEN_HOST ?? 'all interfaces',
         nodeEnv: config.NODE_ENV,
         carrierMode: config.CARRIER_MODE,
       },

@@ -47,7 +47,7 @@ const CONNECT_FIELDS = [
 ];
 
 /** Canonical codes and the CAR-01 boundary aliases (case-sensitive), as an own-key allowlist. */
-const CARRIERS = new Map([
+const CARRIERS = new Map<string, 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT'>([
   ['GHN', 'GHN'],
   ['GHTK', 'GHTK'],
   ['VIETTEL_POST', 'VIETTEL_POST'],
@@ -55,8 +55,6 @@ const CARRIERS = new Map([
   ['JT', 'JT'],
   ['JT_EXPRESS', 'JT'],
 ]);
-/** OI-001/002: no partner evidence yet, so these carriers take no credential (AC-08). */
-const PARTNER_ONLY = new Set(['VIETTEL_POST', 'JT']);
 
 function carrierOf(body: unknown) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return undefined;
@@ -79,9 +77,9 @@ export type ConnectRequest =
  * A partner-only carrier is answered before any other field, including the credential, is read.
  * D11: older clients that omit the header or the new fields learn every missing name at once.
  */
-export function connectRequest(body: unknown, key: unknown): ConnectRequest {
+export function connectRequest(body: unknown, key: unknown, viettelLive = false): ConnectRequest {
   const carrier = carrierOf(body);
-  if (carrier && PARTNER_ONLY.has(carrier)) return { partner: carrier };
+  if (carrier === 'JT' || (carrier === 'VIETTEL_POST' && !viettelLive)) return { partner: carrier };
   const missing = key === undefined ? ['Idempotency-Key'] : [];
   if (body && typeof body === 'object' && !Array.isArray(body))
     missing.push(...CONNECT_FIELDS.filter((field) => !Object.hasOwn(body, field)));
@@ -114,7 +112,9 @@ function connectInput(body: unknown) {
   const b = record(body, CONNECT_FIELDS, 'body');
   const carrier = carrierOf(b);
   const carrier_code =
-    carrier === 'GHN' || carrier === 'GHTK' ? (carrier as 'GHN' | 'GHTK') : invalid('carrier_code');
+    carrier === 'GHN' || carrier === 'GHTK' || carrier === 'VIETTEL_POST'
+      ? carrier
+      : invalid('carrier_code');
   const profile = b.permission_profile;
   const permission_profile =
     profile === 'OBSERVE' || profile === 'ACTION' ? profile : invalid('permission_profile');

@@ -14,7 +14,7 @@ export async function bootstrap(): Promise<void> {
 
   let config;
   try {
-    config = validateConfig();
+    config = validateConfig(process.env, 'worker');
   } catch (err: any) {
     if (err instanceof ConfigValidationError) {
       console.error(
@@ -44,7 +44,10 @@ export async function bootstrap(): Promise<void> {
 
   app.enableShutdownHooks();
 
-  await app.listen(config.WORKER_HEALTH_PORT);
+  // Loopback in production (LISTEN_HOST): the health port is never reachable off-host.
+  await (config.LISTEN_HOST
+    ? app.listen(config.WORKER_HEALTH_PORT, config.LISTEN_HOST)
+    : app.listen(config.WORKER_HEALTH_PORT));
 
   console.log(
     formatStructuredLog({
@@ -53,6 +56,7 @@ export async function bootstrap(): Promise<void> {
       message: `Ship Dễ Worker service and health listener started on port ${config.WORKER_HEALTH_PORT}`,
       metadata: {
         workerHealthPort: config.WORKER_HEALTH_PORT,
+        listenHost: config.LISTEN_HOST ?? 'all interfaces',
         nodeEnv: config.NODE_ENV,
       },
     })

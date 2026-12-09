@@ -83,10 +83,17 @@ test('AC-CAR-04-07 GHN probe sends the token only to the configured endpoint and
 /** Runs the A1 probe-and-record step against in-memory writes. */
 async function manualTest(opts: { sealedBy: CarrierVault; current?: string }) {
   const merchantId = randomUUID();
+  const probes: unknown[] = [];
+  const probe: Prepared['probe'] = {
+    canProbe: () => true,
+    probe: async (input) => (probes.push(input), { kind: 'AUTHENTICATED', shops: ['12345'] }),
+  };
   const p: Prepared = {
+    probe,
     request: randomUUID(),
     account: {
       id: randomUUID(),
+      carrier_code: 'GHN',
       status: 'ACTIVE',
       environment: 'sandbox',
       external_account_ref: '12345',
@@ -96,7 +103,6 @@ async function manualTest(opts: { sealedBy: CarrierVault; current?: string }) {
   const address = { merchant_id: merchantId, account_id: p.account.id, version_id: p.version.id };
   p.version.ciphertext = opts.sealedBy.seal(address, 'ghn-' + 'k'.repeat(40));
   const writes: string[] = [];
-  const probes: unknown[] = [];
   const tx = {
     $queryRaw: async () => [],
     carrierAccount: {
@@ -121,10 +127,7 @@ async function manualTest(opts: { sealedBy: CarrierVault; current?: string }) {
     db as unknown as PrismaService,
     {} as RbacService,
     vault,
-    {
-      canProbe: () => true,
-      probe: async (input) => (probes.push(input), { kind: 'AUTHENTICATED', shops: ['12345'] }),
-    },
+    probe,
     registry as unknown as CapabilityRegistry
   );
   const caller = { merchantId, userId: randomUUID(), correlationId: randomUUID() };

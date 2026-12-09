@@ -23,6 +23,7 @@ import type { ActorContext } from '../rbac/rbac.dto';
 import { normalizeCorrelationId } from '@shipde/config';
 import { extractClientIp } from '../utils/ip.util';
 import { CanonicalApiException } from '../auth/auth.service';
+import { ThrottleBucket } from '../throttle/throttle.policy';
 
 @Controller(['api/v1/exports', 'exports'])
 @UseGuards(RbacSeedGuard, SessionGuard)
@@ -55,6 +56,7 @@ export class ExportsController {
   }
 
   @Post()
+  @ThrottleBucket('export')
   async createExport(
     @Body() body: unknown,
     @Req() req: Request,

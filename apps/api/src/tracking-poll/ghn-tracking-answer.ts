@@ -44,12 +44,22 @@ export function ghnAnswer(body: unknown, orderCode: string): PollResult {
  * actual size is larger or the bytes are not UTF-8; transport errors propagate to the caller.
  */
 export async function boundedText(res: Response, max = MAX_ANSWER_BYTES): Promise<string | null> {
+  const bytes = await boundedBytes(res, max);
+  if (!bytes) return null;
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    return null;
+  }
+}
+
+export async function boundedBytes(res: Response, max: number): Promise<Buffer | null> {
   const declared = res.headers.get('content-length');
   if (declared !== null && /^[0-9]+$/.test(declared) && Number(declared) > max) {
     await res.body?.cancel().catch(() => undefined);
     return null;
   }
-  if (!res.body) return '';
+  if (!res.body) return Buffer.alloc(0);
   const reader = res.body.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
@@ -63,9 +73,5 @@ export async function boundedText(res: Response, max = MAX_ANSWER_BYTES): Promis
     }
     chunks.push(value);
   }
-  try {
-    return new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks));
-  } catch {
-    return null;
-  }
+  return Buffer.concat(chunks, size);
 }

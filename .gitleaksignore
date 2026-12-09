@@ -1,3 +1,5 @@
 # Fake test fixtures removed in ef4a5d60 (FEAT-USR-01)
 0d9ac26fb7b6c8f6cde982ac6a04233f9e986749:apps/api/src/invitations/invitations.supertest.spec.ts:generic-api-key:92
 0d9ac26fb7b6c8f6cde982ac6a04233f9e986749:apps/api/src/invitations/invitations.unit.spec.ts:generic-api-key:508
+# Fake fixture replaced with a low-entropy value in the next commit (FEAT-BIL-02, #1408)
+b391dc96cbf63a03382966fcf57e3e29f32d85b3:apps/api/src/billing/usage-adjustment.unit.spec.ts:generic-api-key:282

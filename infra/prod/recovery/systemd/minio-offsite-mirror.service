@@ -1,0 +1,24 @@
+[Unit]
+Description=Continuously mirror MinIO buckets to the offsite S3 bucket (mc mirror --watch)
+Documentation=file:///opt/shipde/infra/prod/recovery/offsite/README.md
+After=network-online.target minio.service
+Wants=network-online.target
+OnFailure=backup-alert.service
+
+[Service]
+Type=simple
+User=minio-mirror
+Group=minio-mirror
+EnvironmentFile=/etc/shipde-backup/minio-offsite.env
+StateDirectory=minio-mirror
+StateDirectoryMode=0700
+Environment=HOME=/var/lib/minio-mirror
+# --remove mirrors deletions; versioning + lifecycle on the offsite bucket keep the old
+# versions for 30 days, so an accidental or malicious delete stays recoverable.
+ExecStart=/usr/local/bin/mc mirror --watch --overwrite --remove ${MIRROR_SOURCE} ${MIRROR_TARGET}
+Restart=always
+RestartSec=30
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true

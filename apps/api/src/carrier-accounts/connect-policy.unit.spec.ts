@@ -67,6 +67,7 @@ const claim = (attempts = 1): ClaimedConnect => ({
   account_id,
   version: 1,
   attempts,
+  carrier_code: 'GHN',
   environment: 'sandbox',
 });
 

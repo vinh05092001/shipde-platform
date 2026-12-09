@@ -132,21 +132,30 @@ let ip = 10;
 const login = (email: string) =>
   request(app.getHttpServer())
     .post('/auth/login')
-    .set('x-forwarded-for', `203.0.113.${ip++}`)
+    .set('x-real-ip', `203.0.113.${ip++}`)
     .send({ identifier: email, password: PASSWORD });
+
+// The setup token from MFA_ENROLLMENT_REQUIRED reaches /auth/mfa/status (FEAT-ADM-07 follow-up).
+const mfaRequired = async (setupToken: string) =>
+  (
+    await request(app.getHttpServer())
+      .get('/auth/mfa/status')
+      .set('Authorization', `Bearer ${setupToken}`)
+      .expect(200)
+  ).body.data.required as boolean;
 
 const loginOtp = async (identifier: string, status: number) => {
   const server = app.getHttpServer();
   await request(server)
     .post('/auth/login/otp/request')
-    .set('x-forwarded-for', `203.0.113.${ip++}`)
+    .set('x-real-ip', `203.0.113.${ip++}`)
     .send({ identifier })
     .expect(200);
   const otp = otpDelivery.findMessagesByRecipient(identifier).at(-1)?.otp;
   assert.ok(otp);
   return request(server)
     .post('/auth/login/otp/verify')
-    .set('x-forwarded-for', `203.0.113.${ip++}`)
+    .set('x-real-ip', `203.0.113.${ip++}`)
     .send({ identifier, otp })
     .expect(status);
 };
@@ -203,7 +212,15 @@ test('security operations: access, versioning, audit and login enforcement', asy
   await get(admin, randomUUID()).expect(404);
   await get(admin, 'not-a-uuid').expect(404);
 
+  // An owner session past its inactivity limit (but before absolute expiry) is not counted.
+  const idle = await session(ownerId, 'OWNER', shopId);
+  await db.deviceSession.update({
+    where: { id: idle.sid },
+    data: { last_active_at: new Date(Date.now() - 31 * 24 * 3600000) },
+  });
   const initial = (await get(admin).expect(200)).body.data;
+  const listedOwner = initial.users.find((u: { user_id: string }) => u.user_id === ownerId);
+  assert.equal(listedOwner.active_sessions, 1, 'only the owner session inside both cutoffs');
   assert.equal(initial.require_mfa_all_staff, false);
   assert.equal(initial.version, 0);
   assert.deepEqual(
@@ -228,6 +245,13 @@ test('security operations: access, versioning, audit and login enforcement', asy
       reason: 'SHOP_REQUEST',
       note: 'x'.repeat(501),
     },
+    // ASCII control characters, leading or trailing ones included, are refused, not trimmed.
+    ...['Ticket\n42', '\tTicket 42', 'Ticket 42\u007f'].map((note) => ({
+      require_mfa_all_staff: true,
+      expected_version: 0,
+      reason: 'SHOP_REQUEST',
+      note,
+    })),
   ]) {
     const res = await put(admin, bad).expect(400);
     assert.equal(res.body.error.code, 'VALIDATION_ERROR');
@@ -264,6 +288,7 @@ test('security operations: access, versioning, audit and login enforcement', asy
   const forced = await login(staffEmail).expect(403);
   assert.equal(forced.body.error.code, 'MFA_ENROLLMENT_REQUIRED');
   assert.ok(forced.body.error.setup_token, 'the existing MFA setup flow gets its token');
+  assert.equal(await mfaRequired(forced.body.error.setup_token), true, 'status follows the shop');
   // The flag of one shop does not reach another.
   assert.equal((await login(controlEmail).expect(200)).body.data.status, 'AUTHENTICATED');
   const forcedOtp = await loginOtp(staffEmail, 403);
@@ -328,7 +353,9 @@ test('security operations: access, versioning, audit and login enforcement', asy
 
   // A reset staff user must enroll even when the shop flag is off.
   await reset(staffId, { expected_version: 4, reason: 'ACCOUNT_RECOVERY' }).expect(200);
-  assert.equal((await login(staffEmail).expect(403)).body.error.code, 'MFA_ENROLLMENT_REQUIRED');
+  const resetLogin = (await login(staffEmail).expect(403)).body.error;
+  assert.equal(resetLogin.code, 'MFA_ENROLLMENT_REQUIRED');
+  assert.equal(await mfaRequired(resetLogin.setup_token), true, 'status follows the reset');
 });
 
 for (const operation of ['sessions_revoked', 'mfa_reset'] as const) {

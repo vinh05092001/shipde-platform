@@ -288,6 +288,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/carrier-webhooks/viettel-post/{account_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Receive a Viettel Post order status for a live carrier account
+     * @description The partner console sends the account webhook secret in TOKEN. Only order identifiers, scan time and status are stored. Duplicate deliveries also receive HTTP 200.
+     */
+    post: operations['receiveViettelPostStatus'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/carrier-webhooks/{account_id}': {
     parameters: {
       query?: never;
@@ -1078,8 +1098,51 @@ export interface paths {
     delete?: never;
     options?: never;
     head?: never;
-    /** Update current authenticated user profile (FEAT-PRO-01) */
+    /**
+     * Update current authenticated user profile (FEAT-PRO-01)
+     * @description A phone change (security-1208 review P1-2) needs current_password, or MFA verified within the fresh window on this session (REAUTH_REQUIRED / INVALID_CURRENT_PASSWORD otherwise). The number is stored in the 0… form; +84… and 0… are the same number for uniqueness. The new number starts unverified (phone_verified false) so it cannot receive login or password-reset OTPs until POST /me/phone/verify confirms the code sent to it. The change revokes the user's other sessions and voids phone codes issued earlier, in the same transaction as the PROFILE_PHONE_CHANGED audit row. Sending the current number again is not a change.
+     */
     patch: operations['updateMe'];
+    trace?: never;
+  };
+  '/me/phone/verification': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Send an OTP to the caller's own unverified phone (FEAT-PRO-01, security-1208 P1-2)
+     * @description Voids earlier unconsumed verification codes and sends a new one. Same cooldown and hourly cap as resend-verification.
+     */
+    post: operations['requestMyPhoneVerification'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/me/phone/verify': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Confirm the OTP sent to the caller's own phone (FEAT-PRO-01, security-1208 P1-2)
+     * @description Sets phone_verified_at only if the phone is still the number the code was sent to, and writes a PROFILE_PHONE_VERIFIED audit row. Five wrong codes void the code.
+     */
+    post: operations['verifyMyPhone'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
     trace?: never;
   };
   '/me/preferences': {
@@ -2073,7 +2136,7 @@ export interface paths {
     /** @description FEAT-CAR-02. Redacted metadata of connected accounts, visible only to owners and principals allowed to connect in the same scope (D2). Credentials and vault references are never returned. Sent with Cache-Control private, no-store and no ETag. */
     get: operations['listCarrierAccounts'];
     put?: never;
-    /** @description FEAT-CAR-02. Saves the credential in the vault and queues a connection test in one commit. The same Idempotency-Key and body replay the original command; a changed body returns 409 IDEMPOTENCY_CONFLICT. When no test consumer can service the environment the call returns 503 CARRIER_VERIFICATION_UNAVAILABLE and saves nothing (D1); an already accepted key still replays. A request missing the header or required fields gets 400 VALIDATION_ERROR listing each missing name (D11); a body that is not JSON gets 400 and one over 16 KB gets 413 PAYLOAD_TOO_LARGE. Viettel Post and J&T (also VTP and JT_EXPRESS) return 409 PARTNER_CONFIRMATION_REQUIRED with manual guidance; nothing, including the credential, is read or saved. An ACTION request reuses FEAT-CAR-03 authorization (built-in owner or explicitly delegated operations manager with iam:grant_action_permission and active scopes, plus fresh MFA — 403 MFA_FRESH_AUTH_REQUIRED otherwise) and is stored as a request only. */
+    /** @description FEAT-CAR-02. Saves the credential in the vault and queues a connection test in one commit. The same Idempotency-Key and body replay the original command; a changed body returns 409 IDEMPOTENCY_CONFLICT. When no test consumer can service the environment the call returns 503 CARRIER_VERIFICATION_UNAVAILABLE and saves nothing (D1); an already accepted key still replays. A request missing the header or required fields gets 400 VALIDATION_ERROR listing each missing name (D11); a body that is not JSON gets 400 and one over 16 KB gets 413 PAYLOAD_TOO_LARGE. J&T always and Viettel Post outside live mode return 409 PARTNER_CONFIRMATION_REQUIRED with manual guidance; nothing, including the credential, is read or saved. An ACTION request reuses FEAT-CAR-03 authorization (built-in owner or explicitly delegated operations manager with iam:grant_action_permission and active scopes, plus fresh MFA — 403 MFA_FRESH_AUTH_REQUIRED otherwise) and is stored as a request only. */
     post: operations['connectCarrierAccount'];
     delete?: never;
     options?: never;
@@ -2107,7 +2170,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description FEAT-CAR-04 A1, FEAT-CAR-13. Authenticates a connected GHN account or, in live mode, a provisioned J&T account using a signed fee inquiry. Missing J&T platform credentials return 503 CARRIER_VERIFICATION_UNAVAILABLE with enterprise certification pending. Uses the account's stored credential and records the outcome and the capabilities the probe exercised. Success moves TESTING to ACTIVE; a rejected credential or unreachable declared shop moves TESTING to INVALID; timeouts, provider outages and rate limits keep the state. The same Idempotency-Key replays the recorded result; reuse for another account or command returns 409 IDEMPOTENCY_CONFLICT. A new test of the same account within 30 seconds returns 429 CARRIER_TEST_RATE_LIMITED with Retry-After. Foreign, missing and out-of-scope accounts return the same 404. An environment without a configured provider endpoint returns 503 CARRIER_VERIFICATION_UNAVAILABLE and records nothing. */
+    /** @description FEAT-CAR-04 A1, FEAT-CAR-11, FEAT-CAR-12, FEAT-CAR-13. Authenticates a connected GHN account or, in live mode, a Viettel Post inventory, a provisioned J&T account using a signed fee inquiry or a GHTK account with its shop token. Missing J&T platform credentials return 503 CARRIER_VERIFICATION_UNAVAILABLE with enterprise certification pending. Uses the account's stored credential and records the outcome and the capabilities the probe exercised. Success moves TESTING to ACTIVE; a rejected credential or unreachable declared shop moves TESTING to INVALID; timeouts, provider outages and rate limits keep the state. The same Idempotency-Key replays the recorded result; reuse for another account or command returns 409 IDEMPOTENCY_CONFLICT. A new test of the same account within 30 seconds returns 429 CARRIER_TEST_RATE_LIMITED with Retry-After. Foreign, missing and out-of-scope accounts return the same 404. An environment without a configured provider endpoint or a missing GHTK platform partner code returns 503 CARRIER_VERIFICATION_UNAVAILABLE and records nothing. GHTK verifies AUTHENTICATE only. */
     post: operations['testCarrierAccount'];
     delete?: never;
     options?: never;
@@ -3704,6 +3767,141 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/billing/plans': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-BIL-03 D10. While BILLING_RENEWAL_ENABLED is false (the production default) this answers 409 RENEWAL_NOT_ACTIVE. */
+    get: operations['listPrepaidOffers'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/billing/subscription': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-BIL-03 D12/D13. D20. pending is the latest intent holding money under review (REVIEW, or a legacy MISMATCH), without bank details; otherwise the shop's single open intent, PENDING or an elapsed one still inside the settlement grace window (status CHECKING). While renewal is closed pending is always null. */
+    get: operations['getRenewalOverview'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/billing/payment-intents': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-BIL-03 D10/D13. While BILLING_RENEWAL_ENABLED is false (the production default) this answers 409 RENEWAL_NOT_ACTIVE and creates nothing. An open intent for the same price is returned again; any other open intent, or an elapsed one still inside the settlement grace window, answers 409 PAYMENT_IN_PROGRESS. D20. A shop has at most one open intent (also enforced by a partial unique index), and any intent holding money under review (REVIEW or MISMATCH) also answers 409 PAYMENT_IN_PROGRESS. */
+    post: operations['createRenewalIntent'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/billing/payment-intents/{id}/qr': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-BIL-03 D12/D18. Only for an open PENDING intent (409 otherwise, including CHECKING, PAID and REVIEW, or while the shop holds money under review). While renewal is closed this answers 409 RENEWAL_NOT_ACTIVE. A 4xx answer means the checkout is closed or changed; the page shows no manual-transfer prompt for it. */
+    get: operations['getRenewalQr'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/billing/payment-intents/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-BIL-03 D12/D13. While renewal is closed this answers 409 RENEWAL_NOT_ACTIVE and returns no payment instructions. An elapsed intent inside the settlement grace window reads CHECKING. */
+    get: operations['getRenewalIntent'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/webhooks/sepay': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-BIL-03 D9/D10. The deadline is judged on transactionDate (Vietnam local time, UTC+7); a missing, invalid or more than 10 minutes future value falls back to the receive time. A transfer made before the deadline pays the intent even when delivered late, including after the intent was marked EXPIRED. Duplicate ids are ignored. While renewal is closed every receipt is stored unmatched. D11. Only a transferType of exactly the string in is stored; out is ignored and any other value (array, object, other case, missing) answers 400 and stores nothing. D20. Under the shop lock a receipt for a known intent settles it only when the intent is open (PENDING, or EXPIRED inside the grace window), the amount is exact, the transfer was made before the deadline and renewal is enabled. Every other receipt for a known intent is linked to it and the intent becomes REVIEW (audit reason NOT_OPEN, WRONG_AMOUNT, LATE or RENEWAL_CLOSED); a PAID intent stays PAID. D21. Granting a term (here or by manual match) closes every other PENDING or EXPIRED intent of the shop (no grace cutoff) as EXPIRED with its deadline 30 days back, in the same transaction (D22). Storing a receipt requires only BILLING_BANK_ACCOUNT_NO and the webhook key. */
+    post: operations['receiveSepayNotification'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/admin/billing/unmatched': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['listUnmatchedSepayReceipts'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/admin/billing/transactions/{id}/match': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-BIL-03 D20. Under the shop lock, settles an unsettled exact receipt against a PENDING, EXPIRED, REVIEW or MISMATCH intent and renews. A receipt already linked to an intent can only resolve that intent; an unlinked one may match any shop. A settled receipt or a PAID intent answers 409. */
+    post: operations['matchSepayReceipt'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/billing/usage-statement': {
     parameters: {
       query?: never;
@@ -3744,7 +3942,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  '/billing/adjustments': {
+  '/admin/shops/{merchant_id}/billing/adjustments': {
     parameters: {
       query?: never;
       header?: never;
@@ -3754,8 +3952,8 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Waive or reinstate one billed waybill, once per Idempotency-Key
-     * @description FEAT-BIL-02 A2. Requires reconciliation:run_review_audit and a shop-wide writer (the system Owner, or grants on every branch and every warehouse); anyone else gets 403 before the body is validated. A charge's net units stay 0 or 1: a WAIVER needs an unwaived charge and a REINSTATEMENT a waived one (409 INVALID_STATE_TRANSITION otherwise). The same Idempotency-Key and request return the stored adjustment with 200; the same key with another request is 409 IDEMPOTENCY_CONFLICT. A charge outside the session shop is 404. GOODWILL is not a shop reason (400). Each new adjustment writes one BILLING_ADJUSTED audit row and appears in the usage statement of the month it was made. Responses are Cache-Control private, no-store.
+     * Waive or reinstate one billed waybill of a shop, once per Idempotency-Key
+     * @description FEAT-BIL-02 A2, moved here by review-0912 P1-4 (the shop route POST /billing/adjustments is removed, so a shop cannot waive its own usage charges; shops keep reading adjustments on the usage statement). Only an active PLATFORM_ADMIN user without a shop, on a session that passed MFA, re-checked with its session locked in the writing transaction; anyone else gets 401 or 403 (403 MFA_REQUIRED for a password-only admin session) before the body is validated. A charge's net units stay 0 or 1: a WAIVER needs an unwaived charge and a REINSTATEMENT a waived one (409 INVALID_STATE_TRANSITION otherwise). The same Idempotency-Key and request (note included) return the stored adjustment with 200; the same key with another request is 409 IDEMPOTENCY_CONFLICT. A charge outside the path shop, or a malformed shop id, is 404. Each new adjustment writes one BILLING_ADJUSTED audit row in the shop's log (the operator as actor, the note as reason) in the same transaction, and appears in the usage statement of the month it was made. Responses are Cache-Control private, no-store.
      */
     post: operations['adjustBillableEvent'];
     delete?: never;
@@ -5888,6 +6086,107 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    PrepaidOffer: {
+      id: string;
+      plan_name: string;
+      /** @enum {integer} */
+      term_months: 1 | 3 | 6 | 12;
+      net_vnd: number;
+      /** @enum {string} */
+      vat_treatment: 'VAT8' | 'VAT10' | 'KCT';
+      amount_vnd: number;
+    };
+    RenewalBank: {
+      bin: string;
+      account: string;
+      name: string;
+      /** Format: uri */
+      qr_url: string;
+    };
+    RenewalIntent: {
+      /** Format: uuid */
+      id: string;
+      payment_code: string;
+      amount_vnd: number;
+      /** Format: date-time */
+      expires_at: string;
+      /** Format: date-time */
+      paid_at: string | null;
+      /**
+       * @description FEAT-BIL-03 D13. CHECKING is an elapsed intent inside the settlement grace window (BILLING_SETTLEMENT_GRACE_MINUTES, default 30) whose on-time transfer may still be notified; it has no bank details and the shop must not pay again. D20. REVIEW is money received for this intent that did not settle automatically and waits for platform review; MISMATCH is the legacy wrong-amount state and is treated the same. bank is present only while PENDING.
+       * @enum {string}
+       */
+      status: 'PENDING' | 'CHECKING' | 'PAID' | 'EXPIRED' | 'MISMATCH' | 'REVIEW';
+      bank: components['schemas']['RenewalBank'] | null;
+    };
+    RenewalPeriod: {
+      plan_name: string;
+      /** Format: date-time */
+      paid_through: string;
+      /** Format: date-time */
+      period_start: string;
+      /** Format: date-time */
+      period_end: string;
+      /** @enum {string} */
+      status: 'ACTIVE' | 'GRACE' | 'EXPIRED';
+    };
+    RenewalPayment: {
+      /** Format: uuid */
+      id: string;
+      payment_code: string;
+      amount_vnd: number;
+      /** Format: date-time */
+      paid_at: string;
+    };
+    RenewalOverview: {
+      current: components['schemas']['RenewalPeriod'] | null;
+      history: components['schemas']['RenewalPayment'][];
+      pending: components['schemas']['RenewalIntent'] | null;
+    };
+    RenewalIntentRequest: {
+      price_id: string;
+    };
+    SepayNotification: {
+      id: number;
+      /** @enum {string} */
+      transferType: 'in' | 'out';
+      transferAmount: number;
+      accountNumber: string;
+      content: string;
+      code?: string | null;
+      referenceCode?: string | null;
+      /** @description Bank transaction time, Vietnam local time without offset (YYYY-MM-DD HH:mm:ss). */
+      transactionDate?: string | null;
+    } & {
+      [key: string]: unknown;
+    };
+    SepayReceipt: {
+      sepay_id: string;
+      amount_vnd: number;
+      content: string;
+      code: string | null;
+      reference: string | null;
+      /** Format: date-time */
+      received_at: string;
+      /** Format: date-time */
+      transaction_date: string | null;
+      transaction_date_fallback: boolean;
+      intent_id: string | null;
+      settled: boolean;
+    };
+    RenewalMatchRequest: {
+      /** Format: uuid */
+      intent_id: string;
+      reason: string;
+    };
+    SepayAcknowledgement: {
+      /** @constant */
+      success: true;
+    };
+    RenewalMatch: {
+      /** @constant */
+      matched: true;
+    };
     AbsentAccountingAmount: {
       value: null;
       /** @constant */
@@ -6392,6 +6691,16 @@ export interface components {
     SavedListViewListResponse: {
       data: components['schemas']['SavedListView'][];
       meta: components['schemas']['Meta'];
+    };
+    ViettelPostStatusNotification: {
+      TOKEN: string;
+      DATA: {
+        ORDER_NUMBER: string | number;
+        ORDER_REFERENCE?: string | null;
+        ORDER_STATUS: number | string;
+        /** @description RFC 3339 or local Viet Nam time in DD/MM/YYYY HH:mm:ss format. */
+        ORDER_STATUSDATE: string;
+      };
     };
     CarrierWebhookReceipt: {
       /**
@@ -7728,12 +8037,12 @@ export interface components {
         correlation_id: string;
       };
     };
-    /** @description D3: the reference rule depends on carrier_code, so each carrier is its own variant. GHN needs its numeric shop ID; GHTK sends null until verification; partner-only carriers are answered 409 before the credential is read. */
+    /** @description D3: the reference rule depends on carrier_code, so each carrier is its own variant. GHN needs its numeric shop ID; live Viettel Post needs its numeric inventory ID; GHTK sends null until verification; partner-only carriers are answered 409 before the credential is read. */
     CarrierAccountInput: components['schemas']['CarrierAccountFields'] &
       (
         | {
             /** @enum {string} */
-            carrier_code: 'GHN';
+            carrier_code: 'GHN' | 'VIETTEL_POST' | 'VTP';
             external_account_ref: string;
           }
         | {
@@ -7743,12 +8052,12 @@ export interface components {
           }
         | {
             /** @enum {string} */
-            carrier_code: 'VIETTEL_POST' | 'JT' | 'VTP' | 'JT_EXPRESS';
+            carrier_code: 'JT' | 'JT_EXPRESS';
           }
       );
     CarrierAccountFields: {
       /**
-       * @description Canonical carrier code or a legacy alias (VTP, JT_EXPRESS), matched case-sensitively and normalized. GHN and GHTK can be connected; VIETTEL_POST and JT return 409 PARTNER_CONFIRMATION_REQUIRED.
+       * @description Canonical carrier code or a legacy alias (VTP, JT_EXPRESS), matched case-sensitively and normalized. Live mode accepts VIETTEL_POST. Outside live mode VIETTEL_POST, and in all modes JT, return 409 PARTNER_CONFIRMATION_REQUIRED.
        * @enum {string}
        */
       carrier_code: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT' | 'VTP' | 'JT_EXPRESS';
@@ -13588,7 +13897,9 @@ export interface components {
       /** @enum {string} */
       kind: 'WAIVER' | 'REINSTATEMENT';
       /** @enum {string} */
-      reason_code: 'AUDIT_REVERSED' | 'DUPLICATE_WAYBILL' | 'CORRECTION';
+      reason_code: 'AUDIT_REVERSED' | 'DUPLICATE_WAYBILL' | 'CORRECTION' | 'GOODWILL';
+      /** @description The operator's explanation, trimmed, 10 to 500 characters (Unicode code points) without control characters; stored as the audit row's reason. A note that looks like a credential (a bearer token, a password, secret, token or API key value, or a URI with credentials) is refused with 400 VALIDATION_ERROR on note and never stored. */
+      note: string;
     };
     BillingAdjustment: {
       /** Format: uuid */
@@ -14384,6 +14695,12 @@ export interface components {
       /** @description Returned by GET /me only. True when the user has an email address and it is verified. */
       readonly email_usable?: boolean;
       phone?: string | null;
+      /** @description True when the user has a phone and it is verified. An unverified phone receives no login or password-reset OTP. */
+      readonly phone_verified?: boolean;
+      /** @description Returned by PATCH /me only. True when the change sent an OTP to the new phone. */
+      readonly phone_verification_sent?: boolean;
+      /** @description Returned by PATCH /me only. Sessions signed out by a phone change. */
+      readonly other_sessions_revoked?: number;
       full_name: string;
       role: string;
       status?: string;
@@ -14439,9 +14756,31 @@ export interface components {
       /** Format: uuid */
       default_warehouse_id?: string | null;
       notification_preferences?: components['schemas']['NotificationPreferences'];
+      /** @description Required to change phone unless this session verified MFA within the fresh window. */
+      current_password?: string;
     };
     UpdateMeResponse: {
       data: components['schemas']['UserProfile'];
+      meta?: components['schemas']['Meta'];
+    };
+    VerifyMyPhoneRequest: {
+      otp: string;
+    };
+    VerifyMyPhoneResponse: {
+      data: {
+        phone: string;
+        phone_verified: boolean;
+      };
+      meta?: components['schemas']['Meta'];
+    };
+    MyPhoneVerificationSentResponse: {
+      data: {
+        /** @enum {string} */
+        status: 'SENT';
+        /** @enum {string} */
+        channel: 'phone';
+        cooldown_seconds: number;
+      };
       meta?: components['schemas']['Meta'];
     };
     GetPreferencesResponse: {
@@ -15980,6 +16319,46 @@ export interface operations {
       503: components['responses']['Error'];
     };
   };
+  receiveViettelPostStatus: {
+    parameters: {
+      query?: {
+        key_version?: number;
+      };
+      header?: never;
+      path: {
+        account_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description Uncompressed JSON up to 64 KiB. */
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ViettelPostStatusNotification'];
+      };
+    };
+    responses: {
+      /** @description Authenticated observation recorded */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            data: {
+              /** @enum {string} */
+              status: 'ACCEPTED' | 'DUPLICATE';
+            };
+            meta: components['schemas']['Meta'];
+          };
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['Error'];
+      413: components['responses']['Error'];
+      429: components['responses']['RateLimited'];
+      503: components['responses']['Error'];
+    };
+  };
   receiveCarrierWebhook: {
     parameters: {
       query?: never;
@@ -17127,10 +17506,74 @@ export interface operations {
       /** @description Validation error or invalid phone/timezone format */
       400: components['responses']['Error'];
       401: components['responses']['SessionInvalid'];
-      /** @description Privilege escalation denied or warehouse scope unauthorized */
+      /** @description Privilege escalation denied, warehouse scope unauthorized, REAUTH_REQUIRED or INVALID_CURRENT_PASSWORD */
       403: components['responses']['Error'];
       /** @description Phone number already exists */
       409: components['responses']['Error'];
+      /** @description Too many wrong current passwords */
+      429: components['responses']['Error'];
+    };
+  };
+  requestMyPhoneVerification: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Code sent */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['MyPhoneVerificationSentResponse'];
+        };
+      };
+      /** @description PHONE_MISSING */
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      /** @description PHONE_ALREADY_VERIFIED */
+      409: components['responses']['Error'];
+      /** @description RATE_LIMITED */
+      429: components['responses']['Error'];
+      /** @description Verification provider could not send the code */
+      503: components['responses']['Error'];
+    };
+  };
+  verifyMyPhone: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['VerifyMyPhoneRequest'];
+      };
+    };
+    responses: {
+      /** @description Phone verified */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['VerifyMyPhoneResponse'];
+        };
+      };
+      /** @description INVALID_INPUT, INVALID_OTP or PHONE_MISSING */
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      /** @description PHONE_ALREADY_VERIFIED or PHONE_CHANGED */
+      409: components['responses']['Error'];
+      /** @description OTP_EXPIRED or OTP_ALREADY_CONSUMED */
+      410: components['responses']['Error'];
+      /** @description RATE_LIMITED */
+      429: components['responses']['Error'];
     };
   };
   getMyPreferences: {
@@ -22495,6 +22938,254 @@ export interface operations {
       };
     };
   };
+  listPrepaidOffers: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description listPrepaidOffers */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            data: components['schemas']['PrepaidOffer'][];
+            meta: components['schemas']['Meta'];
+          };
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['Error'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getRenewalOverview: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description getRenewalOverview */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            data: components['schemas']['RenewalOverview'];
+            meta: components['schemas']['Meta'];
+          };
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['Error'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  createRenewalIntent: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['RenewalIntentRequest'];
+      };
+    };
+    responses: {
+      /** @description createRenewalIntent */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            data: components['schemas']['RenewalIntent'];
+            meta: components['schemas']['Meta'];
+          };
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['Error'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getRenewalQr: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description VietQR PNG data URL for the session shop's pending intent. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            data: string;
+            meta: components['schemas']['Meta'];
+          };
+        };
+      };
+      401: components['responses']['Error'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getRenewalIntent: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description getRenewalIntent */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            data: components['schemas']['RenewalIntent'];
+            meta: components['schemas']['Meta'];
+          };
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['Error'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  receiveSepayNotification: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SepayNotification'];
+      };
+    };
+    responses: {
+      /** @description receiveSepayNotification */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SepayAcknowledgement'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['Error'];
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  listUnmatchedSepayReceipts: {
+    parameters: {
+      query?: {
+        page?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description listUnmatchedSepayReceipts */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            data: components['schemas']['SepayReceipt'][];
+            meta: components['schemas']['Meta'];
+          };
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['Error'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  matchSepayReceipt: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['RenewalMatchRequest'];
+      };
+    };
+    responses: {
+      /** @description matchSepayReceipt */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            data: components['schemas']['RenewalMatch'];
+            meta: components['schemas']['Meta'];
+          };
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['Error'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   getUsageStatement: {
     parameters: {
       query: {
@@ -22559,7 +23250,9 @@ export interface operations {
       header: {
         'Idempotency-Key': string;
       };
-      path?: never;
+      path: {
+        merchant_id: string;
+      };
       cookie?: never;
     };
     requestBody: {

@@ -1405,7 +1405,7 @@ async function runSessionSupertestSuite() {
     // Step A: password login without a factor -> 403 MFA_ENROLLMENT_REQUIRED + setup-only token
     const adminLoginRes = await request(server)
       .post('/auth/login')
-      .set('X-Forwarded-For', adminIp)
+      .set('X-Real-IP', adminIp)
       .send({ identifier: adminEmail, password: adminPassword })
       .expect(403);
     assert.strictEqual(adminLoginRes.body.error.code, 'MFA_ENROLLMENT_REQUIRED');
@@ -1468,7 +1468,7 @@ async function runSessionSupertestSuite() {
     // Step D: the shopless admin enrolls MFA with the setup token
     const adminSetupRes = await request(server)
       .post('/auth/mfa/setup')
-      .set('X-Forwarded-For', adminIp)
+      .set('X-Real-IP', adminIp)
       .set('Authorization', `Bearer ${adminSetupToken}`)
       .send({ password: adminPassword })
       .expect(200);
@@ -1487,7 +1487,7 @@ async function runSessionSupertestSuite() {
     try {
       const staleSetup = await request(server)
         .post('/auth/mfa/setup/verify')
-        .set('X-Forwarded-For', adminIp)
+        .set('X-Real-IP', adminIp)
         .set('Authorization', `Bearer ${adminSetupToken}`)
         .send({ code: generateTotpCode(adminTotpSecret) })
         .expect(400);
@@ -1498,7 +1498,7 @@ async function runSessionSupertestSuite() {
     }
     const adminEnrollRes = await request(server)
       .post('/auth/mfa/setup/verify')
-      .set('X-Forwarded-For', adminIp)
+      .set('X-Real-IP', adminIp)
       .set('Authorization', `Bearer ${adminSetupToken}`)
       .send({ code: generateTotpCode(adminTotpSecret) })
       .expect(200);
@@ -1517,7 +1517,7 @@ async function runSessionSupertestSuite() {
     // Step E: an enrolled admin's password login answers with an MFA challenge, not a session
     const adminChallengeRes = await request(server)
       .post('/auth/login')
-      .set('X-Forwarded-For', adminIp)
+      .set('X-Real-IP', adminIp)
       .send({ identifier: adminEmail, password: adminPassword })
       .expect(200);
     assert.strictEqual(adminChallengeRes.body.data?.status, 'MFA_REQUIRED');
@@ -1531,7 +1531,7 @@ async function runSessionSupertestSuite() {
     // Step F: the verified challenge opens an MFA-level session (next TOTP step; the setup step is spent)
     const adminVerifyRes = await request(server)
       .post('/auth/mfa/challenge/verify')
-      .set('X-Forwarded-For', adminIp)
+      .set('X-Real-IP', adminIp)
       .send({
         challenge_id: adminChallengeRes.body.data.challenge_id,
         code: generateTotpCode(adminTotpSecret, Date.now() + 30_000),

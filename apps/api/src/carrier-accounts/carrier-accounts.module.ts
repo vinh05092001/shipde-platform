@@ -23,7 +23,7 @@ import { CAN_SERVICE_TEST, VerificationQueue } from './verification-queue';
     ConnectQueueConsumer,
     {
       provide: CAN_SERVICE_TEST,
-      // Carrier-aware: the consumer claims GHN only, so a GHTK connect stays 503 (CAR-02 D1/D14).
+      // Queue only accounts this consumer can authenticate in the selected environment.
       useFactory: (consumer: ConnectQueueConsumer) => (carrierCode: string, environment: string) =>
         consumer.canServiceCarrier(carrierCode, environment),
       inject: [ConnectQueueConsumer],

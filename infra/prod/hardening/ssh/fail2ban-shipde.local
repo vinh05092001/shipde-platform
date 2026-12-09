@@ -1,0 +1,18 @@
+# /etc/fail2ban/jail.d/shipde.local (admin-access.md).
+# Protects sshd if it is ever reachable outside the VPN. Do not add HTTP jails on this host: behind
+# Cloudflare every HTTP peer is a Cloudflare address, so banning it would block real customers.
+# Rate limiting for HTTP lives at Cloudflare (cloudflare-protections.md) and in the API throttle.
+[DEFAULT]
+banaction = nftables[type=multiport]
+backend = systemd
+bantime = 1h
+bantime.increment = true
+bantime.maxtime = 1w
+findtime = 10m
+maxretry = 5
+# Never ban the VPN range you administer from.
+ignoreip = 127.0.0.1/8 ::1 10.66.0.0/24
+
+[sshd]
+enabled = true
+mode = aggressive

@@ -2,15 +2,40 @@
 	admin off
 	auto_https off
 	persist_config off
+	# P0-1: resolve the real client once. Only the authenticated ingress (default: same-host
+	# loopback) may supply CF-Connecting-IP; any other peer is identified by its socket address.
+	servers {
+		trusted_proxies static {$EDGE_TRUSTED_PROXIES:127.0.0.1/32 ::1/128}
+		trusted_proxies_strict
+		client_ip_headers CF-Connecting-IP
+	}
 }
 
 (private_proxy) {
 	header_up -Forwarded
-	header_up -X-Real-IP
+	header_up -CF-Connecting-IP
+	# Overwrite, never append: the API trusts exactly this one value from this proxy.
+	header_up X-Real-IP {client_ip}
+	header_up X-Forwarded-For {client_ip}
 	header_down Cache-Control "no-store"
 	header_down -CDN-Cache-Control
 	header_down -Cloudflare-CDN-Cache-Control
 	header_down -Surrogate-Control
+}
+
+# Upstream timeouts (hardening/timeout-budget.md): fail fast on a dead upstream and close idle
+# upstream sockets before Node's 65 s keepAliveTimeout does. The response wait (150 s) is longer
+# than the longest synchronous request: 120 s interactive transactions such as bank statement
+# promotion, plus their 10 s maxWait and headroom. Caddy must never answer 503 while that work can
+# still commit. read_timeout matches it because waiting for the response head is also a socket read.
+(upstream_transport) {
+	transport http {
+		dial_timeout 3s
+		response_header_timeout 150s
+		read_timeout 150s
+		write_timeout 60s
+		keepalive 60s
+	}
 }
 
 (deny) {
@@ -29,6 +54,7 @@ http://:{$EDGE_PORT} {
 			handle @api {
 				reverse_proxy {$API_UPSTREAM} {
 					import private_proxy
+					import upstream_transport
 					health_uri /health/ready
 					health_interval 2s
 					health_timeout 1s
@@ -62,6 +88,7 @@ http://:{$EDGE_PORT} {
 					rewrite * /api/admin/shops
 					reverse_proxy {$WEB_UPSTREAM} {
 						import private_proxy
+						import upstream_transport
 					}
 				}
 
@@ -72,11 +99,13 @@ http://:{$EDGE_PORT} {
 				handle {
 					reverse_proxy {$WEB_UPSTREAM} {
 						import private_proxy
+						import upstream_transport
 					}
 				}
 			}
 		}
-		import deny
+		# Unknown Host (direct-IP scans, unlisted names): close the connection without a response.
+		abort
 	}
 
 	handle_errors 5xx {

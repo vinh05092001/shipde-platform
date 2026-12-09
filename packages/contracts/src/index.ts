@@ -53,7 +53,12 @@ export interface VerificationMessage {
   channel: 'email' | 'phone';
   recipient: string;
   /** `account_exists`: a registration used this identifier; tells the real owner (no token). */
-  purpose?: 'account_verification' | 'password_reset' | 'invitation' | 'account_exists';
+  purpose?:
+    | 'account_verification'
+    | 'password_reset'
+    | 'invitation'
+    | 'account_exists'
+    | 'login_otp';
   link?: string;
   token?: string;
   otp?: string;
@@ -62,7 +67,8 @@ export interface VerificationMessage {
 
 export interface IVerificationDeliveryAdapter {
   sendVerification(
-    message: Omit<VerificationMessage, 'sentAt'>
+    message: Omit<VerificationMessage, 'sentAt'>,
+    verifiedAlternateRecipient?: string
   ): Promise<{ success: boolean; messageId: string }>;
 }
 
@@ -776,6 +782,10 @@ export type UserPreferences = components['schemas']['UserPreferences'];
 export type GetMeResponse = components['schemas']['GetMeResponse'];
 export type UpdateMeRequest = components['schemas']['UpdateMeRequest'];
 export type UpdateMeResponse = components['schemas']['UpdateMeResponse'];
+export type VerifyMyPhoneRequest = components['schemas']['VerifyMyPhoneRequest'];
+export type VerifyMyPhoneResponse = components['schemas']['VerifyMyPhoneResponse'];
+export type MyPhoneVerificationSentResponse =
+  components['schemas']['MyPhoneVerificationSentResponse'];
 // FEAT-ADM-05 shop lifecycle
 export type ShopLifecycleState = components['schemas']['ShopLifecycleState'];
 export type ShopLifecycleReason = components['schemas']['ShopLifecycleReason'];
@@ -1044,6 +1054,7 @@ export type SavedListViewApplied = components['schemas']['SavedListViewApplied']
 export type SavedListViewResponse = components['schemas']['SavedListViewResponse'];
 export type SavedListViewApplyResponse = components['schemas']['SavedListViewApplyResponse'];
 export type SavedListViewListResponse = components['schemas']['SavedListViewListResponse'];
+export type ViettelPostStatusNotification = components['schemas']['ViettelPostStatusNotification'];
 export type CarrierWebhookReceipt = components['schemas']['CarrierWebhookReceipt'];
 export type CarrierWebhookReceiptResponse = components['schemas']['CarrierWebhookReceiptResponse'];
 
@@ -2658,6 +2669,19 @@ export function evaluateRecipientSchedule(params: {
 // FEAT-CAS-04: finding case carry-forward periods.
 export type FindingCasePeriods = components['schemas']['FindingCasePeriods'];
 export type FindingCasePeriodsResponse = components['schemas']['FindingCasePeriodsResponse'];
+
+export type PrepaidOffer = components['schemas']['PrepaidOffer'];
+export type RenewalBank = components['schemas']['RenewalBank'];
+export type RenewalIntent = components['schemas']['RenewalIntent'];
+export type RenewalPeriod = components['schemas']['RenewalPeriod'];
+export type RenewalPayment = components['schemas']['RenewalPayment'];
+export type RenewalOverview = components['schemas']['RenewalOverview'];
+export type RenewalIntentRequest = components['schemas']['RenewalIntentRequest'];
+export type SepayNotification = components['schemas']['SepayNotification'];
+export type SepayReceipt = components['schemas']['SepayReceipt'];
+export type RenewalMatchRequest = components['schemas']['RenewalMatchRequest'];
+export type SepayAcknowledgement = components['schemas']['SepayAcknowledgement'];
+export type RenewalMatch = components['schemas']['RenewalMatch'];
 
 // --- Generated OpenAPI Schema Types ---
 export type * from './openapi';

@@ -354,6 +354,14 @@ const targets: NavTarget[] = [
     permissions: ['iam:shop_config'],
   },
   {
+    id: 'plan-renewal',
+    label: 'Gói cước và thanh toán',
+    href: '/settings/billing',
+    group: 'Cấu hình',
+    icon: Banknote,
+    permissions: ['reconciliation:run_review_audit'],
+  },
+  {
     id: 'shop',
     label: 'Hồ sơ shop',
     href: '/settings/shop',

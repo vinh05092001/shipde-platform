@@ -149,6 +149,55 @@ describe('FEAT-SRC-01 A2 order list', () => {
   const codes = (res: { body: { data: { source_order_code: string }[] } }) =>
     res.body.data.map((row) => row.source_order_code);
 
+  it('AC-COM-12-01: the deployed order and shipment query indexes exist', async () => {
+    const rows = await db.$queryRaw<{ indexname: string }[]>`
+      SELECT indexname FROM pg_indexes WHERE schemaname = current_schema()
+        AND ((tablename = 'orders' AND indexname IN (
+          'orders_merchant_id_recipient_phone_idx', 'orders_search_trgm_idx'))
+          OR (tablename = 'shipments' AND indexname IN (
+            'shipments_merchant_id_created_at_id_idx', 'shipments_order_id_idx', 'shipments_search_trgm_idx')))
+      ORDER BY indexname`;
+    assert.deepEqual(
+      rows.map((row) => row.indexname),
+      [
+        'orders_merchant_id_recipient_phone_idx',
+        'orders_search_trgm_idx',
+        'shipments_merchant_id_created_at_id_idx',
+        'shipments_order_id_idx',
+        'shipments_search_trgm_idx',
+      ]
+    );
+  });
+
+  it('AC-COM-12-02: a selective name filter can use the trigram index', async () => {
+    const merchant = await shop();
+    await seed(merchant, 'NEEDLE', null, '2026-12-01T00:00:00Z');
+    const owner = await member(merchant, 'OWNER');
+    assert.deepEqual(codes(await owner('?recipient_name=eedl').expect(200)), ['NEEDLE']);
+
+    await db.$transaction(async (tx) => {
+      // Give the planner a common tenant and a rare substring. Otherwise even with seqscans
+      // disabled, a tenant B-tree can be cheaper than GIN on a nearly empty CI database.
+      // Flush pending GIN entries during fixture insertion instead of waiting for autovacuum.
+      await tx.$executeRaw`SET LOCAL gin_pending_list_limit = '64kB'`;
+      await tx.$executeRaw`
+        INSERT INTO orders (id, merchant_id, order_code, created_at, recipient_name,
+                            recipient_phone, recipient_province, recipient_address)
+        SELECT gen_random_uuid(), ${merchant}::uuid, 'PLAN-' || n, now(), 'List fixture',
+               'fixture', 'fixture', 'fixture' FROM generate_series(1, 4096) AS n`;
+      await tx.$executeRaw`ANALYZE orders`;
+      await tx.$executeRaw`SET LOCAL enable_seqscan = off`;
+      const plan = await tx.$queryRaw<{ 'QUERY PLAN': string }[]>`
+        EXPLAIN SELECT id, recipient_name FROM orders
+        WHERE merchant_id = ${merchant}::uuid AND recipient_name ILIKE '%eedl%'
+        ORDER BY created_at DESC, id DESC LIMIT 51`;
+      assert.match(
+        plan.map((line) => line['QUERY PLAN']).join('\n'),
+        /Index Scan on orders_search_trgm_idx/
+      );
+    });
+  });
+
   it('AC-SRC-01-08: a scoped user pages through only in-scope orders, newest first', async () => {
     const shopA = await shop();
     const shopB = await shop();
