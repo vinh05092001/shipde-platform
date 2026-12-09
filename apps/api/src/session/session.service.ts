@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common';
 import { randomBytes, createHash, createHmac } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
-import { type RoleEnum, SessionStatusEnum } from '@prisma/client';
+import { SessionStatusEnum } from '@prisma/client';
 import { formatStructuredLog } from '@shipde/config';
 
 export interface RevokeAllDto {
@@ -194,7 +194,6 @@ export class SessionService implements OnApplicationBootstrap {
     sessionId: string;
     authAssurance: string;
     mfaVerifiedAt: Date | null;
-    shoplessUserRole: RoleEnum | null;
   } | null> {
     if (!scope || !scope.userId) {
       return null;
@@ -216,17 +215,9 @@ export class SessionService implements OnApplicationBootstrap {
       where.merchant_id = scope.merchantId;
     }
 
-    const shoplessSession =
-      scope.merchantId === null
-        ? await this.prisma.deviceSession.findFirst({
-            where,
-            include: { user: { select: { role: true } } },
-          })
-        : null;
-    const session =
-      scope.merchantId === null
-        ? shoplessSession
-        : await this.prisma.deviceSession.findFirst({ where });
+    const session = await this.prisma.deviceSession.findFirst({
+      where,
+    });
 
     if (!session || session.status !== SessionStatusEnum.ACTIVE) {
       return null;
@@ -252,7 +243,6 @@ export class SessionService implements OnApplicationBootstrap {
       sessionId: session.id,
       authAssurance: session.auth_assurance,
       mfaVerifiedAt: session.mfa_verified_at,
-      shoplessUserRole: shoplessSession?.user?.role ?? null,
     };
   }
 
