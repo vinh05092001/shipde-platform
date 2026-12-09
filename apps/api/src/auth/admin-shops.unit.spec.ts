@@ -1348,7 +1348,7 @@ describe('FEAT-AUTH-02: Admin-Created Shop Account Unit Tests', () => {
         if (deliveryCalls === 1) {
           throw new Error('SMTP connection timed out');
         }
-        return true;
+        return { success: true };
       },
     };
     const service = new AuthService(
@@ -1415,6 +1415,7 @@ describe('FEAT-AUTH-02: Admin-Created Shop Account Unit Tests', () => {
     const mockDelivery = {
       sendVerification: async (msg: any) => {
         sentMessages.push(msg);
+        return { success: true };
       },
     };
     const service = new AuthService(mockPrisma, createMockRateLimitService(), mockDelivery as any);
