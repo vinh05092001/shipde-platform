@@ -114,6 +114,8 @@ export class UsageAdjustmentService {
       },
       select: {
         merchant_id: true,
+        auth_assurance: true,
+        mfa_verified_at: true,
         user: { select: { merchant_id: true, role: true, status: true } },
       },
     });
@@ -125,6 +127,16 @@ export class UsageAdjustmentService {
       !isUserActiveStatus(session.user.status)
     )
       fail(403, 'FORBIDDEN', 'Chỉ quản trị viên nền tảng được điều chỉnh phí sử dụng');
+    // Review 6c4a P1: as AdminAuthGuard and the ADM-05 shop lifecycle do, a password-only admin
+    // session never waives or reinstates; the live row is re-read here, under the same lock.
+    if (session.auth_assurance !== 'MFA' || !session.mfa_verified_at)
+      throw new CanonicalApiException(
+        403,
+        'MFA_REQUIRED',
+        'Cần xác thực hai yếu tố để điều chỉnh phí sử dụng',
+        false,
+        'Đăng nhập lại và xác thực hai yếu tố'
+      );
   }
 
   private async run(

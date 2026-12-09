@@ -17,8 +17,22 @@ const NOTE = 'Carrier refunded the duplicate line';
 
 type Adj = Record<string, any>;
 
-type Live = { merchant_id: string | null; role: string; status: string; userShop: string | null };
-const ADMIN: Live = { merchant_id: null, role: 'PLATFORM_ADMIN', status: 'active', userShop: null };
+type Live = {
+  merchant_id: string | null;
+  role: string;
+  status: string;
+  userShop: string | null;
+  assurance: string;
+  mfaAt: Date | null;
+};
+const ADMIN: Live = {
+  merchant_id: null,
+  role: 'PLATFORM_ADMIN',
+  status: 'active',
+  userShop: null,
+  assurance: 'MFA',
+  mfaAt: new Date('2026-12-20T02:55:00.000Z'),
+};
 
 function fixture(live: Partial<Live> | null = {}) {
   const adjustments: Adj[] = [];
@@ -47,6 +61,8 @@ function fixture(live: Partial<Live> | null = {}) {
         const s = { ...ADMIN, ...live };
         return {
           merchant_id: s.merchant_id,
+          auth_assurance: s.assurance,
+          mfa_verified_at: s.mfaAt,
           user: { merchant_id: s.userShop, role: s.role, status: s.status },
         };
       },
@@ -203,6 +219,13 @@ test('AC-BIL-02-08 review-0912 P1-4: only a live, shopless, active PLATFORM_ADMI
     assert.equal(denied.adjustments.length + denied.audits.length, 0);
   }
   await rejects(fixture(null).adjust(invalid), 401, 'SESSION_INVALID');
+  // Review 6c4a P1: a password-only admin session (or MFA without a verification time) cannot adjust.
+  for (const live of [{ assurance: 'PASSWORD' }, { mfaAt: null }]) {
+    const weak = fixture(live);
+    await rejects(weak.adjust(invalid), 403, 'MFA_REQUIRED');
+    await rejects(weak.adjust(waive), 403, 'MFA_REQUIRED');
+    assert.equal(weak.adjustments.length + weak.audits.length, 0);
+  }
   // A charge of another shop (or none), or a malformed shop id, is 404 with nothing written.
   const other = fixture();
   await rejects(other.adjust({ ...waive, billable_event_id: FOREIGN }), 404, 'RESOURCE_NOT_FOUND');
@@ -233,6 +256,34 @@ test('AC-BIL-02-09 closed body fields are named without echo; malformed or large
       fields(() => adjustmentInput({ ...waive, note }, KEY)),
       ['note']
     );
+  // Review 6c4a P2: the note is counted in code points, as the OpenAPI minLength/maxLength are.
+  const smile = '\u{1F600}';
+  for (const note of [smile.repeat(5), smile.repeat(9), smile.repeat(501)])
+    assert.deepEqual(
+      fields(() => adjustmentInput({ ...waive, note }, KEY)),
+      ['note']
+    );
+  for (const note of [smile.repeat(10), smile.repeat(500), 'Hoàn phí do trùng vận đơn'])
+    assert.equal(adjustmentInput({ ...waive, note }, KEY).note, note);
+  // Review 6c4a P1: a note carrying a credential is refused (never stored), and is not echoed.
+  for (const note of [
+    'Customer pasted Bearer eyJhbGciOiJIUzI1NiJ9.e30.abc while asking',
+    'Support excerpt: api_key=fixture-value-0001',
+    'Shop sent password: hunter2hunter2 by mistake',
+    'Carrier link postgresql://u:p@db.internal:5432/x reviewed',
+  ]) {
+    assert.deepEqual(
+      fields(() => adjustmentInput({ ...waive, note }, KEY)),
+      ['note']
+    );
+    assert.throws(
+      () => adjustmentInput({ ...waive, note }, KEY),
+      (err: unknown) =>
+        !/eyJ|fixture-value|hunter2|db\.internal/.test(
+          JSON.stringify((err as CanonicalApiException).getResponse())
+        )
+    );
+  }
   assert.deepEqual(
     fields(() => adjustmentInput([], KEY)),
     ['body']

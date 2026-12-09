@@ -48,7 +48,7 @@ async function session(merchant: string, role: RoleEnum, warehouses = ['*']) {
 }
 
 /** An active, shopless PLATFORM_ADMIN whose session passed MFA (review-0912 P1-1 requires it). */
-async function adminSession(status = 'active') {
+async function adminSession(status = 'active', mfa = true) {
   const user = await db.user.create({
     data: {
       full_name: 'Platform operator fixture',
@@ -74,8 +74,8 @@ async function adminSession(status = 'active') {
       status: 'ACTIVE',
       last_active_at: new Date(),
       expires_at: new Date(Date.now() + 3600 * 1000),
-      auth_assurance: 'MFA',
-      mfa_verified_at: new Date(),
+      auth_assurance: mfa ? 'MFA' : 'PASSWORD',
+      mfa_verified_at: mfa ? new Date() : null,
     },
   });
   sids[token] = sid;
@@ -329,6 +329,11 @@ test('AC-BIL-02-08 review-0912 P1-4: shop sessions can no longer adjust their ow
     data: { is_revoked: true, revoked_at: new Date(), status: 'REVOKED' },
   });
   denied(await post(ended.token, key(), waive(events.waived)), 401, 'SESSION_INVALID');
+  // Review 6c4a P1: a password-only platform-admin session can neither waive nor reinstate.
+  const weak = await adminSession('active', false);
+  denied(await post(weak.token, key(), waive(events.waived)), 403, 'MFA_REQUIRED');
+  denied(await post(weak.token, key(), reinstate(events.waived)), 403, 'MFA_REQUIRED');
+  assert.equal(await db.billingAdjustment.count({ where: { created_by: weak.userId } }), 0);
   // Cross-tenant: another shop's charge under this shop's path is 404.
   denied(await post(tokens.admin, key(), waive(events.foreign)), 404, 'RESOURCE_NOT_FOUND');
   denied(
@@ -358,6 +363,25 @@ test('AC-BIL-02-09 a bad body is named without echo; malformed JSON 400; oversiz
     ['billable_event_id', 'kind', 'reason_code', 'note']
   );
   assert.doesNotMatch(JSON.stringify(bad.body), /not-a-uuid|REFUND|short/);
+  // Review 6c4a P1: a note carrying a bearer token is refused and never reaches the audit log.
+  const leaked = await post(tokens.admin, key(), {
+    ...waive(events.waived),
+    note: 'Shop pasted Authorization: Bearer eyJleak.secret.value in the ticket',
+  });
+  denied(leaked, 400, 'VALIDATION_ERROR');
+  assert.deepEqual(
+    leaked.body.error.fields.map((f: { field: string }) => f.field),
+    ['note']
+  );
+  assert.doesNotMatch(JSON.stringify(leaked.body), /eyJleak/);
+  const audited = await db.auditLog.findMany({ where: { merchant_id: shop } });
+  assert.doesNotMatch(JSON.stringify(audited), /eyJleak/);
+  // Review 6c4a P2: five astral characters are five code points, below the ten-character minimum.
+  denied(
+    await post(tokens.admin, key(), { ...waive(events.waived), note: '\u{1F600}'.repeat(5) }),
+    400,
+    'VALIDATION_ERROR'
+  );
   denied(await post(tokens.admin, key(), '{"kind":'), 400, 'VALIDATION_ERROR');
   denied(
     await post(tokens.admin, key(), '{"kind":"WAIVER","kind":"REINSTATEMENT"}'),

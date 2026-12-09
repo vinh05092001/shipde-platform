@@ -3696,7 +3696,7 @@ export interface paths {
     put?: never;
     /**
      * Waive or reinstate one billed waybill of a shop, once per Idempotency-Key
-     * @description FEAT-BIL-02 A2, moved here by review-0912 P1-4 (the shop route POST /billing/adjustments is removed, so a shop cannot waive its own usage charges; shops keep reading adjustments on the usage statement). Only an active PLATFORM_ADMIN user without a shop, re-checked with its session locked in the writing transaction; anyone else gets 401 or 403 before the body is validated. A charge's net units stay 0 or 1: a WAIVER needs an unwaived charge and a REINSTATEMENT a waived one (409 INVALID_STATE_TRANSITION otherwise). The same Idempotency-Key and request (note included) return the stored adjustment with 200; the same key with another request is 409 IDEMPOTENCY_CONFLICT. A charge outside the path shop, or a malformed shop id, is 404. Each new adjustment writes one BILLING_ADJUSTED audit row in the shop's log (the operator as actor, the note as reason) in the same transaction, and appears in the usage statement of the month it was made. Responses are Cache-Control private, no-store.
+     * @description FEAT-BIL-02 A2, moved here by review-0912 P1-4 (the shop route POST /billing/adjustments is removed, so a shop cannot waive its own usage charges; shops keep reading adjustments on the usage statement). Only an active PLATFORM_ADMIN user without a shop, on a session that passed MFA, re-checked with its session locked in the writing transaction; anyone else gets 401 or 403 (403 MFA_REQUIRED for a password-only admin session) before the body is validated. A charge's net units stay 0 or 1: a WAIVER needs an unwaived charge and a REINSTATEMENT a waived one (409 INVALID_STATE_TRANSITION otherwise). The same Idempotency-Key and request (note included) return the stored adjustment with 200; the same key with another request is 409 IDEMPOTENCY_CONFLICT. A charge outside the path shop, or a malformed shop id, is 404. Each new adjustment writes one BILLING_ADJUSTED audit row in the shop's log (the operator as actor, the note as reason) in the same transaction, and appears in the usage statement of the month it was made. Responses are Cache-Control private, no-store.
      */
     post: operations['adjustBillableEvent'];
     delete?: never;
@@ -13530,7 +13530,7 @@ export interface components {
       kind: 'WAIVER' | 'REINSTATEMENT';
       /** @enum {string} */
       reason_code: 'AUDIT_REVERSED' | 'DUPLICATE_WAYBILL' | 'CORRECTION' | 'GOODWILL';
-      /** @description The operator's explanation, trimmed, 10 to 500 characters without control characters; stored as the audit row's reason. */
+      /** @description The operator's explanation, trimmed, 10 to 500 characters (Unicode code points) without control characters; stored as the audit row's reason. A note that looks like a credential (a bearer token, a password, secret, token or API key value, or a URI with credentials) is refused with 400 VALIDATION_ERROR on note and never stored. */
       note: string;
     };
     BillingAdjustment: {

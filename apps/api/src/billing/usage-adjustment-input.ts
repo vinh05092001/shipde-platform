@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { redactSensitiveData } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
 import { isUuid } from '../orders/order-input';
 import { ADJUSTMENT_UNITS } from './usage-ledger';
@@ -16,6 +17,12 @@ export const NOTE_MIN = 10;
 export const NOTE_MAX = 500;
 const hasControl = (text: string) =>
   [...text].some((c) => c.charCodeAt(0) < 0x20 || c.charCodeAt(0) === 0x7f);
+/**
+ * Review 6c4a P1: the note lands verbatim in the shop's audit log, so a note the shared log redactor
+ * would change (a bearer token, `password: …`, `api_key=…`, a credential URI) is refused rather than
+ * silently rewritten, so the operator sees it and rewrites the note.
+ */
+const hasCredential = (text: string) => redactSensitiveData(text) !== text;
 
 export type AdjustmentKind = 'WAIVER' | 'REINSTATEMENT';
 export interface AdjustmentInput {
@@ -71,10 +78,12 @@ export function adjustmentInput(body: unknown, key: unknown): AdjustmentInput {
     fields
   );
   const text = typeof note === 'string' ? note.trim() : '';
+  // Review 6c4a P2: counted in code points, as the OpenAPI minLength/maxLength are.
+  const length = [...text].length;
   check(
     record,
     'note',
-    text.length >= NOTE_MIN && text.length <= NOTE_MAX && !hasControl(text),
+    length >= NOTE_MIN && length <= NOTE_MAX && !hasControl(text) && !hasCredential(text),
     fields
   );
   if (fields.length) invalid(fields);
