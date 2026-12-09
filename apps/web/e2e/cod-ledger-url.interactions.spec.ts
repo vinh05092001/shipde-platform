@@ -41,7 +41,10 @@ test('carrier and period are written to the URL and restored by Back and Forward
   await page.goBack();
   await expect(form.getByLabel('Hãng vận chuyển')).toHaveValue('');
   await expect(page.getByTestId('ledger-table')).toBeVisible();
+  // Let the first Forward be answered, so the second does not abort its request.
+  const carrierOnly = page.waitForResponse((r) => r.url().endsWith('carrier_code=GHN'));
   await page.goForward();
+  await carrierOnly;
   await page.goForward();
   await expect(form.getByLabel('Giao từ')).toHaveValue('2026-11-01');
   await expect(form.getByLabel('Giao đến')).toHaveValue('2026-11-30');

@@ -66,6 +66,10 @@ export function useCodLedger(
     page: 1,
   }));
   const pendingHistory = useRef<string | null>(null);
+  // Addresses this screen pushed itself. Next reports a pushState through its search params a
+  // little later, so a filter changed in between (e.g. "Xoá bộ lọc" right after an empty answer)
+  // must not be reverted by that late report of our own older write.
+  const ownWrites = useRef(new Set<string>());
   const restored = useRef(onRestore);
   useEffect(() => {
     restored.current = onRestore;
@@ -77,11 +81,14 @@ export function useCodLedger(
   if (search !== followed) {
     setFollowed(search);
     const filters = ledgerFiltersFromSearch(search);
-    if (filterKey(query) !== filterKey(filters)) {
+    if (!ownWrites.current.has(search) && filterKey(query) !== filterKey(filters)) {
       onRestore(filters);
       setQuery({ ...filters, page: 1 });
     }
   }
+  useEffect(() => {
+    ownWrites.current.delete(search);
+  }, [search]);
   const shown = useRef(query);
   useEffect(() => {
     shown.current = query;
@@ -106,8 +113,11 @@ export function useCodLedger(
     if (!data || pendingHistory.current !== filterKey(query)) return;
     pendingHistory.current = null;
     const url = new URL(window.location.href);
-    url.search = ledgerFilterSearch(query, url.search).toString();
-    if (url.href !== window.location.href) window.history.pushState(null, '', url);
+    const next = ledgerFilterSearch(query, url.search).toString();
+    url.search = next;
+    if (url.href === window.location.href) return;
+    ownWrites.current.add(next);
+    window.history.pushState(null, '', url);
   }, [data, query]);
 
   const setFilters = useCallback((filters: Filters) => {
