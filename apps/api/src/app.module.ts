@@ -70,6 +70,7 @@ import { RateVersionsModule } from './rate-versions/rate-versions.module';
 import { SettlementPeriodsModule } from './settlement-periods/settlement-periods.module';
 import { SettlementBatchesModule } from './settlement-batches/settlement-batches.module';
 import { AdminJobsModule } from './admin-jobs/admin-jobs.module';
+import { AdminSecurityModule } from './admin-security/admin-security.module';
 import { AdminFinanceModule } from './admin-finance/admin-finance.module';
 import { CarrierStatementsModule } from './carrier-statements/carrier-statements.module';
 import { RetentionModule } from './privacy/retention.module';
@@ -164,6 +165,7 @@ import { DetectionModule } from './exception-detection/detection.module';
     SettlementPeriodsModule,
     SettlementBatchesModule,
     AdminJobsModule,
+    AdminSecurityModule,
     AdminFinanceModule,
     CarrierStatementsModule,
     RetentionModule,
