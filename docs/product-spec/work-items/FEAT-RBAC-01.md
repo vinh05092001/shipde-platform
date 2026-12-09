@@ -14,7 +14,7 @@
 | Assigned author | `GEMINI` |
 | Risk            | `HIGH` |
 | Risk domains    | `auth`, `security`, `tenant isolation`, `database ownership` |
-| Allowed paths   | `prisma/schema.prisma`, `prisma/migrations/*`, `apps/api/src/rbac/*`, `apps/api/src/users/*`, `apps/api/src/app.module.ts`, `packages/contracts/src/index.ts`, `packages/contracts/src/openapi.ts`, `docs/product-spec/contracts/openapi.yaml`, `docs/product-spec/work-items/FEAT-RBAC-01.md`, `apps/web/src/components/UserManagementTab.tsx`, `apps/web/src/app/settings/roles/*`, `apps/api/package.json` (wires test scripts for API RBAC suites), `apps/web/package.json` (wires test scripts for web RBAC suites), `apps/web/src/tests/rbac-matrix-live.test.ts` (test harness proving live RBAC matrix resolution), `apps/web/src/tests/roles-page-states.test.ts` (test harness proving roles page UI state contract), `apps/web/e2e/roles-settings.interactions.spec.ts` |
+| Allowed paths   | `prisma/schema.prisma`, `prisma/migrations/*`, `apps/api/src/rbac/*`, `apps/api/src/users/*`, `apps/api/src/app.module.ts`, `packages/contracts/src/index.ts`, `packages/contracts/src/openapi.ts`, `docs/product-spec/contracts/openapi.yaml`, `docs/product-spec/work-items/FEAT-RBAC-01.md`, `apps/web/src/components/UserManagementTab.tsx`, `apps/web/src/app/settings/roles/*`, `apps/api/package.json` (wires test scripts for API RBAC suites), `apps/web/package.json` (wires test scripts for web RBAC suites), `apps/web/src/tests/rbac-matrix-live.test.ts` (test harness proving live RBAC matrix resolution), `apps/web/src/tests/roles-page-states.test.ts` (test harness proving roles page UI state contract), `apps/web/e2e/roles-settings.interactions.spec.ts`, permission gate (09/12): `apps/web/e2e/roles-settings-gate.interactions.spec.ts` |
 | Reviewer        | Codex — fresh independent task |
 | Branch          | `feat/feat-rbac-01-roles-permissions` |
 | Pull Request    | Pending |
@@ -239,3 +239,7 @@ The `audit_logs.merchant_id` column was made nullable (`DROP NOT NULL`) specific
 ### UI wave: permission matrix (2026-12-08)
 
 /settings/roles adds a read-only role × permission matrix built from GET /permissions and GET /roles. It groups rows by permission category, pins the role header row, the group rows and the permission column, gives each role its own column, and labels every checkbox "<role>: <permission>". The view, create/edit and delete dialogs keep focus and close on Escape, and the delete dialog does not close while a save is in flight. The H1 is "Vai trò", the actions are "Tạo vai trò" and "Xóa vai trò", and the read-only note is one line. No API or contract change.
+
+## Platform Admin roles gate verification
+
+Shop roles belong to one shop. Platform Admin has no shop, so `/settings/roles` opened by URL read `/permissions` and `/roles` only to get 403. The page is now wrapped in the shared `PermissionGate` from FEAT-SRC-03. Platform Admin sees "Không áp dụng cho quản trị nền tảng" with a link to `/admin` and no request is sent. Shop roles are unchanged. `apps/web/e2e/roles-settings-gate.interactions.spec.ts` covers the Platform Admin case. Typecheck and targeted lint and format passed.

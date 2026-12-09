@@ -191,3 +191,78 @@ test('full-page landmarks and heading order hold across empty, loading, error, f
   await expect(page.getByTestId('warehouse-list-forbidden')).toBeVisible();
   await assertLandmarksAndHeadings();
 });
+
+test('status, sort and page size live in the address across Back, Forward and clearing', async ({
+  page,
+}) => {
+  await page.evaluate(() => window.history.replaceState(null, '', '/settings/warehouses?tab=x'));
+  await open(page);
+  await expect(status(page)).toHaveText('Trang 1/3 · 45 kho');
+  await expect(page.getByTestId('warehouse-clear-filters')).toHaveCount(0);
+
+  await page.getByTestId('filter-status').selectOption('active');
+  await expect(page).toHaveURL(/\?tab=x&status=active$/);
+  await page.getByTestId('warehouse-sort').selectOption('-name');
+  await expect(page).toHaveURL(/\?tab=x&status=active&sort=-name$/);
+  await page.getByTestId('warehouse-page-size').selectOption('50');
+  await expect(page).toHaveURL(/\?tab=x&status=active&sort=-name&limit=50$/);
+  await expect(status(page)).toHaveText('Trang 1/1 · 45 kho');
+
+  await page.goBack();
+  await expect(page.getByTestId('warehouse-page-size')).toHaveValue('20');
+  await expect(page.getByTestId('warehouse-sort')).toHaveValue('-name');
+  await expect(status(page)).toHaveText('Trang 1/3 · 45 kho');
+  await page.goForward();
+  await expect(page.getByTestId('warehouse-page-size')).toHaveValue('50');
+  await expect(status(page)).toHaveText('Trang 1/1 · 45 kho');
+
+  await page.getByTestId('warehouse-clear-filters').click();
+  await expect(page).toHaveURL(/\?tab=x$/);
+  await expect(page.getByTestId('filter-status')).toHaveValue('ALL');
+  await expect(page.getByTestId('warehouse-sort')).toHaveValue('');
+  await expect(page.getByTestId('warehouse-clear-filters')).toHaveCount(0);
+  await expect(status(page)).toHaveText('Trang 1/3 · 45 kho');
+  expect(h.lists).toEqual([
+    { page: '1', limit: '20' },
+    { page: '1', limit: '20', status: 'active' },
+    { page: '1', limit: '20', sort: '-name', status: 'active' },
+    { page: '1', limit: '50', sort: '-name', status: 'active' },
+    { page: '1', limit: '20', sort: '-name', status: 'active' },
+    { page: '1', limit: '50', sort: '-name', status: 'active' },
+    { page: '1', limit: '20' },
+  ]);
+});
+
+test('opening a list address sends one scoped request and ignores unknown values', async ({
+  page,
+}) => {
+  await page.evaluate(() =>
+    window.history.replaceState(
+      null,
+      '',
+      '/settings/warehouses?status=inactive&sort=-code&limit=10&page=2&other=1&x=zz'
+    )
+  );
+  h.listHandler = (route, q) => reply(route, 200, pageFor(q, 15, 'inactive'));
+  await open(page);
+  await expect(status(page)).toHaveText('Trang 2/2 · 15 kho');
+  await expect(page.getByTestId('filter-status')).toHaveValue('inactive');
+  await expect(page.getByTestId('warehouse-sort')).toHaveValue('-code');
+  await expect(page.getByTestId('warehouse-page-size')).toHaveValue('10');
+  await expect(page.getByTestId('warehouse-clear-filters')).toBeVisible();
+  expect(h.lists).toEqual([{ page: '2', limit: '10', sort: '-code', status: 'inactive' }]);
+});
+
+test('invalid list parameters fall back to the default view', async ({ page }) => {
+  await page.evaluate(() =>
+    window.history.replaceState(
+      null,
+      '',
+      '/settings/warehouses?status=zzz&sort=evil&limit=999&page=-3'
+    )
+  );
+  await open(page);
+  await expect(status(page)).toHaveText('Trang 1/3 · 45 kho');
+  await expect(page.getByTestId('warehouse-clear-filters')).toHaveCount(0);
+  expect(h.lists).toEqual([{ page: '1', limit: '20' }]);
+});
