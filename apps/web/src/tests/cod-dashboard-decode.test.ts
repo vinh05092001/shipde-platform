@@ -6,6 +6,8 @@ import {
   fetchCodDashboard,
   isDay,
   ledgerHref,
+  queryFromSearch,
+  querySearch,
 } from '@/features/cod-dashboard/cod-dashboard-api';
 import { CodLedgerApiError, carrierFromSearch } from '@/features/cod-ledger/cod-ledger-api';
 
@@ -199,4 +201,21 @@ test('AC-DASH-04-08: the drill-down link opens the ledger on that carrier only w
   assert.equal(carrierFromSearch('?carrier_code=VIETTEL_POST'), 'VIETTEL_POST');
   for (const search of ['?carrier_code=VTP', '?carrier_code=ghn', '?carrier_code=', '', null])
     assert.equal(carrierFromSearch(search), '', String(search));
+});
+
+test('the URL query keeps only valid filters and leaves unrelated parameters alone', () => {
+  assert.deepEqual(
+    queryFromSearch('?merchant_id=x&from=2026-11-01&to=2026-02-30&carrier_code=VTP'),
+    { from: '2026-11-01', to: '', carrier: '' }
+  );
+  assert.deepEqual(queryFromSearch('?carrier_code=GHN&to=2026-11-30'), {
+    from: '',
+    to: '2026-11-30',
+    carrier: 'GHN',
+  });
+  assert.equal(
+    querySearch({ from: '', to: '', carrier: 'JT' }, '?page=2&from=2026-11-01').toString(),
+    'page=2&carrier_code=JT'
+  );
+  assert.equal(querySearch(DEFAULT).toString(), '');
 });

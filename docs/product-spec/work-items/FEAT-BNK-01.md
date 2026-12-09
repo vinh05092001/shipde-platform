@@ -187,3 +187,7 @@ Links point at staged lines until both promotions exist (A3). A2 lists links (at
 ## Shared Prisma client (2026-12-04)
 
 `BankMatchesModule` imports the shared `PrismaModule` (FEAT-COM-07 CI note) instead of providing its own `PrismaService`, so the app keeps one Prisma client and connection pool. No behaviour change.
+
+## Form error verification
+
+A rejected exact-match run or link lookup now marks the field the message is about with `aria-invalid="true"` and `aria-describedby` pointing at the `role="alert"` message, and moves focus to it (import id, or carrier account then batch_ref in batch mode). Editing the field clears the mark; server-side rejections keep the message only. The base build showed the message but left focus on the button and the field unmarked. Chromium passed all 4 bank reference interaction tests including the new one, which also asserts no request is sent; typecheck, targeted lint, format and the unit tests passed.

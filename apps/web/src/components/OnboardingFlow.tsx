@@ -65,6 +65,18 @@ export function validateWarehouseInput(input: WarehouseFormData): {
   };
 }
 
+/**
+ * Steps the server only completes from live evidence: a bare "Hoàn thành" is refused (400) until
+ * a warehouse exists or a carrier account passed its connection test, so the button stays
+ * disabled with this reason. The inline warehouse form still submits its data.
+ */
+const EVIDENCE_REASON: Partial<Record<OnboardingStepId, string>> = {
+  [OnboardingStepId.WAREHOUSE]:
+    'Cần tạo kho hàng trước (dùng "Nhập kho nhanh" hoặc trang kho hàng).',
+  [OnboardingStepId.CARRIER_ACCOUNT]:
+    'Cần một tài khoản hãng vận chuyển kiểm tra kết nối thành công trước.',
+};
+
 export interface OnboardingFlowProps {
   state?: OnboardingStateResponseDto | null;
   loading?: boolean;
@@ -688,6 +700,8 @@ export function OnboardingFlow({
           const isBlocked = step.status === OnboardingStepStatus.BLOCKED;
           const isSubmitting = submittingStep === step.id;
           const isTestOrderStep = step.id === OnboardingStepId.TEST_ORDER;
+          const evidenceReason = isCompleted ? undefined : EVIDENCE_REASON[step.id];
+          const completeDisabled = isBlocked || isSubmitting || evidenceReason !== undefined;
 
           return (
             <div
@@ -828,13 +842,16 @@ export function OnboardingFlow({
                   {!isCompleted && !isTestOrderStep && canEdit && (
                     <button
                       type="button"
-                      disabled={isBlocked || isSubmitting}
+                      disabled={completeDisabled}
                       onClick={() => handleComplete(step.id)}
                       data-testid={`complete-step-${step.id}`}
                       className={`btn-primary text-xs px-3 py-2 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--border-focus) ${
-                        isBlocked ? 'opacity-50 cursor-not-allowed' : ''
+                        completeDisabled && !isSubmitting ? 'opacity-50 cursor-not-allowed' : ''
                       }`}
                       aria-label={`Đánh dấu hoàn thành bước ${step.title}`}
+                      aria-describedby={
+                        evidenceReason && !isBlocked ? `complete-reason-${step.id}` : undefined
+                      }
                     >
                       {isSubmitting ? (
                         <>
@@ -865,6 +882,17 @@ export function OnboardingFlow({
                   )}
                 </div>
               </div>
+
+              {evidenceReason && !isBlocked && canEdit && (
+                <p
+                  id={`complete-reason-${step.id}`}
+                  className="mt-3 text-xs text-slate-700 flex items-center gap-1.5"
+                  data-testid={`complete-reason-${step.id}`}
+                >
+                  <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>{evidenceReason}</span>
+                </p>
+              )}
 
               {/* Blocking Dependencies Alert */}
               {isBlocked && step.blocking_reasons && step.blocking_reasons.length > 0 && (

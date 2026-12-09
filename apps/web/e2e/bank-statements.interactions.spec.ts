@@ -507,3 +507,39 @@ test('401 ends the session cleanly without echoing raw server text', async ({ pa
   await expect(page.getByTestId('signed-out')).toBeVisible();
   await expect(page.getByText(SECRET)).toHaveCount(0);
 });
+
+test('rejected upload marks and focuses the invalid field without posting', async ({ page }) => {
+  let posts = 0;
+  await serve(
+    page,
+    (url, route) => {
+      if (route.request().method() === 'POST') posts += 1;
+      return {
+        status: 200,
+        json: { data: { items: [], next_cursor: null }, meta: { correlation_id: CID } },
+      };
+    },
+    { match: API_MATCH }
+  );
+
+  const fileName = page.getByLabel('Tên tệp CSV');
+  const content = page.getByLabel(/Nội dung CSV/);
+  const submit = page.getByRole('button', { name: 'Nạp sao kê ngân hàng' });
+
+  await fileName.fill('');
+  await submit.click();
+  await expect(page.locator('#bank-upload-error')).toHaveText(
+    'Tên tệp sao kê phải có đuôi .csv và dài tối thiểu 5 ký tự.'
+  );
+  await expect(fileName).toHaveAttribute('aria-invalid', 'true');
+  await expect(fileName).toHaveAttribute('aria-describedby', 'bank-upload-error');
+  await expect(fileName).toBeFocused();
+
+  await fileName.fill('vcb-2026-12.csv');
+  await expect(fileName).not.toHaveAttribute('aria-invalid', 'true');
+  await content.fill('');
+  await submit.click();
+  await expect(content).toHaveAttribute('aria-invalid', 'true');
+  await expect(content).toBeFocused();
+  expect(posts).toBe(0);
+});

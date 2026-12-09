@@ -88,6 +88,33 @@ test('resolves COVERED version by date, resolves UNCOVERED gap by Vietnam instan
   expect(a11y.violations).toEqual([]);
 });
 
+test('an empty account marks and focuses the field, and editing clears the mark', async ({
+  page,
+}) => {
+  allow(page, 404);
+  let calls = 0;
+  await serve(
+    page,
+    () => {
+      calls += 1;
+      return failure(404, 'NOT_FOUND');
+    },
+    { match: API_MATCH }
+  );
+  await page.getByRole('button', { name: 'Kiểm tra bảng giá hiệu lực' }).click();
+
+  const account = page.getByLabel('Mã tài khoản hãng (UUID)');
+  await expect(page.getByRole('alert')).toContainText('UUID hợp lệ');
+  await expect(account).toHaveAttribute('aria-invalid', 'true');
+  await expect(account).toHaveAttribute('aria-describedby', 'eff-rate-form-error');
+  await expect(account).toBeFocused();
+
+  expect(calls).toBe(0);
+
+  await account.fill(ACCOUNT_ID);
+  await expect(account).not.toHaveAttribute('aria-invalid', 'true');
+});
+
 test('shows safe 403 panel without echoing raw server text', async ({ page }) => {
   allow(page, 403);
   await serve(page, () => failure(403, 'FORBIDDEN'), { match: API_MATCH });

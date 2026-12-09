@@ -173,3 +173,7 @@ From `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/rate-version
 - Until FEAT-RATE-03 merges no version can become APPROVED through the API, so every date reads UNCOVERED; owner: FEAT-RATE-03; risk LOW (data-incomplete is the safe answer).
 - FEAT-RATE-03's approve answers an overlapping approval with its generic 500 until Slice A2 maps 23P01 to 409; owner: this item A2; risk LOW, nothing is written.
 - The HTTP + PostgreSQL suite and the migration (including `btree_gist`) were not executed locally; the isolated gate runs them.
+
+## Form error verification
+
+When the effective rate lookup rejects the form before sending, the first rejected field (carrier account, service code, business date or RFC 3339 instant) now carries `aria-invalid="true"` and `aria-describedby` pointing at the error, which keeps `role="alert"`, and keyboard focus moves to that field. Editing the field clears the mark. A new interactions test submits an empty account and asserts the mark, the description link, the focus and the cleared mark after typing; typecheck, targeted lint and format passed locally.

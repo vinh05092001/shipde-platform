@@ -100,6 +100,8 @@ describe('FEAT-RATE-02 Slice B1 rate-version-author-api', () => {
     assert.equal(failed.ok, false);
     if (!failed.ok) {
       assert.equal(failed.errors.length >= 3, true);
+      assert.equal(failed.fields[0], 'rate-effective-from');
+      assert.equal(failed.fields.includes('zone-select-z2'), true);
     }
   });
 

@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { CorrelationId, ErrorPanel, ForbiddenPanel } from '@/components/notifications/StatePanels';
 import { SessionScreen, type SessionInvalid } from '@/features/cod-ledger/SessionScreen';
 import { beginLedgerSession, isCurrentSession } from '@/features/cod-ledger/session-end';
@@ -30,6 +30,12 @@ const REASON_LABELS: Record<BankUnlinkReasonCode, string> = {
   DUPLICATE: 'Bản ghi trùng lặp',
   OTHER: 'Lý do khác',
 };
+
+type FieldId =
+  | 'bnk01-run-import-id'
+  | 'bnk01-list-import-id'
+  | 'bnk01-account-id'
+  | 'bnk01-batch-ref';
 
 function BankReferenceMatchesWorkspace({
   token,
@@ -72,6 +78,24 @@ function BankReferenceMatchesWorkspace({
   } | null>(null);
 
   const [forbiddenCid, setForbiddenCid] = useState<string | null | undefined>(undefined);
+  // Input id of the field a rejected submit is about (aria-invalid + focus target).
+  const [invalidField, setInvalidField] = useState<FieldId | null>(null);
+  const fieldRefs: Record<FieldId, React.RefObject<HTMLInputElement | null>> = {
+    'bnk01-run-import-id': useRef<HTMLInputElement>(null),
+    'bnk01-list-import-id': useRef<HTMLInputElement>(null),
+    'bnk01-account-id': useRef<HTMLInputElement>(null),
+    'bnk01-batch-ref': useRef<HTMLInputElement>(null),
+  };
+  const fieldProps = (id: FieldId, errorId: string) => ({
+    id,
+    ref: fieldRefs[id],
+    'aria-invalid': invalidField === id ? (true as const) : undefined,
+    'aria-describedby': invalidField === id ? errorId : undefined,
+  });
+  function markInvalid(id: FieldId) {
+    setInvalidField(id);
+    fieldRefs[id].current?.focus();
+  }
   const [serverError, setServerError] = useState<{
     message: string;
     correlationId: string | null;
@@ -82,8 +106,10 @@ function BankReferenceMatchesWorkspace({
     const err = validateUuidInput(runImportId, 'mã bản nhập sao kê ngân hàng');
     if (err) {
       setRunError(err);
+      markInvalid('bnk01-run-import-id');
       return;
     }
+    setInvalidField(null);
     const session = beginLedgerSession(token);
     setRunError(null);
     setServerError(null);
@@ -129,20 +155,24 @@ function BankReferenceMatchesWorkspace({
       const err = validateUuidInput(listImportId, 'mã bản nhập sao kê');
       if (err) {
         setListError(err);
+        markInvalid('bnk01-list-import-id');
         return;
       }
     } else {
       const accErr = validateUuidInput(carrierAccountId, 'mã tài khoản HVC');
       if (accErr) {
         setListError(accErr);
+        markInvalid('bnk01-account-id');
         return;
       }
       const refErr = validateBatchRef(batchRef);
       if (refErr) {
         setListError(refErr);
+        markInvalid('bnk01-batch-ref');
         return;
       }
     }
+    setInvalidField(null);
 
     const session = beginLedgerSession(token);
     setListError(null);
@@ -299,11 +329,14 @@ function BankReferenceMatchesWorkspace({
               Mã bản nhập sao kê ngân hàng (UUID)
             </label>
             <input
-              id="bnk01-run-import-id"
+              {...fieldProps('bnk01-run-import-id', 'bnk01-run-error')}
               type="text"
               placeholder="11111111-1111-4111-8111-111111111111"
               value={runImportId}
-              onChange={(e) => setRunImportId(e.target.value)}
+              onChange={(e) => {
+                setRunImportId(e.target.value);
+                if (invalidField === 'bnk01-run-import-id') setInvalidField(null);
+              }}
               className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm text-slate-900"
             />
           </div>
@@ -317,7 +350,7 @@ function BankReferenceMatchesWorkspace({
         </form>
 
         {runError ? (
-          <p role="alert" className="text-sm font-medium text-rose-700">
+          <p id="bnk01-run-error" role="alert" className="text-sm font-medium text-rose-700">
             {runError}
           </p>
         ) : null}
@@ -429,11 +462,14 @@ function BankReferenceMatchesWorkspace({
                 Mã bản nhập sao kê (import_id)
               </label>
               <input
-                id="bnk01-list-import-id"
+                {...fieldProps('bnk01-list-import-id', 'bnk01-list-error')}
                 type="text"
                 placeholder="11111111-1111-4111-8111-111111111111"
                 value={listImportId}
-                onChange={(e) => setListImportId(e.target.value)}
+                onChange={(e) => {
+                  setListImportId(e.target.value);
+                  if (invalidField === 'bnk01-list-import-id') setInvalidField(null);
+                }}
                 className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm text-slate-900"
               />
             </div>
@@ -447,10 +483,13 @@ function BankReferenceMatchesWorkspace({
                   Mã tài khoản HVC (UUID)
                 </label>
                 <input
-                  id="bnk01-account-id"
+                  {...fieldProps('bnk01-account-id', 'bnk01-list-error')}
                   type="text"
                   value={carrierAccountId}
-                  onChange={(e) => setCarrierAccountId(e.target.value)}
+                  onChange={(e) => {
+                    setCarrierAccountId(e.target.value);
+                    if (invalidField === 'bnk01-account-id') setInvalidField(null);
+                  }}
                   className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm text-slate-900"
                 />
               </div>
@@ -462,11 +501,14 @@ function BankReferenceMatchesWorkspace({
                   Mã đợt đối soát (batch_ref)
                 </label>
                 <input
-                  id="bnk01-batch-ref"
+                  {...fieldProps('bnk01-batch-ref', 'bnk01-list-error')}
                   type="text"
                   placeholder="GHN-BATCH-01"
                   value={batchRef}
-                  onChange={(e) => setBatchRef(e.target.value)}
+                  onChange={(e) => {
+                    setBatchRef(e.target.value);
+                    if (invalidField === 'bnk01-batch-ref') setInvalidField(null);
+                  }}
                   className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm text-slate-900"
                 />
               </div>
@@ -484,7 +526,7 @@ function BankReferenceMatchesWorkspace({
         </form>
 
         {listError ? (
-          <p role="alert" className="text-sm font-medium text-rose-700">
+          <p id="bnk01-list-error" role="alert" className="text-sm font-medium text-rose-700">
             {listError}
           </p>
         ) : null}

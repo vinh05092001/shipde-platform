@@ -97,6 +97,7 @@ test('AC-RATE-05-12/13: an invalid form sends nothing; GX-03 shows every step an
   await fill(page, { ...GX03_FORM, 'Cân nặng thực tế (g)': '3e2' });
   await expect(page.getByRole('alert')).toContainText('Cân nặng thực tế');
   await expect(page.getByLabel('Cân nặng thực tế (g)')).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.getByLabel('Cân nặng thực tế (g)')).toBeFocused();
   await fill(page, { 'Cân nặng thực tế (g)': '3200', 'Rộng (cm)': '' });
   await expect(page.getByRole('alert')).toContainText('cả ba cạnh');
   expect(searches).toEqual([]);

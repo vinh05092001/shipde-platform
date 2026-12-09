@@ -56,6 +56,7 @@ export function RateSimulatorTab({
     const checked = checkSimulationForm(form);
     if (!checked.ok) {
       setProblem({ field: checked.field, message: checked.message });
+      document.getElementById(idOf(checked.field))?.focus();
       return;
     }
     setProblem(null);
@@ -70,8 +71,10 @@ export function RateSimulatorTab({
     'aria-describedby': problem?.field === field ? problemId : undefined,
   });
   const set =
-    (field: FormField) => (event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
+    (field: FormField) => (event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
       setForm((previous) => ({ ...previous, [field]: event.target.value }));
+      if (problem?.field === field) setProblem(null);
+    };
 
   return (
     <div className="space-y-4">

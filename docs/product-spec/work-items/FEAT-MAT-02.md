@@ -167,3 +167,7 @@ git diff --check
 ## Residual limitations
 
 No index covers `shipments(merchant_id, carrier_account_id, order_code)`; one lookup scans the account's shipments of the shop, like the primary read. In A1 a secondary match does not check whether the shipment is already claimed by another statement line through its own waybill; A2 does (D9) within one statement, not across statements (FEAT-MAT-04). A2's bulk order-code read has no index either; it scans the account's shipments of the shop once per 1000 ids. The HTTP + PostgreSQL suite was not executed locally.
+
+## Form error verification
+
+A rejected lookup on `/reconciliation/waybill-matches` now marks the field the validation message names (carrier account, waybill or source order id) with `aria-invalid="true"`, links it to the `role="alert"` message through `aria-describedby` and moves keyboard focus to it, without sending a request. Editing that field clears the mark. Chromium passed the new empty-submit case (account first, then waybill) with the existing three cases; typecheck, targeted lint, format and the unit tests passed.
