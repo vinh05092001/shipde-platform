@@ -1431,7 +1431,8 @@ async function runSessionSupertestSuite() {
       {
         sub: adminUser.id,
         sid: legacySessionId,
-        role: RoleEnum.PLATFORM_ADMIN,
+        // The guard checks the live platform role even if the token has older claims.
+        role: RoleEnum.OWNER,
         st: 'ACTIVE',
         auth_assurance: 'PASSWORD',
       },

@@ -156,7 +156,8 @@ export class SessionGuard implements CanActivate {
 
     // Platform routes using this guard must honor the same MFA boundary as AdminAuthGuard.
     if (
-      jwtClaims.role === 'PLATFORM_ADMIN' &&
+      session.merchantId === null &&
+      (session.shoplessUserRole === 'PLATFORM_ADMIN' || jwtClaims.role === 'PLATFORM_ADMIN') &&
       (session.authAssurance !== 'MFA' || !session.mfaVerifiedAt)
     ) {
       throw new ForbiddenException({
