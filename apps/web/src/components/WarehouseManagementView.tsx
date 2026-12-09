@@ -638,8 +638,8 @@ export function WarehouseManagementView({
           <div>
             <span className="font-bold">Giới hạn quyền cấu hình kho hàng: </span>
             <span>
-              Bạn chỉ có quyền xem danh sách kho. Quyền tạo, cập nhật hoặc thay đổi kho mặc định yêu
-              cầu quyền quản trị viên hoặc iam:shop_config.
+              Bạn chỉ có quyền xem danh sách kho. Để tạo, cập nhật hoặc đổi kho mặc định, hãy liên
+              hệ chủ shop hoặc người quản lý cấu hình cửa hàng.
             </span>
           </div>
         </div>
@@ -770,7 +770,9 @@ export function WarehouseManagementView({
             <p className="text-xs text-slate-500 max-w-sm mx-auto">
               {searchQuery || statusFilter !== 'ALL'
                 ? 'Thử thay đổi từ khóa tìm kiếm hoặc bỏ bộ lọc trạng thái để xem đầy đủ.'
-                : 'Tạo kho hàng đầu tiên để bắt đầu tạo vận đơn, thiết lập điểm lấy hàng và địa chỉ hoàn trả.'}
+                : canEdit
+                  ? 'Tạo kho hàng đầu tiên để bắt đầu tạo vận đơn, thiết lập điểm lấy hàng và địa chỉ hoàn trả.'
+                  : 'Shop chưa có kho hàng. Chủ shop hoặc người quản lý cấu hình cửa hàng có thể thêm kho.'}
             </p>
           </div>
           {canEdit && !searchQuery && statusFilter === 'ALL' && (
@@ -1126,6 +1128,7 @@ export function WarehouseManagementView({
 
             {/* Form Container */}
             <form
+              noValidate
               onSubmit={handleSubmitForm}
               className="p-6 space-y-4 max-h-[60vh] overflow-y-auto"
             >

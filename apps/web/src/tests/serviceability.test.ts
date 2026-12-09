@@ -2,7 +2,27 @@ import assert from 'node:assert/strict';
 import {
   buildServiceabilityInput,
   decodeServiceabilityResult,
+  serverFieldErrors,
 } from '../features/serviceability/serviceability-api';
+
+// A 400's field errors map onto the form fields they name; unknown fields are dropped.
+assert.deepEqual(
+  serverFieldErrors({
+    error: {
+      code: 'VALIDATION_ERROR',
+      fields: [
+        { field: 'destination.ward_code', code: 'NOT_FOUND' },
+        { field: 'body', code: 'INVALID_TYPE' },
+        { field: 'parcel.weight_g', code: 'OUT_OF_RANGE' },
+      ],
+    },
+  }),
+  [
+    { field: 'destWard', code: 'NOT_FOUND' },
+    { field: 'weightG', code: 'OUT_OF_RANGE' },
+  ]
+);
+assert.deepEqual(serverFieldErrors(null), []);
 
 const BASE_DRAFT = {
   originProvince: '79',

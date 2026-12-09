@@ -62,15 +62,27 @@ export type ServiceabilityFailureKind =
   | 'unavailable'
   | 'invalid';
 
+/** A 400 field error mapped onto the form field it names. */
+export interface ServiceabilityFieldError {
+  field: DraftField;
+  code: string;
+}
+
 export class ServiceabilityError extends Error {
   readonly kind: ServiceabilityFailureKind;
   readonly correlationId: string | null;
+  readonly fields: ServiceabilityFieldError[];
 
-  constructor(kind: ServiceabilityFailureKind, correlationId: string | null) {
+  constructor(
+    kind: ServiceabilityFailureKind,
+    correlationId: string | null,
+    fields: ServiceabilityFieldError[] = []
+  ) {
     super(serviceabilityErrorMessage(kind));
     this.name = 'ServiceabilityError';
     this.kind = kind;
     this.correlationId = correlationId;
+    this.fields = fields;
   }
 }
 
@@ -131,7 +143,34 @@ function buildEndpoint(provinceRaw: string, districtRaw: string, wardRaw: string
   };
 }
 
-type DraftField = keyof ServiceabilityFormDraft;
+export type DraftField = keyof ServiceabilityFormDraft;
+
+const SERVER_FIELD: Record<string, DraftField> = {
+  'origin.province_code': 'originProvince',
+  'origin.district_code': 'originDistrict',
+  'origin.ward_code': 'originWard',
+  'destination.province_code': 'destProvince',
+  'destination.district_code': 'destDistrict',
+  'destination.ward_code': 'destWard',
+  'parcel.weight_g': 'weightG',
+  'parcel.length_cm': 'lengthCm',
+  'parcel.width_cm': 'widthCm',
+  'parcel.height_cm': 'heightCm',
+  cod_amount_vnd: 'codVnd',
+  goods_categories: 'goods',
+};
+
+/** Known form fields from the canonical envelope's `error.fields`; the rest are dropped. */
+export function serverFieldErrors(body: unknown): ServiceabilityFieldError[] {
+  const raw = isObject(body) && isObject(body.error) ? body.error.fields : undefined;
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((entry) => {
+    if (!isObject(entry) || typeof entry.field !== 'string' || typeof entry.code !== 'string')
+      return [];
+    const field = SERVER_FIELD[entry.field];
+    return field ? [{ field, code: entry.code }] : [];
+  });
+}
 
 /**
  * Build a schema-valid ServiceabilityInput; returns the error message and the draft fields behind
@@ -347,7 +386,7 @@ export async function checkServiceability(
   if (response.status === 401) throw new ServiceabilityError('session', correlationId);
   if (response.status === 403) throw new ServiceabilityError('forbidden', correlationId);
   if (response.status === 400 || response.status === 413) {
-    throw new ServiceabilityError('validation', correlationId);
+    throw new ServiceabilityError('validation', correlationId, serverFieldErrors(body));
   }
   if (response.status !== 200) throw new ServiceabilityError('unavailable', correlationId);
 

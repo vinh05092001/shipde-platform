@@ -9,6 +9,9 @@ import { beginLedgerSession, isCurrentSession } from '@/features/cod-ledger/sess
 import { formatVnd } from '@/features/finding-cases/case-labels';
 import {
   profileSourceOrderImport,
+  REQUIRED_SOURCE_ORDER_COLUMNS,
+  type SourceOrderImportIssue,
+  TEMPLATE_FIELDS,
   type SourceOrderImportProfile,
   type SourceOrderImportRevision,
   stageSourceOrderImport,
@@ -27,7 +30,39 @@ const SAMPLE_CSV = [
   'DH-2026-002,200000,GHTK,GHTK000222,DELIVERED,2026-12-05T11:30:00+07:00,',
 ].join('\n');
 
+const ISSUE_LABELS: Record<SourceOrderImportIssue['code'], string> = {
+  REQUIRED: 'Thiếu giá trị bắt buộc',
+  INVALID: 'Sai định dạng',
+  DUPLICATE: 'Trùng mã đơn nguồn',
+  EXTRA_CELLS: 'Thừa ô dữ liệu',
+  DATA_INCOMPLETE: 'Dữ liệu chưa đầy đủ',
+};
+const SEVERITY_LABELS: Record<SourceOrderImportIssue['severity'], string> = {
+  ERROR: 'Lỗi',
+  WARNING: 'Cảnh báo',
+};
+
+function downloadSampleCsv() {
+  const url = URL.createObjectURL(new Blob([SAMPLE_CSV], { type: 'text/csv;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'mau-don-nguon-v1.csv';
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+const REQUIRED_TEXT = `Cột bắt buộc: ${REQUIRED_SOURCE_ORDER_COLUMNS.join(', ')}.`;
+
 function describeFailure(kind: string, code: string | null): string {
+  if (code === 'MISSING_COLUMN') {
+    return `Tệp thiếu cột bắt buộc của mẫu v1. ${REQUIRED_TEXT} Tải tệp mẫu để xem đúng tên cột.`;
+  }
+  if (code === 'UNKNOWN_COLUMN') {
+    return `Tệp có cột không thuộc mẫu v1. Tên cột hợp lệ: ${[...TEMPLATE_FIELDS].join(', ')}. ${REQUIRED_TEXT}`;
+  }
+  if (code === 'DUPLICATE_COLUMN') {
+    return 'Tệp có hai cột trùng tên. Mỗi cột của mẫu v1 chỉ xuất hiện một lần.';
+  }
   if (kind === 'too_large') {
     return 'Tệp vượt quá dung lượng tối đa cho phép. Vui lòng tách tệp nhỏ hơn.';
   }
@@ -309,6 +344,13 @@ function SourceOrderImportsWorkspace({
             }}
             className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs text-slate-900"
           />
+          <button
+            type="button"
+            onClick={downloadSampleCsv}
+            className="mt-1 text-sm font-medium text-blue-700 underline-offset-2 hover:underline"
+          >
+            Tải tệp mẫu CSV
+          </button>
         </div>
 
         {clientError && errorField === 'csv' ? (
@@ -438,7 +480,7 @@ function SourceOrderImportsWorkspace({
                   <tr className="border-b border-slate-200 text-xs uppercase text-slate-500">
                     <th className="py-2 pr-3">Trường chuẩn</th>
                     <th className="py-2 pr-3">Có cột</th>
-                    <th className="py-2 pr-3">Đã điền</th>
+                    <th className="py-2 pr-3">Đã điền hợp lệ</th>
                     <th className="py-2 pr-3">Thiếu</th>
                     <th className="py-2 pr-3">Sai định dạng</th>
                     <th className="py-2 text-right">Tỷ lệ đầy đủ</th>
@@ -446,7 +488,9 @@ function SourceOrderImportsWorkspace({
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {activeProfile.fields.map((metric) => {
-                    const pct = Math.round((metric.filled / activeProfile.row_count) * 100);
+                    // The server counts any non-empty cell as filled; invalid cells are not complete.
+                    const validFilled = Math.max(0, metric.filled - metric.invalid);
+                    const pct = Math.round((validFilled / activeProfile.row_count) * 100);
                     return (
                       <tr key={metric.field}>
                         <td className="py-2 pr-3 font-mono text-xs font-medium text-slate-900">
@@ -455,7 +499,7 @@ function SourceOrderImportsWorkspace({
                         <td className="py-2 pr-3 text-xs text-slate-700">
                           {metric.column_present ? 'Có' : 'Không'}
                         </td>
-                        <td className="py-2 pr-3 text-slate-800">{metric.filled}</td>
+                        <td className="py-2 pr-3 text-slate-800">{validFilled}</td>
                         <td className="py-2 pr-3 text-slate-700">{metric.missing}</td>
                         <td className="py-2 pr-3 text-rose-700">{metric.invalid}</td>
                         <td className="py-2 text-right font-medium text-slate-900">{pct}%</td>
@@ -483,8 +527,14 @@ function SourceOrderImportsWorkspace({
               <ul className="mt-3 space-y-1 text-xs text-amber-950">
                 {activeProfile.issues.map((issue, idx) => (
                   <li key={`${issue.row}-${issue.field}-${issue.code}-${idx}`}>
-                    Dòng {issue.row} · <span className="font-mono">{issue.field}</span> ·{' '}
-                    <span className="font-mono font-semibold">{issue.code}</span> ({issue.severity})
+                    Dòng {issue.row} ·{' '}
+                    {issue.field === 'row' ? (
+                      'Cả dòng'
+                    ) : (
+                      <span className="font-mono">{issue.field}</span>
+                    )}{' '}
+                    · <span className="font-semibold">{ISSUE_LABELS[issue.code]}</span> (
+                    {SEVERITY_LABELS[issue.severity]})
                   </li>
                 ))}
               </ul>

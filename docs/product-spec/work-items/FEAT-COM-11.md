@@ -55,3 +55,19 @@ The supplied desktop screenshots show the second overflow row, conflicting contr
 | Browser measurements on the three reviewed pages | Zero horizontal page overflow and zero Axe A/AA findings. Toolbar actions measured 14px/500, form values 14px/400 and dashboard KPI numbers 32px/700. Mobile field and toolbar heights measured 44px. Local screenshots are in `.lane-context/after-*.png`. |
 | `bun scripts/verify-formatting.ts`, `python docs/product-spec/scripts/validate_docs.py`, strict Work Item handoff, secret scan, UI audit and static a11y check | Passed. |
 | `bun scripts/verify-visual.ts` | Passed 10/10 after the remerge. Main already includes the visual baseline replacement in #1425. |
+
+## Follow-up: UI QA polish (2026-12-09)
+
+UI QA found small console inconsistencies outside the original three screens. Fixed in one PR:
+
+- MFA setup renders a scannable QR locally from `provisioning_uri`, with the manual key kept as fallback. Pinned OSS reuse: [qrcode.react 4.2.0](https://www.npmjs.com/package/qrcode.react/v/4.2.0) (SPDX ISC), no transitive dependencies.
+- Admin overview and `/admin/shops` label and count restricted, suspended and closed shops in Vietnamese.
+- Forms that validate in the app (`/admin/shops/new`, shop profile, warehouse) set `noValidate`, so the browser's English tooltips no longer replace Vietnamese field messages.
+- `/returns/scan` focuses the waybill field on load and after every scan.
+- `/shipping-options/serviceability` shows a 400 with field errors as a validation error and marks the named fields.
+- `/orders/source-imports` lists the required columns on a header error, offers the sample CSV, labels row issues in Vietnamese and no longer counts invalid cells as filled.
+- An explicit sign-out lands on the login screen. The signed-out panel no longer mentions hidden notifications.
+- View-only warehouse users see role-appropriate copy without permission codes.
+- The account menu shows the Vietnamese role label. The mobile breadcrumb no longer starts with a bare separator.
+
+Verification: web `bunx tsgo --noEmit`, `bun run test` (245 files passed), oxlint and biome on changed files.

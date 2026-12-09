@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
+import { QRCodeSVG } from 'qrcode.react';
 import { useAuth } from '@/context/AuthContext';
 import { landingPathForRole } from '@/components/auth/landing';
 import {
@@ -469,6 +470,21 @@ export default function SecuritySettingsPage() {
                 quét mã bên dưới.
               </p>
             </div>
+
+            {/* QR rendered locally from provisioning_uri: the secret never leaves the browser. */}
+            {setupData.provisioning_uri.startsWith('otpauth://') && (
+              <div className="flex justify-center">
+                <QRCodeSVG
+                  value={setupData.provisioning_uri}
+                  size={192}
+                  marginSize={2}
+                  role="img"
+                  aria-label="Mã QR thiết lập ứng dụng Authenticator"
+                  data-testid="mfa-setup-qr"
+                  className="rounded-lg border border-slate-200 bg-white"
+                />
+              </div>
+            )}
 
             {/* Manual Key Display */}
             <div className="space-y-3 bg-slate-50 p-4 rounded-lg border border-slate-200">
