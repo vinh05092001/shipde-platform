@@ -4,6 +4,7 @@ import {
   CodLedgerApiError,
   STATES,
   type CarrierFilter,
+  carrierFromSearch,
   closed,
   getSessionJson,
   isObject,
@@ -17,6 +18,29 @@ export interface DashboardQuery {
   from: string;
   to: string;
   carrier: CarrierFilter;
+}
+
+/** The query parameters a dashboard URL carries; any other parameter is kept as it is. */
+const QUERY_PARAMS = { from: 'from', to: 'to', carrier: 'carrier_code' } as const;
+
+/** The applied query from a dashboard URL: invalid dates and unknown carriers fall back to empty. */
+export function queryFromSearch(search: string): DashboardQuery {
+  const params = new URLSearchParams(search);
+  const day = (key: string) => {
+    const value = params.get(key);
+    return isDay(value) ? value : '';
+  };
+  return { from: day('from'), to: day('to'), carrier: carrierFromSearch(search) };
+}
+
+/** `search` with the query's filters set (empty ones removed) and unrelated parameters kept. */
+export function querySearch(query: DashboardQuery, search = ''): URLSearchParams {
+  const params = new URLSearchParams(search);
+  for (const key of Object.keys(QUERY_PARAMS) as (keyof DashboardQuery)[]) {
+    if (query[key]) params.set(QUERY_PARAMS[key], query[key]);
+    else params.delete(QUERY_PARAMS[key]);
+  }
+  return params;
 }
 
 export interface DashboardAnswer {
@@ -182,10 +206,7 @@ export async function fetchCodDashboard(
   query: DashboardQuery,
   signal: AbortSignal
 ): Promise<DashboardAnswer> {
-  const params = new URLSearchParams();
-  if (query.from) params.set('from', query.from);
-  if (query.to) params.set('to', query.to);
-  if (query.carrier) params.set('carrier_code', query.carrier);
+  const params = querySearch(query);
   const search = params.size ? `?${params}` : '';
   const { body, correlationId } = await getSessionJson(
     token,
