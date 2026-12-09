@@ -1,0 +1,13 @@
+# Daily refresh plus one run shortly after boot. A failed run keeps the last good list and leaves the
+# service in "failed" state: alert on `systemctl is-failed shipde-cloudflare-ips.service`.
+[Unit]
+Description=Daily Cloudflare IP range refresh for the Ship De firewall
+
+[Timer]
+OnBootSec=2min
+OnCalendar=daily
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

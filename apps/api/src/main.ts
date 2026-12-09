@@ -75,7 +75,10 @@ export async function bootstrap(): Promise<void> {
 
   app.enableShutdownHooks();
 
-  await app.listen(config.PORT);
+  // Loopback in production (LISTEN_HOST): only Caddy on this host reaches the API port.
+  await (config.LISTEN_HOST
+    ? app.listen(config.PORT, config.LISTEN_HOST)
+    : app.listen(config.PORT));
   await app.get(MetricsServer).listen(config.METRICS_PORT);
 
   console.log(
@@ -85,6 +88,7 @@ export async function bootstrap(): Promise<void> {
       message: `Ship Dễ API service started successfully on port ${config.PORT}`,
       metadata: {
         port: config.PORT,
+        listenHost: config.LISTEN_HOST ?? 'all interfaces',
         nodeEnv: config.NODE_ENV,
         carrierMode: config.CARRIER_MODE,
       },

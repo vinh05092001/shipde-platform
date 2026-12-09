@@ -3,6 +3,7 @@
  * Shared workspace configuration, environment validation, correlation, and structured logging.
  */
 import { resolve } from 'node:path';
+import { isIP } from 'node:net';
 import { randomUUID } from 'node:crypto';
 import { viettelPostOrigin } from './viettel-post.js';
 export { viettelPostOrigin, VTP_PRODUCTION } from './viettel-post.js';
@@ -60,6 +61,11 @@ export type TrackingPollConfig = typeof DEFAULT_TRACKING_POLL;
 export interface AppConfig extends DeliverySettings, Partial<TrackingPollConfig> {
   NODE_ENV: EnvironmentMode;
   PORT: number;
+  /**
+   * Interface the API and worker health listeners bind to. Production defaults to loopback so
+   * direct access never depends on the host firewall; undefined keeps every interface (local).
+   */
+  LISTEN_HOST?: string;
   METRICS_PORT?: number;
   WORKER_HEALTH_PORT: number;
   DATABASE_URL: string;
@@ -250,6 +256,52 @@ function parseStrictPort(val: string | undefined, defaultVal: number): number | 
 }
 
 /**
+ * Canonical text of an IP literal: IPv4 as given (Node accepts only dotted decimal), IPv6
+ * compressed and lowercase, so every spelling of one address compares equal. Returns undefined
+ * for anything that is not a plain IP literal (hostnames, IPv6 zone ids such as `%eth0`).
+ */
+function normalizeIp(raw: string): { family: 4 | 6; address: string } | undefined {
+  const family = isIP(raw);
+  if (family === 4) return { family, address: raw };
+  if (family !== 6) return undefined;
+  try {
+    const host = new URL(`http://[${raw}]/`).hostname;
+    return { family, address: host.slice(1, -1) };
+  } catch {
+    return undefined;
+  }
+}
+
+/** `0.0.0.0`, `::` and the IPv4-mapped `::ffff:0.0.0.0`, in any spelling once normalized. */
+const UNSPECIFIED_ADDRESSES = new Set(['0.0.0.0', '::', '::ffff:0:0']);
+
+/**
+ * GOAL-PRODUCTION-READINESS-1: the API and worker sit behind Caddy on the same host, so production
+ * binds loopback unless `LISTEN_HOST` names one specific private interface address. Any spelling
+ * of an unspecified (wildcard) address, a hostname or a zone id is rejected in production, so a
+ * firewall that failed to load can never expose the private ports. Development and test keep the
+ * previous all-interfaces default.
+ */
+function resolveListenHost(
+  raw: string | undefined,
+  mode: EnvironmentMode,
+  invalidFields: string[]
+): string | undefined {
+  const production = mode === 'production';
+  if (raw === undefined || raw === '') return production ? '127.0.0.1' : undefined;
+  const ip = normalizeIp(raw);
+  if (!ip || (production && UNSPECIFIED_ADDRESSES.has(ip.address))) {
+    invalidFields.push(
+      production
+        ? 'LISTEN_HOST (must be one specific IP address; wildcards are refused in production)'
+        : 'LISTEN_HOST (must be an IP address)'
+    );
+    return production ? '127.0.0.1' : undefined;
+  }
+  return ip.address;
+}
+
+/**
  * Validates runtime environment configuration fail-closed.
  * Guarantees that sensitive values are NEVER exposed in error messages.
  */
@@ -285,6 +337,8 @@ export function validateConfig(
     );
   }
   const WORKER_HEALTH_PORT = workerHealthPortParsed ?? 3002;
+
+  const LISTEN_HOST = resolveListenHost(rawEnv.LISTEN_HOST, NODE_ENV, invalidFields);
 
   const databaseUrlRaw = rawEnv.DATABASE_URL;
   if (!databaseUrlRaw) {
@@ -761,6 +815,7 @@ export function validateConfig(
   return {
     NODE_ENV,
     PORT,
+    LISTEN_HOST,
     METRICS_PORT: metricsPort || undefined,
     WORKER_HEALTH_PORT,
     DATABASE_URL,
