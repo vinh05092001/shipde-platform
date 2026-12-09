@@ -71,6 +71,10 @@ test('shop checkout, concurrent bank delivery, isolation, reconciliation and exp
         device_id: 'fixture',
         expires_at: new Date(Date.now() + 3600000),
         last_active_at: new Date(),
+        // Platform admin routes require an MFA-assured session; shop sessions stay password-only.
+        ...(role === 'PLATFORM_ADMIN'
+          ? { auth_assurance: 'MFA', mfa_verified_at: new Date() }
+          : {}),
       },
     });
     return 'Bearer ' + token;
