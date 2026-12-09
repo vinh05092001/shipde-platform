@@ -18,6 +18,7 @@ import { SHIPMENT_DRAFT_PERMISSION } from '../shipment-drafts/shipment-draft-acc
 import { ShipmentDraftErrorFilter } from '../shipment-drafts/shipment-draft-error.filter';
 import { correlationOf, sendJson } from '../shipment-drafts/shipment-draft-http';
 import { WaybillLinkService } from './waybill-link.service';
+import { ShopLifecycleGuard } from '../shop-lifecycle/shop-lifecycle.guard';
 
 type ShopRequest = IncomingMessage & {
   merchantId?: string | null;
@@ -35,6 +36,7 @@ type ShopRequest = IncomingMessage & {
 export class WaybillLinkController {
   constructor(@Inject(WaybillLinkService) private readonly links: WaybillLinkService) {}
 
+  @UseGuards(ShopLifecycleGuard)
   @Post(':id/waybill-link')
   @RequirePermissions(SHIPMENT_DRAFT_PERMISSION)
   async link(

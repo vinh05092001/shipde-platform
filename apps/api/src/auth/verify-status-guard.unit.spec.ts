@@ -8,18 +8,28 @@ const USER_ID = '11111111-1111-4111-8111-111111111111';
 const MERCHANT_ID = '22222222-2222-4222-8222-222222222222';
 const TOKEN_ID = '33333333-3333-4333-8333-333333333333';
 const CORRELATION_ID = '44444444-4444-4444-8444-444444444444';
+const PHONE = '0901234567';
 
-function buildFixture(currentStatus: string, channel: 'email' | 'phone') {
+function buildFixture(
+  currentStatus: string,
+  channel: 'email' | 'phone',
+  {
+    currentPhone = PHONE,
+    tokenUsable = true,
+  }: { currentPhone?: string | null; tokenUsable?: boolean } = {}
+) {
   const calls = {
     tokenConsumed: false,
     userUpdateData: null as Record<string, unknown> | null,
     auditLogged: false,
+    phoneVerificationOrder: [] as string[],
   };
 
   const tokenRecord = {
     id: TOKEN_ID,
     user_id: USER_ID,
     channel,
+    identifier: PHONE,
     purpose: 'VERIFICATION',
     token: 'raw-verify-token',
     otp: '123456',
@@ -33,9 +43,14 @@ function buildFixture(currentStatus: string, channel: 'email' | 'phone') {
   };
 
   const tx = {
+    $queryRaw: async () => {
+      calls.phoneVerificationOrder.push('user lock');
+      return [{ phone: currentPhone, status: currentStatus }];
+    },
     user: {
-      findUnique: async () => ({ id: USER_ID, status: currentStatus }),
+      findUnique: async () => ({ id: USER_ID, status: currentStatus, phone: currentPhone }),
       update: async (args: { data: Record<string, unknown> }) => {
+        calls.phoneVerificationOrder.push('user update');
         calls.userUpdateData = args.data;
         const nextStatus = typeof args.data.status === 'string' ? args.data.status : currentStatus;
         return {
@@ -49,6 +64,11 @@ function buildFixture(currentStatus: string, channel: 'email' | 'phone') {
       update: async () => {
         calls.tokenConsumed = true;
         return tokenRecord;
+      },
+      updateMany: async () => {
+        calls.phoneVerificationOrder.push('token claim');
+        calls.tokenConsumed = tokenUsable;
+        return { count: tokenUsable ? 1 : 0 };
       },
     },
   };
@@ -136,6 +156,7 @@ describe('AuthService verification account status guard (FEAT-AUTH-01)', () => {
     assert.equal(calls.tokenConsumed, true);
     assert.equal(calls.userUpdateData?.status, 'active');
     assert.ok(calls.userUpdateData?.phone_verified_at instanceof Date);
+    assert.deepEqual(calls.phoneVerificationOrder, ['user lock', 'token claim', 'user update']);
   });
 
   it('verifyPhone keeps active status untouched when verifying an additional channel', async () => {
@@ -146,6 +167,33 @@ describe('AuthService verification account status guard (FEAT-AUTH-01)', () => {
     assert.equal(calls.tokenConsumed, true);
     assert.equal(calls.userUpdateData?.status, undefined);
     assert.ok(calls.userUpdateData?.phone_verified_at instanceof Date);
+  });
+
+  it('verifyPhone leaves the current contact unverified when its binding differs', async () => {
+    const { service, calls } = buildFixture('active', 'phone', { currentPhone: null });
+    await assert.rejects(
+      service.verifyPhone({ phone: PHONE, otp: '123456' }, CORRELATION_ID),
+      (error: unknown) =>
+        error instanceof CanonicalApiException &&
+        error.getStatus() === 400 &&
+        error.code === 'INVALID_OTP'
+    );
+    assert.equal(calls.tokenConsumed, false);
+    assert.equal(calls.userUpdateData, null);
+    assert.equal(calls.auditLogged, false);
+  });
+
+  it('verifyPhone does not write verification if the atomic token claim is unavailable', async () => {
+    const { service, calls } = buildFixture('active', 'phone', { tokenUsable: false });
+    await assert.rejects(
+      service.verifyPhone({ phone: PHONE, otp: '123456' }, CORRELATION_ID),
+      (error: unknown) =>
+        error instanceof CanonicalApiException &&
+        error.getStatus() === 410 &&
+        error.code === 'OTP_ALREADY_CONSUMED'
+    );
+    assert.equal(calls.userUpdateData, null);
+    assert.equal(calls.auditLogged, false);
   });
 
   it('verifyPhone rejects suspended accounts with 403 AUTH_ACCOUNT_SUSPENDED without activating', async () => {

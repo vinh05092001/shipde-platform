@@ -118,6 +118,14 @@ test('AC-ADR-02-09: create resolves the order recipient and refuses NOT_MAPPED w
   const versionTx = {
     shipmentDraftVersion: {
       findFirst: async () => ({
+        draft: {
+          order: {
+            recipient_name: 'Recipient',
+            recipient_address: 'Street',
+            recipient_phone: '000',
+            items: [],
+          },
+        },
         weight_gram: 500,
         length_cm: null,
         width_cm: null,
@@ -132,6 +140,7 @@ test('AC-ADR-02-09: create resolves the order recipient and refuses NOT_MAPPED w
   const command = { id: draft_id, merchant_id, draft_id, draft_version: 1 };
   const account = { id: merchant_id, carrier_code: 'GHN', environment: 'sandbox' } as never;
   const req = await createRequest(versionTx as never, command, account, ok.ids);
+  assert.equal(req.recipient?.recipient_name, 'Recipient');
   assert.deepEqual(req.recipient_address, {
     mapping_version: 'GHN-SYNTH-1',
     province: 'P-79',

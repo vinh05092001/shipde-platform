@@ -20,6 +20,7 @@ import { SHIPMENT_DRAFT_PERMISSION } from '../shipment-drafts/shipment-draft-acc
 import { ShipmentDraftErrorFilter } from '../shipment-drafts/shipment-draft-error.filter';
 import { correlationOf, sendJson } from '../shipment-drafts/shipment-draft-http';
 import { ShipmentUpdateService } from './shipment-update.service';
+import { ShopLifecycleGuard } from '../shop-lifecycle/shop-lifecycle.guard';
 
 type ShopRequest = IncomingMessage & {
   merchantId?: string;
@@ -40,6 +41,7 @@ export class ShipmentUpdateController {
     @Inject(ShipmentUpdateService) private readonly updates: ShipmentUpdateService
   ) {}
 
+  @UseGuards(ShopLifecycleGuard)
   @Post(':id/update')
   @RequirePermissions(SHIPMENT_DRAFT_PERMISSION)
   async update(

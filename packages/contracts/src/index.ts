@@ -776,6 +776,12 @@ export type UserPreferences = components['schemas']['UserPreferences'];
 export type GetMeResponse = components['schemas']['GetMeResponse'];
 export type UpdateMeRequest = components['schemas']['UpdateMeRequest'];
 export type UpdateMeResponse = components['schemas']['UpdateMeResponse'];
+// FEAT-ADM-05 shop lifecycle
+export type ShopLifecycleState = components['schemas']['ShopLifecycleState'];
+export type ShopLifecycleReason = components['schemas']['ShopLifecycleReason'];
+export type ShopLifecycleCommand = components['schemas']['ShopLifecycleCommand'];
+export type ShopLifecycleRecord = components['schemas']['ShopLifecycleRecord'];
+export type ShopLifecycleResponse = components['schemas']['ShopLifecycleResponse'];
 export type GetPreferencesResponse = components['schemas']['GetPreferencesResponse'];
 export type UpdatePreferencesRequest = components['schemas']['UpdatePreferencesRequest'];
 export type UpdatePreferencesResponse = components['schemas']['UpdatePreferencesResponse'];
@@ -2671,3 +2677,10 @@ export type * from './openapi';
 
 export type ShopEntitlementResponse = components['schemas']['ShopEntitlementResponse'];
 export type ShopEntitlementCommand = components['schemas']['ShopEntitlementCommand'];
+
+// FEAT-ADM-07 platform admin security operations on a shop
+export type ShopSecurityResponse = components['schemas']['ShopSecurityResponse'];
+export type ShopSecurityUser = components['schemas']['ShopSecurityUser'];
+export type ShopSecuritySettingsCommand = components['schemas']['ShopSecuritySettingsCommand'];
+export type ShopSessionRevokeCommand = components['schemas']['ShopSessionRevokeCommand'];
+export type ShopChangeControl = components['schemas']['ShopChangeControl'];

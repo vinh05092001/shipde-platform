@@ -131,6 +131,16 @@ describe('FEAT-SHP-05 A2 background update reconciler (AC-SHP-05-09)', () => {
     assert.equal(w.audits.length, 0);
   });
 
+  it('opens manual settlement on an explicitly unsupported lookup without resending the update', async () => {
+    const w = world({}, { lookup: { kind: 'UNSUPPORTED' } });
+    assert.equal(await w.reconciler.reconcile({ ...w.row }), true);
+    assert.equal(w.row.status, 'UPDATE_OUTCOME_UNKNOWN');
+    assert.equal(w.row.manual_reconciliation, true);
+    assert.equal(w.draft.version, 1);
+    assert.equal(await w.reconciler.reconcile({ ...w.row }), false);
+    assert.deepEqual(w.calls, { update: 0, lookup: 1 });
+  });
+
   it('records an abandoned call as unknown, then hands it to a person without lookup', async () => {
     const w = world({ status: 'UPDATING', created_at: ago(CLAIM_LEASE_MS + 1000) });
     assert.equal(await w.reconciler.reconcile({ ...w.row }), true);
