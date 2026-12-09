@@ -245,3 +245,7 @@ From `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/rate-version
 - The B1 interaction spec was not executed locally (no Playwright by rule); CI runs it.
 - Test examples cannot yet be edited, deleted or copied to the next version, and are optional at approval (D12); owner: this item, a later slice.
 - The HTTP + PostgreSQL suite was not executed locally; the isolated gate runs it.
+
+## Form error verification
+
+The simulator already marked the rejected field with `aria-invalid` and linked it to the `role="alert"` message. A rejected submit now also moves keyboard focus to that field, and editing the field clears the mark. The invalid-weight interactions test now asserts the focus; typecheck, targeted lint and format passed locally.

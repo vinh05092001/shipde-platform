@@ -118,12 +118,16 @@ function AuditRunsContent({
   const [lookupRunId, setLookupRunId] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
   const [lookupError, setLookupError] = useState<string | null>(null);
+  const [invalidField, setInvalidField] = useState<'shipmentId' | 'idempotencyKey' | null>(null);
+  const [lookupInvalid, setLookupInvalid] = useState(false);
   const [rerunNotice, setRerunNotice] = useState<string | null>(null);
   const [view, setView] = useState<ViewState>({ kind: 'idle' });
   const [history, setHistory] = useState<AuditRun[]>([]);
 
   const abortRef = useRef<AbortController | null>(null);
   const idempotencyInputRef = useRef<HTMLInputElement | null>(null);
+  const shipmentInputRef = useRef<HTMLInputElement | null>(null);
+  const lookupInputRef = useRef<HTMLInputElement | null>(null);
 
   const recordRun = useCallback((run: AuditRun) => {
     setHistory((prev) => {
@@ -137,13 +141,18 @@ function AuditRunsContent({
       if (e) e.preventDefault();
       setFormError(null);
       setLookupError(null);
+      setLookupInvalid(false);
       setRerunNotice(null);
 
       const validated = validateCreateAuditRunArgs(shipmentId, idempotencyKey);
       if ('error' in validated) {
         setFormError(validated.error);
+        const field = isUuid(shipmentId.trim()) ? 'idempotencyKey' : 'shipmentId';
+        setInvalidField(field);
+        (field === 'shipmentId' ? shipmentInputRef : idempotencyInputRef).current?.focus();
         return;
       }
+      setInvalidField(null);
 
       abortRef.current?.abort();
       const ctrl = new AbortController();
@@ -200,12 +209,16 @@ function AuditRunsContent({
   const loadRunById = useCallback(
     async (rawId: string) => {
       setFormError(null);
+      setInvalidField(null);
       setLookupError(null);
       const cleanId = rawId.trim();
       if (!isUuid(cleanId)) {
         setLookupError('Mã lần chạy kiểm toán (Run ID) phải là UUID hợp lệ.');
+        setLookupInvalid(true);
+        lookupInputRef.current?.focus();
         return;
       }
+      setLookupInvalid(false);
 
       abortRef.current?.abort();
       const ctrl = new AbortController();
@@ -267,6 +280,7 @@ function AuditRunsContent({
     setShipmentId(targetShipmentId);
     setIdempotencyKey(generateAuditIdempotencyKey());
     setFormError(null);
+    setInvalidField(null);
     setRerunNotice('Đã tạo Idempotency-Key mới để chuẩn bị chạy lại kiểm toán.');
     idempotencyInputRef.current?.scrollIntoView({ block: 'nearest' });
     idempotencyInputRef.current?.focus();
@@ -295,11 +309,19 @@ function AuditRunsContent({
                 Mã vận đơn (UUID)
               </label>
               <input
+                ref={shipmentInputRef}
                 id="audit-shipment-id"
                 name="shipmentId"
                 type="text"
                 value={shipmentId}
-                onChange={(e) => setShipmentId(e.target.value)}
+                onChange={(e) => {
+                  setShipmentId(e.target.value);
+                  if (invalidField === 'shipmentId') setInvalidField(null);
+                }}
+                aria-invalid={invalidField === 'shipmentId' ? true : undefined}
+                aria-describedby={
+                  invalidField === 'shipmentId' ? 'audit-run-form-error' : undefined
+                }
                 placeholder="Ví dụ: 11111111-1111-4111-8111-111111111111"
                 className={FIELD_CLASS}
               />
@@ -316,6 +338,7 @@ function AuditRunsContent({
                   type="button"
                   onClick={() => {
                     setIdempotencyKey(generateAuditIdempotencyKey());
+                    if (invalidField === 'idempotencyKey') setInvalidField(null);
                     setRerunNotice('Đã tạo Idempotency-Key mới.');
                   }}
                   className={SECONDARY_BUTTON_CLASS}
@@ -329,7 +352,14 @@ function AuditRunsContent({
                 name="idempotencyKey"
                 type="text"
                 value={idempotencyKey}
-                onChange={(e) => setIdempotencyKey(e.target.value)}
+                onChange={(e) => {
+                  setIdempotencyKey(e.target.value);
+                  if (invalidField === 'idempotencyKey') setInvalidField(null);
+                }}
+                aria-invalid={invalidField === 'idempotencyKey' ? true : undefined}
+                aria-describedby={
+                  invalidField === 'idempotencyKey' ? 'audit-run-form-error' : undefined
+                }
                 className={`${FIELD_CLASS} font-mono text-xs`}
               />
             </div>
@@ -339,7 +369,11 @@ function AuditRunsContent({
               </p>
             ) : null}
             {formError ? (
-              <p role="alert" className="text-sm font-medium text-(--status-risk-text)">
+              <p
+                id="audit-run-form-error"
+                role="alert"
+                className="text-sm font-medium text-(--status-risk-text)"
+              >
                 {formError}
               </p>
             ) : null}
@@ -377,13 +411,23 @@ function AuditRunsContent({
                 name="runId"
                 type="text"
                 value={lookupRunId}
-                onChange={(e) => setLookupRunId(e.target.value)}
+                ref={lookupInputRef}
+                onChange={(e) => {
+                  setLookupRunId(e.target.value);
+                  setLookupInvalid(false);
+                }}
+                aria-invalid={lookupInvalid ? true : undefined}
+                aria-describedby={lookupInvalid ? 'audit-run-lookup-error' : undefined}
                 placeholder="Ví dụ: 22222222-2222-4222-8222-222222222222"
                 className={FIELD_CLASS}
               />
             </div>
             {lookupError ? (
-              <p role="alert" className="text-sm font-medium text-(--status-risk-text)">
+              <p
+                id="audit-run-lookup-error"
+                role="alert"
+                className="text-sm font-medium text-(--status-risk-text)"
+              >
                 {lookupError}
               </p>
             ) : null}

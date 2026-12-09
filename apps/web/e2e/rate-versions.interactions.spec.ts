@@ -39,6 +39,9 @@ test('AC-RATE-03-07: a non-UUID sends nothing; a UUID opens the version with its
   await openVersion(page, 'not-an-id');
   await expect(page.getByRole('alert')).toContainText('36 ký tự');
   expect(reads()).toBe(0);
+  const idInput = page.getByLabel('Mã phiên bản biểu giá');
+  await expect(idInput).toHaveAttribute('aria-invalid', 'true');
+  await expect(idInput).toBeFocused();
   await openVersion(page, ` ${VERSION_ID.toUpperCase()} `);
   const view = page.getByTestId(`rate-version-${VERSION_ID}`);
   await expect(view).toContainText('GHN_STANDARD');

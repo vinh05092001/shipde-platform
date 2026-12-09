@@ -206,3 +206,9 @@ git -c safe.directory=* diff --check
   - Processing results & six missing states: no `processing_results` table links to `Discrepancy`; six missing states remain owned by `FEAT-MIS-01` (`GET /api/v1/missing-statements`).
 - Money levels on the summary still read `discrepancies` and `claims.recovered_amount` (not bank allocations, `FEAT-BNK-01`), and import line counts include superseded revisions.
 - The HTTP + PostgreSQL supertest suites (`1360-audit-dashboard.txt`, `1361-audit-dashboard-a2.txt`) were type-checked locally and not executed without Docker/PostgreSQL; they run in the isolated CI gate.
+
+## Carrier select verification
+
+The 08/12 UI cross-check found that choosing a carrier on `/reconciliation/audit-dashboard` had no effect until the user pressed "Áp dụng bộ lọc". Choosing a carrier now sends one read with the last accepted dates and the existing `carrier_code` parameter (D10). Date edits stay in the form until the user presses "Áp dụng bộ lọc". A successful retry records a submitted filter in the URL. Retrying a restored browser entry preserves its forward history.
+
+Local Chromium reproduced both failures on the original code. It sent the draft start date with the carrier and kept the old URL after a successful retry. All 10 `audit-dashboard.interactions.spec.ts` cases passed with the fix, including an invalid draft, Back/Forward and clearing filters.

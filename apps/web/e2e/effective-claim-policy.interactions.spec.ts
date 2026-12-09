@@ -134,6 +134,10 @@ test('validates impossible calendar day client-side, handles 403 and 401 safely'
   await page.getByLabel('Ngày hiệu lực (tuỳ chọn, YYYY-MM-DD)').fill('2026-02-30');
   await page.getByRole('button', { name: 'Kiểm tra chính sách hiệu lực' }).click();
   await expect(page.getByRole('alert')).toContainText('YYYY-MM-DD');
+  const onDate = page.getByLabel('Ngày hiệu lực (tuỳ chọn, YYYY-MM-DD)');
+  await expect(onDate).toHaveAttribute('aria-invalid', 'true');
+  await expect(onDate).toHaveAttribute('aria-describedby', 'eff-claim-form-error');
+  await expect(onDate).toBeFocused();
   expect(call).toBe(0);
 
   await page.getByLabel('Ngày hiệu lực (tuỳ chọn, YYYY-MM-DD)').fill('');

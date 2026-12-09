@@ -224,6 +224,54 @@ test('hydrates onboarding checklist, skips optional step via POST, and passes ax
   }
 });
 
+test('keeps "Hoàn thành" disabled with a reason until the step has its live evidence', async ({
+  page,
+}) => {
+  const completes: string[] = [];
+  const state = {
+    ...INITIAL_STATE,
+    steps: INITIAL_STATE.steps.map((s) =>
+      s.id === 'CARRIER_ACCOUNT'
+        ? { ...s, status: 'PENDING', is_blocking: false, blocking_reasons: [] }
+        : s
+    ),
+  };
+
+  await page.evaluate(() => {
+    window.localStorage.setItem('shipde_token', 'test-onboarding-owner-token');
+  });
+  await page.route(ONBOARDING_URL, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ success: true, data: state }),
+    })
+  );
+  await page.route(`${ONBOARDING_URL}/steps/*/complete`, (route) => {
+    completes.push(route.request().url());
+    return route.abort();
+  });
+
+  await page.addScriptTag({ content: script });
+  await page.evaluate(() => {
+    (window as unknown as { mountOnboarding: () => void }).mountOnboarding();
+  });
+
+  for (const [id, reason] of [
+    ['WAREHOUSE', 'Cần tạo kho hàng trước'],
+    ['CARRIER_ACCOUNT', 'kiểm tra kết nối thành công trước'],
+  ]) {
+    const button = page.getByTestId(`complete-step-${id}`);
+    await expect(button).toBeDisabled();
+    await expect(button).toHaveAttribute('aria-describedby', `complete-reason-${id}`);
+    await expect(page.getByTestId(`complete-reason-${id}`)).toContainText(reason);
+  }
+  // A step completed by hand keeps its enabled button and shows no reason.
+  await expect(page.getByTestId('complete-step-OPERATING_DEFAULTS')).toBeEnabled();
+  await expect(page.getByTestId('complete-reason-OPERATING_DEFAULTS')).toHaveCount(0);
+  expect(completes).toEqual([]);
+});
+
 test('renders 403 error banner and recovers on retry', async ({ page }) => {
   let attempts = 0;
 

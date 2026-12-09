@@ -114,3 +114,25 @@ test('handles 401 session expiry cleanly', async ({ page }) => {
 
   await expect(page.getByTestId('signed-out')).toBeVisible();
 });
+
+test('a rejected draft or lookup marks and focuses the field and sends nothing', async ({
+  page,
+}) => {
+  const seen = await serve(page, () => failure(500, 'UNEXPECTED'), { match: API_MATCH });
+
+  await page.getByTestId('rate-submit-draft').click();
+  await expect(page.getByTestId('rate-validation-errors')).toBeVisible();
+  const account = page.getByLabel('Mã tài khoản hãng (UUID)');
+  await expect(account).toHaveAttribute('aria-invalid', 'true');
+  await expect(account).toHaveAttribute('aria-describedby', 'rate-validation-errors');
+  await expect(account).toBeFocused();
+  await account.fill(ACCOUNT_ID);
+  await expect(account).not.toHaveAttribute('aria-invalid', 'true');
+
+  await page.getByTestId('rate-lookup-submit').click();
+  const lookup = page.getByLabel('Xem nhanh bảng nấc cước của phiên bản đã tạo (UUID)');
+  await expect(lookup).toHaveAttribute('aria-invalid', 'true');
+  await expect(lookup).toHaveAttribute('aria-describedby', 'rate-author-error');
+  await expect(lookup).toBeFocused();
+  expect(seen).toHaveLength(0);
+});
