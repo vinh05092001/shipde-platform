@@ -962,7 +962,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** List user invitations for merchant (API-USR-INVITE-LIST, FEAT-USR-01) */
+    /**
+     * List user invitations for merchant (API-USR-INVITE-LIST, FEAT-USR-01)
+     * @description Requires the live `iam:manage_users` grant (403 otherwise). Invitee `email` and `phone` are masked unless the caller holds `pii:unmask`.
+     */
     get: operations['listInvitations'];
     put?: never;
     /** Send team member invitation (API-USR-INVITE-SEND, FEAT-USR-01) */

@@ -1663,6 +1663,7 @@ paths:
     get:
       tags: [Organization]
       summary: List user invitations for merchant (API-USR-INVITE-LIST, FEAT-USR-01)
+      description: Requires the live `iam:manage_users` grant (403 otherwise). Invitee `email` and `phone` are masked unless the caller holds `pii:unmask`.
       operationId: listInvitations
       parameters:
         - name: status
