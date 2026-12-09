@@ -1017,6 +1017,9 @@ const SERVER_VIEW = {
 } as const;
 const subscribeToNothing = () => () => {};
 
+/** The auth context, or undefined outside an AuthProvider (static renders, isolated tests). */
+export const useOptionalAuth = (): AuthContextType | undefined => useContext(AuthContext);
+
 export const useAuth = (): AuthContextType => {
   const context = useContext(AuthContext);
   // A Suspense boundary (the root layout wraps AppShell in one) can hydrate after AuthProvider

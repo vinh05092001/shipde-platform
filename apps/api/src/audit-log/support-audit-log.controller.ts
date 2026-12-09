@@ -14,6 +14,7 @@ import { normalizeCorrelationId } from '@shipde/config';
 import type { AuditLogListResponse } from '@shipde/contracts';
 import { sessionInvalid } from '../admin-jobs/admin-jobs.service';
 import { SessionGuard } from '../session/session.guard';
+import { SupportGrantGuard } from '../support-access/support-grant.guard';
 import { AuditLogErrorFilter } from './audit-log-error.filter';
 import { SupportAuditLogService } from './support-audit-log.service';
 
@@ -21,7 +22,8 @@ type OperatorRequest = { userId?: string; sessionId?: string; correlationId?: st
 
 /** FEAT-ADM-03 A3: listSupportAuditLogs, one shop's log for Ship Dễ support inside its consent. */
 @Controller('api/v1/admin/shops')
-@UseGuards(SessionGuard)
+// FEAT-SEC-02 C1: SupportGrantGuard admits, scopes and audits each request under the shop's grant.
+@UseGuards(SessionGuard, SupportGrantGuard)
 @UseFilters(AuditLogErrorFilter)
 export class SupportAuditLogController {
   constructor(@Inject(SupportAuditLogService) private readonly audit: SupportAuditLogService) {}
