@@ -17,23 +17,16 @@ import { ControlTowerTab } from '../components/ControlTowerTab';
 import { ShipmentListTab } from '../components/ShipmentListTab';
 import { UnifiedTrackingModal } from '../components/UnifiedTrackingModal';
 import { CreateOrderModal } from '../components/CreateOrderModal';
-import { ExceptionWorkboxTab } from '../components/ExceptionWorkboxTab';
-import { ReconciliationTab } from '../components/ReconciliationTab';
-import { UploadStatementModal } from '../components/UploadStatementModal';
 import { ThreeLedgersTab } from '../components/ThreeLedgersTab';
 import { ReturnScanTab } from '../components/ReturnScanTab';
 import { MobileSimulatorTab } from '../components/MobileSimulatorTab';
-import { ClaimCasesTab } from '../components/ClaimCasesTab';
-import { SettingsWorkspace } from '../components/SettingsWorkspace';
 import { UserManagementTab } from '../components/UserManagementTab';
 import { ShopSettingsModal } from '../components/ShopSettingsModal';
-import { AdminSystemTab } from '../components/AdminSystemTab';
+import { legacyDestination } from '../components/shell/legacy-destination';
 
 import {
   MASTER_SHIPMENTS,
   MASTER_EXCEPTIONS,
-  MASTER_DISCREPANCIES,
-  MASTER_CLAIMS,
   getUnifiedMetrics,
 } from '../services/unifiedDataStore';
 import { ExceptionEngine } from '../core/exception-engine';
@@ -66,6 +59,8 @@ export interface AppShellNavigationSpec {
   roleTabs: Record<string, string[]>;
   viewportComponents: Record<string, string>;
   modalMounts: string[];
+  /** Legacy `/?view=` tabs with a live screen are replaced by it (router.replace). */
+  legacyRedirect: boolean;
   modalOpeners: {
     createOrder: boolean;
     unifiedTracking: boolean;
@@ -123,7 +118,6 @@ export function analyzeAppShellSource(pageSource: string): AppShellNavigationSpe
   // 4. Modal mounts & Opener Wiring
   const modalMounts: string[] = [];
   if (pageSource.includes('<CreateOrderModal')) modalMounts.push('CreateOrderModal');
-  if (pageSource.includes('<UploadStatementModal')) modalMounts.push('UploadStatementModal');
   if (pageSource.includes('<UnifiedTrackingModal')) modalMounts.push('UnifiedTrackingModal');
 
   const modalOpeners = {
@@ -135,13 +129,60 @@ export function analyzeAppShellSource(pageSource: string): AppShellNavigationSpe
       pageSource.includes('trackingCode={selectedGlobalTracking}'),
   };
 
+  const legacyRedirect =
+    /legacyDestination\(searchParams\.get\('view'\)/.test(pageSource) &&
+    pageSource.includes('router.replace(openLegacyTarget)') &&
+    pageSource.includes('overviewTarget || openLegacyTarget) return null;');
+
   return {
     hasAuthGate,
     roleTabs,
     viewportComponents,
     modalMounts,
+    legacyRedirect,
     modalOpeners,
   };
+}
+
+/**
+ * Event audit 08/12 (P1): the sample-data exceptions, reconciliation, claims and settings tabs
+ * were removed. Their role tabs stay and the console replaces them with the live route, so the
+ * surface is reachable when (1) the exact role set still lists the tab, (2) page.tsx keeps the
+ * redirect wiring, (3) the tab maps to the expected live route and (4) no sample viewport is back.
+ */
+export function verifyRedirectedSurface(
+  shellSpec: AppShellNavigationSpec,
+  tabId: string,
+  expectedRoute: string,
+  expectedRoles: string[]
+): SurfaceReachabilityResult {
+  const mappedRoles = Object.entries(shellSpec.roleTabs)
+    .filter(([, tabs]) => tabs.includes(tabId))
+    .map(([role]) => role);
+  const missingRoles = expectedRoles.filter((role) => !mappedRoles.includes(role));
+  const extraRoles = mappedRoles.filter((role) => !expectedRoles.includes(role));
+  const route = legacyDestination(tabId, new URLSearchParams())?.split('?')[0];
+  const fail = (reason: string): SurfaceReachabilityResult => ({
+    reachable: false,
+    isRenderedInViewport: false,
+    mappedRoles,
+    reason,
+  });
+  if (missingRoles.length > 0 || extraRoles.length > 0) {
+    return fail(
+      `Tab "${tabId}" không khớp tập vai trò (hiện có: [${mappedRoles.join(', ')}], yêu cầu: [${expectedRoles.join(', ')}])`
+    );
+  }
+  if (!shellSpec.legacyRedirect) return fail('page.tsx mất nhánh chuyển sang màn hình thật');
+  if (route !== expectedRoute) {
+    return fail(`Tab "${tabId}" chuyển tới ${route ?? 'không nơi nào'}, yêu cầu ${expectedRoute}`);
+  }
+  const routeFile = path.join(__dirname, '../app', expectedRoute, 'page.tsx');
+  if (!fs.existsSync(routeFile)) return fail(`Thiếu màn hình thật ${expectedRoute}`);
+  if (shellSpec.viewportComponents[tabId]) {
+    return fail(`Tab "${tabId}" lại render dữ liệu mẫu <${shellSpec.viewportComponents[tabId]} />`);
+  }
+  return { reachable: true, isRenderedInViewport: false, mappedRoles };
 }
 
 /**
@@ -281,7 +322,6 @@ export function runPreservationSmokeTests(customPageSource?: string): {
   // --------------------------------------------------------------------------
   try {
     const hasAppShell = typeof ShipDeConsoleApp === 'function';
-    const hasAdminTab = typeof AdminSystemTab === 'function';
     const hasAllRolesMapped =
       shellSpec.roleTabs['OWNER']?.length > 0 &&
       shellSpec.roleTabs['OPS_CSKH']?.length > 0 &&
@@ -289,11 +329,11 @@ export function runPreservationSmokeTests(customPageSource?: string): {
       shellSpec.roleTabs['WAREHOUSE']?.length > 0 &&
       shellSpec.roleTabs['BACKOFFICE']?.length > 0;
 
-    const shellValid = hasAppShell && hasAdminTab && hasAllRolesMapped;
+    const shellValid = hasAppShell && hasAllRolesMapped;
 
     recordSmoke(
       'SMOKE-SHELL-01',
-      'Khung điều hướng trung tâm & Điều phối vai trò (ShipDeConsoleApp, AdminSystemTab, 5 Role Tabsets)',
+      'Khung điều hướng trung tâm & Điều phối vai trò (ShipDeConsoleApp, 5 Role Tabsets)',
       'App Shell',
       'DEMO_MOCK',
       shellValid,
@@ -454,8 +494,7 @@ export function runPreservationSmokeTests(customPageSource?: string): {
   // 6. Exception Workbox Surface (UI Tab + Viewport + Roles + SLA Engine)
   // --------------------------------------------------------------------------
   try {
-    const hasWorkboxUI = typeof ExceptionWorkboxTab === 'function';
-    const reachResult = verifySurfaceReachability(shellSpec, 'exceptions', 'ExceptionWorkboxTab', [
+    const reachResult = verifyRedirectedSurface(shellSpec, 'exceptions', '/exceptions', [
       'OPS_CSKH',
       'OWNER',
     ]);
@@ -464,17 +503,16 @@ export function runPreservationSmokeTests(customPageSource?: string): {
     const deadline = engine.calculateDeadline(new Date(), ExceptionType.DELIVERY_FAIL);
     const hasValidDeadline = deadline instanceof Date && deadline.getTime() > Date.now();
 
-    const exceptionSurfaceValid =
-      hasWorkboxUI && reachResult.reachable && hasExceptions && hasValidDeadline;
+    const exceptionSurfaceValid = reachResult.reachable && hasExceptions && hasValidDeadline;
 
     recordSmoke(
       'SMOKE-EXC-01',
-      'Hộp việc xử lý sự cố & Tính toán hạn SLA (ExceptionWorkboxTab + Viewport Reachability + ExceptionEngine)',
+      'Hộp việc xử lý sự cố & Tính toán hạn SLA (/exceptions + Role Reachability + ExceptionEngine)',
       'Exceptions',
       'CORE_LOGIC',
       Boolean(exceptionSurfaceValid),
       exceptionSurfaceValid
-        ? `ExceptionWorkboxTab gắn đúng viewport 'exceptions' (vai trò: ${reachResult.mappedRoles.join(', ')}), ${MASTER_EXCEPTIONS.length} hồ sơ, tính hạn SLA (DELIVERY_FAIL = +12h) chính xác`
+        ? `Tab 'exceptions' mở màn hình thật /exceptions (vai trò: ${reachResult.mappedRoles.join(', ')}), ${MASTER_EXCEPTIONS.length} hồ sơ, tính hạn SLA (DELIVERY_FAIL = +12h) chính xác`
         : `Lỗi: ${reachResult.reason || 'Dữ liệu hồ sơ sự cố hoặc động cơ SLA thất bại'}`
     );
   } catch (err: any) {
@@ -485,15 +523,12 @@ export function runPreservationSmokeTests(customPageSource?: string): {
   // 7. Reconciliation Surface (UI Tab + Upload Modal + Viewport + Roles + Audit Engine)
   // --------------------------------------------------------------------------
   try {
-    const hasReconUI = typeof ReconciliationTab === 'function';
-    const hasUploadModalUI = typeof UploadStatementModal === 'function';
-    const reachResult = verifySurfaceReachability(
+    const reachResult = verifyRedirectedSurface(
       shellSpec,
       'reconciliation',
-      'ReconciliationTab',
+      '/reconciliation/audit-dashboard',
       ['ACCOUNTANT', 'OWNER']
     );
-    const isUploadMounted = shellSpec.modalMounts.includes('UploadStatementModal');
     const reconEngine = new ReconciliationEngine();
     const rateCard = {
       id: 'rc_smoke',
@@ -558,22 +593,17 @@ export function runPreservationSmokeTests(customPageSource?: string): {
     );
 
     const reconPassed =
-      hasReconUI &&
-      hasUploadModalUI &&
-      reachResult.reachable &&
-      isUploadMounted &&
-      reconResult &&
-      reconResult.discrepancies.length > 0;
+      reachResult.reachable && reconResult && reconResult.discrepancies.length > 0;
 
     recordSmoke(
       'SMOKE-REC-01',
-      'Đối soát tự động & Quản lý sai lệch (ReconciliationTab + UploadStatementModal + Viewport + ReconciliationEngine)',
+      'Đối soát tự động & Quản lý sai lệch (/reconciliation/audit-dashboard + Role Reachability + ReconciliationEngine)',
       'Reconciliation',
       'CORE_LOGIC',
       reconPassed,
       reconPassed
-        ? `ReconciliationTab gắn đúng viewport 'reconciliation' (vai trò: ${reachResult.mappedRoles.join(', ')}), UploadStatementModal gắn modal root, phát hiện đúng ${reconResult.discrepancies.length} khoản lệch (D1/D2)`
-        : `Lỗi: ${reachResult.reason || 'ReconciliationTab hoặc UploadStatementModal không được gắn kết trong app shell page.tsx'}`
+        ? `Tab 'reconciliation' mở màn hình thật /reconciliation/audit-dashboard (vai trò: ${reachResult.mappedRoles.join(', ')}), phát hiện đúng ${reconResult.discrepancies.length} khoản lệch (D1/D2)`
+        : `Lỗi: ${reachResult.reason || 'Động cơ đối soát không phát hiện khoản lệch'}`
     );
   } catch (err: any) {
     recordSmoke(
@@ -713,13 +743,11 @@ export function runPreservationSmokeTests(customPageSource?: string): {
   // 10. Settings & Role Permissions Surface (UI Workspace + Viewport + Roles + Maker-Checker)
   // --------------------------------------------------------------------------
   try {
-    const hasSettingsUI = typeof SettingsWorkspace === 'function';
-    const reachResult = verifySurfaceReachability(shellSpec, 'settings', 'SettingsWorkspace', [
+    const reachResult = verifyRedirectedSurface(shellSpec, 'settings', '/settings/shop', [
       'BACKOFFICE',
     ]);
     const hasUserMgmtUI = typeof UserManagementTab === 'function';
     const hasShopSettingsUI = typeof ShopSettingsModal === 'function';
-    const hasClaimCasesUI = typeof ClaimCasesTab === 'function';
     const makerChecker = new MakerCheckerEngine();
     let caughtForbidden = false;
 
@@ -773,21 +801,16 @@ export function runPreservationSmokeTests(customPageSource?: string): {
     }
 
     const rbacSurfacePassed =
-      hasSettingsUI &&
-      reachResult.reachable &&
-      hasUserMgmtUI &&
-      hasShopSettingsUI &&
-      hasClaimCasesUI &&
-      caughtForbidden;
+      reachResult.reachable && hasUserMgmtUI && hasShopSettingsUI && caughtForbidden;
 
     recordSmoke(
       'SMOKE-RBAC-01',
-      'Cấu hình & Tách quyền tài chính (SettingsWorkspace + Viewport Reachability + MakerCheckerEngine)',
+      'Cấu hình & Tách quyền tài chính (/settings/shop + Role Reachability + MakerCheckerEngine)',
       'Settings & RBAC',
       'CORE_LOGIC',
       rbacSurfacePassed,
       rbacSurfacePassed
-        ? `SettingsWorkspace gắn đúng viewport "settings" (vai trò: ${reachResult.mappedRoles.join(', ')}), quy tắc tách quyền tài chính chặn thành công người tạo tự duyệt khoản chênh lệch`
+        ? `Tab "settings" mở màn hình thật /settings/shop (vai trò: ${reachResult.mappedRoles.join(', ')}), quy tắc tách quyền tài chính chặn thành công người tạo tự duyệt khoản chênh lệch`
         : `Lỗi: ${reachResult.reason || 'Quy tắc tách quyền tài chính Maker-Checker thất bại'}`
     );
   } catch (err: any) {
@@ -898,15 +921,16 @@ if (require.main === module) {
     );
     console.log(`Chi tiết: ${rbacExtraResult?.notes}\n`);
 
-    // Test Case 4: Viewport-only removal (Removes ExceptionWorkboxTab viewport render branch while role menu remains)
+    // Test Case 4: Live-route redirect removal (the exceptions tab stays in the role menu but no
+    // longer opens /exceptions)
     console.log(
-      '--- [KIỂM THỬ ÂM TÍNH 4]: Gỡ bỏ nhánh Viewport Render <ExceptionWorkboxTab /> (Viewport-Only Removal) ---'
+      '--- [KIỂM THỬ ÂM TÍNH 4]: Gỡ bỏ nhánh chuyển sang màn hình thật (Live Redirect Removal) ---'
     );
     const viewportRemovedSource = realPageSource.replace(
-      /\{activeTab\s*===\s*['"]exceptions['"]\s*&&\s*\([\s\S]*?<ExceptionWorkboxTab[\s\S]*?\)\s*\}/,
-      `{/* Broken/Removed ExceptionWorkboxTab viewport render */}`
+      /router\.replace\(openLegacyTarget\)/g,
+      '/* Removed live redirect */'
     );
-    verifyMutationApplied('Viewport-Only Removal', viewportRemovedSource, realPageSource);
+    verifyMutationApplied('Live Redirect Removal', viewportRemovedSource, realPageSource);
 
     const vpTestRun = runPreservationSmokeTests(viewportRemovedSource);
     const excVpResult = vpTestRun.results.find((r) => r.surfaceId === 'SMOKE-EXC-01');

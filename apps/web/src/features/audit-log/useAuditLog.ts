@@ -2,7 +2,14 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { storedSessionToken } from '@/features/branch-activity/api';
-import { AuditLogError, fetchAuditLogs, type AuditEntry, type AuditFilters } from './api';
+import {
+  AuditLogError,
+  auditFilterParams,
+  fetchAuditLogs,
+  readAuditFilters,
+  type AuditEntry,
+  type AuditFilters,
+} from './api';
 
 export interface AuditView {
   /** null until the first page of the current load arrives. */
@@ -58,7 +65,12 @@ export function mergeUnique(shown: AuditEntry[], incoming: AuditEntry[]): AuditE
 export function useAuditLog(token: string) {
   const [view, setView] = useState<AuditView>(EMPTY);
   const [lock, setLock] = useState<AuditLogError | null>(null);
-  const [query, setQuery] = useState({ filters: NO_FILTERS, submission: 0 });
+  // The screen mounts only in the browser (the stored token is null while rendering on the
+  // server), so the page address is readable here: a filtered URL opens already filtered.
+  const [query, setQuery] = useState(() => ({
+    filters: typeof window === 'undefined' ? NO_FILTERS : readAuditFilters(window.location.search),
+    submission: 0,
+  }));
   const { filters, submission } = query;
   const generation = useRef(0);
   const more = useRef<AbortController | null>(null);
@@ -120,9 +132,28 @@ export function useAuditLog(token: string) {
 
   useEffect(() => () => more.current?.abort(), []);
 
+  // Back and Forward restore the filters recorded in the page address as a new first-page load.
+  useEffect(() => {
+    const restore = () => {
+      if (locked.current) return;
+      setView(EMPTY);
+      setQuery((prev) => ({
+        filters: readAuditFilters(window.location.search),
+        submission: prev.submission + 1,
+      }));
+    };
+    window.addEventListener('popstate', restore);
+    return () => window.removeEventListener('popstate', restore);
+  }, []);
+
   /** Apply filters as a new submission: always a fresh first page, even for the same filters. */
   const apply = useCallback((next: AuditFilters) => {
     if (locked.current) return;
+    // Record the filters in the page address (one history entry per change, unrelated
+    // parameters kept) so reload, Back and Forward reopen the same list.
+    const url = new URL(window.location.href);
+    url.search = auditFilterParams(next, url.search).toString();
+    if (url.href !== window.location.href) window.history.pushState(null, '', url);
     setView(EMPTY);
     setQuery((prev) => ({ filters: next, submission: prev.submission + 1 }));
   }, []);

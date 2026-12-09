@@ -266,3 +266,7 @@ git diff --check
 ## Residual limitations
 
 Filtering by `entity_type` alone scans the shop's `(merchant_id, created_at)` index; a dedicated index is deferred until real volumes are measured. A2 reads the two JSON snapshots of at most 101 rows per page to mask them. The allowlist covers the four resource types with structured state today; other types show only `protected_changes` until their fields are added to D8. Mixed-case entity types are listed as recorded (`User` and `users` are distinct filters).
+
+## URL filter verification
+
+The applied "Loại đối tượng" and "Hành động" filters on `/admin/audit` are kept in the page address (`entity_type`, `action`). Each applied change adds one history entry and keeps unrelated parameters, so reload, Back and Forward reopen the same filtered first page and refill the inputs. A malformed value in the address is ignored, and "Xóa bộ lọc" removes both parameters. `apps/web/e2e/audit-log-url.interactions.spec.ts` failed on the base (the address stayed unchanged and a filtered address opened unfiltered) and passed 2/2 in Chromium after the fix. The existing 18 audit-log Chromium cases, `audit-log.test.ts`, typecheck, targeted lint and format also passed.

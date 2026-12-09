@@ -2,10 +2,12 @@ import * as assert from 'node:assert';
 import {
   AuditLogError,
   type AuditEntry,
+  auditFilterParams,
   auditQuery,
   decodePage,
   fetchAuditLogs,
   isDateTime,
+  readAuditFilters,
   validFilter,
 } from '@/features/audit-log/api';
 import { mergeUnique } from '@/features/audit-log/useAuditLog';
@@ -213,6 +215,19 @@ void (async () => {
     assert.deepEqual(
       mergeUnique([item], [item, { ...item, id: '6f1c1b1e-1111-4222-8333-944444444445' }]).length,
       2
+    );
+    // The page address restores only well-formed filters and keeps unrelated parameters.
+    assert.deepEqual(readAuditFilters('?entity_type=Branch&action=auth.login&tab=x'), {
+      entityType: 'Branch',
+      action: 'auth.login',
+    });
+    assert.deepEqual(readAuditFilters('?entity_type=auth%2F%2Flogin&action='), {
+      entityType: null,
+      action: null,
+    });
+    assert.equal(
+      auditFilterParams({ entityType: null, action: 'X' }, '?tab=x&entity_type=Old').toString(),
+      'tab=x&action=X'
     );
     console.log('audit-log.test.ts: all assertions passed');
   } finally {

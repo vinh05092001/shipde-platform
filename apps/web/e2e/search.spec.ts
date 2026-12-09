@@ -251,20 +251,6 @@ for (const viewport of [
       (url) => okSearch(url.searchParams.get('q') || '', [CLAIM_RESULT]),
       { canAccessClaims: true }
     );
-    await expect(page.getByRole('heading', { name: 'Quản lý hồ sơ khiếu nại hãng' })).toBeVisible();
-    const lookup = page.getByRole('link', { name: 'Tra cứu hồ sơ khiếu nại' });
-    await expect(lookup).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Hãng chấp thuận', exact: true })).toHaveCount(0);
-    await expect(lookup).toHaveAttribute('href', '/search?type=CASE');
-    await lookup.focus();
-    await expect(lookup).toBeFocused();
-    await expect(lookup).toBeInViewport();
-    const box = await lookup.boundingBox();
-    expect(Math.round(box?.height ?? 0)).toBeGreaterThanOrEqual(44);
-    await lookup.screenshot({
-      path: testInfo.outputPath(`claim-lookup-action-${viewport.width}.png`),
-    });
-    await lookup.press('Enter');
     await expect(page).toHaveURL(/\/search\?type=CASE$/);
     const search = page.getByTestId('search-input');
     await expect(search).toHaveValue('');

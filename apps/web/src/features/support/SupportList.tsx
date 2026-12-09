@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import React, { useEffect, useRef, useState } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import {
@@ -21,16 +22,48 @@ type Load = { key: string } & (
 
 const START: SupportListFilter = { status: '', context_type: '', offset: 0 };
 
+/** Reads the list filters from the address; an unknown value falls back to "Tất cả". */
+export function readSupportListFilter(search: string): SupportListFilter {
+  const params = new URLSearchParams(search);
+  const status = params.get('status');
+  const context = params.get('context_type');
+  return {
+    status: SUPPORT_STATUSES.find((s) => s === status) ?? '',
+    context_type: SUPPORT_CONTEXTS.find((c) => c === context) ?? '',
+    offset: 0,
+  };
+}
+
+/** Writes the list filters into `search`, keeping every unrelated parameter. */
+export function supportListFilterParams(filter: SupportListFilter, search = ''): URLSearchParams {
+  const params = new URLSearchParams(search);
+  for (const [name, value] of [
+    ['status', filter.status],
+    ['context_type', filter.context_type],
+  ] as const) {
+    if (value) params.set(name, value);
+    else params.delete(name);
+  }
+  return params;
+}
+
 /** `/support` (SCR-SUP-01): the signed-in shop's tickets, newest first. */
 export function SupportList() {
   const { token, isHydrating, logout } = useAuth();
-  const [filter, setFilter] = useState(START);
+  const searchParams = useSearchParams();
+  const [filter, setFilter] = useState(() => readSupportListFilter(searchParams?.toString() ?? ''));
   const [attempt, setAttempt] = useState(0);
   const [load, setLoad] = useState<Load | null>(null);
   const signOut = useRef(logout);
   useEffect(() => {
     signOut.current = logout;
   }, [logout]);
+  useEffect(() => {
+    // Browser Back and Forward restore the filters recorded in the address.
+    const restore = () => setFilter(readSupportListFilter(window.location.search));
+    window.addEventListener('popstate', restore);
+    return () => window.removeEventListener('popstate', restore);
+  }, []);
   const key = `${token}|${filter.status}|${filter.context_type}|${filter.offset}|${attempt}`;
 
   useEffect(() => {
@@ -58,6 +91,14 @@ export function SupportList() {
   const current = load?.key === key ? load : null;
   const pick = (change: Partial<SupportListFilter>) =>
     setFilter((f) => ({ ...f, ...change, offset: change.offset ?? 0 }));
+  /** A filter change starts again at the first page and becomes one history entry. */
+  const applyFilter = (next: SupportListFilter) => {
+    setFilter({ ...next, offset: 0 });
+    const url = new URL(window.location.href);
+    url.search = supportListFilterParams(next, url.search).toString();
+    if (url.href !== window.location.href) window.history.pushState(null, '', url);
+  };
+  const filtered = filter.status !== '' || filter.context_type !== '';
   return (
     <div data-testid="support-list-page" className="mx-auto max-w-7xl flex flex-col gap-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -81,7 +122,9 @@ export function SupportList() {
               <select
                 className="modern-input"
                 value={filter.status}
-                onChange={(e) => pick({ status: e.target.value as SupportListFilter['status'] })}
+                onChange={(e) =>
+                  applyFilter({ ...filter, status: e.target.value as SupportListFilter['status'] })
+                }
               >
                 <option value="">Tất cả</option>
                 {SUPPORT_STATUSES.map((s) => (
@@ -97,7 +140,10 @@ export function SupportList() {
                 className="modern-input"
                 value={filter.context_type}
                 onChange={(e) =>
-                  pick({ context_type: e.target.value as SupportListFilter['context_type'] })
+                  applyFilter({
+                    ...filter,
+                    context_type: e.target.value as SupportListFilter['context_type'],
+                  })
                 }
               >
                 <option value="">Tất cả</option>
@@ -108,6 +154,15 @@ export function SupportList() {
                 ))}
               </select>
             </label>
+            {filtered && (
+              <button
+                type="button"
+                className="btn-secondary self-end"
+                onClick={() => applyFilter(START)}
+              >
+                Xóa bộ lọc
+              </button>
+            )}
           </div>
           {!current && (
             <p role="status" aria-busy="true" className="text-sm text-(--text-muted)">
