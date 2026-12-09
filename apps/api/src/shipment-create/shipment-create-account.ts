@@ -21,6 +21,7 @@ export type Account = {
   permission_profile: string | null;
   warehouse_id: string | null;
 };
+export type CreateRefusal = 'CARRIER_UNSUPPORTED' | 'CARRIER_UNAVAILABLE' | 'ENVIRONMENT_MISMATCH';
 
 export function accountNotUsable(): never {
   throw new CanonicalApiException(
@@ -104,8 +105,10 @@ export async function createRefusal(
   gateway: CarrierCreateGateway,
   merchant_id: string,
   account: Account
-): Promise<'CARRIER_UNSUPPORTED' | 'CARRIER_UNAVAILABLE' | null> {
+): Promise<CreateRefusal | null> {
   if (!gateway.supportsCreate(account.carrier_code)) return 'CARRIER_UNSUPPORTED';
+  if (gateway.environment !== undefined && gateway.environment !== account.environment)
+    return 'ENVIRONMENT_MISMATCH';
   const decision = await registry.check(tx, {
     merchant_id,
     account_id: account.id,
@@ -117,7 +120,15 @@ export async function createRefusal(
     : 'CARRIER_UNSUPPORTED';
 }
 
-export function refuse(code: 'CARRIER_UNSUPPORTED' | 'CARRIER_UNAVAILABLE'): never {
+export function refuse(code: CreateRefusal): never {
+  if (code === 'ENVIRONMENT_MISMATCH')
+    throw new CanonicalApiException(
+      422,
+      'CARRIER_UNSUPPORTED',
+      'Môi trường của tài khoản khác với môi trường kết nối của hãng vận chuyển',
+      false,
+      'CHOOSE_ANOTHER_ACCOUNT'
+    );
   const unavailable = code === 'CARRIER_UNAVAILABLE';
   throw new CanonicalApiException(
     422,
@@ -146,6 +157,26 @@ export async function createRequest(
       merchant_id: command.merchant_id,
       version: command.draft_version,
     },
+    include: {
+      draft: {
+        select: {
+          order: {
+            select: {
+              recipient_name: true,
+              recipient_phone: true,
+              recipient_address: true,
+              recipient_ward: true,
+              recipient_province: true,
+              items: {
+                where: { merchant_id: command.merchant_id },
+                select: { name: true, quantity: true },
+                orderBy: { line_no: 'asc' },
+              },
+            },
+          },
+        },
+      },
+    },
   });
   // The booked version is written before its command and never changes; a gap is a data fault.
   if (!row) throw new Error('booked draft version missing');
@@ -156,6 +187,7 @@ export async function createRequest(
     environment: account.environment,
     client_reference: clientReference(command.id),
     ...versionContent(row),
+    recipient: row.draft.order,
     recipient_address,
   });
 }
