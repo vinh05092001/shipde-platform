@@ -3972,6 +3972,10 @@ model BillingBankTransaction {
   code String?
   reference String?
   received_at DateTime @default(now()) @db.Timestamptz
+  /// FEAT-BIL-03 D9: bank transaction time (SePay transactionDate, Vietnam local time) when valid.
+  transaction_date DateTime? @db.Timestamptz
+  /// True when transactionDate was missing, invalid or too far ahead and received_at was used instead.
+  transaction_date_fallback Boolean @default(false)
   intent_id String? @db.Uuid
   settled Boolean @default(false)
   intent PaymentIntent? @relation(fields: [intent_id], references: [id])

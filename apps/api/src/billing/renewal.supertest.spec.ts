@@ -12,7 +12,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { RbacService } from '../rbac/rbac.service';
 import { BillingModule } from './billing.module';
 import { RenewalMaintenance } from './renewal-maintenance';
-import { periodAfterPayment } from './renewal-rules';
+import { paymentCode, periodAfterPayment } from './renewal-rules';
 
 test('shop checkout, concurrent bank delivery, isolation, reconciliation and expiry', async () => {
   const url =
@@ -31,6 +31,7 @@ test('shop checkout, concurrent bank delivery, isolation, reconciliation and exp
     SEPAY_WEBHOOK_API_KEY: randomUUID(),
     BILLING_GRACE_DAYS: '7',
   };
+  const renewalFlag = process.env.BILLING_RENEWAL_ENABLED;
   const previous = Object.fromEntries(Object.keys(settings).map((k) => [k, process.env[k]]));
   Object.assign(process.env, settings);
   const fixture = await Test.createTestingModule({ imports: [BillingModule] }).compile();
@@ -104,7 +105,13 @@ test('shop checkout, concurrent bank delivery, isolation, reconciliation and exp
     await get('payment-intents/' + intent.id, foreign).expect(404);
     await get('payment-intents/' + intent.id + '/qr', foreign).expect(404);
     assert.equal((await get('subscription', foreign)).body.data.pending, null);
-    const receive = (id: number, code: string, amount: number, direction = 'in') =>
+    const receive = (
+      id: number,
+      code: string,
+      amount: number,
+      direction = 'in',
+      transactionDate?: string
+    ) =>
       http
         .post('/api/v1/webhooks/sepay')
         .set('Authorization', 'Apikey ' + settings.SEPAY_WEBHOOK_API_KEY)
@@ -115,6 +122,7 @@ test('shop checkout, concurrent bank delivery, isolation, reconciliation and exp
           transferAmount: amount,
           content: 'Payment ' + code,
           code: null,
+          ...(transactionDate && { transactionDate }),
         })
         .expect(200, { success: true });
     await http.post('/api/v1/webhooks/sepay').send({}).expect(401);
@@ -187,9 +195,83 @@ test('shop checkout, concurrent bank delivery, isolation, reconciliation and exp
       );
     }
     assert.equal((await db.merchant.findUniqueOrThrow({ where: { id: shop } })).status, 'active');
+
+    // D9: the bank's transactionDate (Vietnam local time) decides the deadline, not webhook arrival.
+    const vn = (at: Date) =>
+      new Date(+at + 7 * 3600000).toISOString().slice(0, 19).replace('T', ' ');
+    const expire = async (id: string) => {
+      const expires_at = new Date(Date.now() - 10 * 60000);
+      await db.paymentIntent.update({ where: { id }, data: { expires_at, status: 'EXPIRED' } });
+      return expires_at;
+    };
+    const onTime = (await create()).body.data;
+    const onTimeDeadline = await expire(onTime.id);
+    const madeAt = new Date(+onTimeDeadline - 60000);
+    for (let delivery = 0; delivery < 2; delivery++)
+      await receive(first + 3, onTime.payment_code, onTime.amount_vnd, 'in', vn(madeAt));
+    assert.equal((await get('payment-intents/' + onTime.id)).body.data.status, 'PAID');
+    const onTimeReceipt = await db.billingBankTransaction.findUniqueOrThrow({
+      where: { sepay_id: String(first + 3) },
+    });
+    assert.equal(
+      onTimeReceipt.transaction_date?.toISOString(),
+      new Date(Math.floor(+madeAt / 1000) * 1000).toISOString()
+    );
+    assert.equal(onTimeReceipt.transaction_date_fallback, false);
+    assert.equal(onTimeReceipt.settled, true);
+    assert.equal(
+      await db.auditLog.count({ where: { merchant_id: shop, action: 'SUBSCRIPTION_RENEWED' } }),
+      3
+    );
+    const late = (await create(laterPlan.id)).body.data;
+    const lateDeadline = await expire(late.id);
+    await receive(
+      first + 4,
+      late.payment_code,
+      late.amount_vnd,
+      'in',
+      vn(new Date(+lateDeadline + 1000))
+    );
+    assert.equal((await get('payment-intents/' + late.id)).body.data.status, 'EXPIRED');
+    await receive(first + 5, late.payment_code, late.amount_vnd, 'in', '2026-02-30 10:00:00');
+    const fallback = await db.billingBankTransaction.findUniqueOrThrow({
+      where: { sepay_id: String(first + 5) },
+    });
+    assert.equal(fallback.transaction_date, null);
+    assert.equal(fallback.transaction_date_fallback, true);
+    assert.equal(fallback.settled, false);
+
+    // D10: while closed, shop renewal answers RENEWAL_NOT_ACTIVE and receipts stay unmatched.
+    process.env.BILLING_RENEWAL_ENABLED = 'false';
+    for (const res of [
+      await get('plans'),
+      await http
+        .post(root + 'payment-intents')
+        .set('Authorization', owner)
+        .send({ price_id: plan.id }),
+    ]) {
+      assert.equal(res.status, 409);
+      assert.equal(res.body.error.code, 'RENEWAL_NOT_ACTIVE');
+    }
+    const parked = await db.paymentIntent.create({
+      data: {
+        merchant_id: shop,
+        price_id: plan.id,
+        amount_vnd: plan.amount_vnd,
+        payment_code: paymentCode(),
+        expires_at: new Date(Date.now() + 30 * 60000),
+      },
+    });
+    await receive(first + 6, parked.payment_code, parked.amount_vnd);
+    assert.equal((await get('payment-intents/' + parked.id)).body.data.status, 'PENDING');
+    assert.ok(
+      (await http.get(queue).set('Authorization', admin).expect(200)).body.data.some(
+        (r: { sepay_id: string }) => r.sepay_id === String(first + 6)
+      )
+    );
   } finally {
     await db.billingBankTransaction.deleteMany({
-      where: { sepay_id: { in: [first, first + 1, first + 2].map(String) } },
+      where: { sepay_id: { in: [0, 1, 2, 3, 4, 5, 6].map((n) => String(first + n)) } },
     });
     await db.paymentIntent.deleteMany({ where: { merchant_id: shop } });
     await db.shopSubscription.deleteMany({ where: { merchant_id: shop } });
@@ -197,7 +279,7 @@ test('shop checkout, concurrent bank delivery, isolation, reconciliation and exp
     await db.user.deleteMany({ where: { id: { in: users } } });
     await db.merchant.deleteMany({ where: { id: { in: [shop, other] } } });
     await app.close();
-    for (const [k, v] of Object.entries(previous)) {
+    for (const [k, v] of Object.entries({ ...previous, BILLING_RENEWAL_ENABLED: renewalFlag })) {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
     }

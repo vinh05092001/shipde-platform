@@ -3593,6 +3593,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** @description FEAT-BIL-03 D10. While BILLING_RENEWAL_ENABLED is false (the production default) this answers 409 RENEWAL_NOT_ACTIVE. */
     get: operations['listPrepaidOffers'];
     put?: never;
     post?: never;
@@ -3627,6 +3628,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
+    /** @description FEAT-BIL-03 D10. While BILLING_RENEWAL_ENABLED is false (the production default) this answers 409 RENEWAL_NOT_ACTIVE and creates nothing. */
     post: operations['createRenewalIntent'];
     delete?: never;
     options?: never;
@@ -3675,6 +3677,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
+    /** @description FEAT-BIL-03 D9/D10. The deadline is judged on transactionDate (Vietnam local time, UTC+7); a missing, invalid or more than 10 minutes future value falls back to the receive time. A transfer made before the deadline pays the intent even when delivered late, including after the intent was marked EXPIRED. Duplicate ids are ignored. While renewal is closed every receipt is stored unmatched. */
     post: operations['receiveSepayNotification'];
     delete?: never;
     options?: never;
@@ -5938,6 +5941,8 @@ export interface components {
       content: string;
       code?: string | null;
       referenceCode?: string | null;
+      /** @description Bank transaction time, Vietnam local time without offset (YYYY-MM-DD HH:mm:ss). */
+      transactionDate?: string | null;
     } & {
       [key: string]: unknown;
     };
@@ -5949,6 +5954,9 @@ export interface components {
       reference: string | null;
       /** Format: date-time */
       received_at: string;
+      /** Format: date-time */
+      transaction_date: string | null;
+      transaction_date_fallback: boolean;
       intent_id: string | null;
       settled: boolean;
     };

@@ -8024,6 +8024,7 @@ paths:
     get:
       operationId: listPrepaidOffers
       tags: [Billing]
+      description: FEAT-BIL-03 D10. While BILLING_RENEWAL_ENABLED is false (the production default) this answers 409 RENEWAL_NOT_ACTIVE.
       responses:
         '200':
           description: listPrepaidOffers
@@ -8056,6 +8057,7 @@ paths:
     post:
       operationId: createRenewalIntent
       tags: [Billing]
+      description: FEAT-BIL-03 D10. While BILLING_RENEWAL_ENABLED is false (the production default) this answers 409 RENEWAL_NOT_ACTIVE and creates nothing.
       requestBody:
         required: true
         content:
@@ -8113,6 +8115,7 @@ paths:
     post:
       operationId: receiveSepayNotification
       tags: [Billing]
+      description: FEAT-BIL-03 D9/D10. The deadline is judged on transactionDate (Vietnam local time, UTC+7); a missing, invalid or more than 10 minutes future value falls back to the receive time. A transfer made before the deadline pays the intent even when delivered late, including after the intent was marked EXPIRED. Duplicate ids are ignored. While renewal is closed every receipt is stored unmatched.
       security: [{ sepayKey: [] }]
       requestBody:
         required: true
@@ -14760,10 +14763,11 @@ components:
         content: { type: string }
         code: { type: [string, 'null'] }
         referenceCode: { type: [string, 'null'] }
+        transactionDate: { type: [string, 'null'], description: 'Bank transaction time, Vietnam local time without offset (YYYY-MM-DD HH:mm:ss).' }
     SepayReceipt:
       type: object
       additionalProperties: false
-      required: [sepay_id, amount_vnd, content, code, reference, received_at, intent_id, settled]
+      required: [sepay_id, amount_vnd, content, code, reference, received_at, transaction_date, transaction_date_fallback, intent_id, settled]
       properties:
         sepay_id: { type: string }
         amount_vnd: { type: integer, minimum: 0, maximum: 9007199254740991 }
@@ -14771,6 +14775,8 @@ components:
         code: { type: [string, 'null'] }
         reference: { type: [string, 'null'] }
         received_at: { type: string, format: date-time }
+        transaction_date: { type: [string, 'null'], format: date-time }
+        transaction_date_fallback: { type: boolean }
         intent_id: { type: [string, 'null'] }
         settled: { type: boolean }
     RenewalMatchRequest:

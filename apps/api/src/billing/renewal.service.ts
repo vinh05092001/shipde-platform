@@ -8,6 +8,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { RbacService } from '../rbac/rbac.service';
 import { assertLiveSession, BILLING_PERMISSION, type BillingActor } from './billing.service';
 import {
+  assertRenewalOpen,
   bankConfig,
   graceDays,
   paymentCode,
@@ -103,6 +104,7 @@ export class RenewalService {
   }
 
   plans(actor: BillingActor) {
+    assertRenewalOpen();
     return this.shop(actor, false, async (tx) =>
       (
         await tx.planPrice.findMany({
@@ -175,6 +177,7 @@ export class RenewalService {
   }
 
   create(actor: BillingActor, body: Record<string, unknown> | null) {
+    assertRenewalOpen();
     return this.shop(actor, true, async (tx, merchant_id) => {
       if (typeof body?.price_id !== 'string' || Object.keys(body).length !== 1) return invalid();
       await lockShop(tx, merchant_id);

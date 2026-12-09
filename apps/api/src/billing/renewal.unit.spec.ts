@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
+import { resolveBillingRenewalEnabled, validateConfig } from '@shipde/config';
 import {
+  assertRenewalOpen,
   authorizeSePay,
+  bankTransactionTime,
   extractCode,
   paymentCode,
   periodAfterPayment,
@@ -14,6 +17,9 @@ import { SepayService } from './sepay.service';
 import { renewalQr } from './renewal-qr';
 import { RenewalMaintenance } from './renewal-maintenance';
 import type { PrismaService } from '../prisma/prisma.service';
+import type { RbacService } from '../rbac/rbac.service';
+import { RenewalService } from './renewal.service';
+import type { BillingActor } from './billing.service';
 
 async function deliver(body: Record<string, unknown>, tx: Record<string, unknown>) {
   const db = { $transaction: (run: (client: typeof tx) => Promise<void>) => run(tx) };
@@ -156,5 +162,200 @@ describe('prepaid renewal', () => {
     assert.equal(priceTotal(106, 'VAT8'), 114);
     assert.equal(priceTotal(106, 'VAT10'), 117);
     assert.equal(priceTotal(106, 'KCT'), 106);
+  });
+});
+
+/** A transaction double for one webhook delivery that matches an intent. */
+function settlement(intent: { status: string; expires_at: Date }) {
+  const stored: Record<string, unknown>[] = [];
+  const writes: { model: string; data: Record<string, unknown> }[] = [];
+  const record = (model: string) => async (args: { data: Record<string, unknown> }) => {
+    writes.push({ model, data: args.data });
+    return args.data;
+  };
+  const tx = {
+    $queryRaw: async () => [],
+    billingBankTransaction: {
+      createMany: async (args: { data: Record<string, unknown> }) => {
+        stored.push(args.data);
+        return { count: 1 };
+      },
+      update: record('receipt'),
+    },
+    paymentIntent: {
+      findUnique: async () => ({ id: 'intent', merchant_id: 'shop' }),
+      findFirstOrThrow: async () => ({
+        id: 'intent',
+        merchant_id: 'shop',
+        amount_vnd: 100,
+        ...intent,
+        price: { plan_id: 'basic', term_months: 1 },
+      }),
+      update: record('intent'),
+    },
+    auditLog: { create: record('audit') },
+    shopSubscription: { findUnique: async () => null, upsert: async () => ({}) },
+  };
+  const statuses = () => writes.filter((w) => w.model === 'intent').map((w) => w.data.status);
+  return { tx, stored, statuses };
+}
+
+/** Vietnam wall-clock text for an instant, as SePay sends it. */
+const vnText = (at: Date) =>
+  new Date(+at + 7 * 3600000).toISOString().slice(0, 19).replace('T', ' ');
+
+describe('D9 bank transaction time decides the deadline', () => {
+  test('parses Vietnam local time explicitly as UTC+7 and rejects invalid or future values', () => {
+    const now = new Date('2026-12-09T10:00:00Z');
+    assert.equal(
+      bankTransactionTime('2026-12-09 16:59:59', now)?.toISOString(),
+      '2026-12-09T09:59:59.000Z'
+    );
+    // Up to 10 minutes of clock skew is accepted; more is treated as invalid.
+    assert.ok(bankTransactionTime('2026-12-09 17:10:00', now));
+    assert.equal(bankTransactionTime('2026-12-09 17:10:01', now), null);
+    assert.equal(bankTransactionTime('2027-01-01 00:00:00', now), null);
+    for (const bad of [
+      undefined,
+      null,
+      1765274400,
+      '',
+      '2026-02-30 10:00:00',
+      '2026-12-09 24:00:00',
+      '2026-12-09T09:00:00Z',
+      '09/12/2026 10:00:00',
+    ])
+      assert.equal(bankTransactionTime(bad, now), null, String(bad));
+  });
+
+  test('an on-time transfer whose webhook arrives after the deadline pays the intent', async () => {
+    const expires_at = new Date(Date.now() - 5 * 60000);
+    for (const status of ['PENDING', 'EXPIRED']) {
+      const run = settlement({ status, expires_at });
+      await deliver(
+        {
+          transferType: 'in',
+          content: 'SDABCDEFGH',
+          transactionDate: vnText(new Date(+expires_at - 60000)),
+        },
+        run.tx
+      );
+      assert.equal(run.stored[0]?.transaction_date_fallback, false);
+      assert.equal(
+        (run.stored[0]?.transaction_date as Date).toISOString(),
+        new Date(+expires_at - 60000).toISOString().replace(/\.\d{3}Z$/, '.000Z')
+      );
+      assert.deepEqual(run.statuses(), ['PAID'], status);
+    }
+  });
+
+  test('a transfer made after the deadline is not paid, as before', async () => {
+    const expires_at = new Date(Date.now() - 5 * 60000);
+    const run = settlement({ status: 'PENDING', expires_at });
+    await deliver(
+      {
+        transferType: 'in',
+        content: 'SDABCDEFGH',
+        transactionDate: vnText(new Date(+expires_at + 1000)),
+      },
+      run.tx
+    );
+    assert.deepEqual(run.statuses(), []);
+  });
+
+  test('a missing transactionDate falls back to the receive time and records the fallback', async () => {
+    const late = settlement({ status: 'PENDING', expires_at: new Date(Date.now() - 1000) });
+    await deliver({ transferType: 'in', content: 'SDABCDEFGH' }, late.tx);
+    assert.equal(late.stored[0]?.transaction_date, null);
+    assert.equal(late.stored[0]?.transaction_date_fallback, true);
+    assert.ok(late.stored[0]?.received_at instanceof Date);
+    assert.deepEqual(late.statuses(), []);
+    const open = settlement({ status: 'PENDING', expires_at: new Date(Date.now() + 60000) });
+    await deliver({ transferType: 'in', content: 'SDABCDEFGH' }, open.tx);
+    assert.deepEqual(open.statuses(), ['PAID']);
+  });
+
+  test('a future transactionDate is rejected and cannot rescue a late payment', async () => {
+    const expires_at = new Date(Date.now() - 1000);
+    const run = settlement({ status: 'EXPIRED', expires_at });
+    await deliver(
+      {
+        transferType: 'in',
+        content: 'SDABCDEFGH',
+        transactionDate: vnText(new Date(Date.now() + 3600000)),
+      },
+      run.tx
+    );
+    assert.equal(run.stored[0]?.transaction_date, null);
+    assert.equal(run.stored[0]?.transaction_date_fallback, true);
+    assert.deepEqual(run.statuses(), []);
+  });
+});
+
+describe('D10 renewal stays closed in production until opened', () => {
+  test('defaults off in production, on in development and test, explicit values win', () => {
+    assert.equal(resolveBillingRenewalEnabled({ NODE_ENV: 'production' }), false);
+    assert.equal(resolveBillingRenewalEnabled({ NODE_ENV: 'test' }), true);
+    assert.equal(resolveBillingRenewalEnabled({ NODE_ENV: 'development' }), true);
+    assert.equal(resolveBillingRenewalEnabled({}), true);
+    assert.equal(
+      resolveBillingRenewalEnabled({ NODE_ENV: 'production', BILLING_RENEWAL_ENABLED: 'true' }),
+      true
+    );
+    assert.equal(
+      resolveBillingRenewalEnabled({ NODE_ENV: 'test', BILLING_RENEWAL_ENABLED: 'false' }),
+      false
+    );
+    // Fail closed on a value the validator rejects.
+    assert.equal(
+      resolveBillingRenewalEnabled({ NODE_ENV: 'test', BILLING_RENEWAL_ENABLED: 'yes' }),
+      false
+    );
+    const env = {
+      NODE_ENV: 'test',
+      DATABASE_URL: 'postgresql://localhost:5432/unit',
+      S3_ACCESS_KEY: 'unit',
+      S3_SECRET_KEY: 'unit',
+    };
+    assert.equal(validateConfig(env).BILLING_RENEWAL_ENABLED, true);
+    assert.throws(
+      () => validateConfig({ ...env, BILLING_RENEWAL_ENABLED: '1' }),
+      (err: { invalidFields: string[] }) =>
+        err.invalidFields.some((f) => f.startsWith('BILLING_RENEWAL_ENABLED'))
+    );
+  });
+
+  test('plan list and payment intent creation answer RENEWAL_NOT_ACTIVE while closed', async () => {
+    const old = process.env.BILLING_RENEWAL_ENABLED;
+    process.env.BILLING_RENEWAL_ENABLED = 'false';
+    const db = {
+      $transaction: async () => assert.fail('a closed renewal must not open a transaction'),
+    };
+    const service = new RenewalService(db as unknown as PrismaService, {} as RbacService);
+    const actor = { userId: 'u', merchantId: 'm' } as BillingActor;
+    const closed = (err: { code?: string; getStatus?: () => number }) =>
+      err.code === 'RENEWAL_NOT_ACTIVE' && err.getStatus?.() === 409;
+    try {
+      assert.throws(() => assertRenewalOpen(), closed);
+      await assert.rejects(async () => service.plans(actor), closed);
+      await assert.rejects(async () => service.create(actor, { price_id: 'basic-1-VAT8' }), closed);
+    } finally {
+      if (old === undefined) delete process.env.BILLING_RENEWAL_ENABLED;
+      else process.env.BILLING_RENEWAL_ENABLED = old;
+    }
+  });
+
+  test('a receipt that arrives while renewal is closed is stored unmatched', async () => {
+    const old = process.env.BILLING_RENEWAL_ENABLED;
+    process.env.BILLING_RENEWAL_ENABLED = 'false';
+    try {
+      const run = settlement({ status: 'PENDING', expires_at: new Date(Date.now() + 60000) });
+      await deliver({ transferType: 'in', content: 'SDABCDEFGH' }, run.tx);
+      assert.equal(run.stored.length, 1);
+      assert.deepEqual(run.statuses(), []);
+    } finally {
+      if (old === undefined) delete process.env.BILLING_RENEWAL_ENABLED;
+      else process.env.BILLING_RENEWAL_ENABLED = old;
+    }
   });
 });

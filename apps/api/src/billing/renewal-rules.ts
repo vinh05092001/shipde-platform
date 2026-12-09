@@ -1,8 +1,10 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { resolveBillingRenewalEnabled } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
 
 const DAY = 86400000;
 const VIETNAM_OFFSET = 7 * 3600000;
+const MAX_CLOCK_SKEW = 10 * 60000;
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 
 export function paymentCode() {
@@ -68,4 +70,45 @@ export function bankConfig() {
       'Chưa cấu hình tài khoản nhận tiền'
     );
   return { bin, account, name };
+}
+
+/**
+ * D9. SePay sends transactionDate as Vietnam wall-clock time without an offset
+ * ("YYYY-MM-DD HH:mm:ss", Asia/Ho_Chi_Minh, UTC+7 all year). Returns the instant, or null when the
+ * value is missing, malformed, not a real calendar time, or more than 10 minutes ahead of `now`.
+ */
+export function bankTransactionTime(value: unknown, now: Date): Date | null {
+  if (typeof value !== 'string') return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})$/.exec(value);
+  if (!m) return null;
+  const [y, mo, d, h, mi, sec] = m.slice(1).map(Number) as [
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+  ];
+  const local = new Date(Date.UTC(y, mo - 1, d, h, mi, sec));
+  if (
+    local.getUTCFullYear() !== y ||
+    local.getUTCMonth() !== mo - 1 ||
+    local.getUTCDate() !== d ||
+    local.getUTCHours() !== h ||
+    local.getUTCMinutes() !== mi ||
+    local.getUTCSeconds() !== sec
+  )
+    return null;
+  const instant = new Date(+local - VIETNAM_OFFSET);
+  return +instant - +now > MAX_CLOCK_SKEW ? null : instant;
+}
+
+/** D10. Shop-facing renewal answers RENEWAL_NOT_ACTIVE until the operator opens it. */
+export function assertRenewalOpen(env: NodeJS.ProcessEnv = process.env) {
+  if (!resolveBillingRenewalEnabled(env))
+    throw new CanonicalApiException(
+      409,
+      'RENEWAL_NOT_ACTIVE',
+      'Chức năng gia hạn gói chưa mở. Vui lòng quay lại sau.'
+    );
 }

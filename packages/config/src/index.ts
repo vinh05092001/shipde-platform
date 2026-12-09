@@ -6,6 +6,8 @@ import { randomUUID } from 'node:crypto';
 import { attachmentDefaults, attachmentLimits } from './attachments.js';
 export { ATTACHMENT_DISALLOWED_EXTENSIONS } from './attachments.js';
 import { draftLimits } from './drafts.js';
+import { billingRenewalLimits } from './billing.js';
+export { resolveBillingRenewalEnabled } from './billing.js';
 import { serverLimits, type ServerLimits } from './server-limits.js';
 export {
   serverLimitDefaults,
@@ -92,6 +94,8 @@ export interface AppConfig {
   BULK_ACTION_MAX_ITEMS: number;
   /** Days a form draft lives from its latest save (FEAT-COM-08 D3). Default 7, bounded 1..90. */
   FORM_DRAFT_TTL_DAYS?: number;
+  /** FEAT-BIL-03 D10: prepaid renewal is open. Defaults to false in production, true otherwise. */
+  BILLING_RENEWAL_ENABLED?: boolean;
   /** FEAT-COM-09 D5/D6 validated notification delivery & retention configuration */
   NOTIFICATION_EMAIL_PROVIDER_MODE?: 'unconfigured' | 'smtp';
   NOTIFICATION_EMAIL_LOOKUP_SUPPORTED?: boolean;
@@ -463,6 +467,7 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
   }
   const attachmentConfig = attachmentLimits(rawEnv, invalidFields);
   const draftConfig = draftLimits(rawEnv, invalidFields);
+  const billingConfig = billingRenewalLimits(rawEnv, invalidFields);
   const SERVER_LIMITS = serverLimits(rawEnv, invalidFields);
   // --- FEAT-COM-03: Bulk action max items ---
   const bulkActionMaxItemsRaw = rawEnv.BULK_ACTION_MAX_ITEMS;
@@ -639,6 +644,7 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
     MALWARE_SCANNER_ENABLED,
     ...attachmentConfig,
     ...draftConfig,
+    ...billingConfig,
     SERVER_LIMITS,
     BULK_ACTION_MAX_ITEMS,
     NOTIFICATION_EMAIL_PROVIDER_MODE,

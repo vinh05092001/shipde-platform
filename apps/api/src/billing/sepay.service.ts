@@ -3,7 +3,14 @@ import type { BillingBankTransaction } from '@prisma/client';
 import { liveOperator, type Operator } from '../auth/shop-entitlements.service';
 import { isUuid } from '../orders/order-input';
 import { PrismaService } from '../prisma/prisma.service';
-import { bankConfig, extractCode, periodAfterPayment, transferDecision } from './renewal-rules';
+import {
+  bankConfig,
+  bankTransactionTime,
+  extractCode,
+  periodAfterPayment,
+  transferDecision,
+} from './renewal-rules';
+import { resolveBillingRenewalEnabled } from '@shipde/config';
 import { conflict, invalid, lockShop, missing, type Tx } from './renewal.service';
 
 type Payload = Record<string, unknown>;
@@ -34,16 +41,24 @@ export class SepayService {
     // A SePay integration can observe several accounts. Only the designated receiving account is ours.
     if (body.accountNumber !== bankConfig().account) return;
     const content = String(body.content);
+    // D9: the deadline is judged on the bank's own time. A missing, invalid or implausibly future
+    // value falls back to the receive time, and the fallback is recorded on the receipt.
+    const now = new Date();
+    const transaction_date = bankTransactionTime(body.transactionDate, now);
     const data = {
       sepay_id: String(body.id),
       amount_vnd: BigInt(Number(body.transferAmount)),
       content,
       reference: optionalText(body.referenceCode, 256),
       code: extractCode(optionalText(body.code, 128), content),
+      received_at: now,
+      transaction_date,
+      transaction_date_fallback: !transaction_date,
     };
     await this.db.$transaction(async (tx) => {
       const inserted = await tx.billingBankTransaction.createMany({ data, skipDuplicates: true });
-      if (!inserted.count || !data.code) return;
+      // D10: while renewal is closed every receipt stays unmatched for platform reconciliation.
+      if (!inserted.count || !data.code || !resolveBillingRenewalEnabled()) return;
       const target = await tx.paymentIntent.findUnique({
         where: { payment_code: data.code },
         select: { id: true, merchant_id: true },
@@ -98,7 +113,10 @@ export class SepayService {
 
   private async apply(
     tx: Tx,
-    receipt: Pick<BillingBankTransaction, 'sepay_id' | 'amount_vnd'>,
+    receipt: Pick<
+      BillingBankTransaction,
+      'sepay_id' | 'amount_vnd' | 'received_at' | 'transaction_date'
+    >,
     target: { id: string; merchant_id: string },
     manual?: { user: string; reason: string }
   ) {
@@ -110,8 +128,13 @@ export class SepayService {
       include: { price: true },
     });
     const now = new Date();
+    // D9: a transfer made before the deadline pays the intent even when its webhook arrives late,
+    // including after the expiry sweep has marked the intent EXPIRED.
+    const paidAt = receipt.transaction_date ?? receipt.received_at;
     if (
-      manual ? intent.status === 'PAID' : intent.status !== 'PENDING' || intent.expires_at <= now
+      manual
+        ? intent.status === 'PAID'
+        : !['PENDING', 'EXPIRED'].includes(intent.status) || intent.expires_at <= paidAt
     ) {
       if (manual) return conflict();
       return;
@@ -136,7 +159,11 @@ export class SepayService {
       data: {
         ...audit,
         action: paid ? 'PAYMENT_RECEIVED' : 'PAYMENT_MISMATCH',
-        new_value: { sepay_id: receipt.sepay_id, amount_vnd: Number(receipt.amount_vnd) },
+        new_value: {
+          sepay_id: receipt.sepay_id,
+          amount_vnd: Number(receipt.amount_vnd),
+          transaction_date: receipt.transaction_date?.toISOString() ?? null,
+        },
       },
     });
     if (!paid) {

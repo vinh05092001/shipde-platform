@@ -26,6 +26,25 @@ const outcomes = {
   EXPIRED: 'Yêu cầu đã hết hạn. Hãy tạo yêu cầu mới.',
 };
 
+/** A billing request that failed, with the canonical error code when the API sent one. */
+export class BillingRequestError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string | null
+  ) {
+    super('billing');
+  }
+}
+
+/** FEAT-BIL-03 D10: renewal is not open yet. No plan picker, no QR. */
+export function RenewalClosed() {
+  return (
+    <p role="status">
+      Chức năng gia hạn gói chưa mở. Bạn chưa cần chuyển khoản; vui lòng quay lại sau.
+    </p>
+  );
+}
+
 export function RenewalSummary({ overview }: { overview: RenewalOverview }) {
   const current = overview.current;
   return (
@@ -72,7 +91,7 @@ export function RenewalSummary({ overview }: { overview: RenewalOverview }) {
   );
 }
 
-async function requestBilling<T>(
+export async function requestBilling<T>(
   path: string,
   token: string,
   signal: AbortSignal | undefined,
@@ -90,12 +109,16 @@ async function requestBilling<T>(
     ...(price && { body: JSON.stringify({ price_id: price }) }),
   });
   let correlation = res.headers.get('x-correlation-id');
-  if (res.status === 401 && !correlation) {
-    const body = await res.json().catch(() => null);
-    correlation = typeof body?.meta?.correlation_id === 'string' ? body.meta.correlation_id : null;
-  }
+  const failure = res.ok ? null : await res.json().catch(() => null);
+  if (res.status === 401 && !correlation)
+    correlation =
+      typeof failure?.meta?.correlation_id === 'string' ? failure.meta.correlation_id : null;
   onStatus(res.status, correlation);
-  if (!res.ok) throw new Error('billing');
+  if (!res.ok)
+    throw new BillingRequestError(
+      res.status,
+      typeof failure?.error?.code === 'string' ? failure.error.code : null
+    );
   return (await res.json()).data;
 }
 
@@ -113,6 +136,7 @@ export function RenewalPanel({
   const [choice, setChoice] = useState('');
   const [error, setError] = useState('');
   const [denied, setDenied] = useState(false);
+  const [closed, setClosed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [qr, setQr] = useState('');
   const [copy, setCopy] = useState('');
@@ -132,12 +156,16 @@ export function RenewalPanel({
   useEffect(() => {
     const ctrl = new AbortController();
     Promise.all([
-      call<PrepaidOffer[]>('plans', ctrl.signal),
+      call<PrepaidOffer[]>('plans', ctrl.signal).catch((err: unknown) => {
+        if (err instanceof BillingRequestError && err.code === 'RENEWAL_NOT_ACTIVE') return null;
+        throw err;
+      }),
       call<RenewalOverview>('subscription', ctrl.signal),
     ])
       .then(([prices, summary]) => {
         if (ctrl.signal.aborted) return;
-        setOffers(prices);
+        setClosed(prices === null);
+        setOffers(prices ?? []);
         setOverview(summary);
         setIntent(summary.pending);
         setQr('');
@@ -151,7 +179,7 @@ export function RenewalPanel({
     return () => ctrl.abort();
   }, [call, reload]);
 
-  const pendingId = !denied && intent?.status === 'PENDING' ? intent.id : null;
+  const pendingId = !denied && !closed && intent?.status === 'PENDING' ? intent.id : null;
   const expiresAt = intent?.expires_at;
   useEffect(() => {
     if (!pendingId || !expiresAt) return;
@@ -198,7 +226,7 @@ export function RenewalPanel({
 
   const price = offers.find((p) => p.id === choice) ?? offers[0];
   async function pay() {
-    if (!price || sending.current || denied) return;
+    if (!price || sending.current || denied || closed) return;
     sending.current = true;
     setBusy(true);
     try {
@@ -207,7 +235,12 @@ export function RenewalPanel({
       setCopy('');
       setIntent(result);
       setError('');
-    } catch {
+    } catch (err) {
+      if (err instanceof BillingRequestError && err.code === 'RENEWAL_NOT_ACTIVE') {
+        setClosed(true);
+        setIntent(null);
+        return;
+      }
       setOverview(null);
       setError(
         'Chưa xác định được yêu cầu thanh toán. Tải lại để kiểm tra trước khi tạo yêu cầu khác.'
@@ -246,7 +279,9 @@ export function RenewalPanel({
           {overview && (
             <>
               <RenewalSummary overview={overview} />
-              {price && !pendingId ? (
+              {closed ? (
+                <RenewalClosed />
+              ) : price && !pendingId ? (
                 <div className="space-y-2">
                   <label htmlFor="renewal-price" className="block font-medium">
                     Gói và kỳ hạn
@@ -281,7 +316,7 @@ export function RenewalPanel({
               ) : (
                 !price && <p>Chưa có gói mở bán.</p>
               )}
-              {intent && (
+              {intent && !closed && (
                 <div className="space-y-2 border-t pt-3">
                   <p role="status" className="font-semibold">
                     {checkingDeadline
