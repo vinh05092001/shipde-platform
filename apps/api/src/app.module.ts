@@ -107,10 +107,12 @@ import { ReportsModule } from './reports/reports.module';
 import { ClaimSubmissionsModule } from './claim-submissions/claim-submissions.module';
 import { BillingModule } from './billing/billing.module';
 import { DetectionModule } from './exception-detection/detection.module';
+import { ObservabilityModule } from './observability/observability.module';
 
 @Module({
   imports: [
     PrismaModule,
+    ObservabilityModule,
     AuthModule,
     SessionModule,
     RbacModule,
