@@ -140,3 +140,7 @@ None. No database migrations, API routes, events, or queues are touched. The `sh
 ## Residual limitations
 
 - Docker binary is not installed on the local Windows execution environment; live container launch (`pnpm infra:up`) was verified via registry API contract and YAML syntax, and will execute in the GitHub Actions runner where Docker is available.
+
+### Follow-up: Docker Hub mirror during a cgr.dev outage (09/12)
+
+On 2026-12-09 `cgr.dev` still served manifests, but every layer blob redirect to its storage returned HTTP 403 `AccessDenied` (also for `chainguard/static`), so `infra:up` failed in CI on every branch. Chainguard publishes the same images under `docker.io/chainguard/`. `infra/docker/compose.yml` now pulls `docker.io/chainguard/minio` and `docker.io/chainguard/minio-client` at the **same** index digests (`sha256:d7c90699…` and `sha256:f0dd93b4…`), so the image content is byte-identical and `BR-INFRA-01` (digest pinning) still holds. Verified anonymously: both digests return HTTP 200 from `registry-1.docker.io`, and the minio layer blobs download (HTTP 206). Docker Hub's anonymous pull rate limit applies; switch back to `cgr.dev` if that becomes a problem.
