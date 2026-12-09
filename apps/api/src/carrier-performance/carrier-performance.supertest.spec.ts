@@ -1,10 +1,10 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import { Test } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import type { CarrierCodeEnum, RoleEnum, ShipmentStatusEnum } from '@prisma/client';
+import type { CarrierCodeEnum, Prisma, RoleEnum, ShipmentStatusEnum } from '@prisma/client';
 import type { CarrierPerformanceResponse } from '@shipde/contracts';
 import request from 'supertest';
 import { resolveAccessTokenSecret, signAccessToken } from '../auth/token.util';
@@ -24,7 +24,11 @@ let scoped: string;
 let accountant: string;
 let otherOwner: string;
 
-async function session(merchant: string, role: RoleEnum, warehouse_scopes: string[] = ['*']) {
+async function session(
+  merchant: string | null,
+  role: RoleEnum,
+  warehouse_scopes: string[] = ['*']
+) {
   const user = await db.user.create({
     data: {
       merchant_id: merchant,
@@ -36,17 +40,30 @@ async function session(merchant: string, role: RoleEnum, warehouse_scopes: strin
       warehouse_scopes,
     },
   });
+  return issueSession(user.id, merchant, role);
+}
+
+async function issueSession(userId: string, merchant: string | null, role: RoleEnum) {
   const sid = randomUUID();
   const { token } = signAccessToken(
-    { sub: user.id, sid, mid: merchant, role, st: 'ACTIVE' },
+    { sub: userId, sid, mid: merchant ?? undefined, role, st: 'ACTIVE' },
     resolveAccessTokenSecret(process.env.AUTH_TOKEN_SECRET),
     3600
   );
-  const { SessionService } = await import('../session/session.service.js');
-  await app
-    .get(SessionService)
-    .create({ sessionId: sid, userId: user.id, merchantId: merchant, token });
-  return { token, sid };
+  await db.deviceSession.create({
+    data: {
+      id: sid,
+      user_id: userId,
+      merchant_id: merchant,
+      ...(merchant === null && role === 'PLATFORM_ADMIN'
+        ? { auth_assurance: 'MFA', mfa_verified_at: new Date() }
+        : {}),
+      device_id: 'entitlement-fixture',
+      session_token_hash: createHash('sha256').update(token).digest('hex'),
+      expires_at: new Date(Date.now() + 3600000),
+    },
+  });
+  return { token, sid, userId };
 }
 
 async function warehouse(merchant: string, code: string) {
@@ -311,4 +328,211 @@ test('AC-DASH-02-05 no session, no permission, a body or a revoked session are r
   const res = await read(ended.token);
   denied(res, 401, 'SESSION_INVALID');
   assert.equal(res.body.error.next_action, 'LOGIN');
+});
+
+test('AC1–AC5 scoped report availability, live operator, version races and private history', async () => {
+  const admin = await session(null, 'PLATFORM_ADMIN');
+  const url = (id = shop) => `/api/v1/admin/shops/${id}/entitlements/carrier-performance`;
+  const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
+  const get = (token: string, id = shop) =>
+    request(app.getHttpServer()).get(url(id)).set(auth(token));
+  const put = (token: string, enabled: boolean, expected_version: number, id = shop) =>
+    request(app.getHttpServer())
+      .put(url(id))
+      .set(auth(token))
+      .set('x-correlation-id', randomUUID())
+      .send({ enabled, expected_version, reason: 'PLATFORM_REVIEW' });
+  const logQuery = { action: 'shop.entitlement_changed', entity_id: shop };
+  try {
+    const before = await carriers(scoped);
+    const unaffected = await carriers(otherOwner);
+    for (const id of [shop, other]) {
+      const res = await get(admin.token, id);
+      assert.equal(res.status, 200, res.text);
+      assert.deepEqual(res.body.data, {
+        merchant_id: id,
+        shop_name: 'Performance shop',
+        capability_id: 'CARRIER_PERFORMANCE_READ',
+        enabled: true,
+        source: 'default',
+        version: 0,
+      });
+    }
+    const bound = await session(shop, 'PLATFORM_ADMIN');
+    const custom = await session(shop, 'OPS_CSKH');
+    const permissions = await db.permission.findMany({ select: { id: true } });
+    const role = await db.role.create({
+      data: {
+        merchant_id: shop,
+        name: 'All tenant permissions',
+        permissions: { create: permissions.map((p) => ({ permission_id: p.id })) },
+      },
+    });
+    await db.user.update({ where: { id: custom.userId }, data: { custom_role_id: role.id } });
+    await db.supportAccessGrant.create({
+      data: {
+        merchant_id: shop,
+        purpose: 'SUPPORT_REQUEST',
+        granted_by: custom.userId,
+        granted_at: new Date(),
+        expires_at: new Date(Date.now() + 3600000),
+      },
+    });
+    for (const token of [owner, accountant, otherOwner, custom.token, bound.token]) {
+      for (const id of [shop, randomUUID()]) {
+        assert.equal((await get(token, id)).status, 403);
+        assert.equal((await put(token, false, 0, id)).status, 403);
+      }
+    }
+    assert.equal((await get(admin.token, randomUUID())).status, 404);
+    assert.equal((await read(admin.token)).status, 403);
+    const race = await Promise.all([put(admin.token, false, 0), put(admin.token, false, 0)]);
+    assert.deepEqual(race.map((r) => r.status).sort(), [200, 409]);
+    denied(await read(scoped, '?from=bad'), 403, 'FORBIDDEN');
+    denied(await read(owner).set('x-merchant-id', other), 403, 'FORBIDDEN');
+    assert.deepEqual(await carriers(otherOwner), unaffected);
+    assert.equal(
+      (await request(app.getHttpServer()).get('/api/v1/exceptions').set(auth(owner))).status,
+      200
+    );
+    const profile = await request(app.getHttpServer())
+      .patch('/api/v1/shops/profile')
+      .set(auth(owner))
+      .send({ entitlements: { CARRIER_PERFORMANCE_READ: true } });
+    assert.ok([200, 400].includes(profile.status));
+    denied(await read(owner), 403, 'FORBIDDEN');
+    assert.equal((await put(admin.token, true, 0)).status, 409);
+    const roleEdit = await request(app.getHttpServer())
+      .patch('/api/v1/roles/' + role.id)
+      .set(auth(owner))
+      .send({
+        name: 'Updated fixture role',
+        entitlements: { CARRIER_PERFORMANCE_READ: true },
+      });
+    assert.ok([200, 400].includes(roleEdit.status));
+    const after = await get(admin.token);
+    assert.equal(after.body.data.enabled, false);
+    assert.equal((await put(admin.token, false, after.body.data.version)).status, 200);
+    const [restore, staleRevoke] = await Promise.all([
+      put(admin.token, true, 1),
+      put(admin.token, false, 0),
+    ]);
+    assert.equal(restore.status, 200);
+    assert.equal(staleRevoke.status, 409);
+    assert.deepEqual(await carriers(scoped), before);
+    denied(await read(accountant), 403, 'FORBIDDEN');
+    const logs = await db.auditLog.findMany({ where: logQuery, orderBy: { created_at: 'asc' } });
+    assert.equal(logs.length, 2);
+    for (const [i, log] of logs.entries()) {
+      assert.equal(log.merchant_id, null);
+      assert.equal(log.user_id, admin.userId);
+      assert.equal(log.actor, admin.userId);
+      assert.equal(log.reason, 'PLATFORM_REVIEW');
+      assert.deepEqual(log.old_value, {
+        capability_id: 'CARRIER_PERFORMANCE_READ',
+        enabled: i === 0,
+        source: i === 0 ? 'default' : 'explicit',
+        version: i,
+      });
+      assert.deepEqual(log.new_value, {
+        capability_id: 'CARRIER_PERFORMANCE_READ',
+        enabled: i === 1,
+        source: 'explicit',
+        version: i + 1,
+        correlation_id: (log.new_value as { correlation_id: string }).correlation_id,
+      });
+      assert.match((log.new_value as { correlation_id: string }).correlation_id, /^[a-f\d-]{36}$/);
+    }
+    await assert.rejects(
+      db.auditLog.update({ where: { id: logs[0].id }, data: { reason: 'different' } })
+    );
+    await assert.rejects(db.auditLog.delete({ where: { id: logs[0].id } }));
+    // A duplicate audit UUID causes a real insert failure inside the production transaction.
+    let attempted = false;
+    const failingDb = {
+      $transaction: (run: (tx: Prisma.TransactionClient) => Promise<unknown>) =>
+        db.$transaction((tx) =>
+          run(
+            new Proxy(tx, {
+              get(target, key) {
+                if (key !== 'auditLog') return Reflect.get(target, key);
+                return {
+                  create: ({ data }: { data: Prisma.AuditLogUncheckedCreateInput }) => {
+                    attempted = true;
+                    return tx.auditLog.create({ data: { ...data, id: logs[0].id } });
+                  },
+                };
+              },
+            })
+          )
+        ),
+    };
+    const { ShopEntitlementsService } = await import('../auth/shop-entitlements.service.js');
+    await assert.rejects(
+      new ShopEntitlementsService(failingDb as unknown as PrismaService).execute(
+        shop,
+        {
+          sessionId: admin.sid,
+          userId: admin.userId,
+          sessionTokenHash: createHash('sha256').update(admin.token).digest('hex'),
+        },
+        randomUUID(),
+        { raw: { enabled: false, expected_version: 2, reason: 'SHOP_REQUEST' } }
+      )
+    );
+    assert.equal(attempted, true);
+    assert.equal((await get(admin.token)).body.data.version, 2);
+    assert.equal(await db.auditLog.count({ where: logQuery }), 2);
+    const history = await request(app.getHttpServer()).get('/api/v1/audit-logs').set(auth(owner));
+    assert.equal(history.status, 200);
+    for (const log of logs) assert.ok(!history.text.includes(log.id));
+    await db.deviceSession.update({ where: { id: admin.sid }, data: { is_revoked: true } });
+    assert.equal((await get(admin.token)).status, 401);
+    assert.equal((await put(admin.token, false, 2)).status, 401);
+  } finally {
+    await db.user.delete({ where: { id: admin.userId } });
+  }
+});
+
+test('AC1 registration and admin provisioning inherit access at version zero', async () => {
+  const admin = await session(null, 'PLATFORM_ADMIN');
+  const ids: string[] = [];
+  try {
+    for (const path of ['/admin/shops', '/auth/register']) {
+      const signup = path === '/auth/register';
+      const create = await request(app.getHttpServer())
+        .post(path)
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({
+          merchant_name: 'Entitlement fixture',
+          full_name: 'Fixture owner',
+          email: `${randomUUID()}@example.invalid`,
+          password: randomUUID(),
+          ...(signup && { terms_accepted: true, terms_version: '2026.1' }),
+        });
+      assert.equal(create.status, 201, create.body?.error?.code);
+      const d = create.body.data;
+      const id = signup ? d.merchant_id : d.merchant.id;
+      ids.push(id);
+      const state = await request(app.getHttpServer())
+        .get(`/api/v1/admin/shops/${id}/entitlements/carrier-performance`)
+        .set('Authorization', `Bearer ${admin.token}`);
+      assert.deepEqual(
+        [state.status, state.body.data?.source, state.body.data?.version, state.body.data?.enabled],
+        [200, 'default', 0, true]
+      );
+      const ownerSession = await issueSession(signup ? d.user_id : d.user.id, id, 'OWNER');
+      const res = await read(ownerSession.token);
+      if (signup) {
+        assert.ok([401, 403].includes(res.status));
+        assert.equal(res.body.data, undefined);
+      } else {
+        assert.equal(res.status, 200);
+        assert.deepEqual(res.body.data.carriers, []);
+      }
+    }
+  } finally {
+    await db.merchant.deleteMany({ where: { id: { in: ids } } });
+    await db.user.delete({ where: { id: admin.userId } });
+  }
 });
