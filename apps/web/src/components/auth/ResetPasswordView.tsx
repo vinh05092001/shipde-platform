@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { stripResetTokenFromAddressBar } from './reset-token-url';
 import { Lock, AlertCircle, CheckCircle2, Loader2, Eye, EyeOff, ChevronLeft } from 'lucide-react';
 
 interface Props {
@@ -66,7 +67,12 @@ export const ResetPasswordView: React.FC<Props> = ({ onBackToLogin }) => {
   const { verifyResetToken, resetPassword } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const tokenFromUrl = searchParams.get('token') || '';
+  // Read once: the token stays in memory after it is removed from the address bar below.
+  const [tokenFromUrl] = useState(() => searchParams.get('token') || '');
+
+  useEffect(() => {
+    if (tokenFromUrl) stripResetTokenFromAddressBar(window);
+  }, [tokenFromUrl]);
 
   const [state, setState] = useState<ResetPasswordState>('VERIFYING');
   const [password, setPassword] = useState('');

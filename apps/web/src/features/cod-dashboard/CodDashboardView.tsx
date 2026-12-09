@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useCallback, useState } from 'react';
-import { AlertTriangle } from 'lucide-react';
+import React, { useCallback, useRef, useState } from 'react';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { AlertTriangle, CalendarDays } from 'lucide-react';
 import {
   CorrelationId,
   ErrorPanel,
@@ -34,6 +35,7 @@ export function CodDashboardView({
   onSessionInvalid: (session: LedgerSession, correlationId: string | null) => void;
 }) {
   // Inputs show the user's edits over the answered window, so the server default fills them (D10).
+  const fromInput = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState<Draft>(UNTOUCHED);
   // Back/Forward restore the query from the URL, so the inputs drop their edits.
   const clearDraft = useCallback(() => setDraft(UNTOUCHED), []);
@@ -73,7 +75,7 @@ export function CodDashboardView({
   );
 
   return (
-    <div className="space-y-6">
+    <div className="console-stack">
       <form
         className="flex flex-wrap items-end gap-3"
         aria-label="Khoảng ngày giao và hãng"
@@ -82,16 +84,17 @@ export function CodDashboardView({
           apply({ from, to, carrier });
         }}
       >
-        <label className="flex flex-col gap-1 text-sm font-semibold">
+        <label className="flex flex-col gap-1 console-label">
           Giao từ ngày
           <input
             type="date"
             className="modern-input"
+            ref={fromInput}
             value={from}
             onChange={(event) => setDraft({ ...draft, from: event.target.value })}
           />
         </label>
-        <label className="flex flex-col gap-1 text-sm font-semibold">
+        <label className="flex flex-col gap-1 console-label">
           Đến ngày
           <input
             type="date"
@@ -100,7 +103,7 @@ export function CodDashboardView({
             onChange={(event) => setDraft({ ...draft, to: event.target.value })}
           />
         </label>
-        <label className="flex flex-col gap-1 text-sm font-semibold">
+        <label className="flex flex-col gap-1 console-label">
           Hãng vận chuyển
           <select
             className="modern-input"
@@ -134,8 +137,12 @@ export function CodDashboardView({
       {loading ? (
         <LoadingPanel label="Đang tải bảng điều khiển COD" />
       ) : error?.kind === 'validation' ? (
-        <section role="alert" data-testid="state-validation" className="modern-card space-y-3 p-6">
-          <h2 className="flex items-center gap-2 font-semibold">
+        <section
+          role="alert"
+          data-testid="state-validation"
+          className="modern-card console-card-pad space-y-3"
+        >
+          <h2 className="flex items-center gap-2 console-card-title">
             <AlertTriangle aria-hidden="true" className="h-5 w-5 text-(--status-warn-text)" />
             Không áp dụng được khoảng ngày
           </h2>
@@ -160,17 +167,26 @@ export function CodDashboardView({
             &quot;Xem sổ COD&quot; mở toàn bộ sổ của hãng, không giới hạn theo khoảng ngày này.
           </p>
           {dashboard.totals.shipment_count === 0 ? (
-            <section data-testid="state-empty" className="modern-card space-y-3 p-6 text-center">
-              <h2 className="font-semibold">Không có vận đơn COD nào đã giao trong khoảng này</h2>
-              <p className="text-sm text-(--text-secondary)">
-                Hãy chọn khoảng ngày khác hoặc bỏ lọc hãng.
-              </p>
-              {(query.from || query.to || query.carrier) && (
-                <button type="button" className="btn-secondary" onClick={resetWindow}>
+            <EmptyState
+              icon={CalendarDays}
+              testId="state-empty"
+              title="Không có đơn COD đã giao trong kỳ"
+              description="Hãy chọn khoảng ngày khác hoặc bỏ lọc hãng."
+            >
+              {query.from || query.to || query.carrier ? (
+                <button type="button" className="btn-primary" onClick={resetWindow}>
                   Dùng khoảng mặc định
                 </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={() => fromInput.current?.focus()}
+                >
+                  Chọn khoảng ngày
+                </button>
               )}
-            </section>
+            </EmptyState>
           ) : (
             <CodDashboardFigures dashboard={dashboard} />
           )}

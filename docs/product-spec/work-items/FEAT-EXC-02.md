@@ -234,3 +234,7 @@ The workbox stays empty in production until FEAT-EXC-01 creates cases, and faile
 - Empty filtered results give the operator one clear next action. The existing 390px filter layout and keyboard-scrollable results table remain available.
 - The lower and upper range labels stay visible after values are entered. Urgency and waybill text do not wrap within the scrollable table.
 - Local evidence. The new history assertion failed before the implementation and passed afterward. Chromium passed 25 interaction cases and 8 production-route cases at 1440 and 390 pixels. The production cases verify Axe, Back, Forward, reload and the first post-reload query. The filter unit suite passed 7 cases.
+
+## Workbox carrier filter browser coverage
+
+Locate the carrier filter by its exact combobox name in the populated workbox scenario. The integrated console also has links with a longer carrier performance label, so the filter action identifies the intended form control before asserting the empty result.

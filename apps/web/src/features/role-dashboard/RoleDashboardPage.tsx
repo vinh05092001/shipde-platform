@@ -21,7 +21,7 @@ export function RoleDashboardPage() {
   if (isHydrating) return null;
 
   return (
-    <main className="mx-auto max-w-7xl space-y-4 px-4 py-5 sm:px-6 sm:py-6">
+    <main className="console-page console-stack">
       {token ? (
         // Remounted on token change so another session or tenant never sees prior counts.
         // The panel owns the header row so it can carry filters, updated-at and refresh.
