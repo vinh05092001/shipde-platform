@@ -1,3 +1,4 @@
 # FEAT-ADM-05 Platform admin shop lifecycle and the new-work guard
 bun test ./src/shop-lifecycle/shop-lifecycle.unit.spec.ts
 bun test --timeout 60000 ./src/shop-lifecycle/shop-lifecycle.supertest.spec.ts
+bun test --timeout 60000 ./src/shop-lifecycle/shop-lifecycle-login-race.supertest.spec.ts

@@ -13,13 +13,17 @@
 | Reuse Decision | IN_REPO — AdminAuthGuard, SessionGuard, AuditLog and the FEAT-ADM-04 write pattern (row lock, expected_version, audit in the same transaction) |
 | Assigned author | Claude, wave 4 of the 2026-12-09 platform admin delivery |
 | Reviewer | Independent cross-family reviewer |
-| Allowed paths | prisma/schema.prisma, prisma/migrations/*feat_adm_05_shop_lifecycle/, apps/api/src/shop-lifecycle/, apps/api/src/app.module.ts, apps/api/src/session/session.guard.ts, apps/api/src/session/session.service.ts, apps/api/src/auth/auth.service.ts, apps/api/src/users/me.service.ts, apps/api/src/shipment-drafts/shipment-drafts.controller.ts, apps/api/src/shipment-create/shipment-create.controller.ts, apps/api/src/shipment-update/shipment-update.controller.ts, apps/api/src/shipment-waybill-link/waybill-link.controller.ts, apps/api/src/shipment-cancel/shipment-cancel.controller.ts, apps/api/src/orders/orders.controller.ts, apps/api/src/source-order-imports/source-order-imports.controller.ts, apps/api/src/quotes/live-quotes.controller.ts, apps/api/src/quotes/quote-comparison.controller.ts, apps/api/src/quotes/routing-decision.controller.ts, apps/api/src/quotes/live-quotes-normalization.http.unit.spec.ts, apps/api/src/quote-snapshots/quote-snapshots.controller.ts, apps/api/src/pickup-requests/pickup-requests.controller.ts, apps/api/src/carrier-accounts/carrier-accounts.controller.ts, apps/api/test-manifest/1010-shop-lifecycle.txt, docs/product-spec/contracts/openapi.yaml, packages/contracts/src/, docs/product-spec/docs/01-product/MASTER-FEATURE-CATALOG.md (catalog row), docs/product-spec/docs/00-control/TRACEABILITY.md (trace row), apps/web/src/app/admin/shops/, apps/web/src/features/shop-lifecycle/, apps/web/src/components/shell/AppShell.tsx, apps/web/e2e/shop-lifecycle.interactions.spec.ts, this item and its register row |
+| Allowed paths | prisma/schema.prisma, prisma/migrations/*feat_adm_05_shop_lifecycle/, apps/api/src/shop-lifecycle/, apps/api/src/app.module.ts, apps/api/src/session/session.guard.ts, apps/api/src/session/session.service.ts, apps/api/src/auth/auth.service.ts, apps/api/src/auth/login-reset-race.unit.spec.ts, apps/api/src/auth/totp.util.spec.ts, apps/api/src/users/me.service.ts, apps/api/src/shipment-drafts/shipment-drafts.controller.ts, apps/api/src/shipment-create/shipment-create.controller.ts, apps/api/src/shipment-update/shipment-update.controller.ts, apps/api/src/shipment-waybill-link/waybill-link.controller.ts, apps/api/src/shipment-cancel/shipment-cancel.controller.ts, apps/api/src/orders/orders.controller.ts, apps/api/src/source-order-imports/source-order-imports.controller.ts, apps/api/src/quotes/live-quotes.controller.ts, apps/api/src/quotes/quote-comparison.controller.ts, apps/api/src/quotes/routing-decision.controller.ts, apps/api/src/quotes/live-quotes-normalization.http.unit.spec.ts, apps/api/src/quote-snapshots/quote-snapshots.controller.ts, apps/api/src/pickup-requests/pickup-requests.controller.ts, apps/api/src/carrier-accounts/carrier-accounts.controller.ts, apps/api/test-manifest/1010-shop-lifecycle.txt, docs/product-spec/contracts/openapi.yaml, packages/contracts/src/, docs/product-spec/docs/01-product/MASTER-FEATURE-CATALOG.md (catalog row), docs/product-spec/docs/00-control/TRACEABILITY.md (trace row), apps/web/src/app/admin/shops/, apps/web/src/features/shop-lifecycle/, apps/web/src/components/shell/AppShell.tsx, apps/web/e2e/shop-lifecycle.interactions.spec.ts, this item and its register row |
 
 ## Business outcome
 
 A Ship Dễ platform admin can restrict, suspend, close and reopen a shop from `/admin/shops/[id]/lifecycle`. Each change needs a reason code and a note, is checked against the version the admin saw, and leaves an immutable history row. A shop that is not ACTIVE sees a banner in its console. RESTRICTED and SUSPENDED shops cannot start new shipping work, but tracking, carrier webhooks, statements, bank reconciliation, open claims and returns, reads and COD export keep running. A CLOSED shop keeps only its owner, for reads and export.
 
 The web slice uses `feat/feat-adm-05-shop-lifecycle-web-0912`, stacked on the API branch.
+
+## Source requirements
+
+FEAT-ADM-05 follows D1 and D2 of `shipde-ops/security-1208/admin-capabilities-spec.md`. FEAT-AUTH-06 scopes device listing and revocation to the authenticated user and shop. FEAT-AUTH-05 supplies the platform MFA session requirement. The review repair starts at `5962a2b3a55dad6b4aa27288720ba49445b9b3bd` on the API branch.
 
 ## Decisions
 
@@ -32,6 +36,11 @@ Binding: D1 (lifecycle) and D2 (change control) of `shipde-ops/security-1208/adm
 5. **L5 — CLOSED in the session path.** SessionGuard reads the shop state and user role with the session row (one join, no extra query). In a CLOSED shop, a non-owner is refused on every request except logout (403 `SHOP_CLOSED`). The owner keeps GET/HEAD, export creation, its own auth routes and its sessions; other writes get 403 `SHOP_CLOSED`. Password, OTP and MFA logins share `createLoginSessionAndResponse`, which refuses non-owners of a CLOSED shop with 403 `SHOP_CLOSED` before any session row is written. Sessions are not revoked on close, so a reopen restores access.
 6. **L6 — History.** History rows are platform audit rows (`merchant_id` null, `action` `shop.lifecycle_changed`, `entity_type` `shop_lifecycle`). They hold the old and new state and version, the note and the correlation id, and the reason code is in `reason`. A trigger refuses UPDATE and DELETE. The GET returns the newest 20. The shop only sees the banner (D2).
 7. **L7 — Command.** The body is exactly `{state, expected_version, reason, note}`. The note is trimmed and must be 1–500 characters. REOPEN is only valid for a move to ACTIVE. Repeating the current state at the current version changes nothing and writes no history.
+8. **L8 — Staff sign-out after closure.** The policy allows POST to the plain logout paths, GET on the session collection and DELETE on the authenticated session ID. A CLOSED-shop staff member sees only the current device. Other device IDs, bulk revocation, heartbeat and shop data stay blocked.
+9. **L9 — Login during closure.** Each shop session issuer locks the merchant FOR SHARE before locking the user. The lock covers the lifecycle decision, device insert and commit. A waiting staff login sees a committed closure and receives SHOP_CLOSED. Password login still rechecks the verified hash under the user lock.
+10. **L10 — History identity.** New audit rows use PostgreSQL's canonical shop UUID. The lookup also accepts mixed-case keys in existing immutable history.
+11. **L11 — Read assurance.** The service checks MFA assurance and verification time before reading lifecycle data. Writes repeat the same check under the operator lock.
+12. **L12 — Migration history fields.** The history schema accepts null for previous state, reason, note and actor. Non-null state and reason use the existing enums.
 
 ## Status mapping (migration 20261209100000_feat_adm_05_shop_lifecycle)
 
@@ -80,10 +89,13 @@ Not part of D1's new-work list. In a CLOSED shop, L5 still blocks all of them ex
 | AC-ADM-05-01 | Only an active, shopless PLATFORM_ADMIN with an MFA session can read or change the lifecycle. Shop roles, shop-bound admins, suspended admins and invalid sessions get 401 or 403. A read or change without MFA gets 403 MFA_REQUIRED. | Unit and PostgreSQL supertest |
 | AC-ADM-05-02 | A change locks the shop row, checks expected_version (409 VERSION_CONFLICT), and writes the state, the status mirror and an immutable audit row in one transaction. Two racing writers produce one 200 and one 409. A replay changes nothing. Invalid bodies get 400. | Unit and PostgreSQL supertest |
 | AC-ADM-05-03 | RESTRICTED and SUSPENDED shops get 403 SHOP_RESTRICTED with a Vietnamese message on every guarded route, and reads keep working. ACTIVE shops pass. | Guard matrix and route metadata unit tests, supertest on pickup create and /me |
-| AC-ADM-05-04 | In a CLOSED shop, non-owners are refused at login and on every request (SHOP_CLOSED). The owner keeps reads, export and its own sessions. | Policy unit tests, supertest on login, /me and pickup create |
+| AC-ADM-05-04 | In a CLOSED shop, non-owners are refused at login and on shop routes (SHOP_CLOSED). They retain self sign-out under AC-ADM-05-08. The owner keeps reads, export and its own sessions. | Policy unit tests, supertest on login, /me and pickup create |
 | AC-ADM-05-05 | Existing `merchants.status` values map as documented, and readers that compare it to "active" keep their behaviour. | Migration replay on PostgreSQL 16 and the admin finance supertest |
 | AC-ADM-05-06 | `/admin/shops` and the lifecycle panel show the state badge. A change needs a state, reason and note; SUSPENDED and CLOSED also need the shop code typed. Conflict, refusal, MFA, failure and unknown outcomes stay distinct. | Playwright interaction tests |
 | AC-ADM-05-07 | The shop console shows a banner for RESTRICTED, SUSPENDED or CLOSED, read from /me. | Playwright interaction test |
+| AC-ADM-05-08 | CLOSED staff can discover and revoke the current session. Another device on the same account stays hidden and active. The revoked token receives 401. | Policy matrix and two-device session supertest |
+| AC-ADM-05-09 | Password and OTP logins overlapping closure wait for the merchant lock. After closure commits they return 403 SHOP_CLOSED and leave zero sessions. | PostgreSQL lock observation and HTTP assertions for both login methods |
+| AC-ADM-05-10 | An uppercase PUT returns its history immediately. GET through either UUID casing returns the same history, including previously stored uppercase keys. | Audit key unit assertion and PostgreSQL PUT/GET supertest |
 
 ## UI states
 
@@ -95,7 +107,8 @@ Not part of D1's new-work list. In a CLOSED shop, L5 still blocks all of them ex
 - apps/api/src/shop-lifecycle/shop-lifecycle.guard.ts
 - apps/api/src/shop-lifecycle/shop-lifecycle.service.ts, shop-lifecycle.module.ts
 - apps/api/src/session/session.guard.ts (CLOSED), apps/api/src/auth/auth.service.ts (login refusal)
-- `apps/api/src/shop-lifecycle/shop-lifecycle.supertest.spec.ts:203` (CLOSED-shop owner and staff coverage)
+- `apps/api/src/shop-lifecycle/shop-lifecycle.supertest.spec.ts:227` (CLOSED-shop owner and staff coverage)
+- `apps/api/src/shop-lifecycle/shop-lifecycle-login-race.supertest.spec.ts` (password and OTP issuance during closure)
 - apps/web/src/app/admin/shops/[id]/lifecycle/page.tsx, apps/web/src/components/shell/AppShell.tsx
 
 ## Verification
@@ -106,6 +119,16 @@ Not part of D1's new-work list. In a CLOSED shop, L5 still blocks all of them ex
 - `bun run test:interactions shop-lifecycle.interactions` (apps/web)
 
 ## Verify & RED
+
+| Review criterion | Before repair at 5962a2b3a | Local verification after repair |
+|---|---|---|
+| AC-ADM-05-08, staff sign-out | The policy and HTTP tests received 403 on the session list. | Lifecycle unit and PostgreSQL supertests passed. The list contained one current device, DELETE on another device returned SHOP_CLOSED, and the revoked token returned 401. |
+| AC-ADM-05-09, login during closure | The PostgreSQL race returned 200 for both password and OTP. | `bun test --timeout 60000 ./src/shop-lifecycle/shop-lifecycle-login-race.supertest.spec.ts` passed both methods on PostgreSQL 16. Each waited on the closing transaction and returned 403 with zero device rows. |
+| AC-ADM-05-10, history | The unit captured an uppercase text key and the uppercase PUT returned empty history. | The unit captured the canonical key. PostgreSQL returned matching histories for uppercase and lowercase IDs and found an older uppercase audit row. |
+| AC-ADM-05-01, MFA | A direct service read with password assurance returned 200. | The service unit and HTTP tests returned 403 MFA_REQUIRED for reads and writes. |
+| L12, null fields | The history schema used OpenAPI 3.0 nullable annotations. | Draft 2020-12 validation accepted nulls and valid enum values and rejected unknown enum values. Contract generation and drift verification passed. |
+
+The lifecycle, session, password-reset race and MFA unit suites passed (90 tests). The lifecycle PostgreSQL suites passed (5 tests), as did the FEAT-AUTH-03 login supertest. Both API typechecks, API oxlint, documentation validation, strict Work Item validation and repository formatting passed.
 
 - From `apps/api`, run `bun test --timeout 60000 ./src/shop-lifecycle/shop-lifecycle.supertest.spec.ts` against a migrated test database.
 - Hosted API test run 48210602275 returned `429` on the CLOSED-shop login assertion because the test app did not resolve the synthetic client IP. The fixture now uses a trusted local test proxy so the login assertion reaches the lifecycle policy and still requires `403 SHOP_CLOSED`.

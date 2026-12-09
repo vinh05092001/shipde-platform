@@ -15,7 +15,7 @@ import {
   buildNotificationOutboxKey,
 } from '@shipde/contracts';
 import { OutboxStatusEnum } from '@prisma/client';
-import type { Prisma } from '@prisma/client';
+import type { Merchant, Prisma, User } from '@prisma/client';
 import {
   Injectable,
   Inject,
@@ -37,6 +37,11 @@ import { RoleEnum } from '@prisma/client';
 import { AdminCreateShopDto, AdminListShopsQuery, AdminCreatedShopResult } from './admin-shops.dto';
 
 export type { AdminCreateShopDto, AdminListShopsQuery, AdminCreatedShopResult };
+
+type LoginMerchant = Pick<
+  Merchant,
+  'id' | 'name' | 'code' | 'status' | 'lifecycle_state' | 'created_at'
+>;
 
 export interface RegisterDto {
   merchant_name: string;
@@ -1708,7 +1713,7 @@ export class AuthService {
     const tokenRecord = await this.prisma.verificationToken.findFirst({
       where: { identifier: normalized.stored, channel, purpose: 'LOGIN' },
       orderBy: { created_at: 'desc' },
-      include: { user: { include: { merchant: true } } },
+      include: { user: true },
     });
 
     if (!tokenRecord) {
@@ -1837,13 +1842,7 @@ export class AuthService {
     // OWNER and PLATFORM_ADMIN never get a session without MFA (AC-AUTH-05-12).
     if (isMfaRequiredRole(otpUser.role)) this.throwMfaEnrollmentRequired(otpUser);
 
-    return this.createLoginSessionAndResponse(
-      tokenRecord.user,
-      false,
-      clientIp,
-      correlationId,
-      'AUTH_LOGIN_OTP_SUCCESS'
-    );
+    return this.createPrimaryLoginSession(otpUser, 'OTP', false, clientIp, correlationId);
   }
 
   /**
@@ -1946,7 +1945,6 @@ export class AuthService {
           ...(normalized.phone ? [{ phone: normalized.phone }] : []),
         ],
       },
-      include: { merchant: true },
     });
 
     const passwordMatches = user
@@ -1990,14 +1988,42 @@ export class AuthService {
     // OWNER and PLATFORM_ADMIN never get a session without MFA (AC-AUTH-05-12).
     if (isMfaRequiredRole(user.role)) this.throwMfaEnrollmentRequired(user);
 
-    // Prior P1 #17: the password was checked outside any transaction. Lock the user row and
-    // re-check that the hash (and status) are still the ones verified, then create the session in
-    // the same transaction. A reset that committed first is seen here; one that commits later
-    // waits for this lock and then revokes the new session with every other ACTIVE one.
+    return this.createPrimaryLoginSession(
+      user,
+      'PASSWORD',
+      dto.remember_device === true,
+      clientIp,
+      correlationId
+    );
+  }
+
+  private async lockLoginMerchant(tx: Prisma.TransactionClient, merchantId: string | null) {
+    if (merchantId === null) return null;
+    const [merchant] = await tx.$queryRaw<LoginMerchant[]>`
+      SELECT id, name, code, status, lifecycle_state, created_at FROM merchants
+      WHERE id = ${merchantId}::uuid FOR SHARE`;
+    return merchant ?? null;
+  }
+
+  private createPrimaryLoginSession(
+    user: User,
+    method: 'OTP' | 'PASSWORD',
+    rememberDevice: boolean,
+    clientIp: string,
+    correlationId: string
+  ) {
     return this.prisma.$transaction(async (tx) => {
+      // Closure and credential changes serialize with session issuance in merchant → user order.
+      const merchant = await this.lockLoginMerchant(tx, user.merchant_id);
       const [locked] = await tx.$queryRaw<{ password_hash: string | null; status: string }[]>`
-        SELECT password_hash, status FROM users WHERE id = ${user.id}::uuid FOR UPDATE`;
-      if (!locked || locked.password_hash !== user.password_hash || locked.status !== user.status) {
+        SELECT password_hash, status FROM users WHERE id = ${user.id}::uuid
+        AND merchant_id IS NOT DISTINCT FROM ${user.merchant_id}::uuid AND role = ${user.role}::"RoleEnum" FOR UPDATE`;
+      if (
+        (user.merchant_id !== null && !merchant) ||
+        !locked ||
+        locked.status !== user.status ||
+        (method === 'PASSWORD' && locked.password_hash !== user.password_hash)
+      ) {
         throw new CanonicalApiException(
           HttpStatus.UNAUTHORIZED,
           'INVALID_CREDENTIALS',
@@ -2007,11 +2033,11 @@ export class AuthService {
         );
       }
       return this.createLoginSessionAndResponse(
-        user,
-        dto.remember_device === true,
+        { ...user, merchant },
+        rememberDevice,
         clientIp,
         correlationId,
-        'AUTH_LOGIN_SUCCESS',
+        method === 'OTP' ? 'AUTH_LOGIN_OTP_SUCCESS' : 'AUTH_LOGIN_SUCCESS',
         'PASSWORD',
         null,
         tx
@@ -2221,33 +2247,14 @@ export class AuthService {
    * canonical AUTHENTICATED response (CD-1..2).
    */
   private async createLoginSessionAndResponse(
-    user: {
-      id: string;
-      merchant_id: string | null;
-      full_name: string;
-      email: string | null;
-      phone: string | null;
-      role: RoleEnum;
-      status: string;
-      email_verified_at: Date | null;
-      phone_verified_at: Date | null;
-      created_at: Date;
-      merchant: {
-        id: string;
-        name: string;
-        code: string;
-        status: string;
-        lifecycle_state?: string;
-        created_at: Date;
-      } | null;
-    },
+    user: User & { merchant: LoginMerchant | null },
     rememberDevice: boolean,
     clientIp: string,
     correlationId: string,
     auditAction: 'AUTH_LOGIN_SUCCESS' | 'AUTH_LOGIN_OTP_SUCCESS' | 'AUTH_MFA_CHALLENGE_SUCCEEDED',
-    authAssurance: 'PASSWORD' | 'MFA' = 'PASSWORD',
-    mfaVerifiedAt: Date | null = null,
-    tx?: Prisma.TransactionClient
+    authAssurance: 'PASSWORD' | 'MFA',
+    mfaVerifiedAt: Date | null,
+    tx: Prisma.TransactionClient
   ) {
     const ttlSeconds = this.config?.AUTH_TOKEN_TTL_SECONDS ?? 43200;
     const merchant = user.merchant;
@@ -2278,7 +2285,7 @@ export class AuthService {
       ttlSeconds
     );
 
-    const session = await (tx ?? this.prisma).deviceSession.create({
+    const session = await tx.deviceSession.create({
       data: {
         id: sessionId,
         user_id: user.id,
@@ -2791,7 +2798,11 @@ export class AuthService {
     };
     const result = await this.prisma.$transaction(async (tx) => {
       // Reset and suspension lock the same user before touching factors or sessions.
-      if (!(await this.lockActiveMfaUser(tx, userId, merchantId))) {
+      const merchant = await this.lockLoginMerchant(tx, merchantId);
+      if (
+        (merchantId !== null && !merchant) ||
+        !(await this.lockActiveMfaUser(tx, userId, merchantId))
+      ) {
         throw new CanonicalApiException(
           HttpStatus.UNAUTHORIZED,
           'UNAUTHENTICATED',
@@ -2811,7 +2822,7 @@ export class AuthService {
       const factor = await tx.mfaFactor.findFirst({
         where: { ...scope, status: 'PENDING', type: 'TOTP' },
         orderBy: { created_at: 'desc' },
-        include: { user: { include: { merchant: true } } },
+        include: { user: true },
       });
       // Password reset is serialized on the same user row. A reset after enrollment started
       // invalidates the pending platform factor before it can issue an MFA session.
@@ -2937,7 +2948,7 @@ export class AuthService {
         tx
       );
       const session = await this.createLoginSessionAndResponse(
-        factor.user,
+        { ...factor.user, merchant },
         false,
         clientIp,
         correlationId,
@@ -3067,7 +3078,11 @@ export class AuthService {
         return { error: unavailable };
 
       const scope = { user_id: binding.user_id, merchant_id: binding.merchant_id };
-      if (!(await this.lockActiveMfaUser(tx, scope.user_id, scope.merchant_id))) {
+      const merchant = await this.lockLoginMerchant(tx, scope.merchant_id);
+      if (
+        (scope.merchant_id !== null && !merchant) ||
+        !(await this.lockActiveMfaUser(tx, scope.user_id, scope.merchant_id))
+      ) {
         return { error: unavailable };
       }
       const user = await tx.user.findFirst({
@@ -3076,7 +3091,6 @@ export class AuthService {
           merchant_id: scope.merchant_id,
           status: { in: ['active', 'ACTIVE'] },
         },
-        include: { merchant: true },
       });
       if (!user) return { error: unavailable };
 
@@ -3205,7 +3219,7 @@ export class AuthService {
       }
 
       const session = await this.createLoginSessionAndResponse(
-        user,
+        { ...user, merchant },
         false,
         clientIp,
         correlationId,

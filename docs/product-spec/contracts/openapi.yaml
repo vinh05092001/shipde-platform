@@ -14627,13 +14627,11 @@ components:
               version: { type: integer, minimum: 0 }
               state: { $ref: '#/components/schemas/ShopLifecycleState' }
               previous_state:
-                allOf: [{ $ref: '#/components/schemas/ShopLifecycleState' }]
-                nullable: true
+                anyOf: [{ $ref: '#/components/schemas/ShopLifecycleState' }, { type: 'null' }]
               reason:
-                allOf: [{ $ref: '#/components/schemas/ShopLifecycleReason' }]
-                nullable: true
-              note: { type: string, nullable: true }
-              actor_id: { type: string, nullable: true }
+                anyOf: [{ $ref: '#/components/schemas/ShopLifecycleReason' }, { type: 'null' }]
+              note: { type: [string, 'null'] }
+              actor_id: { type: [string, 'null'] }
               changed_at: { type: string, format: date-time }
     ShopLifecycleResponse:
       type: object

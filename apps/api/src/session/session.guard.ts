@@ -160,7 +160,8 @@ export class SessionGuard implements CanActivate {
       session.shopLifecycleState,
       session.userRole,
       req.method,
-      typeof req.path === 'string' ? req.path : ((req as any).url ?? '').split('?')[0]
+      typeof req.path === 'string' ? req.path : ((req as any).url ?? '').split('?')[0],
+      session.sessionId
     );
     if (closed) throw closed;
 

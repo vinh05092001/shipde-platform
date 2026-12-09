@@ -53,6 +53,7 @@ function service(
   const tx = {
     $queryRaw: async (strings: TemplateStringsArray) => {
       locks.push(strings.join('?'));
+      if (strings.join('?').includes('FROM merchants')) return [user.merchant];
       return lockedRow ? [lockedRow] : [];
     },
     user: {
@@ -175,7 +176,8 @@ it('locks the user row and creates the session in the same transaction', async (
   assert.equal(reply.data.status, 'AUTHENTICATED');
   assert.deepEqual(s.inside, ['session']);
   assert.deepEqual(s.outside, []);
-  assert.match(s.locks[0], /FROM users[\s\S]*FOR UPDATE/);
+  assert.match(s.locks[0], /FROM merchants[\s\S]*FOR SHARE/);
+  assert.match(s.locks[1], /FROM users[\s\S]*FOR UPDATE/);
 });
 
 it('refuses when the password changed after it was verified', async () => {

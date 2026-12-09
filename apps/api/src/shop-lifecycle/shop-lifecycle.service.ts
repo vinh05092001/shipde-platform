@@ -36,8 +36,8 @@ const unavailable = () =>
     true
   );
 
-/** D2: an active, shopless PLATFORM_ADMIN on a live session; a write also needs MFA assurance. */
-async function liveOperator(tx: Prisma.TransactionClient, actor: Live, write: boolean) {
+/** D2: an active, shopless PLATFORM_ADMIN on a live MFA session. */
+async function liveOperator(tx: Prisma.TransactionClient, actor: Live) {
   const now = new Date();
   const session = await tx.deviceSession.findFirst({
     where: {
@@ -65,11 +65,11 @@ async function liveOperator(tx: Prisma.TransactionClient, actor: Live, write: bo
     !isUserActiveStatus(session.user.status)
   )
     throw forbidden();
-  if (write && (session.auth_assurance !== 'MFA' || !session.mfa_verified_at))
+  if (session.auth_assurance !== 'MFA' || !session.mfa_verified_at)
     throw new CanonicalApiException(
       403,
       'MFA_REQUIRED',
-      'Cần xác thực hai yếu tố trước khi đổi trạng thái cửa hàng',
+      'Cần xác thực hai yếu tố để xem hoặc đổi trạng thái cửa hàng',
       false,
       'Đăng nhập lại và xác thực hai yếu tố'
     );
@@ -119,7 +119,11 @@ async function record(
   shop: { id: string; name: string; lifecycle_state: string; lifecycle_version: number }
 ): Promise<ShopLifecycleRecord> {
   const rows = await tx.auditLog.findMany({
-    where: { merchant_id: null, entity_type: LIFECYCLE_ENTITY, entity_id: shop.id },
+    where: {
+      merchant_id: null,
+      entity_type: LIFECYCLE_ENTITY,
+      entity_id: { equals: shop.id, mode: 'insensitive' },
+    },
     orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
     take: HISTORY_LIMIT,
     select: { user_id: true, old_value: true, new_value: true, reason: true, created_at: true },
@@ -161,7 +165,7 @@ export class ShopLifecycleService {
     return this.db
       .$transaction(
         async (tx) => {
-          await liveOperator(tx, actor, !!write);
+          await liveOperator(tx, actor);
           if (!isUuid(id)) throw missing();
           const command = write ? parseLifecycleCommand(write.raw) : undefined;
           if (command) {
@@ -169,7 +173,7 @@ export class ShopLifecycleService {
             await tx.$queryRaw`SELECT id FROM merchants WHERE id = ${id}::uuid FOR UPDATE`;
             await tx.$queryRaw`SELECT s.id FROM device_sessions s JOIN users u ON u.id = s.user_id
               WHERE s.id = ${actor.sessionId}::uuid AND u.id = ${actor.userId}::uuid FOR SHARE OF s, u`;
-            await liveOperator(tx, actor, true);
+            await liveOperator(tx, actor);
           }
           const shop = await tx.merchant.findUnique({
             where: { id },
@@ -203,7 +207,7 @@ export class ShopLifecycleService {
               actor: actor.userId,
               action: LIFECYCLE_ACTION,
               entity_type: LIFECYCLE_ENTITY,
-              entity_id: id,
+              entity_id: shop.id,
               old_value: { state: shop.lifecycle_state, version: shop.lifecycle_version },
               new_value: { state: command.state, version, note: command.note, correlation_id },
               reason: command.reason,

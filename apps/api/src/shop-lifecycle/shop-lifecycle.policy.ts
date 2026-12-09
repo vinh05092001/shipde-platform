@@ -41,7 +41,6 @@ export function newWorkRefusal(state: unknown): ForbiddenException | null {
   return null;
 }
 
-const LOGOUT = /^\/(api\/v1\/)?auth\/logout\/?$/i;
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 /** Writes an owner of a CLOSED shop keeps: its own sign-in and sessions, and data export. */
 const CLOSED_OWNER_WRITES = [
@@ -58,9 +57,17 @@ export function closedShopRefusal(
   state: unknown,
   role: unknown,
   method: string,
-  path: string
+  path: string,
+  currentSessionId: string
 ): ForbiddenException | null {
-  if (state !== 'CLOSED' || LOGOUT.test(path)) return null;
+  if (state !== 'CLOSED') return null;
+  const pathname = path.toLowerCase().replace(/\/$/, '');
+  if (
+    (method === 'POST' && (pathname === '/auth/logout' || pathname === '/api/v1/auth/logout')) ||
+    (method === 'GET' && pathname === '/api/v1/sessions') ||
+    (method === 'DELETE' && currentSessionId && pathname === `/api/v1/sessions/${currentSessionId}`)
+  )
+    return null;
   if (role !== 'OWNER')
     return refuse('SHOP_CLOSED', 'Cửa hàng đã đóng. Chỉ chủ cửa hàng còn đăng nhập được.');
   if (READ_METHODS.has(method.toUpperCase())) return null;

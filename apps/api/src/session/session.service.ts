@@ -147,6 +147,14 @@ export class SessionService implements OnApplicationBootstrap {
         merchant_id: merchantId,
         user_id: userId,
         status: { in: [SessionStatusEnum.ACTIVE, SessionStatusEnum.EXPIRED] },
+        // Closed-shop staff can discover only the device they are signing out of.
+        ...(merchantId && {
+          OR: [
+            { merchant: { lifecycle_state: { not: 'CLOSED' } } },
+            { user: { role: 'OWNER' } },
+            ...(currentSessionTokenHash ? [{ session_token_hash: currentSessionTokenHash }] : []),
+          ],
+        }),
       },
       orderBy: { last_active_at: 'desc' },
     });
