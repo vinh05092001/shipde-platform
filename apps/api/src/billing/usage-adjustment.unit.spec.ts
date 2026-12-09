@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { CanonicalApiException } from '../auth/auth.service';
 import { ADJUSTMENT_BODY_LIMIT, readAdjustmentBody } from './usage-adjustment-body';
 import { adjustmentInput, adjustmentRequestHash, netAfter } from './usage-adjustment-input';
+import { redactSensitiveData } from '@shipde/config';
 import { UsageAdjustmentService } from './usage-adjustment.service';
 
 const SHOP = '0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a';
@@ -273,6 +274,9 @@ test('AC-BIL-02-09 closed body fields are named without echo; malformed or large
     'Carrier link postgresql://u:p@db.internal:5432/x reviewed',
     // Review cb1b P1: a quoted JSON field must also be caught.
     'Pasted config {"password": "hunter2hunter2"} from the shop',
+    // Review 7d17 P1: a leading space inside the quoted value must not slip through.
+    'Pasted config {"password":" hunter2hunter2"} from the shop',
+    'Shop wrote secret = hunter2hunter2 in the ticket',
   ]) {
     assert.deepEqual(
       fields(() => adjustmentInput({ ...waive, note }, KEY)),
@@ -335,4 +339,9 @@ test('Review cb1b P2: a 500-code-point note of four-byte characters fits the bod
     note: '😀'.repeat(500),
   });
   assert.ok(Buffer.byteLength(body, 'utf8') <= ADJUSTMENT_BODY_LIMIT);
+});
+
+test('Review 7d17: log redaction keeps masking the whole unquoted value', () => {
+  assert.equal(redactSensitiveData("password=demo'example"), 'password=[REDACTED]');
+  assert.equal(redactSensitiveData('{"password": " example"}'), '{"password": "[REDACTED]"}');
 });

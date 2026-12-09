@@ -22,7 +22,15 @@ const hasControl = (text: string) =>
  * would change (a bearer token, `password: …`, `api_key=…`, a credential URI) is refused rather than
  * silently rewritten, so the operator sees it and rewrites the note.
  */
-const hasCredential = (text: string) => redactSensitiveData(text) !== text;
+const CREDENTIAL_SHAPE =
+  /(?:password|passwd|secret|token|api_?key|access_?key|private_?key|api_?account|credential)["']?\s*[:=]|\bbearer\s+\S|[a-z][a-z0-9+.-]*:\/\/[^\s/@]*:[^\s/@]*@/i;
+/**
+ * Review 7d17: refuse on the shape of a credential (a secret keyword followed by `:` or `=`, quoted or
+ * not, a bearer token, or a URI with a user:password part) rather than on whether the log redactor
+ * happens to rewrite the text, so spacing or quoting inside the value cannot slip a secret through.
+ */
+const hasCredential = (text: string) =>
+  CREDENTIAL_SHAPE.test(text) || redactSensitiveData(text) !== text;
 
 export type AdjustmentKind = 'WAIVER' | 'REINSTATEMENT';
 export interface AdjustmentInput {
