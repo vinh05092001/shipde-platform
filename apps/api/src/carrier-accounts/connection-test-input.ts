@@ -22,8 +22,8 @@ export interface Prepared {
     id: string;
     status: string;
     environment: string | null;
-    external_account_ref: string | null;
     carrier_code: string;
+    external_account_ref: string | null;
   };
   version: { id: string; ciphertext: string };
 }

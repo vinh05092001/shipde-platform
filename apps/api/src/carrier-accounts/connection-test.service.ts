@@ -1,7 +1,8 @@
 import { performance } from 'node:perf_hooks';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
-import { redactSensitiveData } from '@shipde/config';
+import { APP_CONFIG } from '../config.token';
+import { type AppConfig, redactSensitiveData } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
 import { CapabilityRegistry } from '../carrier-capabilities/capability-registry';
 import { PrismaService } from '../prisma/prisma.service';
@@ -50,7 +51,7 @@ type Input = { id: string; key: string };
 
 const isUniqueViolation = (err: unknown) => (err as { code?: unknown } | null)?.code === 'P2002';
 
-/** Authenticate the connected account and record what its carrier actually verified. */
+/** FEAT-CAR-04 A1: authenticate a connected carrier account and record what its carrier verified. */
 @Injectable()
 export class ConnectionTestService {
   private readonly logger = new Logger(ConnectionTestService.name);
@@ -60,7 +61,9 @@ export class ConnectionTestService {
     @Inject(RbacService) private readonly rbac: RbacService,
     @Inject(CarrierVault) private readonly vault: CarrierVault,
     @Inject(CARRIER_PROBE) private readonly probe: CarrierProbes,
-    @Inject(CapabilityRegistry) private readonly capabilities: CapabilityRegistry
+    @Inject(CapabilityRegistry) private readonly capabilities: CapabilityRegistry,
+    @Inject(APP_CONFIG)
+    private readonly config: Pick<AppConfig, 'CARRIER_MODE'> = { CARRIER_MODE: 'disabled' }
   ) {}
 
   async test(actor: ActorContext, id: string, key: unknown, correlationId: string) {
@@ -112,7 +115,13 @@ export class ConnectionTestService {
           {
             merchant_id,
             id: input.id,
-            carrier_code: { in: testableCarriers(this.probe) },
+            // GHN, J&T and GHTK as wired on the probe (FEAT-CAR-11); Viettel Post in live mode.
+            carrier_code: {
+              in: [
+                ...testableCarriers(this.probe),
+                ...(this.config.CARRIER_MODE === 'live' ? (['VIETTEL_POST'] as const) : []),
+              ],
+            },
             environment: { not: null },
           },
           accountScope(grants),
@@ -233,7 +242,7 @@ export class ConnectionTestService {
       () => this.vault.open(address, p.version.ciphertext),
       {
         environment: p.account.environment as string,
-        ...(p.account.carrier_code === 'JT' && { carrierCode: 'JT' }),
+        carrierCode: p.account.carrier_code,
         shopId: p.account.external_account_ref ?? undefined,
       },
       p.account.external_account_ref ?? '',

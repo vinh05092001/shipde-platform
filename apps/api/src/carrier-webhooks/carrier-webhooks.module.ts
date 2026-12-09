@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { GhnModule } from '../ghn/ghn.module';
 import { AuthModule } from '../auth/auth.module';
 import { CarrierVault } from '../carrier-accounts/carrier-vault';
 import { PrismaModule } from '../prisma/prisma.module';
@@ -10,7 +11,7 @@ import { CarrierWebhooksController } from './carrier-webhooks.controller';
 import { CarrierWebhooksService } from './carrier-webhooks.service';
 
 @Module({
-  imports: [AuthModule, PrismaModule, RbacModule, SessionModule],
+  imports: [GhnModule, AuthModule, PrismaModule, RbacModule, SessionModule],
   controllers: [CarrierWebhooksController, CarrierWebhookSecretController],
   providers: [
     CarrierWebhooksService,

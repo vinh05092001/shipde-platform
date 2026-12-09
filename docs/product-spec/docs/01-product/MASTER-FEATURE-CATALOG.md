@@ -35,7 +35,9 @@ All features below are in the target product. Build order is a dependency sequen
 | FEAT-COM-07 | Activity timeline | Actor, time, before/after and correlation ID |
 | FEAT-COM-08 | Draft recovery | Preserve user input after timeout/session expiry |
 | FEAT-COM-09 | Notification center | In-app/email, unread, severity, dedupe and deep link |
+| FEAT-COM-10 | Email and OTP delivery | SMTP email and ZNS/SMS OTP adapters selected by configuration |
 | FEAT-COM-11 | Console visual consistency | One type and spacing scale, single-row tab bar and useful empty states |
+| FEAT-COM-12 | Query indexes for lists and search | Shipment/order lists and name/phone/tracking search use indexes instead of full scans |
 | FEAT-SUP-01 | Support requests | Context links, attachments, status and consented support access |
 
 ## 3. Carrier accounts and configuration
@@ -52,6 +54,7 @@ All features below are in the target product. Build order is a dependency sequen
 | FEAT-CAR-08 | Failure isolation | One carrier/account does not block another |
 | FEAT-CAR-09 | Manual/file fallback | Explicit when API is unavailable or unsupported |
 | FEAT-CAR-10 | GHN live connector | Create, cancel, label, update and shop discovery against GHN when CARRIER_MODE=live |
+| FEAT-CAR-12 | Viettel Post live connector | Create, cancel, label and status against Viettel Post when CARRIER_MODE=live |
 | FEAT-CAR-13 | J&T Express live connector | Create, cancel, label and status against J&T Express when CARRIER_MODE=live |
 | FEAT-CAR-11 | GHTK live connector | Create, cancel, label and status against GHTK when CARRIER_MODE=live |
 

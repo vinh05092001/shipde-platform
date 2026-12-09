@@ -147,10 +147,10 @@ test('FEAT-CAR-11 a live GHTK label is never asked while the switch is off; swit
   } as unknown as GhtkClient;
   const jt = { configured: false } as unknown as JtClient;
   const ghn = printingClient().client;
-  const off = carrierLabelGateway(ghn, jt, CARRIER_LABEL_DOCUMENT_ACTIVE, ghtk);
+  const off = carrierLabelGateway(ghn, jt, CARRIER_LABEL_DOCUMENT_ACTIVE, { ghtk });
   assert.equal(off.supportsLabel('GHTK'), false);
   assert.ok(off instanceof UnconfirmedLabelGateway);
-  const on = carrierLabelGateway(ghn, jt, true, ghtk);
+  const on = carrierLabelGateway(ghn, jt, true, { ghtk });
   assert.equal(on.supportsLabel('GHTK'), true);
   await on.getLabel(
     { carrier_code: 'GHTK', tracking_code: 'S1.AB.1234' } as never,
@@ -158,6 +158,9 @@ test('FEAT-CAR-11 a live GHTK label is never asked while the switch is off; swit
   );
   assert.deepEqual(calls, ['S1.AB.1234']);
   const unconfigured = { ...ghtk, configurationError: 'missing partner code' } as GhtkClient;
-  assert.equal(carrierLabelGateway(ghn, jt, true, unconfigured).supportsLabel('GHTK'), false);
+  assert.equal(
+    carrierLabelGateway(ghn, jt, true, { ghtk: unconfigured }).supportsLabel('GHTK'),
+    false
+  );
   assert.equal(carrierLabelGateway(ghn, jt, true).supportsLabel('GHTK'), false);
 });

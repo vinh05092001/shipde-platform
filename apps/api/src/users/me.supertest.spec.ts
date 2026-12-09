@@ -17,6 +17,7 @@ import { signAccessToken, resolveAccessTokenSecret } from '../auth/token.util';
 import { seedDatabase, SEED_MERCHANT_ID, SEED_USERS } from '../../../../infra/docker/seed';
 
 const TEST_USER_ID = SEED_USERS[1].id; // OPS_CSKH in the canonical seed
+const TEST_PASSWORD = 'TestPassword123!'; // Documented test-only seed credential (see auth.login supertest)
 const OTHER_USER_ID = SEED_USERS[0].id; // OWNER in the canonical seed
 
 async function runMeSupertestSuite() {
@@ -58,11 +59,12 @@ async function runMeSupertestSuite() {
     BULK_ACTION_MAX_ITEMS: 100,
   };
 
+  const smsAdapter = new MockVerificationDeliveryAdapter();
   const moduleFixture: TestingModule = await createApiTestModule({ imports: [AppModule] })
     .overrideProvider(APP_CONFIG)
     .useValue(testConfig)
     .overrideProvider(VERIFICATION_ADAPTER)
-    .useValue(new MockVerificationDeliveryAdapter())
+    .useValue(smsAdapter)
     .compile();
 
   const app = moduleFixture.createNestApplication();
@@ -131,6 +133,11 @@ async function runMeSupertestSuite() {
   });
 
   const testToken = await createSessionToken(TEST_USER_ID, SEED_MERCHANT_ID, RoleEnum.OPS_CSKH);
+  const otherDeviceToken = await createSessionToken(
+    TEST_USER_ID,
+    SEED_MERCHANT_ID,
+    RoleEnum.OPS_CSKH
+  );
 
   try {
     // 1. AC-PRO-01-09: Unauthenticated request rejected
@@ -154,6 +161,24 @@ async function runMeSupertestSuite() {
     assert.ok(getRes.body.data.notification_preferences);
     console.log('PASS: GET /api/v1/me returns complete user profile and preferences');
 
+    // 3a. security-1208 P1-2: a phone change without re-authentication is refused
+    console.log('Testing P1-2: phone change without the current password is refused...');
+    const noReauthRes = await request(server)
+      .patch('/api/v1/me')
+      .set('Authorization', `Bearer ${testToken}`)
+      .send({ phone: '0912334455' });
+    assert.strictEqual(noReauthRes.status, 403);
+    assert.strictEqual(noReauthRes.body.error?.code, 'REAUTH_REQUIRED');
+    const wrongPwRes = await request(server)
+      .patch('/api/v1/me')
+      .set('Authorization', `Bearer ${testToken}`)
+      .send({ phone: '0912334455', current_password: 'WrongPassword123!' });
+    assert.strictEqual(wrongPwRes.status, 403);
+    assert.strictEqual(wrongPwRes.body.error?.code, 'INVALID_CURRENT_PASSWORD');
+    const unchanged = await prisma.user.findUnique({ where: { id: TEST_USER_ID } });
+    assert.strictEqual(unchanged?.phone, SEED_USERS[1].phone);
+    console.log('PASS: phone unchanged without re-authentication');
+
     // 3. AC-PRO-01-02: User updates full name, valid phone, and avatar URL
     console.log('Testing AC-PRO-01-02: User updates full name and avatar URL with audit log...');
     const updateRes = await request(server)
@@ -161,12 +186,42 @@ async function runMeSupertestSuite() {
       .set('Authorization', `Bearer ${testToken}`)
       .send({
         full_name: 'Nguyễn Văn Đã Cập Nhật',
-        phone: '0912334455',
+        phone: '+84912334455',
         avatar_url: 'https://cdn.shipde.net/avatars/user-a2.png',
+        current_password: TEST_PASSWORD,
       });
     assert.strictEqual(updateRes.status, 200);
     assert.strictEqual(updateRes.body.data.full_name, 'Nguyễn Văn Đã Cập Nhật');
     assert.strictEqual(updateRes.body.data.phone, '0912334455');
+    // security-1208 P1-2: the new number is unverified, other sessions are signed out
+    assert.strictEqual(updateRes.body.data.phone_verified, false);
+    const changedUser = await prisma.user.findUnique({ where: { id: TEST_USER_ID } });
+    assert.strictEqual(changedUser?.phone_verified_at, null);
+    const otherDeviceRes = await request(server)
+      .get('/api/v1/me')
+      .set('Authorization', `Bearer ${otherDeviceToken}`);
+    assert.strictEqual(otherDeviceRes.status, 401, 'other device session must be revoked');
+    const stillSignedIn = await request(server)
+      .get('/api/v1/me')
+      .set('Authorization', `Bearer ${testToken}`);
+    assert.strictEqual(stillSignedIn.status, 200);
+    assert.strictEqual(stillSignedIn.body.data.phone_verified, false);
+    const phoneAudit = await prisma.auditLog.findFirst({
+      where: { entity_id: TEST_USER_ID, action: 'PROFILE_PHONE_CHANGED' },
+      orderBy: { created_at: 'desc' },
+    });
+    assert.ok(phoneAudit, 'PROFILE_PHONE_CHANGED audit log must exist');
+    const sms = smsAdapter.findMessagesByRecipient('0912334455');
+    assert.ok(sms.length >= 1 && sms[sms.length - 1].otp, 'OTP must be sent to the new number');
+    const verifyRes = await request(server)
+      .post('/api/v1/me/phone/verify')
+      .set('Authorization', `Bearer ${testToken}`)
+      .send({ otp: sms[sms.length - 1].otp });
+    assert.strictEqual(verifyRes.status, 200);
+    assert.strictEqual(verifyRes.body.data.phone_verified, true);
+    const verifiedUser = await prisma.user.findUnique({ where: { id: TEST_USER_ID } });
+    assert.ok(verifiedUser?.phone_verified_at, 'phone_verified_at set only after the OTP');
+    console.log('PASS: phone change re-verified by OTP and other sessions revoked');
     assert.strictEqual(
       updateRes.body.data.avatar_url,
       'https://cdn.shipde.net/avatars/user-a2.png'

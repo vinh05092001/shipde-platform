@@ -548,10 +548,12 @@ async function createApp() {
       { provide: CarrierProfileService, useValue: {} },
       { provide: VerificationQueue, useValue: {} },
       { provide: CarrierVault, useValue: vault },
+      // FEAT-CAR-12: CarrierAccountsService reads CARRIER_MODE; this root module must provide it.
+      { provide: APP_CONFIG, useValue: { CARRIER_MODE: 'disabled' } },
     ],
   })
     .overrideProvider(APP_CONFIG)
-    .useValue({})
+    .useValue({ CARRIER_MODE: 'disabled' })
     .overrideProvider(PrismaService)
     .useValue(harness.prisma)
     .overrideProvider(CarrierVault)

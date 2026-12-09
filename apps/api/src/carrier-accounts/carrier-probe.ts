@@ -21,10 +21,15 @@ export interface CarrierProbes extends CarrierProbe {
   ghtk?: CarrierProbe;
 }
 
-/** GHN and J&T share the dispatching probe (it routes on `carrierCode`); GHTK has its own. */
+/**
+ * GHN, J&T and Viettel Post share the dispatching probe (it routes on `carrierCode`, so callers
+ * pass it to `canProbe` and `probe`); GHTK has its own. FEAT-CAR-12: Viettel Post routes through
+ * the dispatcher, whose `canProbe(environment, 'VIETTEL_POST')` is true only with a live VTP client.
+ */
 export function accountProbe(probes: CarrierProbes, carrier: string): CarrierProbe | undefined {
   if (carrier === 'GHTK') return probes.ghtk;
-  return carrier === 'GHN' || (carrier === 'JT' && probes.supportsJt) ? probes : undefined;
+  if (carrier === 'GHN' || carrier === 'VIETTEL_POST') return probes;
+  return carrier === 'JT' && probes.supportsJt ? probes : undefined;
 }
 
 /** The carriers a connection test may select: GHN always, J&T and GHTK only when wired. */

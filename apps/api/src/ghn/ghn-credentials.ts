@@ -23,7 +23,7 @@ export function accountCredentials(
   db: PrismaService,
   vault: CarrierVault,
   registry: Pick<CapabilityRegistry, 'check'>,
-  carrier: 'GHN' | 'GHTK' = 'GHN'
+  carrier: 'GHN' | 'GHTK' | 'VIETTEL_POST' = 'GHN'
 ): OpenCredentials {
   return async (
     { merchant_id, carrier_account_id: account_id, carrier_code, environment },
@@ -46,7 +46,8 @@ export function accountCredentials(
         });
         if (
           !account ||
-          (carrier === 'GHN' && !/^[1-9]\d{0,31}$/.test(account.external_account_ref ?? ''))
+          // GHN and Viettel Post bind a numeric shop/inventory id; GHTK binds no shop reference.
+          (carrier !== 'GHTK' && !/^[1-9]\d{0,31}$/.test(account.external_account_ref ?? ''))
         )
           return null;
         if (capability) {

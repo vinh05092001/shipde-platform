@@ -1,15 +1,72 @@
-import { describe, it, beforeEach } from 'node:test';
+import { describe, it, beforeEach, before } from 'node:test';
 import * as assert from 'node:assert';
-import { MeService, DEFAULT_NOTIFICATION_PREFERENCES, isValidIanaTimezone } from './me.service';
+import { createHash } from 'node:crypto';
+import {
+  MeService,
+  DEFAULT_NOTIFICATION_PREFERENCES,
+  isValidIanaTimezone,
+  normalizeVietnamesePhone,
+} from './me.service';
 import { CanonicalApiException } from '../auth/auth.service';
+import { hashPassword } from '../auth/password.util';
+
+const CURRENT_PASSWORD = 'CurrentPassword123!';
+let CURRENT_PASSWORD_HASH = '';
 
 function createMockPrismaService() {
   const users: any[] = [];
   const auditLogs: any[] = [];
   const merchants: any[] = [];
+  const sessions: any[] = [];
+  const tokens: any[] = [];
+  const phoneMutationOrder: string[] = [];
+
+  const matchesWhere = (row: any, where: any) =>
+    Object.entries(where || {}).every(([key, cond]: [string, any]) => {
+      if (cond && typeof cond === 'object' && !(cond instanceof Date)) {
+        if ('not' in cond) return row[key] !== cond.not;
+        if ('in' in cond) return cond.in.includes(row[key]);
+        if ('gt' in cond) return row[key] > cond.gt;
+      }
+      return row[key] === cond;
+    });
 
   const mockTx = {
+    $queryRaw: async (_query: TemplateStringsArray, userId: string, merchantId: string | null) => {
+      phoneMutationOrder.push('user-lock');
+      return users.filter((user) => user.id === userId && user.merchant_id === merchantId);
+    },
+    verificationToken: {
+      create: async ({ data }: any) => {
+        const row = {
+          id: `vt-${tokens.length + 1}`,
+          consumed_at: null,
+          created_at: new Date(),
+          ...data,
+        };
+        tokens.push(row);
+        return row;
+      },
+      updateMany: async ({ where, data }: any) => {
+        phoneMutationOrder.push('token-update');
+        const rows = tokens.filter((t) => matchesWhere(t, where));
+        rows.forEach((t) => Object.assign(t, data));
+        return { count: rows.length };
+      },
+    },
+    deviceSession: {
+      updateMany: async ({ where, data }: any) => {
+        const rows = sessions.filter((t) => matchesWhere(t, where));
+        rows.forEach((t) => Object.assign(t, data));
+        return { count: rows.length };
+      },
+    },
     user: {
+      updateMany: async ({ where, data }: any) => {
+        const rows = users.filter((u) => matchesWhere(u, where));
+        rows.forEach((u) => Object.assign(u, data));
+        return { count: rows.length };
+      },
       update: async ({ where, data, include }: any) => {
         const idx = users.findIndex((u) => u.id === where.id);
         if (idx === -1) throw new Error('User not found');
@@ -51,13 +108,29 @@ function createMockPrismaService() {
       findFirst: async ({ where }: any) => {
         return (
           users.find((user) => {
-            if (where.phone && user.phone !== where.phone) return false;
+            if (where.phone?.in && !where.phone.in.includes(user.phone)) return false;
+            if (typeof where.phone === 'string' && user.phone !== where.phone) return false;
             if (where.id?.not && user.id === where.id.not) return false;
             return true;
           }) || null
         );
       },
       update: mockTx.user.update,
+    },
+    sessions,
+    tokens,
+    phoneMutationOrder,
+    verificationToken: {
+      ...mockTx.verificationToken,
+      findFirst: async ({ where }: any) =>
+        tokens
+          .filter((t) => matchesWhere(t, where))
+          .sort((a, b) => b.created_at.getTime() - a.created_at.getTime())[0] || null,
+      update: async ({ where, data }: any) => {
+        const row = tokens.find((t) => t.id === where.id);
+        Object.assign(row, data);
+        return row;
+      },
     },
     auditLog: {
       create: mockTx.auditLog.create,
@@ -74,9 +147,21 @@ describe('MeService Unit Tests (FEAT-PRO-01)', () => {
   const TEST_USER_ID = 'u-test-2222';
   const OTHER_USER_ID = 'u-other-3333';
 
+  const sentMessages: any[] = [];
+
+  before(async () => {
+    CURRENT_PASSWORD_HASH = await hashPassword(CURRENT_PASSWORD);
+  });
+
   beforeEach(() => {
     mockPrisma = createMockPrismaService();
-    meService = new MeService(mockPrisma as any);
+    sentMessages.length = 0;
+    meService = new MeService(mockPrisma as any, undefined, {
+      sendVerification: async (msg: any) => {
+        sentMessages.push(msg);
+        return { success: true, messageId: 'test' };
+      },
+    } as any);
 
     mockPrisma.merchants.push({
       id: TEST_MERCHANT_ID,
@@ -88,6 +173,8 @@ describe('MeService Unit Tests (FEAT-PRO-01)', () => {
       merchant_id: TEST_MERCHANT_ID,
       email: 'user@example.com',
       phone: '0901234567',
+      phone_verified_at: new Date('2026-01-01T00:00:00Z'),
+      password_hash: CURRENT_PASSWORD_HASH,
       full_name: 'Nguyễn Văn A',
       role: 'OPS_CSKH',
       status: 'ACTIVE',
@@ -135,6 +222,7 @@ describe('MeService Unit Tests (FEAT-PRO-01)', () => {
         full_name: 'Nguyễn Văn Đã Đổi Tên',
         phone: '0933445566',
         avatar_url: 'https://example.com/avatar.png',
+        current_password: CURRENT_PASSWORD,
       },
       '127.0.0.1',
       'corr-2'
@@ -145,8 +233,8 @@ describe('MeService Unit Tests (FEAT-PRO-01)', () => {
     assert.strictEqual(res.data.avatar_url, 'https://example.com/avatar.png');
 
     // Verify audit log created
-    assert.strictEqual(mockPrisma.auditLogs.length, 1);
-    const log = mockPrisma.auditLogs[0];
+    assert.strictEqual(mockPrisma.auditLogs.length, 2);
+    const log = mockPrisma.auditLogs.find((l) => l.action === 'PROFILE_UPDATED');
     assert.strictEqual(log.action, 'PROFILE_UPDATED');
     assert.strictEqual(log.user_id, TEST_USER_ID);
     assert.strictEqual(log.new_value.full_name, 'Nguyễn Văn Đã Đổi Tên');
@@ -283,6 +371,252 @@ describe('MeService Unit Tests (FEAT-PRO-01)', () => {
         return true;
       }
     );
+  });
+
+  describe('security-1208 P1-2: phone change needs re-auth and re-verification', () => {
+    const CURRENT_SESSION = 's-current';
+
+    beforeEach(() => {
+      mockPrisma.sessions.push(
+        { id: CURRENT_SESSION, user_id: TEST_USER_ID, status: 'ACTIVE' },
+        { id: 's-other-device', user_id: TEST_USER_ID, status: 'ACTIVE' },
+        { id: 's-other-user', user_id: OTHER_USER_ID, status: 'ACTIVE' }
+      );
+      mockPrisma.tokens.push({
+        id: 'vt-old-login',
+        user_id: TEST_USER_ID,
+        channel: 'phone',
+        purpose: 'LOGIN',
+        identifier: '0901234567',
+        consumed_at: null,
+        created_at: new Date(),
+      });
+    });
+
+    const expectCode = (code: string, status: number) => (err: any) => {
+      assert.ok(err instanceof CanonicalApiException);
+      assert.strictEqual(err.code, code);
+      assert.strictEqual(err.getStatus(), status);
+      return true;
+    };
+
+    it('refuses a phone change without the current password or fresh MFA', async () => {
+      await assert.rejects(
+        meService.updateMe(TEST_USER_ID, { phone: '0933445566' }, '127.0.0.1', 'c', {
+          sessionId: CURRENT_SESSION,
+          authAssurance: 'PASSWORD',
+        }),
+        expectCode('REAUTH_REQUIRED', 403)
+      );
+      const user = mockPrisma.users.find((u) => u.id === TEST_USER_ID);
+      assert.strictEqual(user.phone, '0901234567');
+      assert.ok(user.phone_verified_at);
+    });
+
+    it('refuses a wrong current password', async () => {
+      await assert.rejects(
+        meService.updateMe(
+          TEST_USER_ID,
+          { phone: '0933445566', current_password: 'nope-wrong-1' },
+          '127.0.0.1',
+          'c',
+          { sessionId: CURRENT_SESSION }
+        ),
+        expectCode('INVALID_CURRENT_PASSWORD', 403)
+      );
+    });
+
+    it('accepts fresh MFA instead of the password', async () => {
+      const res = await meService.updateMe(
+        TEST_USER_ID,
+        { phone: '0933445566' },
+        '127.0.0.1',
+        'c',
+        {
+          sessionId: CURRENT_SESSION,
+          authAssurance: 'MFA',
+          mfaVerifiedAt: new Date(),
+        }
+      );
+      assert.strictEqual(res.data.phone, '0933445566');
+      assert.strictEqual(res.data.phone_verified, false);
+    });
+
+    it('clears verification, revokes other sessions, voids old codes and texts the new number', async () => {
+      const res = await meService.updateMe(
+        TEST_USER_ID,
+        { phone: '+84933445566', current_password: CURRENT_PASSWORD },
+        '127.0.0.1',
+        'c',
+        { sessionId: CURRENT_SESSION }
+      );
+      assert.strictEqual(res.data.phone, '0933445566', 'stored in normalised 0… form');
+      assert.strictEqual(res.data.phone_verified, false);
+      assert.strictEqual(res.data.other_sessions_revoked, 1);
+      const user = mockPrisma.users.find((u) => u.id === TEST_USER_ID);
+      assert.strictEqual(user.phone_verified_at, null);
+      const byId = (id: string) => mockPrisma.sessions.find((x) => x.id === id);
+      assert.strictEqual(byId(CURRENT_SESSION).status, 'ACTIVE');
+      assert.strictEqual(byId('s-other-device').status, 'REVOKED');
+      assert.strictEqual(byId('s-other-user').status, 'ACTIVE');
+      assert.ok(mockPrisma.tokens.find((t) => t.id === 'vt-old-login').consumed_at);
+      assert.strictEqual(sentMessages.length, 1);
+      assert.strictEqual(sentMessages[0].recipient, '0933445566');
+      assert.ok(mockPrisma.auditLogs.find((l) => l.action === 'PROFILE_PHONE_CHANGED'));
+    });
+
+    it('isolates profile OTPs from registration verification and keeps phone numbers out of audit records', async () => {
+      const oldPhone = '0901234567';
+      const nextPhone = '0933445566';
+      const result = await meService.updateMe(
+        TEST_USER_ID,
+        { phone: nextPhone, current_password: CURRENT_PASSWORD },
+        '127.0.0.1',
+        'c'
+      );
+      assert.strictEqual(result.data.phone_verification_sent, true);
+      const registrationToken = await mockPrisma.verificationToken.findFirst({
+        where: { identifier: nextPhone, channel: 'phone', purpose: 'VERIFICATION' },
+      });
+      assert.ok(registrationToken === null, 'profile OTP must stay outside registration lookup');
+
+      const otp = sentMessages[0].otp as string;
+      await meService.verifyMyPhone(TEST_USER_ID, { otp }, '127.0.0.1', 'c');
+      const audit = JSON.stringify(mockPrisma.auditLogs);
+      assert.ok(!audit.includes(oldPhone));
+      assert.ok(!audit.includes(nextPhone));
+    });
+
+    it('reports unsuccessful delivery after saving the new number and returns 503 on resend', async () => {
+      const service = new MeService(mockPrisma as any, undefined, {
+        sendVerification: async () => ({ success: false, messageId: 'test' }),
+      });
+      const result = await service.updateMe(
+        TEST_USER_ID,
+        { phone: '0933445566', current_password: CURRENT_PASSWORD },
+        '127.0.0.1',
+        'c'
+      );
+      assert.strictEqual(result.data.phone, '0933445566');
+      assert.strictEqual(result.data.phone_verified, false);
+      assert.strictEqual(result.data.phone_verification_sent, false);
+      await assert.rejects(
+        service.requestPhoneVerification(TEST_USER_ID, '127.0.0.1', 'c'),
+        expectCode('SERVICE_UNAVAILABLE', 503)
+      );
+      assert.ok(
+        mockPrisma.auditLogs.some(
+          (entry) => entry.action === 'PROFILE_PHONE_VERIFICATION_REQUESTED'
+        )
+      );
+    });
+
+    it('the same number in +84 form is not a change and needs no password', async () => {
+      const res = await meService.updateMe(
+        TEST_USER_ID,
+        { phone: '+84901234567', full_name: 'Tên Mới' },
+        '127.0.0.1',
+        'c',
+        { sessionId: CURRENT_SESSION }
+      );
+      assert.strictEqual(res.data.phone, '0901234567');
+      assert.strictEqual(res.data.phone_verified, true);
+      assert.strictEqual(
+        mockPrisma.sessions.find((x) => x.id === 's-other-device').status,
+        'ACTIVE'
+      );
+    });
+
+    it('rejects a number another user holds in the other format', async () => {
+      await assert.rejects(
+        meService.updateMe(
+          TEST_USER_ID,
+          { phone: '+84987654321', current_password: CURRENT_PASSWORD },
+          '127.0.0.1',
+          'c'
+        ),
+        expectCode('PHONE_ALREADY_EXISTS', 409)
+      );
+    });
+
+    it('verifies the new number only with the OTP sent to it', async () => {
+      await meService.updateMe(
+        TEST_USER_ID,
+        { phone: '0933445566', current_password: CURRENT_PASSWORD },
+        '127.0.0.1',
+        'c',
+        { sessionId: CURRENT_SESSION }
+      );
+      const otp = sentMessages[0].otp as string;
+      const wrong = otp === '111111' ? '222222' : '111111';
+      await assert.rejects(
+        meService.verifyMyPhone(TEST_USER_ID, { otp: wrong }, '127.0.0.1', 'c'),
+        expectCode('INVALID_OTP', 400)
+      );
+      const res = await meService.verifyMyPhone(TEST_USER_ID, { otp }, '127.0.0.1', 'c');
+      assert.strictEqual(res.data.phone_verified, true);
+      const user = mockPrisma.users.find((u) => u.id === TEST_USER_ID);
+      assert.ok(user.phone_verified_at instanceof Date);
+      assert.ok(mockPrisma.auditLogs.find((l) => l.action === 'PROFILE_PHONE_VERIFIED'));
+      await assert.rejects(
+        meService.verifyMyPhone(TEST_USER_ID, { otp }, '127.0.0.1', 'c'),
+        expectCode('PHONE_ALREADY_VERIFIED', 409)
+      );
+    });
+
+    it('locks the current user before changing, resending, or claiming phone codes', async () => {
+      await meService.updateMe(
+        TEST_USER_ID,
+        { phone: '0933445566', current_password: CURRENT_PASSWORD },
+        '127.0.0.1',
+        'c'
+      );
+      await meService.requestPhoneVerification(TEST_USER_ID, '127.0.0.1', 'c');
+      await meService.verifyMyPhone(TEST_USER_ID, { otp: sentMessages[1].otp }, '127.0.0.1', 'c');
+
+      assert.deepStrictEqual(mockPrisma.phoneMutationOrder, [
+        'user-lock',
+        'token-update',
+        'user-lock',
+        'token-update',
+        'user-lock',
+        'token-update',
+      ]);
+    });
+    it('resends a code only for an unverified number and voids the previous one', async () => {
+      await assert.rejects(
+        meService.requestPhoneVerification(TEST_USER_ID, '127.0.0.1', 'c'),
+        expectCode('PHONE_ALREADY_VERIFIED', 409)
+      );
+      await meService.updateMe(
+        TEST_USER_ID,
+        { phone: '0933445566', current_password: CURRENT_PASSWORD },
+        '127.0.0.1',
+        'c'
+      );
+      const firstOtp = sentMessages[0].otp as string;
+      await meService.requestPhoneVerification(TEST_USER_ID, '127.0.0.1', 'c');
+      assert.strictEqual(sentMessages.length, 2);
+      const live = mockPrisma.tokens.filter(
+        (t) => t.user_id === TEST_USER_ID && t.identifier === '0933445566' && !t.consumed_at
+      );
+      assert.strictEqual(live.length, 1);
+      assert.strictEqual(
+        live[0].otp,
+        createHash('sha256').update(sentMessages[1].otp).digest('hex')
+      );
+      if (firstOtp !== sentMessages[1].otp) {
+        await assert.rejects(
+          meService.verifyMyPhone(TEST_USER_ID, { otp: firstOtp }, '127.0.0.1', 'c'),
+          expectCode('INVALID_OTP', 400)
+        );
+      }
+    });
+  });
+
+  it('normalises +84 numbers to the 0… form', () => {
+    assert.strictEqual(normalizeVietnamesePhone('+84912345678'), '0912345678');
+    assert.strictEqual(normalizeVietnamesePhone(' 0912345678 '), '0912345678');
   });
 
   it('Validates IANA timezones correctly', () => {

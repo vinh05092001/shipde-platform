@@ -16,6 +16,10 @@ const SECRET = 'JBSWY3DPEHPK3PXP';
 const PASSWORD = 'TestPassword123!';
 const RECOVERY_CODES = Array.from({ length: 10 }, (_, i) => `A1B${i}-C2D${i}-E3F${i}-9A8${i}`);
 
+// The app shell fades routed content in (shipdeFadeIn). Axe must score the settled page, not a
+// half-transparent frame, so run with reduced motion like the other axe specs.
+test.use({ reducedMotion: 'reduce' });
+
 function base32Decode(input: string): Buffer {
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
   let bits = 0;
