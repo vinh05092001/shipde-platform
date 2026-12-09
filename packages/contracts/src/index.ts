@@ -2648,3 +2648,6 @@ export type FindingCasePeriodsResponse = components['schemas']['FindingCasePerio
 
 // --- Generated OpenAPI Schema Types ---
 export type * from './openapi';
+
+export type ShopEntitlementResponse = components['schemas']['ShopEntitlementResponse'];
+export type ShopEntitlementCommand = components['schemas']['ShopEntitlementCommand'];
