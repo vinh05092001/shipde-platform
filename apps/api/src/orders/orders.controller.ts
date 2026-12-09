@@ -32,6 +32,7 @@ import { OrdersIngestHistoryService } from './orders.ingest-history.service';
 import { OrdersIngestService } from './orders.ingest.service';
 import { OrdersReadService } from './orders.read.service';
 import { OrdersValidateService } from './orders.validate.service';
+import { ShopLifecycleGuard } from '../shop-lifecycle/shop-lifecycle.guard';
 
 /** Sent with res.end and no-store, so no ETag (and no 304) is ever produced. */
 function noStore(res: Response, body: unknown) {
@@ -73,6 +74,7 @@ export class OrdersController {
     return actor;
   }
 
+  @UseGuards(ShopLifecycleGuard)
   @Post()
   @RequirePermissions(ORDER_CREATE)
   async create(
@@ -108,6 +110,7 @@ export class OrdersController {
   }
 
   /** FEAT-SRC-02: a batch of OMS/POS orders, each idempotent by its external id; 200 with per-row outcomes. */
+  @UseGuards(ShopLifecycleGuard)
   @Post('ingestions')
   @HttpCode(200)
   @RequirePermissions(ORDER_CREATE)
@@ -117,6 +120,7 @@ export class OrdersController {
   }
 
   /** FEAT-SRC-02 A3: the order rows of a stored source file, with file, checksum and row lineage. */
+  @UseGuards(ShopLifecycleGuard)
   @Post('ingestions/files')
   @HttpCode(200)
   @RequirePermissions(ORDER_CREATE)
@@ -158,6 +162,7 @@ export class OrdersController {
   }
 
   /** FEAT-SRC-01 A3: replaces a manual order before shipment when `version` is still current. */
+  @UseGuards(ShopLifecycleGuard)
   @Patch(':id')
   @RequirePermissions(ORDER_CREATE)
   async edit(@Req() req: ShopRequest, @Param('id') id: string, @Body() body: unknown) {

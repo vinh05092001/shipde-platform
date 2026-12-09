@@ -52,7 +52,10 @@ function service(
   const challenges: Challenge[] = [];
   const tx = {
     $queryRaw: async (strings: TemplateStringsArray) => {
-      locks.push(strings.join('?'));
+      const sql = strings.join('?');
+      locks.push(sql);
+      // The shop lifecycle lock reads only the merchant; the MFA policy lock joins the user.
+      if (sql.includes('FROM merchants') && !sql.includes('FROM users')) return [user.merchant];
       return lockedRow ? [lockedRow] : [];
     },
     user: {
@@ -175,7 +178,9 @@ it('locks the user row and creates the session in the same transaction', async (
   assert.equal(reply.data.status, 'AUTHENTICATED');
   assert.deepEqual(s.inside, ['session']);
   assert.deepEqual(s.outside, []);
-  assert.match(s.locks[0], /FROM users[\s\S]*FOR UPDATE/);
+  assert.match(s.locks[0], /FROM merchants[\s\S]*FOR SHARE/);
+  assert.doesNotMatch(s.locks[0], /FROM users/);
+  assert.match(s.locks[1], /FROM merchants[\s\S]*FOR SHARE[\s\S]*FROM users[\s\S]*FOR UPDATE/);
 });
 
 it('refuses when the password changed after it was verified', async () => {
@@ -214,7 +219,9 @@ it('rejects stale password authentication before issuing an enrolled user a chal
   );
   assert.deepEqual(s.inside, []);
   assert.equal(s.challenges.length, 0);
-  assert.match(s.locks[0], /FROM users[\s\S]*FOR NO KEY UPDATE/);
+  // The hash is rechecked under the shop -> user locks before any challenge is issued.
+  assert.match(s.locks[0], /FROM merchants[\s\S]*FOR SHARE/);
+  assert.match(s.locks[1], /FROM merchants[\s\S]*FOR SHARE[\s\S]*FROM users[\s\S]*FOR UPDATE/);
 });
 
 it('a password reset invalidates the pending challenge in the password and session transaction', async () => {

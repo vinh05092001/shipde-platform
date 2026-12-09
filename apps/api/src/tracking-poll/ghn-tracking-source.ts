@@ -165,6 +165,6 @@ function refusalOf(status: number): PollResult | null {
   if (status === 401 || status === 403) return { kind: 'REJECTED' };
   if (status === 400 || status === 404) return { kind: 'NOT_FOUND' };
   if (status === 429) return { kind: 'RATE_LIMITED' };
-  if (status >= 500) return { kind: 'UNAVAILABLE' };
+  if (status >= 500) return { kind: 'UNAVAILABLE', serverError: true };
   return { kind: 'INVALID_RESPONSE' };
 }

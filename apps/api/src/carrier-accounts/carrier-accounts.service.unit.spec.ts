@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { CanonicalApiException } from '../auth/auth.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { RbacService } from '../rbac/rbac.service';
+import { GhnModule } from '../ghn/ghn.module';
 import { CarrierAccountsModule } from './carrier-accounts.module';
 import { CarrierAccountsService } from './carrier-accounts.service';
 import { CarrierVault } from './carrier-vault';
@@ -120,7 +121,11 @@ test('AC-CAR-02-02 list reads permissions, grants and rows on one RepeatableRead
 });
 
 test('AC-CAR-02-05 default providers without a vault key answer CARRIER_VERIFICATION_UNAVAILABLE', async () => {
-  const providers = Reflect.getMetadata('providers', CarrierAccountsModule) as Array<{
+  // FEAT-CAR-10 moved the vault provider into GhnModule, which CarrierAccountsModule imports.
+  const providers = [
+    ...Reflect.getMetadata('providers', CarrierAccountsModule),
+    ...Reflect.getMetadata('providers', GhnModule),
+  ] as Array<{
     provide?: unknown;
     useFactory?: (...deps: never[]) => unknown;
   }>;

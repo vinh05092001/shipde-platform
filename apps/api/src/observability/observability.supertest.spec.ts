@@ -164,6 +164,7 @@ describe('API observability', () => {
       AUTH_TOKEN_SECRET: 't'.repeat(32),
       MFA_ENCRYPTION_KEY: 'm'.repeat(32),
       AUDIT_IDENTIFIER_HMAC_KEY: 'a'.repeat(32),
+      CARRIER_VAULT_KEY: 'c'.repeat(64),
     };
     const port = validateConfig(env).METRICS_PORT;
     assert.equal(port, undefined);

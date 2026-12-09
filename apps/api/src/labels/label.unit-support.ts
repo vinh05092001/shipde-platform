@@ -56,6 +56,8 @@ export type Opts = {
   environment?: string | null;
   /** FEAT-LBL-03: recorded voids of the shipment's waybills. */
   voids?: Array<{ carrier_code: string; tracking_code: string; reason: string }>;
+  /** The shipment's carrier; GHN unless a spec reads another carrier's label. */
+  carrier?: string;
 };
 
 /** A one-shop database: a WAREHOUSE user granted WH_A, one shipment stored at `wh`. */
@@ -104,6 +106,7 @@ export function fixture(opts: Opts = {}) {
         where.id === SHIPMENT && where.merchant_id === SHOP
           ? {
               ...shipmentRow,
+              carrier_code: opts.carrier ?? shipmentRow.carrier_code,
               current_status: opts.status ?? 'PICKING',
               carrier_account_id: ACCOUNT,
               branch_id: null,

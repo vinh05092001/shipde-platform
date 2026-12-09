@@ -73,6 +73,7 @@ import { SettlementBatchesModule } from './settlement-batches/settlement-batches
 import { AdminJobsModule } from './admin-jobs/admin-jobs.module';
 import { AdminSecurityModule } from './admin-security/admin-security.module';
 import { AdminFinanceModule } from './admin-finance/admin-finance.module';
+import { ShopLifecycleModule } from './shop-lifecycle/shop-lifecycle.module';
 import { CarrierStatementsModule } from './carrier-statements/carrier-statements.module';
 import { RetentionModule } from './privacy/retention.module';
 import { ManualMatchModule } from './manual-matching/manual-match.module';
@@ -171,6 +172,7 @@ import { ObservabilityModule } from './observability/observability.module';
     AdminJobsModule,
     AdminSecurityModule,
     AdminFinanceModule,
+    ShopLifecycleModule,
     CarrierStatementsModule,
     RetentionModule,
     ManualMatchModule,

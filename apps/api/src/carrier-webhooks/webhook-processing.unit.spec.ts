@@ -70,6 +70,7 @@ test('retry delay doubles up to its cap and the last attempt is terminal', () =>
 
 test('terminal body retention defaults to 30 days and accepts only whole days in range', () => {
   const env = {
+    NODE_ENV: 'test',
     DATABASE_URL: 'postgresql://localhost/fixture',
     S3_ACCESS_KEY: 'fixture',
     S3_SECRET_KEY: 'fixture',

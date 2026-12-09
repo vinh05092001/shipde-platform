@@ -11,6 +11,7 @@ import {
 import { ACCOUNT, failure, fixture, SHIPMENT, SHOP, WH_B, type Opts } from './label.unit-support';
 
 const WAYBILL = 'GHN123ABC';
+const PRINT = 'shipment:print_handover';
 const b64 = (text: string) => Buffer.from(text, 'latin1').toString('base64');
 const PDF = b64('%PDF-1.7 label');
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1]).toString('base64');
@@ -34,7 +35,7 @@ function wired(answer: () => Promise<unknown>) {
     },
   };
   const make = (opts: Opts = {}) => {
-    const f = fixture({ gateway, allowed: true, ...opts });
+    const f = fixture({ gateway, allowed: true, permissions: [PRINT, 'pii:unmask'], ...opts });
     trail = f.reads;
     return f;
   };
@@ -61,7 +62,7 @@ test('AC-LBL-01-09 a wired, allowed adapter label is returned as CARRIER beside 
   assert.deepEqual(view.carrier_document, { format: 'PDF', content_base64: PDF, byte_length: 14 });
   assert.equal(view.tracking_code, WAYBILL);
   assert.deepEqual(view.barcode, { symbology: 'CODE128', value: WAYBILL });
-  assert.equal(view.recipient.phone, '091****678');
+  assert.equal(view.recipient.phone, '0912345678');
   assert.equal(w.calls.length, 1);
   assert.deepEqual(w.calls[0].request, {
     merchant_id: SHOP,
@@ -74,6 +75,18 @@ test('AC-LBL-01-09 a wired, allowed adapter label is returned as CARRIER beside 
   assert.deepEqual(f.checks, [{ merchant_id: SHOP, account_id: ACCOUNT, capability: 'LABEL' }]);
   // The carrier is asked only after the snapshot read its clock (the last read of the snapshot).
   assert.equal(w.calls[0].before.at(-1), 'snapshot-end');
+});
+
+test('AC-LBL-01-10 a printer without pii:unmask gets the masked normalized label; no carrier call', async () => {
+  const w = wired(async () => ok());
+  const f = w.make({ permissions: [PRINT] });
+  const { view } = await f.service.read(f.actor, SHIPMENT, 'c1');
+  assert.equal(view.source, 'SHIPDE_NORMALIZED');
+  assert.equal(Object.hasOwn(view, 'carrier_document'), false);
+  assert.equal(view.recipient.phone, '091****678');
+  assert.equal(w.calls.length, 0);
+  assert.deepEqual(f.checks, []);
+  assert.equal(f.reads.includes('account'), false);
 });
 
 test('AC-LBL-01-10 the default binding never asks the carrier and serves the A1 label unchanged', async () => {
