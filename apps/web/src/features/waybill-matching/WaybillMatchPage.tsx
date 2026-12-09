@@ -1,10 +1,10 @@
 'use client';
 
 import React, { useCallback } from 'react';
-import { NotFoundPanel, RecordGate, SignInPanel } from '@/components/notifications/StatePanels';
+import { NotFoundPanel, SignInPanel } from '@/components/notifications/StatePanels';
 import { useAuth } from '@/context/AuthContext';
 import { storedSessionToken } from '@/features/branch-activity/api';
-import { checkStatementImport } from '@/features/carrier-statements/statement-reads-api';
+import { isUuid } from '@/features/cod-ledger/cod-ledger-api';
 import { StatementMatchPanel } from './StatementMatchPanel';
 
 /** `/reconciliation/imports/{id}/waybill-matches` (SCR-IMPORT-01, FEAT-MAT-01 Slice B, D14). */
@@ -24,25 +24,16 @@ export function WaybillMatchPage({ importId }: { importId: string }) {
           Bảng kê: <span className="font-mono break-all">{importId}</span>
         </p>
       </header>
-      {token ? (
+      {token && !isUuid(importId) ? (
+        // AC-MAT-01-12/18: nothing is requested on open, so only a malformed id is known to be
+        // missing before the user asks; an unknown well-formed id gets the 404 state on its click.
+        <NotFoundPanel
+          message="Mã bảng kê không hợp lệ hoặc không tồn tại."
+          back={{ href: '/reconciliation/carrier-statements', label: 'Về bảng kê hãng' }}
+        />
+      ) : token ? (
         // Remounted per session, so no result of one session is shown in another.
-        <RecordGate
-          checkKey={`${token}:${importId}`}
-          check={() => checkStatementImport(token, importId)}
-          notFound={
-            <NotFoundPanel
-              message="Không tìm thấy bảng kê này trong cửa hàng của bạn."
-              back={{ href: '/reconciliation/carrier-statements', label: 'Về bảng kê hãng' }}
-            />
-          }
-        >
-          <StatementMatchPanel
-            key={token}
-            importId={importId}
-            token={token}
-            onExpired={onExpired}
-          />
-        </RecordGate>
+        <StatementMatchPanel key={token} importId={importId} token={token} onExpired={onExpired} />
       ) : (
         <SignInPanel />
       )}
