@@ -15,12 +15,12 @@ const TONE: Record<StatTone, { border: string; dot: string; text: string }> = {
     text: 'font-medium text-(--status-ok-text)',
   },
   warn: {
-    border: 'border-(--status-warn-text)',
+    border: 'border-(--status-warn-border)',
     dot: 'bg-(--status-warn-text)',
     text: 'font-medium text-(--status-warn-text)',
   },
   risk: {
-    border: 'border-(--status-risk-text)',
+    border: 'border-(--status-risk-border)',
     dot: 'bg-(--status-risk-text)',
     text: 'font-medium text-(--status-risk-text)',
   },
@@ -81,7 +81,7 @@ export function StatTile({
       )}
     </>
   );
-  const shell = `block h-full rounded-xl border bg-(--bg-card) p-4 ${toneClass.border}`;
+  const shell = `kpi-tile kpi-accent block h-full rounded-xl border bg-(--bg-card) p-4 ${toneClass.border}`;
   return (
     <motion.div
       initial={reduce ? false : { opacity: 0, y: 8 }}
@@ -93,7 +93,7 @@ export function StatTile({
         <Link
           href={href}
           data-testid={testId}
-          className={`${shell} transition duration-(--motion-fast) ease-(--ease-out) hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--border-focus) motion-reduce:hover:translate-y-0`}
+          className={`${shell} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--border-focus)`}
         >
           {body}
         </Link>
