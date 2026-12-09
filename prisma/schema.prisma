@@ -2763,6 +2763,8 @@ model SupportAccessGrant {
   id          String    @id @default(uuid()) @db.Uuid
   merchant_id String    @db.Uuid
   purpose     String    @db.VarChar(32)
+  /// FEAT-SEC-02 C1 (D9): READ_ONLY unless the shop explicitly allows READ_WRITE.
+  scope       String    @default("READ_ONLY") @db.VarChar(16)
   granted_by  String    @db.Uuid
   granted_at  DateTime  @db.Timestamptz
   expires_at  DateTime  @db.Timestamptz
@@ -3362,6 +3364,7 @@ model AuditLog {
 
   @@index([merchant_id, entity_type, entity_id])
   @@index([merchant_id, created_at])
+  @@index([merchant_id, action, created_at])
   @@map("audit_logs")
 }
 
