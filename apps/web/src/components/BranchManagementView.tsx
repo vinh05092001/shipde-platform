@@ -31,6 +31,8 @@ import {
 } from 'lucide-react';
 import type { Branch, CreateBranchInput, UpdateBranchInput } from '@shipde/contracts';
 import { type BranchFormState, validateBranchForm, isValidBranchCode } from '@shipde/contracts';
+import { useLimitMessage } from '@/features/shop-entitlements/shop-entitlements';
+import { LimitNotice } from '@/features/shop-entitlements/LimitNotice';
 
 export interface BranchManagementViewProps {
   branches?: Branch[];
@@ -83,6 +85,8 @@ export function BranchManagementView({
   serverList,
   onViewActivity,
 }: BranchManagementViewProps) {
+  // FEAT-ADM-06: a reached branch limit disables creating; editing and status stay available.
+  const limitMsg = useLimitMessage('max_branches');
   // Filter & Search states
   const [localStatusFilter, setLocalStatusFilter] = useState<'ALL' | 'ACTIVE' | 'INACTIVE'>('ALL');
   const statusFilter = serverList ? serverList.status : localStatusFilter;
@@ -390,6 +394,8 @@ export function BranchManagementView({
               type="button"
               onClick={handleOpenCreate}
               data-testid="create-branch-button"
+              disabled={!!limitMsg}
+              aria-describedby={limitMsg ? 'shop-limit-max_branches' : undefined}
               className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold bg-orange-600 hover:bg-orange-700 text-white rounded-xl shadow-xs transition cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
@@ -398,6 +404,7 @@ export function BranchManagementView({
           )}
         </div>
       </div>
+      {canEdit && <LimitNotice limitKey="max_branches" message={limitMsg} />}
 
       {/* Forbidden Warning Banner */}
       {!canEdit && (
@@ -594,6 +601,8 @@ export function BranchManagementView({
                 type="button"
                 onClick={handleOpenCreate}
                 data-testid="empty-create-branch-button"
+                disabled={!!limitMsg}
+                aria-describedby={limitMsg ? 'shop-limit-max_branches' : undefined}
                 className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold bg-orange-600 hover:bg-orange-700 text-white rounded-xl shadow-xs transition cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
