@@ -136,3 +136,28 @@ test('handles 401 session expiry cleanly', async ({ page }) => {
   await page.getByTestId('routing-decision-run').click();
   await expect(page.getByTestId('signed-out')).toBeVisible();
 });
+
+test('marks and focuses every rejected field without sending a decision', async ({ page }) => {
+  const seen = await serve(page, () => ({ status: 500, json: {} }), { match: API_MATCH });
+
+  const district = page.getByLabel('Quận/Huyện lấy hàng');
+  const weight = page.getByLabel('Cân nặng (g)');
+  await district.fill('');
+  await weight.fill('0');
+  await page.getByTestId('routing-decision-run').click();
+
+  const error = page.getByTestId('routing-decision-validation');
+  await expect(error).toHaveAttribute('role', 'alert');
+  const errorId = await error.getAttribute('id');
+  for (const field of [district, weight]) {
+    await expect(field).toHaveAttribute('aria-invalid', 'true');
+    await expect(field).toHaveAttribute('aria-describedby', errorId ?? '');
+  }
+  await expect(page.getByLabel('Tỉnh lấy hàng')).not.toHaveAttribute('aria-invalid', 'true');
+  await expect(district).toBeFocused();
+  expect(seen).toHaveLength(0);
+
+  await district.fill('760');
+  await expect(district).not.toHaveAttribute('aria-invalid', 'true');
+  await expect(weight).toHaveAttribute('aria-invalid', 'true');
+});
