@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import Link from 'next/link';
 import { useAuth } from '@/context/AuthContext';
 import { EmailUnusableNotice, ErrorPanel } from '@/components/notifications/StatePanels';
 import {
@@ -87,6 +88,31 @@ export function validateProfileForm(form: ProfileFormState): {
   };
 }
 
+export interface ProfileWarehouse {
+  id: string;
+  name: string;
+  code?: string | null;
+  status?: string | null;
+}
+
+/**
+ * Options for "Kho lấy hàng mặc định": the shop's active warehouses from GET /api/v1/warehouses
+ * (the API scopes the list to the user). A stored default that is no longer listed stays selectable
+ * so saving the form never clears it silently.
+ */
+export function defaultWarehouseOptions(
+  warehouses: ProfileWarehouse[],
+  selectedId: string
+): { value: string; label: string }[] {
+  const options = warehouses
+    .filter((w) => !w.status || w.status === 'active')
+    .map((w) => ({ value: w.id, label: w.code ? `${w.name} (${w.code})` : w.name }));
+  if (selectedId && !options.some((o) => o.value === selectedId)) {
+    options.push({ value: selectedId, label: 'Kho đã chọn trước đây (không còn hoạt động)' });
+  }
+  return options;
+}
+
 export const ProfileSettingsTab: React.FC<{
   initialProfile?: any;
   mockLoading?: boolean;
@@ -98,6 +124,9 @@ export const ProfileSettingsTab: React.FC<{
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  // null while loading; the shop's real warehouses replace the old hard-coded sample options.
+  const [warehouses, setWarehouses] = useState<ProfileWarehouse[] | null>(null);
+  const [warehousesError, setWarehousesError] = useState(false);
   const nameRef = useRef<HTMLInputElement>(null);
   const phoneRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
@@ -209,6 +238,27 @@ export const ProfileSettingsTab: React.FC<{
       void loadData();
     }
   }, [loadData, mockLoading]);
+
+  const loadWarehouses = useCallback(async () => {
+    setWarehousesError(false);
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/warehouses?status=active`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      const body = res.ok ? await res.json() : null;
+      if (!body || !Array.isArray(body.data)) throw new Error('warehouses unavailable');
+      setWarehouses(body.data as ProfileWarehouse[]);
+    } catch {
+      setWarehouses([]);
+      setWarehousesError(true);
+    }
+  }, [token]);
+
+  useEffect(() => {
+    if (mockLoading) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- warehouse options fetch
+    void loadWarehouses();
+  }, [loadWarehouses, mockLoading]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -686,14 +736,48 @@ export const ProfileSettingsTab: React.FC<{
                     className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 focus:outline-none"
                   >
                     <option value="">-- Mặc định theo cửa hàng --</option>
-                    <option value="wh_q3_hcm">Chi nhánh Quận 3 (Trụ sở chính)</option>
-                    <option value="wh_tanbinh_hcm">Kho vận Tân Bình</option>
-                    <option value="wh_caugiay_hn">Chi nhánh Cầu Giấy Hà Nội</option>
+                    {defaultWarehouseOptions(warehouses ?? [], formData.default_warehouse_id).map(
+                      (option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      )
+                    )}
                   </select>
                 </div>
-                <p className="mt-1 text-xs text-slate-400">
-                  Tự động điền kho xuất hàng khi bạn tạo đơn mới
-                </p>
+                {warehouses === null ? (
+                  <p
+                    className="mt-1 text-xs text-slate-500"
+                    data-testid="profile-warehouses-loading"
+                  >
+                    Đang tải danh sách kho…
+                  </p>
+                ) : warehousesError ? (
+                  <p className="mt-1 text-xs text-amber-700" role="alert">
+                    Không tải được danh sách kho.{' '}
+                    <button
+                      type="button"
+                      className="underline"
+                      onClick={() => {
+                        setWarehouses(null);
+                        void loadWarehouses();
+                      }}
+                    >
+                      Thử lại
+                    </button>
+                  </p>
+                ) : warehouses.length === 0 ? (
+                  <p className="mt-1 text-xs text-slate-500" data-testid="profile-warehouses-empty">
+                    Cửa hàng chưa có kho đang hoạt động.{' '}
+                    <Link href="/settings/warehouses" className="underline">
+                      Thêm kho
+                    </Link>
+                  </p>
+                ) : (
+                  <p className="mt-1 text-xs text-slate-400">
+                    Tự động điền kho xuất hàng khi bạn tạo đơn mới
+                  </p>
+                )}
               </div>
             </div>
           </div>
@@ -708,9 +792,6 @@ export const ProfileSettingsTab: React.FC<{
                 Tùy chọn thông báo & Cảnh báo vận hành
               </h2>
             </div>
-            <span className="text-xs text-slate-500 font-medium">
-              Tuân thủ NOTIFICATIONS-REPORTS
-            </span>
           </div>
 
           <div className="p-6 space-y-6">

@@ -1349,11 +1349,14 @@ export function WarehouseManagementView({
                       district: checkWithoutDistrict ? '' : formState.district,
                       ward: formState.ward,
                     }}
+                    // The API requires a pickup district on save (validateCreateWarehouseDto), so
+                    // the label must not say "(không bắt buộc)" unless the check runs without it.
+                    requiredFields={checkWithoutDistrict ? undefined : ['district']}
                     onResolutionChange={onPickupResolution}
                   />
                   <p className="text-xs text-[var(--text-secondary)]">
-                    Có thể bỏ trống quận/huyện khi kiểm tra địa chỉ. Khi lưu kho, cần nhập cả
-                    tỉnh/thành phố và quận/huyện.
+                    Khi lưu kho, cần nhập cả tỉnh/thành phố và quận/huyện. Chỉ khi đối chiếu theo
+                    tỉnh và phường/xã mới có thể bỏ trống quận/huyện ở bước kiểm tra.
                   </p>
                   {(checkWithoutDistrict ||
                     (pickupResolution.status === 'NOT_FOUND' &&

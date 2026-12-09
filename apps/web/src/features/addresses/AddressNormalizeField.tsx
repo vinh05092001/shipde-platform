@@ -31,6 +31,11 @@ export interface AddressNormalizeFieldProps {
   legend?: string;
   initialDraft?: AddressDraft;
   requireAllLevels?: boolean;
+  /**
+   * Levels the host requires when it saves (labelled "*" rather than "(không bắt buộc)"). The check
+   * itself still needs only the province; e.g. a warehouse must save a district (FEAT-WH-01).
+   */
+  requiredFields?: readonly AddressField[];
   saveErrors?: FieldErrors;
   preview?: typeof previewAddress;
   onCheckingChange?: (checking: boolean) => void;
@@ -47,6 +52,7 @@ export function AddressNormalizeField({
   legend = 'Địa chỉ hành chính',
   initialDraft = EMPTY_DRAFT,
   requireAllLevels = false,
+  requiredFields,
   saveErrors,
   preview = previewAddress,
   onCheckingChange,
@@ -132,6 +138,8 @@ export function AddressNormalizeField({
     }
   };
 
+  const isRequired = (field: AddressField) =>
+    requireAllLevels || field === 'province' || Boolean(requiredFields?.includes(field));
   const errorFor = (field: AddressField) => fieldErrors[field] || saveErrors?.[field];
   const describedBy = (field: AddressField) =>
     errorFor(field)
@@ -151,7 +159,7 @@ export function AddressNormalizeField({
               className="block text-sm font-medium text-[var(--text-secondary)]"
             >
               {FIELD_LABEL[field]}
-              {requireAllLevels || field === 'province' ? ' *' : ' (không bắt buộc)'}
+              {isRequired(field) ? ' *' : ' (không bắt buộc)'}
             </label>
             <input
               id={`${domId}-${field}`}
@@ -161,7 +169,7 @@ export function AddressNormalizeField({
               className="modern-input"
               value={draft[field]}
               autoComplete="off"
-              aria-required={requireAllLevels || field === 'province'}
+              aria-required={isRequired(field)}
               aria-invalid={Boolean(errorFor(field)) || unmatchedField === field}
               aria-describedby={describedBy(field)}
               onChange={(event) => edit(field, event.target.value)}

@@ -35,10 +35,31 @@ const outcomes = {
 export class BillingRequestError extends Error {
   constructor(
     readonly status: number,
-    readonly code: string | null
+    readonly code: string | null,
+    /** The API's own message (canonical error envelope), when it sent one. */
+    readonly serverMessage: string | null = null
   ) {
     super('billing');
   }
+}
+
+/**
+ * QA 09/12: a create the API definitely refused, as opposed to one whose outcome is unknown. The API
+ * answers every create refusal with its canonical error envelope from inside the create transaction,
+ * which rolls back, so a 4xx (other than 408) or a 503 SERVICE_UNAVAILABLE carrying an error code
+ * and message means the request reached the API and no new checkout was committed. Network loss, a
+ * timeout, any other 5xx, or an answer without the envelope (a proxy page) stays "unknown". Either
+ * way the failed step hides bank details and the QR (D22/D24); the API still allows at most one open
+ * intent per shop (D20), so this only changes the words, never what can be paid.
+ */
+export function createRefusal(err: unknown): string | null {
+  if (!(err instanceof BillingRequestError) || !err.code || !err.serverMessage) return null;
+  const definite =
+    (err.status >= 400 && err.status < 500 && err.status !== 408) ||
+    (err.status === 503 && err.code === 'SERVICE_UNAVAILABLE');
+  if (!definite) return null;
+  const reason = err.serverMessage.trim().replace(/[.。]+$/, '');
+  return `Không tạo được yêu cầu thanh toán: ${reason}. Bạn chưa cần chuyển khoản; vui lòng thử lại sau hoặc liên hệ bộ phận thanh toán.`;
 }
 
 /** D13: an open intent, or one whose on-time transfer may still be notified, keeps the page polling. */
@@ -183,6 +204,9 @@ export function shownQr(state: CheckoutState) {
 
 type Request = <T>(path: string, price?: string) => Promise<T>;
 
+/** A create POST the API definitely refused; its message is the notice shown. */
+class CreateRefused extends Error {}
+
 /**
  * D24: the panel's only way to reach the API. One step runs at a time: a step (load, create, poll)
  * makes its requests one after the other and applies each result before the next request starts.
@@ -219,14 +243,20 @@ export class RenewalController {
     this.publish();
   }
   /** Runs one step if none is running. Returns false when refused. */
-  private async step(work: () => Promise<void>, notice?: string) {
+  private async step(
+    work: () => Promise<void>,
+    notice?: string,
+    refusal?: (err: unknown) => string | null
+  ) {
     if (this.running || this.disposed) return false;
     this.running = true;
     this.publish();
     try {
       await work();
     } catch (err) {
-      this.apply({ type: 'failed', closure: isClosure(err), notice });
+      const closure = isClosure(err);
+      const refused = closure ? null : (refusal?.(err) ?? null);
+      this.apply({ type: 'failed', closure, notice: refused ?? notice });
     } finally {
       this.running = false;
       if (!this.disposed) this.publish();
@@ -254,20 +284,29 @@ export class RenewalController {
   }
   /** Creates (or resumes) a checkout. PAYMENT_IN_PROGRESS shows the request in progress instead. */
   create(priceId: string) {
-    return this.step(async () => {
-      try {
-        this.apply({
-          type: 'intent',
-          intent: await this.request<RenewalIntent>('payment-intents', priceId),
-        });
-      } catch (err) {
-        if (!(err instanceof BillingRequestError && err.code === 'PAYMENT_IN_PROGRESS')) throw err;
-        const overview = await this.request<RenewalOverview>('subscription');
-        this.apply({ type: 'overview', overview });
-        return;
-      }
-      await this.qr();
-    }, 'Chưa xác định được yêu cầu thanh toán. Bấm Tải lại để kiểm tra trước khi tạo yêu cầu khác.');
+    return this.step(
+      async () => {
+        try {
+          this.apply({
+            type: 'intent',
+            intent: await this.request<RenewalIntent>('payment-intents', priceId),
+          });
+        } catch (err) {
+          if (!(err instanceof BillingRequestError && err.code === 'PAYMENT_IN_PROGRESS')) {
+            // Only the POST's own definite refusal is worded as one; a later QR failure is not.
+            const refused = isClosure(err) ? null : createRefusal(err);
+            throw refused ? new CreateRefused(refused) : err;
+          }
+          const overview = await this.request<RenewalOverview>('subscription');
+          this.apply({ type: 'overview', overview });
+          return;
+        }
+        await this.qr();
+      },
+      // Unknown outcome (network loss, timeout, other 5xx): the request may have been created.
+      'Chưa xác định được yêu cầu thanh toán. Bấm Tải lại để kiểm tra trước khi tạo yêu cầu khác.',
+      (err) => (err instanceof CreateRefused ? err.message : null)
+    );
   }
   /**
    * One poll tick: skipped while a step runs, after an error or when nothing is being watched.
@@ -441,7 +480,8 @@ export async function requestBilling<T>(
   if (!res.ok)
     throw new BillingRequestError(
       res.status,
-      typeof failure?.error?.code === 'string' ? failure.error.code : null
+      typeof failure?.error?.code === 'string' ? failure.error.code : null,
+      typeof failure?.error?.message === 'string' ? failure.error.message : null
     );
   return (await res.json()).data;
 }

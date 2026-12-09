@@ -88,6 +88,60 @@ function formatDate(iso: string): string {
   }
 }
 
+/** A readable browser and system from a stored user agent, or null when there is none. */
+export function describeUserAgent(userAgent: string | null | undefined): string | null {
+  const ua = (userAgent || '').trim();
+  if (!ua) return null;
+  const browser = /Edg\//.test(ua)
+    ? 'Edge'
+    : /OPR\/|Opera/.test(ua)
+      ? 'Opera'
+      : /Firefox\//.test(ua)
+        ? 'Firefox'
+        : /Chrome\/|CriOS/.test(ua)
+          ? 'Chrome'
+          : /Safari\//.test(ua)
+            ? 'Safari'
+            : null;
+  const system = /iPhone|iPad|iPod/.test(ua)
+    ? 'iOS'
+    : /Android/.test(ua)
+      ? 'Android'
+      : /Windows/.test(ua)
+        ? 'Windows'
+        : /Mac OS X|Macintosh/.test(ua)
+          ? 'macOS'
+          : /Linux/.test(ua)
+            ? 'Linux'
+            : null;
+  if (browser && system) return `${browser} trên ${system}`;
+  return browser || system;
+}
+
+/**
+ * QA 09/12: the name shown for a session. The API stores a device model or user agent only for
+ * some sign-ins; web logins carry the generic ids "web-session"/"web-remember", which are not
+ * shown raw.
+ */
+export function sessionLabel(session: {
+  device_model: string | null;
+  user_agent: string | null;
+  device_id: string;
+}): string {
+  if (session.device_model) return session.device_model;
+  const fromAgent = describeUserAgent(session.user_agent);
+  if (fromAgent) return fromAgent;
+  if (session.device_id === 'web-remember') return 'Trình duyệt web (ghi nhớ đăng nhập)';
+  if (!session.device_id || session.device_id === 'web-session') return 'Trình duyệt web';
+  return session.device_id;
+}
+
+const statusLabels: Record<string, string> = {
+  ACTIVE: 'Đang hoạt động',
+  EXPIRED: 'Đã hết hạn',
+  REVOKED: 'Đã thu hồi',
+};
+
 export function formatDisplayIp(ip: string | undefined | null): string | null {
   if (!ip) return null;
   // If it's a 64-character hex hash, omit from user display to avoid confusion and PII disclosure (Finding 2 / Finding 9)
@@ -819,9 +873,7 @@ export function SessionsTab({
                   <div className="space-y-1">
                     <div className="flex items-center gap-2">
                       <strong className="text-xs font-bold text-slate-900">
-                        {currentSession.device_model ||
-                          currentSession.device_id ||
-                          'Trình duyệt hiện tại'}
+                        {sessionLabel(currentSession)}
                       </strong>
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200">
                         <ShieldCheck className="w-3 h-3 text-emerald-600" />
@@ -837,7 +889,10 @@ export function SessionsTab({
                       )}
                       <span className="inline-flex items-center gap-1">
                         <Clock className="w-3 h-3 text-slate-400" />
-                        Hoạt động: {formatDate(currentSession.last_active_at)}
+                        Đăng nhập: {formatDate(currentSession.created_at)}
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        Hoạt động gần nhất: {formatDate(currentSession.last_active_at)}
                       </span>
                     </div>
                   </div>
@@ -886,7 +941,7 @@ export function SessionsTab({
                       <div className="space-y-1">
                         <div className="flex items-center gap-2">
                           <strong className="text-xs font-bold text-slate-900">
-                            {session.device_model || session.device_id}
+                            {sessionLabel(session)}
                           </strong>
                           <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-50 text-blue-700 border border-blue-200">
                             Đang hoạt động
@@ -901,7 +956,10 @@ export function SessionsTab({
                           )}
                           <span className="inline-flex items-center gap-1">
                             <Clock className="w-3 h-3 text-slate-400" />
-                            Gần nhất: {formatDate(session.last_active_at)}
+                            Đăng nhập: {formatDate(session.created_at)}
+                          </span>
+                          <span className="inline-flex items-center gap-1">
+                            Hoạt động gần nhất: {formatDate(session.last_active_at)}
                           </span>
                           {session.user_agent && (
                             <span
@@ -958,10 +1016,15 @@ export function SessionsTab({
                         className="rounded-lg border border-slate-100 bg-slate-50 p-3 flex items-center justify-between text-[11px] text-slate-400"
                       >
                         <div>
-                          <span>{s.device_model || s.device_id}</span>
-                          <span className="ml-2 font-mono">{formatDate(s.last_active_at)}</span>
+                          <span>{sessionLabel(s)}</span>
+                          <span className="ml-2">
+                            Đăng nhập {formatDate(s.created_at)} · hoạt động gần nhất{' '}
+                            {formatDate(s.last_active_at)}
+                          </span>
                         </div>
-                        <span className="font-semibold text-slate-500">{s.status}</span>
+                        <span className="font-semibold text-slate-500">
+                          {statusLabels[s.status] ?? s.status}
+                        </span>
                       </div>
                     ))}
                   </div>

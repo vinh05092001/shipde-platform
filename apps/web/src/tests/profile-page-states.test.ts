@@ -1,7 +1,11 @@
 import * as assert from 'node:assert';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { ProfileSettingsTab, validateProfileForm } from '@/components/ProfileSettingsTab';
+import {
+  ProfileSettingsTab,
+  defaultWarehouseOptions,
+  validateProfileForm,
+} from '@/components/ProfileSettingsTab';
 import { AuthProvider } from '@/context/AuthContext';
 
 /**
@@ -149,6 +153,30 @@ async function runTest() {
     'Must display Claim Deadline row'
   );
   console.log('PASS: Critical notification rows present with inviolability contract');
+
+  // QA 09/12: the default warehouse lists the shop's real warehouses, never sample data, and the
+  // internal "NOTIFICATIONS-REPORTS" label is gone.
+  assert.ok(!populatedHtml.includes('Kho vận Tân Bình'), 'No hard-coded sample warehouses');
+  assert.ok(!populatedHtml.includes('NOTIFICATIONS-REPORTS'), 'No internal spec label');
+  assert.ok(
+    populatedHtml.includes('Đang tải danh sách kho'),
+    'Warehouse options load from the API'
+  );
+  assert.deepStrictEqual(
+    defaultWarehouseOptions(
+      [
+        { id: 'w1', name: 'Kho Quận 1', code: 'WH-Q1', status: 'active' },
+        { id: 'w2', name: 'Kho cũ', code: 'WH-OLD', status: 'inactive' },
+      ],
+      'w-gone'
+    ),
+    [
+      { value: 'w1', label: 'Kho Quận 1 (WH-Q1)' },
+      { value: 'w-gone', label: 'Kho đã chọn trước đây (không còn hoạt động)' },
+    ]
+  );
+  assert.deepStrictEqual(defaultWarehouseOptions([], ''), []);
+  console.log('PASS: Default warehouse options come from the shop warehouses');
 
   console.log('================================================================');
   console.log('ALL FEAT-PRO-01 WEB COMPONENT STATE TESTS PASSED!');

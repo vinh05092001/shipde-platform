@@ -21,14 +21,21 @@ import { useExportDialog } from './useExportDialog';
  * trap/return, frozen-key idempotency, status-line 403 locks and loading/check/download locks
  * behave consistently with Slice B1 without replacing `/settings/users` page state.
  */
-export function UserExportDialog({ onClose }: { onClose: () => void }) {
+export function UserExportDialog({
+  onClose,
+  onExported,
+}: {
+  onClose: () => void;
+  /** QA 09/12: refresh an export history as soon as the API returns the job. */
+  onExported?: () => void;
+}) {
   const domId = useId();
   const [filters, setFilters] = useState<UserExportFilters>({
     role: '',
     status: '',
     clamp: false,
   });
-  const dialog = useExportDialog('users');
+  const dialog = useExportDialog('users', onExported);
   const { phase, problem, forbidden, loading, locked, refreshing, checkFailed, downloading } =
     dialog;
 

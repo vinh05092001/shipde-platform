@@ -39,7 +39,13 @@ export function WarehouseExportLauncher() {
   return useShopConfigPermission() ? <WarehouseExportButton /> : null;
 }
 
-export function WarehouseExportButton({ onClose }: { onClose?: () => void }) {
+export function WarehouseExportButton({
+  onClose,
+  onExported,
+}: {
+  onClose?: () => void;
+  onExported?: () => void;
+}) {
   const [open, setOpen] = useState(false);
   const close = useCallback(() => {
     setOpen(false);
@@ -55,7 +61,7 @@ export function WarehouseExportButton({ onClose }: { onClose?: () => void }) {
         <FileDown aria-hidden="true" className="h-4 w-4" />
         Xuất danh sách kho
       </button>
-      {open && <WarehouseExportDialog onClose={close} />}
+      {open && <WarehouseExportDialog onClose={close} onExported={onExported} />}
     </div>
   );
 }

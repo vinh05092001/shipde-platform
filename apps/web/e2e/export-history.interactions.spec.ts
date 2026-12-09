@@ -137,6 +137,49 @@ test('both permitted launchers open the existing CSV dialogs and their close ref
   await expect(page.getByRole('dialog').getByText('Xuất danh sách kho (CSV)')).toBeVisible();
 });
 
+test('a successful export refreshes the history while the dialog is still open', async ({
+  page,
+}) => {
+  let exported = false;
+  const requests = await open(page, (url, route) => {
+    if (route.request().method() === 'POST') {
+      exported = true;
+      return route.fulfill({
+        status: 201,
+        json: {
+          data: {
+            ...row,
+            merchant_id: 'm-1',
+            user_id: 'u-1',
+            total_rows: 3,
+            processed_rows: 3,
+            succeeded_rows: 3,
+            failed_rows: 0,
+            rule_version: 'export-rules-v1',
+            row_results: [],
+            completed_at: '2026-12-06T08:00:01Z',
+          },
+          meta: { correlation_id: 'corr-ok' },
+        },
+      });
+    }
+    return route.fulfill(result(exported ? [row] : []));
+  });
+  await expect(page.getByText('Chưa có lượt xuất dữ liệu.')).toBeVisible();
+  await page.getByRole('button', { name: 'Xuất danh sách người dùng' }).click();
+  await page
+    .getByTestId('user-export-dialog')
+    .getByRole('button', { name: 'Xuất CSV', exact: true })
+    .click();
+  // The history behind the open dialog is reloaded once the job exists, without a page reload.
+  await expect
+    .poll(() => requests.filter((url) => url.pathname === '/api/v1/exports').length)
+    .toBeGreaterThanOrEqual(3);
+  await page.keyboard.press('Escape');
+  await expect(page.getByText('Chưa có lượt xuất dữ liệu.')).toHaveCount(0);
+  await expect(page.getByText('Hoàn tất').first()).toBeVisible();
+});
+
 test('history retries from the first page and hides data when later access is refused', async ({
   page,
 }) => {

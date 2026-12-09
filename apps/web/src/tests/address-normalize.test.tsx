@@ -90,3 +90,14 @@ test('initial and failure states render with labels and no fake outcome', () => 
   assert.match(outage, /corr-1/);
   assert.match(outage, /Thử lại/);
 });
+
+test('a level the host saves as required is labelled required, not "(không bắt buộc)"', () => {
+  const html = renderToStaticMarkup(
+    <AddressNormalizeField idPrefix="warehouse-pickup" requiredFields={['district']} />
+  );
+  assert.match(html, /Quận\/Huyện \*/);
+  assert.match(html, /Phường\/Xã \(không bắt buộc\)/);
+  assert.equal((html.match(/aria-required="true"/g) ?? []).length, 2);
+  const plain = renderToStaticMarkup(<AddressNormalizeField idPrefix="order" />);
+  assert.match(plain, /Quận\/Huyện \(không bắt buộc\)/);
+});
