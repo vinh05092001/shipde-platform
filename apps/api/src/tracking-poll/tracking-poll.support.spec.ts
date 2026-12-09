@@ -1,9 +1,10 @@
 import 'reflect-metadata';
+import type { TrackingPollConfig } from '@shipde/config';
 import { randomUUID } from 'node:crypto';
 import type { CarrierCallRecorder } from '../carrier-health/carrier-call-recorder';
 import { CarrierIsolationService } from '../carrier-isolation/carrier-isolation.service';
 import type { PrismaService } from '../prisma/prisma.service';
-import { TrackingPoller, type PollShipment } from './tracking-poller';
+import { TrackingPoller, type PollShipment, type PollClock } from './tracking-poller';
 import type { PollResult, PollTarget, TrackingSource } from './tracking-source';
 
 /** Shared doubles of the FEAT-TRK-02 unit specs (a .spec.ts file, so never built into the API). */
@@ -96,8 +97,9 @@ type FakeOptions = {
   held?: boolean;
   /** Shipments whose carrier account belongs to another shop. */
   foreign?: Set<string>;
-  /** Successive claims; the last batch repeats. */
+  /** Scripted successive claims for overlap tests. */
   batches?: PollShipment[][];
+  now?: () => number;
 };
 
 /**
@@ -160,11 +162,49 @@ export function fakeDb(rows: PollShipment[], options: FakeOptions = {}) {
       return Promise.resolve(1);
     },
   };
+  const now = options.now ?? Date.now;
+  const permits = new Map<string, { token: unknown; available: number }>();
+  const outstanding = new Map(all);
+  const yielded: unknown[] = [];
   const db = {
-    $executeRaw: () => Promise.resolve(0),
-    $queryRaw: (_strings: TemplateStringsArray, ...values: unknown[]) => {
+    $executeRaw: (strings: TemplateStringsArray, ...values: unknown[]) => {
+      if (strings.join('').includes('UPDATE tracking_poll_permits')) {
+        const [delay, carrier, slot, token] = values;
+        const state = permits.get(`${carrier}:${slot}`);
+        if (state?.token === token && state) state.available = now() + Number(delay);
+      } else if (strings.join('').includes('SET claim_token = NULL')) {
+        for (const id of flat(values).slice(1)) {
+          yielded.push(id);
+          outstanding.set(String(id), all.get(String(id))!);
+        }
+      }
+      return Promise.resolve(0);
+    },
+    $queryRaw: (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const sql = strings.join('');
+      if (sql.includes('count(*) AS due'))
+        return Promise.resolve([{ due: BigInt(outstanding.size) }]);
+      if (sql.includes('INSERT INTO tracking_poll_permits')) {
+        const [carrier, token, , max] = values;
+        for (let slot = 0; slot <= Number(max); slot++) {
+          const key = `${carrier}:${slot}`;
+          if ((permits.get(key)?.available ?? 0) <= now()) {
+            permits.set(key, { token, available: Infinity });
+            return Promise.resolve([{ slot }]);
+          }
+        }
+        return Promise.resolve([]);
+      }
+
       claims.push(flat(values));
-      const batch = batches[Math.min(claims.length - 1, batches.length - 1)];
+      const bound = flat(values);
+      const size = Number(values[1]);
+      const batch = options.batches
+        ? (batches[claims.length - 1] ?? [])
+        : [...outstanding.values()]
+            .filter((r) => bound.includes(r.carrier_code) && !bound.includes(r.carrier_account_id))
+            .slice(0, size);
+      for (const row of batch) outstanding.delete(row.id);
       return Promise.resolve(
         batch.map((r) => ({
           shipment_id: r.id,
@@ -188,11 +228,25 @@ export function fakeDb(rows: PollShipment[], options: FakeOptions = {}) {
     },
     $transaction: (run: (t: typeof tx) => unknown) => run(tx),
   };
-  return { db: db as unknown as PrismaService, inserts, schedules, claims, queued, keyReads };
+  return {
+    db: db as unknown as PrismaService,
+    inserts,
+    schedules,
+    claims,
+    queued,
+    keyReads,
+    yielded,
+  };
 }
 
-export function poller(src: TrackingSource, db: PrismaService, policy = {}) {
+export function poller(
+  src: TrackingSource,
+  db: PrismaService,
+  policy = {},
+  config?: Partial<TrackingPollConfig>,
+  clock?: PollClock
+) {
   const { calls, health } = recorder();
   const isolation = new CarrierIsolationService(policy);
-  return { poller: new TrackingPoller(db, isolation, calls, src), health };
+  return { poller: new TrackingPoller(db, isolation, calls, src, config, clock), health };
 }

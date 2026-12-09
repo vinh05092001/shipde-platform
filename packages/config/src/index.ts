@@ -25,7 +25,17 @@ export type EnvironmentMode = 'development' | 'production' | 'test';
 export type CarrierMode = 'disabled' | 'mock' | 'live';
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 
-export interface AppConfig {
+export const TRACKING_POLL_INTERVAL_MS = 120_000;
+export const DEFAULT_TRACKING_POLL = {
+  TRACKING_POLL_BATCH_SIZE: 50,
+  TRACKING_POLL_MAX_BATCHES: 10,
+  TRACKING_POLL_RUN_BUDGET_MS: 100_000,
+  TRACKING_POLL_CARRIER_CONCURRENCY: 4,
+  TRACKING_POLL_CARRIER_RPS: 5,
+};
+export type TrackingPollConfig = typeof DEFAULT_TRACKING_POLL;
+
+export interface AppConfig extends Partial<TrackingPollConfig> {
   NODE_ENV: EnvironmentMode;
   PORT: number;
   WORKER_HEALTH_PORT: number;
@@ -526,6 +536,20 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
     return values;
   };
 
+  const pollInt = (key: keyof TrackingPollConfig, max: number) =>
+    parsePositiveIntField(key, DEFAULT_TRACKING_POLL[key], 1, max);
+  const trackingPoll: TrackingPollConfig = {
+    TRACKING_POLL_BATCH_SIZE: pollInt('TRACKING_POLL_BATCH_SIZE', 1000),
+    TRACKING_POLL_MAX_BATCHES: pollInt('TRACKING_POLL_MAX_BATCHES', 100),
+    // Leave room for the existing ten-second isolated call timeout and final writes.
+    TRACKING_POLL_RUN_BUDGET_MS: pollInt(
+      'TRACKING_POLL_RUN_BUDGET_MS',
+      TRACKING_POLL_INTERVAL_MS - 15_000
+    ),
+    TRACKING_POLL_CARRIER_CONCURRENCY: pollInt('TRACKING_POLL_CARRIER_CONCURRENCY', 32),
+    TRACKING_POLL_CARRIER_RPS: pollInt('TRACKING_POLL_CARRIER_RPS', 100),
+  };
+
   const NOTIFICATION_EMAIL_BACKOFF_MS = parsePositiveIntListField(
     'NOTIFICATION_EMAIL_BACKOFF_MS',
     [1000, 5000, 30000],
@@ -629,6 +653,7 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
     MALWARE_SCANNER_ENABLED,
     ...attachmentConfig,
     ...draftConfig,
+    ...trackingPoll,
     BULK_ACTION_MAX_ITEMS,
     NOTIFICATION_EMAIL_PROVIDER_MODE,
     NOTIFICATION_EMAIL_LOOKUP_SUPPORTED,

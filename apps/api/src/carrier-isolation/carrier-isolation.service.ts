@@ -23,6 +23,8 @@ interface Entry {
 }
 
 export interface RunOptions {
+  /** A caller deadline may shorten the per-call timeout. */
+  timeoutMs?: number;
   /** False for answers that prove the provider is up (validation, business rejection). */
   isFailure?: (err: unknown) => boolean;
 }
@@ -77,7 +79,7 @@ export class CarrierIsolationService {
       this.prune(id, entry);
     };
     try {
-      const value = await this.withTimeout(task, controller);
+      const value = await this.withTimeout(task, controller, options.timeoutMs);
       this.record(id, entry, epoch, false);
       return value;
     } catch (err) {
@@ -164,13 +166,20 @@ export class CarrierIsolationService {
     }
   }
 
-  private async withTimeout<T>(task: Promise<T>, controller: AbortController): Promise<T> {
+  private async withTimeout<T>(
+    task: Promise<T>,
+    controller: AbortController,
+    timeoutMs = this.policy.timeoutMs
+  ): Promise<T> {
     let timer: NodeJS.Timeout | undefined;
     const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => {
-        controller.abort();
-        reject(new CarrierIsolationError('TIMEOUT'));
-      }, this.policy.timeoutMs);
+      timer = setTimeout(
+        () => {
+          controller.abort();
+          reject(new CarrierIsolationError('TIMEOUT'));
+        },
+        Math.min(this.policy.timeoutMs, timeoutMs)
+      );
     });
     try {
       return await Promise.race([task, timeout]);

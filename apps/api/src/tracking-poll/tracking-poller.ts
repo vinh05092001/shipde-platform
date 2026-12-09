@@ -1,12 +1,19 @@
 import { randomUUID } from 'node:crypto';
-import { Inject, Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Inject, Injectable, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
 import { CarrierCodeEnum, Prisma } from '@prisma/client';
-import { formatStructuredLog } from '@shipde/config';
+import {
+  DEFAULT_TRACKING_POLL,
+  formatStructuredLog,
+  TRACKING_POLL_INTERVAL_MS,
+  type TrackingPollConfig,
+} from '@shipde/config';
 import { CarrierCallRecorder, MAX_LATENCY_MS } from '../carrier-health/carrier-call-recorder';
 import { CarrierIsolationService } from '../carrier-isolation/carrier-isolation.service';
 import { CarrierIsolationError } from '../carrier-isolation/isolation-policy';
+import { APP_CONFIG } from '../config.token';
 import { PrismaService } from '../prisma/prisma.service';
 import { EVENT_ORDER, FINAL } from '../tracking/tracking-view';
+import { releasePermit, takePermit } from './poll-permits';
 import {
   checkResult,
   FAILURE_CAP_MS,
@@ -14,10 +21,13 @@ import {
   healthOutcome,
   nextDelayMs,
   POLLABLE,
+  POLL_LIMITS,
   type CheckedEvent,
   type PollOutcome,
 } from './poll-policy';
 import {
+  countDue,
+  yieldClaims,
   claimDue,
   claimedShipments,
   pollFilter,
@@ -30,7 +40,23 @@ import { mapPolledScans, type MappedScans } from './version-mapping';
 
 export type { PollShipment } from './poll-store';
 
-const RUN_INTERVAL_MS = 2 * 60_000;
+export interface PollClock {
+  now(): number;
+  sleep(ms: number): Promise<void>;
+}
+const realClock: PollClock = {
+  now: () => performance.now(),
+  sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+};
+const POLL_CLOCK = Symbol('tracking poll clock');
+
+interface RunBudget {
+  deadline: number;
+  paused: Set<CarrierCodeEnum>;
+  polled: number;
+  deferred: number;
+}
+
 /** Isolation capability and carrier-health operation of every poll call (FEAT-CAR-06/07/08). */
 export const POLL_CAPABILITY = 'TRACKING_POLL';
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
@@ -83,17 +109,24 @@ function logFailure(message: string, error: unknown) {
 @Injectable()
 export class TrackingPoller implements OnModuleInit, OnModuleDestroy {
   private timer?: NodeJS.Timeout;
+  private nextCarrier = 0;
   /** Accounts this process is polling now; a later tick claims only other accounts (D5). */
   private readonly busy = new Set<string>();
   /** Seeding and claiming run one at a time so a busy account is excluded before the next claim. */
   private claiming: Promise<unknown> = Promise.resolve();
 
+  private readonly config: TrackingPollConfig;
+
   constructor(
     @Inject(PrismaService) private readonly db: PrismaService,
     @Inject(CarrierIsolationService) private readonly isolation: CarrierIsolationService,
     @Inject(CarrierCallRecorder) private readonly calls: CarrierCallRecorder,
-    @Inject(TRACKING_SOURCE) private readonly source: TrackingSource
-  ) {}
+    @Inject(TRACKING_SOURCE) private readonly source: TrackingSource,
+    @Optional() @Inject(APP_CONFIG) config: Partial<TrackingPollConfig> = {},
+    @Optional() @Inject(POLL_CLOCK) private readonly clock: PollClock = realClock
+  ) {
+    this.config = { ...DEFAULT_TRACKING_POLL, ...config };
+  }
 
   /** Whether any carrier is polled at all: false while no tracking source is bound (D12, D17). */
   get polling(): boolean {
@@ -101,7 +134,7 @@ export class TrackingPoller implements OnModuleInit, OnModuleDestroy {
   }
 
   onModuleInit(): void {
-    this.timer = setInterval(() => void this.tick(), RUN_INTERVAL_MS);
+    this.timer = setInterval(() => void this.tick(), TRACKING_POLL_INTERVAL_MS);
     this.timer.unref();
   }
 
@@ -136,32 +169,115 @@ export class TrackingPoller implements OnModuleInit, OnModuleDestroy {
     const carriers = [...new Set(this.source.carriers)].filter((code) =>
       Object.hasOwn(CarrierCodeEnum, code)
     );
-    if (carriers.length === 0) return out;
-    const byAccount = await this.exclusive(async () => {
-      const filter = pollFilter(carriers, merchant, [...this.busy]);
-      out.seeded = await seedSchedules(this.db, filter);
-      const claimed = await claimDue(this.db, filter, runId);
-      out.claimed = claimed.length;
-      const groups = new Map<string, PollShipment[]>();
-      for (const target of await claimedShipments(this.db, claimed)) {
-        const list = groups.get(target.carrier_account_id) ?? [];
-        list.push(target);
-        groups.set(target.carrier_account_id, list);
+    const budget = this.newBudget();
+    const size = merchant ? POLL_LIMITS.batchSize : this.config.TRACKING_POLL_BATCH_SIZE;
+    let batches = merchant ? 1 : this.config.TRACKING_POLL_MAX_BATCHES;
+    // Reconciliation has one mixed batch. Scheduled carriers claim independently, so a slow
+    // carrier cannot hold up the next batch for another carrier.
+    const drain = async (scope: CarrierCodeEnum[]) => {
+      let seedMore = true;
+      while (
+        batches > 0 &&
+        this.clock.now() < budget.deadline &&
+        scope.some((c) => !budget.paused.has(c))
+      ) {
+        const batch = await this.exclusive(async () => {
+          if (batches === 0 || this.clock.now() >= budget.deadline) return null;
+          const filter = pollFilter(scope, merchant, [...this.busy]);
+          if (seedMore) {
+            const limit = Math.max(size, POLL_LIMITS.seedSize);
+            const seeded = await seedSchedules(this.db, filter, limit);
+            out.seeded += seeded;
+            seedMore = seeded === limit;
+          }
+          if (this.clock.now() >= budget.deadline) return null;
+          const claims = await claimDue(this.db, filter, runId, size);
+          if (!claims.length) return null;
+          batches--;
+          out.claimed += claims.length;
+          const targets = await claimedShipments(this.db, claims);
+          for (const row of targets) this.busy.add(row.carrier_account_id);
+          return { targets, full: claims.length === size };
+        });
+        if (!batch) break;
+        await this.processBatch(batch.targets, out, budget);
+        if (!batch.full) break;
       }
-      for (const account of groups.keys()) this.busy.add(account);
-      return groups;
-    });
-    // Accounts run side by side; within one account calls are sequential (bulkhead-friendly).
-    await Promise.all(
-      [...byAccount].map(async ([account, list]) => {
-        try {
-          for (const target of list) await this.pollAndSave(target, runId, out);
-        } finally {
-          this.busy.delete(account);
-        }
+    };
+    if (carriers.length) {
+      if (merchant) await drain(carriers);
+      else {
+        // Rotate first claim when the run has fewer batches than active carriers.
+        const offset = this.nextCarrier % carriers.length;
+        this.nextCarrier = (offset + 1) % carriers.length;
+        const ordered = [...carriers.slice(offset), ...carriers.slice(0, offset)];
+        await Promise.all(ordered.map((carrier) => drain([carrier])));
+      }
+    }
+    const remainingDue = carriers.length
+      ? await countDue(this.db, pollFilter(carriers, merchant, []))
+      : 0;
+    console.info(
+      formatStructuredLog({
+        level: 'info',
+        service: 'api',
+        message: 'Tracking poll run',
+        metadata: {
+          runId,
+          claimed: out.claimed,
+          polled: budget.polled,
+          deferred: budget.deferred,
+          remainingDue,
+        },
       })
     );
     return out;
+  }
+
+  private async processBatch(targets: PollShipment[], out: PollRunOutcome, budget: RunBudget) {
+    const byCarrier = new Map<CarrierCodeEnum, Map<string, PollShipment[]>>();
+    for (const row of targets) {
+      const accounts = byCarrier.get(row.carrier_code) ?? new Map<string, PollShipment[]>();
+      const rows = accounts.get(row.carrier_account_id) ?? [];
+      rows.push(row);
+      accounts.set(row.carrier_account_id, rows);
+      byCarrier.set(row.carrier_code, accounts);
+    }
+    const yielded: string[] = [];
+    await Promise.all(
+      [...byCarrier.values()].map(async (accounts) => {
+        const queue = [...accounts.values()];
+        const worker = async () => {
+          for (let rows = queue.shift(); rows; rows = queue.shift()) {
+            const row = rows.shift()!;
+            if (!(await this.pollAndSave(row, out.runId, out, budget))) yielded.push(row.id);
+            if (rows.length) queue.push(rows);
+            else this.busy.delete(row.carrier_account_id);
+          }
+        };
+        const workers = Math.min(
+          queue.length,
+          this.config.TRACKING_POLL_CARRIER_CONCURRENCY,
+          this.config.TRACKING_POLL_CARRIER_RPS
+        );
+        await Promise.all(Array.from({ length: workers }, worker));
+      })
+    );
+    budget.deferred += yielded.length;
+    await yieldClaims(this.db, yielded, out.runId);
+  }
+
+  private newBudget(): RunBudget {
+    return {
+      deadline: this.clock.now() + this.config.TRACKING_POLL_RUN_BUDGET_MS,
+      paused: new Set(),
+      polled: 0,
+      deferred: 0,
+    };
+  }
+
+  private stopped(carrier: CarrierCodeEnum, budget: RunBudget) {
+    return this.clock.now() >= budget.deadline || budget.paused.has(carrier);
   }
 
   private exclusive<T>(work: () => Promise<T>): Promise<T> {
@@ -170,15 +286,23 @@ export class TrackingPoller implements OnModuleInit, OnModuleDestroy {
     return next;
   }
 
-  private async pollAndSave(target: PollShipment, runId: string, out: PollRunOutcome) {
+  private async pollAndSave(
+    target: PollShipment,
+    runId: string,
+    out: PollRunOutcome,
+    budget: RunBudget
+  ): Promise<boolean> {
     try {
       // A shipment recorded final stops here: no later version can map its old scans (A3 D22).
+      if (this.stopped(target.carrier_code, budget)) return false;
       const skip = !POLLABLE.includes(target.current_status);
-      const attempt = skip ? attemptOf('SKIPPED') : await this.poll(target);
+      const attempt = skip ? attemptOf('SKIPPED') : await this.attempt(target, budget);
+      if (!attempt) return false;
+      if (attempt.outcome === 'DEFERRED') budget.deferred++;
       const saved = await this.save(target, runId, attempt);
       if (saved === null) {
         out.lost += 1;
-        return;
+        return true;
       }
       out.stored += saved.stored;
       out.unmapped += saved.unmapped;
@@ -187,10 +311,25 @@ export class TrackingPoller implements OnModuleInit, OnModuleDestroy {
       // The lease expires and the shipment is polled again; other shipments carry on.
       logFailure('Tracking poll save failed', error);
     }
+    return true;
   }
 
   /** One isolated carrier call; its connector-health outcome is recorded when a call started. */
   async poll(target: PollShipment): Promise<PollAttempt> {
+    const attempt = await this.attempt(target, this.newBudget());
+    return attempt ?? attemptOf('DEFERRED');
+  }
+
+  private async waitForPermit(carrier: CarrierCodeEnum, budget: RunBudget) {
+    while (!this.stopped(carrier, budget)) {
+      const permit = await takePermit(this.db, carrier, this.config);
+      if (permit) return permit;
+      await this.clock.sleep(Math.min(50, Math.max(0, budget.deadline - this.clock.now())));
+    }
+    return null;
+  }
+
+  private async attempt(target: PollShipment, budget: RunBudget): Promise<PollAttempt | null> {
     const input = Object.freeze({
       merchant_id: target.merchant_id,
       carrier_account_id: target.carrier_account_id,
@@ -204,14 +343,48 @@ export class TrackingPoller implements OnModuleInit, OnModuleDestroy {
     };
     const call = await prepareCall(this.source, input); // D9: refused before any call: deferred
     if (!call) return attemptOf('DEFERRED', FAILURE_CAP_MS);
+    const carrier = target.carrier_code;
+    const permit = await this.waitForPermit(carrier, budget);
+    if (!permit) return null;
+    const release = async (elapsed: number) => {
+      try {
+        await releasePermit(this.db, carrier, permit, elapsed);
+      } catch (error) {
+        logFailure('Tracking poll permit release failed', error);
+      }
+    };
+    let dispatched = false;
+    let releasing: Promise<void> | undefined;
     const started = Date.now();
     let attempt: PollAttempt;
     try {
-      const checked = await this.isolation.run(key, async (signal) => {
-        const result = checkResult(await call(signal), Date.now());
-        if (result.kind === 'UNAVAILABLE') throw new ProviderUnavailable();
-        return result;
-      });
+      const checked = await this.isolation.run(
+        key,
+        async (signal) => {
+          if (this.stopped(carrier, budget)) return null;
+          dispatched = true;
+          budget.polled++;
+          const start = this.clock.now();
+          let raw;
+          try {
+            raw = await call(signal);
+            if (
+              raw?.kind === 'RATE_LIMITED' ||
+              (raw?.kind === 'UNAVAILABLE' && raw.serverError === true)
+            ) {
+              budget.paused.add(carrier);
+            }
+          } finally {
+            // Keep the permit until the adapter settles, including after an isolation timeout.
+            releasing = release(this.clock.now() - start);
+          }
+          const result = checkResult(raw, Date.now());
+          if (result.kind === 'UNAVAILABLE') throw new ProviderUnavailable();
+          return result;
+        },
+        { timeoutMs: Math.max(1, budget.deadline - this.clock.now()) }
+      );
+      if (!checked) return null;
       attempt =
         checked.kind === 'EVENTS'
           ? { ...attemptOf('SUCCEEDED'), events: checked.events }
@@ -226,6 +399,9 @@ export class TrackingPoller implements OnModuleInit, OnModuleDestroy {
         if (!(error instanceof ProviderUnavailable)) logFailure('Tracking poll call failed', error);
         attempt = attemptOf('UNAVAILABLE');
       }
+    } finally {
+      if (!dispatched) await release(0);
+      else await releasing;
     }
     const health = healthOutcome(attempt.outcome);
     if (health) {
