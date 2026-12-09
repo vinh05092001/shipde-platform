@@ -428,6 +428,8 @@ export const MfaErrorCode = {
   MFA_CODE_INVALID: 'MFA_CODE_INVALID',
   MFA_RECOVERY_CODE_INVALID: 'MFA_RECOVERY_CODE_INVALID',
   MFA_FRESH_AUTH_REQUIRED: 'MFA_FRESH_AUTH_REQUIRED',
+  /** Admin route reached with a platform-admin session that has not passed MFA. */
+  MFA_REQUIRED: 'MFA_REQUIRED',
   IDEMPOTENCY_CONFLICT: 'IDEMPOTENCY_CONFLICT',
 } as const;
 

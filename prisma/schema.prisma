@@ -564,7 +564,7 @@ model DeviceSession {
 model MfaFactor {
   id                 String            @id @default(uuid()) @db.Uuid
   user_id            String            @db.Uuid
-  merchant_id        String            @db.Uuid
+  merchant_id        String?           @db.Uuid // NULL for a shopless PLATFORM_ADMIN (FEAT-AUTH-05)
   type               String            @default("TOTP") @db.VarChar(32)
   status             String            @default("PENDING") @db.VarChar(32) // PENDING | ACTIVE | RESET
   secret_ciphertext  String            @db.Text
@@ -579,7 +579,7 @@ model MfaFactor {
   updated_at         DateTime          @updatedAt @db.Timestamptz
 
   user               User              @relation(fields: [user_id], references: [id], onDelete: Cascade)
-  merchant           Merchant          @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  merchant           Merchant?         @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
   recovery_codes     MfaRecoveryCode[]
 
   @@index([user_id, status])
@@ -623,7 +623,7 @@ model MfaChallenge {
   id                    String    @id @default(uuid()) @db.Uuid
   challenge_hash        String    @unique @db.VarChar(255)
   user_id               String    @db.Uuid
-  merchant_id           String    @db.Uuid
+  merchant_id           String?   @db.Uuid // NULL for a shopless PLATFORM_ADMIN (FEAT-AUTH-05)
   login_transaction_ref String?   @db.VarChar(255)
   purpose               String    @default("MFA_LOGIN") @db.VarChar(32)
   expires_at            DateTime  @db.Timestamptz
@@ -634,7 +634,7 @@ model MfaChallenge {
   created_at            DateTime  @default(now()) @db.Timestamptz
 
   user                  User      @relation(fields: [user_id], references: [id], onDelete: Cascade)
-  merchant              Merchant  @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+  merchant              Merchant? @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
 
   @@index([user_id, consumed_at, expires_at])
   @@index([challenge_hash])

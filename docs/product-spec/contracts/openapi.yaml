@@ -935,6 +935,10 @@ paths:
         Non-active statuses are rejected with distinct 403 codes
         (AUTH_PENDING_VERIFICATION, AUTH_ACCOUNT_SUSPENDED, AUTH_ACCOUNT_DISABLED,
         AUTH_INVITATION_PENDING). Rate limited per IP and per identifier.
+        OWNER and PLATFORM_ADMIN accounts (shopless included) never get a
+        password-only session: with an active MFA factor the answer is an
+        MFA_REQUIRED challenge, without one it is 403 MFA_ENROLLMENT_REQUIRED
+        carrying a 10-minute setup-scope token that reaches only MFA setup.
       operationId: login
       security: []
       requestBody:
@@ -3010,7 +3014,7 @@ paths:
       tags: [Admin]
       operationId: getAdminOverview
       summary: Shop registry and account counts for platform administrators
-      description: Shopless platform sessions only. Inclusive Asia/Ho_Chi_Minh calendar dates, up to 93 days. Weeks start on Monday. Only registration counts are windowed.
+      description: Shopless platform sessions that passed MFA only (403 MFA_REQUIRED otherwise). Inclusive Asia/Ho_Chi_Minh calendar dates, up to 93 days. Weeks start on Monday. Only registration counts are windowed.
       security: [{ bearerAuth: [] }]
       parameters:
         - { name: from, in: query, required: true, schema: { type: string, format: date } }
@@ -3036,6 +3040,7 @@ paths:
     get:
       tags: [Admin]
       summary: List all shops (admin) (API-ADMIN-SHOP-LIST, FEAT-AUTH-02)
+      description: Active, shopless platform administrator whose session passed MFA (403 MFA_REQUIRED otherwise).
       operationId: listAdminShops
       security:
         - bearerAuth: []
@@ -3071,7 +3076,7 @@ paths:
     post:
       tags: [Admin]
       summary: Admin-created shop account (API-ADMIN-SHOP-CREATE, FEAT-AUTH-02)
-      description: Platform operator provisions initial shop owner account without exposing public self-registration.
+      description: Platform operator provisions initial shop owner account without exposing public self-registration. The operator's session must have passed MFA (403 MFA_REQUIRED otherwise).
       operationId: createAdminShop
       security:
         - bearerAuth: []
@@ -14084,7 +14089,7 @@ paths:
     get:
       tags: [Admin]
       operationId: getAdminFinanceUsagePreview
-      description: Monthly recorded billing usage across all active shops for an active, shopless platform administrator. Authorization and totals share a repeatable-read snapshot. Private, no-store.
+      description: Monthly recorded billing usage across all active shops for an active, shopless platform administrator whose session passed MFA (403 MFA_REQUIRED otherwise). Authorization and totals share a repeatable-read snapshot. Private, no-store.
       parameters:
         - name: period
           in: query
