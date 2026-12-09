@@ -140,16 +140,19 @@ test('AC-COM-03-12 exports selected users as RFC 4180 CSV with masked PII', asyn
 
 test('AC-COM-03-06 keyed replay rebuilds the CSV under the current scope, stores no rows', async () => {
   const fixture = bulkFixture();
-  const { staff, suspended, owner, batches, audits } = fixture;
-  const first = await exportCall(fixture, [staff.id, suspended.id], 'export-key-1');
+  const { staff, suspended, users, batches, audits } = fixture;
+  // A shop-wide manager, not the Owner: the system Owner is unscoped and never loses reach.
+  const manager = { ...staff, id: randomUUID(), store_scopes: ['*'], warehouse_scopes: ['*'] };
+  users.push(manager);
+  const first = await exportCall(fixture, [staff.id, suspended.id], 'export-key-1', manager);
   assert.equal(batches.length, 1);
   assert.doesNotMatch(JSON.stringify(batches[0].results), /"csv"|example\.invalid|Bulk user/);
 
   // The caller loses the branch of one user before the replay.
-  owner.store_scopes = ['north-only'];
+  manager.store_scopes = ['north-only'];
   staff.store_scopes = ['north-only'];
   staff.full_name = 'Renamed';
-  const replay = await exportCall(fixture, [suspended.id, staff.id], 'export-key-1');
+  const replay = await exportCall(fixture, [suspended.id, staff.id], 'export-key-1', manager);
   assert.equal(replay.batch_id, first.batch_id);
   assert.deepEqual(replay.succeeded_ids, [staff.id]);
   assert.deepEqual(replay.failed_ids, [suspended.id]);

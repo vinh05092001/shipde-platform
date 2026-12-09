@@ -32,6 +32,11 @@ const ITEM_TEXT: Record<string, string> = {
 /** Own keys only: a code such as `__proto__` must not reach an inherited value. */
 const itemText = (code: string) =>
   Object.hasOwn(ITEM_TEXT, code) ? ITEM_TEXT[code] : 'Không xử lý được người dùng này.';
+/**
+ * The users bulk contract has no separate `suspend` action: BulkActionType `deactivate` on users is
+ * the suspension (status SUSPENDED, reason required, sessions revoked; see runBulkAction in
+ * openapi.yaml). Permanent disabling (DISABLED) is the per-row "Vô hiệu hóa" control only.
+ */
 const ACTION_LABEL = {
   activate: 'Kích hoạt lại',
   deactivate: 'Tạm dừng',

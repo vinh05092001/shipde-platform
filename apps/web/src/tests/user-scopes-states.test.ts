@@ -131,6 +131,14 @@ async function runTest() {
     !forbiddenHtml.includes('data-testid="users-table"'),
     'Forbidden state must NOT render users data table'
   );
+  assert.ok(
+    !forbiddenHtml.includes('Mời Thành Viên Mới'),
+    'Forbidden state must NOT offer the invite action'
+  );
+  assert.ok(
+    !forbiddenHtml.includes('Lời mời'),
+    'Forbidden state must NOT show the invitations tab'
+  );
 
   // 4. UI State: ERROR WITH RETRY
   console.log('Testing 4. UI State: ERROR WITH RETRY...');
@@ -158,6 +166,22 @@ async function runTest() {
     initialUsers: mockUsers,
   });
   assert.ok(readyHtml.includes('data-testid="users-table"'), 'Ready state must render users table');
+  assert.ok(readyHtml.includes('Mời Thành Viên Mới'), 'Ready state must offer the invite action');
+  assert.ok(readyHtml.includes('Lời mời'), 'Ready state must show the invitations tab');
+
+  // A role outside the editable list (FINANCE) is shown read-only and never replaced on save.
+  const financeHtml = renderComponent({
+    initialLoading: false,
+    initialForbidden: false,
+    initialUsers: mockUsers,
+    initialEditingUser: { ...mockUsers[1], role: 'FINANCE' },
+  });
+  assert.ok(
+    financeHtml.includes('data-testid="edit-role-readonly"') &&
+      financeHtml.includes('Tài chính phê duyệt') &&
+      !financeHtml.includes('data-testid="edit-role-select"'),
+    'A FINANCE user must be shown read-only in the edit dialog'
+  );
   assert.ok(
     readyHtml.includes('Phạm Vi Chi Nhánh') &&
       readyHtml.includes('Phạm Vi Kho Hàng') &&

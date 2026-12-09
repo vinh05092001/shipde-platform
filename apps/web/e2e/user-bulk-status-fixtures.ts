@@ -170,6 +170,13 @@ export async function installStubs(page: Page): Promise<Harness> {
       h.sent.push({ key: request.headers()['idempotency-key'], body: request.postDataJSON() });
       return h.bulk(route);
     }
+    if (path === '/api/v1/invitations') {
+      // The invitations tab badge reads the pending count up front.
+      return reply(route, 200, {
+        data: [],
+        meta: { total: 0, page: 1, limit: 1, correlation_id: 'invite-count' },
+      });
+    }
     if (path === '/api/v1/me') return h.me(route);
     if (path === '/api/v1/roles') return h.roles(route);
     if (path === '/api/v1/users') {

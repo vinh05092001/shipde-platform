@@ -47,6 +47,11 @@ import {
   USER_COLUMN_LABELS,
   type UserColumn,
 } from '@/features/user-list/user-saved-views';
+import {
+  initialEditRole,
+  ownerRemovalNotice,
+  roleToSend,
+} from '@/features/user-list/user-role-change';
 import { useUserList } from '@/features/user-list/useUserList';
 import { UserListPager } from '@/features/user-list/UserListPager';
 import {
@@ -266,6 +271,37 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
           ? isManageUsersForbidden(user.role)
           : false;
 
+  // Pending invitations for the tab badge, loaded up front (one row, total only). null = unknown,
+  // so the badge stays hidden instead of showing a misleading 0.
+  const [pendingInviteCount, setPendingInviteCount] = useState<number | null>(null);
+  const canLoadInviteCount = !isForbidden && Boolean(token) && props.initialUsers === undefined;
+  const fetchPendingInviteCount = useCallback(async () => {
+    if (!canLoadInviteCount) return;
+    try {
+      const apiBase = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
+      const url = new URL(`${apiBase}/api/v1/invitations`);
+      url.searchParams.set('status', 'PENDING');
+      url.searchParams.set('limit', '1');
+      const res = await fetch(url.toString(), {
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+      });
+      if (!res.ok) return;
+      const body = await res.json();
+      const total = body?.meta?.total;
+      setPendingInviteCount(typeof total === 'number' && total >= 0 ? total : null);
+    } catch {
+      // The badge is optional: keep it hidden when the count cannot be read.
+    }
+  }, [canLoadInviteCount, token]);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Client-side pending invitation count fetch
+    void fetchPendingInviteCount();
+  }, [fetchPendingInviteCount]);
+
   const fetchInvitations = useCallback(async () => {
     if (isForbidden) return;
     setInvitationsLoading(true);
@@ -287,12 +323,13 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
         throw new Error(data.error?.message || 'Không thể tải danh sách lời mời');
       }
       setInvitations(data.data || []);
+      void fetchPendingInviteCount();
     } catch (err: any) {
       setInvitationsError(err.message || 'Lỗi kết nối khi tải lời mời');
     } finally {
       setInvitationsLoading(false);
     }
-  }, [token, invitationsStatusFilter, isForbidden]);
+  }, [token, invitationsStatusFilter, isForbidden, fetchPendingInviteCount]);
 
   useEffect(() => {
     if (activeSubTab === 'invitations') {
@@ -371,7 +408,11 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
   const [editFullName, setEditFullName] = useState<string>(
     props.initialEditingUser?.full_name || ''
   );
-  const [editRole, setEditRole] = useState<string>(props.initialEditingUser?.role || 'OPS_CSKH');
+  const [editRole, setEditRole] = useState<string>(
+    () => initialEditRole(props.initialEditingUser?.role).role
+  );
+  // Second step before a save that takes the OWNER role away (self or another owner).
+  const [confirmOwnerRemoval, setConfirmOwnerRemoval] = useState(false);
   const [editStoreScopes, setEditStoreScopes] = useState<string[]>(
     (props.initialEditingUser as any)?.store_scopes ||
       (props.initialEditingUser as any)?.assigned_stores ||
@@ -471,7 +512,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
   const tableColumns = customColumns ?? DEFAULT_USER_COLUMNS;
   const showRoleWithIdentity =
     tableColumns.some((column) => column === 'identity') && tableColumns.includes('role');
-  const roleColumnClass = showRoleWithIdentity ? 'hidden md:table-cell' : '';
+  const roleColumnClass = showRoleWithIdentity ? 'hidden 2xl:table-cell' : '';
   const changeColumns = (columns: UserColumn[] | null) =>
     setDisplay(columns && token ? { token, columns } : null);
 
@@ -524,10 +565,11 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
   };
 
   const handleOpenEdit = (u: any) => {
-    const canonicalRole = EDIT_ROLE_OPTIONS.some((r) => r.value === u.role) ? u.role : 'OPS_CSKH';
+    // A role outside the editable list (e.g. FINANCE) stays as is and is never sent on save.
     setEditingUser(u);
     setEditFullName(u.full_name || '');
-    setEditRole(canonicalRole);
+    setEditRole(initialEditRole(u.role).role);
+    setConfirmOwnerRemoval(false);
     setEditStoreScopes(u.store_scopes || u.assigned_stores || []);
     setEditWarehouseScopes(u.warehouse_scopes || []);
     setEditCarrierScopes(u.carrier_account_scopes || []);
@@ -536,7 +578,10 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
     setFieldErrors({});
   };
 
-  const handleSaveUserPermissions = async (e: React.FormEvent) => {
+  const handleSaveUserPermissions = async (
+    e: React.SyntheticEvent,
+    ownerRemovalConfirmed = false
+  ) => {
     e.preventDefault();
     if (!editingUser) return;
 
@@ -545,6 +590,18 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
       setFieldErrors({ full_name: 'Họ và tên không được để trống' });
       return;
     }
+
+    const removesOwner = ownerRemovalNotice({
+      currentRole: String(editingUser.role),
+      nextRole: editRole,
+      isSelf: editingUser.id === user?.id,
+    });
+    if (removesOwner && !ownerRemovalConfirmed) {
+      setConfirmOwnerRemoval(true);
+      return;
+    }
+    setConfirmOwnerRemoval(false);
+    const nextRole = roleToSend(String(editingUser.role), editRole);
 
     setMutationLoading(true);
     setScopeSaveLoading(true);
@@ -592,7 +649,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
         },
         body: JSON.stringify({
           full_name: editFullName.trim(),
-          ...(editRole !== editingUser.role && { role: editRole }),
+          ...(nextRole !== undefined && { role: nextRole }),
           store_scopes: editStoreScopes,
           warehouse_scopes: editWarehouseScopes,
           carrier_account_scopes: editCarrierScopes,
@@ -761,20 +818,21 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold text-slate-900">Nhân viên</h1>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          {props.headerActions}
-          <button
-            type="button"
-            onClick={() => setIsInviteOpen(true)}
-            disabled={Boolean(isUsersForbidden) || !!limitMsg}
-            aria-describedby={limitMsg ? 'shop-limit-max_active_users' : undefined}
-            className={`btn-primary text-xs ${isUsersForbidden ? 'opacity-50 cursor-not-allowed' : ''}`}
-            title={isUsersForbidden ? 'Bạn không có quyền mời thành viên mới' : ''}
-          >
-            <UserPlus className="w-3.5 h-3.5" />
-            <span>+ Mời Thành Viên Mới</span>
-          </button>
-        </div>
+        {!isUsersForbidden && (
+          <div className="flex flex-wrap items-center gap-2.5">
+            {props.headerActions}
+            <button
+              type="button"
+              onClick={() => setIsInviteOpen(true)}
+              disabled={!!limitMsg}
+              aria-describedby={limitMsg ? 'shop-limit-max_active_users' : undefined}
+              className="btn-primary text-xs"
+            >
+              <UserPlus className="w-3.5 h-3.5" />
+              <span>+ Mời Thành Viên Mới</span>
+            </button>
+          </div>
+        )}
       </div>
       <LimitNotice limitKey="max_active_users" message={limitMsg} />
 
@@ -791,34 +849,37 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
             id: 'invitations',
             label: 'Lời mời',
             icon: Mail,
-            count: invitations.length,
+            count: pendingInviteCount ?? undefined,
           },
-        ].map((tab) => {
-          const Icon = tab.icon;
-          const isActive = activeSubTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveSubTab(tab.id as any)}
-              className={`px-4 py-2.5 border-b-2 flex items-center gap-2 transition cursor-pointer whitespace-nowrap shrink-0 ${
-                isActive
-                  ? 'border-blue-600 text-blue-600 bg-blue-50/50 rounded-t-lg'
-                  : 'border-transparent text-slate-600 hover:text-slate-800'
-              }`}
-            >
-              <Icon className="w-4 h-4 shrink-0" />
-              <span>{tab.label}</span>
-              {tab.count !== undefined && (
-                <span
-                  className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold tabular-nums ${isActive ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600'}`}
-                >
-                  {tab.count}
-                </span>
-              )}
-            </button>
-          );
-        })}
+        ]
+          // A caller without staff management sees no invitations tab (denied state).
+          .filter((tab) => tab.id !== 'invitations' || !isUsersForbidden)
+          .map((tab) => {
+            const Icon = tab.icon;
+            const isActive = activeSubTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveSubTab(tab.id as any)}
+                className={`px-4 py-2.5 border-b-2 flex items-center gap-2 transition cursor-pointer whitespace-nowrap shrink-0 ${
+                  isActive
+                    ? 'border-blue-600 text-blue-600 bg-blue-50/50 rounded-t-lg'
+                    : 'border-transparent text-slate-600 hover:text-slate-800'
+                }`}
+              >
+                <Icon className="w-4 h-4 shrink-0" />
+                <span>{tab.label}</span>
+                {tab.count !== undefined && (
+                  <span
+                    className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold tabular-nums ${isActive ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600'}`}
+                  >
+                    {tab.count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
       </div>
 
       {/* SUBTAB 1: MEMBERS & STORE SCOPING */}
@@ -1095,7 +1156,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                         <th
                           key={column}
                           scope="col"
-                          className={`py-3 px-3 whitespace-nowrap ${
+                          className={`py-3 px-3 align-bottom whitespace-normal! ${
                             column === 'identity'
                               ? 'sticky left-0 z-20 bg-slate-100 border-r border-slate-200'
                               : column === 'role'
@@ -1142,9 +1203,9 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                         identity: (
                           <td
                             key="identity"
-                            className="py-3 px-3 sticky left-0 z-10 bg-white group-hover:bg-orange-50 border-r border-slate-200 md:whitespace-nowrap"
+                            className="py-3 px-3 sticky left-0 z-10 bg-white group-hover:bg-orange-50 border-r border-slate-200"
                           >
-                            <div className="flex w-32 items-center gap-2.5 md:w-auto md:min-w-44">
+                            <div className="flex w-32 items-center gap-2.5 md:w-auto md:min-w-40 md:max-w-56">
                               <div className="hidden w-8 h-8 rounded-full bg-orange-50 border border-orange-200 text-orange-700 items-center justify-center font-bold text-xs shrink-0 md:flex">
                                 {u.full_name ? u.full_name.charAt(0).toUpperCase() : '?'}
                               </div>
@@ -1153,7 +1214,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                                   {u.full_name}
                                 </strong>
                                 {showRoleWithIdentity && (
-                                  <span className="block text-xs font-medium text-slate-700 md:hidden">
+                                  <span className="block text-xs font-medium text-slate-700 2xl:hidden">
                                     {roleLabel}
                                   </span>
                                 )}
@@ -1167,7 +1228,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                         role: (
                           <td
                             key="role"
-                            className={`py-3.5 px-4 whitespace-nowrap ${roleColumnClass}`}
+                            className={`py-3 px-3 whitespace-nowrap ${roleColumnClass}`}
                           >
                             <span
                               className={`inline-flex items-center px-2.5 py-1 rounded-full border text-xs font-semibold whitespace-nowrap ${
@@ -1185,10 +1246,10 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                           </td>
                         ),
                         store_scopes: (
-                          <td key="store_scopes" className="py-3.5 px-4 whitespace-nowrap">
-                            <div className="flex flex-wrap gap-1">
+                          <td key="store_scopes" className="py-3 px-3">
+                            <div className="flex min-w-28 max-w-48 flex-wrap gap-1">
                               {isAllStores ? (
-                                <span className="px-2 py-0.5 rounded-md bg-indigo-50 border border-indigo-200 text-indigo-700 font-semibold text-xs inline-flex items-center gap-1 whitespace-nowrap">
+                                <span className="px-2 py-0.5 rounded-md bg-indigo-50 border border-indigo-200 text-indigo-700 font-semibold text-xs inline-flex items-center gap-1">
                                   <Building2 className="w-3 h-3" />
                                   <span>Toàn Hệ Thống (*)</span>
                                 </span>
@@ -1211,10 +1272,10 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                           </td>
                         ),
                         warehouse_scopes: (
-                          <td key="warehouse_scopes" className="py-3.5 px-4 whitespace-nowrap">
-                            <div className="flex flex-wrap gap-1">
+                          <td key="warehouse_scopes" className="py-3 px-3">
+                            <div className="flex min-w-28 max-w-48 flex-wrap gap-1">
                               {isAllWarehouses ? (
-                                <span className="px-2 py-0.5 rounded-md bg-purple-50 border border-purple-200 text-purple-700 font-semibold text-xs inline-flex items-center gap-1 whitespace-nowrap">
+                                <span className="px-2 py-0.5 rounded-md bg-purple-50 border border-purple-200 text-purple-700 font-semibold text-xs inline-flex items-center gap-1">
                                   <Warehouse className="w-3 h-3" />
                                   <span>Tất Cả Kho (*)</span>
                                 </span>
@@ -1237,13 +1298,10 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                           </td>
                         ),
                         carrier_account_scopes: (
-                          <td
-                            key="carrier_account_scopes"
-                            className="py-3.5 px-4 whitespace-nowrap"
-                          >
-                            <div className="flex flex-wrap gap-1">
+                          <td key="carrier_account_scopes" className="py-3 px-3">
+                            <div className="flex min-w-28 max-w-48 flex-wrap gap-1">
                               {isAllCarriers ? (
-                                <span className="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 font-semibold text-xs inline-flex items-center gap-1 whitespace-nowrap">
+                                <span className="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 font-semibold text-xs inline-flex items-center gap-1">
                                   <span>Tất Cả TK Vận Chuyển (*)</span>
                                 </span>
                               ) : !userCarriers.length ? (
@@ -1266,10 +1324,12 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                         last_active_at: (
                           <td
                             key="last_active_at"
-                            className="py-3.5 px-4 font-mono text-xs text-slate-600 whitespace-nowrap"
+                            className="py-3 px-3 font-mono text-xs text-slate-600"
                           >
                             {u.last_active_at ? (
-                              new Date(u.last_active_at).toLocaleString('vi-VN')
+                              <span className="block min-w-20">
+                                {new Date(u.last_active_at).toLocaleString('vi-VN')}
+                              </span>
                             ) : (
                               <span className="font-sans text-slate-500 italic">
                                 Chưa hoạt động
@@ -1278,7 +1338,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                           </td>
                         ),
                         status: (
-                          <td key="status" className="py-3.5 px-4 whitespace-nowrap">
+                          <td key="status" className="py-3 px-3 whitespace-nowrap">
                             {normalizedStatus === 'ACTIVE' ? (
                               <span
                                 className="badge-ok inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap bg-emerald-50 text-emerald-700 border border-emerald-200"
@@ -1377,7 +1437,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                                 data-testid={`edit-btn-${u.id}`}
                               >
                                 <Sliders className="w-3.5 h-3.5 shrink-0" />
-                                <span>Phân quyền</span>
+                                <span className="md:sr-only">Phân quyền</span>
                               </button>
 
                               <button
@@ -1864,24 +1924,44 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                 <label htmlFor="staff-edit-role" className="mb-1 block font-bold text-slate-700">
                   Vai trò
                 </label>
-                <select
-                  id="staff-edit-role"
-                  value={editRole}
-                  onChange={(event) => setEditRole(event.target.value)}
-                  className="modern-input w-full text-xs font-semibold"
-                  data-testid="edit-role-select"
-                >
-                  {EDIT_ROLE_OPTIONS.filter(
-                    (option) =>
-                      option.value !== 'OWNER' ||
-                      user?.role === 'OWNER' ||
-                      editingUser.role === 'OWNER'
-                  ).map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
+                {initialEditRole(editingUser.role).readOnly ? (
+                  <>
+                    <input
+                      id="staff-edit-role"
+                      type="text"
+                      readOnly
+                      value={userRoleLabel(String(editingUser.role ?? ''))}
+                      className="modern-input w-full text-xs font-semibold bg-slate-50 text-slate-600"
+                      data-testid="edit-role-readonly"
+                    />
+                    <p className="mt-1 text-[11px] text-slate-500">
+                      Vai trò này không đổi được tại đây. Lưu hộp thoại chỉ cập nhật họ tên và phạm
+                      vi; vai trò được giữ nguyên.
+                    </p>
+                  </>
+                ) : (
+                  <select
+                    id="staff-edit-role"
+                    value={editRole}
+                    onChange={(event) => {
+                      setEditRole(event.target.value);
+                      setConfirmOwnerRemoval(false);
+                    }}
+                    className="modern-input w-full text-xs font-semibold"
+                    data-testid="edit-role-select"
+                  >
+                    {EDIT_ROLE_OPTIONS.filter(
+                      (option) =>
+                        option.value !== 'OWNER' ||
+                        user?.role === 'OWNER' ||
+                        editingUser.role === 'OWNER'
+                    ).map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                )}
               </div>
 
               <div>
@@ -1975,6 +2055,56 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                 )}
               </div>
 
+              {(() => {
+                const notice = confirmOwnerRemoval
+                  ? ownerRemovalNotice({
+                      currentRole: String(editingUser.role),
+                      nextRole: editRole,
+                      isSelf: editingUser.id === user?.id,
+                      targetName: editingUser.full_name || editingUser.email || editingUser.phone,
+                    })
+                  : null;
+                if (!notice) return null;
+                return (
+                  <div
+                    role="alertdialog"
+                    aria-labelledby="owner-removal-title"
+                    aria-describedby="owner-removal-body"
+                    className="p-3 bg-rose-50 border border-rose-200 text-rose-900 rounded-xl space-y-2"
+                    data-testid="owner-removal-confirm"
+                  >
+                    <strong id="owner-removal-title" className="block text-xs font-bold">
+                      {notice.title}
+                    </strong>
+                    <p id="owner-removal-body" className="text-[11px] leading-relaxed">
+                      {notice.body}
+                    </p>
+                    <div className="flex flex-wrap justify-end gap-2">
+                      <button
+                        type="button"
+                        className="btn-secondary text-xs"
+                        onClick={() => {
+                          setConfirmOwnerRemoval(false);
+                          setEditRole('OWNER');
+                        }}
+                        data-testid="owner-removal-cancel"
+                      >
+                        {notice.cancelLabel}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-danger text-xs"
+                        disabled={mutationLoading || scopeSaveLoading}
+                        onClick={(event) => void handleSaveUserPermissions(event, true)}
+                        data-testid="owner-removal-confirm-btn"
+                      >
+                        {notice.confirmLabel}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
+
               <div className="pt-3 border-t border-slate-100 flex justify-end gap-2.5">
                 <button
                   type="button"
@@ -1986,7 +2116,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                 </button>
                 <button
                   type="submit"
-                  disabled={mutationLoading || scopeSaveLoading}
+                  disabled={mutationLoading || scopeSaveLoading || confirmOwnerRemoval}
                   className="btn-primary text-xs flex items-center gap-1.5"
                   data-testid="save-scopes-submit-btn"
                 >

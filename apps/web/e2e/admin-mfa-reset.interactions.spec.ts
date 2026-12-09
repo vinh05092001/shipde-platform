@@ -124,6 +124,13 @@ test.beforeEach(async ({ page }) => {
         meta: { page: 1, limit: 20, total: data.length, total_pages: 1, correlation_id: 'list' },
       });
     }
+    if (path === '/api/v1/invitations') {
+      // The invitations tab badge reads the pending count up front.
+      return reply(route, 200, {
+        data: [],
+        meta: { total: 0, page: 1, limit: 1, correlation_id: 'invite-count' },
+      });
+    }
     // FEAT-COM-03 B1 resolves bulk permission from /me + /roles; none is granted here.
     if (path === '/api/v1/me' || path === '/api/v1/roles') {
       return reply(route, 200, { data: { role: 'OWNER', roles: [] }, meta: {} });
