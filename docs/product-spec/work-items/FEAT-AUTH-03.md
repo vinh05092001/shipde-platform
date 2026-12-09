@@ -13,7 +13,7 @@
 | Pull Request | Login implementation [#124](https://github.com/vinh05092001/shipde-platform/pull/124), trusted-proxy follow-up [#245](https://github.com/vinh05092001/shipde-platform/pull/245) |
 | Difficulty | `L1` |
 | Reuse Decision | `IN_REPO` |
-| Allowed paths | `docs/product-spec/work-items/FEAT-AUTH-03.md` |
+| Allowed paths | `docs/product-spec/work-items/FEAT-AUTH-03.md`; verification fail-closed slice (09/12): `apps/api/src/auth/auth.module.ts`, `apps/api/src/auth/auth.service.ts`, `apps/api/src/auth/default-verification-adapter.ts`, `apps/api/src/auth/verification-provider.unit.spec.ts`, `apps/api/src/health/health.service.ts`, `apps/api/test-manifest/020-auth-session.txt`, `.env.example`, `infra/prod/README.md` |
 
 ## WHERE
 
@@ -177,3 +177,7 @@ UI and copy only; login, OTP and MFA requests, responses and checks are unchange
 ### Account form UI follow-up (2026-12-08)
 
 Registration, password recovery and invitation acceptance use linked field labels, contextual validation and focused next actions. The existing request payloads and invitation token fragment handling are preserved. On the production build, Chromium passed all 16 targeted cases covering registration, recovery, invitation and MFA at the relevant desktop and mobile widths, with Axe AA checks on the form routes. A follow-up verified that invitation and registration errors focus the first invalid field or announce a form-level invitation error, and that registration verification errors are attached to the OTP input. The focused Chromium regression suite passed all five cases.
+
+## Verification delivery fails closed
+
+Security review prior P1 #19: the stub verification adapter reported a delivery that never happened. In production, a missing or unknown `VERIFICATION_DELIVERY_PROVIDER` now keeps the API up and logs one error. Registration, resend, forgot password and OTP login answer `503 VERIFICATION_UNAVAILABLE` before any account lookup, so the outage cannot reveal whether an account exists. Invitation sends keep their existing `502 DELIVERY_FAILED`. `/health/ready` reports `checks.verification_delivery` without changing readiness. Development and test keep the stub. `verification-provider.unit.spec.ts` passed 8/8 and `default-verification-adapter.unit.spec.ts` passed 2/2. API typecheck, Oxlint and Biome passed.
