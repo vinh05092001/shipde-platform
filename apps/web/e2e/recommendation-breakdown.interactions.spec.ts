@@ -115,3 +115,52 @@ test('handles 401 session expiry cleanly', async ({ page }) => {
 
   await expect(page.getByTestId('signed-out')).toBeVisible();
 });
+
+test('marks and focuses the rejected route fields without sending a comparison', async ({
+  page,
+}) => {
+  const seen = await serve(
+    page,
+    (url) =>
+      url.pathname.endsWith('/recommendation-weights')
+        ? {
+            status: 200,
+            json: {
+              data: {
+                id: WEIGHT_ID,
+                version: 2,
+                source: 'SHOP',
+                cost_weight: 70,
+                speed_weight: 20,
+                reliability_weight: 10,
+                created_by: USER_ID,
+                created_at: '2026-12-06T01:00:00Z',
+              },
+              meta: { correlation_id: 'corr-w-1' },
+            },
+          }
+        : { status: 500, json: {} },
+    { match: API_MATCH }
+  );
+
+  const province = page.getByLabel('Tỉnh lấy hàng');
+  const ward = page.getByLabel('Phường/Xã lấy hàng');
+  await province.fill('');
+  await ward.fill('');
+  await page.getByTestId('rec-breakdown-submit').click();
+
+  const error = page.getByTestId('rec-breakdown-error');
+  await expect(error).toHaveAttribute('role', 'alert');
+  const errorId = await error.getAttribute('id');
+  for (const field of [province, ward]) {
+    await expect(field).toHaveAttribute('aria-invalid', 'true');
+    await expect(field).toHaveAttribute('aria-describedby', errorId ?? '');
+  }
+  await expect(page.getByLabel('Quận/Huyện lấy hàng')).not.toHaveAttribute('aria-invalid', 'true');
+  await expect(province).toBeFocused();
+  expect(seen.some((url) => url.pathname.endsWith('/comparison'))).toBe(false);
+
+  await province.fill('79');
+  await expect(province).not.toHaveAttribute('aria-invalid', 'true');
+  await expect(ward).toHaveAttribute('aria-invalid', 'true');
+});
