@@ -154,6 +154,11 @@ export function RawImportList({
             ))}
           </select>
         </label>
+        {source !== '' && (
+          <button type="button" className="btn-secondary" onClick={() => setSource('')}>
+            Xóa bộ lọc
+          </button>
+        )}
       </form>
       <RawImportDownloadNotice
         status={downloads.status}
