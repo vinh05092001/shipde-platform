@@ -12,6 +12,7 @@
 | Assigned author | `GEMINI`                                                                                                                                                                                                                                                                                                                                                                  |
 | Risk            | `HIGH`                                                                                                                                                                                                                                                                                                                                                                    |
 | Allowed paths   | `docs/product-spec/work-items/TASK-FOUND-04.md`; `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`; `package.json`; `pnpm-lock.yaml`; `turbo.json`; `packages/contracts/**`; `packages/testkit/**`; `packages/config/**`; `apps/web/**`; `apps/api/**`; `apps/worker/**`; `.github/workflows/**`; `scripts/**`; `docs/product-spec/contracts/**` |
+| Visual baseline slice allowed paths | `tests/visual-baselines/critical-surfaces.json` (six operator-approved records only) and this Work Item. |
 | Branch          | `feat/task-found-04-contracts-quality-gates`                                                                                                                                                                                                                                                                                                                              |
 | Pull Request    | `#13`                                                                                                                                                                                                                                                                                                                                                                     |
 
@@ -76,6 +77,10 @@ Establish the shared OpenAPI type generation, contract drift validation, testing
 - `pnpm build`: PASS (Prisma generate + Turbopack Next.js build).
 - `pnpm test:baseline`: PASS (10/10 preservation smoke surfaces).
 - `pnpm security:secrets`: PASS (Gitleaks scan clean, 0 secrets).
+
+### Visual baseline repair (#1425)
+
+The operator approved updating only `SMOKE-DASH-01`, `SMOKE-SHP-01`, `SMOKE-EXC-01`, `SMOKE-REC-01`, `SMOKE-RBAC-01`, and `SMOKE-UPL-01` in `tests/visual-baselines/critical-surfaces.json`. The existing `bun run test:visual` reported the six stale records on `a2f795676` (4/10) and passed after the repair (10/10). `bun run test:baseline` passed 10/10. The shipment anchors cover both calculation and rendering of the masked phone value. The existing carrier statement unit and upload tests passed 9/9, including the rendered complete SHA-256 assertion. The focused Chromium carrier statement validation test passed 1/1.
 
 ## Canonical error envelope hardening
 

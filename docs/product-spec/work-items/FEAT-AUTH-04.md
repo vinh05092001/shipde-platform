@@ -10,7 +10,7 @@
 | Branch | `feat/feat-auth-04-password-recovery` |
 | Difficulty | `L1` |
 | Reuse Decision | `IN_REPO` |
-| Allowed paths | `apps/web/src/components/auth/ResetPasswordView.tsx`, `apps/web/e2e/reset-password.interactions.spec.ts`, `apps/web/e2e/reset-password-a11y.spec.ts`, `docs/product-spec/work-items/FEAT-AUTH-04.md` |
+| Allowed paths | `apps/web/src/components/auth/ResetPasswordView.tsx`, `apps/web/e2e/reset-password.interactions.spec.ts`, `apps/web/e2e/reset-password-a11y.spec.ts`, `docs/product-spec/work-items/FEAT-AUTH-04.md`; security slice (09/12): `apps/web/src/components/auth/reset-token-url.ts`, `apps/web/src/tests/reset-password-token-url.test.ts`, `apps/web/next.config.mjs`, `apps/api/src/auth/auth.service.ts`, `apps/api/src/auth/login-reset-race.unit.spec.ts`, `apps/api/test-manifest/020-auth-session.txt` |
 
 ## Verification
 
@@ -249,3 +249,7 @@ model PasswordResetToken {
 - Rate limiting: 5 requests/hour per IP, 3 requests/hour per account
 - Token expiry: 1 hour (3600 seconds)
 - Password requirements: min 8 chars, 1 uppercase, 1 lowercase, 1 number, 1 special char
+
+## Reset token and login race verification
+
+The reset page reads the token once, then removes it from the address bar and history with `history.replaceState`, so it no longer reaches later navigations, logs or the Referer header. The `/reset-password` route also sends `Referrer-Policy: no-referrer` and `Cache-Control: no-store` (security review P1-f). Password login now locks the user row, re-checks the verified password hash and status, and creates the session in the same transaction. A reset that commits first rejects the login with `INVALID_CREDENTIALS`; a reset that commits later revokes the new session with the other active ones (security review prior P1 #17). `reset-password-token-url.test.ts` passed 3/3, `login-reset-race.unit.spec.ts` passed 3/3, and the API (source and spec) and web typechecks passed.
