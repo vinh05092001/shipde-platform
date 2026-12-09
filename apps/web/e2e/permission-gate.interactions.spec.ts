@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { allow, registerLedgerHarness, serve } from './cod-ledger-harness';
 import {
+  failedRolesSettled,
   gatedPagesApp,
   PLATFORM_ME,
   screenCalls,
@@ -54,6 +55,7 @@ test('a permitted role is not denied while /roles fails, and the screen opens af
 }) => {
   allow(page, 500);
   const calls = screenCalls(page);
+  const rolesFailed = failedRolesSettled(page);
   await serve(page, () => undefined, {
     at,
     match,
@@ -64,6 +66,7 @@ test('a permitted role is not denied while /roles fails, and the screen opens af
   await expect(page.getByTestId('state-grants-pending')).toHaveText('Đang kiểm tra quyền…');
   await expect(page.getByTestId('state-forbidden')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Kiểm tra hợp lệ đơn hàng' })).toHaveCount(0);
+  await rolesFailed;
   await page.getByRole('button', { name: 'Thử lại' }).click();
   await expect(page.getByRole('button', { name: 'Kiểm tra hợp lệ đơn hàng' })).toBeVisible();
   await expect(page.getByTestId('state-grants-pending')).toHaveCount(0);
@@ -76,6 +79,7 @@ test('with grants known after a /roles retry, a role without the permission is d
 }) => {
   allow(page, 500);
   const calls = screenCalls(page);
+  const rolesFailed = failedRolesSettled(page);
   await serve(page, () => undefined, {
     at,
     match,
@@ -84,6 +88,7 @@ test('with grants known after a /roles retry, a role without the permission is d
   });
   await expect(page.getByTestId('state-grants-pending')).toBeVisible();
   await expect(page.getByTestId('state-forbidden')).toHaveCount(0);
+  await rolesFailed;
   await page.getByRole('button', { name: 'Thử lại' }).click();
   await expect(page.getByTestId('state-forbidden')).toContainText('Cần quyền tạo đơn hàng');
   await expect(page.getByTestId('state-grants-pending')).toHaveCount(0);

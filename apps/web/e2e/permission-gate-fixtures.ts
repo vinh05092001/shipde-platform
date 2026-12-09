@@ -56,3 +56,17 @@ export async function signInAsPlatformAdmin(page: Page) {
     localStorage.setItem('shipde_user', JSON.stringify(me));
   }, PLATFORM_ME);
 }
+
+/**
+ * Resolves once the shell's failed /roles read (the 500 from `rolesFailures`) has finished
+ * loading. The shell leaves that error body unread, and its "Thử lại" aborts the previous read;
+ * clicking before Chromium finished the body would record an aborted /roles request. Call before
+ * `serve` and await before the retry click.
+ */
+export function failedRolesSettled(page: Page) {
+  return page.waitForEvent('requestfinished', {
+    predicate: async (request) =>
+      new URL(request.url()).pathname === '/api/v1/roles' &&
+      (await request.response())?.status() === 500,
+  });
+}
