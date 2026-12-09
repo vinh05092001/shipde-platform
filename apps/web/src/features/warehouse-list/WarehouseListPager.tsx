@@ -3,9 +3,11 @@
 import React from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import {
+  DEFAULT_QUERY,
   MAX_PAGE,
   PAGE_SIZES,
   SORT_OPTIONS,
+  hasListFilters,
   pageCount,
   type WarehouseListQuery,
   type WarehouseSort,
@@ -72,6 +74,17 @@ export function WarehouseListPager({
             ))}
           </select>
         </label>
+        {hasListFilters(query) && (
+          <button
+            type="button"
+            data-testid="warehouse-clear-filters"
+            disabled={busy}
+            onClick={() => onChange({ ...DEFAULT_QUERY })}
+            className={STEP}
+          >
+            Xóa bộ lọc
+          </button>
+        )}
       </div>
       <div className="flex items-center gap-2">
         <p

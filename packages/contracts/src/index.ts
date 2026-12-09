@@ -1638,6 +1638,10 @@ export type AuditRunResponse = components['schemas']['AuditRunResponse'];
 export type SupportAccessGrant = components['schemas']['SupportAccessGrant'];
 export type SupportAccessGrantInput = components['schemas']['SupportAccessGrantInput'];
 export type SupportAccessGrantResponse = components['schemas']['SupportAccessGrantResponse'];
+export type SupportAccessScope = components['schemas']['SupportAccessScope'];
+export type SupportAccessRequestEvent = components['schemas']['SupportAccessRequestEvent'];
+export type SupportAccessRequestPage = components['schemas']['SupportAccessRequestPage'];
+export type SupportAccessRequestResponse = components['schemas']['SupportAccessRequestResponse'];
 export type RecommendationWeights = components['schemas']['RecommendationWeights'];
 export type RecommendationWeightsInput = components['schemas']['RecommendationWeightsInput'];
 export type RecommendationWeightsResponse = components['schemas']['RecommendationWeightsResponse'];
@@ -2648,6 +2652,9 @@ export type FindingCasePeriodsResponse = components['schemas']['FindingCasePerio
 
 // --- Generated OpenAPI Schema Types ---
 export type * from './openapi';
+
+export type ShopEntitlementResponse = components['schemas']['ShopEntitlementResponse'];
+export type ShopEntitlementCommand = components['schemas']['ShopEntitlementCommand'];
 
 // FEAT-ADM-07 platform admin security operations on a shop
 export type ShopSecurityResponse = components['schemas']['ShopSecurityResponse'];
