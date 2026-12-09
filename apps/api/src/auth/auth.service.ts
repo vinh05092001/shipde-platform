@@ -2705,7 +2705,16 @@ export class AuthService {
         orderBy: { created_at: 'desc' },
         include: { user: { include: { merchant: true } } },
       });
-      if (!factor) {
+      // Password reset is serialized on the same user row. A reset after enrollment started
+      // invalidates the pending platform factor before it can issue an MFA session.
+      const resetAfterSetup =
+        factor && merchantId === null
+          ? await tx.passwordResetToken.findFirst({
+              where: { user_id: userId, consumed_at: { gte: factor.created_at } },
+              select: { id: true },
+            })
+          : null;
+      if (!factor || resetAfterSetup) {
         throw new CanonicalApiException(
           HttpStatus.BAD_REQUEST,
           'MFA_CHALLENGE_INVALID',

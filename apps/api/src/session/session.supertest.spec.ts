@@ -1389,6 +1389,7 @@ async function runSessionSupertestSuite() {
     console.log('[TEST P1-2] PLATFORM_ADMIN login & guarded call (v1. token minting & validation)');
     const adminEmail = `session.admin.${testSuffix}@shipde.vn`;
     const adminPassword = 'PlatformAdminPassword123!';
+    const adminIp = '198.51.100.77';
     adminUser = await prisma.user.create({
       data: {
         merchant_id: null,
@@ -1404,6 +1405,7 @@ async function runSessionSupertestSuite() {
     // Step A: password login without a factor -> 403 MFA_ENROLLMENT_REQUIRED + setup-only token
     const adminLoginRes = await request(server)
       .post('/auth/login')
+      .set('X-Forwarded-For', adminIp)
       .send({ identifier: adminEmail, password: adminPassword })
       .expect(403);
     assert.strictEqual(adminLoginRes.body.error.code, 'MFA_ENROLLMENT_REQUIRED');
@@ -1453,6 +1455,7 @@ async function runSessionSupertestSuite() {
       '/admin/shops',
       '/api/v1/admin/overview?from=2026-12-01&to=2026-12-09',
       '/api/v1/admin/finance/usage-preview?period=2026-11',
+      '/api/v1/admin/jobs/outbox-events',
     ]) {
       const legacyRes = await request(server)
         .get(adminPath)
@@ -1465,13 +1468,37 @@ async function runSessionSupertestSuite() {
     // Step D: the shopless admin enrolls MFA with the setup token
     const adminSetupRes = await request(server)
       .post('/auth/mfa/setup')
+      .set('X-Forwarded-For', adminIp)
       .set('Authorization', `Bearer ${adminSetupToken}`)
       .send({ password: adminPassword })
       .expect(200);
     const adminTotpSecret = adminSetupRes.body.data?.secret_key as string;
     assert.ok(adminTotpSecret, 'Platform admin must receive a TOTP secret');
+    const resetReceipt = await prisma.passwordResetToken.create({
+      data: {
+        user_id: adminUser.id,
+        token: randomUUID(),
+        channel: 'email',
+        identifier: adminEmail,
+        expires_at: new Date(Date.now() + 60_000),
+        consumed_at: new Date(),
+      },
+    });
+    try {
+      const staleSetup = await request(server)
+        .post('/auth/mfa/setup/verify')
+        .set('X-Forwarded-For', adminIp)
+        .set('Authorization', `Bearer ${adminSetupToken}`)
+        .send({ code: generateTotpCode(adminTotpSecret) })
+        .expect(400);
+      assert.strictEqual(staleSetup.body.error.code, 'MFA_CHALLENGE_INVALID');
+      assert.strictEqual(await prisma.deviceSession.count({ where: { user_id: adminUser.id } }), 0);
+    } finally {
+      await prisma.passwordResetToken.delete({ where: { id: resetReceipt.id } });
+    }
     const adminEnrollRes = await request(server)
       .post('/auth/mfa/setup/verify')
+      .set('X-Forwarded-For', adminIp)
       .set('Authorization', `Bearer ${adminSetupToken}`)
       .send({ code: generateTotpCode(adminTotpSecret) })
       .expect(200);
@@ -1490,6 +1517,7 @@ async function runSessionSupertestSuite() {
     // Step E: an enrolled admin's password login answers with an MFA challenge, not a session
     const adminChallengeRes = await request(server)
       .post('/auth/login')
+      .set('X-Forwarded-For', adminIp)
       .send({ identifier: adminEmail, password: adminPassword })
       .expect(200);
     assert.strictEqual(adminChallengeRes.body.data?.status, 'MFA_REQUIRED');
@@ -1503,6 +1531,7 @@ async function runSessionSupertestSuite() {
     // Step F: the verified challenge opens an MFA-level session (next TOTP step; the setup step is spent)
     const adminVerifyRes = await request(server)
       .post('/auth/mfa/challenge/verify')
+      .set('X-Forwarded-For', adminIp)
       .send({
         challenge_id: adminChallengeRes.body.data.challenge_id,
         code: generateTotpCode(adminTotpSecret, Date.now() + 30_000),
@@ -1510,6 +1539,10 @@ async function runSessionSupertestSuite() {
       .expect(200);
     const adminAccessToken = adminVerifyRes.body.data?.access_token;
     assert.ok(adminAccessToken, 'Verified platform admin must return access_token');
+    await request(server)
+      .get('/api/v1/admin/jobs/outbox-events')
+      .set('Authorization', `Bearer ${adminAccessToken}`)
+      .expect(200);
     assert.ok(
       adminAccessToken.startsWith('v1.'),
       'Platform admin access_token must start with v1.'
