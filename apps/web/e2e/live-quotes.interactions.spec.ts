@@ -528,6 +528,29 @@ test('AC-QTE-02-17: fails closed on contradictory normalized payload without ren
   await expect(page.getByTestId('quote-option-STANDARD')).toHaveCount(0);
 });
 
+test('a rejected quote request marks and focuses the bad GSO codes and sends nothing', async ({
+  page,
+}) => {
+  const seen = await serve(page, () => failure(500, 'INTERNAL_ERROR'), { match: API_MATCH });
+  await page.locator('#lq-orig-dist').fill('');
+  await page.locator('#lq-dest-ward').fill('');
+  await page.getByRole('button', { name: 'Hỏi báo giá song song' }).click();
+
+  const district = page.locator('#lq-orig-dist');
+  const ward = page.locator('#lq-dest-ward');
+  await expect(district).toHaveAttribute('aria-invalid', 'true');
+  await expect(district).toHaveAttribute('aria-describedby', 'lq-form-error');
+  await expect(ward).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('#lq-orig-prov')).not.toHaveAttribute('aria-invalid', 'true');
+  await expect(district).toBeFocused();
+  await expect(page.locator('#lq-form-error')).toHaveAttribute('role', 'alert');
+  expect(seen).toHaveLength(0);
+
+  await district.fill('760');
+  await expect(district).not.toHaveAttribute('aria-invalid', 'true');
+  await expect(ward).toHaveAttribute('aria-invalid', 'true');
+});
+
 test('shows safe 503 QUOTE_BUDGET_EXHAUSTED banner without echoing server text', async ({
   page,
 }) => {

@@ -163,3 +163,7 @@ git diff --check origin/main...HEAD
 ## Residual limitations
 
 Until A2 merges no version is seeded, so production resolves every status `UNMAPPED` (D1); A2 seeds GHN and GHTK only (D13). Exact matching treats a carrier's cosmetic variant as a new raw status by design (D4). The HTTP spec has not run outside the isolated gate.
+
+## Field error verification
+
+On `/admin/tracking-status-mappings`, a rejected publish now marks the field it names `aria-invalid`, ties it to the message through `aria-describedby` (the message keeps `role="alert"`) and moves focus there. A missing canonical status marks that row's select. Other client checks mark the version, source, evidence, effective time or raw status field. The lookup form does the same for an empty raw status. Editing the field clears the mark. Nothing is sent. `apps/web/e2e/tracking-status-mappings.interactions.spec.ts` covers an empty publish, a missing version and an empty lookup. Validation rules and messages are unchanged. Typecheck and targeted lint and format passed.

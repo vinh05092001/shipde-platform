@@ -160,3 +160,7 @@ git diff --check origin/main...HEAD
 ## Residual limitations
 
 No real carrier is reachable until adapters bind the client, so production answers are UNKNOWN_ERROR ADAPTER_UNAVAILABLE for every account. Quotes are not persisted or normalized beyond total fee per service. More than 25 eligible accounts are truncated, not paged.
+
+## Field error verification
+
+On `/shipping-options/quotes`, a rejected "Hỏi báo giá song song" now marks every field the check names (for example each missing or invalid GSO code) `aria-invalid`, ties it to the `role="alert"` message through `aria-describedby` and moves focus to the first one. Nothing is sent. A mark clears as soon as that field's value changes. `buildLiveQuotePayload` now names the rejected fields; its messages and rules are unchanged. `apps/web/e2e/live-quotes.interactions.spec.ts` covers an empty origin district and destination ward; it failed on the original build. Typecheck, `live-quotes.test.ts`, Biome and Oxlint passed, and the spec file passed 7/7 locally in Chromium.

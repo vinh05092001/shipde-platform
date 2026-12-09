@@ -84,10 +84,10 @@ function WaybillTrackingContent({
   const initialQuery = initialLookupOf(initialWaybill);
   const [waybillInput, setWaybillInput] = useState(initialWaybill ?? '');
   const [carrier, setCarrier] = useState<WaybillCarrierFilter>('');
-  const [formError, setFormError] = useState<string | null>(() => {
+  const [formError, setFormError] = useState<{ message: string; field: string } | null>(() => {
     if (!initialWaybill || initialQuery) return null;
     const built = buildWaybillLookupQuery({ waybill: initialWaybill, carrier: '' });
-    return 'error' in built ? built.error : null;
+    return 'error' in built ? { message: built.error, field: 'waybill-code-input' } : null;
   });
   const [view, setView] = useState<ViewState>(() =>
     initialQuery ? { kind: 'loading' } : { kind: 'idle' }
@@ -169,7 +169,13 @@ function WaybillTrackingContent({
       setFormError(null);
       const built = buildWaybillLookupQuery({ waybill: waybillInput, carrier });
       if ('error' in built) {
-        setFormError(built.error);
+        // Only an unknown carrier code concerns the select; every other problem is the waybill.
+        const field =
+          built.error === 'Hãng vận chuyển không hợp lệ.'
+            ? 'waybill-carrier-select'
+            : 'waybill-code-input';
+        setFormError({ message: built.error, field });
+        document.getElementById(field)?.focus();
         return;
       }
       setView({ kind: 'loading' });
@@ -259,6 +265,15 @@ function WaybillTrackingContent({
         }
       : null;
 
+  /** The field a rejected lookup names is marked invalid and tied to the message. */
+  const markInvalid = (field: string) =>
+    formError?.field === field
+      ? ({ 'aria-invalid': true, 'aria-describedby': 'waybill-form-error' } as const)
+      : {};
+  const clearInvalid = (field: string) => {
+    if (formError?.field === field) setFormError(null);
+  };
+
   return (
     <div className="space-y-6">
       <section
@@ -286,7 +301,11 @@ function WaybillTrackingContent({
                 id="waybill-code-input"
                 type="text"
                 value={waybillInput}
-                onChange={(e) => setWaybillInput(e.target.value)}
+                {...markInvalid('waybill-code-input')}
+                onChange={(e) => {
+                  clearInvalid('waybill-code-input');
+                  setWaybillInput(e.target.value);
+                }}
                 placeholder="Ví dụ: GHN-2026-000123"
                 autoComplete="off"
                 spellCheck={false}
@@ -304,7 +323,11 @@ function WaybillTrackingContent({
               <select
                 id="waybill-carrier-select"
                 value={carrier}
-                onChange={(e) => setCarrier(e.target.value as WaybillCarrierFilter)}
+                {...markInvalid('waybill-carrier-select')}
+                onChange={(e) => {
+                  clearInvalid('waybill-carrier-select');
+                  setCarrier(e.target.value as WaybillCarrierFilter);
+                }}
                 className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
               >
                 <option value="">Tất cả hãng</option>
@@ -318,8 +341,8 @@ function WaybillTrackingContent({
           </div>
 
           {formError ? (
-            <p role="alert" className="text-sm font-medium text-rose-700">
-              {formError}
+            <p id="waybill-form-error" role="alert" className="text-sm font-medium text-rose-700">
+              {formError.message}
             </p>
           ) : null}
 

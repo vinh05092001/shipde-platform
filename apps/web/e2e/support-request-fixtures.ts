@@ -97,7 +97,7 @@ export async function buildSupportBundle(): Promise<string> {
         };
         window.renderNew = () => show('/support/new', <NewSupportRequest />);
         window.renderDetail = (id) => show('/support/' + id, <SupportRequestPage id={id} />);
-        window.renderList = () => show('/support', <SupportList />);`,
+        window.renderList = (search = '') => show('/support' + search, <SupportList />);`,
       resolveDir: resolve(process.cwd()),
       loader: 'tsx',
     },
