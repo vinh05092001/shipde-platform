@@ -74,11 +74,13 @@ export class RawImportsController {
     const correlationId = req.correlationId || normalizeCorrelationId();
     const actor = actorOf(req);
     const input = uploadInput(query, body);
-    if (!canWriteSourceType(await this.permissionsOf(actor), input.sourceType)) {
+    const permissions = await this.permissionsOf(actor);
+    if (!canWriteSourceType(permissions, input.sourceType)) {
       throw orderFileForbidden();
     }
     const data = await this.rawImports.upload(input, {
       actor,
+      permissions,
       correlationId,
       clientIp: extractClientIp(req),
     });

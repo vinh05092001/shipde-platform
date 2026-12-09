@@ -17,6 +17,7 @@ import {
   type UploadInput,
 } from './raw-import-input';
 import { auditCorrelationReason } from '../audit/audit-correlation';
+import { canReadSourceType } from './raw-import-source-access';
 
 export type UploadContext = { actor: ActorContext; correlationId: string; clientIp: string };
 
@@ -29,6 +30,17 @@ function view({ merchant_id: _m, storage_path: _p, ...row }: RawSourceFile): Raw
   };
 }
 
+function duplicateResult(row: RawSourceFile, permissions: ReadonlySet<string>) {
+  if (!canReadSourceType(permissions, row.source_type)) {
+    throw new CanonicalApiException(
+      HttpStatus.FORBIDDEN,
+      'FORBIDDEN',
+      'Bạn không có quyền xem thông tin tệp nguồn đơn hàng'
+    );
+  }
+  return { raw_import: view(row), duplicate: true };
+}
+
 @Injectable()
 export class RawImportsService {
   constructor(
@@ -38,13 +50,16 @@ export class RawImportsService {
   ) {}
 
   /** D6–D9: store once per tenant, type and checksum; a repeat returns the held record. */
-  async upload(input: UploadInput & { bytes: Buffer }, ctx: UploadContext) {
+  async upload(
+    input: UploadInput & { bytes: Buffer },
+    ctx: UploadContext & { permissions: ReadonlySet<string> }
+  ) {
     const merchantId = ctx.actor.merchantId;
     this.scan(input.bytes);
     const sha256 = createHash('sha256').update(input.bytes).digest('hex');
     const key = { merchant_id: merchantId, source_type: input.sourceType, sha256 };
     const held = await this.findDuplicate(key);
-    if (held) return { raw_import: view(held), duplicate: true };
+    if (held) return duplicateResult(held, ctx.permissions);
 
     // D7: the extension is part of the key, so a racing upload of the same bytes as .csv and
     // .xlsx never rewrites the winner's object with another content type.
@@ -104,7 +119,7 @@ export class RawImportsService {
         err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002'
           ? await this.findDuplicate(key)
           : null;
-      if (winner) return { raw_import: view(winner), duplicate: true };
+      if (winner) return duplicateResult(winner, ctx.permissions);
       throw err;
     }
   }

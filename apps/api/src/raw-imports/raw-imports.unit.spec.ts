@@ -1,10 +1,17 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { test } from 'node:test';
 import type { ArgumentsHost } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import type { AppConfig } from '@shipde/config';
+import { CanonicalApiException } from '../auth/auth.service';
+import type { PrismaService } from '../prisma/prisma.service';
+import type { StorageService } from '../storage/storage.service';
 import { maskFileName, sanitizeFileName } from './raw-import-input';
 import { registerRawImportUploadParser } from './raw-import-body-parser';
 import { RawImportsExceptionFilter } from './raw-imports-exception.filter';
+import { RawImportsService } from './raw-imports.service';
 import {
   canReadSourceType,
   canWriteSourceType,
@@ -109,3 +116,68 @@ test('P1-3 SOURCE_ORDER needs order:view + pii:unmask to read and order:view_cre
   assert.equal(canWriteSourceType(accountant, 'CARRIER_STATEMENT'), true);
   assert.equal(canWriteSourceType(owner, 'SOURCE_ORDER'), true);
 });
+
+for (const path of ['initial lookup', 'unique conflict'] as const) {
+  test(`duplicate SOURCE_ORDER metadata requires read access after ${path}`, async () => {
+    const input = {
+      sourceType: 'SOURCE_ORDER' as const,
+      fileName: 'retry.csv',
+      contentType: 'text/csv',
+      bytes: Buffer.from('order\n1'),
+    };
+    const held = {
+      id: randomUUID(),
+      source_type: input.sourceType,
+      file_name: 'original.csv',
+      uploaded_by_user_id: randomUUID(),
+      created_at: new Date(),
+    };
+    const actor = { merchantId: randomUUID(), userId: randomUUID() };
+    const writer = ['reconciliation:import_settlement_bank', 'order:view_create'];
+    async function upload(...readPermissions: string[]) {
+      let lookups = 0;
+      const prisma = {
+        rawSourceFile: {
+          findUnique: async () => (++lookups === 1 && path === 'unique conflict' ? null : held),
+        },
+        $transaction: async () => {
+          assert.equal(path, 'unique conflict');
+          throw new Prisma.PrismaClientKnownRequestError('duplicate', {
+            code: 'P2002',
+            clientVersion: Prisma.prismaVersion.client,
+          });
+        },
+      };
+      const storage: Pick<StorageService, 'putObject'> = { putObject: async () => 'test-object' };
+      const service = new RawImportsService(
+        prisma as unknown as PrismaService,
+        storage as StorageService,
+        { MALWARE_SCANNER_ENABLED: true } as AppConfig
+      );
+      const ctx = {
+        actor,
+        permissions: new Set([...writer, ...readPermissions]),
+        correlationId: CID,
+        clientIp: '127.0.0.1',
+      };
+      return service.upload(input, ctx);
+    }
+
+    for (const permission of ['order:view', 'pii:unmask']) {
+      await assert.rejects(upload(permission), (err: unknown) => {
+        assert.ok(err instanceof CanonicalApiException);
+        assert.equal(err.getStatus(), 403);
+        assert.equal(err.code, 'FORBIDDEN');
+        const response = JSON.stringify(err.getResponse());
+        assert.ok(!response.includes(held.file_name));
+        assert.ok(!response.includes(held.uploaded_by_user_id));
+        return true;
+      });
+    }
+    const result = await upload('order:view', 'pii:unmask');
+    assert.equal(result.duplicate, true);
+    assert.equal(result.raw_import.id, held.id);
+    assert.equal(result.raw_import.file_name, held.file_name);
+    assert.equal(result.raw_import.uploaded_by_user_id, held.uploaded_by_user_id);
+  });
+}
