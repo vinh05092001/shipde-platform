@@ -79,100 +79,193 @@ export function settlePoll(
 }
 
 /**
- * D22: what the page shows. Every request takes a ticket when it starts. `applied` is the latest
- * applied ticket and `closedAt` the ticket of the latest closure or failure; an answer to a request
- * started before either is dropped. Bank details come only from `intent`, the latest accepted
- * answer, and the QR only when it was fetched for that intent and the same full overview (`gen`).
+ * D22/D23: what the page shows. Every request takes a ticket when it starts, and every answer is
+ * applied with `at`, a ticket taken when it arrives. D23 (monotonic safety): an answer that reduces
+ * payability (PAID, REVIEW, MISMATCH, EXPIRED, CHECKING, bank null, `pending: null`, an error or
+ * RENEWAL_NOT_ACTIVE) is always applied, whatever its ticket, and marks the intent unpayable (or the
+ * page closed). An answer that would show bank details or a QR is applied only if it is the newest
+ * and started after the last unpayable event for that intent. Only the answer of an explicit
+ * "Tải lại" clears the marks observed before it started.
  */
 export type CheckoutState = {
   applied: number;
-  closedAt: number;
+  overviewAt: number;
   gen: number;
   overview: RenewalOverview | null;
   offers: PrepaidOffer[];
   intent: RenewalIntent | null;
   qr: { id: string; gen: number; src: string } | null;
+  unpayable: Record<string, number>;
   notice: string;
+  noticeAt: number;
   closed: boolean;
+  closedAt: number;
+  reloadAt: number;
 };
 export const initialCheckout: CheckoutState = {
   applied: 0,
-  closedAt: 0,
+  overviewAt: 0,
   gen: 0,
   overview: null,
   offers: [],
   intent: null,
   qr: null,
+  unpayable: {},
   notice: '',
+  noticeAt: 0,
   closed: false,
+  closedAt: 0,
+  reloadAt: 0,
 };
 export type CheckoutAction =
-  | { type: 'loaded'; ticket: number; offers: PrepaidOffer[]; overview: RenewalOverview }
-  | { type: 'intent'; ticket: number; intent: RenewalIntent }
-  | { type: 'overview'; ticket: number; overview: RenewalOverview }
+  | { type: 'reload'; ticket: number }
+  | {
+      type: 'loaded';
+      ticket: number;
+      at: number;
+      offers: PrepaidOffer[];
+      overview: RenewalOverview;
+    }
+  | { type: 'overview'; ticket: number; at: number; overview: RenewalOverview }
+  | { type: 'intent'; ticket: number; at: number; intent: RenewalIntent }
   | { type: 'qr'; ticket: number; id: string; gen: number; src: string }
-  | { type: 'failed'; ticket: number; closure: boolean; notice?: string };
+  | { type: 'failed'; at: number; closure: boolean; notice?: string };
+
+const closedNotice = 'Chưa thể gia hạn gói lúc này. Bấm Tải lại để kiểm tra lại.';
+const payable = (
+  intent: RenewalIntent | null | undefined
+): intent is RenewalIntent & { bank: NonNullable<RenewalIntent['bank']> } =>
+  intent?.status === 'PENDING' && !!intent.bank;
+const mark = (marks: Record<string, number>, id: string | undefined, at: number) =>
+  id ? { ...marks, [id]: Math.max(marks[id] ?? 0, at) } : marks;
 
 export function checkoutReducer(state: CheckoutState, action: CheckoutAction): CheckoutState {
-  if (action.type === 'failed') {
-    // D22: any error hides the bank details until a full reload; a closure also closes renewal.
-    const at = Math.max(state.applied, state.closedAt, action.ticket);
-    return {
-      ...state,
-      applied: at,
-      closedAt: at,
-      qr: null,
-      ...(action.closure
-        ? { closed: true, intent: null }
-        : { notice: action.notice ?? failureNotice }),
-    };
+  switch (action.type) {
+    case 'reload':
+      return { ...state, reloadAt: action.ticket };
+    case 'failed':
+      // Any error hides the bank details until an explicit reload; a closure also closes renewal.
+      return action.closure
+        ? {
+            ...state,
+            closed: true,
+            closedAt: action.at,
+            intent: null,
+            qr: null,
+            notice: action.notice ?? closedNotice,
+            noticeAt: action.at,
+          }
+        : {
+            ...state,
+            notice: action.notice ?? failureNotice,
+            noticeAt: action.at,
+            qr: null,
+            unpayable: mark(state.unpayable, state.intent?.id, action.at),
+          };
+    case 'qr':
+      return state.closed ||
+        state.notice ||
+        action.gen !== state.gen ||
+        state.intent?.id !== action.id ||
+        action.ticket <= state.closedAt ||
+        action.ticket <= (state.unpayable[action.id] ?? 0)
+        ? state
+        : { ...state, qr: { id: action.id, gen: action.gen, src: action.src } };
+    case 'intent': {
+      const answer = action.intent;
+      if (!payable(answer)) {
+        const same = !state.intent || state.intent.id === answer.id;
+        return {
+          ...state,
+          unpayable: mark(state.unpayable, answer.id, action.at),
+          intent: same ? keepSettled(state.intent, answer) : state.intent,
+          qr: same ? null : state.qr,
+        };
+      }
+      if (
+        action.ticket <= state.applied ||
+        action.ticket <= state.closedAt ||
+        action.ticket <= (state.unpayable[answer.id] ?? 0)
+      )
+        return state;
+      return {
+        ...state,
+        applied: action.ticket,
+        intent: keepSettled(state.intent, answer),
+        qr: state.qr?.id === answer.id ? state.qr : null,
+      };
+    }
+    default: {
+      let next = state;
+      if (action.type === 'loaded' && action.ticket === state.reloadAt) {
+        // The answer of the shop's own "Tải lại": marks observed before it started are cleared.
+        next = {
+          ...next,
+          unpayable: Object.fromEntries(
+            Object.entries(next.unpayable).filter(([, at]) => at > action.ticket)
+          ),
+          ...(next.noticeAt < action.ticket && { notice: '' }),
+          ...(next.closedAt < action.ticket && { closed: false }),
+        };
+      }
+      if (action.ticket > next.overviewAt || !next.overview)
+        next = {
+          ...next,
+          overview: action.overview,
+          overviewAt: Math.max(next.overviewAt, action.ticket),
+          ...(action.type === 'loaded' && { offers: action.offers }),
+        };
+      const pending = action.overview.pending;
+      if (!payable(pending)) {
+        // No checkout, or one without bank details (held, checking, paid): always applied.
+        let unpayable = next.unpayable;
+        const shown = next.intent;
+        if (shown && watchesIntent(shown.status) && shown.id !== pending?.id)
+          unpayable = mark(unpayable, shown.id, action.at);
+        if (pending) unpayable = mark(unpayable, pending.id, action.at);
+        const intent = pending
+          ? keepSettled(shown, pending)
+          : shown && watchesIntent(shown.status)
+            ? null
+            : shown;
+        return { ...next, unpayable, intent, qr: null };
+      }
+      if (
+        action.type === 'overview' ||
+        action.ticket <= next.applied ||
+        action.ticket <= next.closedAt ||
+        action.ticket <= (next.unpayable[pending.id] ?? 0)
+      )
+        return next;
+      return {
+        ...next,
+        applied: action.ticket,
+        gen: action.ticket,
+        intent: keepSettled(next.intent, pending),
+        qr: null,
+      };
+    }
   }
-  if (action.ticket <= state.closedAt) {
-    // Started before a closure or failure: dropped. A first summary still fills an empty page,
-    // without its pending intent (it carries no payment instructions then).
-    return action.type === 'loaded' && !state.overview
-      ? { ...state, overview: { ...action.overview, pending: null }, offers: action.offers }
-      : state;
-  }
-  if (action.type === 'qr')
-    return action.gen === state.gen && state.intent?.id === action.id
-      ? { ...state, qr: { id: action.id, gen: action.gen, src: action.src } }
-      : state;
-  if (action.ticket <= state.applied) return state;
-  if (action.type === 'loaded')
-    return {
-      ...state,
-      applied: action.ticket,
-      gen: action.ticket,
-      overview: action.overview,
-      offers: action.offers,
-      intent: keepSettled(state.intent, action.overview.pending),
-      qr: null,
-      notice: '',
-      closed: false,
-    };
-  if (action.type === 'intent') {
-    const intent = keepSettled(state.intent, action.intent);
-    return {
-      ...state,
-      applied: action.ticket,
-      intent,
-      qr: intent?.status === 'PENDING' ? state.qr : null,
-    };
-  }
-  return { ...state, applied: action.ticket, overview: action.overview };
 }
 
-/** D22: bank details only for the latest accepted PENDING intent, renewal open, no error shown. */
+/** D22/D23: bank details only for a payable intent that no answer has marked unpayable. */
 export function payableBank(state: CheckoutState, deadlinePassed = false) {
   const intent = state.intent;
-  return !state.closed && !state.notice && intent?.status === 'PENDING' && !deadlinePassed
+  return !state.closed &&
+    !state.notice &&
+    intent &&
+    payable(intent) &&
+    !(intent.id in state.unpayable) &&
+    !deadlinePassed
     ? intent.bank
     : null;
 }
 /** D22: the QR fetched for the latest accepted intent of the current full overview, or ''. */
 export function shownQr(state: CheckoutState) {
-  return state.qr && state.qr.id === state.intent?.id && state.qr.gen === state.gen
+  return payableBank(state) &&
+    state.qr &&
+    state.qr.id === state.intent?.id &&
+    state.qr.gen === state.gen
     ? state.qr.src
     : '';
 }
@@ -351,6 +444,7 @@ export function RenewalPanel({
   const [reload, setReload] = useState(0);
   const sending = useRef(false);
   const issued = useRef(0);
+  const explicit = useRef(false);
   const ticket = useCallback(() => ++issued.current, []);
   const call = useCallback(
     async <T,>(path: string, signal?: AbortSignal, price?: string): Promise<T> => {
@@ -364,13 +458,18 @@ export function RenewalPanel({
   );
   const fail = useCallback(
     (err: unknown, notice?: string) =>
-      dispatch({ type: 'failed', ticket: ticket(), closure: isClosure(err), notice }),
+      dispatch({ type: 'failed', at: ticket(), closure: isClosure(err), notice }),
     [ticket]
   );
 
   useEffect(() => {
     const ctrl = new AbortController();
     const started = ticket();
+    // D23: only the shop's own "Tải lại" may make a checkout payable again.
+    if (explicit.current) {
+      explicit.current = false;
+      dispatch({ type: 'reload', ticket: started });
+    }
     Promise.all([
       call<PrepaidOffer[]>('plans', ctrl.signal).catch((err: unknown) => {
         // D22: a closure from /plans applies now, not after the overview answers.
@@ -383,7 +482,8 @@ export function RenewalPanel({
       call<RenewalOverview>('subscription', ctrl.signal),
     ])
       .then(([offers, overview]) => {
-        if (!ctrl.signal.aborted) dispatch({ type: 'loaded', ticket: started, offers, overview });
+        if (!ctrl.signal.aborted)
+          dispatch({ type: 'loaded', ticket: started, at: ticket(), offers, overview });
       })
       .catch((err: unknown) => {
         if (!ctrl.signal.aborted)
@@ -428,7 +528,7 @@ export function RenewalPanel({
     const refresh = () => {
       const started = ticket();
       return call<RenewalOverview>('subscription').then((updated) =>
-        dispatch({ type: 'overview', ticket: started, overview: updated })
+        dispatch({ type: 'overview', ticket: started, at: ticket(), overview: updated })
       );
     };
     async function poll() {
@@ -440,7 +540,7 @@ export function RenewalPanel({
         settlePoll(
           result,
           (shown) => {
-            dispatch({ type: 'intent', ticket: started, intent: shown });
+            dispatch({ type: 'intent', ticket: started, at: ticket(), intent: shown });
             if (shown.status !== 'PENDING') setCopy('');
           },
           refresh
@@ -471,7 +571,7 @@ export function RenewalPanel({
     try {
       const result = await call<RenewalIntent>('payment-intents', undefined, price.id);
       setCopy('');
-      dispatch({ type: 'intent', ticket: started, intent: result });
+      dispatch({ type: 'intent', ticket: started, at: ticket(), intent: result });
     } catch (err) {
       if (err instanceof BillingRequestError && err.code === 'PAYMENT_IN_PROGRESS') {
         // D13: an earlier request is still open or being checked. Show it instead of a new one.
@@ -506,7 +606,10 @@ export function RenewalPanel({
               <button
                 type="button"
                 className="btn-secondary"
-                onClick={() => setReload((n) => n + 1)}
+                onClick={() => {
+                  explicit.current = true;
+                  setReload((n) => n + 1);
+                }}
               >
                 Tải lại
               </button>

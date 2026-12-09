@@ -253,111 +253,154 @@ const overviewWith = (pending: RenewalIntent | null): RenewalOverview => ({
 });
 const account = /00000001|Số tài khoản/;
 
-test('D20/D22: a reload answer overtaken by a PAID poll never restores the bank details', () => {
-  let state = checkoutReducer(initialCheckout, {
+const pendingA = checkout('PENDING');
+const A = pendingA.id;
+const loadedAt = (
+  state: CheckoutState,
+  ticket: number,
+  at: number,
+  pending: RenewalIntent | null
+) =>
+  checkoutReducer(state, {
     type: 'loaded',
-    ticket: 1,
+    ticket,
+    at,
     offers: [],
-    overview: overviewWith(checkout('PENDING')),
+    overview: overviewWith(pending),
   });
+const start = () => loadedAt(initialCheckout, 1, 1, pendingA);
+
+test('D20/D23: a reload answer overtaken by a PAID poll never restores the bank details', () => {
+  let state = start();
   assert.match(render(state), account);
-  // The reload starts (ticket 2), a later poll (ticket 3) answers PAID first.
-  state = checkoutReducer(state, { type: 'intent', ticket: 3, intent: checkout('PAID') });
-  state = checkoutReducer(state, {
-    type: 'loaded',
-    ticket: 2,
-    offers: [],
-    overview: overviewWith(checkout('PENDING')),
-  });
+  // A poll starts (2), a reload starts (3); the poll answers PAID first (at 4).
+  state = checkoutReducer(state, { type: 'intent', ticket: 2, at: 4, intent: checkout('PAID') });
+  assert.equal(state.intent?.status, 'PAID');
+  // The reload's older snapshot (PENDING with bank details) arrives afterwards.
+  state = loadedAt(state, 3, 5, pendingA);
   assert.equal(state.intent?.status, 'PAID');
   assert.doesNotMatch(render(state), instructions);
-  // Even a later answer that still reads PENDING for that intent cannot reopen it.
   assert.equal(keepSettled(checkout('PAID'), checkout('PENDING'))?.status, 'PAID');
   const other = { ...checkout('PENDING'), id: 'b0000000-0000-4000-8000-000000000002' };
   assert.equal(keepSettled(checkout('PAID'), other), other);
   assert.equal(keepSettled(checkout('PAID'), null), null);
 });
 
-test('D22 (finding 2): a /plans closure, then an earlier QR success, shows no account number', () => {
-  let state = checkoutReducer(initialCheckout, {
-    type: 'loaded',
-    ticket: 1,
-    offers: [],
-    overview: overviewWith(checkout('PENDING')),
-  });
-  // The QR request starts (ticket 2), then a reload (ticket 3) whose /plans answers RENEWAL_NOT_ACTIVE
-  // while its overview is still outstanding: the closure applies at once (ticket 4).
-  assert.equal(isClosure(new BillingRequestError(409, 'RENEWAL_NOT_ACTIVE')), true);
-  state = checkoutReducer(state, { type: 'failed', ticket: 4, closure: true });
-  // The earlier QR success arrives, then the reload's overview, still PENDING with bank details.
-  const id = checkout('PENDING').id;
-  state = checkoutReducer(state, { type: 'qr', ticket: 2, id, gen: 1, src: png });
-  state = checkoutReducer(state, {
-    type: 'loaded',
-    ticket: 3,
-    offers: [],
-    overview: overviewWith(checkout('PENDING')),
-  });
-  assert.equal(state.closed, true);
-  assert.equal(state.intent, null);
-  assert.equal(payableBank(state), null);
+test('D23 (round 6, finding 1): poll start, reload PENDING with QR, poll PAID, overview pending null', () => {
+  let state = start();
+  // The poll starts (2). A reload (3) answers PENDING and its QR (4) is shown.
+  state = loadedAt(state, 3, 4, pendingA);
+  state = checkoutReducer(state, { type: 'qr', ticket: 5, id: A, gen: 3, src: png });
+  assert.match(render(state), /<img/);
+  assert.match(render(state), account);
+  // The earlier poll answers PAID (older ticket, newer fact): applied, polling stops.
+  state = checkoutReducer(state, { type: 'intent', ticket: 2, at: 6, intent: checkout('PAID') });
+  assert.equal(watchesIntent(state.intent?.status), false);
+  assert.doesNotMatch(render(state), account);
   assert.equal(shownQr(state), '');
-  // Even forcing the stale intent back into view renders no instructions while closed.
-  assert.doesNotMatch(render({ ...state, intent: checkout('PENDING') }), account);
+  // The follow-up overview lists the payment and has nothing pending.
+  state = checkoutReducer(state, {
+    type: 'overview',
+    ticket: 7,
+    at: 8,
+    overview: overviewWith(null),
+  });
+  const html = render(state);
+  assert.doesNotMatch(html, account);
+  assert.doesNotMatch(html, /<img/);
+  assert.equal(shownQr(state), '');
+  // A still-open checkout is dropped by an overview with nothing pending.
+  const open = checkoutReducer(start(), {
+    type: 'overview',
+    ticket: 2,
+    at: 3,
+    overview: overviewWith(null),
+  });
+  assert.equal(open.intent, null);
 });
 
-test('D22 (finding 3): QR 409, reload, then a QR network error before the overview: nothing to pay', () => {
-  let state = checkoutReducer(initialCheckout, {
-    type: 'loaded',
-    ticket: 1,
-    offers: [],
-    overview: overviewWith(checkout('PENDING')),
-  });
-  const id = checkout('PENDING').id;
-  // QR (ticket 2) answers 409: bank details hidden, notice with Tải lại.
-  state = checkoutReducer(state, { type: 'failed', ticket: 3, closure: false });
-  assert.ok(state.notice);
+test('D23 (round 6, finding 2): a held answer is never undone by a slower pre-hold reload', () => {
+  for (const explicit of [false, true]) {
+    let state = start();
+    // A poll starts (2); a reload starts (3), the shop's own Tải lại in the second run.
+    if (explicit) state = checkoutReducer(state, { type: 'reload', ticket: 3 });
+    // The poll answers after the hold: still PENDING, but without bank details (at 4).
+    state = checkoutReducer(state, {
+      type: 'intent',
+      ticket: 2,
+      at: 4,
+      intent: { ...pendingA, bank: null },
+    });
+    assert.doesNotMatch(render(state), account);
+    // The reload's pre-hold snapshot (PENDING with bank details) then arrives.
+    state = loadedAt(state, 3, 5, pendingA);
+    assert.doesNotMatch(render(state), account, String(explicit));
+    assert.equal(payableBank(state), null);
+  }
+  // A held overview hides a different open checkout as well.
+  const held = { ...checkout('REVIEW'), id: 'b0000000-0000-4000-8000-000000000002' };
+  const hidden = loadedAt(start(), 2, 3, held);
+  assert.equal(hidden.intent?.status, 'REVIEW');
+  assert.ok(A in hidden.unpayable);
+});
+
+test('D22 (finding 2): a /plans closure, then an earlier QR success, shows no account number', () => {
+  let state = start();
+  // The QR request starts (2); a reload starts (3) and its /plans closes renewal at once (at 4).
+  assert.equal(isClosure(new BillingRequestError(409, 'RENEWAL_NOT_ACTIVE')), true);
+  state = checkoutReducer(state, { type: 'failed', at: 4, closure: true });
+  state = checkoutReducer(state, { type: 'qr', ticket: 2, id: A, gen: 1, src: png });
+  state = loadedAt(state, 3, 5, pendingA);
+  assert.equal(state.closed, true);
+  assert.equal(payableBank(state), null);
+  assert.equal(shownQr(state), '');
+  assert.doesNotMatch(render({ ...state, intent: pendingA }), account);
+});
+
+test('D23 (P2): RENEWAL_NOT_ACTIVE on a page without a notice still shows one with Tải lại', () => {
+  const state = checkoutReducer(initialCheckout, { type: 'failed', at: 1, closure: true });
+  assert.equal(state.closed, true);
+  assert.match(state.notice, /Tải lại/);
+  // Only the shop's own reload, answered open, clears it.
+  let reopened = checkoutReducer(state, { type: 'reload', ticket: 2 });
+  reopened = loadedAt(reopened, 2, 3, pendingA);
+  assert.equal(reopened.closed, false);
+  assert.equal(reopened.notice, '');
+  // A reload that was not the shop's own does not.
+  assert.equal(loadedAt(state, 2, 3, pendingA).closed, true);
+});
+
+test('D22/D23 (finding 3): QR 409, reload, then a QR network error before the overview: nothing to pay', () => {
+  let state = start();
+  // QR (2) answers 409 (at 3): bank details hidden, notice with Tải lại.
+  state = checkoutReducer(state, { type: 'failed', at: 3, closure: false });
+  assert.match(state.notice, /Tải lại/);
   assert.doesNotMatch(render(state), account);
-  // The shop reloads (ticket 4). A QR retry (ticket 5) hits a network error (ticket 6) first.
-  state = checkoutReducer(state, { type: 'failed', ticket: 6, closure: false });
-  // The reload's overview then arrives with the cached PENDING checkout: it is dropped.
-  state = checkoutReducer(state, {
-    type: 'loaded',
-    ticket: 4,
-    offers: [],
-    overview: overviewWith(checkout('PENDING')),
-  });
-  state = checkoutReducer(state, { type: 'qr', ticket: 5, id, gen: 4, src: png });
+  // The shop presses Tải lại (4). A QR retry (5) hits a network error first (at 6).
+  state = checkoutReducer(state, { type: 'reload', ticket: 4 });
+  state = checkoutReducer(state, { type: 'failed', at: 6, closure: false });
+  state = loadedAt(state, 4, 7, pendingA);
+  state = checkoutReducer(state, { type: 'qr', ticket: 5, id: A, gen: 4, src: png });
   const html = render(state);
   assert.doesNotMatch(html, account);
   assert.doesNotMatch(html, manualPrompt);
   assert.ok(state.notice);
-  // Only a reload started after the error, answering PENDING, shows the details again.
-  state = checkoutReducer(state, {
-    type: 'loaded',
-    ticket: 7,
-    offers: [],
-    overview: overviewWith(checkout('PENDING')),
-  });
+  // A later Tải lại (8), answered PENDING, shows the details again.
+  state = checkoutReducer(state, { type: 'reload', ticket: 8 });
+  state = loadedAt(state, 8, 9, pendingA);
   assert.equal(state.notice, '');
   assert.match(render(state), account);
 });
 
 test('D22: no endpoint error ever leaves bank details or a manual-transfer prompt', () => {
-  const loaded = checkoutReducer(initialCheckout, {
-    type: 'loaded',
-    ticket: 1,
-    offers: [],
-    overview: overviewWith(checkout('PENDING')),
-  });
+  const loaded = start();
   for (const closure of [false, true]) {
-    const state = checkoutReducer(loaded, { type: 'failed', ticket: 2, closure });
+    const state = checkoutReducer(loaded, { type: 'failed', at: 2, closure });
     assert.doesNotMatch(render(state), account);
     assert.doesNotMatch(render(state), manualPrompt);
+    assert.ok(state.notice);
   }
-  // The QR loading line never offers manual transfer.
   assert.doesNotMatch(view(checkout('PENDING'), ''), manualPrompt);
-  // Only bank details from an accepted PENDING answer, before the deadline.
   assert.doesNotMatch(view(checkout('PENDING'), png, true), account);
   for (const status of ['CHECKING', 'PAID', 'REVIEW', 'MISMATCH', 'EXPIRED'] as const)
     assert.doesNotMatch(view(checkout(status, true), png), account, status);
