@@ -5,6 +5,10 @@ import { CanonicalApiException } from '../auth/auth.service';
 import { AllocationReversalService } from '../bank-allocations/allocation-reversal.service';
 import { BankAllocationsService } from '../bank-allocations/bank-allocations.service';
 import { assertBatchPeriodOpen, lockBatchReference } from './closed-period-guard';
+import { capabilityStore } from '../auth/capability-store.fixture';
+
+/** FEAT-ADM-06: every capability on unless a test disables one. */
+const capabilities = capabilityStore();
 
 const SHOP = '11111111-1111-4111-8111-111111111111';
 const USER = '22222222-2222-4222-8222-222222222222';
@@ -45,6 +49,7 @@ function fake(opts: { period: string | null; same?: object; live?: boolean; reve
     refLocks: [] as unknown[][],
   };
   const tx = {
+    productCapability: capabilities,
     deviceSession: {
       findFirst: async () => ({
         status: 'ACTIVE',
@@ -181,6 +186,7 @@ test('AC-BAT-03-05 the guard refuses any non-OPEN period and passes OPEN or no p
 function recordingTx(rows: object[]) {
   const sql: { text: string; values: unknown[] }[] = [];
   const tx = {
+    productCapability: capabilities,
     $queryRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {
       sql.push({ text: strings.join('?'), values });
       return strings.join('?').includes('pg_advisory_xact_lock') ? [{ locked: 1 }] : rows;

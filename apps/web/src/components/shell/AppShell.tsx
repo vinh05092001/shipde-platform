@@ -44,6 +44,14 @@ import {
   type RoleConfiguration,
   type ShellProfile,
 } from './navigation';
+import {
+  entitlementsOf,
+  ShopEntitlementsContext,
+  UNKNOWN_ENTITLEMENTS,
+  type ShopEntitlements,
+} from '@/features/shop-entitlements/shop-entitlements';
+import type { ShopLifecycleState } from '@shipde/contracts';
+import { ShopLifecycleBanner, stateOf } from '@/features/shop-lifecycle/lifecycle';
 
 export const ShellTargets = React.createContext<readonly NavTarget[]>([]);
 export const ShellPermissions = React.createContext<readonly string[] | null>(null);
@@ -263,6 +271,17 @@ export function ShellSectionTabs({
   targets: NavTarget[];
   activeHref: string;
 }) {
+  const listRef = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    const list = listRef.current;
+    const current = list?.querySelector('[aria-current="page"]');
+    if (!list || !current) return;
+    const tab = current.getBoundingClientRect();
+    const row = list.getBoundingClientRect();
+    if (tab.right > row.right) list.scrollLeft += tab.right - row.right;
+    else if (tab.left < row.left) list.scrollLeft += tab.left - row.left;
+  }, [activeHref, targets]);
+
   const visibleSectionCount = SIDEBAR_SECTIONS.filter(
     (s) => sectionTargetsOf(s, targets).length > 0
   ).length;
@@ -293,7 +312,7 @@ export function ShellSectionTabs({
 
   return (
     <nav aria-label={`Danh mục con ${activeSection.label}`} className="shell-subnav">
-      <ul className="shell-subnav-list">
+      <ul ref={listRef} className="shell-subnav-list">
         {primaryTabs.map((target) => (
           <li key={target.id}>
             <Link
@@ -306,41 +325,39 @@ export function ShellSectionTabs({
             </Link>
           </li>
         ))}
-        {overflowTabs.length > 0 && (
-          <li className="ml-auto">
-            <details
-              className="shell-subnav-more"
-              onKeyDown={(event) => {
-                if (event.key === 'Escape') {
-                  event.currentTarget.open = false;
-                  event.currentTarget.querySelector('summary')?.focus();
-                }
-              }}
-            >
-              <summary className="shell-subnav-tab">
-                <span>Thêm ({overflowTabs.length})</span>
-                <ChevronRight size={14} aria-hidden="true" className="rotate-90" />
-              </summary>
-              <div className="shell-subnav-popover">
-                {overflowTabs.map((target) => (
-                  <Link
-                    key={target.id}
-                    href={target.href}
-                    className="shell-nav-link"
-                    aria-current={isTargetCurrent(target) ? 'page' : undefined}
-                    onClick={(event) => {
-                      event.currentTarget.closest('details')?.removeAttribute('open');
-                    }}
-                  >
-                    <target.icon size={15} aria-hidden="true" />
-                    <span>{target.label}</span>
-                  </Link>
-                ))}
-              </div>
-            </details>
-          </li>
-        )}
       </ul>
+      {overflowTabs.length > 0 && (
+        <details
+          className="shell-subnav-more"
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') {
+              event.currentTarget.open = false;
+              event.currentTarget.querySelector('summary')?.focus();
+            }
+          }}
+        >
+          <summary className="shell-subnav-tab">
+            <span>Thêm ({overflowTabs.length})</span>
+            <ChevronRight size={14} aria-hidden="true" className="rotate-90" />
+          </summary>
+          <div className="shell-subnav-popover">
+            {overflowTabs.map((target) => (
+              <Link
+                key={target.id}
+                href={target.href}
+                className="shell-nav-link"
+                aria-current={isTargetCurrent(target) ? 'page' : undefined}
+                onClick={(event) => {
+                  event.currentTarget.closest('details')?.removeAttribute('open');
+                }}
+              >
+                <target.icon size={15} aria-hidden="true" />
+                <span>{target.label}</span>
+              </Link>
+            ))}
+          </div>
+        </details>
+      )}
     </nav>
   );
 }
@@ -390,6 +407,8 @@ function ShellChrome({
   const { user } = useAuth();
   const pathname = usePathname();
   const query = useSearchParams().toString();
+  const overviewSibling =
+    pathname === '/dashboard' ? targets.find((target) => target.id === 'dashboard') : undefined;
   const [paletteOpen, setPaletteOpen] = useState(false);
   const { setOpenMobile } = useSidebar();
   useEffect(() => {
@@ -427,6 +446,11 @@ function ShellChrome({
           <SidebarTrigger />
           <ShellBreadcrumbs crumbs={deriveBreadcrumbs(pathname, query, targets)} />
           <div className="ml-auto flex shrink-0 items-center gap-1">
+            {overviewSibling && (
+              <Link href={overviewSibling.href} className="shell-nav-link">
+                {overviewSibling.label}
+              </Link>
+            )}
             <button
               type="button"
               className="shell-icon-button"
@@ -491,7 +515,9 @@ function ShellChrome({
             </details>
           </div>
         </header>
-        <ShellSectionTabs targets={targets} activeHref={currentHref(pathname, query)} />
+        {!overviewSibling && (
+          <ShellSectionTabs targets={targets} activeHref={currentHref(pathname, query)} />
+        )}
         <div id="shell-content" tabIndex={-1} className="min-w-0">
           <ShellRefreshGrants.Provider value={onRefreshGrants}>
             {children}
@@ -544,9 +570,13 @@ export function AppShell({
     permissions: string[];
     targets: NavTarget[];
     role?: string;
+    /** FEAT-ADM-06: the shop's capabilities and reached limits from the same `/me` answer. */
+    entitlements?: ShopEntitlements;
     error?: 'forbidden' | 'error';
     setupOnly?: boolean;
     retrying?: boolean;
+    /** FEAT-ADM-05: the shop's lifecycle state from /me, for the console banner. */
+    shopState?: ShopLifecycleState | null;
   } | null>(null);
   const [retry, setRetry] = useState(0);
   const refreshGrants = useCallback(() => setRetry((value) => value + 1), []);
@@ -576,9 +606,15 @@ export function AppShell({
       try {
         const options = { headers: { Authorization: 'Bearer ' + token }, signal: abort.signal };
         const profileResponse = await fetch(api + '/api/v1/me', options);
+        const profileBody = await profileResponse.json().catch(() => undefined);
         const profile: ShellProfile | undefined = profileResponse.ok
-          ? (await profileResponse.json()).data
+          ? profileBody?.data
           : undefined;
+        // A CLOSED shop refuses its non-owners with SHOP_CLOSED; the banner still says why.
+        const shopState =
+          profileBody?.error?.code === 'SHOP_CLOSED'
+            ? 'CLOSED'
+            : stateOf(profileBody?.data?.merchant?.lifecycle_state);
         if (profile?.role === 'PLATFORM_ADMIN') {
           // Only an active, shopless platform session gets the platform menu; the API still decides.
           const platformSession =
@@ -600,6 +636,7 @@ export function AppShell({
               token,
               permissions: [],
               targets: [],
+              shopState,
               error: [profileResponse.status, rolesResponse.status].some(
                 (status) => status === 401 || status === 403
               )
@@ -611,12 +648,15 @@ export function AppShell({
         const roles = (await rolesResponse.json()).data.roles as RoleConfiguration[];
         if (!Array.isArray(roles) || !profile?.role) throw new Error('Invalid navigation response');
         const permissions = resolveRolePermissions(profile, roles);
+        const entitlements = entitlementsOf(profile);
         if (!abort.signal.aborted)
           setNavigation({
             token,
             permissions,
-            targets: getNavigation(permissions, profile.role),
+            targets: getNavigation(permissions, profile.role, entitlements.capabilities),
             role: profile.role,
+            entitlements,
+            shopState,
           });
       } catch {
         if (!abort.signal.aborted)
@@ -666,6 +706,9 @@ export function AppShell({
         logoutPending={logoutPending}
         onRefreshGrants={refreshGrants}
       >
+        <ShopLifecycleBanner
+          state={navigation.token === token ? navigation.shopState : undefined}
+        />
         {navigation.error && (
           <section role="alert" className="m-4 modern-card p-4">
             <h1 className="font-semibold">
@@ -708,7 +751,13 @@ export function AppShell({
           >
             <ShellTargets.Provider value={navigation.token === token ? navigation.targets : []}>
               <ShellConfirmedRole.Provider value={confirmedRole}>
-                {children}
+                <ShopEntitlementsContext.Provider
+                  value={
+                    (navigation.token === token && navigation.entitlements) || UNKNOWN_ENTITLEMENTS
+                  }
+                >
+                  {children}
+                </ShopEntitlementsContext.Provider>
               </ShellConfirmedRole.Provider>
             </ShellTargets.Provider>
           </ShellPermissions.Provider>

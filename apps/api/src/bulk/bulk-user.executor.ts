@@ -5,6 +5,8 @@ import {
   isActiveStatus,
   type BulkActionItemResult,
 } from '@shipde/contracts';
+import { CanonicalApiException } from '../auth/auth.service';
+import { assertWithinLimit } from '../auth/shop-limits';
 import type { SessionService } from '../session/session.service';
 import type { ValidatedBulkActionDto } from './bulk.dto';
 import { auditUserStatus } from './bulk-audit';
@@ -111,6 +113,18 @@ export async function executeUserItem(
         'INVALID_STATUS_TRANSITION',
         'Chỉ có thể kích hoạt lại tài khoản đang ở trạng thái SUSPENDED'
       );
+    }
+    // FEAT-ADM-06 D5: reactivation takes a user seat; a full shop fails only this item.
+    try {
+      await assertWithinLimit(tx, actor.merchantId, 'max_active_users');
+    } catch (err) {
+      if (err instanceof CanonicalApiException && err.code === 'SHOP_LIMIT_REACHED')
+        return failed(
+          id,
+          err.code,
+          (err.getResponse() as { error: { message: string } }).error.message
+        );
+      throw err;
     }
   } else {
     if (id === actor.userId)

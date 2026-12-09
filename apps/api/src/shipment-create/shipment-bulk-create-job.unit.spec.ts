@@ -8,6 +8,10 @@ import { ShipmentBulkCreateJobService } from './shipment-bulk-create-job.service
 import { bulkCreateInput, jobRowKey } from './shipment-bulk-create-policy';
 import { ShipmentBulkCreateService } from './shipment-bulk-create.service';
 import type { ShipmentCreateService } from './shipment-create.service';
+import { capabilityStore } from '../auth/capability-store.fixture';
+
+/** FEAT-ADM-06: every capability on unless a test disables one. */
+const capabilities = capabilityStore();
 
 const SHOP = '6f1c2a5e-0b1d-4c55-9a4f-2d7e8b9c0a11';
 const OTHER: string = '7a2d3b6f-1c2e-4d66-8b5a-3e8f9cad1b22';
@@ -55,6 +59,7 @@ function harness(answers: Record<string, () => unknown>) {
       v && typeof v === 'object' && 'not' in v ? r[k] !== v.not : r[k] === v
     );
   const db: any = {
+    productCapability: capabilities,
     shipmentCreateCommand: { findFirst: async () => null },
     user: { findFirst: async () => null },
     auditLog: { create: async ({ data }: Job) => audits.push(data.action) },

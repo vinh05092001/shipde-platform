@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { ImportsService } from './imports.service';
+import { capabilityStore } from '../auth/capability-store.fixture';
 
 test('COM-04-05/06: a second key replays the staged rows and leaves the original as the only revision', async () => {
   const content = Buffer.from('code,name,address_line,district,city\nBR-1,Branch,123 Road,D1,City');
@@ -32,6 +33,7 @@ test('COM-04-05/06: a second key replays the staged rows and leaves the original
   };
   const keys = new Map<string, string>();
   const db = {
+    productCapability: capabilityStore(),
     $transaction: (run: Function) => run(db),
     $queryRaw: (_sql: TemplateStringsArray, _tenant: string, key?: string) =>
       key && keys.has(key) ? [{ import_id: keys.get(key) }] : [],

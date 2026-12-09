@@ -5,6 +5,10 @@ import type { RbacService } from '../rbac/rbac.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { StorageService } from '../storage/storage.service';
 import { ImportsService } from './imports.service';
+import { capabilityStore } from '../auth/capability-store.fixture';
+
+/** FEAT-ADM-06: every capability on unless a test disables one. */
+export const capabilities = capabilityStore();
 
 type Rec = Record<string, any>;
 
@@ -112,6 +116,8 @@ export function importsFixture(overrides: Partial<AppConfig> = {}) {
   const replayKeys = new Map<string, string>();
   const objects = new Map<string, Buffer>();
   const db: Rec = {
+    shopLimit: { findUnique: async () => null },
+    productCapability: capabilities,
     $transaction: (run: (tx: unknown) => unknown) => run(db),
     $queryRaw: (sql: TemplateStringsArray, tenant: string, key?: string) => {
       if (sql[0].includes('SELECT role, store_scopes FROM users'))

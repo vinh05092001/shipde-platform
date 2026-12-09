@@ -19,6 +19,7 @@ import {
   type BankLine,
   type LineIssue,
 } from './bank-statement-lines';
+import { requireCapability } from '../auth/capability-gate';
 
 /** D2: the RBAC matrix "Import settlement/bank" grant (Owner, Accountant, Finance). */
 export const IMPORT_PERMISSION = 'reconciliation:import_settlement_bank';
@@ -127,6 +128,7 @@ export class BankStatementsService {
           // upload a snapshot that includes imports committed while it waited.
           await tx.$queryRaw`SELECT id FROM merchants WHERE id = ${merchantId}::uuid FOR NO KEY UPDATE`;
           await this.rbac.lockAndAuthorizeActor(tx, actor, [IMPORT_PERMISSION]);
+          await requireCapability(tx, merchantId, 'COD_BANK_RECONCILIATION', actor);
           const where = { merchant_id: merchantId };
           const same = await tx.bankStatementImport.findFirst({
             where: { ...where, file_sha256: hash },

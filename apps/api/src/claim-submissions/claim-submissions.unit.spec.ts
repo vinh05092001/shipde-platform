@@ -13,6 +13,10 @@ import {
   submitRequestHash,
 } from './claim-submission-input';
 import { ClaimSubmissionsService } from './claim-submissions.service';
+import { capabilityStore } from '../auth/capability-store.fixture';
+
+/** FEAT-ADM-06: every capability on unless a test disables one. */
+const capabilities = capabilityStore();
 
 const SHOP = '11111111-1111-4111-8111-111111111111';
 const USER = '22222222-2222-4222-8222-222222222222';
@@ -76,6 +80,7 @@ function world(
   const claimQueries: unknown[][] = [];
   let race: 'none' | 'once' | 'always' = 'none';
   const tx = {
+    productCapability: capabilities,
     $queryRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {
       const sql = strings.join('?');
       // PostgreSQL: now() is the transaction start (NOW); clock_timestamp() is the real time,
@@ -406,5 +411,18 @@ describe('FEAT-CLM-03 A2 policy and evidence gates', () => {
     assert.equal(w.checks.length, 1);
     // A claim the checklist cannot see in the submitter's grants is the canonical 404.
     await rejects(world({ completeness: null }).submit(), 404, 'RESOURCE_NOT_FOUND');
+  });
+});
+
+describe('FEAT-ADM-06 CLAIMS capability', () => {
+  it('a shop without CLAIMS cannot submit; nothing is written', async () => {
+    capabilities.disable('CLAIMS');
+    try {
+      const w = world();
+      await rejects(w.submit(), 403, 'CAPABILITY_DISABLED');
+      assert.deepEqual([w.subs.length, w.audits.length, w.checks.length], [0, 0, 0]);
+    } finally {
+      capabilities.reset();
+    }
   });
 });

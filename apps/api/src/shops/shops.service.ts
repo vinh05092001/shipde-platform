@@ -10,6 +10,7 @@ import {
 } from './shops.dto';
 import { maskIdentifier } from '../invitations/invitations.service';
 import { auditCorrelationReason } from '../audit/audit-correlation';
+import { requireCapability } from '../auth/capability-gate';
 
 export const SENSITIVE_AUDIT_FIELDS = new Set([
   'bank_account_number',
@@ -165,6 +166,10 @@ export class ShopsService {
         'Cửa hàng không tồn tại hoặc đã bị xóa'
       );
     }
+
+    // FEAT-ADM-06 D4: turning automatic routing on needs AUTO_ROUTING; turning it off never does.
+    if (dto.auto_routing_enabled !== undefined && Boolean(dto.auto_routing_enabled))
+      await requireCapability(this.prisma, merchantId, 'AUTO_ROUTING', actor);
 
     // 3. Prepare update payload
     const dataToUpdate: any = {};

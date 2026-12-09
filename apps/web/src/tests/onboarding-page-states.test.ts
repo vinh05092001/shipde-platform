@@ -12,7 +12,7 @@ import {
   validateWarehouseInput,
   type WarehouseFormData,
 } from '@/components/OnboardingFlow';
-import OnboardingPage from '@/app/onboarding/page';
+import { OnboardingScreen } from '@/components/OnboardingScreen';
 import { AuthProvider } from '@/context/AuthContext';
 
 /**
@@ -169,7 +169,7 @@ async function runOnboardingWebTestSuite() {
 
   const renderPage = (props?: any) => {
     return renderToStaticMarkup(
-      React.createElement(AuthProvider, null, React.createElement(OnboardingPage, props || {}))
+      React.createElement(AuthProvider, null, React.createElement(OnboardingScreen, props || {}))
     );
   };
 
@@ -186,7 +186,7 @@ async function runOnboardingWebTestSuite() {
     'Loading state must render pulse animation skeletons'
   );
   assert.ok(
-    !loadingHtml.includes('Chế độ chỉ xem'),
+    !loadingHtml.includes('Chỉ xem tiến độ'),
     'Loading must not show premature forbidden alert'
   );
   console.log('  PASS: Loading state correctly rendered');
@@ -195,11 +195,11 @@ async function runOnboardingWebTestSuite() {
   console.log('🧪 3. Testing UI State: EMPTY...');
   const emptyHtml = renderFlow({ initialLoading: false, initialState: null, initialError: null });
   assert.ok(
-    emptyHtml.includes('Chưa khởi tạo quy trình thiết lập'),
+    emptyHtml.includes('Chưa thiết lập'),
     'Empty state must render setup initialization notice'
   );
   assert.ok(
-    emptyHtml.includes('Khởi tạo thiết lập ban đầu'),
+    emptyHtml.includes('Tải thiết lập'),
     'Empty state must render initial setup CTA button'
   );
   console.log('  PASS: Empty state correctly rendered');
@@ -211,20 +211,50 @@ async function runOnboardingWebTestSuite() {
     initialState: mockInitialState,
     initialCanEdit: true,
   });
-  assert.ok(partialHtml.includes('Tiến độ hoàn thành:'), 'Must show progress indicator');
+  assert.ok(partialHtml.includes('bước bắt buộc'), 'Must show progress indicator');
   assert.ok(partialHtml.includes('role="progressbar"'), 'Must have accessible progressbar');
-  assert.ok(partialHtml.includes('Đang thực hiện'), 'Step 1 must be marked Đang thực hiện');
-  assert.ok(
-    partialHtml.includes('Bị khóa (thiếu tiền đề)'),
-    'Blocked steps must show warning badge'
-  );
+  assert.ok(partialHtml.includes('Sửa hồ sơ'), 'Step 1 must be marked Đang thực hiện');
+  assert.ok(partialHtml.includes('Chờ điều kiện'), 'Blocked steps must show warning badge');
   assert.ok(
     !partialHtml.includes('complete-step-TEST_ORDER'),
     'TEST_ORDER must not expose manual completion button'
   );
   assert.ok(
-    partialHtml.includes('test-order-evidence-note'),
+    partialHtml.includes('Cần xác nhận vùng phục vụ, báo giá và đơn thử đã duyệt.'),
     'TEST_ORDER must explain the required system evidence'
+  );
+  assert.ok(
+    /<button(?=[^>]*disabled="")[^>]*data-testid="first-order-cta"[^>]*>Tạo đơn<\/button>/.test(
+      partialHtml
+    ) && !partialHtml.includes('href="/orders/new"'),
+    'Without carrier and warehouse the first-order CTA must be a disabled button, not a link'
+  );
+  const orderReadyHtml = renderFlow({
+    initialLoading: false,
+    initialCanEdit: true,
+    initialState: {
+      ...mockInitialState,
+      steps: mockInitialState.steps.map((step) =>
+        step.id === OnboardingStepId.CARRIER_ACCOUNT || step.id === OnboardingStepId.WAREHOUSE
+          ? {
+              ...step,
+              status: OnboardingStepStatus.COMPLETED,
+              is_blocking: false,
+              blocking_reasons: [],
+            }
+          : step
+      ),
+    },
+  });
+  assert.ok(
+    /<a(?=[^>]*href="\/orders\/new")[^>]*data-testid="first-order-cta"[^>]*>Tạo đơn<\/a>/.test(
+      orderReadyHtml
+    ),
+    'With carrier and warehouse done the first-order CTA must link to order creation'
+  );
+  assert.ok(
+    orderReadyHtml.includes('Chờ xác nhận'),
+    'Ready first order waits for server confirmation'
   );
   assert.ok(
     !partialHtml.includes('SCR-ONB-01') &&
@@ -242,7 +272,7 @@ async function runOnboardingWebTestSuite() {
     'Must display exact blocking prerequisite reason'
   );
   assert.ok(
-    partialHtml.includes('Bắt buộc') && partialHtml.includes('Tùy chọn'),
+    partialHtml.includes('bước bắt buộc') && partialHtml.includes('Thiết lập thêm'),
     'Must badge required vs optional steps'
   );
   assert.ok(partialHtml.includes('Bỏ qua'), 'Must offer skip action for optional step');
@@ -254,6 +284,19 @@ async function runOnboardingWebTestSuite() {
     initialLoading: false,
     initialState: mockInitialState,
     initialCanEdit: true,
+    state: {
+      ...mockInitialState,
+      steps: mockInitialState.steps.map((step) =>
+        step.id === OnboardingStepId.WAREHOUSE
+          ? {
+              ...step,
+              status: OnboardingStepStatus.IN_PROGRESS,
+              is_blocking: false,
+              blocking_reasons: [],
+            }
+          : step
+      ),
+    },
     initialWarehouseFormOpen: true,
   });
   assert.ok(whFormHtml.includes('id="wh-name"'), 'Must render warehouse name input');
@@ -265,11 +308,7 @@ async function runOnboardingWebTestSuite() {
     !whFormHtml.includes('AC-ONB-01'),
     'Must not leak internal acceptance criteria IDs into form heading'
   );
-  assert.ok(
-    whFormHtml.includes('Lưu kho &amp; hoàn thành bước') ||
-      whFormHtml.includes('Lưu kho & hoàn thành bước'),
-    'Must render submit action'
-  );
+  assert.ok(whFormHtml.includes('Lưu kho'), 'Must render submit action');
   console.log('  PASS: Inline warehouse form rendered with accessible fields');
 
   // --- 6. State: FORBIDDEN / VIEW-ONLY (Permissions from API) ---
@@ -279,7 +318,7 @@ async function runOnboardingWebTestSuite() {
     initialState: { ...mockInitialState, can_edit: false },
     initialCanEdit: false,
   });
-  assert.ok(forbiddenHtml.includes('Chế độ chỉ xem'), 'Must render view-only callout banner');
+  assert.ok(forbiddenHtml.includes('Chỉ xem tiến độ'), 'Must render view-only callout banner');
   assert.ok(
     !forbiddenHtml.includes('View-Only'),
     'Must keep view-only banner in Vietnamese without English parenthetical'
@@ -289,7 +328,7 @@ async function runOnboardingWebTestSuite() {
     'Must state iam:shop_config capability requirement'
   );
   assert.ok(
-    !forbiddenHtml.includes('Khởi tạo lại'),
+    !forbiddenHtml.includes('Đặt lại tiến độ'),
     'Must not display Reset action for view-only user'
   );
   console.log('  PASS: Server-authoritative view-only mode verified without hardcoded roles');
@@ -340,13 +379,10 @@ async function runOnboardingWebTestSuite() {
     initialCanEdit: true,
   });
   assert.ok(
-    completedHtml.includes('Chúc mừng! Cửa hàng đã sẵn sàng vận hành'),
+    completedHtml.includes('Sẵn sàng gửi hàng'),
     'Must render celebration banner when 100% completed'
   );
-  assert.ok(
-    completedHtml.includes('Tạo đơn ngay'),
-    'Must offer primary action link to create order'
-  );
+  assert.ok(completedHtml.includes('Tạo đơn'), 'Must offer primary action link to create order');
   assert.ok(
     completedHtml.includes('Đóng hướng dẫn'),
     'Must offer dismiss action for completed flow'
@@ -367,12 +403,9 @@ async function runOnboardingWebTestSuite() {
     resetModalHtml.includes('aria-describedby="reset-modal-desc"'),
     'Must bind dialog description for assistive technology'
   );
+  assert.ok(resetModalHtml.includes('Đặt lại tiến độ?'), 'Must render modal title');
   assert.ok(
-    resetModalHtml.includes('Khởi tạo lại quy trình thiết lập?'),
-    'Must render modal title'
-  );
-  assert.ok(
-    resetModalHtml.includes('Xác nhận đặt lại') && resetModalHtml.includes('Hủy bỏ'),
+    resetModalHtml.includes('Đặt lại tiến độ') && resetModalHtml.includes('Hủy bỏ'),
     'Must render modal actions'
   );
   console.log('  PASS: Reset confirmation dialog verified');
@@ -385,11 +418,11 @@ async function runOnboardingWebTestSuite() {
     initialCanEdit: true,
   });
   assert.ok(
-    pageHtml.includes('Thiết lập ban đầu') && !pageHtml.includes('SCR-ONB-01'),
+    pageHtml.includes('Thiết lập shop') && !pageHtml.includes('SCR-ONB-01'),
     'Must render clean Vietnamese page header & breadcrumb without internal screen code'
   );
-  assert.ok(pageHtml.includes('Quay lại Bảng điều khiển'), 'Must provide navigation back link');
-  assert.ok(pageHtml.includes('Hồ sơ Cửa hàng'), 'Must render initial checklist steps');
+  assert.ok(pageHtml.includes('/settings/shop'), 'Must link to shop prerequisites');
+  assert.ok(pageHtml.includes('Hồ sơ shop'), 'Must render initial checklist steps');
 
   // Page Loading State
   const pageLoadingHtml = renderPage({
@@ -418,7 +451,7 @@ async function runOnboardingWebTestSuite() {
     error: null,
   });
   assert.ok(
-    controlledFlowHtml.includes('Tiến độ hoàn thành:'),
+    controlledFlowHtml.includes('bước bắt buộc'),
     'Controlled state must render live state progress'
   );
 
@@ -428,7 +461,7 @@ async function runOnboardingWebTestSuite() {
     error: null,
   });
   assert.ok(
-    updatedControlledFlowHtml.includes('Chúc mừng! Cửa hàng đã sẵn sàng vận hành'),
+    updatedControlledFlowHtml.includes('Sẵn sàng gửi hàng'),
     'Controlled state update must reflect 100% completion'
   );
   console.log('  PASS: OnboardingPage integration and live prop synchronization verified');

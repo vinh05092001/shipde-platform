@@ -296,8 +296,8 @@ export default function ShipDeConsoleApp() {
   if (noConsoleAccess || platformAdmin || overviewTarget || openLegacyTarget) return null;
 
   return (
-    <div className="min-h-screen bg-[#FDFCFB] text-slate-900 flex flex-col justify-between font-sans selection:bg-[#c23807] selection:text-white">
-      <div>
+    <div className="console-fill bg-(--bg-app) text-(--text-primary) selection:bg-[#c23807] selection:text-white">
+      <div className="console-fill">
         {/* Global Toast Notification */}
         {toastMessage && (
           <div className="fixed bottom-5 right-5 z-50 bg-slate-900 text-white px-4 py-3 rounded-xl shadow-2xl border border-slate-700 text-xs font-semibold flex items-center gap-2.5 animate-in slide-in-from-bottom-2 duration-150">
@@ -317,58 +317,54 @@ export default function ShipDeConsoleApp() {
         {/* Top Action Toolbar (no duplicate brand logo — AppShell owns topbar chrome) */}
         <section
           aria-label="Thao tác vận hành"
-          className="border-b border-(--border-subtle) bg-(--bg-card)"
+          className="console-toolbar border-b border-(--border-subtle) bg-(--bg-card)"
         >
-          <div className="max-w-[1600px] mx-auto px-4 py-3">
-            <div className="flex flex-wrap items-center gap-2">
-              {/* Existing entity search: Ctrl/Cmd+Shift+K */}
+          {/* Existing entity search: Ctrl/Cmd+Shift+K */}
+          <button
+            type="button"
+            aria-label="Tìm vận đơn và đơn hàng"
+            aria-keyshortcuts="Control+Shift+K Meta+Shift+K"
+            title="Tìm vận đơn và đơn hàng (Ctrl hoặc Command Shift K)"
+            onClick={() => setGlobalSearchOpen(true)}
+            className="btn-secondary"
+          >
+            <Search className="w-3.5 h-3.5 text-slate-500" />
+            <span>Tìm vận đơn</span>
+          </button>
+
+          {/* Scoped FEAT-SRC-02 handoff to /orders/ingestions (order:view_create) */}
+          <OrderIngestionHandoffLink />
+
+          {/* Legacy order modal action for views without their own creation entry. */}
+          {(currentRole === 'OWNER' || currentRole === 'OPS_CSKH') &&
+            activeTab !== 'dashboard' &&
+            activeTab !== 'shipments' && (
               <button
                 type="button"
-                aria-label="Tìm vận đơn và đơn hàng"
-                aria-keyshortcuts="Control+Shift+K Meta+Shift+K"
-                title="Tìm vận đơn và đơn hàng (Ctrl hoặc Command Shift K)"
-                onClick={() => setGlobalSearchOpen(true)}
-                className="h-9 flex items-center gap-2 text-xs font-medium text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 px-3 rounded-lg transition cursor-pointer"
+                onClick={() => setCreateOrderOpen(true)}
+                className="btn-primary"
+                title="Tạo đơn hàng thủ công và so sánh cước đa hãng"
               >
-                <Search className="w-3.5 h-3.5 text-slate-500" />
-                <span>Tìm vận đơn</span>
+                <span>+ Tạo đơn hàng</span>
               </button>
+            )}
 
-              {/* Scoped FEAT-SRC-02 handoff to /orders/ingestions (order:view_create) */}
-              <OrderIngestionHandoffLink />
-
-              {/* Legacy order modal action for views without their own creation entry. */}
-              {(currentRole === 'OWNER' || currentRole === 'OPS_CSKH') &&
-                activeTab !== 'dashboard' &&
-                activeTab !== 'shipments' && (
-                  <button
-                    type="button"
-                    onClick={() => setCreateOrderOpen(true)}
-                    className="btn-primary h-9 min-h-0 text-xs shrink-0 py-0 px-3.5"
-                    title="Tạo đơn hàng thủ công và so sánh cước đa hãng"
-                  >
-                    <span>+ Tạo đơn hàng</span>
-                  </button>
-                )}
-
-              {/* Settings (Full-Page View) */}
-              {currentRole === 'OWNER' && activeTab !== 'settings' && (
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('settings')}
-                  className="h-9 flex items-center gap-1.5 px-3 text-xs font-semibold rounded-lg border transition cursor-pointer bg-slate-50 text-slate-700 hover:bg-slate-100 border-slate-200"
-                  title="Cài đặt cửa hàng, nhân sự, kết nối hãng và bảo mật"
-                >
-                  <Settings className="w-3.5 h-3.5" />
-                  <span>Cài đặt cửa hàng</span>
-                </button>
-              )}
-            </div>
-          </div>
+          {/* Settings (Full-Page View) */}
+          {currentRole === 'OWNER' && activeTab !== 'settings' && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('settings')}
+              className="btn-secondary"
+              title="Cài đặt cửa hàng, nhân sự, kết nối hãng và bảo mật"
+            >
+              <Settings className="w-3.5 h-3.5" />
+              <span>Cài đặt cửa hàng</span>
+            </button>
+          )}
         </section>
 
         {/* Main Viewport */}
-        <main className="min-w-0 max-w-[1600px] mx-auto px-4 sm:px-6 py-6">
+        <main className="console-page console-fill">
           {viewForbiddenNotice ? (
             <div
               role="alert"
@@ -421,7 +417,7 @@ export default function ShipDeConsoleApp() {
       </div>
 
       {/* Modern Footer */}
-      <footer className="border-t border-[#EAE7E4] bg-white text-slate-500 text-xs py-4 px-4 sm:px-6 mt-12">
+      <footer className="border-t border-[#EAE7E4] bg-white text-slate-500 text-xs py-4 px-4 sm:px-6">
         <div className="max-w-[1600px] mx-auto flex flex-col sm:flex-row justify-between items-center gap-2">
           <div className="flex flex-wrap justify-center items-center gap-2">
             <span className="font-bold text-slate-900">Ship Dễ Platform</span>

@@ -60,6 +60,8 @@ import { isUuid } from './users/mfa-reset/mfa-reset-command';
 import { useAdminMfaReset } from './users/mfa-reset/useAdminMfaReset';
 import { UserBulkStatusBar, UserBulkStatusDialog } from './users/bulk-status/UserBulkStatus';
 import { useUserBulkStatus } from './users/bulk-status/useUserBulkStatus';
+import { useLimitMessage } from '@/features/shop-entitlements/shop-entitlements';
+import { LimitNotice } from '@/features/shop-entitlements/LimitNotice';
 
 // Available Stores in the system
 export const INVITE_SUCCESS_TOAST = 'Đã gửi lời mời thành công';
@@ -240,6 +242,8 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
     props.initialActiveSubTab ?? props.initialSubTab ?? 'members'
   );
   const [isInviteOpen, setIsInviteOpen] = useState(false);
+  // FEAT-ADM-06: active users plus pending invitations reached the shop limit.
+  const limitMsg = useLimitMessage('max_active_users');
   const [toastMessage, setToastMessage] = useState<string | null>(
     props.initialToastMessage ?? null
   );
@@ -762,7 +766,8 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
           <button
             type="button"
             onClick={() => setIsInviteOpen(true)}
-            disabled={Boolean(isUsersForbidden)}
+            disabled={Boolean(isUsersForbidden) || !!limitMsg}
+            aria-describedby={limitMsg ? 'shop-limit-max_active_users' : undefined}
             className={`btn-primary text-xs ${isUsersForbidden ? 'opacity-50 cursor-not-allowed' : ''}`}
             title={isUsersForbidden ? 'Bạn không có quyền mời thành viên mới' : ''}
           >
@@ -771,6 +776,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
           </button>
         </div>
       </div>
+      <LimitNotice limitKey="max_active_users" message={limitMsg} />
 
       {/* Sub-tab navigation */}
       <div className="flex border-b border-slate-200 space-x-2 text-xs font-bold overflow-x-auto">
@@ -1579,6 +1585,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                   <button
                     type="button"
                     onClick={() => setIsInviteOpen(true)}
+                    disabled={!!limitMsg}
                     className="btn-primary text-xs"
                   >
                     <UserPlus className="w-3.5 h-3.5" />
@@ -1610,6 +1617,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                       <button
                         type="button"
                         onClick={() => setIsInviteOpen(true)}
+                        disabled={!!limitMsg}
                         className="btn-primary text-xs mt-4 inline-flex items-center gap-1.5"
                       >
                         <UserPlus className="w-3.5 h-3.5" /> Gửi Lời Mời Mới

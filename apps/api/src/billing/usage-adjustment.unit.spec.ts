@@ -2,7 +2,6 @@ import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { CanonicalApiException } from '../auth/auth.service';
-import { BILLING_PERMISSION, type BillingActor } from './billing.service';
 import { ADJUSTMENT_BODY_LIMIT, readAdjustmentBody } from './usage-adjustment-body';
 import { adjustmentInput, adjustmentRequestHash, netAfter } from './usage-adjustment-input';
 import { UsageAdjustmentService } from './usage-adjustment.service';
@@ -14,32 +13,44 @@ const FOREIGN = '0d0d0d0d-0d0d-4d0d-8d0d-0d0d0d0d0d0d';
 const ACCOUNT = '0e0e0e0e-0e0e-4e0e-8e0e-0e0e0e0e0e0e';
 const CORRELATION = '0f0f0f0f-0f0f-4f0f-8f0f-0f0f0f0f0f0f';
 const KEY = 'adjust-key-0001-aaaa';
+const NOTE = 'Carrier refunded the duplicate line';
 
 type Adj = Record<string, any>;
 
-function fixture(opts: { role?: string; perms?: string[]; warehouses?: string[] } = {}) {
+type Live = { merchant_id: string | null; role: string; status: string; userShop: string | null };
+const ADMIN: Live = { merchant_id: null, role: 'PLATFORM_ADMIN', status: 'active', userShop: null };
+
+function fixture(live: Partial<Live> | null = {}) {
   const adjustments: Adj[] = [];
   const audits: any[] = [];
+  const locks: string[] = [];
   let clock = Date.parse('2026-12-20T03:00:00.000Z');
   const tx = {
     $queryRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {
       const sql = strings.join('?');
+      if (sql.includes('FOR SHARE OF s, u')) locks.push(String(values[0]));
       if (sql.includes('clock_timestamp')) return [{ now: new Date(clock++) }];
       if (sql.includes('FROM billable_events')) {
         assert.match(sql, /FOR UPDATE/);
-        // Only this shop's charge exists for the session shop.
+        // Only this shop's charge exists for the shop in the path.
         return values[0] === EVENT && values[1] === SHOP
           ? [{ id: EVENT, waybill: 'W1', carrier_account_id: ACCOUNT }]
           : [];
       }
       return [];
     },
-    deviceSession: { findFirst: async () => ({ id: 'session' }) },
-    user: {
-      findFirst: async () => ({ store_scopes: ['*'], warehouse_scopes: opts.warehouses ?? ['*'] }),
+    deviceSession: {
+      findFirst: async ({ where }: any) => {
+        assert.equal(where.session_token_hash, 'hash');
+        assert.equal(where.is_revoked, false);
+        if (live === null) return null;
+        const s = { ...ADMIN, ...live };
+        return {
+          merchant_id: s.merchant_id,
+          user: { merchant_id: s.userShop, role: s.role, status: s.status },
+        };
+      },
     },
-    warehouse: { findMany: async () => [{ id: 'wh-a', code: 'WH-A' }] },
-    branch: { findMany: async () => [] },
     billingAdjustment: {
       findUnique: async ({ where }: any) => {
         const k = where.merchant_id_idempotency_key;
@@ -64,22 +75,26 @@ function fixture(opts: { role?: string; perms?: string[]; warehouses?: string[] 
     },
     auditLog: { create: async (row: unknown) => audits.push(row) },
   };
-  const rbac = {
-    lockAndAuthorizeActor: async (_tx: unknown, actor: BillingActor) => ({
-      actorSnapshot: { ...actor, role: opts.role ?? 'ACCOUNTANT' },
-      permSet: new Set(opts.perms ?? [BILLING_PERMISSION]),
-    }),
-  };
   const db = { $transaction: (run: (t: unknown) => unknown) => run(tx) };
-  const service = new UsageAdjustmentService(db as never, rbac as never);
-  const actor = { userId: USER, merchantId: SHOP, sessionId: 'session' } as BillingActor;
-  const adjust = (body: unknown, key: unknown = KEY) =>
-    service.adjust(actor, () => adjustmentInput(body, key), CORRELATION);
-  return { adjust, adjustments, audits };
+  const service = new UsageAdjustmentService(db as never);
+  const operator = { userId: USER, sessionId: 'session', sessionTokenHash: 'hash' };
+  const adjust = (body: unknown, key: unknown = KEY, shop = SHOP) =>
+    service.adjust(operator, shop, () => adjustmentInput(body, key), CORRELATION);
+  return { adjust, adjustments, audits, locks };
 }
 
-const waive = { billable_event_id: EVENT, kind: 'WAIVER', reason_code: 'AUDIT_REVERSED' };
-const reinstate = { billable_event_id: EVENT, kind: 'REINSTATEMENT', reason_code: 'CORRECTION' };
+const waive = {
+  billable_event_id: EVENT,
+  kind: 'WAIVER',
+  reason_code: 'AUDIT_REVERSED',
+  note: NOTE,
+};
+const reinstate = {
+  billable_event_id: EVENT,
+  kind: 'REINSTATEMENT',
+  reason_code: 'CORRECTION',
+  note: 'Audit outcome restored after review',
+};
 
 async function rejects(promise: Promise<unknown>, status: number, code: string) {
   await assert.rejects(promise, (err: unknown) => {
@@ -103,8 +118,8 @@ function fields(fn: () => unknown): string[] {
   return assert.fail('expected 400');
 }
 
-test('AC-BIL-02-05 a waiver then a reinstatement, each audited with net units and no key', async () => {
-  const { adjust, adjustments, audits } = fixture();
+test('AC-BIL-02-05 a platform admin waives then reinstates; each audited with its note, no key', async () => {
+  const { adjust, adjustments, audits, locks } = fixture();
   const first = await adjust(waive, KEY);
   assert.equal(first.created, true);
   assert.deepEqual(
@@ -116,6 +131,9 @@ test('AC-BIL-02-05 a waiver then a reinstatement, each audited with net units an
   // Dated by the clock under the lock, so the reinstatement follows the waiver in the ledger.
   assert.ok(Date.parse(second.data.created_at) > Date.parse(first.data.created_at));
   assert.equal(adjustments[0].request_hash, adjustmentRequestHash(waive as never));
+  assert.equal(adjustments[0].created_by, USER);
+  // The operator's session and user were locked FOR SHARE before each write.
+  assert.deepEqual(locks, ['session', 'session']);
   assert.equal(audits.length, 2);
   const audit = audits[0].data;
   assert.equal(audit.action, 'BILLING_ADJUSTED');
@@ -123,6 +141,9 @@ test('AC-BIL-02-05 a waiver then a reinstatement, each audited with net units an
   assert.deepEqual(audit.old_value, { net_units: 1 });
   assert.equal(audit.new_value.net_units, 0);
   assert.equal(audit.new_value.correlation_id, CORRELATION);
+  assert.equal(audit.new_value.actor_role, 'PLATFORM_ADMIN');
+  assert.equal(audit.merchant_id, SHOP);
+  assert.equal(audit.reason, NOTE);
   assert.doesNotMatch(JSON.stringify(audits), new RegExp(`${KEY}|request_hash`));
 });
 
@@ -149,6 +170,13 @@ test('AC-BIL-02-07 the same key replays, another request with it conflicts, a ba
   assert.equal(adjustments.length, 1);
   assert.equal(audits.length, 1);
   await rejects(adjust({ ...waive, reason_code: 'CORRECTION' }, KEY), 409, 'IDEMPOTENCY_CONFLICT');
+  await rejects(
+    adjust({ ...waive, note: 'Another explanation here' }, KEY),
+    409,
+    'IDEMPOTENCY_CONFLICT'
+  );
+  // Surrounding blanks are trimmed before hashing, so they replay.
+  assert.equal((await adjust({ ...waive, note: `  ${NOTE} ` }, KEY)).created, false);
   assert.deepEqual(
     fields(() => adjustmentInput(waive, undefined)),
     ['Idempotency-Key']
@@ -160,37 +188,51 @@ test('AC-BIL-02-07 the same key replays, another request with it conflicts, a ba
     );
 });
 
-test('AC-BIL-02-08 only a shop-wide permitted actor adjusts; the body is checked after', async () => {
-  // Denied before validation: an invalid body still gets 403, never 400.
+test('AC-BIL-02-08 review-0912 P1-4: only a live, shopless, active PLATFORM_ADMIN adjusts', async () => {
+  // Denied before validation: an invalid body still gets 403 (or 401), never 400.
   const invalid = { kind: 'REFUND' };
-  await rejects(fixture({ perms: ['order:view'] }).adjust(invalid), 403, 'FORBIDDEN');
-  await rejects(fixture({ role: 'PLATFORM_ADMIN' }).adjust(invalid), 403, 'FORBIDDEN');
-  const scoped = fixture({ warehouses: ['WH-A'] });
-  await rejects(scoped.adjust(waive), 403, 'FORBIDDEN');
-  assert.equal(scoped.adjustments.length, 0);
-  // The system Owner is unscoped.
-  const owner = fixture({ role: 'OWNER', warehouses: [] });
-  assert.equal((await owner.adjust(waive)).created, true);
-  // A charge of another shop (or none) is 404, nothing written.
+  for (const live of [
+    { role: 'OWNER', merchant_id: SHOP, userShop: SHOP },
+    { role: 'ACCOUNTANT', merchant_id: SHOP, userShop: SHOP },
+    { merchant_id: SHOP },
+    { userShop: SHOP },
+    { status: 'suspended' },
+  ]) {
+    const denied = fixture(live);
+    await rejects(denied.adjust(invalid), 403, 'FORBIDDEN');
+    assert.equal(denied.adjustments.length + denied.audits.length, 0);
+  }
+  await rejects(fixture(null).adjust(invalid), 401, 'SESSION_INVALID');
+  // A charge of another shop (or none), or a malformed shop id, is 404 with nothing written.
   const other = fixture();
   await rejects(other.adjust({ ...waive, billable_event_id: FOREIGN }), 404, 'RESOURCE_NOT_FOUND');
+  await rejects(other.adjust(waive, KEY, FOREIGN), 404, 'RESOURCE_NOT_FOUND');
+  await rejects(other.adjust(waive, KEY, 'not-a-shop'), 404, 'RESOURCE_NOT_FOUND');
   assert.equal(other.audits.length, 0);
+  // GOODWILL is a Ship Dễ concession and open to the operator.
+  const goodwill = fixture();
+  assert.equal((await goodwill.adjust({ ...waive, reason_code: 'GOODWILL' })).created, true);
 });
 
 test('AC-BIL-02-09 closed body fields are named without echo; malformed or large bodies refused', async () => {
   assert.deepEqual(
     fields(() =>
       adjustmentInput(
-        { billable_event_id: 'not-a-uuid', kind: 'REFUND', reason_code: 'GOODWILL', x: 1 },
+        { billable_event_id: 'not-a-uuid', kind: 'REFUND', reason_code: 'REFUND', x: 1 },
         KEY
       )
     ),
-    ['body', 'billable_event_id', 'kind', 'reason_code']
+    ['body', 'billable_event_id', 'kind', 'reason_code', 'note']
   );
   assert.deepEqual(
     fields(() => adjustmentInput({}, KEY)),
-    ['billable_event_id', 'kind', 'reason_code']
+    ['billable_event_id', 'kind', 'reason_code', 'note']
   );
+  for (const note of ['short', '   too short   ', 'x'.repeat(501), 'line one\nline two!', 42])
+    assert.deepEqual(
+      fields(() => adjustmentInput({ ...waive, note }, KEY)),
+      ['note']
+    );
   assert.deepEqual(
     fields(() => adjustmentInput([], KEY)),
     ['body']

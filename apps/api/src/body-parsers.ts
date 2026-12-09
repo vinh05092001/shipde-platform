@@ -115,6 +115,9 @@ import { registerExceptionOutcomesBodyGuard } from './exception-outcomes/excepti
 const CARRIER_CONNECT_PATH = /^\/api\/v1\/carrier-accounts\/?$/i;
 const CARRIER_CONNECT_LIMIT = 16 * 1024;
 
+/** Global JSON / urlencoded limit for routes without their own reader (config default 100 KiB). */
+export const DEFAULT_JSON_BODY_LIMIT_BYTES = 100 * 1024;
+
 /**
  * Production body-parser order, shared by main.ts and HTTP specs: the tracking path guard first
  * (an undecodable shipment id on the tracking, label, expected-fee, fee-discrepancy (FEAT-AUD-03) or
@@ -211,7 +214,8 @@ const CARRIER_CONNECT_LIMIT = 16 * 1024;
 export function applyBodyParsers(
   app: NestExpressApplication,
   maxAttachmentBytes: number,
-  maxImportFileBytes?: number
+  maxImportFileBytes?: number,
+  jsonBodyLimitBytes: number = DEFAULT_JSON_BODY_LIMIT_BYTES
 ): void {
   const uploadLimit = uploadBodyLimit(maxAttachmentBytes);
   const importFileBytes = maxImportFileBytes ?? 10 * 1024 * 1024;
@@ -247,6 +251,13 @@ export function applyBodyParsers(
     app,
     /^\/api\/v1\/admin\/shops\/[^/]+\/entitlements\/carrier-performance\/?$/i,
     1024,
+    'PUT'
+  );
+  // FEAT-ADM-06: a capability override or the limits, each with a note of at most 500 characters.
+  registerRouteJsonReader(
+    app,
+    /^\/api\/v1\/admin\/shops\/[^/]+\/(?:entitlements\/(?!carrier-performance\/?$)[A-Za-z_]+|limits)\/?$/i,
+    4096,
     'PUT'
   );
   registerAddressBodyParser(app);
@@ -340,5 +351,8 @@ export function applyBodyParsers(
   registerLateDeliveryGuard(app);
   registerPromotionBodyParser(app);
   registerStatementMatchGuard(app);
-  app.useBodyParser('json', { limit: uploadLimit });
+  // Every other route gets the small global limit (security review 0912 input finding 1): only the
+  // upload and import routes above read large bodies, each with its own bounded reader.
+  app.useBodyParser('json', { limit: jsonBodyLimitBytes });
+  app.useBodyParser('urlencoded', { limit: jsonBodyLimitBytes, extended: true });
 }

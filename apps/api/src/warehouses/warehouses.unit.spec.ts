@@ -128,6 +128,7 @@ function createMockPrismaService() {
   const auditLogs: any[] = [];
 
   const mockTx = {
+    shopLimit: { findUnique: async () => null },
     // FEAT-ADR-01 A2: update locks the row and reads its pickup text again (lockPickup).
     $queryRaw: async (_sql: TemplateStringsArray, id: string, merchantId: string) =>
       warehouses
@@ -981,5 +982,103 @@ describe('FEAT-WH-01: Warehouses Unit Test Suite', () => {
       const audit = mockPrisma.auditLogs.find((a) => a.action === 'WAREHOUSE_DEACTIVATED');
       assert.ok(audit, 'Expected WAREHOUSE_DEACTIVATED audit log');
     });
+  });
+});
+
+describe('FEAT-ADM-06 D5: warehouse limit', () => {
+  const owner: ActorContext = { userId: 'u-owner-1', merchantId: 'm-tenant-1', role: 'OWNER' };
+  function limited(max_warehouses: number | null) {
+    const db = createMockPrismaService();
+    const run = db.$transaction;
+    db.$transaction = (async (cb: any) =>
+      run((tx: any) =>
+        cb({
+          ...tx,
+          shopLimit: {
+            findUnique: async () => ({
+              max_active_users: null,
+              max_warehouses,
+              max_branches: null,
+              max_carrier_accounts: null,
+            }),
+          },
+          $executeRaw: async () => 1,
+          warehouse: {
+            ...tx.warehouse,
+            count: async ({ where }: any) =>
+              where.status
+                ? db.warehouses.filter(
+                    (w: any) => w.merchant_id === where.merchant_id && w.status === 'active'
+                  ).length
+                : tx.warehouse.count({ where }),
+          },
+        })
+      )) as any;
+    return { db, service: new WarehousesService(db as any) };
+  }
+  const dto: CreateWarehouseDto = {
+    name: 'Kho Mới',
+    code: 'WH-NEW-01',
+    contact_name: 'Lê Văn Kho',
+    contact_phone: '0933123456',
+    address_line: '50 Điện Biên Phủ',
+    district: 'Quận Bình Thạnh',
+    city: 'TP. Hồ Chí Minh',
+  };
+
+  it('create at the limit is 409 SHOP_LIMIT_REACHED and adds nothing; below it succeeds', async () => {
+    const full = limited(2);
+    const before = full.db.warehouses.length;
+    await assert.rejects(
+      () => full.service.createWarehouse(dto, 'm-tenant-1', owner, 'corr', '127.0.0.1'),
+      (err: any) => {
+        const body = err.getResponse().error;
+        assert.strictEqual(err.getStatus(), 409);
+        assert.deepStrictEqual(
+          [body.code, body.limit_key, body.current, body.limit],
+          ['SHOP_LIMIT_REACHED', 'max_warehouses', 2, 2]
+        );
+        return true;
+      }
+    );
+    assert.strictEqual(full.db.warehouses.length, before);
+    for (const max of [3, null]) {
+      const res = await limited(max).service.createWarehouse(
+        dto,
+        'm-tenant-1',
+        owner,
+        'corr',
+        '127.0.0.1'
+      );
+      assert.strictEqual(res.success, true);
+    }
+  });
+
+  it('only an inactive-to-active update is checked', async () => {
+    const { db, service } = limited(1);
+    // A plain edit of an active warehouse is not an addition even though usage exceeds the limit.
+    const edit = await service.updateWarehouse(
+      'wh-hn-01',
+      { name: 'Kho Long Biên 2' },
+      'm-tenant-1',
+      owner,
+      'corr',
+      '127.0.0.1'
+    );
+    assert.strictEqual(edit.success, true);
+    db.warehouses.find((w: any) => w.id === 'wh-hn-01').status = 'inactive';
+    await assert.rejects(
+      () =>
+        service.updateWarehouse(
+          'wh-hn-01',
+          { status: 'active' } as UpdateWarehouseDto,
+          'm-tenant-1',
+          owner,
+          'corr',
+          '127.0.0.1'
+        ),
+      (err: any) => err.getResponse().error.code === 'SHOP_LIMIT_REACHED'
+    );
+    assert.strictEqual(db.warehouses.find((w: any) => w.id === 'wh-hn-01').status, 'inactive');
   });
 });

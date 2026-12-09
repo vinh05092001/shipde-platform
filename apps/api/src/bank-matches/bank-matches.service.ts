@@ -13,6 +13,7 @@ import {
   EXACT_REFERENCE,
   type BatchHit,
 } from './exact-reference-match';
+import { requireCapability } from '../auth/capability-gate';
 
 /** D7: the RBAC matrix "Allocate bank receipt" grant (Owner, Accountant, Finance). */
 export const ALLOCATE_PERMISSION = 'reconciliation:allocate_bank_receipt';
@@ -49,6 +50,7 @@ export class BankMatchesService {
           // lets each statement after the lock see imports and matches committed while it waited.
           await tx.$queryRaw`SELECT id FROM merchants WHERE id = ${merchantId}::uuid FOR NO KEY UPDATE`;
           await this.rbac.lockAndAuthorizeActor(tx, actor, [ALLOCATE_PERMISSION]);
+          await requireCapability(tx, merchantId, 'COD_BANK_RECONCILIATION', actor);
           // An unknown, malformed or foreign id is the same 404, checked after authorization.
           if (!UUID.test(importId)) notFound();
           const statement = await tx.bankStatementImport.findFirst({

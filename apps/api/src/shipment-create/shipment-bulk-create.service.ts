@@ -23,6 +23,7 @@ import {
   type BulkRowInput,
 } from './shipment-bulk-create-policy';
 import { ShipmentCreateService } from './shipment-create.service';
+import { requireCapability } from '../auth/capability-gate';
 
 type Tx = Prisma.TransactionClient;
 
@@ -80,6 +81,8 @@ export class ShipmentBulkCreateService {
   ): Promise<string> {
     const merchant_id = actor.merchantId;
     await authorize(this.rbac, tx, actor);
+    // FEAT-ADM-06 D4: creating shipments in bulk needs BULK_IMPORT; a single create never does.
+    await requireCapability(tx, merchant_id, 'BULK_IMPORT', actor);
     const prior = await tx.shipmentBulkCreateBatch.findFirst({
       where: { merchant_id, idempotency_key },
     });

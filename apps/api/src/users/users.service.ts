@@ -8,6 +8,7 @@ import {
   isMfaAssuranceFresh,
 } from '../rbac/rbac.service';
 import { CanonicalApiException } from '../auth/auth.service';
+import { assertWithinLimit } from '../auth/shop-limits';
 import { Prisma, RoleEnum } from '@prisma/client';
 import { isActiveStatus, type MfaAdminResetResponse } from '@shipde/contracts';
 import { isUuid } from '../orders/order-input';
@@ -26,6 +27,7 @@ import {
   lockOwnerChange,
 } from './owner-lock';
 import { auditCorrelationId } from '../audit/audit-correlation';
+import { resetMfaFactors } from './mfa-factor-reset';
 import { listOrderBy } from '../lists/list-query';
 import { USER_FALLBACK_ORDER, userListWhere, type UserListQuery } from './user-list.policy';
 
@@ -1228,6 +1230,8 @@ export class UsersService {
     let result: any;
     try {
       result = await this.prisma.$transaction(async (tx) => {
+        // FEAT-ADM-06 D5: reactivation takes a user seat.
+        await assertWithinLimit(tx, actor.merchantId, 'max_active_users');
         await tx.user.update({
           where: { id: targetUserId },
           data: { status: 'active' },
@@ -1655,34 +1659,15 @@ export class UsersService {
       if (lockedReplay) return lockedReplay;
 
       const scope = { user_id: targetUserId, merchant_id: actor.merchantId };
-      const targetFactors = await tx.mfaFactor.findMany({
-        where: { ...scope, status: { in: ['ACTIVE', 'PENDING'] } },
-        select: { id: true },
-      });
-      if (targetFactors.length === 0) {
+      // A and B: reset factors and delete their recovery codes (shared with FEAT-ADM-07).
+      const factorsResetCount = await resetMfaFactors(tx, scope, actor.userId, new Date());
+      if (factorsResetCount === 0) {
         throw new CanonicalApiException(
           HttpStatus.BAD_REQUEST,
           'VALIDATION_ERROR',
           'Người dùng không có yếu tố xác thực MFA nào đang hoạt động hoặc chờ kích hoạt'
         );
       }
-      const now = new Date();
-      const factorIds = targetFactors.map((factor) => factor.id);
-
-      // A. Invalidate/Reset factors
-      await tx.mfaFactor.updateMany({
-        where: { ...scope, id: { in: factorIds } },
-        data: {
-          status: 'RESET',
-          reset_at: now,
-          updated_by: actor.userId,
-        },
-      });
-
-      // B. Delete/Invalidate recovery codes
-      await tx.mfaRecoveryCode.deleteMany({
-        where: { factor_id: { in: factorIds } },
-      });
 
       // Revoke all target sessions and outstanding MFA challenges.
       const revokedCount = await this.sessionService.revokeTargetUserSessions(
@@ -1708,7 +1693,7 @@ export class UsersService {
           new_value: {
             target_user_id: targetUserId,
             actor_user_id: actor.userId,
-            factors_reset_count: targetFactors.length,
+            factors_reset_count: factorsResetCount,
             revoked_sessions_count: revokedCount,
             correlation_id: auditCorrelationId(correlationId),
           },

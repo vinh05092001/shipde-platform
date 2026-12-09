@@ -13,6 +13,10 @@ import { CanonicalApiException } from '../auth/auth.service';
 import { RbacService } from '../rbac/rbac.service';
 import { SYSTEM_ROLES } from '../rbac/rbac.constants';
 import type { ActorContext } from '../rbac/rbac.dto';
+import { capabilityStore } from '../auth/capability-store.fixture';
+
+/** FEAT-ADM-06: every capability on unless a test disables one. */
+const capabilities = capabilityStore();
 
 function createMockPrismaService() {
   const merchants: any[] = [
@@ -83,6 +87,7 @@ function createMockPrismaService() {
   return {
     merchants,
     auditLogs,
+    productCapability: capabilities,
     merchant: {
       findUnique: async ({ where }: any) => {
         return merchants.find((m) => m.id === where.id) || null;
@@ -369,6 +374,38 @@ describe('FEAT-ORG-01: Shop Profile Unit Test Suite', () => {
       assert.strictEqual(res.data.default_weight_unit, 'kg');
       assert.strictEqual(res.data.auto_routing_enabled, true);
       assert.strictEqual(res.data.operating_notes, 'Đóng gói 2 lớp');
+    });
+
+    it('FEAT-ADM-06: turning auto routing on needs AUTO_ROUTING; turning it off does not', async () => {
+      capabilities.disable('AUTO_ROUTING');
+      try {
+        const mockPrisma = createMockPrismaService();
+        const service = new ShopsService(mockPrisma as any);
+        await assert.rejects(
+          service.updateShopProfile(
+            'm-tenant-1',
+            { ...actor },
+            { auto_routing_enabled: true },
+            '10.0.0.1',
+            'c'
+          ),
+          (err: any) =>
+            err instanceof CanonicalApiException &&
+            err.getStatus() === 403 &&
+            err.code === 'CAPABILITY_DISABLED'
+        );
+        assert.strictEqual(mockPrisma.auditLogs.length, 0);
+        const off = await service.updateShopProfile(
+          'm-tenant-1',
+          { ...actor },
+          { auto_routing_enabled: false },
+          '10.0.0.1',
+          'c'
+        );
+        assert.strictEqual(off.data.auto_routing_enabled, false);
+      } finally {
+        capabilities.reset();
+      }
     });
 
     it('AC-ORG-01-05: should reject invalid tax code with 400 VALIDATION_ERROR', async () => {

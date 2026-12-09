@@ -1,6 +1,7 @@
 import { Injectable, Inject, HttpStatus } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { CanonicalApiException } from '../auth/auth.service';
+import { assertWithinLimit } from '../auth/shop-limits';
 import { hashPassword } from '../auth/password.util';
 import { RoleEnum, InvitationStatusEnum, OutboxStatusEnum, Prisma } from '@prisma/client';
 import { randomBytes, createHash } from 'node:crypto';
@@ -786,6 +787,9 @@ export class InvitationsService {
             );
           }
 
+          // FEAT-ADM-06 D5: a pending invitation holds a user seat.
+          await assertWithinLimit(tx, actor.merchantId, 'max_active_users');
+
           const inv = await tx.invitation.create({
             data: {
               merchant_id: actor.merchantId,
@@ -1270,6 +1274,13 @@ export class InvitationsService {
       updated = await this.writeAsInvitationManager(actor, async (tx, manager) => {
         const currentTarget = await this.managedInvitation(invitationId, actor.merchantId, tx);
         await this.checkInvitationGrant(manager, currentTarget, 'gửi lại lời mời', tx);
+        // FEAT-ADM-06 D5: reviving an expired invitation takes a seat again; refreshing a live one
+        // already counted does not.
+        if (
+          currentTarget.status !== InvitationStatusEnum.PENDING ||
+          new Date(currentTarget.expires_at).getTime() <= Date.now()
+        )
+          await assertWithinLimit(tx, actor.merchantId, 'max_active_users');
         // Persist EXPIRED for time-elapsed pending siblings so they cannot collide on the
         // partial unique index (BR-INV-08); tenant-scoped and never touching the target row
         const inviteConditions = identity.buildInvitationOrConditions();

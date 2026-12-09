@@ -1,12 +1,13 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import type { BillingAdjustment } from '@shipde/contracts';
+import { sessionInvalid } from '../admin-jobs/admin-jobs.service';
 import { auditCorrelationId } from '../audit/audit-correlation';
 import { CanonicalApiException } from '../auth/auth.service';
-import { orderScopes } from '../orders/order-scope';
+import { isUuid } from '../orders/order-input';
 import { PrismaService } from '../prisma/prisma.service';
-import { RbacService } from '../rbac/rbac.service';
-import { assertLiveSession, BILLING_PERMISSION, type BillingActor } from './billing.service';
+import { isUserActiveStatus } from '../rbac/rbac.service';
+import { inactivityThreshold } from '../session/session.service';
 import {
   type AdjustmentInput,
   adjustmentRequestHash,
@@ -27,6 +28,8 @@ type Stored = {
   request_hash: string | null;
 };
 export type AdjustResult = { data: BillingAdjustment; created: boolean };
+/** The platform operator as AdminAuthGuard left it on the request; re-read inside the write. */
+export type AdjustmentOperator = { userId: string; sessionId: string; sessionTokenHash: string };
 
 /** One rerun after a unique violation on the key: it then replays or conflicts (D12). */
 const UNIQUE_ATTEMPTS = 2;
@@ -56,29 +59,33 @@ function view(row: Stored, charge: Charge): BillingAdjustment {
   };
 }
 
-/** FEAT-BIL-02 A2: a shop-wide finance user waives or reinstates one billed waybill. */
+/**
+ * FEAT-BIL-02 A2, review-0912 P1-4: an active, shopless PLATFORM_ADMIN waives or reinstates one
+ * billed waybill of a shop, with a reason code and a note; a shop can no longer adjust its own bill.
+ */
 @Injectable()
 export class UsageAdjustmentService {
-  constructor(
-    @Inject(PrismaService) private readonly db: PrismaService,
-    @Inject(RbacService) private readonly rbac: RbacService
-  ) {}
+  constructor(@Inject(PrismaService) private readonly db: PrismaService) {}
 
   /**
-   * D9: the actor is locked and re-authorized in the READ COMMITTED transaction that writes; only
-   * then does `input` validate the request (a body already read, or its deferred 400/413), so an
-   * unauthorized actor never learns whether the body was valid.
+   * D9: the operator's session and user are locked and re-read in the READ COMMITTED transaction
+   * that writes; only then does `input` validate the request (a body already read, or its deferred
+   * 400/413), so an unauthorized caller never learns whether the body was valid.
    */
   async adjust(
-    actor: BillingActor,
+    operator: AdjustmentOperator,
+    merchantId: string,
     input: () => AdjustmentInput,
     correlationId: string
   ): Promise<AdjustResult> {
     for (let attempt = 1; ; attempt++) {
       try {
         return await this.db.$transaction(async (tx) => {
-          await this.authorize(tx, actor);
-          return this.run(tx, actor, input(), correlationId);
+          await this.authorize(tx, operator);
+          const request = input();
+          if (!isUuid(merchantId))
+            fail(404, 'RESOURCE_NOT_FOUND', 'Không tìm thấy phí sử dụng cần điều chỉnh');
+          return this.run(tx, operator, merchantId.toLowerCase(), request, correlationId);
         });
       } catch (err) {
         if (!isUniqueViolation(err)) throw err;
@@ -88,25 +95,45 @@ export class UsageAdjustmentService {
     }
   }
 
-  /** D9: Owner, or grants on every branch and warehouse; tenant-wide search never grants a write. */
-  private async authorize(tx: Tx, actor: BillingActor) {
-    const { actorSnapshot, permSet } = await this.rbac.lockAndAuthorizeActor(tx, actor, []);
-    await assertLiveSession(tx, actor);
-    if (actorSnapshot.role === 'PLATFORM_ADMIN' || !permSet.has(BILLING_PERMISSION))
-      fail(403, 'FORBIDDEN', 'Bạn không có quyền điều chỉnh phí sử dụng');
-    const owner = actorSnapshot.role === 'OWNER' && !actorSnapshot.customRoleId;
-    const scopes = await orderScopes(tx, actorSnapshot, permSet);
-    if (!owner && !(scopes.branches.all && scopes.warehouses.all))
-      fail(403, 'FORBIDDEN', 'Điều chỉnh phí sử dụng cần quyền trên toàn cửa hàng');
+  /** P1-4: the session row and its user are held FOR SHARE so a revoke or demotion waits for us. */
+  private async authorize(tx: Tx, operator: AdjustmentOperator) {
+    await tx.$queryRaw`SELECT s.id FROM device_sessions s JOIN users u ON u.id = s.user_id
+       WHERE s.id = ${operator.sessionId}::uuid AND u.id = ${operator.userId}::uuid
+         FOR SHARE OF s, u`;
+    const now = new Date();
+    const session = await tx.deviceSession.findFirst({
+      where: {
+        id: operator.sessionId,
+        user_id: operator.userId,
+        session_token_hash: operator.sessionTokenHash,
+        is_revoked: false,
+        revoked_at: null,
+        status: 'ACTIVE',
+        expires_at: { gt: now },
+        last_active_at: { gt: inactivityThreshold(now) },
+      },
+      select: {
+        merchant_id: true,
+        user: { select: { merchant_id: true, role: true, status: true } },
+      },
+    });
+    if (!session) throw sessionInvalid();
+    if (
+      session.merchant_id !== null ||
+      session.user.merchant_id !== null ||
+      session.user.role !== 'PLATFORM_ADMIN' ||
+      !isUserActiveStatus(session.user.status)
+    )
+      fail(403, 'FORBIDDEN', 'Chỉ quản trị viên nền tảng được điều chỉnh phí sử dụng');
   }
 
   private async run(
     tx: Tx,
-    actor: BillingActor,
+    operator: AdjustmentOperator,
+    merchant_id: string,
     input: AdjustmentInput,
     correlationId: string
   ): Promise<AdjustResult> {
-    const merchant_id = actor.merchantId;
     // D11: the charge is locked first, so adjustments of one charge (and one key on it) serialize.
     const [charge] = await tx.$queryRaw<Charge[]>`
       SELECT id, waybill, carrier_account_id FROM billable_events
@@ -141,18 +168,19 @@ export class UsageAdjustmentService {
         billable_event_id: charge.id,
         kind: input.kind,
         reason_code: input.reason_code,
-        created_by: actor.userId,
+        created_by: operator.userId,
         created_at: now,
         idempotency_key: input.key,
         request_hash,
       },
     });
-    // D13: ids and closed codes only; the key and request hash never enter the audit row.
+    // D13: ids and closed codes, plus the operator's note as the reason; the key and request hash
+    // never enter the audit row. It sits in the shop's log so the shop sees who changed its bill.
     await tx.auditLog.create({
       data: {
         merchant_id,
-        user_id: actor.userId,
-        actor: actor.userId,
+        user_id: operator.userId,
+        actor: operator.userId,
         action: 'BILLING_ADJUSTED',
         entity_type: 'BillableEvent',
         entity_id: charge.id,
@@ -163,8 +191,10 @@ export class UsageAdjustmentService {
           reason_code: input.reason_code,
           units: ADJUSTMENT_UNITS[input.kind],
           net_units: after,
+          actor_role: 'PLATFORM_ADMIN',
           correlation_id: auditCorrelationId(correlationId),
         },
+        reason: input.note,
       },
     });
     return { data: view(row, charge), created: true };

@@ -15,12 +15,12 @@ const TONE: Record<StatTone, { border: string; dot: string; text: string }> = {
     text: 'font-medium text-(--status-ok-text)',
   },
   warn: {
-    border: 'border-(--status-warn-text)',
+    border: 'border-(--status-warn-border)',
     dot: 'bg-(--status-warn-text)',
     text: 'font-medium text-(--status-warn-text)',
   },
   risk: {
-    border: 'border-(--status-risk-text)',
+    border: 'border-(--status-risk-border)',
     dot: 'bg-(--status-risk-text)',
     text: 'font-medium text-(--status-risk-text)',
   },
@@ -61,7 +61,7 @@ export function StatTile({
   const toneClass = TONE[tone];
   const body = (
     <>
-      <span className="flex items-center justify-between gap-2 text-meta font-medium text-(--text-secondary)">
+      <span className="flex items-center justify-between gap-2 console-label text-(--text-secondary)">
         {label}
         {toneClass.dot && (
           <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${toneClass.dot}`} />
@@ -71,7 +71,7 @@ export function StatTile({
       <span className="sr-only"> {formatCount(value)}. </span>
       <span
         aria-hidden="true"
-        className="mt-2 block text-kpi leading-none font-bold tabular-nums text-(--text-primary)"
+        className="mt-2 block console-kpi leading-none text-(--text-primary)"
         data-testid={valueTestId}
       >
         {formatCount(shown)}
@@ -81,7 +81,7 @@ export function StatTile({
       )}
     </>
   );
-  const shell = `block h-full rounded-xl border bg-(--bg-card) p-4 ${toneClass.border}`;
+  const shell = `kpi-tile kpi-accent block h-full rounded-xl border bg-(--bg-card) console-card-pad ${toneClass.border}`;
   return (
     <motion.div
       initial={reduce ? false : { opacity: 0, y: 8 }}
@@ -93,7 +93,7 @@ export function StatTile({
         <Link
           href={href}
           data-testid={testId}
-          className={`${shell} transition duration-(--motion-fast) ease-(--ease-out) hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--border-focus) motion-reduce:hover:translate-y-0`}
+          className={`${shell} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--border-focus)`}
         >
           {body}
         </Link>

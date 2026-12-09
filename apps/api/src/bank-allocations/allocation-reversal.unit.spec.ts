@@ -11,6 +11,10 @@ import { registerAllocationBodyParser } from './allocation-body-parser';
 import { reversalInput, type ReversalInput } from './allocation-reversal-input';
 import { AllocationReversalService, REVERSE_PERMISSIONS } from './allocation-reversal.service';
 import { BankAllocationsController } from './bank-allocations.controller';
+import { capabilityStore } from '../auth/capability-store.fixture';
+
+/** FEAT-ADM-06: every capability on unless a test disables one. */
+const capabilities = capabilityStore();
 
 const SHOP = '11111111-1111-4111-8111-111111111111';
 const USER = '22222222-2222-4222-8222-222222222222';
@@ -62,6 +66,7 @@ function fakeDb(opts: {
     audits: [] as Array<Record<string, any>>,
   };
   const tx = {
+    productCapability: capabilities,
     deviceSession: {
       findFirst: async () =>
         opts.session !== undefined
@@ -328,4 +333,19 @@ test('AC-BNK-03-11 reversal refusals: grants, session, scope, strict body, read 
   reader(get, {}, () => (nexted = true));
   assert.equal(nexted, true);
   assert.equal(get.headers['content-length'], '2');
+});
+
+test('FEAT-ADM-06 a shop without COD_BANK_RECONCILIATION is refused before any write', async () => {
+  capabilities.disable('COD_BANK_RECONCILIATION');
+  try {
+    const db = fakeDb({});
+    await rejectsWith(
+      db.service.reverse({ ...actor }, LINK, input, CORR),
+      403,
+      'CAPABILITY_DISABLED'
+    );
+    assert.deepEqual(db.calls.created, []);
+  } finally {
+    capabilities.reset();
+  }
 });
