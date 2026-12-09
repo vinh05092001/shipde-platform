@@ -12,8 +12,8 @@ import type { PrismaService } from '../prisma/prisma.service';
 import { WAYBILL, type CarrierLookupRequest } from '../shipment-create/carrier-create-gateway';
 import type { CarrierCancelRequest } from '../shipment-cancel/cancel-gateway';
 import { rfc3339 } from '../tracking-poll/rfc3339';
-import { queueUnmapped } from '../tracking-poll/unmapped-queue';
-import { mapPolledScans } from '../tracking-poll/version-mapping';
+import { advanceShipmentStatus, applyCarrierScans } from '../tracking-poll/apply-scans';
+import { isOwnReference } from './viettel-client';
 
 const unresolved = { kind: 'UNKNOWN' } as const;
 const unsupported = { kind: 'UNSUPPORTED' } as const;
@@ -31,25 +31,29 @@ function occurredAt(value: unknown) {
   return rfc3339(local ? `${local[3]}-${local[2]}-${local[1]}T${local[4]}+07:00` : value);
 }
 
-// Claim and project each authenticated scan once, including callbacks that beat shipment creation.
+/**
+ * Claim and project each authenticated scan once, including callbacks that beat shipment creation.
+ * D13: the shared intake helpers append the events and advance `current_status` and `delivered_at`
+ * in the caller's transaction, exactly as the shared webhook processor does.
+ */
 export async function projectViettelHistory(
   tx: Prisma.TransactionClient,
   shipment_id: string,
   scope: { merchant_id: string; carrier_account_id: string; environment: string; waybill: string }
 ) {
   const scans = await tx.viettelPostStatusEvent.updateManyAndReturn({
-    where: { ...scope, projected: false },
+    where: { ...scope, waybill: scope.waybill.toUpperCase(), projected: false },
     data: { projected: true },
     select: { raw_status: true, occurred_at: true },
   });
   if (!scans.length) return;
-  const mapped = await mapPolledScans(tx, 'VIETTEL_POST', scans);
-  if (mapped.events.length)
-    await tx.shipmentEvent.createMany({
-      data: mapped.events.map((event) => ({ ...event, shipment_id, source: 'WEBHOOK' })),
-      skipDuplicates: true,
-    });
-  await queueUnmapped(tx, 'VIETTEL_POST', mapped.unmapped);
+  const shipment = {
+    id: shipment_id,
+    merchant_id: scope.merchant_id,
+    carrier_code: 'VIETTEL_POST' as const,
+  };
+  await applyCarrierScans(tx, shipment, scans, 'WEBHOOK');
+  await advanceShipmentStatus(tx, shipment);
 }
 
 export class ViettelStatus {
@@ -109,11 +113,27 @@ export class ViettelStatus {
       orderBy: { waybill: 'asc' },
       take: 2,
     });
-    if (rows.length === 1) return { kind: 'FOUND', waybill_code: rows[0].waybill };
-    return rows.length ? unresolved : this.unanswered(r);
+    if (!rows.length) return this.unanswered(r);
+    const [{ waybill }] = rows;
+    // D12: our own reference is never a waybill.
+    if (rows.length > 1 || isOwnReference(waybill, r.client_reference)) return unresolved;
+    // D14: a waybill also scanned under another reference cannot confirm either command.
+    const conflict = await this.db.viettelPostStatusEvent.findFirst({
+      where: {
+        ...this.scope(r),
+        waybill,
+        client_reference: { not: r.client_reference },
+        AND: [{ client_reference: { not: null } }],
+      },
+      select: { client_reference: true },
+    });
+    return conflict ? unresolved : { kind: 'FOUND', waybill_code: waybill };
   }
   async detail(r: CarrierCancelRequest) {
     if (r.environment !== this.environment || r.carrier_code !== 'VIETTEL_POST') return unsupported;
+    // D15: a lookup that can no longer be answered goes to MANUAL even when earlier scans exist.
+    const reachable = await this.unanswered(r);
+    if (reachable.kind === 'UNSUPPORTED') return reachable;
     const rows = await this.db.viettelPostStatusEvent.findMany({
       where: { ...this.scope(r), waybill: r.tracking_code.toUpperCase() },
       orderBy: [{ occurred_at: 'desc' }, { raw_status: 'desc' }],
@@ -121,7 +141,7 @@ export class ViettelStatus {
       select: { raw_status: true, occurred_at: true },
     });
     const latest = rows[0];
-    if (!latest) return this.unanswered(r);
+    if (!latest) return unresolved;
     if (latest.occurred_at.getTime() === rows[1]?.occurred_at.getTime()) return unresolved;
     // Earlier active scans cannot resolve an ambiguous cancel or authorize another write.
     return latest.raw_status === '107' || latest.raw_status === '503'
@@ -164,8 +184,13 @@ export class ViettelStatus {
       !/^\d{3}$/.test(status)
     )
       throw invalid();
+    // D12: a reference that is also the waybill is not evidence for any command.
     const client_reference =
-      typeof reference === 'string' && /^SD[0-9A-F]{32}$/.test(reference) ? reference : null;
+      typeof reference === 'string' &&
+      /^SD[0-9A-F]{32}$/.test(reference) &&
+      !isOwnReference(waybill, reference)
+        ? reference
+        : null;
     if (waybill.toLowerCase().includes(token)) throw invalid();
     const receipt = await this.db.$transaction(
       async (tx) => {

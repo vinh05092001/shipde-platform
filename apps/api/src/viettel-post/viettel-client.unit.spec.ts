@@ -313,3 +313,42 @@ test('D6: a waybill counts only with our reference echo or none', async () => {
     if (expected === 'OUTCOME_UNKNOWN') assert.ok(!('waybill_code' in result));
   }
 });
+
+test('review 1276 #1: our own reference in any case is never accepted as the waybill', async () => {
+  for (const number of [
+    order.client_reference,
+    order.client_reference.toLowerCase(),
+    order.client_reference.slice(0, 10).toLowerCase() + order.client_reference.slice(10),
+  ]) {
+    const f = fixture([ok([store]), ok([{ MA_DV_CHINH: 'VCN' }]), ok({ ORDER_NUMBER: number })]);
+    assert.deepEqual(await f.client.create(order), { kind: 'OUTCOME_UNKNOWN' });
+  }
+});
+
+test('review 1276 #2: an inventory or pricing failure before createOrder is NOT_SENT', async () => {
+  const notSent = { kind: 'NOT_SENT', failure_code: 'CARRIER_UNAVAILABLE' };
+  for (const replies of [
+    [new Response(token, { status: 503 })],
+    [new Response('not json', { status: 200 })],
+    [Response.json({ status: 429, error: true })],
+    [new Error('network down')],
+    [ok({ not: 'a list' })],
+    [ok([store]), new Response(token, { status: 503 })],
+    [ok([store]), new Error('network down')],
+    [ok([store]), ok({ not: 'a list' })],
+    [ok([store]), ok([{ MA_DV_CHINH: '' }])],
+  ]) {
+    const f = fixture(replies);
+    assert.deepEqual(await f.client.create(order), notSent);
+    assert.ok(!f.calls.some((c) => c.url.pathname === '/v2/order/createOrder'));
+  }
+  // Once createOrder may have left, a failure stays unknown.
+  const sent = fixture([ok([store]), ok([{ MA_DV_CHINH: 'VCN' }]), new Error('network down')]);
+  assert.deepEqual(await sent.client.create(order), { kind: 'OUTCOME_UNKNOWN' });
+  const late = fixture([
+    ok([store]),
+    ok([{ MA_DV_CHINH: 'VCN' }]),
+    new Response(token, { status: 503 }),
+  ]);
+  assert.deepEqual(await late.client.create(order), { kind: 'OUTCOME_UNKNOWN' });
+});

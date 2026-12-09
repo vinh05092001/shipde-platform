@@ -158,6 +158,7 @@ test('reconciliation uses only positive account-scoped evidence and leaves missi
         assert.deepEqual(where, { ...scope, waybill: '12345' });
         return scans;
       },
+      findFirst: async () => null,
     },
   };
   const status = new ViettelStatus(db as unknown as PrismaService, vault, registry, 'sandbox');
@@ -201,4 +202,140 @@ test('D8: without evidence, an inactive account or a refused status webhook is U
   active = false;
   assert.deepEqual(await status.byReference(target), { kind: 'UNSUPPORTED' });
   assert.deepEqual(await status.detail(target), { kind: 'UNSUPPORTED' });
+});
+
+/** A fake store for lookups: `waybills` answers by reference; `others` are scans of another reference. */
+function lookupFake(opts: {
+  waybills?: { waybill: string }[];
+  scans?: { raw_status: string; occurred_at: Date }[];
+  others?: { client_reference: string }[];
+  decision?: { allowed: boolean; outcome?: string };
+}) {
+  const calls: string[] = [];
+  const db = {
+    $transaction: async (fn: (tx: unknown) => unknown) => fn(db),
+    carrierAccount: {
+      findFirst: async () => {
+        calls.push('account');
+        return { id: account };
+      },
+    },
+    viettelPostStatusEvent: {
+      groupBy: async () => opts.waybills ?? [],
+      findMany: async () => {
+        calls.push('scans');
+        return opts.scans ?? [];
+      },
+      findFirst: async ({ where }: { where: Record<string, unknown> }) => {
+        assert.deepEqual(where.client_reference, { not: reference });
+        return opts.others?.[0] ?? null;
+      },
+    },
+  };
+  const registry = {
+    check: async () => {
+      calls.push('capability');
+      return opts.decision ?? { allowed: true };
+    },
+  } as unknown as CapabilityRegistry;
+  return {
+    status: new ViettelStatus(db as unknown as PrismaService, vault, registry, 'sandbox'),
+    calls,
+  };
+}
+
+test('review 1276 #1: a webhook waybill equal to our reference never reconciles the create', async () => {
+  for (const waybill of [reference, reference.toUpperCase()]) {
+    const { status } = lookupFake({ waybills: [{ waybill }] });
+    assert.deepEqual(await status.byReference(target), { kind: 'UNKNOWN' });
+  }
+});
+
+test('review 1276 #4: a waybill scanned under two references confirms neither command', async () => {
+  const conflicted = lookupFake({
+    waybills: [{ waybill: '12345' }],
+    others: [{ client_reference: 'SD' + '0'.repeat(32) }],
+  });
+  assert.deepEqual(await conflicted.status.byReference(target), { kind: 'UNKNOWN' });
+  const clean = lookupFake({ waybills: [{ waybill: '12345' }] });
+  assert.deepEqual(await clean.status.byReference(target), {
+    kind: 'FOUND',
+    waybill_code: '12345',
+  });
+});
+
+test('review 1276 #5: a refused status webhook sends cancel to MANUAL even with earlier scans', async () => {
+  const scans = [{ raw_status: '105', occurred_at: when }];
+  const refused = lookupFake({ scans, decision: { allowed: false, outcome: 'UNSUPPORTED' } });
+  assert.deepEqual(await refused.status.detail(target), { kind: 'UNSUPPORTED' });
+  assert.equal(refused.calls[0], 'account');
+  const outage = lookupFake({
+    scans,
+    decision: { allowed: false, outcome: 'TEMPORARILY_UNAVAILABLE' },
+  });
+  assert.deepEqual(await outage.status.detail(target), { kind: 'UNKNOWN' });
+});
+
+test('review 1276 #3: a webhook scan advances the shipment status and delivery time in its transaction', async () => {
+  const local = await createLocalTestDatabase(PrismaService, { TEST_DB: 'local' });
+  const db = local.prisma;
+  try {
+    const registry = new CapabilityRegistry(db);
+    const status = new ViettelStatus(db, vault, registry, 'sandbox');
+    await db.merchant.create({ data: { id: merchant, code: merchant, name: 'VTP test' } });
+    await db.carrierAccount.create({
+      data: {
+        id: account,
+        merchant_id: merchant,
+        carrier_code: 'VIETTEL_POST',
+        label: 'inventory',
+        encrypted_credentials: randomUUID(),
+        environment: 'sandbox',
+        status: 'ACTIVE',
+        permission_profile: 'OBSERVE',
+        external_account_ref: '21',
+      },
+    });
+    await registry.record({
+      merchant_id: merchant,
+      account_id: account,
+      environment: 'sandbox',
+      capability: 'STATUS_WEBHOOK',
+      support: 'SUPPORTED',
+      evidence_level: 'VERIFIED_PARTNER',
+      source: 'PARTNER_CONFIRMATION',
+      observed_at: when,
+    });
+    const order = await db.order.create({
+      data: {
+        merchant_id: merchant,
+        order_code: 'TEST',
+        created_at: when,
+        recipient_name: 'Test',
+        recipient_phone: '000',
+        recipient_address: 'Test',
+        recipient_province: 'Test',
+      },
+    });
+    const shipment = await db.shipment.create({
+      data: {
+        merchant_id: merchant,
+        order_id: order.id,
+        order_code: order.order_code,
+        carrier_code: 'VIETTEL_POST',
+        carrier_account_id: account,
+        tracking_code: '12345',
+        cod_amount: 22000n,
+      },
+    });
+    assert.deepEqual(await status.receive(account, '1', notification(), when.getTime()), {
+      status: 'ACCEPTED',
+    });
+    const row = await db.shipment.findUniqueOrThrow({ where: { id: shipment.id } });
+    assert.equal(row.current_status, 'DELIVERED');
+    assert.deepEqual(row.delivered_at, when);
+    assert.equal(row.last_modified_by, 'system:carrier-tracking');
+  } finally {
+    await local.close();
+  }
 });

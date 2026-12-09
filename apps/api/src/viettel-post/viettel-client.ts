@@ -22,9 +22,18 @@ type Reply =
  * definitive one yet, so the allowlist starts empty; sandbox evidence may extend it.
  */
 const DEFINITIVE: ReadonlySet<string> = new Set<string>();
-/** A refusal before createOrder is sent cannot have booked anything, so it is final. */
 const refused = (reply: Reply) =>
   reply.kind === 'AUTH' ? auth : reply.kind === 'REFUSED' ? rejected : unknown;
+/**
+ * D11: before createOrder is sent nothing can have been booked. A refusal is final, and any other
+ * failure of the inventory or pricing read (outage, rate limit, timeout, malformed answer) is
+ * NOT_SENT, so the shop can retry instead of waiting on a scan of a parcel that does not exist.
+ */
+const preSend = (reply: Reply) =>
+  reply.kind === 'AUTH' ? auth : reply.kind === 'REFUSED' ? rejected : unavailable;
+/** D12: shipment storage uppercases waybills, so our reference in any case is not a waybill. */
+export const isOwnReference = (code: string, reference: string) =>
+  code.toUpperCase() === reference.toUpperCase();
 /** D5: after a create or cancel is sent, only an allowlisted refusal is final; the rest reconcile. */
 const settled = (reply: Reply) =>
   reply.kind === 'AUTH'
@@ -151,12 +160,13 @@ export class ViettelPostClient implements CarrierProbe {
     )
       return unsupported;
     const signal = AbortSignal.timeout(this.timeoutMs);
+    let sent = false;
     try {
       const account = await this.account(r, true, 'SERVICEABILITY');
       if ('kind' in account) return account;
       const inventory = await this.request(account.token, 'user/listInventory', signal);
-      if (inventory.kind !== 'OK') return refused(inventory);
-      if (!Array.isArray(inventory.data)) return unknown;
+      if (inventory.kind !== 'OK') return preSend(inventory);
+      if (!Array.isArray(inventory.data)) return unavailable;
       const store = inventory.data
         .map(record)
         .find((row) => String(inventoryId(row)) === account.shopId);
@@ -185,12 +195,14 @@ export class ViettelPostClient implements CarrierProbe {
         MONEY_COLLECTION: r.cod_vnd,
       };
       const prices = await this.request(account.token, 'order/getPriceAll', signal, route);
-      if (prices.kind !== 'OK') return refused(prices);
-      if (!Array.isArray(prices.data)) return unknown;
+      if (prices.kind !== 'OK') return preSend(prices);
+      if (!Array.isArray(prices.data)) return unavailable;
       if (!prices.data.length) return unsupported;
       const service = record(prices.data[0]).MA_DV_CHINH;
-      if (typeof service !== 'string' || !service.trim()) return unknown;
+      if (typeof service !== 'string' || !service.trim()) return unavailable;
       const payment = r.fee_payer === 'SHOP' ? (r.cod_vnd > 0 ? 3 : 1) : r.cod_vnd > 0 ? 2 : 4;
+      // From here the order may reach VTP, so every failure is an unknown outcome.
+      sent = true;
       const result = await this.request(account.token, 'order/createOrder', signal, {
         ...route,
         GROUPADDRESS_ID: inventoryId(store),
@@ -219,11 +231,11 @@ export class ViettelPostClient implements CarrierProbe {
         if (typeof echo !== 'string' || !echo || echo !== r.client_reference) return unknown;
       }
       const code = waybill(data.ORDER_NUMBER);
-      return code && code !== r.client_reference
+      return code && !isOwnReference(code, r.client_reference)
         ? { kind: 'SUCCEEDED', waybill_code: code }
         : unknown;
     } catch {
-      return unknown;
+      return sent ? unknown : unavailable;
     }
   }
 
