@@ -5,9 +5,6 @@ import { clientRequestId } from '@/features/claim-policies/claim-policies-api';
 import { loadAuthorAccess } from '@/features/claim-policies/create-draft-api';
 import type { SessionOwner } from '@/features/claim-policies/session-request';
 import { loadAccountNames, type AccountName, type NamesAnswer } from './account-names';
-
-/** Why the account names did not load; the screen says so and keeps ids (D18). */
-export type NamesFailure = Omit<Extract<NamesAnswer, { kind: 'failed' }>, 'kind'>;
 import {
   APPROVE_PERMISSION,
   outcomeOf,
@@ -21,6 +18,9 @@ import {
   type ReviewAction,
   type SettlementPolicyPage,
 } from './settlement-policies-api';
+
+/** Why the account names did not load; the screen says so and keeps ids (D18). */
+export type NamesFailure = Omit<Extract<NamesAnswer, { kind: 'failed' }>, 'kind'>;
 
 type Query = { page: number; account: string | null };
 type Result = {

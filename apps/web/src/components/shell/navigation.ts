@@ -27,6 +27,7 @@ import {
   Truck,
   ClipboardList,
 } from 'lucide-react';
+import type { ShopCapabilityId } from '@shipde/contracts';
 
 /**
  * QA 09/12 (P2): some APIs need more than the permission. `NavigationContext` carries the /me
@@ -46,6 +47,8 @@ export interface NavTarget {
   permissions: readonly string[];
   /** Shown by profile role instead of permission. The API still decides access. */
   audience?: 'member' | 'OWNER' | 'PLATFORM_ADMIN';
+  /** FEAT-ADM-06: hidden when the shop's capability is explicitly off. The API still decides. */
+  capability?: ShopCapabilityId;
   /** Extra rule the API applies on top of the permission; checked only when a context is given. */
   requires?: NavRequirement;
   /** Limits `requires` to these permissions: any other listed permission opens the target alone. */
@@ -155,6 +158,7 @@ const targets: NavTarget[] = [
     group: 'Đơn hàng',
     icon: FileText,
     permissions: ['order:view_create'],
+    capability: 'BULK_IMPORT',
   },
   {
     id: 'order-validate',
@@ -236,6 +240,15 @@ const targets: NavTarget[] = [
     group: 'Vận hành giao hàng',
     icon: TrendingUp,
     permissions: ['shipment:track_exceptions'],
+  },
+  {
+    id: 'carrier-performance',
+    label: 'Hiệu suất hãng vận chuyển',
+    href: '/reports',
+    group: 'Vận hành giao hàng',
+    icon: TrendingUp,
+    permissions: ['shipment:track_exceptions'],
+    capability: 'CARRIER_PERFORMANCE_READ',
   },
   {
     id: 'returns',
@@ -359,6 +372,15 @@ const targets: NavTarget[] = [
     permissions: ['reconciliation:run_review_audit'],
   },
   {
+    id: 'bank-statements',
+    label: 'Sao kê & đối soát ngân hàng',
+    href: '/reconciliation/bank-statements',
+    group: 'Đối soát',
+    icon: Banknote,
+    permissions: ['reconciliation:import_settlement_bank', 'reconciliation:allocate_bank_receipt'],
+    capability: 'COD_BANK_RECONCILIATION',
+  },
+  {
     id: 'billing-events',
     label: 'Lịch sử phát sinh cước',
     href: '/reconciliation/billing/events',
@@ -439,6 +461,7 @@ const targets: NavTarget[] = [
     group: 'Cấu hình',
     icon: FileText,
     permissions: ['iam:shop_config'],
+    capability: 'BULK_IMPORT',
   },
   {
     id: 'exports',
@@ -447,6 +470,7 @@ const targets: NavTarget[] = [
     group: 'Cấu hình',
     icon: FileText,
     permissions: ['iam:manage_users', 'iam:shop_config', 'audit:view'],
+    capability: 'DATA_EXPORT',
     // Export history lists audit-log jobs only for a reader the audit log itself accepts.
     requires: 'all_branches',
     requiresFor: ['audit:view'],
@@ -498,6 +522,7 @@ const targets: NavTarget[] = [
     group: 'Cấu hình',
     icon: Route,
     permissions: ['shipment:quote_carrier', 'iam:shop_config'],
+    capability: 'AUTO_ROUTING',
   },
   {
     id: 'recommendation-weights',
@@ -605,6 +630,7 @@ const targets: NavTarget[] = [
 export function getNavigation(
   permissions: readonly string[],
   role?: string,
+  capabilities?: Partial<Record<ShopCapabilityId, boolean>> | null,
   context?: NavigationContext
 ): NavTarget[] {
   if (role === 'PLATFORM_ADMIN') return targets.filter((t) => t.audience === role);
@@ -615,11 +641,28 @@ export function getNavigation(
       !t.requires ||
       (t.requiresFor && !t.requiresFor.includes(p)) ||
       meetsRequirement(t.requires, role, context));
-  return targets.filter((t) =>
-    t.audience
-      ? t.audience === role || (t.audience === 'member' && !!role)
-      : t.permissions.some((p) => opens(t, p))
+  return targets.filter(
+    (t) =>
+      // FEAT-ADM-06: only an explicit `false` hides an entry; unknown capabilities show everything.
+      !(t.capability && capabilities?.[t.capability] === false) &&
+      (t.audience
+        ? t.audience === role || (t.audience === 'member' && !!role)
+        : t.permissions.some((p) => opens(t, p)))
   );
+}
+
+/**
+ * Web mirror of the API's `orderScopes` (apps/api/src/orders/order-scope.ts) for the shell: the
+ * system owner (role OWNER without a custom role) holds every branch and warehouse; anyone else
+ * holds all of a dimension only through the `*` grant. Row-level ids are not resolved here.
+ */
+export function navScopes(role: string | undefined, context: NavigationContext) {
+  const systemOwner = role === 'OWNER' && !context.customRoleId;
+  return {
+    systemOwner,
+    branches: { all: systemOwner || (context.storeScopes?.includes('*') ?? false) },
+    warehouses: { all: systemOwner || (context.warehouseScopes?.includes('*') ?? false) },
+  };
 }
 
 /** Mirrors the API's scope rules (RenewalService, authorizeAuditReader); the API still decides. */
@@ -628,12 +671,12 @@ export function meetsRequirement(
   role: string | undefined,
   context: NavigationContext
 ): boolean {
-  const systemOwner = role === 'OWNER' && !context.customRoleId;
-  const allStores = context.storeScopes?.includes('*') ?? false;
-  const allWarehouses = context.warehouseScopes?.includes('*') ?? false;
-  if (requirement === 'owner') return systemOwner;
-  if (requirement === 'shop_wide') return systemOwner || (allStores && allWarehouses);
-  return role === 'OWNER' || allStores;
+  const scopes = navScopes(role, context);
+  if (requirement === 'owner') return scopes.systemOwner;
+  // RenewalService: system owner, else `orderScopes().branches.all && .warehouses.all`.
+  if (requirement === 'shop_wide') return scopes.branches.all && scopes.warehouses.all;
+  // authorizeAuditReader: role OWNER (custom role included) or the `*` store scope.
+  return role === 'OWNER' || scopes.branches.all;
 }
 
 export interface RoleConfiguration {

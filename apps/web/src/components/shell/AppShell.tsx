@@ -44,6 +44,12 @@ import {
   type RoleConfiguration,
   type ShellProfile,
 } from './navigation';
+import {
+  entitlementsOf,
+  ShopEntitlementsContext,
+  UNKNOWN_ENTITLEMENTS,
+  type ShopEntitlements,
+} from '@/features/shop-entitlements/shop-entitlements';
 import type { ShopLifecycleState } from '@shipde/contracts';
 import { ShopLifecycleBanner, stateOf } from '@/features/shop-lifecycle/lifecycle';
 
@@ -560,6 +566,8 @@ export function AppShell({
     permissions: string[];
     targets: NavTarget[];
     role?: string;
+    /** FEAT-ADM-06: the shop's capabilities and reached limits from the same `/me` answer. */
+    entitlements?: ShopEntitlements;
     error?: 'forbidden' | 'error';
     setupOnly?: boolean;
     retrying?: boolean;
@@ -636,17 +644,19 @@ export function AppShell({
         const roles = (await rolesResponse.json()).data.roles as RoleConfiguration[];
         if (!Array.isArray(roles) || !profile?.role) throw new Error('Invalid navigation response');
         const permissions = resolveRolePermissions(profile, roles);
+        const entitlements = entitlementsOf(profile);
         if (!abort.signal.aborted)
           setNavigation({
             token,
             permissions,
-            // QA 09/12 (P2): billing and the audit log also need shop-wide scope from /me.
-            targets: getNavigation(permissions, profile.role, {
+            // FEAT-ADM-06 capabilities, plus QA 09/12 (P2) /me scope rules for billing and audit.
+            targets: getNavigation(permissions, profile.role, entitlements.capabilities, {
               customRoleId: profile.custom_role_id,
               storeScopes: profile.store_scopes,
               warehouseScopes: profile.warehouse_scopes,
             }),
             role: profile.role,
+            entitlements,
             shopState,
           });
       } catch {
@@ -743,7 +753,13 @@ export function AppShell({
           >
             <ShellTargets.Provider value={navigation.token === token ? navigation.targets : []}>
               <ShellConfirmedRole.Provider value={confirmedRole}>
-                {children}
+                <ShopEntitlementsContext.Provider
+                  value={
+                    (navigation.token === token && navigation.entitlements) || UNKNOWN_ENTITLEMENTS
+                  }
+                >
+                  {children}
+                </ShopEntitlementsContext.Provider>
               </ShellConfirmedRole.Provider>
             </ShellTargets.Provider>
           </ShellPermissions.Provider>

@@ -15,6 +15,8 @@ import { AccountHealthCell, AccountHealthNotice, useAccountHealth } from './Acco
 import { ACCOUNT_PAGE_SIZE, type Failure, LAST_ACCOUNT_PAGE, listAccounts } from './api';
 import { ConnectAccountDialog } from './ConnectAccountDialog';
 import { ENVIRONMENT_LABEL, type ListState, settleList, statusLabel } from './form';
+import { useLimitMessage } from '@/features/shop-entitlements/shop-entitlements';
+import { LimitNotice } from '@/features/shop-entitlements/LimitNotice';
 
 interface Props {
   /** True while the session is restored; loading waits so the list is fetched once, signed in. */
@@ -108,6 +110,8 @@ export function CarrierAccountsPanel(props: Props) {
 
   // The list is only readable with the connect permission (D2), so a readable list permits Connect.
   const canConnect = state.phase === 'ready' && Boolean(shopId);
+  // FEAT-ADM-06: a reached carrier-account limit disables connecting a new account.
+  const limitMsg = useLimitMessage('max_carrier_accounts');
   const canGoBack = page > 1;
   const canGoForward =
     state.phase === 'ready' &&
@@ -121,6 +125,8 @@ export function CarrierAccountsPanel(props: Props) {
     <button
       type="button"
       className="btn-primary"
+      disabled={!!limitMsg}
+      aria-describedby={limitMsg ? 'shop-limit-max_carrier_accounts' : undefined}
       onClick={() => {
         setNotice('');
         setDialogOpen(true);
@@ -147,6 +153,7 @@ export function CarrierAccountsPanel(props: Props) {
         </div>
         {connectButton}
       </div>
+      {canConnect && <LimitNotice limitKey="max_carrier_accounts" message={limitMsg} />}
       <p role="status" className="text-sm text-(--status-ok-text)" data-testid="accounts-notice">
         {notice}
       </p>

@@ -158,31 +158,44 @@ describe('QA 09/12 navigation fixes', () => {
     const allStores = { customRoleId: null, storeScopes: ['*'], warehouseScopes: ['w-1'] };
     const shopWide = { customRoleId: null, storeScopes: ['*'], warehouseScopes: ['*'] };
 
-    const scopedItems = hrefs(ACCOUNTANT, 'ACCOUNTANT', scoped);
+    const scopedItems = hrefs(ACCOUNTANT, 'ACCOUNTANT', null, scoped);
     assert.ok(!scopedItems.includes('/settings/billing'));
     assert.ok(!scopedItems.includes('/admin/audit'));
     assert.ok(!scopedItems.includes('/settings/exports'));
     assert.ok(scopedItems.includes('/reconciliation/cod-ledger'));
 
-    const branchItems = hrefs(ACCOUNTANT, 'ACCOUNTANT', allStores);
+    const branchItems = hrefs(ACCOUNTANT, 'ACCOUNTANT', null, allStores);
     assert.ok(!branchItems.includes('/settings/billing'), 'billing also needs every warehouse');
     assert.ok(branchItems.includes('/admin/audit'));
     assert.ok(branchItems.includes('/settings/exports'));
 
-    const wideItems = hrefs(ACCOUNTANT, 'ACCOUNTANT', shopWide);
+    const wideItems = hrefs(ACCOUNTANT, 'ACCOUNTANT', null, shopWide);
     for (const href of ['/settings/billing', '/admin/audit', '/settings/exports'])
       assert.ok(wideItems.includes(href), href);
 
     // The system owner passes whatever the scope columns hold; a custom-role owner is not billing's.
-    const owner = hrefs(ALL_PERMS, 'OWNER', { customRoleId: null, storeScopes: [] });
+    const owner = hrefs(ALL_PERMS, 'OWNER', null, { customRoleId: null, storeScopes: [] });
     assert.ok(owner.includes('/settings/billing') && owner.includes('/admin/audit'));
-    const customOwner = hrefs(ALL_PERMS, 'OWNER', { customRoleId: 'r-1', storeScopes: [] });
+    const customOwner = hrefs(ALL_PERMS, 'OWNER', null, { customRoleId: 'r-1', storeScopes: [] });
     assert.ok(!customOwner.includes('/settings/billing'));
     assert.ok(customOwner.includes('/admin/audit'));
 
     // Export history still opens for a scoped user manager: only the audit-log share needs `*`.
-    const manager = hrefs(['iam:manage_users'], 'OPS_CSKH', scoped);
+    const manager = hrefs(['iam:manage_users'], 'OPS_CSKH', null, scoped);
     assert.ok(manager.includes('/settings/exports'));
+
+    // FEAT-ADM-06 capability hiding still applies on top of the scope rule.
+    assert.ok(
+      !hrefs(ACCOUNTANT, 'ACCOUNTANT', { DATA_EXPORT: false }, shopWide).includes(
+        '/settings/exports'
+      )
+    );
+    assert.ok(
+      hrefs(ACCOUNTANT, 'ACCOUNTANT', { DATA_EXPORT: true }, shopWide).includes('/settings/exports')
+    );
+    assert.ok(
+      !hrefs(ACCOUNTANT, 'ACCOUNTANT', { DATA_EXPORT: true }, scoped).includes('/settings/exports')
+    );
 
     // Without a context the menu follows permissions only, as before.
     assert.ok(hrefs(ACCOUNTANT, 'ACCOUNTANT').includes('/settings/billing'));
