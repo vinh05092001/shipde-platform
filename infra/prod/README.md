@@ -108,7 +108,6 @@ For an hourly target, divide active shipments by 30 runs/hour and round up. For 
 
 The `Tracking poll run` structured log reports `claimed`, `polled` (actual call starts), `deferred` (pre-call deferrals and unstarted claims returned to the queue) and `remainingDue` (eligible due schedules plus pollable shipments awaiting their first schedule). An HTTP 429 or 5xx pauses new calls to that carrier for the rest of its run. Its attempted shipment keeps the normal failure backoff. The shop reconciliation command keeps its single batch of 50.
 
-
 ## Deferred work items (out of scope for this slice)
 
 1. **Pending OCI Packaging Work Item (separate):** Multi-stage Docker/OCI build recipe (`api`, `worker`, `web`, and static-only `assets` targets using `bun@1.4.5`, `--frozen-lockfile`, and Prisma generation) cannot be built or started on this Windows host without Docker/WSL. Deliver and verify it in a dedicated pending OCI Work Item on an approved isolated Linux builder with disposable PostgreSQL, Redis, and S3 dependencies, recording source SHA, base image digest, output digests, `bun run db:migrate`, and dependency-backed readiness.
