@@ -142,41 +142,74 @@ function parseNonNegInt(raw: string): number | null {
   return Number.isSafeInteger(n) && n >= 0 ? n : null;
 }
 
+/** A rejected draft names the fields to mark, in form order (first one gets focus). */
+export type QuoteComparisonBuildResult =
+  | { ok: true; input: QuoteComparisonRequest }
+  | { ok: false; error: string; fields: (keyof QuoteComparisonDraft)[] };
+
+const blankOf = (draft: QuoteComparisonDraft, keys: (keyof QuoteComparisonDraft)[]) =>
+  keys.filter((key) => draft[key].trim() === '');
+
 export function buildQuoteComparisonRequest(
   draft: QuoteComparisonDraft
-): { ok: true; input: QuoteComparisonRequest } | { ok: false; error: string } {
+): QuoteComparisonBuildResult {
   const op = draft.originProvince.trim();
   const od = draft.originDistrict.trim();
   const ow = draft.originWard.trim();
   if (!op || !od || !ow) {
-    return { ok: false, error: 'Vui lòng nhập đủ mã tỉnh, quận/huyện và phường/xã điểm gửi.' };
+    return {
+      ok: false,
+      error: 'Vui lòng nhập đủ mã tỉnh, quận/huyện và phường/xã điểm gửi.',
+      fields: blankOf(draft, ['originProvince', 'originDistrict', 'originWard']),
+    };
   }
 
   const dp = draft.destProvince.trim();
   const dd = draft.destDistrict.trim();
   const dw = draft.destWard.trim();
   if (!dp || !dd || !dw) {
-    return { ok: false, error: 'Vui lòng nhập đủ mã tỉnh, quận/huyện và phường/xã điểm nhận.' };
+    return {
+      ok: false,
+      error: 'Vui lòng nhập đủ mã tỉnh, quận/huyện và phường/xã điểm nhận.',
+      fields: blankOf(draft, ['destProvince', 'destDistrict', 'destWard']),
+    };
   }
 
   const weight_gram = parsePosInt(draft.weightGram);
-  if (weight_gram === null)
-    return { ok: false, error: 'Khối lượng (gram) phải là số nguyên dương.' };
+  if (weight_gram === null) {
+    return {
+      ok: false,
+      error: 'Khối lượng (gram) phải là số nguyên dương.',
+      fields: ['weightGram'],
+    };
+  }
 
   const declared_value_vnd = parseNonNegInt(draft.declaredValueVnd);
   if (declared_value_vnd === null) {
-    return { ok: false, error: 'Giá trị khai báo (VND) phải là số nguyên không âm.' };
+    return {
+      ok: false,
+      error: 'Giá trị khai báo (VND) phải là số nguyên không âm.',
+      fields: ['declaredValueVnd'],
+    };
   }
 
   const cod_amount_vnd = parseNonNegInt(draft.codVnd);
   if (cod_amount_vnd === null) {
-    return { ok: false, error: 'Tiền thu hộ COD (VND) phải là số nguyên không âm.' };
+    return {
+      ok: false,
+      error: 'Tiền thu hộ COD (VND) phải là số nguyên không âm.',
+      fields: ['codVnd'],
+    };
   }
 
   const dims = [draft.lengthCm.trim(), draft.widthCm.trim(), draft.heightCm.trim()];
   const filled = dims.filter((d) => d !== '').length;
   if (filled > 0 && filled < 3) {
-    return { ok: false, error: 'Nhập đủ cả 3 kích thước (dài, rộng, cao) hoặc để trống cả 3.' };
+    return {
+      ok: false,
+      error: 'Nhập đủ cả 3 kích thước (dài, rộng, cao) hoặc để trống cả 3.',
+      fields: blankOf(draft, ['lengthCm', 'widthCm', 'heightCm']),
+    };
   }
 
   const parcel: QuoteComparisonRequest['parcel'] = { weight_gram, declared_value_vnd };
@@ -185,7 +218,12 @@ export function buildQuoteComparisonRequest(
     const width_cm = parsePosInt(dims[1]);
     const height_cm = parsePosInt(dims[2]);
     if (length_cm === null || width_cm === null || height_cm === null) {
-      return { ok: false, error: 'Kích thước (cm) phải là số nguyên dương.' };
+      const dimKeys = ['lengthCm', 'widthCm', 'heightCm'] as const;
+      return {
+        ok: false,
+        error: 'Kích thước (cm) phải là số nguyên dương.',
+        fields: dimKeys.filter((key) => parsePosInt(draft[key]) === null),
+      };
     }
     parcel.length_cm = length_cm;
     parcel.width_cm = width_cm;
