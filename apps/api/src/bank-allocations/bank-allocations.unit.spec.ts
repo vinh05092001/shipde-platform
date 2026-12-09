@@ -15,6 +15,10 @@ import { allocationInput, type AllocationInput } from './allocation-input';
 import { refuseAllocation, safeVnd } from './allocation-rules';
 import { BankAllocationsController } from './bank-allocations.controller';
 import { ALLOCATE_PERMISSION, BankAllocationsService } from './bank-allocations.service';
+import { capabilityStore } from '../auth/capability-store.fixture';
+
+/** FEAT-ADM-06: every capability on unless a test disables one. */
+const capabilities = capabilityStore();
 
 const SHOP = '11111111-1111-4111-8111-111111111111';
 const USER = '22222222-2222-4222-8222-222222222222';
@@ -50,6 +54,7 @@ function fakeDb(opts: {
 }) {
   const calls: Calls = { sql: [], lineLocks: [], created: [], audits: [] };
   const tx = {
+    productCapability: capabilities,
     deviceSession: {
       findFirst: async () =>
         opts.session !== undefined
@@ -381,4 +386,19 @@ test('AC-BNK-03-05 review round 3: a shopless session gets 403 before the body i
   assert.ok(
     Number.isNaN(((await readAllocationBody(inexact)) as { amount_vnd: number }).amount_vnd)
   );
+});
+
+test('FEAT-ADM-06 a shop without COD_BANK_RECONCILIATION is refused before any write', async () => {
+  capabilities.disable('COD_BANK_RECONCILIATION');
+  try {
+    const db = fakeDb({});
+    await rejectsWith(
+      db.service.allocate({ ...actor }, input(), '77777777-7777-4777-8777-777777777777'),
+      403,
+      'CAPABILITY_DISABLED'
+    );
+    assert.deepEqual(db.calls.created, []);
+  } finally {
+    capabilities.reset();
+  }
 });

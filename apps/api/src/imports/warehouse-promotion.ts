@@ -2,6 +2,7 @@ import type { Import, Prisma, Warehouse } from '@prisma/client';
 import { isValidWarehouseCode, WarehouseAuditEvent } from '@shipde/contracts';
 import type { ReferenceHolder } from '../addresses/reference-store';
 import { CanonicalApiException } from '../auth/auth.service';
+import { assertWithinLimit } from '../auth/shop-limits';
 import type { ActorContext } from '../rbac/rbac.dto';
 import {
   lockMerchantWarehouses,
@@ -244,6 +245,18 @@ export async function applyWarehousePromotion(
       : await tx.warehouse.create({ data: { ...tenant, ...payload, code } });
     await auditWarehouse(warehouse, row, existing);
   };
+
+  // FEAT-ADM-06 D5: rows that leave a warehouse active where none was take slots; rows that
+  // deactivate one in the same import free them. Only a net addition is checked.
+  const isActive = (status?: string | null) =>
+    String(status ?? 'active').toLowerCase() === 'active';
+  let adding = 0;
+  for (const { data, existing } of changes.values()) {
+    const was = existing ? isActive(existing.status) : false;
+    const will = isActive(data.status ?? existing?.status);
+    adding += Number(will) - Number(was);
+  }
+  if (adding > 0) await assertWithinLimit(tx, imp.merchant_id, 'max_warehouses', adding);
 
   if (displaced && replacementRow !== undefined) {
     const previous = changes.get(displaced.code.toUpperCase());

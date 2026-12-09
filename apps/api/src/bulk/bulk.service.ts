@@ -32,6 +32,7 @@ import {
   type ShopEntity,
 } from './bulk-shop.executor';
 import { auditShopExport, exportShopRows } from './bulk-shop-export';
+import { requireCapability } from '../auth/capability-gate';
 
 /** Permission each entity's bulk actions need: the same one its single-row endpoints need. */
 const ENTITY_PERMISSION = new Map<string, string>([
@@ -100,6 +101,9 @@ export class BulkService {
         const { actorSnapshot } = await this.rbacService.lockAndAuthorizeActor(tx, actor, [
           permission,
         ]);
+        // FEAT-ADM-06 D4: a CSV export of selected users, branches or warehouses needs DATA_EXPORT.
+        if (dto.action === BulkActionType.EXPORT_CSV)
+          await requireCapability(tx, merchantId, 'DATA_EXPORT', actor);
         const userId = actor.userId;
         const batch = await reserveBatch(tx, { merchantId, userId }, dto, ids, key);
         const meta = { correlation_id: correlationId, timestamp: new Date().toISOString() };

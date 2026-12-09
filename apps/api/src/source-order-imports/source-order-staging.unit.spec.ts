@@ -19,6 +19,10 @@ import {
   stagingFileName,
 } from './source-order-staging';
 import { SourceOrderStagingService } from './source-order-staging.service';
+import { capabilityStore } from '../auth/capability-store.fixture';
+
+/** FEAT-ADM-06: every capability on unless a test disables one. */
+const capabilities = capabilityStore();
 
 const SHOP = randomUUID();
 const USER = randomUUID();
@@ -112,6 +116,7 @@ function harness(opts: { held?: Record<string, unknown>; last?: number; putFails
   const rowBatches: number[] = [];
   const audits: Array<Record<string, unknown>> = [];
   const tx = {
+    productCapability: capabilities,
     $queryRaw: async () => calls.push('lock'),
     sourceOrderImport: {
       findFirst: async (q: { where: Record<string, unknown>; select?: unknown }) => {
@@ -274,5 +279,20 @@ test('AC-IMP-03-05: the reader reads the staging path itself, never a later sub-
     assert.equal((await post('/x/promotion')).text, null);
   } finally {
     server.close();
+  }
+});
+
+test('FEAT-ADM-06 a shop without BULK_IMPORT cannot stage; nothing is stored', async () => {
+  capabilities.disable('BULK_IMPORT');
+  try {
+    const h = harness({});
+    await assert.rejects(h.stage('source_order_id,expected_cod_vnd\nA,7\n'), (error) => {
+      assert.ok(error instanceof CanonicalApiException);
+      return error.getStatus() === 403 && error.code === 'CAPABILITY_DISABLED';
+    });
+    assert.deepEqual(h.calls, ['lock', 'authorize']);
+    assert.equal(h.audits.length, 0);
+  } finally {
+    capabilities.reset();
   }
 });

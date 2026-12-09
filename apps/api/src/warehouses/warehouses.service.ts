@@ -12,6 +12,7 @@ import {
   warehouseCodesOnUpdate,
 } from './warehouse-canonical';
 import { CanonicalApiException } from '../auth/auth.service';
+import { assertWithinLimit } from '../auth/shop-limits';
 import type { ActorContext } from '../rbac/rbac.dto';
 import {
   CreateWarehouseDto,
@@ -350,6 +351,8 @@ export class WarehousesService {
         // merchant lock, so a version activated while this create waited gives REFERENCE_CHANGED.
         // An ambiguous pickup address is refused until one candidate is confirmed.
         const codes = await warehouseCodesOnCreate(this.reference, dto, canonical.choice, tx);
+        // FEAT-ADM-06 D5: an active warehouse takes a slot; checked under the merchant lock.
+        await assertWithinLimit(tx, merchantId, 'max_warehouses');
         const existingCount = await tx.warehouse.count({
           where: { merchant_id: merchantId },
         });
@@ -691,6 +694,13 @@ export class WarehousesService {
           canonical.choice,
           tx
         );
+        // FEAT-ADM-06 D5: reactivating an inactive warehouse takes a slot again.
+        if (
+          typeof dataToUpdate.status === 'string' &&
+          dataToUpdate.status.toLowerCase() === 'active' &&
+          String(existing.status).toLowerCase() !== 'active'
+        )
+          await assertWithinLimit(tx, merchantId, 'max_warehouses');
         if (codes) Object.assign(dataToUpdate, codes);
         dataToUpdate.address_json = {
           ...dataToUpdate.address_json,

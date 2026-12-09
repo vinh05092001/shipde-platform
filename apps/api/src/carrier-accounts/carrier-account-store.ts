@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import { redactSensitiveData } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
+import { assertWithinLimit } from '../auth/shop-limits';
 import type { CarrierVault } from './carrier-vault';
 import type { SealIntent } from './carrier-account-input';
 import type { VerificationQueue } from './verification-queue';
@@ -72,6 +73,8 @@ export async function createAccount(
       'Chọn tên gợi nhớ khác'
     );
   }
+  // FEAT-ADM-06 D5: every non-revoked account holds a carrier account slot.
+  await assertWithinLimit(tx, merchant_id, 'max_carrier_accounts');
   const account_id = randomUUID();
   const version_id = randomUUID();
   const ciphertext = deps.vault.seal({ merchant_id, account_id, version_id }, intent.token);

@@ -119,7 +119,14 @@ export class MeService {
       return {
         capabilities,
         limits: Object.fromEntries(
-          set.map((k, i) => [k, { limit: limits[k] as number, used: used[i], reached: used[i] >= (limits[k] as number) }])
+          set.map((k, i) => [
+            k,
+            {
+              limit: limits[k] as number,
+              used: used[i],
+              reached: used[i] >= (limits[k] as number),
+            },
+          ])
         ),
       };
     } catch {

@@ -6,6 +6,10 @@ import { SHIPMENT_DRAFT_PERMISSION } from '../shipment-drafts/shipment-draft-acc
 import { bulkCreateInput, rowKey, summarize } from './shipment-bulk-create-policy';
 import { ShipmentBulkCreateService } from './shipment-bulk-create.service';
 import type { ShipmentCreateService } from './shipment-create.service';
+import { capabilityStore } from '../auth/capability-store.fixture';
+
+/** FEAT-ADM-06: every capability on unless a test disables one. */
+const capabilities = capabilityStore();
 
 const SHOP = '6f1c2a5e-0b1d-4c55-9a4f-2d7e8b9c0a11';
 const ACCOUNT = '0c7e5d4a-3b2c-4d1e-8f9a-1b2c3d4e5f60';
@@ -48,6 +52,7 @@ function harness(answers: Record<string, () => unknown>) {
   /** Idempotency keys that already name a FEAT-SHP-02 command (an earlier run sent them). */
   const commandKeys = new Set<string>();
   const tx = {
+    productCapability: capabilities,
     shipmentCreateCommand: {
       findFirst: async ({ where }: { where: { merchant_id: string; idempotency_key: string } }) =>
         where.merchant_id === SHOP && commandKeys.has(where.idempotency_key) ? { id: SHOP } : null,
@@ -221,5 +226,30 @@ describe('FEAT-SHP-03 per-row outcome (AC-SHP-03-01, AC-SHP-03-02)', () => {
     );
     assert.equal(data.summary.rejected, 1);
     assert.equal(data.summary.not_confirmed, 1);
+  });
+});
+
+describe('FEAT-ADM-06 BULK_IMPORT capability', () => {
+  it('a shop without BULK_IMPORT cannot bulk-create; no batch or command is made', async () => {
+    capabilities.disable('BULK_IMPORT');
+    try {
+      const { service, batches, keys } = harness({});
+      const body = { rows: [row(1)] };
+      await assert.rejects(
+        service.create(
+          { userId: SHOP, merchantId: SHOP, role: 'OWNER' } as never,
+          body,
+          KEY,
+          'cid'
+        ),
+        (e: unknown) =>
+          e instanceof CanonicalApiException &&
+          e.getStatus() === 403 &&
+          e.code === 'CAPABILITY_DISABLED'
+      );
+      assert.deepEqual([batches.length, keys.length], [0, 0]);
+    } finally {
+      capabilities.reset();
+    }
   });
 });

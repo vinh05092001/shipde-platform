@@ -50,10 +50,19 @@ function canonical(payload: unknown) {
   const error =
     payload && typeof payload === 'object' ? (payload as { error?: unknown }).error : null;
   if (!error || typeof error !== 'object') return null;
-  const { code, message, retryable, next_action, fields } = error as Record<string, unknown>;
+  const { code, message, retryable, next_action, fields, limit_key, current, limit } =
+    error as Record<string, unknown>;
   if (typeof code !== 'string' || typeof message !== 'string' || typeof retryable !== 'boolean')
     return null;
   const checked = fieldErrors(fields);
+  // FEAT-ADM-06 D5: a reached limit names the limit, the current usage and the limit.
+  const reached =
+    code === 'SHOP_LIMIT_REACHED' &&
+    typeof limit_key === 'string' &&
+    Number.isInteger(current) &&
+    Number.isInteger(limit)
+      ? { limit_key, current, limit }
+      : null;
   return {
     code,
     message,
@@ -62,6 +71,7 @@ function canonical(payload: unknown) {
     // SessionInvalid promises next_action LOGIN; lockAndAuthorizeActor throws without one.
     ...(code === 'SESSION_INVALID' && typeof next_action !== 'string' && { next_action: 'LOGIN' }),
     ...(checked && { fields: checked }),
+    ...reached,
   };
 }
 

@@ -20,6 +20,10 @@ import {
   toPolicy,
   weightsUsed,
 } from './routing-settings';
+import { capabilityStore } from '../auth/capability-store.fixture';
+
+/** FEAT-ADM-06: every capability on unless a test disables one. */
+const capabilities = capabilityStore();
 
 const valid = { expected_version: 0, enabled: true, strategy: 'FASTEST' };
 
@@ -108,6 +112,7 @@ test('AC-SEL-03-12 default and stored policies; a save writes the next version w
   const audits: { action: string; new_value: Record<string, unknown>; reason: string | null }[] =
     [];
   const tx = {
+    productCapability: capabilities,
     $queryRaw: async () => [],
     deviceSession: {
       findFirst: async () => ({
@@ -161,6 +166,25 @@ test('AC-SEL-03-12 default and stored policies; a save writes the next version w
     [1, 2, false]
   );
   assert.equal(server.reason, `correlation_id:${uuid}`);
+  // FEAT-ADM-06 D4: without AUTO_ROUTING the policy can be saved off, never on.
+  capabilities.disable('AUTO_ROUTING');
+  try {
+    const refused = await service
+      .save({ ...actor }, { expected_version: 2, enabled: true, strategy: 'CHEAPEST' }, uuid)
+      .then(() => null)
+      .catch((err: unknown) => err);
+    assert.ok(refused instanceof CanonicalApiException);
+    assert.deepEqual([refused.getStatus(), refused.code], [403, 'CAPABILITY_DISABLED']);
+    assert.equal(created.length, 2, 'a refused save writes nothing');
+    const off = await service.save(
+      { ...actor },
+      { expected_version: 2, enabled: false, strategy: 'CHEAPEST' },
+      uuid
+    );
+    assert.equal(off.version, 3);
+  } finally {
+    capabilities.reset();
+  }
 });
 
 test('AC-SEL-03-13 without a strategy only an enabled shop policy routes; a given strategy wins', async () => {
@@ -189,6 +213,7 @@ test('AC-SEL-03-13 without a strategy only an enabled shop policy routes; a give
   // The settings are the shop's latest policy and weights versions, scoped to its tenant.
   const where: unknown[] = [];
   const tx = {
+    productCapability: capabilities,
     routingPolicyVersion: {
       findFirst: async (args: { where: unknown }) => (
         where.push(args.where), row(5, true, 'CHEAPEST')

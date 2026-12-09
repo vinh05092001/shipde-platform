@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
-import { BRANCH_HEADER, csv, importsFixture } from './imports-fixture.test';
+import { BRANCH_HEADER, capabilities, csv, importsFixture } from './imports-fixture.test';
 
 test('COM-04-01: the branch CSV template downloads and an upload is stored privately, hashed and staged', async () => {
   const { service, upload, objects, audits } = importsFixture();
@@ -88,4 +88,18 @@ test('COM-04-01/02: staging requires a recorded scanner verdict and fails closed
     scanner: 'shipde-signature-scan',
     scanner_version: '1',
   });
+});
+
+test('FEAT-ADM-06 without BULK_IMPORT an upload is refused before anything is stored', async () => {
+  capabilities.disable('BULK_IMPORT');
+  try {
+    const { upload, imports, audits, objects } = importsFixture();
+    await assert.rejects(() => upload(csv('BR-1,Branch One,active')), {
+      status: 403,
+      code: 'CAPABILITY_DISABLED',
+    });
+    assert.deepEqual([imports.rows.length, audits.length, objects.size], [0, 0, 0]);
+  } finally {
+    capabilities.reset();
+  }
 });

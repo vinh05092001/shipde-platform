@@ -39,9 +39,7 @@ export async function readLimits(tx: Pick<Tx, 'shopLimit'>, merchant_id: string)
   const row = await tx.shopLimit.findUnique({ where: { merchant_id } });
   return {
     version: row?.version ?? 0,
-    limits: row
-      ? Object.fromEntries(LIMIT_KEYS.map((k) => [k, row[k] ?? null]))
-      : { ...UNLIMITED },
+    limits: row ? Object.fromEntries(LIMIT_KEYS.map((k) => [k, row[k] ?? null])) : { ...UNLIMITED },
   } as { version: number; limits: ShopLimits };
 }
 
@@ -101,9 +99,11 @@ export function limitReached(key: LimitKey, current: number, limit: number) {
 
 /**
  * Call inside the transaction that adds the resource, before the insert or status change.
- * When a limit is set, a transaction-scoped advisory lock per shop and limit serialises
- * concurrent additions, so two requests cannot both take the last slot (READ COMMITTED callers
- * see the earlier commit once the lock is granted).
+ * When a limit is set, a no-op UPDATE of the shop's limits row serialises concurrent
+ * additions so two requests cannot both take the last slot: a READ COMMITTED caller waits and
+ * then counts the earlier commit; a REPEATABLE READ or SERIALIZABLE caller whose snapshot
+ * predates a concurrent addition fails with a serialization error (the request can be retried)
+ * instead of exceeding the limit.
  */
 export async function assertWithinLimit(
   tx: Tx,
@@ -114,7 +114,7 @@ export async function assertWithinLimit(
   const { limits } = await readLimits(tx, merchant_id);
   const limit = limits[key];
   if (limit === null) return;
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`shop_limit:${merchant_id}:${key}`}))`;
+  await tx.$executeRaw`UPDATE shop_limits SET updated_at = updated_at WHERE merchant_id = ${merchant_id}::uuid`;
   const current = await countUsage(tx, merchant_id, key);
   if (current + adding > limit) throw limitReached(key, current, limit);
 }

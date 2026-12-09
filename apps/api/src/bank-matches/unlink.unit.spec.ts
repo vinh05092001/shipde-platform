@@ -12,6 +12,10 @@ import { ReferenceMatchesController } from './reference-matches.controller';
 import { registerUnlinkBodyParser, rewriteUnlinkPath } from './unlink-body-parser';
 import { unlinkInput, type UnlinkInput } from './unlink-input';
 import { UNLINK_PERMISSIONS, UnlinkService } from './unlink.service';
+import { capabilityStore } from '../auth/capability-store.fixture';
+
+/** FEAT-ADM-06: every capability on unless a test disables one. */
+const capabilities = capabilityStore();
 
 const SHOP = '11111111-1111-4111-8111-111111111111';
 const USER = '22222222-2222-4222-8222-222222222222';
@@ -65,6 +69,7 @@ function fakeDb(opts: {
     tx: [] as unknown[],
   };
   const tx = {
+    productCapability: capabilities,
     deviceSession: {
       findFirst: async () => ({
         status: 'ACTIVE',
@@ -318,4 +323,19 @@ test('AC-BNK-01-11 unlink refusals: grants, identical 404, strict body read afte
   reader(get, {}, () => (nexted = true));
   assert.equal(nexted, true);
   assert.equal(get.readableFlowing, null);
+});
+
+test('FEAT-ADM-06 a shop without COD_BANK_RECONCILIATION is refused before any write', async () => {
+  capabilities.disable('COD_BANK_RECONCILIATION');
+  try {
+    const db = fakeDb({});
+    await rejectsWith(
+      db.service.unlink({ ...actor }, LINK, input, CORR),
+      403,
+      'CAPABILITY_DISABLED'
+    );
+    assert.deepEqual(db.calls.created, []);
+  } finally {
+    capabilities.reset();
+  }
 });

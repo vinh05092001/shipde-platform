@@ -15,6 +15,10 @@ import {
   type BankCandidate,
   type BatchHit,
 } from './exact-reference-match';
+import { capabilityStore } from '../auth/capability-store.fixture';
+
+/** FEAT-ADM-06: every capability on unless a test disables one. */
+const capabilities = capabilityStore();
 
 const ACC_A = '11111111-1111-4111-8111-111111111111';
 const ACC_B = '22222222-2222-4222-8222-222222222222';
@@ -115,6 +119,7 @@ type Call = { op: string; args: unknown };
 function fakeService(opts: { status?: string | null; lines?: unknown[]; hits?: BatchHit[] }) {
   const calls: Call[] = [];
   const tx = {
+    productCapability: capabilities,
     $queryRaw: async (strings: TemplateStringsArray) => {
       const sql = strings.join('?');
       calls.push({ op: sql.includes('FOR NO KEY UPDATE') ? 'lock' : 'batches', args: sql });
@@ -259,4 +264,24 @@ test('AC-BNK-01-06 an undecodable import id is rewritten and any request body is
   const empty = Object.assign(new EventEmitter(), { method: 'POST', url: ok, headers: {} });
   handler(empty, res, () => (passed = true));
   assert.equal(passed, true);
+});
+
+test('FEAT-ADM-06 a shop without COD_BANK_RECONCILIATION cannot run matching; nothing is written', async () => {
+  capabilities.disable('COD_BANK_RECONCILIATION');
+  try {
+    const f = fakeService({ status: 'STAGED' });
+    await assert.rejects(f.service.runExactMatch({ ...actor }, BANK_IMPORT, 'c'), (e) => {
+      return (
+        e instanceof CanonicalApiException &&
+        e.getStatus() === 403 &&
+        e.code === 'CAPABILITY_DISABLED'
+      );
+    });
+    assert.deepEqual(
+      f.calls.map((c) => c.op),
+      ['transaction', 'lock', 'authorize']
+    );
+  } finally {
+    capabilities.reset();
+  }
 });

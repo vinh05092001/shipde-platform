@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createHash } from 'node:crypto';
-import { alice, fixture } from './user-export.fixture';
+import { alice, capabilities, fixture } from './user-export.fixture';
 import { CanonicalApiException } from '../auth/auth.service';
 import { ExportsController } from './exports.controller';
 import type { Request, Response } from 'express';
@@ -127,4 +127,25 @@ test('AC-COM-05-08/12 download sends the checksummed CSV and records a masked te
     ]
   );
   assert.equal(f.audits[1].new_value.filters.role, 'o***r@shopde.test');
+});
+
+test('FEAT-ADM-06 without DATA_EXPORT a new export is refused; an earlier one still downloads', async () => {
+  const f = fixture(['iam:manage_users']);
+  const { data } = await f.create();
+  const audits = f.audits.length;
+  capabilities.disable('DATA_EXPORT');
+  try {
+    await assert.rejects(
+      f.create('another-key'),
+      (e: unknown) =>
+        e instanceof CanonicalApiException &&
+        e.getStatus() === 403 &&
+        e.code === 'CAPABILITY_DISABLED'
+    );
+    assert.equal(f.audits.length, audits, 'a refused export writes no job or audit');
+    const { fileBuffer } = await f.download(data.id);
+    assert.ok(fileBuffer.length > 0);
+  } finally {
+    capabilities.reset();
+  }
 });
