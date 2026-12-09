@@ -329,6 +329,7 @@ test('shop discovery and credential access bind environment, merchant, shop and 
 
 test('config defaults to staging and rejects destinations that could receive another environment’s secrets', () => {
   const env = {
+    NODE_ENV: 'test',
     DATABASE_URL: 'postgresql://localhost/unused',
     S3_ACCESS_KEY: 'unused',
     S3_SECRET_KEY: 'unused',

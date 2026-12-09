@@ -147,6 +147,14 @@ export class SessionService implements OnApplicationBootstrap {
         merchant_id: merchantId,
         user_id: userId,
         status: { in: [SessionStatusEnum.ACTIVE, SessionStatusEnum.EXPIRED] },
+        // Closed-shop staff can discover only the device they are signing out of.
+        ...(merchantId && {
+          OR: [
+            { merchant: { lifecycle_state: { not: 'CLOSED' } } },
+            { user: { role: 'OWNER' } },
+            ...(currentSessionTokenHash ? [{ session_token_hash: currentSessionTokenHash }] : []),
+          ],
+        }),
       },
       orderBy: { last_active_at: 'desc' },
     });
@@ -194,6 +202,9 @@ export class SessionService implements OnApplicationBootstrap {
     sessionId: string;
     authAssurance: string;
     mfaVerifiedAt: Date | null;
+    /** FEAT-ADM-05: the shop's lifecycle state and the user's role, read with the session. */
+    shopLifecycleState?: string;
+    userRole?: string;
   } | null> {
     if (!scope || !scope.userId) {
       return null;
@@ -217,6 +228,10 @@ export class SessionService implements OnApplicationBootstrap {
 
     const session = await this.prisma.deviceSession.findFirst({
       where,
+      include: {
+        merchant: { select: { lifecycle_state: true } },
+        user: { select: { role: true } },
+      },
     });
 
     if (!session || session.status !== SessionStatusEnum.ACTIVE) {
@@ -243,6 +258,8 @@ export class SessionService implements OnApplicationBootstrap {
       sessionId: session.id,
       authAssurance: session.auth_assurance,
       mfaVerifiedAt: session.mfa_verified_at,
+      shopLifecycleState: session.merchant?.lifecycle_state,
+      userRole: session.user?.role,
     };
   }
 
