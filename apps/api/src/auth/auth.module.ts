@@ -1,3 +1,5 @@
+import { ShopEntitlementsService } from './shop-entitlements.service';
+import { ShopEntitlementsController } from './shop-entitlements.controller';
 import { Module } from '@nestjs/common';
 import { AuthController } from './auth.controller';
 import { AdminOverviewService } from './admin-overview';
@@ -21,8 +23,14 @@ import { APP_CONFIG } from '../config.token';
 
 @Module({
   imports: [PrismaModule, UsersModule, SessionModule],
-  controllers: [AuthController, AdminShopsController, AdminOverviewController],
+  controllers: [
+    AuthController,
+    AdminShopsController,
+    AdminOverviewController,
+    ShopEntitlementsController,
+  ],
   providers: [
+    ShopEntitlementsService,
     {
       provide: APP_CONFIG,
       useFactory: (): AppConfig => validateConfig(),

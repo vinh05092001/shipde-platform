@@ -304,6 +304,10 @@ The negative control temporarily granted the Branches fixture one extra code. Th
 
 The ordinary web build reported existing Next page-prop type errors. The tested bundles came from `next build --webpack --experimental-build-mode compile` and ran under `next start`. The focused TypeScript check for the specs and their imports passed.
 
+## Warehouse list URL verification
+
+On `/settings/warehouses` the status filter, sort, page size and page now live in the address as `status`, `sort`, `limit` and `page`. Each change the user picks adds one history entry and returns to the first page, so reload, Back and Forward restore the controls and send the matching request. Defaults are left out of the address and unrelated parameters are kept. Every value is checked against the values the API accepts (limit 1 to 100, page up to the cap); anything else falls back to the default view. A stepped-back last page corrects the address in place. "Xóa bộ lọc" appears while the status, sort or page size differs from the default. Before the fix a reload returned to the default view. Three new Chromium cases in `warehouse-list.interactions.spec.ts` cover Back, Forward and clearing, one scoped request when opening a filtered address, and invalid values.
+
 ## Empty search feedback
 
 On `/settings/users`, pressing "Tìm" with nothing typed used to do nothing. It now shows the polite hint "Nhập tên, email hoặc số điện thoại để tìm." and sends no list request. When a search is already applied, an empty search still clears it. The over-limit search error also marks the input `aria-invalid` and is tied to it through `aria-describedby`. `apps/web/e2e/user-list.interactions.spec.ts` covers empty and over-limit submissions, then confirms that a blank submission clears an applied search while preserving the other filters. Against the merged main UI before the fix, Chromium failed because the empty-search hint was missing. The focused case passed after the fix, along with nine unchanged staff and saved-view cases, typecheck, and targeted lint and format.
