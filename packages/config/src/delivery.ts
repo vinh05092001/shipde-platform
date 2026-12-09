@@ -37,7 +37,8 @@ export function deliverySettings(
 ): DeliverySettings {
   const required =
     service === 'worker' &&
-    env.NODE_ENV === 'production' &&
+    env.NODE_ENV !== 'development' &&
+    env.NODE_ENV !== 'test' &&
     env.NOTIFICATION_EMAIL_PROVIDER_MODE === 'smtp';
   function setting(key: string, valid: (s: string) => boolean = () => true) {
     const value = env[key];
