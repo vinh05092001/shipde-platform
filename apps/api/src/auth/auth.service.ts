@@ -34,6 +34,7 @@ import type { IVerificationDeliveryAdapter, VerificationMessage } from '@shipde/
 import { formatStructuredLog, type AppConfig } from '@shipde/config';
 import { APP_CONFIG } from '../config.token';
 import { RoleEnum } from '@prisma/client';
+import { enrollmentRequiredMessage, mustEnrollMfa } from './mfa-enrollment-policy';
 import { AdminCreateShopDto, AdminListShopsQuery, AdminCreatedShopResult } from './admin-shops.dto';
 
 export type { AdminCreateShopDto, AdminListShopsQuery, AdminCreatedShopResult };
@@ -1818,7 +1819,9 @@ export class AuthService {
       return this.issueMfaLoginChallenge(otpUser, activeFactor.id, correlationId);
     }
     // OWNER and PLATFORM_ADMIN never get a session without MFA (AC-AUTH-05-12).
-    if (isMfaRequiredRole(otpUser.role)) this.throwMfaEnrollmentRequired(otpUser);
+    // FEAT-ADM-07: also a staff user of a shop that requires MFA, or whose factor an admin reset.
+    if (isMfaRequiredRole(otpUser.role) || (await mustEnrollMfa(this.prisma, otpUser)))
+      this.throwMfaEnrollmentRequired(otpUser);
 
     return this.createLoginSessionAndResponse(
       tokenRecord.user,
@@ -1968,7 +1971,9 @@ export class AuthService {
       return this.issueMfaLoginChallenge(user, activeFactor.id, correlationId);
     }
     // OWNER and PLATFORM_ADMIN never get a session without MFA (AC-AUTH-05-12).
-    if (isMfaRequiredRole(user.role)) this.throwMfaEnrollmentRequired(user);
+    // FEAT-ADM-07: also a staff user of a shop that requires MFA, or whose factor an admin reset.
+    if (isMfaRequiredRole(user.role) || (await mustEnrollMfa(this.prisma, user)))
+      this.throwMfaEnrollmentRequired(user);
 
     // Prior P1 #17: the password was checked outside any transaction. Lock the user row and
     // re-check that the hash (and status) are still the ones verified, then create the session in
@@ -2533,7 +2538,7 @@ export class AuthService {
       'MFA_ENROLLMENT_REQUIRED',
       user.role === RoleEnum.PLATFORM_ADMIN
         ? 'Tài khoản Quản trị viên nền tảng bắt buộc phải hoàn thành thiết lập xác thực hai yếu tố (MFA)'
-        : 'Tài khoản Chủ shop (Owner) bắt buộc phải hoàn thành thiết lập xác thực hai yếu tố (MFA)',
+        : enrollmentRequiredMessage(user.role),
       false,
       'Vui lòng hoàn thành thiết lập MFA bằng mã token được cấp',
       undefined,

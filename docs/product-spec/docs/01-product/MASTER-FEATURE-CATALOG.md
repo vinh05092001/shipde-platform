@@ -185,7 +185,11 @@ All features below are in the target product. Build order is a dependency sequen
 | FEAT-ADM-02 | Job/queue operations | Inspect, retry safely and dead-letter recovery |
 | FEAT-ADM-03 | Audit log | Immutable actor/action/resource/change history |
 | FEAT-ADM-04 | Shop report availability | Grant or revoke a shop's carrier performance report with version and audit |
+<<<<<<< HEAD
 | FEAT-ADM-05 | Shop lifecycle | Restrict, suspend, close or reopen a shop with reason and audit |
+=======
+| FEAT-ADM-07 | Shop security operations | Force sign-out, owner MFA reset and require MFA for all staff |
+>>>>>>> origin/feat/feat-adm-07-security-ops-0912
 | FEAT-SEC-01 | Privacy controls | Minimize, mask, export, retain and delete |
 | FEAT-SEC-02 | Support access | Tenant-approved, time-bound and audited |
 
