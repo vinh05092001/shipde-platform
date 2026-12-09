@@ -19,6 +19,7 @@ import type { ActorContext } from '../rbac/rbac.dto';
 import { SessionGuard } from '../session/session.guard';
 import { CANCEL_PERMISSION } from './cancel-input';
 import { ShipmentCancelService } from './shipment-cancel.service';
+import { ShopLifecycleGuard } from '../shop-lifecycle/shop-lifecycle.guard';
 
 type ShopRequest = Request & {
   merchantId?: string;
@@ -37,6 +38,7 @@ type ShopRequest = Request & {
 export class ShipmentCancelController {
   constructor(@Inject(ShipmentCancelService) private readonly commands: ShipmentCancelService) {}
 
+  @UseGuards(ShopLifecycleGuard)
   @Post(':id/cancel')
   @RequirePermissions(CANCEL_PERMISSION)
   async cancel(

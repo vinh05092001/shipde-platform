@@ -8,14 +8,18 @@ import {
   generateRecoveryCodes,
   hashRecoveryCode,
 } from './totp.util';
-import { resolveMfaEncryptionKey, normalizeCorrelationId } from '@shipde/config';
+import {
+  resolveMfaEncryptionKey,
+  resolveAuditIdentifierHmacKey,
+  normalizeCorrelationId,
+} from '@shipde/config';
 import {
   NOTIFICATION_EVENT,
   NotificationEventType,
   buildNotificationOutboxKey,
 } from '@shipde/contracts';
 import { OutboxStatusEnum } from '@prisma/client';
-import type { Prisma } from '@prisma/client';
+import type { Merchant, Prisma } from '@prisma/client';
 import {
   Injectable,
   Inject,
@@ -38,6 +42,11 @@ import { enrollmentRequiredMessage, lockMfaEnrollmentPolicy } from './mfa-enroll
 import { AdminCreateShopDto, AdminListShopsQuery, AdminCreatedShopResult } from './admin-shops.dto';
 
 export type { AdminCreateShopDto, AdminListShopsQuery, AdminCreatedShopResult };
+
+type LoginMerchant = Pick<
+  Merchant,
+  'id' | 'name' | 'code' | 'status' | 'lifecycle_state' | 'created_at'
+>;
 
 export interface RegisterDto {
   merchant_name: string;
@@ -127,14 +136,10 @@ type LoginSessionUser = {
   email_verified_at: Date | null;
   phone_verified_at: Date | null;
   created_at: Date;
-  merchant: {
-    id: string;
-    name: string;
-    code: string;
-    status: string;
-    created_at: Date;
-  } | null;
 };
+
+/** The shop row comes only from the in-transaction lock, never from an unlocked user read. */
+type LockedLoginSessionUser = LoginSessionUser & { merchant: LoginMerchant | null };
 
 type LoginPrimary = { method: 'PASSWORD'; verifiedHash: string } | { method: 'OTP' };
 
@@ -629,9 +634,6 @@ export class AuthService {
       orderBy: {
         created_at: 'desc',
       },
-      include: {
-        user: true,
-      },
     });
 
     if (!tokenRecord) {
@@ -694,14 +696,10 @@ export class AuthService {
       );
     }
 
-    // Success! Reset OTP attempt counters
-    await this.rateLimitService.resetOtpAttempts(phone);
-
     const updatedUser = await this.prisma.$transaction(async (tx) => {
-      const currentUser = await tx.user.findUnique({
-        where: { id: tokenRecord.user_id },
-        select: { id: true, status: true },
-      });
+      // Serialize contact verification with profile edits before touching the OTP row.
+      const [currentUser] = await tx.$queryRaw<{ phone: string | null; status: string }[]>`
+        SELECT phone, status FROM users WHERE id = ${tokenRecord.user_id}::uuid FOR NO KEY UPDATE`;
 
       if (!currentUser || currentUser.status === 'disabled') {
         throw new CanonicalApiException(
@@ -723,20 +721,58 @@ export class AuthService {
         );
       }
 
-      await tx.verificationToken.update({
-        where: { id: tokenRecord.id },
-        data: { consumed_at: new Date() },
+      if (currentUser.phone !== tokenRecord.identifier) {
+        throw new CanonicalApiException(
+          HttpStatus.BAD_REQUEST,
+          'INVALID_OTP',
+          'Mã OTP không chính xác hoặc không tồn tại',
+          false,
+          'Vui lòng kiểm tra lại mã OTP vừa nhận qua SMS'
+        );
+      }
+
+      const verifiedAt = new Date();
+      const claimed = await tx.verificationToken.updateMany({
+        where: {
+          id: tokenRecord.id,
+          user_id: tokenRecord.user_id,
+          identifier: tokenRecord.identifier,
+          channel: 'phone',
+          purpose: 'VERIFICATION',
+          consumed_at: null,
+          expires_at: { gte: verifiedAt },
+        },
+        data: { consumed_at: verifiedAt },
       });
+      if (claimed.count !== 1) {
+        if (tokenRecord.expires_at < verifiedAt) {
+          throw new CanonicalApiException(
+            HttpStatus.GONE,
+            'OTP_EXPIRED',
+            'Mã OTP đã hết hạn',
+            false,
+            'Vui lòng yêu cầu gửi mã OTP mới'
+          );
+        }
+        throw new CanonicalApiException(
+          HttpStatus.GONE,
+          'OTP_ALREADY_CONSUMED',
+          'Mã OTP này đã được sử dụng',
+          false,
+          'Vui lòng yêu cầu gửi mã OTP mới'
+        );
+      }
 
       return tx.user.update({
         where: { id: tokenRecord.user_id },
         data: {
-          phone_verified_at: new Date(),
+          phone_verified_at: verifiedAt,
           ...(currentUser.status === 'pending_verification' ? { status: 'active' } : {}),
         },
       });
     });
 
+    await this.rateLimitService.resetOtpAttempts(phone);
     await this.logAudit({
       merchantId: updatedUser.merchant_id,
       userId: updatedUser.id,
@@ -1731,7 +1767,7 @@ export class AuthService {
     const tokenRecord = await this.prisma.verificationToken.findFirst({
       where: { identifier: normalized.stored, channel, purpose: 'LOGIN' },
       orderBy: { created_at: 'desc' },
-      include: { user: { include: { merchant: true } } },
+      include: { user: true },
     });
 
     if (!tokenRecord) {
@@ -1958,7 +1994,6 @@ export class AuthService {
           ...(normalized.phone ? [{ phone: normalized.phone }] : []),
         ],
       },
-      include: { merchant: true },
     });
 
     const passwordMatches = user
@@ -1998,6 +2033,14 @@ export class AuthService {
       clientIp,
       correlationId
     );
+  }
+
+  private async lockLoginMerchant(tx: Prisma.TransactionClient, merchantId: string | null) {
+    if (merchantId === null) return null;
+    const [merchant] = await tx.$queryRaw<LoginMerchant[]>`
+      SELECT id, name, code, status, lifecycle_state, created_at FROM merchants
+      WHERE id = ${merchantId}::uuid FOR SHARE`;
+    return merchant ?? null;
   }
 
   /**
@@ -2204,17 +2247,17 @@ export class AuthService {
     clientIp: string,
     correlationId: string
   ) {
-    const activeFactor = await this.findActiveMfaFactor(user);
-    if (activeFactor) {
-      return this.issueMfaLoginChallenge(user, activeFactor.id, correlationId, primary);
-    }
-    if (isMfaRequiredRole(user.role)) this.throwMfaEnrollmentRequired(user);
-
+    // Every branch (MFA challenge, MFA setup token, session) is decided under the shop lock so a
+    // CLOSED shop refuses a non-owner before any MFA step (FEAT-ADM-05 AC-ADM-05-04).
     return this.prisma.$transaction(async (tx) => {
-      // Shop policy writes serialize on the shop. The user lock preserves the password-reset
-      // boundary until the session and its audit row commit.
+      // Shop lifecycle (FEAT-ADM-05) and shop MFA policy (FEAT-ADM-07) writes serialize on the
+      // shop row, so it is locked FOR SHARE first; the policy read re-takes the same shop lock
+      // and then locks the user FOR UPDATE, which preserves the password-reset boundary until
+      // the session and its audit row commit. Order is always merchant -> user.
+      const merchant = await this.lockLoginMerchant(tx, user.merchant_id);
       const policy = await lockMfaEnrollmentPolicy(tx, user);
       if (
+        (user.merchant_id !== null && !merchant) ||
         !policy ||
         policy.status !== user.status ||
         (primary.method === 'PASSWORD' && policy.password_hash !== primary.verifiedHash)
@@ -2228,16 +2271,25 @@ export class AuthService {
         );
       }
 
-      const newlyActiveFactor = await this.findActiveMfaFactor(user, tx);
-      if (newlyActiveFactor) {
-        return this.issueMfaLoginChallenge(user, newlyActiveFactor.id, correlationId, primary, tx);
+      // The policy lock matched u.role = user.role under FOR UPDATE, so user.role is the locked role.
+      this.assertShopAdmitsLogin(merchant, user.role);
+
+      const activeFactor = await this.findActiveMfaFactor(user, tx);
+      if (activeFactor) {
+        return this.issueMfaLoginChallenge(user, activeFactor.id, correlationId, primary, tx);
       }
-      if (policy.require_mfa_all_staff || policy.mfa_enrollment_required_at) {
+      // OWNER and PLATFORM_ADMIN never get a session without MFA (AC-AUTH-05-12).
+      if (
+        isMfaRequiredRole(user.role) ||
+        policy.require_mfa_all_staff ||
+        policy.mfa_enrollment_required_at
+      ) {
         this.throwMfaEnrollmentRequired(user);
       }
 
       return this.createLoginSessionAndResponse(
-        user,
+        // The locked row carries lifecycle_state for the FEAT-ADM-05 CLOSED check.
+        { ...user, merchant },
         rememberDevice,
         clientIp,
         correlationId,
@@ -2250,21 +2302,42 @@ export class AuthService {
   }
 
   /**
+   * FEAT-ADM-05 D1: a CLOSED shop admits its owner only (read and export). Callers pass the shop
+   * row they locked FOR SHARE, so a concurrent close either commits first or waits for them.
+   */
+  private assertShopAdmitsLogin(
+    merchant: Pick<LoginMerchant, 'lifecycle_state'> | null,
+    role: RoleEnum | string
+  ) {
+    if (merchant?.lifecycle_state === 'CLOSED' && role !== RoleEnum.OWNER) {
+      throw new CanonicalApiException(
+        HttpStatus.FORBIDDEN,
+        'SHOP_CLOSED',
+        'Cửa hàng đã đóng. Chỉ chủ cửa hàng còn đăng nhập được.',
+        false,
+        'Liên hệ chủ cửa hàng hoặc CSKH Ship Dễ'
+      );
+    }
+  }
+
+  /**
    * Creates the device session row, signs the access token, audits and returns the
    * canonical AUTHENTICATED response (CD-1..2).
    */
+  /** Callers pass the shop row and the user role/status locked in this same transaction. */
   private async createLoginSessionAndResponse(
-    user: LoginSessionUser,
+    user: LockedLoginSessionUser,
     rememberDevice: boolean,
     clientIp: string,
     correlationId: string,
     auditAction: 'AUTH_LOGIN_SUCCESS' | 'AUTH_LOGIN_OTP_SUCCESS' | 'AUTH_MFA_CHALLENGE_SUCCEEDED',
-    authAssurance: 'PASSWORD' | 'MFA' = 'PASSWORD',
-    mfaVerifiedAt: Date | null = null,
-    tx?: Prisma.TransactionClient
+    authAssurance: 'PASSWORD' | 'MFA',
+    mfaVerifiedAt: Date | null,
+    tx: Prisma.TransactionClient
   ) {
     const ttlSeconds = this.config?.AUTH_TOKEN_TTL_SECONDS ?? 43200;
     const merchant = user.merchant;
+    this.assertShopAdmitsLogin(user.merchant, user.role);
 
     const sessionId = randomUUID();
     const secret = resolveAccessTokenSecret(this.config?.AUTH_TOKEN_SECRET);
@@ -2282,7 +2355,7 @@ export class AuthService {
       ttlSeconds
     );
 
-    const session = await (tx ?? this.prisma).deviceSession.create({
+    const session = await tx.deviceSession.create({
       data: {
         id: sessionId,
         user_id: user.id,
@@ -2414,8 +2487,8 @@ export class AuthService {
   }
 
   private hashIdentifierForAudit(identifier: string): string {
-    const key =
-      this.config?.AUDIT_IDENTIFIER_HMAC_KEY || 'default-dev-audit-hmac-key-override-32-chars';
+    const key = this.config?.AUDIT_IDENTIFIER_HMAC_KEY || resolveAuditIdentifierHmacKey();
+    if (!key) throw new Error('AUDIT_IDENTIFIER_HMAC_KEY is required');
     return createHmac('sha256', key).update(identifier).digest('hex').substring(0, 16);
   }
 
@@ -2579,11 +2652,14 @@ export class AuthService {
     merchantId: string | null
   ) {
     // IS NOT DISTINCT FROM also matches the shopless PLATFORM_ADMIN (merchant_id NULL).
-    const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM users
+    // The role and status come from the locked row: any later role change waits for this lock, so
+    // lifecycle decisions in the same transaction never use a role read before it.
+    const [locked] = await tx.$queryRaw<{ id: string; role: string; status: string }[]>`
+      SELECT id, role::text AS role, status FROM users
       WHERE id = ${userId}::uuid AND merchant_id IS NOT DISTINCT FROM ${merchantId}::uuid
         AND status IN ('active', 'ACTIVE')
       FOR NO KEY UPDATE`;
-    return rows.length > 0;
+    return locked ?? null;
   }
 
   private async issueMfaLoginChallenge(
@@ -2703,13 +2779,20 @@ export class AuthService {
     const secret = generateTotpSecret();
     const scope = { user_id: userId, merchant_id: merchantId };
     const expiresAt = await this.prisma.$transaction(async (tx) => {
-      if (!(await this.lockActiveMfaUser(tx, userId, merchantId))) {
+      // Shop before user, as in sign-in: a setup token issued before closure cannot enroll.
+      const merchant = await this.lockLoginMerchant(tx, merchantId);
+      const locked =
+        merchantId !== null && !merchant
+          ? null
+          : await this.lockActiveMfaUser(tx, userId, merchantId);
+      if (!locked) {
         throw new CanonicalApiException(
           HttpStatus.UNAUTHORIZED,
           'UNAUTHENTICATED',
           'Phiên đăng nhập không hợp lệ'
         );
       }
+      this.assertShopAdmitsLogin(merchant, locked.role);
       await this.assertMfaPasswordCurrent(tx, userId, merchantId, user.password_hash);
       const activeFactor = await tx.mfaFactor.findFirst({ where: { ...scope, status: 'ACTIVE' } });
       if (activeFactor) {
@@ -2802,13 +2885,20 @@ export class AuthService {
     };
     const result = await this.prisma.$transaction(async (tx) => {
       // Reset and suspension lock the same user before touching factors or sessions.
-      if (!(await this.lockActiveMfaUser(tx, userId, merchantId))) {
+      const merchant = await this.lockLoginMerchant(tx, merchantId);
+      const locked =
+        merchantId !== null && !merchant
+          ? null
+          : await this.lockActiveMfaUser(tx, userId, merchantId);
+      if (!locked) {
         throw new CanonicalApiException(
           HttpStatus.UNAUTHORIZED,
           'UNAUTHENTICATED',
           'Phiên đăng nhập không hợp lệ'
         );
       }
+      // Refuse before the pending factor is read or activated (AC-ADM-05-04).
+      this.assertShopAdmitsLogin(merchant, locked.role);
       const activeCheck = await tx.mfaFactor.findFirst({
         where: { ...scope, status: 'ACTIVE' },
       });
@@ -2822,7 +2912,7 @@ export class AuthService {
       const factor = await tx.mfaFactor.findFirst({
         where: { ...scope, status: 'PENDING', type: 'TOTP' },
         orderBy: { created_at: 'desc' },
-        include: { user: { include: { merchant: true } } },
+        include: { user: true },
       });
       // Password reset is serialized on the same user row. A reset after enrollment started
       // invalidates the pending platform factor before it can issue an MFA session.
@@ -2948,7 +3038,7 @@ export class AuthService {
         tx
       );
       const session = await this.createLoginSessionAndResponse(
-        factor.user,
+        { ...factor.user, role: locked.role as RoleEnum, status: locked.status, merchant },
         false,
         clientIp,
         correlationId,
@@ -3078,16 +3168,19 @@ export class AuthService {
         return { error: unavailable };
 
       const scope = { user_id: binding.user_id, merchant_id: binding.merchant_id };
-      if (!(await this.lockActiveMfaUser(tx, scope.user_id, scope.merchant_id))) {
-        return { error: unavailable };
-      }
+      const merchant = await this.lockLoginMerchant(tx, scope.merchant_id);
+      const locked =
+        scope.merchant_id !== null && !merchant
+          ? null
+          : await this.lockActiveMfaUser(tx, scope.user_id, scope.merchant_id);
+      if (!locked) return { error: unavailable };
+      this.assertShopAdmitsLogin(merchant, locked.role);
       const user = await tx.user.findFirst({
         where: {
           id: scope.user_id,
           merchant_id: scope.merchant_id,
           status: { in: ['active', 'ACTIVE'] },
         },
-        include: { merchant: true },
       });
       if (!user) return { error: unavailable };
 
@@ -3216,7 +3309,7 @@ export class AuthService {
       }
 
       const session = await this.createLoginSessionAndResponse(
-        user,
+        { ...user, role: locked.role as RoleEnum, status: locked.status, merchant },
         false,
         clientIp,
         correlationId,
@@ -3873,6 +3966,7 @@ export class AuthService {
         name: m.name,
         code: m.code,
         status: m.status,
+        lifecycle_state: m.lifecycle_state,
         created_at: m.created_at,
         user_count: m._count.users,
         owner: owner
