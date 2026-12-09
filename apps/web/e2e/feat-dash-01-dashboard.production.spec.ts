@@ -274,7 +274,9 @@ for (const viewport of VIEWPORTS) {
 
       await page.goto(DASHBOARD_ROUTE);
       await expect(page.getByTestId('role-dashboard-scope')).toContainText('Chi nhánh được cấp');
-      await expect(page.getByTestId('role-dashboard-empty')).toHaveText('Chưa có việc cần xử lý');
+      await expect(page.getByTestId('role-dashboard-empty').getByRole('heading')).toHaveText(
+        'Chưa có việc cần xử lý'
+      );
       await expect(page.getByTestId('role-dashboard-tile-orders')).toBeVisible();
       await expect(page.getByTestId('role-dashboard-tile-returns')).toBeVisible();
       await expect(page.getByTestId('role-dashboard-tile-exceptions-open')).toHaveCount(0);
