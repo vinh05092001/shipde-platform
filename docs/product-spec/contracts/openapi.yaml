@@ -14286,6 +14286,68 @@ paths:
               example:
                 error: { code: SERVICE_UNAVAILABLE, message: Yêu cầu không được xử lý, retryable: true }
                 meta: { correlation_id: 123e4567-e89b-12d3-a456-426614174000 }
+  /admin/shops/{merchant_id}/lifecycle:
+    parameters:
+      - { name: merchant_id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [Admin]
+      summary: Read a shop's lifecycle state and change history (FEAT-ADM-05)
+      operationId: getShopLifecycle
+      description: >-
+        Active, shopless PLATFORM_ADMIN with an MFA session only (403 MFA_REQUIRED otherwise).
+        Returns the state, its version and the latest 20 history rows. RESTRICTED and SUSPENDED
+        shops get 403 SHOP_RESTRICTED on new work (shipment
+        create, update and cancel, bulk create, source-order imports, quotes, pickup requests and
+        carrier-account connect). A CLOSED shop keeps only its owner for reads and export; other
+        users get 403 SHOP_CLOSED at login and on every request.
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Lifecycle state and history
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShopLifecycleResponse' }
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+    put:
+      tags: [Admin]
+      summary: Change a shop's lifecycle state with a reason and note (FEAT-ADM-05)
+      operationId: setShopLifecycle
+      description: >-
+        Needs MFA assurance on the admin session (403 MFA_REQUIRED). The shop row is locked, the
+        expected_version must match (409 VERSION_CONFLICT) and the immutable audit row is written in
+        the same transaction. Repeating the current state changes nothing. REOPEN is only valid for
+        a move to ACTIVE.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ShopLifecycleCommand' }
+      responses:
+        '200':
+          description: The committed lifecycle state
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShopLifecycleResponse' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /admin/finance/usage-preview:
     get:
       tags: [Admin]
@@ -14648,6 +14710,55 @@ components:
       additionalProperties: false
       required: [value, reason]
       properties: { value: { type: 'null' }, reason: { const: SOURCE_ABSENT } }
+    ShopLifecycleState:
+      type: string
+      enum: [ACTIVE, RESTRICTED, SUSPENDED, CLOSED]
+    ShopLifecycleReason:
+      type: string
+      enum: [NON_PAYMENT, ABUSE, SHOP_REQUEST, PLATFORM_REVIEW, REOPEN]
+    ShopLifecycleCommand:
+      type: object
+      additionalProperties: false
+      required: [state, expected_version, reason, note]
+      properties:
+        state: { $ref: '#/components/schemas/ShopLifecycleState' }
+        expected_version: { type: integer, minimum: 0, maximum: 2147483647 }
+        reason: { $ref: '#/components/schemas/ShopLifecycleReason' }
+        note: { type: string, minLength: 1, maxLength: 500 }
+    ShopLifecycleRecord:
+      type: object
+      required: [merchant_id, shop_name, state, version, history]
+      properties:
+        merchant_id: { type: string, format: uuid }
+        shop_name: { type: string }
+        state: { $ref: '#/components/schemas/ShopLifecycleState' }
+        version: { type: integer, minimum: 0 }
+        history:
+          type: array
+          maxItems: 20
+          items:
+            type: object
+            required: [version, state, previous_state, reason, note, actor_id, changed_at]
+            properties:
+              version: { type: integer, minimum: 0 }
+              state: { $ref: '#/components/schemas/ShopLifecycleState' }
+              previous_state:
+                anyOf: [{ $ref: '#/components/schemas/ShopLifecycleState' }, { type: 'null' }]
+              reason:
+                anyOf: [{ $ref: '#/components/schemas/ShopLifecycleReason' }, { type: 'null' }]
+              note: { type: [string, 'null'] }
+              actor_id: { type: [string, 'null'] }
+              changed_at: { type: string, format: date-time }
+    ShopLifecycleResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data: { $ref: '#/components/schemas/ShopLifecycleRecord' }
+        meta:
+          type: object
+          required: [correlation_id]
+          properties:
+            correlation_id: { type: string }
     AdminFinanceUsage:
       type: object
       additionalProperties: false
@@ -15405,6 +15516,8 @@ components:
                     type: string
                   status:
                     type: string
+                  lifecycle_state:
+                    $ref: '#/components/schemas/ShopLifecycleState'
                   created_at:
                     type: string
                     format: date-time
@@ -29537,6 +29650,8 @@ components:
               format: uuid
             name:
               type: string
+            lifecycle_state:
+              $ref: '#/components/schemas/ShopLifecycleState'
         created_at:
           type: string
           format: date-time
