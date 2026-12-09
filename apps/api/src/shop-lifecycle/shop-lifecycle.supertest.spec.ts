@@ -2,7 +2,7 @@ import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
-import type { INestApplication } from '@nestjs/common';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import type { RoleEnum } from '@prisma/client';
 import request from 'supertest';
@@ -12,7 +12,7 @@ import { resolveAccessTokenSecret, signAccessToken } from '../auth/token.util';
 
 const shops = [randomUUID(), randomUUID()];
 const users: string[] = [];
-let app: INestApplication;
+let app: NestExpressApplication;
 let db: PrismaService;
 let admin: string;
 const path = (shop: string) => `/api/v1/admin/shops/${shop}/lifecycle`;
@@ -71,7 +71,9 @@ before(async () => {
   const { AppModule } = await import('../app.module.js');
   const { PrismaService } = await import('../prisma/prisma.service.js');
   const fixture = await Test.createTestingModule({ imports: [AppModule] }).compile();
-  app = fixture.createNestApplication();
+  app = fixture.createNestApplication<NestExpressApplication>();
+  // Keep the synthetic login client out of the shared loopback quota in CI.
+  app.set('trust proxy', 1);
   await app.init();
   db = app.get(PrismaService);
   const { RbacService } = await import('../rbac/rbac.service.js');

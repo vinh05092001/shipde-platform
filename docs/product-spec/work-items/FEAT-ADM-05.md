@@ -8,7 +8,7 @@
 | Feature ID | FEAT-ADM-05 |
 | Status | READY_FOR_CODEX |
 | Delivery order | 415 |
-| Branch | feat/feat-adm-05-shop-lifecycle-api-0912 (API), feat/feat-adm-05-shop-lifecycle-web-0912 (web, stacked on the API branch) |
+| Branch | feat/feat-adm-05-shop-lifecycle-api-0912 |
 | Difficulty | L4 |
 | Reuse Decision | IN_REPO — AdminAuthGuard, SessionGuard, AuditLog and the FEAT-ADM-04 write pattern (row lock, expected_version, audit in the same transaction) |
 | Assigned author | Claude, wave 4 of the 2026-12-09 platform admin delivery |
@@ -18,6 +18,8 @@
 ## Business outcome
 
 A Ship Dễ platform admin can restrict, suspend, close and reopen a shop from `/admin/shops/[id]/lifecycle`. Each change needs a reason code and a note, is checked against the version the admin saw, and leaves an immutable history row. A shop that is not ACTIVE sees a banner in its console. RESTRICTED and SUSPENDED shops cannot start new shipping work, but tracking, carrier webhooks, statements, bank reconciliation, open claims and returns, reads and COD export keep running. A CLOSED shop keeps only its owner, for reads and export.
+
+The web slice uses `feat/feat-adm-05-shop-lifecycle-web-0912`, stacked on the API branch.
 
 ## Decisions
 
@@ -93,14 +95,20 @@ Not part of D1's new-work list. In a CLOSED shop, L5 still blocks all of them ex
 - apps/api/src/shop-lifecycle/shop-lifecycle.guard.ts
 - apps/api/src/shop-lifecycle/shop-lifecycle.service.ts, shop-lifecycle.module.ts
 - apps/api/src/session/session.guard.ts (CLOSED), apps/api/src/auth/auth.service.ts (login refusal)
+- `apps/api/src/shop-lifecycle/shop-lifecycle.supertest.spec.ts:203` (CLOSED-shop owner and staff coverage)
 - apps/web/src/app/admin/shops/[id]/lifecycle/page.tsx, apps/web/src/components/shell/AppShell.tsx
 
-## Verify
+## Verification
 
 - `bun test ./src/shop-lifecycle/shop-lifecycle.unit.spec.ts` (apps/api)
 - `bun test --timeout 60000 ./src/shop-lifecycle/shop-lifecycle.supertest.spec.ts` against migrated PostgreSQL
 - `bun run contract:check`, `bun run typecheck` in apps/api and apps/web
 - `bun run test:interactions shop-lifecycle.interactions` (apps/web)
+
+## Verify & RED
+
+- From `apps/api`, run `bun test --timeout 60000 ./src/shop-lifecycle/shop-lifecycle.supertest.spec.ts` against a migrated test database.
+- Hosted API test run 48210602275 returned `429` on the CLOSED-shop login assertion because the test app did not resolve the synthetic client IP. The fixture now uses a trusted local test proxy so the login assertion reaches the lifecycle policy and still requires `403 SHOP_CLOSED`.
 
 ## Release and rollback
 
