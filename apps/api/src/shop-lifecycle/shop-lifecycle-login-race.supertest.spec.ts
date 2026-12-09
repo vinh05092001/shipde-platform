@@ -8,6 +8,7 @@ import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { AuthController } from '../auth/auth.controller';
 import { AuthService } from '../auth/auth.service';
+import { generateTotpCode } from '../auth/totp.util';
 import { hashPassword } from '../auth/password.util';
 import { RateLimitService } from '../auth/rate-limit.service';
 import { APP_CONFIG } from '../config.token';
@@ -290,3 +291,87 @@ test('AC-ADM-05-04 the owner of a closed shop keeps the MFA sign-in path', async
     await enrolled.cleanup();
   }
 });
+
+test('AC-ADM-05-04 setup start uses the role read under the user lock (owner demoted, shop closed)', async () => {
+  const f = await closedShopUser('OWNER', {});
+  const auth = app.get(AuthService);
+  try {
+    // The setup reads the user (still OWNER) before its transaction, then waits on the shop lock
+    // while the demotion and the closure commit.
+    const { outcome, waited } = await db.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM merchants WHERE id = ${f.shopId}::uuid FOR UPDATE`;
+        let finished = false;
+        const outcome = auth
+          .startMfaSetup(f.user.id, f.shopId, { password: f.password }, '192.0.2.11', randomUUID())
+          .then(
+            (value) => ({ value, error: undefined }),
+            (error: { code?: string; getStatus?: () => number }) => ({ value: undefined, error })
+          )
+          .finally(() => {
+            finished = true;
+          });
+        let waited = false;
+        for (let i = 0; i < 400 && !finished && !waited; i++) {
+          const [row] = await tx.$queryRaw<{ waiting: boolean }[]>`
+            SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted
+              AND pg_backend_pid() = ANY(pg_blocking_pids(pid))) AS waiting`;
+          waited = row.waiting;
+          if (!waited) await delay(20);
+        }
+        await tx.user.update({ where: { id: f.user.id }, data: { role: 'OPS_CSKH' } });
+        await tx.merchant.update({
+          where: { id: f.shopId },
+          data: { status: 'closed', lifecycle_state: 'CLOSED', lifecycle_version: 1 },
+        });
+        return { outcome, waited };
+      },
+      { timeout: 20000 }
+    );
+    const result = await outcome;
+    assert.ok(waited, 'setup overlapped the exclusive merchant lock');
+    assert.equal(result.error?.code, 'SHOP_CLOSED');
+    assert.equal(result.error?.getStatus?.(), 403);
+    assert.equal(await db.mfaFactor.count({ where: { merchant_id: f.shopId } }), 0);
+  } finally {
+    await f.cleanup();
+  }
+});
+
+for (const change of ['kept', 'demoted'] as const) {
+  test(`AC-ADM-05-04 a pending factor cannot be verified after closure (${change} non-owner)`, async () => {
+    const f = await closedShopUser(change === 'kept' ? 'OPS_CSKH' : 'OWNER', {});
+    const auth = app.get(AuthService);
+    try {
+      const started = await auth.startMfaSetup(
+        f.user.id,
+        f.shopId,
+        { password: f.password },
+        '192.0.2.12',
+        randomUUID()
+      );
+      if (change === 'demoted')
+        await db.user.update({ where: { id: f.user.id }, data: { role: 'OPS_CSKH' } });
+      await f.close();
+      await assert.rejects(
+        auth.verifyMfaSetup(
+          f.user.id,
+          f.shopId,
+          { code: generateTotpCode(started.data.secret_key) },
+          '192.0.2.12',
+          randomUUID()
+        ),
+        (error: { code?: string; getStatus?: () => number }) =>
+          error.code === 'SHOP_CLOSED' && error.getStatus?.() === 403
+      );
+      const factors = await db.mfaFactor.findMany({ where: { merchant_id: f.shopId } });
+      assert.deepEqual(
+        factors.map((factor) => factor.status),
+        ['PENDING']
+      );
+      assert.equal(await db.deviceSession.count({ where: { merchant_id: f.shopId } }), 0);
+    } finally {
+      await f.cleanup();
+    }
+  });
+}

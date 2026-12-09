@@ -2236,6 +2236,7 @@ export class AuthService {
         );
       }
 
+      // The policy lock matched u.role = user.role under FOR UPDATE, so user.role is the locked role.
       this.assertShopAdmitsLogin(merchant, user.role);
 
       const activeFactor = await this.findActiveMfaFactor(user, tx);
@@ -2288,6 +2289,7 @@ export class AuthService {
    * Creates the device session row, signs the access token, audits and returns the
    * canonical AUTHENTICATED response (CD-1..2).
    */
+  /** Callers pass the shop row and the user role/status locked in this same transaction. */
   private async createLoginSessionAndResponse(
     user: LockedLoginSessionUser,
     rememberDevice: boolean,
@@ -2615,11 +2617,14 @@ export class AuthService {
     merchantId: string | null
   ) {
     // IS NOT DISTINCT FROM also matches the shopless PLATFORM_ADMIN (merchant_id NULL).
-    const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM users
+    // The role and status come from the locked row: any later role change waits for this lock, so
+    // lifecycle decisions in the same transaction never use a role read before it.
+    const [locked] = await tx.$queryRaw<{ id: string; role: string; status: string }[]>`
+      SELECT id, role::text AS role, status FROM users
       WHERE id = ${userId}::uuid AND merchant_id IS NOT DISTINCT FROM ${merchantId}::uuid
         AND status IN ('active', 'ACTIVE')
       FOR NO KEY UPDATE`;
-    return rows.length > 0;
+    return locked ?? null;
   }
 
   private async issueMfaLoginChallenge(
@@ -2741,17 +2746,18 @@ export class AuthService {
     const expiresAt = await this.prisma.$transaction(async (tx) => {
       // Shop before user, as in sign-in: a setup token issued before closure cannot enroll.
       const merchant = await this.lockLoginMerchant(tx, merchantId);
-      if (
-        (merchantId !== null && !merchant) ||
-        !(await this.lockActiveMfaUser(tx, userId, merchantId))
-      ) {
+      const locked =
+        merchantId !== null && !merchant
+          ? null
+          : await this.lockActiveMfaUser(tx, userId, merchantId);
+      if (!locked) {
         throw new CanonicalApiException(
           HttpStatus.UNAUTHORIZED,
           'UNAUTHENTICATED',
           'Phiên đăng nhập không hợp lệ'
         );
       }
-      this.assertShopAdmitsLogin(merchant, user.role);
+      this.assertShopAdmitsLogin(merchant, locked.role);
       await this.assertMfaPasswordCurrent(tx, userId, merchantId, user.password_hash);
       const activeFactor = await tx.mfaFactor.findFirst({ where: { ...scope, status: 'ACTIVE' } });
       if (activeFactor) {
@@ -2845,16 +2851,19 @@ export class AuthService {
     const result = await this.prisma.$transaction(async (tx) => {
       // Reset and suspension lock the same user before touching factors or sessions.
       const merchant = await this.lockLoginMerchant(tx, merchantId);
-      if (
-        (merchantId !== null && !merchant) ||
-        !(await this.lockActiveMfaUser(tx, userId, merchantId))
-      ) {
+      const locked =
+        merchantId !== null && !merchant
+          ? null
+          : await this.lockActiveMfaUser(tx, userId, merchantId);
+      if (!locked) {
         throw new CanonicalApiException(
           HttpStatus.UNAUTHORIZED,
           'UNAUTHENTICATED',
           'Phiên đăng nhập không hợp lệ'
         );
       }
+      // Refuse before the pending factor is read or activated (AC-ADM-05-04).
+      this.assertShopAdmitsLogin(merchant, locked.role);
       const activeCheck = await tx.mfaFactor.findFirst({
         where: { ...scope, status: 'ACTIVE' },
       });
@@ -2886,7 +2895,6 @@ export class AuthService {
           'Không tìm thấy phiên thiết lập MFA đang chờ'
         );
       }
-      this.assertShopAdmitsLogin(merchant, factor.user.role);
 
       const now = new Date();
       if (factor.setup_expires_at && factor.setup_expires_at <= now) {
@@ -2995,7 +3003,7 @@ export class AuthService {
         tx
       );
       const session = await this.createLoginSessionAndResponse(
-        { ...factor.user, merchant },
+        { ...factor.user, role: locked.role as RoleEnum, status: locked.status, merchant },
         false,
         clientIp,
         correlationId,
@@ -3126,12 +3134,12 @@ export class AuthService {
 
       const scope = { user_id: binding.user_id, merchant_id: binding.merchant_id };
       const merchant = await this.lockLoginMerchant(tx, scope.merchant_id);
-      if (
-        (scope.merchant_id !== null && !merchant) ||
-        !(await this.lockActiveMfaUser(tx, scope.user_id, scope.merchant_id))
-      ) {
-        return { error: unavailable };
-      }
+      const locked =
+        scope.merchant_id !== null && !merchant
+          ? null
+          : await this.lockActiveMfaUser(tx, scope.user_id, scope.merchant_id);
+      if (!locked) return { error: unavailable };
+      this.assertShopAdmitsLogin(merchant, locked.role);
       const user = await tx.user.findFirst({
         where: {
           id: scope.user_id,
@@ -3140,7 +3148,6 @@ export class AuthService {
         },
       });
       if (!user) return { error: unavailable };
-      this.assertShopAdmitsLogin(merchant, user.role);
 
       // Match reset's factor-before-challenge order and reject a newly enrolled replacement.
       const [factor] = await tx.$queryRaw<
@@ -3267,7 +3274,7 @@ export class AuthService {
       }
 
       const session = await this.createLoginSessionAndResponse(
-        { ...user, merchant },
+        { ...user, role: locked.role as RoleEnum, status: locked.status, merchant },
         false,
         clientIp,
         correlationId,
