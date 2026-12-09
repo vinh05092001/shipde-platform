@@ -279,6 +279,27 @@ async function runAdminShopsFrontendSuite() {
   // An unknown upstream outcome keeps its HTTP status without forwarding diagnostic text.
   const originalFetch = globalThis.fetch;
   try {
+    for (const method of ['POST', 'GET'] as const) {
+      let forwarded = new Headers();
+      globalThis.fetch = (async (_input, init) => {
+        forwarded = new Headers(init?.headers);
+        return Response.json({});
+      }) as typeof fetch;
+      const req = new NextRequest('http://localhost:3000/api/admin/shops', {
+        method,
+        headers: {
+          Authorization: `Bearer ${platformAdminToken}`,
+          'X-Real-IP': '192.0.2.7',
+          'X-Forwarded-For': '192.0.2.8',
+        },
+        body: method === 'POST' ? '{}' : undefined,
+      });
+      const res = await (method === 'POST' ? POST(req) : GET(req));
+      assert.strictEqual(res.status, 200);
+      assert.strictEqual(forwarded.get('x-real-ip'), '192.0.2.7');
+      assert.strictEqual(forwarded.get('x-forwarded-for'), null);
+    }
+
     globalThis.fetch = (async () =>
       Response.json(
         { error: { code: 'INTERNAL_ERROR', message: 'SYNTHETIC_UPSTREAM_DIAGNOSTIC' } },

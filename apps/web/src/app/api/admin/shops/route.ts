@@ -135,6 +135,14 @@ function noStoreJson(body: unknown, status: number) {
   return NextResponse.json(body, { status, headers: NO_STORE_HEADERS });
 }
 
+function shopApiHeaders(req: NextRequest, token?: string): Record<string, string> {
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const clientIp = req.headers.get('x-real-ip');
+  if (clientIp) headers['x-real-ip'] = clientIp;
+  return headers;
+}
+
 export async function GET(req: NextRequest) {
   const auth = verifyAdminAuthorization(req);
   if (!auth.authorized) {
@@ -156,15 +164,8 @@ export async function GET(req: NextRequest) {
 
   try {
     const query = new URLSearchParams({ limit, offset, ...(search ? { search } : {}) });
-    const forwardHeaders: Record<string, string> = {
-      Accept: 'application/json',
-    };
-    if (auth.token) {
-      forwardHeaders['Authorization'] = `Bearer ${auth.token}`;
-    }
-
     const res = await fetch(`${API_BASE}/admin/shops?${query.toString()}`, {
-      headers: forwardHeaders,
+      headers: shopApiHeaders(req, auth.token),
       cache: 'no-store',
     });
 
@@ -211,17 +212,9 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = await req.json();
-    const forwardHeaders: Record<string, string> = {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-    };
-    if (auth.token) {
-      forwardHeaders['Authorization'] = `Bearer ${auth.token}`;
-    }
-
     const res = await fetch(`${API_BASE}/admin/shops`, {
       method: 'POST',
-      headers: forwardHeaders,
+      headers: { ...shopApiHeaders(req, auth.token), 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     });
 

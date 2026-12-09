@@ -4,7 +4,7 @@ import type { Request, Response } from 'express';
 import { formatStructuredLog } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
 import { type QuotaBucket, RateLimitService } from '../auth/rate-limit.service';
-import { resolveAccessTokenSecret, verifyAccessToken } from '../auth/token.util';
+import { parseBearerToken, resolveAccessTokenSecret, verifyAccessToken } from '../auth/token.util';
 import { extractClientIp, ipRateLimitKey } from '../utils/ip.util';
 import {
   DEFAULT_THROTTLE_POLICY,
@@ -95,11 +95,11 @@ export class ThrottleGuard implements CanActivate {
   private identify(req: Request): Identity {
     // IPv6 clients are keyed by their /64, which one subscriber usually controls (review P2-3).
     const identity: Identity = { ip: ipRateLimitKey(extractClientIp(req)) };
-    const header = req.headers.authorization;
-    if (typeof header !== 'string' || !header.startsWith('Bearer v1.')) return identity;
+    const token = parseBearerToken(req.headers.authorization);
+    if (!token?.startsWith('v1.')) return identity;
     try {
       const claims = verifyAccessToken(
-        header.slice(7).trim(),
+        token,
         resolveAccessTokenSecret(process.env.AUTH_TOKEN_SECRET)
       );
       identity.userId = claims.sub;

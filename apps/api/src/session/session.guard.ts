@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { Request } from 'express';
 import { SessionService } from './session.service';
-import { verifyAccessToken, resolveAccessTokenSecret } from '../auth/token.util';
+import { parseBearerToken, verifyAccessToken, resolveAccessTokenSecret } from '../auth/token.util';
 
 /**
  * Exact pathname allowlist for bounded setup-only tokens (FEAT-AUTH-05 AC-AUTH-05-12 / BR-SESS-01).
@@ -39,8 +39,8 @@ export class SessionGuard implements CanActivate {
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const req = context.switchToHttp().getRequest<Request>();
 
-    const authHeader = req.headers['authorization'];
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    const rawToken = parseBearerToken(req.headers.authorization);
+    if (rawToken === undefined) {
       throw new UnauthorizedException({
         error: {
           code: 'UNAUTHENTICATED',
@@ -50,7 +50,6 @@ export class SessionGuard implements CanActivate {
       });
     }
 
-    const rawToken = authHeader.slice(7).trim();
     if (!rawToken) {
       throw new UnauthorizedException({
         error: {

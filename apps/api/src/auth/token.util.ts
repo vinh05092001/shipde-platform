@@ -39,7 +39,11 @@ export type AccessTokenIssuanceInput = Omit<AccessTokenClaims, 'iat' | 'exp' | '
 
 export class TokenVerificationError extends Error {
   public readonly reason:
-    'MALFORMED' | 'BAD_SIGNATURE' | 'EXPIRED' | 'UNSUPPORTED_VERSION' | 'INCOMPLETE_CLAIMS';
+    | 'MALFORMED'
+    | 'BAD_SIGNATURE'
+    | 'EXPIRED'
+    | 'UNSUPPORTED_VERSION'
+    | 'INCOMPLETE_CLAIMS';
 
   constructor(
     reason: 'MALFORMED' | 'BAD_SIGNATURE' | 'EXPIRED' | 'UNSUPPORTED_VERSION' | 'INCOMPLETE_CLAIMS'
@@ -94,6 +98,10 @@ export function signAccessToken(
   );
 
   return { token: `${TOKEN_VERSION}.${payload}.${signature}`, claims };
+}
+
+export function parseBearerToken(header: string | undefined): string | undefined {
+  if (typeof header === 'string' && header.startsWith('Bearer ')) return header.slice(7).trim();
 }
 
 export function verifyAccessToken(token: string, secret: string): AccessTokenClaims {

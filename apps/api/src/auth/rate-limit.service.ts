@@ -895,7 +895,7 @@ export class RateLimitService {
    * carrier-grade NAT; fails closed like every other consume when Redis is configured but unusable.
    */
   async checkRecipientTrackingLimit(ip: string): Promise<RateLimitResult> {
-    const safeIp = ip && ip.trim() ? ip.trim() : 'unknown';
+    const safeIp = ipRateLimitKey(ip?.trim() || 'unknown');
     const consume = await this.consumeAttemptKey(`ratelimit:recipient:track:ip:${safeIp}`, 120, 60);
     if (consume.allowed) return { allowed: true };
     return {
@@ -910,7 +910,7 @@ export class RateLimitService {
    * consumed atomically before any token lookup; fails closed like every other consume.
    */
   async checkRecipientActionLimit(ip: string): Promise<RateLimitResult> {
-    const safeIp = ip && ip.trim() ? ip.trim() : 'unknown';
+    const safeIp = ipRateLimitKey(ip?.trim() || 'unknown');
     const consume = await this.consumeAttemptKey(
       `ratelimit:recipient:action:ip:${safeIp}`,
       20,
@@ -931,7 +931,7 @@ export class RateLimitService {
    * key; fails closed like every other consume when Redis is configured but unusable.
    */
   async checkCarrierWebhookLimit(ip: string): Promise<RateLimitResult> {
-    const safeIp = ip && ip.trim() ? ip.trim() : 'unknown';
+    const safeIp = ipRateLimitKey(ip?.trim() || 'unknown');
     const consume = await this.consumeAttemptKey(`ratelimit:carrier:webhook:ip:${safeIp}`, 120, 60);
     if (consume.allowed) return { allowed: true };
     return {

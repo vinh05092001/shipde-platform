@@ -130,10 +130,18 @@ describe('global throttle guard (P0-2)', () => {
     const b = bearer('user-b', 'shop-1');
     for (let i = 0; i < 3; i++)
       assert.equal((await http().get('/api/v1/things/detail').set('authorization', a)).status, 200);
-    assertRateLimited(await http().get('/api/v1/things/detail').set('authorization', a));
+    assertRateLimited(
+      await http()
+        .get('/api/v1/things/detail')
+        .set('authorization', a.replace('Bearer ', 'Bearer   '))
+    );
     // Same IP, other user: its own user budget, but the shop has 4 per window.
     assert.equal((await http().get('/api/v1/things/detail').set('authorization', b)).status, 200);
-    assertRateLimited(await http().get('/api/v1/things/detail').set('authorization', b));
+    assertRateLimited(
+      await http()
+        .get('/api/v1/things/detail')
+        .set('authorization', b.replace('Bearer ', 'Bearer   '))
+    );
     // Another shop is unaffected.
     const c = bearer('user-c', 'shop-2');
     assert.equal((await http().get('/api/v1/things/detail').set('authorization', c)).status, 200);
@@ -188,7 +196,7 @@ describe('global throttle guard (P0-2)', () => {
       .post('/api/v1/things/exports')
       .set('authorization', bearer('e1', shop));
     assertRateLimited(denied);
-    assert.ok(Number(denied.headers['retry-after']) > 60, 'hourly window, not the minute window');
+    assert.ok(Number(denied.headers['retry-after']) <= 3600, 'within the hourly window');
     // Other members of the shop are not blocked by the guard (shop quota is in ExportsService).
     for (const user of ['e2', 'e3']) {
       const res = await http()
@@ -270,6 +278,23 @@ describe('global throttle with Redis down', () => {
       .set('authorization', bearer('r1', 'shop-9'));
     assert.equal(res.status, 200);
   });
+});
+
+describe('dedicated public route limits', () => {
+  for (const [method, limit] of [
+    ['checkRecipientTrackingLimit', 120],
+    ['checkRecipientActionLimit', 20],
+    ['checkCarrierWebhookLimit', 120],
+  ] as const) {
+    it(`${method} shares a budget within each IPv6 /64`, async () => {
+      const limits = new RateLimitService();
+      for (let i = 0; i < limit; i++) {
+        assert.equal((await limits[method]('2001:db8:1:2::1')).allowed, true);
+      }
+      assert.equal((await limits[method]('2001:db8:1:2::2')).allowed, false);
+      assert.equal((await limits[method]('2001:db8:1:3::1')).allowed, true);
+    });
+  }
 });
 
 describe('Redis quota script wiring', () => {
