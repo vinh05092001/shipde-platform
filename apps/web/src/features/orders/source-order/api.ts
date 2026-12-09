@@ -1,4 +1,8 @@
-import type { SourceOrder, SourceOrderCreateInput } from '@shipde/contracts';
+import type {
+  SourceOrder,
+  SourceOrderCreateInput,
+  SourceOrderListResponse,
+} from '@shipde/contracts';
 import { fieldMessage } from './field-messages';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
@@ -129,4 +133,27 @@ export async function fetchSourceOrder(id: string): Promise<SourceOrder> {
     headers: headers(),
   });
   return body.data;
+}
+
+/** Filters GET /orders accepts without extra grants (the phone filter needs pii:unmask). */
+export interface SourceOrderListFilters {
+  source_order_code?: string;
+  recipient_name?: string;
+  /** YYYY-MM-DD, Vietnam calendar day. */
+  created_from?: string;
+  created_to?: string;
+}
+
+/** One page of the shop's source orders in the reader's scope, newest first (FEAT-SRC-01 A2). */
+export async function listSourceOrders(
+  filters: SourceOrderListFilters,
+  page: number,
+  pageSize: number,
+  signal?: AbortSignal
+): Promise<SourceOrderListResponse> {
+  const query = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
+  for (const [key, value] of Object.entries(filters)) {
+    if (typeof value === 'string' && value.trim() !== '') query.set(key, value.trim());
+  }
+  return send<SourceOrderListResponse>(`/orders?${query}`, { headers: headers(), signal });
 }

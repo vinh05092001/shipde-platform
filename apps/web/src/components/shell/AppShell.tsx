@@ -103,14 +103,14 @@ const SIDEBAR_SECTIONS: readonly SidebarSectionDef[] = [
     label: 'Tổng quan',
     icon: LayoutDashboard,
     groups: ['Tổng quan'],
-    preferred: ['/dashboard', '/?view=dashboard'],
+    preferred: ['/dashboard'],
   },
   {
     id: 'orders',
     label: 'Đơn hàng',
     icon: Package,
     groups: ['Đơn hàng'],
-    preferred: ['/?view=shipments', '/orders/new'],
+    preferred: ['/orders', '/orders/new'],
   },
   {
     id: 'delivery',
@@ -407,8 +407,6 @@ function ShellChrome({
   const { user } = useAuth();
   const pathname = usePathname();
   const query = useSearchParams().toString();
-  const overviewSibling =
-    pathname === '/dashboard' ? targets.find((target) => target.id === 'dashboard') : undefined;
   const [paletteOpen, setPaletteOpen] = useState(false);
   const { setOpenMobile } = useSidebar();
   useEffect(() => {
@@ -446,11 +444,6 @@ function ShellChrome({
           <SidebarTrigger />
           <ShellBreadcrumbs crumbs={deriveBreadcrumbs(pathname, query, targets)} />
           <div className="ml-auto flex shrink-0 items-center gap-1">
-            {overviewSibling && (
-              <Link href={overviewSibling.href} className="shell-nav-link">
-                {overviewSibling.label}
-              </Link>
-            )}
             <button
               type="button"
               className="shell-icon-button"
@@ -515,9 +508,7 @@ function ShellChrome({
             </details>
           </div>
         </header>
-        {!overviewSibling && (
-          <ShellSectionTabs targets={targets} activeHref={currentHref(pathname, query)} />
-        )}
+        <ShellSectionTabs targets={targets} activeHref={currentHref(pathname, query)} />
         <div id="shell-content" tabIndex={-1} className="min-w-0">
           <ShellRefreshGrants.Provider value={onRefreshGrants}>
             {children}

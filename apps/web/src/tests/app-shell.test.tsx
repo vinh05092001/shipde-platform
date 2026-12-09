@@ -108,11 +108,7 @@ assert(palette.includes('Quản lý nhập hoàn'));
 assert(!palette.includes('Cài đặt'));
 assert(
   renderToStaticMarkup(
-    <CommandTargets
-      targets={getNavigation(['order:view_create'])}
-      query="don"
-      onSelect={() => {}}
-    />
+    <CommandTargets targets={getNavigation(['order:view'])} query="don" onSelect={() => {}} />
   ).includes('Quản lý vận đơn'),
   'Vietnamese navigation search also matches unaccented đ'
 );

@@ -2,11 +2,9 @@ import * as assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import React from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
-import { ControlTowerTab } from '@/components/ControlTowerTab';
 import { getNavigation } from '@/components/shell/navigation';
 import { overviewEntryRedirect } from '@/components/overview-entry';
+import { legacyDestination } from '@/components/shell/legacy-destination';
 
 test('FEAT-COM-01: the signed-in root opens /dashboard when the shell grants it', () => {
   const granted = getNavigation(['order:view']);
@@ -27,7 +25,8 @@ test('FEAT-COM-01: the root page wires the redirect for signed-in users only', (
   assert.match(source, /router\.replace\(overviewTarget\)/);
 });
 
-test('FEAT-COM-01: the legacy Control Tower makes no unsupported bank-receipt claim', () => {
-  const html = renderToStaticMarkup(<ControlTowerTab role="OWNER" onNavigate={() => {}} />);
-  assert.doesNotMatch(html, /Bồi thường đã thu hồi|thực nhận đã về tài khoản|1\.500\.000/);
+test('FEAT-COM-01: the prototype Control Tower is gone and its view opens /dashboard', () => {
+  const source = readFileSync(join(__dirname, '../app/page.tsx'), 'utf8');
+  assert.doesNotMatch(source, /ControlTowerTab|số liệu minh họa/);
+  assert.equal(legacyDestination('dashboard', new URLSearchParams()), '/dashboard');
 });

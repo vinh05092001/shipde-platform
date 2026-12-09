@@ -7,7 +7,7 @@ const ACTOR_ID = '00000000-0000-4000-8000-0000000000a1';
 
 test.use({ serviceWorkers: 'block' });
 
-async function openDashboard(page: Page, permissions: string[]) {
+async function openOrderList(page: Page, permissions: string[]) {
   const problems: string[] = [];
   page.on('pageerror', (error) => problems.push(error.message));
   page.on('console', (message) => {
@@ -53,6 +53,15 @@ async function openDashboard(page: Page, permissions: string[]) {
         };
         return route.fulfill({ headers, json: { data: { roles: [role] } } });
       }
+      if (url.pathname === '/api/v1/orders') {
+        return route.fulfill({
+          headers,
+          json: {
+            data: [],
+            meta: { correlation_id: 'handoff-orders', page: 1, page_size: 20, has_more: false },
+          },
+        });
+      }
       if (url.pathname === '/api/v1/orders/ingestions') {
         const pageNum = Number(url.searchParams.get('page') || '1');
         const pageSize = Number(url.searchParams.get('page_size') || '20');
@@ -86,7 +95,9 @@ async function openDashboard(page: Page, permissions: string[]) {
     return route.abort();
   });
 
-  await page.goto('/?view=dashboard');
+  // The handoff sits on the real order list (SCR-ORD-01); the sample Control Tower is gone.
+  await page.goto('/orders');
+  await expect(page.getByTestId('source-order-list-empty')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Đồng bộ POS' })).toHaveCount(0);
   await expect(page.getByText('Pancake POS: Đã Kết Nối')).toHaveCount(0);
   return problems;
@@ -114,15 +125,15 @@ for (const viewport of [
   { width: 1440, height: 900 },
   { width: 390, height: 844 },
 ]) {
-  test(`Dashboard hands off to the real ingestion route by keyboard at ${viewport.width}px`, async ({
+  test(`Order list hands off to the real ingestion route by keyboard at ${viewport.width}px`, async ({
     page,
   }, info) => {
     test.setTimeout(90_000);
     await page.setViewportSize(viewport);
-    const problems = await openDashboard(page, ['order:view_create', 'order:view']);
+    const problems = await openOrderList(page, ['order:view_create', 'order:view']);
     const link = page.getByRole('link', { name: LINK_NAME });
     await expect(link).toHaveAttribute('href', '/orders/ingestions');
-    await captureRoute(page, info, `dashboard-ingestion-${viewport.width}`);
+    await captureRoute(page, info, `order-list-ingestion-${viewport.width}`);
     for (
       let tabs = 0;
       tabs < 80 && !(await link.evaluate((el) => el === document.activeElement));
@@ -168,12 +179,12 @@ for (const viewport of [
   });
 }
 
-test('a view-only user sees no dashboard handoff and reads ingestion history without submit controls', async ({
+test('a view-only user sees no order-list handoff and reads ingestion history without submit controls', async ({
   page,
 }, info) => {
   test.setTimeout(90_000);
   await page.setViewportSize({ width: 1440, height: 900 });
-  const problems = await openDashboard(page, ['order:view']);
+  const problems = await openOrderList(page, ['order:view']);
   await expect(page.getByRole('link', { name: LINK_NAME })).toHaveCount(0);
   await page.goto('/orders/ingestions');
   await expect(page.getByTestId('ingest-history-panel')).toBeVisible();

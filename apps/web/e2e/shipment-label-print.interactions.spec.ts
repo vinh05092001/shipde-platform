@@ -266,7 +266,7 @@ for (const [width, height, raw] of [
     await expect(page.getByTestId('label-print')).toHaveCount(0);
     expect(await printCount(page)).toBe(0);
     const link = page.getByRole('link', { name: 'Mở danh sách vận đơn' });
-    await expect(link).toHaveAttribute('href', '/?view=shipments');
+    await expect(link).toHaveAttribute('href', '/orders');
     await page.keyboard.press('Tab');
     await expect(link).toBeFocused();
     expect(await link.evaluate((el) => getComputedStyle(el).outlineStyle)).not.toBe('none');
@@ -275,11 +275,11 @@ for (const [width, height, raw] of [
     );
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
     await page.screenshot({ path: info.outputPath(`labels-empty-${width}x${height}.png`) });
-    await page.route(`${ORIGIN}/?view=shipments`, (route) =>
+    await page.route(`${ORIGIN}/orders`, (route) =>
       route.fulfill({ contentType: 'text/html', body: '' })
     );
     await page.keyboard.press('Enter');
-    await expect(page).toHaveURL(`${ORIGIN}/?view=shipments`);
+    await expect(page).toHaveURL(`${ORIGIN}/orders`);
   });
 }
 

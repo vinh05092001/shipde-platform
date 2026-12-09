@@ -91,7 +91,15 @@ for (const width of [1440, 390]) {
       'iam:manage_users',
       'reconciliation:run_review_audit',
     ]);
-    await page.goto('/?view=shipments');
+    await page.route('**/api/v1/orders?**', (route) =>
+      route.fulfill({
+        json: {
+          data: [],
+          meta: { correlation_id: 'shell-orders', page: 1, page_size: 20, has_more: false },
+        },
+      })
+    );
+    await page.goto('/orders');
     const tabs = page.getByRole('navigation', { name: 'Danh mục con Đơn hàng' });
     const current = tabs.getByRole('link', { name: 'Quản lý vận đơn' });
     const more = tabs.locator('summary');
@@ -210,23 +218,36 @@ test('explicit logout cannot revoke or clear a replacement login while session l
   );
 });
 
+async function emptyOrderList(page: Page) {
+  await page.route('**/api/v1/orders?**', (route) =>
+    route.fulfill({
+      json: {
+        data: [],
+        meta: { correlation_id: 'shell-orders', page: 1, page_size: 20, has_more: false },
+      },
+    })
+  );
+}
+
 for (const width of [1440, 390]) {
-  test(`Control Tower opens manual order creation at ${width}px`, async ({ page }, info) => {
+  test(`order list opens manual order creation at ${width}px`, async ({ page }, info) => {
     await page.setViewportSize({ width, height: width === 1440 ? 900 : 844 });
-    await session(page, ['order:view_create']);
+    await session(page, ['order:view', 'order:view_create']);
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
     page.on('console', (message) => {
       if (message.type() === 'error') errors.push(message.text());
     });
+    await emptyOrderList(page);
     await page.route('**/api/v1/warehouses?**', (route) =>
       route.fulfill({ json: { data: [{ id: 'shell-warehouse', code: 'HCM', name: 'Kho HCM' }] } })
     );
-    await page.goto('/?view=dashboard');
-    const action = page.getByRole('main').getByRole('link', { name: 'Tạo đơn thủ công' });
+    await page.goto('/orders');
+    await expect(page.getByTestId('source-order-list-empty')).toContainText('Chưa có đơn hàng');
+    const action = page.getByRole('main').getByRole('link', { name: 'Tạo đơn thủ công' }).first();
     await expect(action).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
-    await screenshot(page, info, `control-tower-${width}`);
+    await screenshot(page, info, `order-list-${width}`);
 
     await action.click();
     await expect(page).toHaveURL(/\/orders\/new$/);
@@ -236,14 +257,32 @@ for (const width of [1440, 390]) {
   });
 }
 
-test('Control Tower hides manual order creation when the signed-in owner lacks the grant', async ({
+test('order list hides manual order creation when the signed-in owner lacks the grant', async ({
   page,
 }) => {
   await session(page, ['order:view']);
-  await page.goto('/?view=dashboard');
-  await expect(page.getByText('Điều hành thời gian thực')).toBeVisible();
+  await emptyOrderList(page);
+  await page.goto('/orders');
+  await expect(page.getByTestId('source-order-list-empty')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Tạo đơn thủ công' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Tạo đơn hàng/ })).toHaveCount(0);
+});
+
+test('legacy Control Tower and shipment links open the live screens, never sample data', async ({
+  page,
+}) => {
+  await session(page, ['order:view']);
+  await emptyOrderList(page);
+  const report = dashboardOk({ scope: 'SHOP', exceptions: null, returns: null });
+  await page.route('**/api/v1/reports/dashboard', (route) => route.fulfill({ json: report.json }));
+  await page.goto('/?view=dashboard');
+  await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(page.getByTestId('role-dashboard-ready')).toBeVisible();
+  await expect(page.getByText('Điều hành thời gian thực')).toHaveCount(0);
+  await page.goto('/?view=shipments');
+  await expect(page).toHaveURL(/\/orders$/);
+  await expect(page.getByTestId('source-order-list-empty')).toBeVisible();
+  await expect(page.getByText('Dữ liệu mẫu')).toHaveCount(0);
 });
 
 for (const width of [1440, 390]) {
@@ -510,7 +549,7 @@ test('desktop navigation, palette keyboard controls, focus return and persisted 
     await nav.getByRole('link').count()
   );
   await page.getByLabel('Tìm trang', { exact: true }).fill('don');
-  await expect(palette.getByRole('button', { name: /Quản lý vận đơn/ })).toBeVisible();
+  await expect(palette.getByRole('button', { name: /Tạo đơn thủ công/ })).toBeVisible();
   await page.getByLabel('Tìm trang', { exact: true }).fill('zzzz');
   await expect(palette.getByRole('status')).toContainText('Không tìm thấy');
   await screenshot(page, info, 'palette-no-results');
@@ -571,18 +610,16 @@ test('360px sheet traps focus, closes with Escape and keeps the primary action r
   await page.keyboard.press('Escape');
   await expect(sheet).toBeHidden();
   await expect(trigger).toBeFocused();
+  await page.route('**/api/v1/warehouses?**', (route) =>
+    route.fulfill({ json: { data: [{ id: 'shell-warehouse', code: 'HCM', name: 'Kho HCM' }] } })
+  );
   await trigger.click();
-  await sheet.getByRole('link', { name: 'Quản lý vận đơn', exact: true }).click();
+  await sheet.getByRole('link', { name: 'Tạo đơn thủ công', exact: true }).click();
   await expect(sheet).toBeHidden();
-  await expect(page).toHaveURL(/view=shipments/);
-  const create = page.getByRole('button', { name: 'Tạo vận đơn', exact: true });
-  await expect(create).toBeInViewport();
+  await expect(page).toHaveURL(/\/orders\/new$/);
+  await expect(page.getByRole('heading', { name: 'Tạo đơn', exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
   await screenshot(page, info, 'mobile-primary-action');
-  await create.click();
-  await expect(
-    page.getByRole('heading', { name: 'Tạo Vận Đơn Mới & So Sánh Cước Phí', exact: true })
-  ).toBeVisible();
 });
 
 test('direct shipment routes respect the current navigation grants', async ({ page }) => {

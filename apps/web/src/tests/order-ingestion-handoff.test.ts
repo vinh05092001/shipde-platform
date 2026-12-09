@@ -13,23 +13,13 @@ import {
 import { OrderIngestionWorkspace } from '../features/order-ingestion/OrderIngestionPage';
 import { db } from '../server/db';
 
-test('GET /api/shipments preserves supported shipment-list read and filtering', async () => {
-  const allRes = await getShipments(new NextRequest('http://localhost/api/shipments'));
-  assert.equal(allRes.status, 200);
-  const allBody = (await allRes.json()) as { success: boolean; total: number; data: unknown[] };
-  assert.equal(allBody.success, true);
-  assert.equal(allBody.total, db.shipments.length);
-  assert.equal(allBody.data.length, db.shipments.length);
-
-  const ghnRes = await getShipments(new NextRequest('http://localhost/api/shipments?carrier=GHN'));
-  assert.equal(ghnRes.status, 200);
-  const ghnBody = (await ghnRes.json()) as {
-    success: boolean;
-    total: number;
-    data: Array<{ carrier_code: string }>;
-  };
-  assert.equal(ghnBody.success, true);
-  assert.ok(ghnBody.data.every((s) => s.carrier_code === 'GHN'));
+test('GET /api/shipments is retired with 410 and returns no sample shipments', async () => {
+  const res = await getShipments(new NextRequest('http://localhost/api/shipments?carrier=GHN'));
+  assert.equal(res.status, 410);
+  assert.equal(res.headers.get('cache-control'), 'private, no-store');
+  const body = (await res.json()) as { error: { code: string }; data?: unknown };
+  assert.equal(body.error.code, 'ENDPOINT_RETIRED');
+  assert.equal(body.data, undefined);
 });
 
 test('POST /api/shipments is retired with 410 and never reads body or mutates stores', async () => {
