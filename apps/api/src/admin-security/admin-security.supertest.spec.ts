@@ -131,7 +131,7 @@ let ip = 10;
 const login = (email: string) =>
   request(app.getHttpServer())
     .post('/auth/login')
-    .set('x-forwarded-for', `203.0.113.${ip++}`)
+    .set('x-real-ip', `203.0.113.${ip++}`)
     .send({ identifier: email, password: PASSWORD });
 
 test('security operations: access, versioning, audit and login enforcement', async () => {
