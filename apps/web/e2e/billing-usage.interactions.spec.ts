@@ -187,6 +187,9 @@ test('renews at 390px with keyboard selection, transfer instructions and a settl
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
+  const checkoutTime = Date.now();
+  await page.clock.install({ time: checkoutTime });
+  await page.clock.pauseAt(checkoutTime + 1000);
   const offer = {
     id: 'example',
     plan_name: 'Gói thử',
@@ -200,7 +203,7 @@ test('renews at 390px with keyboard selection, transfer instructions and a settl
     payment_code: 'SDABCDEFGH',
     status: 'PENDING',
     amount_vnd: 108000,
-    expires_at: new Date(Date.now() + 1800000).toISOString(),
+    expires_at: new Date(checkoutTime + 1800000).toISOString(),
     bank: { bin: '000000', account: '00000001', name: 'SHOP TEST', qr_url: 'unused' },
   };
   let paid = false;
@@ -257,6 +260,8 @@ test('renews at 390px with keyboard selection, transfer instructions and a settl
   await expect(page.getByText(/Đã sao chép nội dung|Hãy chọn và sao chép/)).toBeVisible();
   const panel = page.getByRole('region', { name: 'Gói cước và gia hạn' });
   expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  // A returning tab can wake after the deadline even though the bank settled in time.
+  await page.clock.fastForward(1800000);
   await expect(page.getByText('Đã nhận thanh toán và gia hạn gói.')).toBeVisible({
     timeout: 12000,
   });

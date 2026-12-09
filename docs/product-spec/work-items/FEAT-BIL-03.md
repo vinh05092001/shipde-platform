@@ -29,7 +29,7 @@ Owner's FEAT-BIL-03 brief and local payment-renewal research §§0, 1.1, 4, 5.2�
 - D5. This slice includes the owner payment history and grace/expiry banners. Scheduled reminders, invoicing, credits, plan proration and automated provider polling are follow-up work.
 - D6. Each paid intent records the period it bought. The owner sees the term in use today and, when renewed ahead, the paid-through date.
 - D7. Webhook and billing transactions wait up to 10 s for a connection and run up to 15 s, inside SePay's 30 s answer window.
-- D8. A pending intent that passes its expiry on screen turns into the expired outcome and the plan picker returns.
+- D8. At the transfer deadline, hide the bank instructions and continue polling. Show the plan picker again once the API confirms a terminal outcome. A transfer settled before the deadline can still be paid when the owner returns to the page.
 
 ## Acceptance matrix
 
@@ -54,4 +54,11 @@ bun test apps/web/src/tests/prepaid-renewal.test.tsx
 
 ## Verification
 
-Run focused unit tests, PostgreSQL HTTP flow, API and web typechecks, docs validation, lint, formatting, generated contract comparison, secret scan and diff check.
+| Check | Local evidence |
+|---|---|
+| API | From `apps/api`, `bun test src/billing/renewal.unit.spec.ts` passed 9 tests. `bun test src/billing/renewal.supertest.spec.ts` passed on an isolated PostgreSQL 16 database after `prisma migrate deploy`. The HTTP test exercised a concurrent duplicate receipt, cross-shop reads, admin reconciliation, audit counts and expiry. |
+| Web | From `apps/web`, `bun test src/tests/prepaid-renewal.test.tsx` passed 2 tests. `bunx playwright test e2e/billing-usage.interactions.spec.ts --workers=1` passed all 6 Chromium tests with local HTTP fixtures. At 390px the deadline test initially failed because the browser aborted the final poll. It now shows the confirmed payment and history when the tab wakes. |
+| Types and contracts | API `tsgo --noEmit` passed for both tsconfig files. Web `tsgo --noEmit -p tsconfig.json` passed. Prisma generation and OpenAPI generation and drift checks passed. |
+| Repository | Strict Work Item validation, docs validation, diff check, formatting, UI audit and secret scan passed. Oxlint exited zero for both apps with two existing web warnings in BankAllocationsPanel. |
+
+The branch adds roughly 1,680 lines excluding documentation and generated contracts, including tests. The settings page covers the checkout, status and history. Reminders, provider polling and invoicing remain follow-up slices under D5. All payment verification used local fixtures. A live bank transfer still requires owner-provided receiving account settings and a SePay key.

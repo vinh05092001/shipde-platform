@@ -109,6 +109,7 @@ export function RenewalPanel({
   const [offers, setOffers] = useState<PrepaidOffer[]>([]);
   const [overview, setOverview] = useState<RenewalOverview | null>(null);
   const [intent, setIntent] = useState<RenewalIntent | null>(null);
+  const [elapsedIntentId, setElapsedIntentId] = useState<string | null>(null);
   const [choice, setChoice] = useState('');
   const [error, setError] = useState('');
   const [denied, setDenied] = useState(false);
@@ -157,14 +158,9 @@ export function RenewalPanel({
     const ctrl = new AbortController();
     const path = 'payment-intents/' + pendingId;
     let timer: ReturnType<typeof setTimeout>;
-    // Past expires_at the server no longer settles this code: offer a new intent instead.
+    // Hide transfer instructions at the deadline. A receipt may already have settled the intent.
     const expiryTimer = setTimeout(
-      () =>
-        setIntent((i) =>
-          i?.id === pendingId && i.status === 'PENDING'
-            ? { ...i, status: 'EXPIRED', bank: null }
-            : i
-        ),
+      () => setElapsedIntentId(pendingId),
       Math.max(0, Date.parse(expiresAt) - Date.now())
     );
     call<string>(path + '/qr', ctrl.signal)
@@ -221,7 +217,8 @@ export function RenewalPanel({
       setBusy(false);
     }
   }
-  const bank = intent?.bank;
+  const checkingDeadline = pendingId !== null && elapsedIntentId === pendingId;
+  const bank = checkingDeadline ? null : intent?.bank;
   return (
     <section aria-labelledby="renewal-title" className="modern-card min-w-0 space-y-4 p-4 sm:p-6">
       <h2 id="renewal-title" className="text-xl font-semibold">
@@ -287,7 +284,9 @@ export function RenewalPanel({
               {intent && (
                 <div className="space-y-2 border-t pt-3">
                   <p role="status" className="font-semibold">
-                    {outcomes[intent.status]}
+                    {checkingDeadline
+                      ? 'Đã đến hạn chuyển khoản. Đang kiểm tra kết quả giao dịch…'
+                      : outcomes[intent.status]}
                   </p>
                   {pendingId && bank && (
                     <>
