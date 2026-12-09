@@ -6,6 +6,10 @@ For an operator-approved public host binding, follow the [Phase 4 TLS and CDN ru
 
 > **Verification scope boundary:** Running the native Caddy v2.11.9 loopback fixture on Windows proves host/path routing, static vs. private cache policy, upstream isolation, spoofed proxy-header stripping (`Forwarded`, `X-Real-IP`), and `/health/ready` failover/recovery against synthetic HTTP responders only. It does **not** prove OCI container images, container startup, dependency-backed readiness, TLS termination, CDN behavior, or production traffic.
 
+## Prepaid plan renewal
+
+Set `BILLING_BANK_BIN`, `BILLING_BANK_ACCOUNT_NO` and `BILLING_BANK_ACCOUNT_NAME` to the platform receiving account on every API instance. Set `SEPAY_WEBHOOK_API_KEY` through the secret store. Configure SePay for inbound transfers to that account, the `SD` payment prefix and `Authorization: Apikey …` at `POST /api/v1/webhooks/sepay`. Set `BILLING_GRACE_DAYS` to the agreed number of days (default 7). Expiry marks the subscription only. Before accepting payments, replace the sample offers and have accounting approve effective-dated VAT treatments. Create a new price version when changing an offer.
+
 ## Listener contract and verification
 
 Use native Caddy v2.11.9 verified against the publisher SHA256 checksum ([Caddy v2.11.9 release](https://github.com/caddyserver/caddy/releases/tag/v2.11.9)). The current listener binds HTTP on `127.0.0.1` with `admin off`, `auto_https off`, and `persist_config off`.

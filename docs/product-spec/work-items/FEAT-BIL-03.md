@@ -14,7 +14,7 @@
 | Reuse Decision | IN_REPO — session, RBAC, admin guard, audit log, billing page and API maintenance timer |
 | Branch | feat/feat-bil-03-prepaid-renewal-vietqr-0912 |
 | Implementation checkout | 1209-pool-bil03 at 88ebccc076045a92853bf12cb486f1e45cfb5fca |
-| Allowed paths | prisma/schema.prisma, prisma/migrations/20261209600001_prepaid_renewal/, apps/api/src/billing/, apps/api/test-manifest/, apps/web/src/features/billing-usage/, apps/web/src/components/shell/navigation.ts, apps/web/src/app/settings/billing/, apps/web/src/tests/, docs/product-spec/contracts/openapi.yaml, packages/contracts/src/, .env.example, infra/prod/README.md, this item, catalog, register and traceability |
+| Allowed paths | prisma/schema.prisma, prisma/migrations/20261209600001_prepaid_renewal/, apps/api/src/billing/, apps/api/src/auth/shop-entitlements.service.ts (reuse live operator check), apps/api/test-manifest/, apps/web/src/features/billing-usage/, apps/web/src/components/shell/navigation.ts, apps/web/src/app/settings/billing/, apps/web/src/tests/, docs/product-spec/contracts/openapi.yaml, packages/contracts/src/, .env.example, infra/prod/README.md, this item, catalog, register and traceability |
 
 ## Source requirements
 

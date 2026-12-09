@@ -1,0 +1,176 @@
+import { Inject, Injectable } from '@nestjs/common';
+import type { BillingBankTransaction } from '@prisma/client';
+import { liveOperator, type Operator } from '../auth/shop-entitlements.service';
+import { isUuid } from '../orders/order-input';
+import { PrismaService } from '../prisma/prisma.service';
+import { bankConfig, extractCode, periodAfterPayment, transferDecision } from './renewal-rules';
+import { conflict, invalid, lockShop, missing, type Tx } from './renewal.service';
+
+type Payload = Record<string, unknown>;
+const shortText = (value: unknown, max: number) => typeof value === 'string' && value.length <= max;
+function optionalText(value: unknown, max: number) {
+  if (value == null) return null;
+  return shortText(value, max) ? String(value) : invalid();
+}
+
+@Injectable()
+export class SepayService {
+  constructor(@Inject(PrismaService) private readonly db: PrismaService) {}
+
+  async receive(body: Payload | null) {
+    if (!body || !['in', 'out'].includes(String(body.transferType))) return invalid();
+    if (body.transferType === 'out') return;
+    if (
+      !Number.isSafeInteger(body.id) ||
+      Number(body.id) < 1 ||
+      !Number.isSafeInteger(body.transferAmount) ||
+      Number(body.transferAmount) < 1 ||
+      typeof body.accountNumber !== 'string' ||
+      !shortText(body.content, 4096)
+    )
+      return invalid();
+    // A SePay integration can observe several accounts. Only the designated receiving account is ours.
+    if (body.accountNumber !== bankConfig().account) return;
+    const content = String(body.content);
+    const data = {
+      sepay_id: String(body.id),
+      amount_vnd: BigInt(Number(body.transferAmount)),
+      content,
+      reference: optionalText(body.referenceCode, 256),
+      code: extractCode(optionalText(body.code, 128), content),
+    };
+    await this.db.$transaction(async (tx) => {
+      const inserted = await tx.billingBankTransaction.createMany({ data, skipDuplicates: true });
+      if (!inserted.count || !data.code) return;
+      const target = await tx.paymentIntent.findUnique({
+        where: { payment_code: data.code },
+        select: { id: true, merchant_id: true },
+      });
+      if (target) await this.apply(tx, data, target);
+    });
+  }
+
+  unmatched(page: unknown) {
+    if (page !== undefined && (typeof page !== 'string' || !/^[1-9]\d{0,4}$/.test(page)))
+      return invalid();
+    return this.db.billingBankTransaction
+      .findMany({
+        where: { settled: false },
+        orderBy: [{ received_at: 'desc' }, { sepay_id: 'desc' }],
+        take: 50,
+        skip: (Number(page ?? 1) - 1) * 50,
+      })
+      .then((rows) => rows.map((r) => ({ ...r, amount_vnd: Number(r.amount_vnd) })));
+  }
+
+  manual(id: string, body: Payload | null, actor: Operator) {
+    if (
+      !/^\d{1,16}$/.test(id) ||
+      typeof body?.intent_id !== 'string' ||
+      !isUuid(body.intent_id) ||
+      typeof body.reason !== 'string' ||
+      !body.reason.trim() ||
+      body.reason.length > 240 ||
+      Object.keys(body).length !== 2
+    )
+      return invalid();
+    const reason = body.reason.trim(),
+      intentId = body.intent_id;
+    return this.db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT s.id FROM device_sessions s JOIN users u ON u.id=s.user_id WHERE s.id=${actor.sessionId}::uuid AND u.id=${actor.userId}::uuid FOR SHARE OF s,u`;
+      await liveOperator(tx, actor);
+      await tx.$queryRaw`SELECT sepay_id FROM billing_bank_transactions WHERE sepay_id=${id} FOR UPDATE`;
+      const row = await tx.billingBankTransaction.findUnique({ where: { sepay_id: id } });
+      if (!row) return missing();
+      if (row.settled) {
+        if (row.intent_id === intentId) return;
+        return conflict();
+      }
+      const target = await tx.paymentIntent.findUnique({
+        where: { id: intentId },
+        select: { id: true, merchant_id: true },
+      });
+      await this.apply(tx, row, target ?? missing(), { user: actor.userId, reason });
+    });
+  }
+
+  private async apply(
+    tx: Tx,
+    receipt: Pick<BillingBankTransaction, 'sepay_id' | 'amount_vnd'>,
+    target: { id: string; merchant_id: string },
+    manual?: { user: string; reason: string }
+  ) {
+    // Serialize ALL receipts for this shop, including concurrent first-ever subscriptions.
+    await lockShop(tx, target.merchant_id);
+    await tx.$queryRaw`SELECT id FROM billing_payment_intents WHERE id=${target.id}::uuid AND merchant_id=${target.merchant_id}::uuid FOR UPDATE`;
+    const intent = await tx.paymentIntent.findFirstOrThrow({
+      where: target,
+      include: { price: true },
+    });
+    const now = new Date();
+    if (
+      manual ? intent.status === 'PAID' : intent.status !== 'PENDING' || intent.expires_at <= now
+    ) {
+      if (manual) return conflict();
+      return;
+    }
+    const decision = transferDecision('in', Number(receipt.amount_vnd), intent.amount_vnd);
+    if (manual && decision !== 'PAID') return conflict();
+    const paid = decision === 'PAID';
+    await tx.billingBankTransaction.update({
+      where: { sepay_id: receipt.sepay_id },
+      data: { intent_id: intent.id, settled: paid },
+    });
+    await tx.paymentIntent.update({
+      where: target,
+      data: { status: decision, paid_at: paid ? now : null },
+    });
+    const merchant_id = intent.merchant_id;
+    const audit = {
+      merchant_id,
+      user_id: manual?.user,
+      actor: manual?.user ?? 'SEPAY',
+      entity_type: 'PaymentIntent',
+      entity_id: intent.id,
+    };
+    await tx.auditLog.create({
+      data: {
+        ...audit,
+        action: paid ? 'PAYMENT_RECEIVED' : 'PAYMENT_MISMATCH',
+        new_value: { sepay_id: receipt.sepay_id, amount_vnd: Number(receipt.amount_vnd) },
+      },
+    });
+    if (!paid) return;
+    if (manual)
+      await tx.auditLog.create({
+        data: {
+          ...audit,
+          action: 'PAYMENT_MANUALLY_MATCHED',
+          reason: manual.reason,
+          new_value: { sepay_id: receipt.sepay_id },
+        },
+      });
+    const current = await tx.shopSubscription.findUnique({ where: { merchant_id } });
+    const period = periodAfterPayment(now, current?.period_end ?? null, intent.price.term_months);
+    const data = { ...period, plan_id: intent.price.plan_id, status: 'ACTIVE' };
+    await tx.shopSubscription.upsert({
+      where: { merchant_id },
+      create: { merchant_id, ...data },
+      update: data,
+    });
+    await tx.auditLog.create({
+      data: {
+        ...audit,
+        action: 'SUBSCRIPTION_RENEWED',
+        entity_type: 'ShopSubscription',
+        entity_id: merchant_id,
+        new_value: {
+          intent_id: intent.id,
+          plan_id: data.plan_id,
+          period_start: period.period_start.toISOString(),
+          period_end: period.period_end.toISOString(),
+        },
+      },
+    });
+  }
+}

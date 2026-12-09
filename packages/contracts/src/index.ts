@@ -2650,6 +2650,19 @@ export function evaluateRecipientSchedule(params: {
 export type FindingCasePeriods = components['schemas']['FindingCasePeriods'];
 export type FindingCasePeriodsResponse = components['schemas']['FindingCasePeriodsResponse'];
 
+export type PrepaidOffer = components['schemas']['PrepaidOffer'];
+export type RenewalBank = components['schemas']['RenewalBank'];
+export type RenewalIntent = components['schemas']['RenewalIntent'];
+export type RenewalPeriod = components['schemas']['RenewalPeriod'];
+export type RenewalPayment = components['schemas']['RenewalPayment'];
+export type RenewalOverview = components['schemas']['RenewalOverview'];
+export type RenewalIntentRequest = components['schemas']['RenewalIntentRequest'];
+export type SepayNotification = components['schemas']['SepayNotification'];
+export type SepayReceipt = components['schemas']['SepayReceipt'];
+export type RenewalMatchRequest = components['schemas']['RenewalMatchRequest'];
+export type SepayAcknowledgement = components['schemas']['SepayAcknowledgement'];
+export type RenewalMatch = components['schemas']['RenewalMatch'];
+
 // --- Generated OpenAPI Schema Types ---
 export type * from './openapi';
 

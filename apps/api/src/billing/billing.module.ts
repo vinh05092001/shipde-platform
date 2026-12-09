@@ -2,6 +2,11 @@ import { Module } from '@nestjs/common';
 import { PrismaModule } from '../prisma/prisma.module';
 import { RbacModule } from '../rbac/rbac.module';
 import { SessionModule } from '../session/session.module';
+import { AdminAuthGuard } from '../auth/admin-auth.guard';
+import { BillingMatchController, RenewalController, SepayController } from './renewal.controller';
+import { RenewalService } from './renewal.service';
+import { SepayService } from './sepay.service';
+import { RenewalMaintenance } from './renewal-maintenance';
 import { BillingController } from './billing.controller';
 import { BillingService } from './billing.service';
 import { UsageAdjustmentController } from './usage-adjustment.controller';
@@ -11,7 +16,22 @@ import { UsageStatementService } from './usage-statement.service';
 
 @Module({
   imports: [PrismaModule, RbacModule, SessionModule],
-  controllers: [BillingController, UsageStatementController, UsageAdjustmentController],
-  providers: [BillingService, UsageStatementService, UsageAdjustmentService],
+  controllers: [
+    BillingMatchController,
+    RenewalController,
+    SepayController,
+    BillingController,
+    UsageStatementController,
+    UsageAdjustmentController,
+  ],
+  providers: [
+    AdminAuthGuard,
+    RenewalService,
+    SepayService,
+    RenewalMaintenance,
+    BillingService,
+    UsageStatementService,
+    UsageAdjustmentService,
+  ],
 })
 export class BillingModule {}
