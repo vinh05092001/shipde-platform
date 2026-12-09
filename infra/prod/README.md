@@ -35,6 +35,16 @@ bun infra/prod/verify-edge.mjs
 - Set `TRUST_PROXY_HOPS=1` for API traffic arriving through this single directly connected edge. On the private admin bridge hop, Next calls the private Nest upstream directly. Revisit `TRUST_PROXY_HOPS` whenever an ingress or CDN adds another hop.
 - Caddy actively probes `API_UPSTREAM` at `/health/ready` every `2s` (`1s` timeout, expecting `200`). When the probe fails, API traffic receives `503` with `Cache-Control: no-store` without forwarding to API, even while `/health/live` stays `200`. A passing `/health/ready` probe restores admission. Because Caddy may treat an upstream as available before its first cold-start probe completes, preflight `/health/ready` directly before admitting traffic until a startup admission gate is added.
 
+## Private API metrics
+
+Set `METRICS_PORT` to a free port distinct from `PORT` to enable Prometheus scraping. Leaving it blank disables the listener in every environment. Scrape from the API network namespace over loopback, for example:
+
+```sh
+curl --fail "http://127.0.0.1:${METRICS_PORT}/metrics"
+```
+
+HTTP series use method, route template and status class. A premature disconnect counts as 499. Queue depth, outbox status and oldest due poll age are database-wide snapshots. The webhook backlog counts inbound carrier deliveries still awaiting a response on this replica. Collector failures omit the affected samples and increment `shipde_metrics_collector_errors_total`. The current Prisma generator has no pool metrics enabled.
+
 ## Environment and secret contract (name-only)
 
 Do not commit secret values or live credentials into this directory or into environment templates. Inject all secrets at runtime from the operator secret store.
@@ -65,6 +75,22 @@ Do not commit secret values or live credentials into this directory or into envi
   - `MFA_ENCRYPTION_KEY` (minimum 32 characters)
   - `AUDIT_IDENTIFIER_HMAC_KEY` (minimum 32 characters)
 
+### Worker queue and outbox retention
+
+Both BullMQ queues prune completed and failed jobs as jobs finish. The worker accepts the following optional integer overrides. Omit a key to use its default. An empty or out-of-range value fails worker startup.
+
+| Variable                               | Default | Accepted range                                |
+| -------------------------------------- | ------: | --------------------------------------------- |
+| `BULLMQ_COMPLETED_JOB_MAX_AGE_SECONDS` |  604800 | 60–7776000 seconds                            |
+| `BULLMQ_COMPLETED_JOB_MAX_COUNT`       |   10000 | 1–1000000 jobs per queue                      |
+| `BULLMQ_FAILED_JOB_MAX_AGE_SECONDS`    | 2592000 | 60–31536000 seconds                           |
+| `BULLMQ_FAILED_JOB_MAX_COUNT`          |   50000 | 1–1000000 jobs per queue                      |
+| `OUTBOX_RETENTION_DAYS`                |      30 | 7–3650 days                                   |
+| `OUTBOX_CLEANUP_INTERVAL_MS`           | 3600000 | 0 to disable the purge, or 60000–604800000 ms |
+| `OUTBOX_CLEANUP_BATCH_SIZE`            |    1000 | 1–10000 rows per statement                    |
+| `OUTBOX_CLEANUP_MAX_BATCHES`           |      50 | 1–50 statements per run per replica           |
+
+The database purge deletes only `PUBLISHED` outbox rows older than the retention window. Each replica skips rows another transaction has locked.
 ## Tracking poll capacity
 
 Each API replica starts a scheduled run every 120 seconds. Apply the tracking permit migration before rollout and use the same carrier limits on every replica. PostgreSQL shares both the shipment leases and the carrier call slots across replicas.
@@ -80,6 +106,7 @@ Each API replica starts a scheduled run every 120 seconds. Apply the tracking pe
 For an hourly target, divide active shipments by 30 runs/hour and round up. For 10,000 shipments this requires **334 completed polls per run**. The default batch ceiling is 50 × 10 = 500. A single healthy carrier with 5 starts/second has a rate budget of 500 starts in 100 seconds. Size for observed carrier latency, sequential calls within an account, database overhead and the provider's approved quota. Extra replicas share the carrier budget.
 
 The `Tracking poll run` structured log reports `claimed`, `polled` (actual call starts), `deferred` (pre-call deferrals and unstarted claims returned to the queue) and `remainingDue` (eligible due schedules plus pollable shipments awaiting their first schedule). An HTTP 429 or 5xx pauses new calls to that carrier for the rest of its run. Its attempted shipment keeps the normal failure backoff. The shop reconciliation command keeps its single batch of 50.
+
 
 ## Deferred work items (out of scope for this slice)
 

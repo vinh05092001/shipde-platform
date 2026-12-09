@@ -45,6 +45,7 @@ export type TrackingPollConfig = typeof DEFAULT_TRACKING_POLL;
 export interface AppConfig extends Partial<TrackingPollConfig> {
   NODE_ENV: EnvironmentMode;
   PORT: number;
+  METRICS_PORT?: number;
   WORKER_HEALTH_PORT: number;
   DATABASE_URL: string;
   REDIS_HOST: string;
@@ -183,6 +184,11 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
     );
   }
   const PORT = portParsed ?? 3001;
+
+  const metricsPort = parseStrictPort(rawEnv.METRICS_PORT, 0);
+  if (metricsPort === null || metricsPort === PORT) {
+    invalidFields.push('METRICS_PORT (must be blank or a valid port distinct from PORT)');
+  }
 
   const workerHealthPortParsed = parseStrictPort(rawEnv.WORKER_HEALTH_PORT, 3002);
   if (workerHealthPortParsed === null) {
@@ -634,6 +640,7 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
   return {
     NODE_ENV,
     PORT,
+    METRICS_PORT: metricsPort || undefined,
     WORKER_HEALTH_PORT,
     DATABASE_URL,
     REDIS_HOST,
