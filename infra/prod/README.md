@@ -35,6 +35,16 @@ bun infra/prod/verify-edge.mjs
 - Set `TRUST_PROXY_HOPS=1` for API traffic arriving through this single directly connected edge. On the private admin bridge hop, Next calls the private Nest upstream directly. Revisit `TRUST_PROXY_HOPS` whenever an ingress or CDN adds another hop.
 - Caddy actively probes `API_UPSTREAM` at `/health/ready` every `2s` (`1s` timeout, expecting `200`). When the probe fails, API traffic receives `503` with `Cache-Control: no-store` without forwarding to API, even while `/health/live` stays `200`. A passing `/health/ready` probe restores admission. Because Caddy may treat an upstream as available before its first cold-start probe completes, preflight `/health/ready` directly before admitting traffic until a startup admission gate is added.
 
+## Private API metrics
+
+Set `METRICS_PORT` to a free port distinct from `PORT` to enable Prometheus scraping. Leaving it blank disables the listener in every environment. Scrape from the API network namespace over loopback, for example:
+
+```sh
+curl --fail "http://127.0.0.1:${METRICS_PORT}/metrics"
+```
+
+HTTP series use method, route template and status class. A premature disconnect counts as 499. Queue depth, outbox status and oldest due poll age are database-wide snapshots. The webhook backlog counts inbound carrier deliveries still awaiting a response on this replica. Collector failures omit the affected samples and increment `shipde_metrics_collector_errors_total`. The current Prisma generator has no pool metrics enabled.
+
 ## Environment and secret contract (name-only)
 
 Do not commit secret values or live credentials into this directory or into environment templates. Inject all secrets at runtime from the operator secret store.
