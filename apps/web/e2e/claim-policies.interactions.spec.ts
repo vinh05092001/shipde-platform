@@ -170,9 +170,19 @@ test('a filtered URL opens filtered, ignoring unknown values and keeping other p
   expect(seen[0].searchParams.has('carrier_code')).toBe(false);
   expect(seen[0].searchParams.has('merchant_id')).toBe(false);
   await page.getByLabel('Hãng vận chuyển').selectOption('JT');
-  await expect(page).toHaveURL(
-    /\/reconciliation\/rates\/claims\?merchant_id=other-shop&claim_category=LOST&carrier_code=JT$/
-  );
+  // Param order is not part of the contract: check the path and each param on its own.
+  await expect
+    .poll(() => {
+      const url = new URL(page.url());
+      return [
+        url.pathname,
+        url.searchParams.get('merchant_id'),
+        url.searchParams.get('claim_category'),
+        url.searchParams.get('carrier_code'),
+      ];
+    })
+    .toEqual(['/reconciliation/rates/claims', 'other-shop', 'LOST', 'JT']);
+  expect(seen.every((url) => !url.searchParams.has('merchant_id'))).toBe(true);
 });
 
 test('a filter answered only after a retry is still written to the URL', async ({ page }) => {
