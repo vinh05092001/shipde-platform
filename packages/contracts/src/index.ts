@@ -2651,3 +2651,12 @@ export type * from './openapi';
 
 export type ShopEntitlementResponse = components['schemas']['ShopEntitlementResponse'];
 export type ShopEntitlementCommand = components['schemas']['ShopEntitlementCommand'];
+export type ShopCapabilityId = components['schemas']['ShopCapabilityId'];
+export type ShopCapabilityState = components['schemas']['ShopCapabilityState'];
+export type ShopCapabilityCommand = components['schemas']['ShopCapabilityCommand'];
+export type ShopCapabilityListResponse = components['schemas']['ShopCapabilityListResponse'];
+export type ShopCapabilityResponse = components['schemas']['ShopCapabilityResponse'];
+export type ShopLimitValues = components['schemas']['ShopLimitValues'];
+export type ShopLimitsCommand = components['schemas']['ShopLimitsCommand'];
+export type ShopLimitsResponse = components['schemas']['ShopLimitsResponse'];
+export type ShopLimitStatus = components['schemas']['ShopLimitStatus'];

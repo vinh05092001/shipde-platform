@@ -1,5 +1,6 @@
 import { ShopEntitlementsService } from './shop-entitlements.service';
 import { ShopEntitlementsController } from './shop-entitlements.controller';
+import { ShopLimitsService } from './shop-limits.service';
 import { Module } from '@nestjs/common';
 import { AuthController } from './auth.controller';
 import { AdminOverviewService } from './admin-overview';
@@ -28,6 +29,7 @@ import { APP_CONFIG } from '../config.token';
   ],
   providers: [
     ShopEntitlementsService,
+    ShopLimitsService,
     {
       provide: APP_CONFIG,
       useFactory: (): AppConfig => validateConfig(),
