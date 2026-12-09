@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { useSearchParams } from 'next/navigation';
+import { EmptyState } from './ui/EmptyState';
 import { Money, TrackingCode, StatusBadge, AutomationBadge } from './ui/OperationalComponents';
 import { MASTER_SHIPMENTS, UnifiedShipment } from '@/services/unifiedDataStore';
 import { parseDateTime } from '@/features/shipment-drafts/date-time';
@@ -295,7 +296,7 @@ export const ShipmentListTab: React.FC<Props> = ({
     hasOpenCaseFilter;
 
   return (
-    <div className="w-full space-y-4">
+    <div className="console-stack w-full">
       {/* Activated Order Not Found Alert (Real Not-Found State with Recovery) */}
       {isOrderNotFound && (
         <div
@@ -345,10 +346,10 @@ export const ShipmentListTab: React.FC<Props> = ({
         </div>
       )}
 
-      <section className="modern-card space-y-3 p-4">
+      <section className="modern-card console-card-pad space-y-3">
         <header className="flex flex-wrap items-center gap-2">
           <Package aria-hidden="true" size={22} className="text-(--primary)" />
-          <h1 className="text-2xl font-bold">Vận đơn</h1>
+          <h1>Vận đơn</h1>
           <span className="badge-info text-xs" title="Dữ liệu mẫu và đơn tạo trong phiên">
             Dữ liệu mẫu
           </span>
@@ -368,7 +369,7 @@ export const ShipmentListTab: React.FC<Props> = ({
                 }
                 setCursorIndex(0);
               }}
-              className="modern-input text-xs font-semibold text-slate-800"
+              className="modern-input"
             >
               {matchedShipment && <option value="selected">Đơn đã chọn từ tìm kiếm</option>}
               <option value="today">Hôm nay</option>
@@ -386,7 +387,7 @@ export const ShipmentListTab: React.FC<Props> = ({
                 setCarrierFilter(e.target.value);
                 setCursorIndex(0);
               }}
-              className="modern-input text-xs font-semibold text-slate-800"
+              className="modern-input"
             >
               <option value="ALL">Tất cả hãng</option>
               <option value="GHN">GHN Express</option>
@@ -443,14 +444,14 @@ export const ShipmentListTab: React.FC<Props> = ({
               aria-label="Tìm vận đơn"
               title="Tìm theo mã, tên hoặc số điện thoại"
               placeholder="Tìm vận đơn"
-              className="modern-input pl-9 pr-8 text-xs font-medium"
+              className="modern-input pl-9 pr-12"
             />
             {searchTerm && (
               <button
                 type="button"
                 aria-label="Xóa tìm kiếm"
                 onClick={() => setSearchTerm('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                className="shell-icon-button absolute right-0 top-1/2 -translate-y-1/2 text-(--text-secondary)"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -466,7 +467,7 @@ export const ShipmentListTab: React.FC<Props> = ({
                 setStatusFilter(e.target.value);
                 setCursorIndex(0);
               }}
-              className="modern-input text-xs font-semibold text-slate-800"
+              className="modern-input"
             >
               <option value="ALL">Mọi trạng thái</option>
               <option value="picking">Chờ lấy hàng</option>
@@ -486,7 +487,7 @@ export const ShipmentListTab: React.FC<Props> = ({
               aria-expanded={showAdvancedFilters}
               aria-controls={showAdvancedFilters ? 'shipment-extra-filters' : undefined}
               onClick={() => setShowAdvancedFilters(!showAdvancedFilters)}
-              className={`flex-1 btn-secondary text-xs justify-center whitespace-nowrap ${
+              className={`flex-1 btn-secondary justify-center whitespace-nowrap ${
                 showAdvancedFilters ||
                 hasOpenCaseFilter ||
                 matchStatusFilter !== 'ALL' ||
@@ -503,7 +504,7 @@ export const ShipmentListTab: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={handleResetFilters}
-                className="btn-secondary whitespace-nowrap text-xs px-2.5 text-rose-600 hover:bg-rose-50"
+                className="btn-secondary whitespace-nowrap px-2.5 text-rose-600 hover:bg-rose-50"
                 title="Xóa toàn bộ bộ lọc"
               >
                 Xóa bộ lọc
@@ -519,9 +520,7 @@ export const ShipmentListTab: React.FC<Props> = ({
             className="p-4 bg-slate-50 rounded-xl border border-slate-200 grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs"
           >
             <div>
-              <label className="block text-xs font-bold text-slate-600 uppercase mb-1">
-                Ghép mã
-              </label>
+              <label className="block console-label text-slate-600 uppercase mb-1">Ghép mã</label>
               <select
                 aria-label="Ghép mã"
                 value={matchStatusFilter}
@@ -529,7 +528,7 @@ export const ShipmentListTab: React.FC<Props> = ({
                   setMatchStatusFilter(e.target.value);
                   setCursorIndex(0);
                 }}
-                className="modern-input text-xs"
+                className="modern-input"
               >
                 <option value="ALL">Tất cả trạng thái khớp</option>
                 <option value="matched_exact">Khớp chính xác (Mã vận đơn / Mã đơn)</option>
@@ -539,9 +538,7 @@ export const ShipmentListTab: React.FC<Props> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-600 uppercase mb-1">
-                Kho xuất
-              </label>
+              <label className="block console-label text-slate-600 uppercase mb-1">Kho xuất</label>
               <select
                 aria-label="Kho xuất"
                 value={warehouseFilter}
@@ -549,7 +546,7 @@ export const ShipmentListTab: React.FC<Props> = ({
                   setWarehouseFilter(e.target.value);
                   setCursorIndex(0);
                 }}
-                className="modern-input text-xs"
+                className="modern-input"
               >
                 <option value="ALL">Tất cả chi nhánh</option>
                 <option value="store_01">Chi Nhánh Quận 3 (HCM-Q3)</option>
@@ -560,7 +557,7 @@ export const ShipmentListTab: React.FC<Props> = ({
             </div>
 
             <div className="flex items-center pt-5">
-              <label className="flex items-center gap-2 cursor-pointer select-none">
+              <label className="flex min-h-11 items-center gap-2 cursor-pointer select-none">
                 <input
                   type="checkbox"
                   checked={hasOpenCaseFilter}
@@ -570,7 +567,7 @@ export const ShipmentListTab: React.FC<Props> = ({
                   }}
                   className="w-4 h-4 rounded text-[#c23807] focus:ring-[#c23807] border-slate-300"
                 />
-                <span className="font-bold text-slate-800 text-xs flex items-center gap-1.5">
+                <span className="console-label text-slate-800 flex items-center gap-1.5">
                   <AlertTriangle className="w-4 h-4 text-amber-600" />
                   <span>Hồ sơ mở</span>
                 </span>
@@ -581,7 +578,7 @@ export const ShipmentListTab: React.FC<Props> = ({
       </section>
 
       {/* Main Table Viewport (14px Text, High Contrast, Clean Hairline Borders) */}
-      <div className="modern-card overflow-hidden">
+      <div className={paginatedShipments.length ? 'modern-card overflow-hidden' : 'console-fill'}>
         {selectedRows.length > 0 && (
           <motion.div
             role="region"
@@ -681,15 +678,13 @@ export const ShipmentListTab: React.FC<Props> = ({
                         />
                         <div className="text-xs text-slate-500 font-mono mt-0.5">
                           Đơn:{' '}
-                          <span className="font-semibold text-slate-700">
-                            {shipment.order_code}
-                          </span>
+                          <span className="text-(--text-secondary)">{shipment.order_code}</span>
                         </div>
                       </td>
 
                       {/* Column 2: Carrier & Automation */}
                       <td>
-                        <div className="font-bold text-slate-900 text-xs flex items-center gap-1.5">
+                        <div className="flex items-center gap-1.5">
                           <Truck className="w-3.5 h-3.5 text-slate-500" />
                           <span>{shipment.carrier_code}</span>
                         </div>
@@ -700,13 +695,11 @@ export const ShipmentListTab: React.FC<Props> = ({
 
                       {/* Column 3: Customer with PII Masking */}
                       <td>
-                        <div className="font-semibold text-slate-900 text-xs">
-                          {shipment.recipient_name}
-                        </div>
+                        <div className="text-(--text-primary)">{shipment.recipient_name}</div>
                         <div className="text-xs text-slate-600 flex items-center gap-1.5 mt-0.5">
                           <span className="font-mono">{maskedPhone}</span>
                         </div>
-                        <div className="text-xs text-slate-400 truncate max-w-[200px]">
+                        <div className="text-xs text-(--text-muted) truncate max-w-[200px]">
                           {shipment.destination_province}
                         </div>
                       </td>
@@ -736,11 +729,11 @@ export const ShipmentListTab: React.FC<Props> = ({
                       </td>
 
                       {/* Column 6: COD Amount */}
-                      <td className="whitespace-nowrap text-right font-mono font-bold text-slate-900 text-sm">
+                      <td className="whitespace-nowrap text-right font-mono text-slate-900 text-sm">
                         {shipment.cod_amount > 0 ? (
                           <Money amount={shipment.cod_amount} state="pending" />
                         ) : (
-                          <span className="text-slate-400 text-xs font-normal">Không COD</span>
+                          <span className="text-(--text-muted) text-xs">Không COD</span>
                         )}
                       </td>
 
@@ -798,7 +791,7 @@ export const ShipmentListTab: React.FC<Props> = ({
                         <button
                           type="button"
                           onClick={() => onOpenTrackingModal(shipment.tracking_code)}
-                          className="btn-secondary whitespace-nowrap text-xs py-1.5 px-3"
+                          className="btn-secondary whitespace-nowrap py-1.5 px-3"
                         >
                           Xem hành trình
                         </button>
@@ -810,8 +803,15 @@ export const ShipmentListTab: React.FC<Props> = ({
             </table>
           </div>
         ) : (
-          <div className="space-y-3 p-8 text-center">
-            <p>Không có vận đơn phù hợp.</p>
+          <EmptyState
+            icon={Package}
+            title="Không có vận đơn phù hợp."
+            description={
+              hasActiveFilters
+                ? 'Xóa bộ lọc để xem lại danh sách vận đơn.'
+                : 'Mở rộng khoảng ngày để tìm vận đơn cũ hơn.'
+            }
+          >
             {hasActiveFilters ? (
               <button type="button" onClick={handleResetFilters} className="btn-primary">
                 Xóa bộ lọc
@@ -822,7 +822,7 @@ export const ShipmentListTab: React.FC<Props> = ({
                 Xem 90 ngày
               </button>
             )}
-          </div>
+          </EmptyState>
         )}
 
         {/* Cursor Pagination Bar */}
@@ -849,7 +849,7 @@ export const ShipmentListTab: React.FC<Props> = ({
                     setPageSize(Number(e.target.value));
                     setCursorIndex(0);
                   }}
-                  className="px-2 py-1 rounded-md border border-slate-200 bg-white font-semibold text-xs"
+                  className="modern-input w-auto px-2"
                 >
                   <option value={20}>20</option>
                   <option value={50}>50</option>
@@ -863,7 +863,7 @@ export const ShipmentListTab: React.FC<Props> = ({
                 type="button"
                 onClick={handlePrevPage}
                 disabled={!hasPrevPage}
-                className="btn-secondary text-xs py-1.5 px-3"
+                className="btn-secondary"
               >
                 <ChevronLeft className="w-3.5 h-3.5" />
                 <span>Trang Trước</span>
@@ -873,7 +873,7 @@ export const ShipmentListTab: React.FC<Props> = ({
                 type="button"
                 onClick={handleNextPage}
                 disabled={!hasNextPage}
-                className="btn-secondary text-xs py-1.5 px-3"
+                className="btn-secondary"
               >
                 <span>Trang Sau</span>
                 <ChevronRight className="w-3.5 h-3.5" />

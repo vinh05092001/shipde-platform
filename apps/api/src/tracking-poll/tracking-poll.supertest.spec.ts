@@ -6,6 +6,10 @@ import { Test } from '@nestjs/testing';
 import type { INestApplication } from '@nestjs/common';
 import type { ShipmentStatusEnum } from '@prisma/client';
 import type { PrismaService } from '../prisma/prisma.service';
+import { CarrierIsolationService } from '../carrier-isolation/carrier-isolation.service';
+import { CarrierCallRecorder } from '../carrier-health/carrier-call-recorder';
+import { DEFAULT_TRACKING_POLL } from '@shipde/config';
+import { takePermit, releasePermit } from './poll-permits';
 import type { TrackingPoller } from './tracking-poller';
 import type { PolledEvent, PollResult, PollTarget, TrackingSource } from './tracking-source';
 
@@ -251,7 +255,60 @@ test('AC-TRK-02-05 a delivered shipment is final and never polled again', async 
 test('AC-TRK-02-06 concurrent runs poll one due shipment once', async () => {
   await makeDue('webhooked');
   const before = callsFor('webhooked');
-  await Promise.all([poller.run({ merchantId: shop }), poller.run({ merchantId: shop })]);
+  const { TrackingPoller } = await import('./tracking-poller.js');
+  let started!: () => void;
+  let release!: () => void;
+  const calling = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  const hold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const replica = new TrackingPoller(
+    db,
+    new CarrierIsolationService(),
+    app.get(CarrierCallRecorder),
+    {
+      carriers: source.carriers,
+      track: async (target, signal) => {
+        started();
+        await hold;
+        return source.track(target, signal);
+      },
+    }
+  );
+  const first = replica.run({ merchantId: shop });
+  try {
+    await Promise.race([calling, first.then(() => assert.fail('first replica never dispatched'))]);
+    assert.equal(
+      (await poller.run({ merchantId: shop })).claimed,
+      0,
+      'live lease on the other replica'
+    );
+  } finally {
+    release();
+    await first;
+  }
+  assert.equal((await first).claimed, 1);
   assert.equal(callsFor('webhooked'), before + 1);
   assert.equal((await eventsOf('webhooked')).length, 1);
+});
+
+test('cluster carrier permits serialize contenders and enforce cooldown after release', async () => {
+  const config = {
+    ...DEFAULT_TRACKING_POLL,
+    TRACKING_POLL_CARRIER_RPS: 1,
+    TRACKING_POLL_CARRIER_CONCURRENCY: 1,
+  };
+  const attempts = await Promise.all([takePermit(db, 'JT', config), takePermit(db, 'JT', config)]);
+  const acquired = attempts.filter((permit) => permit !== null);
+  assert.equal(acquired.length, 1);
+  const [permit] = acquired;
+  try {
+    await releasePermit(db, 'JT', { ...permit, token: randomUUID() }, 1000);
+    assert.equal(await takePermit(db, 'JT', config), null, 'only the owner can release a slot');
+  } finally {
+    await releasePermit(db, 'JT', permit, 0);
+  }
+  assert.equal(await takePermit(db, 'JT', config), null, 'release retains the call-start cooldown');
 });

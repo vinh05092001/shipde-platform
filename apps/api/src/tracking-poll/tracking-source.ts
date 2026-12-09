@@ -14,7 +14,8 @@ export interface PolledEvent {
 /** What the carrier answered, without its body: no token, address or recipient data leaves here. */
 export type PollResult =
   | { kind: 'EVENTS'; events: PolledEvent[] }
-  | { kind: 'NOT_FOUND' | 'REJECTED' | 'RATE_LIMITED' | 'UNAVAILABLE' | 'INVALID_RESPONSE' };
+  | { kind: 'UNAVAILABLE'; serverError?: true }
+  | { kind: 'NOT_FOUND' | 'REJECTED' | 'RATE_LIMITED' | 'INVALID_RESPONSE' };
 
 /** Plain, frozen data handed to the adapter (it never sees a Prisma row). */
 export interface PollTarget {

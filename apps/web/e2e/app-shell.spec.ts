@@ -79,6 +79,41 @@ for (const [role, grants] of Object.entries(overviewRoles)) {
   }
 }
 
+for (const width of [1440, 390]) {
+  test(`shipment tabs keep their overflow menu in the same row at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: width === 1440 ? 900 : 844 });
+    await session(page, [
+      ...permissions,
+      'order:view',
+      'claim:verify_submit',
+      'shipment:quote_carrier',
+      'shipment:print_handover',
+      'iam:manage_users',
+      'reconciliation:run_review_audit',
+    ]);
+    await page.goto('/?view=shipments');
+    const tabs = page.getByRole('navigation', { name: 'Danh mục con Đơn hàng' });
+    const current = tabs.getByRole('link', { name: 'Quản lý vận đơn' });
+    const more = tabs.locator('summary');
+    await expect(current).toBeVisible();
+    await expect(more).toBeInViewport();
+    const tab = (await current.boundingBox())!;
+    const button = (await more.boundingBox())!;
+    expect(Math.abs(tab.y + tab.height / 2 - button.y - button.height / 2)).toBeLessThan(2);
+    await tabs.getByRole('list').evaluate((list) => {
+      list.scrollLeft = list.scrollWidth;
+    });
+    expect((await more.boundingBox())!.x).toBe(button.x);
+    await more.focus();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Tab');
+    await expect(tabs.locator('details a').first()).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(more).toBeFocused();
+    await expect(tabs.locator('details')).not.toHaveAttribute('open', '');
+  });
+}
+
 test('signed-out root stays at / and shows sign-in', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('button', { name: 'Đăng nhập', exact: true })).toBeVisible();

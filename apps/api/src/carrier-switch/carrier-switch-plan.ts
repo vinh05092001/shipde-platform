@@ -1,5 +1,6 @@
 import type { ShipmentStatusEnum } from '@prisma/client';
 import type { ShipmentCarrierSwitchAccount, ShipmentCarrierSwitchPlan } from '@shipde/contracts';
+import type { CreateRefusal } from '../shipment-create/shipment-create-account';
 import { FINAL } from '../tracking/tracking-view';
 
 export type SwitchStage = ShipmentCarrierSwitchPlan['stage'];
@@ -34,11 +35,8 @@ export function switchStage(
  * switch command will use: an account that is not ACTIVE with the ACTION profile and a known
  * environment is ACCOUNT_NOT_USABLE; otherwise the carrier create refusal, or READY.
  */
-export function accountOutcome(
-  usable: boolean,
-  refusal: 'CARRIER_UNSUPPORTED' | 'CARRIER_UNAVAILABLE' | null
-): AccountOutcome {
-  if (!usable) return 'ACCOUNT_NOT_USABLE';
+export function accountOutcome(usable: boolean, refusal: CreateRefusal | null): AccountOutcome {
+  if (!usable || refusal === 'ENVIRONMENT_MISMATCH') return 'ACCOUNT_NOT_USABLE';
   return refusal ?? 'READY';
 }
 

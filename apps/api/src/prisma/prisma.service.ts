@@ -1,6 +1,27 @@
 import { Injectable, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
+import { serverLimits, withPostgresSessionTimeouts } from '@shipde/config';
 import { tenantRlsExtension } from './tenant-rls.extension';
+
+/**
+ * Default client options: the configured DATABASE_URL with the API's statement and
+ * idle-in-transaction timeouts (TASK-FOUND-03 hardening). validateConfig already rejected invalid
+ * values at startup, so the defaults stand in for them here. Long transactions keep their Prisma
+ * `timeout`; the server cap is per statement, and `SET LOCAL statement_timeout` raises it for one
+ * transaction when a single statement legitimately needs longer.
+ */
+export function defaultPrismaOptions(
+  env: NodeJS.ProcessEnv = process.env
+): ConstructorParameters<typeof PrismaClient>[0] {
+  const url = env.DATABASE_URL;
+  if (!url) return undefined;
+  const limits = serverLimits(env, []);
+  const timed = withPostgresSessionTimeouts(url, {
+    statementTimeoutMs: limits.DB_STATEMENT_TIMEOUT_MS,
+    idleInTransactionTimeoutMs: limits.DB_IDLE_IN_TRANSACTION_TIMEOUT_MS,
+  });
+  return timed === url ? undefined : { datasources: { db: { url: timed } } };
+}
 
 function createExtendedClient(client: PrismaClient) {
   return client.$extends(tenantRlsExtension(client));
@@ -26,7 +47,7 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
    * datasource options use `PrismaService.withOptions(...)`.
    */
   constructor(@Optional() options?: ConstructorParameters<typeof PrismaClient>[0]) {
-    super(options);
+    super(options ?? defaultPrismaOptions());
     this.extended = createExtendedClient(this);
   }
 

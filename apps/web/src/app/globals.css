@@ -2,7 +2,16 @@
 @import 'tailwindcss';
 
 /* Type steps for dense dashboards: meta labels stay >= 13px (AA), KPI figures 32px */
-@theme {
+@theme static {
+  --console-body: 14px;
+  --console-heading: 24px;
+  --console-card-title: 16px;
+  --console-regular: 400;
+  --console-medium: 500;
+  --console-semibold: 600;
+  --console-bold: 700;
+  --console-gap: calc(var(--spacing) * 3);
+  --console-pad: calc(var(--spacing) * 4);
   --text-meta: 13px;
   --text-meta--line-height: 1.4;
   --text-kpi: 32px;
@@ -17,56 +26,65 @@
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'JetBrains Mono', monospace;
 
-  /* Brand Primary Coral-Terracotta (vibrant, WCAG 2.1 AA >= 5.18:1 on white) */
-  --primary: #c2410c;
-  --primary-hover: #9a3412;
-  --primary-subtle: #fff7ed;
-  --primary-border: #fed7aa;
+  --brand-50: #fff5f0;
+  --brand-100: #ffeadf;
+  --brand-200: #fdddd0;
+  --brand-300: #ffb592;
+  --brand-400: #ff915f;
+  --brand-500: #ef6a34;
+  --brand-600: #dd501d;
+  --brand-700: #c23807;
+  --brand-800: #a8300a;
+  --brand-900: #77250c;
+  --primary: var(--brand-700);
+  --primary-hover: var(--brand-800);
+  --primary-subtle: var(--brand-50);
+  --primary-border: var(--brand-200);
+  --brand-gradient: linear-gradient(100deg, transparent, var(--brand-200), transparent);
 
-  /* Ink / Slate Typography Palette */
-  --text-primary: #0f172a;
-  --text-secondary: #475569;
-  --text-muted: #64748b;
-  --text-dim: #94a3b8;
+  --text-primary: #0c1421;
+  --text-secondary: #3b4352;
+  --text-muted: #566174;
+  --text-dim: var(--text-muted);
+  --bg-app: #fdfcfb;
+  --bg-card: #fff;
+  --bg-subtle: #f6f5f3;
+  --bg-hover: #eeebe8;
+  --border-subtle: #eae7e4;
+  --border-strong: #d5d1cb;
+  --control-border: #7c8490;
+  --border-focus: var(--primary);
 
-  /* Crisp Cool-Light SaaS Canvas (Shopify / Sapo / Stripe style) */
-  --bg-app: #f8fafc;
-  --bg-card: #ffffff;
-  --bg-subtle: #f1f5f9;
-  --bg-hover: #e2e8f0;
+  --sidebar-bg: var(--bg-card);
+  --sidebar-border: var(--border-subtle);
+  --sidebar-text: var(--text-secondary);
+  --sidebar-text-strong: var(--text-primary);
+  --sidebar-muted: var(--text-muted);
+  --sidebar-hover: var(--bg-subtle);
+  --sidebar-active-bg: var(--primary-subtle);
+  --sidebar-active-text: var(--primary);
+  --sidebar-active-border: var(--primary-border);
 
-  /* Clean Slate Borders */
-  --border-subtle: #e2e8f0;
-  --border-strong: #cbd5e1;
-  --border-focus: #c2410c;
-
-  /* Light Modern Sidebar Tokens (Gu A — bright, airy, modern) */
-  --sidebar-bg: #ffffff;
-  --sidebar-border: #e2e8f0;
-  --sidebar-text: #334155;
-  --sidebar-text-strong: #0f172a;
-  --sidebar-muted: #64748b;
-  --sidebar-hover: #f1f5f9;
-  --sidebar-active-bg: #fff7ed;
-  --sidebar-active-text: #c2410c;
-  --sidebar-active-border: #fed7aa;
-
-  /* Semantic Status Tokens (Green, Amber, Red Only) */
   --status-ok-bg: #f0fdf4;
-  --status-ok-text: #15803d;
-  --status-ok-border: #bbf7d0;
-
+  --status-ok-text: #166534;
+  --status-ok-border: #408158;
   --status-warn-bg: #fffbeb;
-  --status-warn-text: #b45309;
-  --status-warn-border: #fde68a;
-
+  --status-warn-text: #91400a;
+  --status-warn-border: #ad7435;
   --status-risk-bg: #fef2f2;
-  --status-risk-text: #b91c1c;
-  --status-risk-border: #fecaca;
+  --status-risk-text: #a61b26;
+  --status-risk-border: #ba6069;
+  --status-info-bg: #eef2f6;
+  --status-info-text: #334155;
+  --status-info-border: #788596;
 
-  --status-info-bg: #f8f7f6;
-  --status-info-text: #0c1421;
-  --status-info-border: #eae7e4;
+  /* Okabe–Ito hues with darker amber/green for small marks on a light canvas. */
+  --chart-1: #00569a;
+  --chart-2: #b08000;
+  --chart-3: #008d70;
+  --chart-4: #b76ca3;
+  --chart-5: #913800;
+  --chart-6: #202735;
 
   /* Motion tokens (mirrored in components/ui/motion.ts): enter ease-out, exit ease-in, max 500ms */
   --motion-fast: 120ms;
@@ -126,7 +144,8 @@ body {
   font-family: var(--font-sans);
   background-color: var(--bg-app);
   color: var(--text-primary);
-  font-size: 14px;
+  font-size: var(--console-body);
+  font-weight: var(--console-regular);
   line-height: 1.5;
   margin: 0;
   padding: 0;
@@ -136,12 +155,99 @@ body {
 
 /* Unified B2B SaaS typography hierarchy (clean 1.2 modular rhythm) */
 #shell-content h1 {
+  font-size: var(--console-heading);
+  font-weight: var(--console-bold);
   letter-spacing: -0.015em;
   line-height: 1.3;
 }
 #shell-content h2 {
   letter-spacing: -0.01em;
   line-height: 1.35;
+}
+#shell-content :is(label, .console-label),
+.shell-subnav-tab,
+.shell-nav-link {
+  font-size: var(--console-body);
+  font-weight: var(--console-medium);
+}
+#shell-content :is(input:not([type='checkbox'], [type='radio']), textarea, select) {
+  font-size: var(--console-body);
+  font-weight: var(--console-regular);
+}
+.console-card-title,
+#shell-content .modern-card h2 {
+  font-size: var(--console-card-title);
+  font-weight: var(--console-semibold);
+}
+.console-kpi {
+  font-size: var(--text-kpi);
+  font-weight: var(--console-bold);
+  font-variant-numeric: tabular-nums;
+}
+.console-kpi-grouped {
+  font-size: clamp(1rem, 20cqi, var(--text-kpi));
+}
+.console-kpi > span {
+  font-weight: inherit;
+}
+.console-setup :is(.btn-primary, .btn-secondary) {
+  width: 100%;
+}
+.console-page {
+  width: 100%;
+  max-width: var(--console-page-max-width, 82rem);
+  margin-inline: auto;
+  padding: var(--console-pad);
+}
+.console-page-compact {
+  --console-page-max-width: 48rem;
+}
+.console-stack,
+.console-fill {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.console-stack {
+  gap: var(--console-gap);
+}
+.console-card-pad {
+  padding: var(--console-pad);
+}
+.console-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--spacing) * 2);
+  padding: calc(var(--spacing) * 2) var(--console-pad);
+}
+.console-toolbar + .console-page {
+  padding-top: var(--console-gap);
+}
+.console-empty {
+  display: grid;
+  flex: 1;
+  align-content: center;
+  justify-items: center;
+  gap: calc(var(--spacing) * 2);
+  padding: calc(var(--spacing) * 6) var(--console-pad);
+  text-align: center;
+}
+/* Keep the dashboard empty notice close to the KPI row, regardless of permissions. */
+.role-dashboard-figures > .console-empty {
+  flex: none;
+  align-self: center;
+  width: min(100%, 40rem);
+}
+.console-setup {
+  display: grid;
+  gap: calc(var(--spacing) * 2);
+  margin-top: calc(var(--spacing) * 2);
+}
+@media (min-width: 640px) {
+  .console-setup {
+    grid-template-columns: repeat(2, 1fr);
+  }
 }
 button,
 input,
@@ -167,11 +273,11 @@ th {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #d5d1cb;
+  background: var(--border-strong);
   border-radius: 999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #9da6b8;
+  background: var(--control-border);
 }
 
 @keyframes shipdeFadeIn {
@@ -191,19 +297,127 @@ th {
   }
 }
 
-/* Editorial Auth Brand Panel (subtle warm ambient depth + fine grid, no flat slab) */
+/* Public authentication brand panel */
 .auth-brand-panel {
-  background-color: #0b1120;
+  isolation: isolate;
+  overflow: hidden;
+  background-color: #091722;
   background-image:
-    radial-gradient(640px circle at 85% 15%, rgba(234, 88, 12, 0.22), transparent 60%),
-    radial-gradient(520px circle at 15% 88%, rgba(56, 189, 248, 0.12), transparent 55%),
-    linear-gradient(160deg, #0b1120 0%, #111827 55%, #171c2b 100%);
+    radial-gradient(ellipse at 5% 58%, #0c3e43 0%, transparent 62%),
+    radial-gradient(ellipse at 96% 34%, #462b39 0%, transparent 53%),
+    linear-gradient(155deg, #101d31 0%, #080f1b 84%);
 }
+/* Reset-password still uses the fine grid over the panel. */
 .auth-brand-grid {
   background-image:
     linear-gradient(to right, rgba(255, 255, 255, 0.04) 1px, transparent 1px),
     linear-gradient(to bottom, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
   background-size: 36px 36px;
+}
+.auth-brand-accent {
+  color: #ffc58a;
+}
+.auth-brand-stage {
+  aspect-ratio: 8 / 5;
+}
+/* Static poster: the default, and the only image whenever the live scene is not allowed. */
+.auth-brand-poster {
+  position: absolute;
+  inset: 0;
+  background: url('/auth/parcel-3d.webp') center / contain no-repeat;
+  transition: opacity 0.4s ease;
+}
+.auth-brand-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  transition: opacity 0.4s ease;
+}
+.auth-brand-stage[data-scene='live'] .auth-brand-canvas {
+  opacity: 1;
+}
+.auth-brand-stage[data-scene='live'] .auth-brand-poster {
+  opacity: 0;
+}
+.auth-brand-stage::before {
+  position: absolute;
+  inset: -16% -12% -12%;
+  z-index: -1;
+  background:
+    radial-gradient(ellipse at 52% 53%, #ff8b4a55 0%, transparent 52%),
+    radial-gradient(ellipse at 68% 70%, #52d4c334 0%, transparent 51%);
+  mask-image: radial-gradient(ellipse closest-side, black 40%, transparent);
+  content: '';
+}
+.auth-brand-stage::after {
+  position: absolute;
+  inset: 4% -4% 0;
+  z-index: -2;
+  background: radial-gradient(circle, #a1edee4a 0.8px, transparent 1px) 0 0 / 17px 17px;
+  mask-image: radial-gradient(ellipse closest-side, black 36%, transparent);
+  content: '';
+}
+.auth-route-stop {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  border: 1px solid #cceaff36;
+  border-radius: 0.85rem;
+  padding: 0.58rem 0.75rem;
+  background: #102332ed;
+  box-shadow: 0 12px 24px #0005;
+  color: #f4f9fc;
+  font-size: clamp(0.7rem, 1vw, 0.9rem);
+  font-weight: 600;
+}
+.auth-route-stop svg {
+  flex: none;
+  width: 1.125rem;
+  height: 1.125rem;
+  color: #83ecd5;
+}
+.auth-route-pickup {
+  top: 24%;
+  inset-inline-start: 1%;
+}
+.auth-route-transit {
+  top: 18%;
+  inset-inline-end: 0;
+  border-color: #ffc58a78;
+}
+.auth-route-transit svg {
+  color: #ffc58a;
+}
+.auth-route-delivered {
+  bottom: 19%;
+  inset-inline-end: 2%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .auth-route-stop {
+    animation: auth-rise 0.65s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+  .auth-route-transit {
+    animation-delay: 0.2s;
+  }
+  .auth-route-delivered {
+    animation-delay: 0.4s;
+  }
+}
+@keyframes auth-rise {
+  from {
+    opacity: 0;
+    transform: translateY(0.75rem);
+  }
+}
+
+/* Sign-in card rise; reduced motion shows the card in place. */
+@media (prefers-reduced-motion: no-preference) {
+  .auth-card {
+    animation: auth-rise 0.42s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
 }
 .auth-form-pane {
   background-color: #f6f5f2;
@@ -214,7 +428,7 @@ th {
 
 /* Card Primitive */
 .modern-card {
-  background: #ffffff;
+  background: var(--bg-card);
   border: 1px solid var(--border-subtle);
   box-shadow:
     0 1px 3px 0 rgba(15, 23, 42, 0.05),
@@ -234,9 +448,9 @@ th {
 /* Button Primitives (Min 40px touch targets, 14px text) */
 .btn-primary {
   background-color: var(--primary);
-  color: #ffffff;
-  font-weight: 600;
-  font-size: 14px;
+  color: var(--bg-card);
+  font-weight: var(--console-semibold);
+  font-size: var(--console-body);
   border: 1px solid transparent;
   transition:
     background-color 0.16s ease,
@@ -259,10 +473,10 @@ th {
 }
 
 .btn-secondary {
-  background-color: #ffffff;
+  background-color: var(--bg-card);
   color: var(--text-primary);
-  font-weight: 600;
-  font-size: 14px;
+  font-weight: var(--console-medium);
+  font-size: var(--console-body);
   border: 1px solid var(--border-subtle);
   transition:
     background-color 0.16s ease,
@@ -285,10 +499,10 @@ th {
 }
 
 .btn-danger {
-  background-color: #ffffff;
+  background-color: var(--bg-card);
   color: var(--status-risk-text);
-  font-weight: 600;
-  font-size: 14px;
+  font-weight: var(--console-semibold);
+  font-size: var(--console-body);
   border: 1px solid var(--status-risk-border);
   transition: all 0.15s ease-in-out;
   cursor: pointer;
@@ -300,9 +514,9 @@ th {
 /* Modern Accessible Input Control (alias .input for feature forms) */
 .modern-input,
 .input {
-  background-color: #ffffff;
-  border: 1px solid #94a3b8;
-  font-size: 14px;
+  background-color: var(--bg-card);
+  border: 1px solid var(--control-border);
+  font-size: var(--console-body);
   color: var(--text-primary);
   transition:
     border-color 0.15s ease,
@@ -312,44 +526,44 @@ th {
 .input[aria-invalid='true'] {
   border-color: var(--status-risk-text);
 }
+:where(input, textarea)::placeholder {
+  color: var(--text-muted);
+}
 .modern-input:focus,
 .input:focus {
-  outline: 2px solid transparent;
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
   border-color: var(--border-focus);
   box-shadow: 0 0 0 3px rgba(194, 56, 7, 0.16);
 }
 
-/* Semantic Badges */
+/* Shared list badges retain a text label for every tone. */
+:is(.badge-ok, .badge-warn, .badge-risk, .badge-info) {
+  font-size: var(--text-meta);
+  font-weight: var(--console-medium);
+  background: var(--badge-bg);
+  color: var(--badge-text);
+  border: 1px solid var(--badge-border);
+}
 .badge-ok {
-  font-size: 12px;
-  font-weight: 600;
-  background-color: var(--status-ok-bg);
-  color: var(--status-ok-text);
-  border: 1px solid var(--status-ok-border);
+  --badge-bg: var(--status-ok-bg);
+  --badge-text: var(--status-ok-text);
+  --badge-border: var(--status-ok-border);
 }
-
 .badge-warn {
-  font-size: 12px;
-  font-weight: 600;
-  background-color: var(--status-warn-bg);
-  color: var(--status-warn-text);
-  border: 1px solid var(--status-warn-border);
+  --badge-bg: var(--status-warn-bg);
+  --badge-text: var(--status-warn-text);
+  --badge-border: var(--status-warn-border);
 }
-
 .badge-risk {
-  font-size: 12px;
-  font-weight: 600;
-  background-color: var(--status-risk-bg);
-  color: var(--status-risk-text);
-  border: 1px solid var(--status-risk-border);
+  --badge-bg: var(--status-risk-bg);
+  --badge-text: var(--status-risk-text);
+  --badge-border: var(--status-risk-border);
 }
-
 .badge-info {
-  font-size: 12px;
-  font-weight: 600;
-  background-color: var(--status-info-bg);
-  color: var(--status-info-text);
-  border: 1px solid var(--status-info-border);
+  --badge-bg: var(--status-info-bg);
+  --badge-text: var(--status-info-text);
+  --badge-border: var(--status-info-border);
 }
 
 /* Modern Data Table & Unified Shell Table Grid */
@@ -362,10 +576,10 @@ th {
 }
 .modern-table th,
 #shell-content table thead th {
-  background-color: #f1f5f9;
-  color: #334155;
-  font-weight: 600;
-  font-size: 12.5px;
+  background-color: var(--bg-subtle);
+  color: var(--status-info-text);
+  font-weight: var(--console-medium);
+  font-size: var(--text-meta);
   text-transform: none;
   letter-spacing: 0;
   border-bottom: 1px solid var(--border-strong);
@@ -379,7 +593,7 @@ th {
 .modern-table td,
 #shell-content table tbody td {
   border-bottom: 1px solid var(--border-subtle);
-  border-right: 1px solid #eef2f6;
+  border-right: 1px solid var(--status-info-bg);
   color: var(--text-primary);
   vertical-align: middle;
 }
@@ -393,11 +607,11 @@ th {
 }
 .modern-table tbody tr:nth-child(even),
 #shell-content table tbody tr:nth-child(even) {
-  background-color: #fafbfc;
+  background-color: var(--bg-app);
 }
 .modern-table tbody tr:hover,
 #shell-content table tbody tr:hover {
-  background-color: #fff7ed;
+  background-color: var(--primary-subtle);
 }
 
 /* Geometry of the shared controls sits in the components layer, so a screen's spacing and
@@ -477,7 +691,7 @@ button[title$='chép mã']::before {
   font-family: var(--font-mono);
   font-weight: 600;
   color: var(--text-primary);
-  background-color: #f6f5f3;
+  background-color: var(--bg-subtle);
   padding: 3px 8px;
   border-radius: 6px;
   border: 1px solid var(--border-subtle);
@@ -523,6 +737,12 @@ button[title$='chép mã']::before {
   clip-path: inset(50%);
   white-space: nowrap;
 }
+.shell-inset:has(.console-page),
+#shell-content:has(.console-page) {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
 .shell-inset {
   flex: 1;
   min-width: 0;
@@ -538,7 +758,7 @@ button[title$='chép mã']::before {
   padding: 8px 20px;
   border-bottom: 1px solid var(--border-subtle);
   background: var(--bg-card);
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  color: var(--text-primary);
 }
 .shell-brand {
   display: flex;
@@ -557,7 +777,7 @@ button[title$='chép mã']::before {
   height: 32px;
   flex-shrink: 0;
   border-radius: 8px;
-  color: #ffffff;
+  color: var(--bg-card);
   background: var(--primary);
 }
 .shell-sidebar-content {
@@ -568,8 +788,8 @@ button[title$='chép mã']::before {
 }
 .shell-group-label {
   padding: 6px 10px;
-  font-size: 11px;
-  font-weight: 700;
+  font-size: var(--text-meta);
+  font-weight: var(--console-medium);
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--sidebar-muted);
@@ -581,8 +801,8 @@ button[title$='chép mã']::before {
   width: 100%;
   padding: 6px 10px;
   border-radius: 6px;
-  font-size: 11px;
-  font-weight: 700;
+  font-size: var(--text-meta);
+  font-weight: var(--console-medium);
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--sidebar-muted);
@@ -601,8 +821,8 @@ button[title$='chép mã']::before {
   gap: 6px;
 }
 .shell-group-count {
-  font-size: 10px;
-  font-weight: 600;
+  font-size: var(--text-meta);
+  font-weight: var(--console-medium);
   padding: 1px 6px;
   border-radius: 999px;
   background: var(--sidebar-hover);
@@ -622,8 +842,6 @@ button[title$='chép mã']::before {
   min-height: 38px;
   padding: 7px 10px;
   border-radius: 8px;
-  font-size: 13.5px;
-  font-weight: 500;
   text-align: left;
   transition:
     background-color 0.15s ease,
@@ -643,20 +861,28 @@ button[title$='chép mã']::before {
   color: var(--sidebar-active-text);
   background: var(--sidebar-active-bg);
   border: 1px solid var(--sidebar-active-border);
-  font-weight: 600;
 }
 .shell-subnav {
+  display: flex;
+  align-items: center;
+  gap: var(--console-gap);
   background: var(--bg-card);
   border-bottom: 1px solid var(--border-subtle);
-  padding: 0 20px;
+  padding: 0 var(--console-pad);
 }
 .shell-subnav-list {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
   gap: 4px;
 }
+.shell-subnav-list .shell-subnav-tab:focus-visible {
+  outline-offset: -3px;
+}
 .shell-subnav-more {
+  flex: none;
   position: relative;
 }
 .shell-subnav-more summary {
@@ -682,7 +908,6 @@ button[title$='chép mã']::before {
 }
 .shell-subnav-popover .shell-nav-link {
   color: var(--text-primary);
-  font-size: 13px;
   min-height: 36px;
 }
 .shell-subnav-popover .shell-nav-link:hover {
@@ -693,8 +918,6 @@ button[title$='chép mã']::before {
   align-items: center;
   gap: 6px;
   padding: 11px 12px;
-  font-size: 13px;
-  font-weight: 500;
   color: var(--text-secondary);
   border-bottom: 2px solid transparent;
   white-space: nowrap;
@@ -708,10 +931,9 @@ button[title$='chép mã']::before {
 .shell-subnav-tab[aria-current='page'] {
   color: var(--sidebar-active-text);
   border-bottom-color: var(--primary);
-  font-weight: 600;
 }
 #shell-content > main {
-  max-width: 82rem;
+  max-width: var(--console-page-max-width, 82rem);
   width: 100%;
   margin-inline: auto;
 }
@@ -725,7 +947,6 @@ button[title$='chép mã']::before {
 .shell-nav-link[aria-current='page'] {
   color: var(--primary);
   background: var(--primary-subtle);
-  font-weight: 600;
 }
 .shell-nav-label {
   overflow: hidden;
@@ -744,6 +965,10 @@ button[title$='chép mã']::before {
   cursor: pointer;
 }
 @media (max-width: 640px), (pointer: coarse) {
+  .shell-nav-link,
+  .shell-subnav-tab,
+  .shell-subnav-popover .shell-nav-link,
+  .console-chip,
   .shell-icon-button {
     min-height: 44px;
     min-width: 44px;
@@ -857,5 +1082,211 @@ button[title$='chép mã']::before {
   }
   #shell-content {
     overflow-x: auto;
+  }
+}
+
+:is(.shell-sidebar, .shell-mobile-nav) .shell-nav-link[aria-current='page'] {
+  position: relative;
+}
+:is(.shell-sidebar, .shell-mobile-nav) .shell-nav-link[aria-current='page']::before {
+  content: '';
+  position: absolute;
+  inset: 20% auto 20% 0;
+  width: 3px;
+  border-radius: 3px;
+  background: currentColor;
+}
+.badge-urgent::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.kpi-tile {
+  position: relative;
+  overflow: hidden;
+}
+.kpi-accent {
+  background-image: var(--brand-gradient);
+  background-repeat: no-repeat;
+  background-size: 100% 4px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :is(.shell-sidebar, .shell-mobile-nav) .shell-nav-link[aria-current='page']::before {
+    animation: nav-indicator var(--motion-base) var(--ease-out);
+  }
+  .badge-urgent::before,
+  .urgent-dot {
+    animation: urgent-dot var(--motion-base) var(--ease-out) 2;
+  }
+  .kpi-intro .kpi-tile::after {
+    content: '';
+    pointer-events: none;
+    position: absolute;
+    inset: 0;
+    background: var(--brand-gradient);
+    opacity: 0;
+    animation: kpi-shimmer var(--motion-slow) var(--ease-out);
+  }
+  :is(a, button):is(.modern-card, .kpi-tile) {
+    transition: transform var(--motion-fast) var(--ease-in);
+  }
+  :is(a, button):is(.modern-card, .kpi-tile):hover {
+    transform: translateY(-2px);
+    transition-timing-function: var(--ease-out);
+  }
+  .success-check path {
+    stroke-dasharray: 64;
+    animation: draw-check var(--motion-base) var(--ease-out);
+  }
+}
+@keyframes nav-indicator {
+  from {
+    transform: scaleY(0.2);
+  }
+}
+@keyframes urgent-dot {
+  50% {
+    opacity: 0.55;
+    transform: scale(0.8);
+  }
+}
+@keyframes kpi-shimmer {
+  from {
+    transform: translateX(-100%);
+    opacity: 0.28;
+  }
+  to {
+    transform: translateX(100%);
+    opacity: 0;
+  }
+}
+@keyframes draw-check {
+  from {
+    stroke-dashoffset: 64;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* Sign-in stage: warm glow + faint dot grid so the form side echoes the brand panel.
+   The card keeps its solid surface for AA text contrast. Brand values fall back to literals
+   until the console colour tokens land. */
+.auth-stage {
+  background:
+    radial-gradient(
+      55% 45% at 88% 8%,
+      color-mix(in oklab, var(--brand-200, #fdddd0) 60%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      45% 40% at 8% 96%,
+      color-mix(in oklab, #0c3e43 16%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      circle at 1px 1px,
+      color-mix(in oklab, var(--text-primary) 10%, transparent) 1px,
+      transparent 0
+    )
+    0 0 / 22px 22px,
+    var(--bg-app);
+}
+.auth-card {
+  box-shadow:
+    0 28px 60px -28px color-mix(in oklab, var(--brand-700, #c23807) 40%, transparent),
+    0 2px 6px rgb(12 20 33 / 0.06);
+}
+.auth-card::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 4px;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    var(--brand-500, #ef6a34),
+    var(--brand-700, #c23807) 55%,
+    #0f766e
+  );
+}
+
+/* Sign-in stage motion: two drifting light blobs and a slowly turning glow ring behind the card.
+   Transform/opacity only (the blur is painted once, then the layer moves on the compositor);
+   everything is static under reduced motion. */
+.auth-blob {
+  position: absolute;
+  z-index: -1;
+  width: 26rem;
+  aspect-ratio: 1;
+  border-radius: 9999px;
+  pointer-events: none;
+  filter: blur(40px);
+  opacity: 0.55;
+}
+.auth-blob-a {
+  top: -6rem;
+  right: -6rem;
+  background: radial-gradient(circle, var(--brand-300, #ffb592), transparent 65%);
+}
+.auth-blob-b {
+  bottom: -8rem;
+  left: -6rem;
+  background: radial-gradient(
+    circle,
+    color-mix(in oklab, #14b8a6 45%, transparent),
+    transparent 65%
+  );
+}
+.auth-card-wrap::before {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  z-index: -1;
+  border-radius: 1.1rem;
+  pointer-events: none;
+  background: conic-gradient(
+    from 0deg,
+    var(--brand-500, #ef6a34),
+    #14b8a6,
+    var(--brand-300, #ffb592),
+    var(--brand-700, #c23807),
+    var(--brand-500, #ef6a34)
+  );
+  filter: blur(14px);
+  opacity: 0.35;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .auth-blob-a {
+    animation: auth-drift-a 18s ease-in-out infinite alternate;
+  }
+  .auth-blob-b {
+    animation: auth-drift-b 22s ease-in-out infinite alternate;
+  }
+  .auth-card-wrap::before {
+    animation: auth-glow 6s ease-in-out infinite alternate;
+  }
+}
+@keyframes auth-drift-a {
+  to {
+    transform: translate3d(-5rem, 4rem, 0) scale(1.1);
+  }
+}
+@keyframes auth-drift-b {
+  to {
+    transform: translate3d(6rem, -3rem, 0) scale(0.95);
+  }
+}
+@keyframes auth-glow {
+  from {
+    opacity: 0.22;
+    transform: scale(0.99);
+  }
+  to {
+    opacity: 0.45;
+    transform: scale(1.015);
   }
 }
