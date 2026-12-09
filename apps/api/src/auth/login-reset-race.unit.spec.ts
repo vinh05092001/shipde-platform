@@ -52,8 +52,10 @@ function service(
   const challenges: Challenge[] = [];
   const tx = {
     $queryRaw: async (strings: TemplateStringsArray) => {
-      locks.push(strings.join('?'));
-      if (strings.join('?').includes('FROM merchants')) return [user.merchant];
+      const sql = strings.join('?');
+      locks.push(sql);
+      // The shop lifecycle lock reads only the merchant; the MFA policy lock joins the user.
+      if (sql.includes('FROM merchants') && !sql.includes('FROM users')) return [user.merchant];
       return lockedRow ? [lockedRow] : [];
     },
     user: {
@@ -177,7 +179,8 @@ it('locks the user row and creates the session in the same transaction', async (
   assert.deepEqual(s.inside, ['session']);
   assert.deepEqual(s.outside, []);
   assert.match(s.locks[0], /FROM merchants[\s\S]*FOR SHARE/);
-  assert.match(s.locks[1], /FROM users[\s\S]*FOR UPDATE/);
+  assert.doesNotMatch(s.locks[0], /FROM users/);
+  assert.match(s.locks[1], /FROM merchants[\s\S]*FOR SHARE[\s\S]*FROM users[\s\S]*FOR UPDATE/);
 });
 
 it('refuses when the password changed after it was verified', async () => {
