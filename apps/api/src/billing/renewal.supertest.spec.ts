@@ -6,7 +6,7 @@ import { resolve } from 'node:path';
 import { test } from 'node:test';
 import { Test } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import type { RoleEnum } from '@prisma/client';
+import { Prisma, type RoleEnum } from '@prisma/client';
 import request from 'supertest';
 import { resolveAccessTokenSecret, signAccessToken } from '../auth/token.util';
 import { applyBodyParsers } from '../body-parsers';
@@ -653,13 +653,9 @@ test('shop checkout, concurrent bank delivery, isolation, reconciliation and exp
       .$transaction(
         async (tx) => {
           await tx.merchant.create({ data: { id: legacy, name: 'Renewal fixture', code: legacy } });
-          await tx.$executeRawUnsafe('DROP INDEX billing_payment_intents_one_pending_per_shop');
-          await tx.$executeRawUnsafe(
-            'ALTER TABLE billing_payment_intents DROP CONSTRAINT billing_payment_intents_status_check'
-          );
-          await tx.$executeRawUnsafe(
-            "ALTER TABLE billing_payment_intents ADD CONSTRAINT billing_payment_intents_status_check CHECK (status IN ('PENDING','PAID','EXPIRED','MISMATCH','REVIEW','SUPERSEDED'))"
-          );
+          await tx.$executeRaw`DROP INDEX billing_payment_intents_one_pending_per_shop`;
+          await tx.$executeRaw`ALTER TABLE billing_payment_intents DROP CONSTRAINT billing_payment_intents_status_check`;
+          await tx.$executeRaw`ALTER TABLE billing_payment_intents ADD CONSTRAINT billing_payment_intents_status_check CHECK (status IN ('PENDING','PAID','EXPIRED','MISMATCH','REVIEW','SUPERSEDED'))`;
           const tiedAt = new Date();
           for (const status of ['PENDING', 'PENDING', 'SUPERSEDED'])
             await tx.paymentIntent.create({
@@ -680,7 +676,7 @@ test('shop checkout, concurrent bank delivery, isolation, reconciliation and exp
             .split(';')
             .map((part) => part.trim())
             .filter(Boolean))
-            await tx.$executeRawUnsafe(statement);
+            await tx.$executeRaw(Prisma.raw(statement));
           const converted = await tx.paymentIntent.findMany({
             where: { merchant_id: legacy, status: 'EXPIRED' },
           });
