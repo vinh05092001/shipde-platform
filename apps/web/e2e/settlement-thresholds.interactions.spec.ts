@@ -207,7 +207,7 @@ test('the version filter is kept in the URL and restored by Back and Forward', a
   await expect(page).toHaveURL(/\/reconciliation\/settlement-thresholds$/);
   await page.getByRole('button', { name: 'Lọc phiên bản' }).click();
   await expect(page.getByText('HĐ GHN 2026 Điều 4.1')).toBeVisible();
-  await expect(page).toHaveURL(new RegExp(`\?carrier_account_id=${ACCOUNT_ID}$`));
+  await expect(page).toHaveURL(new RegExp(`\\?carrier_account_id=${ACCOUNT_ID}$`));
   await page.goBack();
   await expect(page.getByTestId('thresholds-empty')).toBeVisible();
   await expect(filter).toHaveValue('');
@@ -278,5 +278,5 @@ test('a version filter answered only after a retry is still written to the URL',
   await page.getByRole('button', { name: 'Lọc phiên bản' }).click();
   await page.getByRole('button', { name: /Thử lại/ }).click();
   await expect(page.getByText('HĐ GHN 2026 Điều 4.1')).toBeVisible();
-  await expect(page).toHaveURL(new RegExp(`\?carrier_account_id=${ACCOUNT_ID}$`));
+  await expect(page).toHaveURL(new RegExp(`\\?carrier_account_id=${ACCOUNT_ID}$`));
 });
