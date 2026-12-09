@@ -13,7 +13,7 @@
 | Pull Request | Login implementation [#124](https://github.com/vinh05092001/shipde-platform/pull/124), trusted-proxy follow-up [#245](https://github.com/vinh05092001/shipde-platform/pull/245) |
 | Difficulty | `L1` |
 | Reuse Decision | `IN_REPO` |
-| Allowed paths | `docs/product-spec/work-items/FEAT-AUTH-03.md`; verification fail-closed slice (09/12): `apps/api/src/auth/auth.module.ts`, `apps/api/src/auth/auth.service.ts`, `apps/api/src/auth/default-verification-adapter.ts`, `apps/api/src/auth/verification-provider.unit.spec.ts`, `apps/api/src/health/health.service.ts`, `apps/api/test-manifest/020-auth-session.txt`, `.env.example`, `infra/prod/README.md` |
+| Allowed paths | `docs/product-spec/work-items/FEAT-AUTH-03.md`; verification fail-closed slice (09/12): `apps/api/src/auth/auth.module.ts`, `apps/api/src/auth/auth.service.ts`, `apps/api/src/auth/default-verification-adapter.ts`, `apps/api/src/auth/verification-provider.unit.spec.ts`, `apps/api/src/health/health.service.ts`, `apps/api/test-manifest/020-auth-session.txt`, `infra/prod/README.md` |
 
 ## WHERE
 
