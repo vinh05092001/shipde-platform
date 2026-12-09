@@ -44,6 +44,12 @@ import {
   type RoleConfiguration,
   type ShellProfile,
 } from './navigation';
+import {
+  entitlementsOf,
+  ShopEntitlementsContext,
+  UNKNOWN_ENTITLEMENTS,
+  type ShopEntitlements,
+} from '@/features/shop-entitlements/shop-entitlements';
 
 export const ShellTargets = React.createContext<readonly NavTarget[]>([]);
 export const ShellPermissions = React.createContext<readonly string[] | null>(null);
@@ -534,6 +540,8 @@ export function AppShell({
     permissions: string[];
     targets: NavTarget[];
     role?: string;
+    /** FEAT-ADM-06: the shop's capabilities and reached limits from the same `/me` answer. */
+    entitlements?: ShopEntitlements;
     error?: 'forbidden' | 'error';
     setupOnly?: boolean;
     retrying?: boolean;
@@ -600,12 +608,14 @@ export function AppShell({
         const roles = (await rolesResponse.json()).data.roles as RoleConfiguration[];
         if (!Array.isArray(roles) || !profile?.role) throw new Error('Invalid navigation response');
         const permissions = resolveRolePermissions(profile, roles);
+        const entitlements = entitlementsOf(profile);
         if (!abort.signal.aborted)
           setNavigation({
             token,
             permissions,
-            targets: getNavigation(permissions, profile.role),
+            targets: getNavigation(permissions, profile.role, entitlements.capabilities),
             role: profile.role,
+            entitlements,
           });
       } catch {
         if (!abort.signal.aborted)
@@ -696,7 +706,13 @@ export function AppShell({
           >
             <ShellTargets.Provider value={navigation.token === token ? navigation.targets : []}>
               <ShellConfirmedRole.Provider value={confirmedRole}>
-                {children}
+                <ShopEntitlementsContext.Provider
+                  value={
+                    (navigation.token === token && navigation.entitlements) || UNKNOWN_ENTITLEMENTS
+                  }
+                >
+                  {children}
+                </ShopEntitlementsContext.Provider>
               </ShellConfirmedRole.Provider>
             </ShellTargets.Provider>
           </ShellPermissions.Provider>

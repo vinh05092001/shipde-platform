@@ -42,6 +42,8 @@ import {
   ALLOWED_WAREHOUSE_PAPER_SIZES,
   ALLOWED_WAREHOUSE_DPIS,
 } from '@shipde/contracts';
+import { useLimitMessage } from '@/features/shop-entitlements/shop-entitlements';
+import { LimitNotice } from '@/features/shop-entitlements/LimitNotice';
 
 export interface WarehouseManagementViewProps {
   warehouses?: Warehouse[];
@@ -96,6 +98,8 @@ export function WarehouseManagementView({
   serverList,
   renderFields,
 }: WarehouseManagementViewProps) {
+  // FEAT-ADM-06: a reached warehouse limit disables creating; editing and status stay available.
+  const limitMsg = useLimitMessage('max_warehouses');
   // Filter & Search states
   const [localStatusFilter, setStatusFilter] = useState<'ALL' | 'active' | 'inactive'>('ALL');
   const statusFilter = serverList ? serverList.status : localStatusFilter;
@@ -679,6 +683,8 @@ export function WarehouseManagementView({
               type="button"
               onClick={handleOpenCreate}
               data-testid="create-warehouse-button"
+              disabled={!!limitMsg}
+              aria-describedby={limitMsg ? 'shop-limit-max_warehouses' : undefined}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold bg-orange-700 hover:bg-orange-800 text-white rounded-xl shadow-xs transition cursor-pointer"
             >
               <Plus className="w-4 h-4" />
@@ -687,6 +693,7 @@ export function WarehouseManagementView({
           )}
         </div>
       </div>
+      {canEdit && <LimitNotice limitKey="max_warehouses" message={limitMsg} />}
 
       {/* Search & Filter Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-3.5 rounded-2xl border border-slate-200/80 shadow-xs">
@@ -778,6 +785,7 @@ export function WarehouseManagementView({
               type="button"
               onClick={handleOpenCreate}
               data-testid="empty-create-warehouse-button"
+              disabled={!!limitMsg}
               className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold bg-orange-700 hover:bg-orange-800 text-white rounded-xl shadow-xs transition cursor-pointer"
             >
               <Plus className="w-4 h-4" />
