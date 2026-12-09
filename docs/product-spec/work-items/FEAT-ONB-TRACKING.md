@@ -49,4 +49,3 @@ The UI wave reached the integration preview only. This branch re-applies it on f
 | `WaybillTrackingPanel.tsx` against #1388 (FEAT-TRK-04) | The status-first layout keeps #1388's field marks: a rejected lookup marks the named field (`waybill-code-input`, or `waybill-carrier-select` for an unknown carrier) with `aria-invalid` and `aria-describedby="waybill-form-error"`, focuses it, and typing clears it. The #1388 test follows the new button name "Tra vận đơn". |
 
 Delivery order 414 (413 went to FEAT-ADM-04 in #1405). The register `feature_id` is empty because FEAT-ONB-01 already owns its feature row.
-
