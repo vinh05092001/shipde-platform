@@ -162,6 +162,22 @@ export function isMfaRequiredRole(role: RoleEnum | string | null | undefined): b
   return role === RoleEnum.OWNER || role === RoleEnum.PLATFORM_ADMIN;
 }
 
+/**
+ * FEAT-ADM-07 D6: a user without an ACTIVE factor must enroll when the role requires MFA, the
+ * shop requires it for all staff, or an administrator reset the user's MFA. Login applies it to
+ * the locked policy row; `/auth/mfa/status` applies it to a plain read.
+ */
+export function isMfaEnrollmentRequired(
+  role: RoleEnum | string | null | undefined,
+  policy: { require_mfa_all_staff: boolean; mfa_enrollment_required_at: Date | null } | null
+): boolean {
+  return (
+    isMfaRequiredRole(role) ||
+    policy?.require_mfa_all_staff === true ||
+    (policy?.mfa_enrollment_required_at ?? null) !== null
+  );
+}
+
 export interface CanonicalFieldError {
   field: string;
   code: string;
@@ -2289,11 +2305,7 @@ export class AuthService {
         return this.issueMfaLoginChallenge(user, activeFactor.id, correlationId, primary, tx);
       }
       // OWNER and PLATFORM_ADMIN never get a session without MFA (AC-AUTH-05-12).
-      if (
-        isMfaRequiredRole(user.role) ||
-        policy.require_mfa_all_staff ||
-        policy.mfa_enrollment_required_at
-      ) {
+      if (isMfaEnrollmentRequired(user.role, policy)) {
         this.throwMfaEnrollmentRequired(user);
       }
 
@@ -2547,7 +2559,12 @@ export class AuthService {
   /**
    * GET /auth/mfa/status (API-AUTH-MFA-STATUS, FEAT-AUTH-05)
    */
-  async getMfaStatus(userId: string, merchantId: string, role?: string, correlationId?: string) {
+  async getMfaStatus(
+    userId: string,
+    merchantId: string | null,
+    role?: string,
+    correlationId?: string
+  ) {
     const factor = await this.prisma.mfaFactor.findFirst({
       where: { user_id: userId, status: { in: ['ACTIVE', 'PENDING', 'RESET'] } },
       orderBy: { created_at: 'desc' },
@@ -2575,7 +2592,21 @@ export class AuthService {
       });
     }
 
-    const isRequired = isMfaRequiredRole(role);
+    // Same rule as login (FEAT-ADM-07 D6), read from the session's own user and shop.
+    const user = await this.prisma.user.findFirst({
+      where: { id: userId, merchant_id: merchantId ?? null },
+      select: {
+        mfa_enrollment_required_at: true,
+        merchant: { select: { require_mfa_all_staff: true } },
+      },
+    });
+    const isRequired = isMfaEnrollmentRequired(
+      role,
+      user && {
+        require_mfa_all_staff: user.merchant?.require_mfa_all_staff ?? false,
+        mfa_enrollment_required_at: user.mfa_enrollment_required_at,
+      }
+    );
 
     return {
       data: {

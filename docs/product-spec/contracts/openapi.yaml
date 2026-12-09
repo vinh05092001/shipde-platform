@@ -8431,22 +8431,32 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
-  /billing/adjustments:
+  /admin/shops/{merchant_id}/billing/adjustments:
     post:
-      tags: [Billing]
+      tags: [Admin]
       operationId: adjustBillableEvent
-      summary: Waive or reinstate one billed waybill, once per Idempotency-Key
+      summary: Waive or reinstate one billed waybill of a shop, once per Idempotency-Key
       description: >-
-        FEAT-BIL-02 A2. Requires reconciliation:run_review_audit and a shop-wide writer (the system
-        Owner, or grants on every branch and every warehouse); anyone else gets 403 before the body
-        is validated. A charge's net units stay 0 or 1: a WAIVER needs an unwaived charge and a
-        REINSTATEMENT a waived one (409 INVALID_STATE_TRANSITION otherwise). The same
-        Idempotency-Key and request return the stored adjustment with 200; the same key with another
-        request is 409 IDEMPOTENCY_CONFLICT. A charge outside the session shop is 404. GOODWILL is
-        not a shop reason (400). Each new adjustment writes one BILLING_ADJUSTED audit row and
+        FEAT-BIL-02 A2, moved here by review-0912 P1-4 (the shop route POST /billing/adjustments
+        is removed, so a shop cannot waive its own usage charges; shops keep reading adjustments
+        on the usage statement). Only an active PLATFORM_ADMIN user without a shop, on a session
+        that passed MFA, re-checked with its session locked in the writing transaction; anyone
+        else gets 401 or 403 (403 MFA_REQUIRED for a password-only admin session) before the body
+        is validated. A charge's net units stay 0 or 1: a WAIVER needs an unwaived charge and
+        a REINSTATEMENT a waived one (409 INVALID_STATE_TRANSITION otherwise). The same
+        Idempotency-Key and request (note included) return the stored adjustment with 200; the
+        same key with another request is 409 IDEMPOTENCY_CONFLICT. A charge outside the path shop,
+        or a malformed shop id, is 404. Each new adjustment writes one BILLING_ADJUSTED audit row
+        in the shop's log (the operator as actor, the note as reason) in the same transaction, and
         appears in the usage statement of the month it was made. Responses are Cache-Control
         private, no-store.
       parameters:
+        - name: merchant_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
         - name: Idempotency-Key
           in: header
           required: true
@@ -28504,7 +28514,7 @@ components:
     BillingAdjustmentRequest:
       type: object
       additionalProperties: false
-      required: [billable_event_id, kind, reason_code]
+      required: [billable_event_id, kind, reason_code, note]
       properties:
         billable_event_id:
           type: string
@@ -28514,7 +28524,16 @@ components:
           enum: [WAIVER, REINSTATEMENT]
         reason_code:
           type: string
-          enum: [AUDIT_REVERSED, DUPLICATE_WAYBILL, CORRECTION]
+          enum: [AUDIT_REVERSED, DUPLICATE_WAYBILL, CORRECTION, GOODWILL]
+        note:
+          type: string
+          minLength: 10
+          maxLength: 500
+          description: >-
+            The operator's explanation, trimmed, 10 to 500 characters (Unicode code points)
+            without control characters; stored as the audit row's reason. A note that looks like a
+            credential (a bearer token, a password, secret, token or API key value, or a URI with
+            credentials) is refused with 400 VALIDATION_ERROR on note and never stored.
     BillingAdjustment:
       type: object
       additionalProperties: false
