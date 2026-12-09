@@ -35,6 +35,36 @@ bun infra/prod/verify-edge.mjs
 - Set `TRUST_PROXY_HOPS=1` for API traffic arriving through this single directly connected edge. On the private admin bridge hop, Next calls the private Nest upstream directly. Revisit `TRUST_PROXY_HOPS` whenever an ingress or CDN adds another hop.
 - Caddy actively probes `API_UPSTREAM` at `/health/ready` every `2s` (`1s` timeout, expecting `200`). When the probe fails, API traffic receives `503` with `Cache-Control: no-store` without forwarding to API, even while `/health/live` stays `200`. A passing `/health/ready` probe restores admission. Because Caddy may treat an upstream as available before its first cold-start probe completes, preflight `/health/ready` directly before admitting traffic until a startup admission gate is added.
 
+## Prebuild list and search indexes on large PostgreSQL tables
+
+Before deploying `20261209160000_feat_com_12_query_indexes`, connect to the application database as the table owner with the application's schema search path. Install the PostgreSQL contrib package for the server version if `pg_trgm` is unavailable. In a psql session with autocommit enabled, run each statement separately so writes can continue during index builds.
+
+```sql
+\set ON_ERROR_STOP on
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+CREATE INDEX CONCURRENTLY IF NOT EXISTS shipments_merchant_id_created_at_id_idx
+    ON shipments (merchant_id, created_at DESC, id DESC);
+CREATE INDEX CONCURRENTLY IF NOT EXISTS shipments_order_id_idx ON shipments (order_id);
+CREATE INDEX CONCURRENTLY IF NOT EXISTS orders_merchant_id_recipient_phone_idx
+    ON orders (merchant_id, recipient_phone);
+CREATE INDEX CONCURRENTLY IF NOT EXISTS orders_search_trgm_idx
+    ON orders USING gin (recipient_name gin_trgm_ops, order_code gin_trgm_ops, recipient_phone gin_trgm_ops);
+CREATE INDEX CONCURRENTLY IF NOT EXISTS shipments_search_trgm_idx
+    ON shipments USING gin (tracking_code gin_trgm_ops, order_code gin_trgm_ops);
+```
+
+Check all five rows before running `prisma migrate deploy`. Each definition must match the table, method, column order, sort directions and operator classes above. Both flags must be true. PostgreSQL's `IF NOT EXISTS` checks only the name. If a build was interrupted and left an invalid index, verify its identity, drop that index with `DROP INDEX CONCURRENTLY` in autocommit mode, rerun its build and check again. Resolve any definition mismatch before deploy. The migration then skips all five completed builds.
+
+```sql
+SELECT c.relname, i.indisvalid, i.indisready, pg_get_indexdef(c.oid)
+FROM pg_index AS i JOIN pg_class AS c ON c.oid = i.indexrelid
+WHERE c.relnamespace = current_schema()::regnamespace
+  AND c.relname IN ('shipments_merchant_id_created_at_id_idx', 'shipments_order_id_idx',
+                    'orders_merchant_id_recipient_phone_idx', 'orders_search_trgm_idx',
+                    'shipments_search_trgm_idx')
+ORDER BY c.relname;
+```
+
 ## Environment and secret contract (name-only)
 
 Do not commit secret values or live credentials into this directory or into environment templates. Inject all secrets at runtime from the operator secret store.

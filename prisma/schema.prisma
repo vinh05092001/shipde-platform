@@ -1489,6 +1489,8 @@ model Order {
   @@unique([id, merchant_id])
   @@unique([merchant_id, create_idempotency_key])
   @@index([merchant_id, created_at])
+  @@index([merchant_id, recipient_phone], map: "orders_merchant_id_recipient_phone_idx")
+  @@index([recipient_name(ops: raw("gin_trgm_ops")), order_code(ops: raw("gin_trgm_ops")), recipient_phone(ops: raw("gin_trgm_ops"))], type: Gin, map: "orders_search_trgm_idx")
   @@map("orders")
 }
 
@@ -1947,6 +1949,9 @@ model Shipment {
   @@index([merchant_id, current_status])
   @@index([merchant_id, delivered_at])
   @@index([merchant_id, carrier_account_id, id], map: "shipments_settlement_cohort_idx")
+  @@index([merchant_id, created_at(sort: Desc), id(sort: Desc)], map: "shipments_merchant_id_created_at_id_idx")
+  @@index([order_id], map: "shipments_order_id_idx")
+  @@index([tracking_code(ops: raw("gin_trgm_ops")), order_code(ops: raw("gin_trgm_ops"))], type: Gin, map: "shipments_search_trgm_idx")
   @@map("shipments")
 }
 
