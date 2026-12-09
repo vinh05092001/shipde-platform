@@ -197,7 +197,13 @@ export function AuditLogScreen({ token, onSignIn }: AuditLogScreenProps) {
 
   return (
     <section aria-label="Nhật ký kiểm toán" className="modern-card space-y-4 p-5">
-      <AuditFilterForm applied={filters} pending={loading || view.loadingMore} onApply={apply} />
+      {/* Keyed by the applied filters so Back, Forward and Xóa bộ lọc refill the inputs. */}
+      <AuditFilterForm
+        key={JSON.stringify([filters.entityType, filters.action])}
+        applied={filters}
+        pending={loading || view.loadingMore}
+        onApply={apply}
+      />
       <div className="flex items-center justify-between gap-3">
         {view.restarted && view.items ? (
           <p role="status" className="text-sm text-(--status-warn-text)">

@@ -55,6 +55,23 @@ const INITIAL_DRAFT: QuoteComparisonDraft = {
   heightCm: '',
 };
 
+const FIELD_IDS: Record<keyof QuoteComparisonDraft, string> = {
+  originProvince: 'qc-origin-province',
+  originDistrict: 'qc-origin-district',
+  originWard: 'qc-origin-ward',
+  destProvince: 'qc-dest-province',
+  destDistrict: 'qc-dest-district',
+  destWard: 'qc-dest-ward',
+  weightGram: 'qc-weight',
+  declaredValueVnd: 'qc-declared',
+  codVnd: 'qc-cod',
+  lengthCm: 'qc-length',
+  widthCm: 'qc-width',
+  heightCm: 'qc-height',
+};
+
+const FORM_ERROR_ID = 'qc-form-error';
+
 interface Feedback {
   tone: 'warn' | 'error';
   message: string;
@@ -81,6 +98,8 @@ export function QuoteComparisonPanel({
   const [draft, setDraft] = useState<QuoteComparisonDraft>(INITIAL_DRAFT);
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
+  // Set by a rejected submit; the marks follow the live draft, so fixing a field clears them.
+  const [attempted, setAttempted] = useState(false);
   const [output, setOutput] = useState<{
     comparison: QuoteComparisonData;
     correlationId: string | null;
@@ -92,10 +111,21 @@ export function QuoteComparisonPanel({
   useEffect(() => () => abortRef.current?.abort(), []);
 
   const built = buildQuoteComparisonRequest(draft);
+  const rejected = attempted && !built.ok ? new Set(built.fields) : null;
+  const fieldMarks = (key: keyof QuoteComparisonDraft) =>
+    rejected?.has(key)
+      ? { 'aria-invalid': true as const, 'aria-describedby': FORM_ERROR_ID }
+      : { 'aria-invalid': undefined, 'aria-describedby': undefined };
 
   async function handleCompare(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submittingRef.current || !built.ok) return;
+    if (submittingRef.current) return;
+    if (!built.ok) {
+      setAttempted(true);
+      const first = built.fields[0];
+      if (first) document.getElementById(FIELD_IDS[first])?.focus();
+      return;
+    }
 
     submittingRef.current = true;
     setSubmitting(true);
@@ -205,6 +235,7 @@ export function QuoteComparisonPanel({
                 </label>
                 <input
                   id="qc-origin-province"
+                  {...fieldMarks('originProvince')}
                   type="text"
                   value={draft.originProvince}
                   disabled={submitting}
@@ -218,6 +249,7 @@ export function QuoteComparisonPanel({
                 </label>
                 <input
                   id="qc-origin-district"
+                  {...fieldMarks('originDistrict')}
                   type="text"
                   value={draft.originDistrict}
                   disabled={submitting}
@@ -231,6 +263,7 @@ export function QuoteComparisonPanel({
                 </label>
                 <input
                   id="qc-origin-ward"
+                  {...fieldMarks('originWard')}
                   type="text"
                   value={draft.originWard}
                   disabled={submitting}
@@ -250,6 +283,7 @@ export function QuoteComparisonPanel({
                 </label>
                 <input
                   id="qc-dest-province"
+                  {...fieldMarks('destProvince')}
                   type="text"
                   value={draft.destProvince}
                   disabled={submitting}
@@ -263,6 +297,7 @@ export function QuoteComparisonPanel({
                 </label>
                 <input
                   id="qc-dest-district"
+                  {...fieldMarks('destDistrict')}
                   type="text"
                   value={draft.destDistrict}
                   disabled={submitting}
@@ -276,6 +311,7 @@ export function QuoteComparisonPanel({
                 </label>
                 <input
                   id="qc-dest-ward"
+                  {...fieldMarks('destWard')}
                   type="text"
                   value={draft.destWard}
                   disabled={submitting}
@@ -294,6 +330,7 @@ export function QuoteComparisonPanel({
             </label>
             <input
               id="qc-weight"
+              {...fieldMarks('weightGram')}
               type="number"
               inputMode="numeric"
               min={1}
@@ -309,6 +346,7 @@ export function QuoteComparisonPanel({
             </label>
             <input
               id="qc-declared"
+              {...fieldMarks('declaredValueVnd')}
               type="number"
               inputMode="numeric"
               min={0}
@@ -324,6 +362,7 @@ export function QuoteComparisonPanel({
             </label>
             <input
               id="qc-cod"
+              {...fieldMarks('codVnd')}
               type="number"
               inputMode="numeric"
               min={0}
@@ -339,6 +378,7 @@ export function QuoteComparisonPanel({
             </label>
             <input
               id="qc-length"
+              {...fieldMarks('lengthCm')}
               type="number"
               inputMode="numeric"
               min={1}
@@ -354,6 +394,7 @@ export function QuoteComparisonPanel({
             </label>
             <input
               id="qc-width"
+              {...fieldMarks('widthCm')}
               type="number"
               inputMode="numeric"
               min={1}
@@ -369,6 +410,7 @@ export function QuoteComparisonPanel({
             </label>
             <input
               id="qc-height"
+              {...fieldMarks('heightCm')}
               type="number"
               inputMode="numeric"
               min={1}
@@ -381,7 +423,7 @@ export function QuoteComparisonPanel({
         </div>
 
         {!built.ok && (
-          <p role="alert" className="text-xs text-(--status-risk-text)">
+          <p id={FORM_ERROR_ID} role="alert" className="text-xs text-(--status-risk-text)">
             {built.error}
           </p>
         )}
@@ -390,7 +432,7 @@ export function QuoteComparisonPanel({
           <button
             type="submit"
             className="btn-primary"
-            disabled={submitting || !built.ok}
+            disabled={submitting}
             aria-busy={submitting}
           >
             {submitting ? 'Đang hỏi báo giá…' : 'So sánh báo giá trực tiếp'}
