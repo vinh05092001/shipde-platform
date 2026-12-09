@@ -74,3 +74,16 @@ Built on origin/main 43e5cff5f. Migration `20261209300001_admin_shop_security` s
 - `admin-security.unit.spec.ts` passed 9 of 9.
 
 `tsgo` typecheck passed for apps/api, including the specs, and for apps/web. `contract:check` found no drift, and `validate_docs.py` and `format:check` passed. Chromium ran `admin-shop-security.interactions.spec.ts` 9 of 9 at 1440 and 390 pixels.
+
+## Web slice verification
+
+The web slice is stacked on the API slice (`feat/feat-adm-07-security-ops-web-0912`). `/admin/shops/[id]/security` shows the flag, every user with MFA state and active sessions, and the three actions. Each needs a reason, and the optional note shows a 500-character counter. Signing out the shop or one user needs the typed word `DANG XUAT`; an MFA reset needs `DAT LAI MFA`, and the sign-out word does not confirm it. Chromium (stubbed API) passed 9 of 9:
+
+- shop sign-out at 1440 and 390 pixels, with no horizontal overflow;
+- per-user sign-out and owner MFA reset sending `user_id` and the next version;
+- turning the flag on with a reason and no typed word;
+- a 409 conflict and a lost answer each dropping the state and offering a reload;
+- a 200 without the next version not being reported as done;
+- `MFA_FRESH_AUTH_REQUIRED` getting its own message;
+- Escape and Cancel sending no write;
+- a 401 signing the operator out.
