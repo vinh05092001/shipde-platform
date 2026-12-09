@@ -29,7 +29,7 @@ import {
 import { CARRIER_PROBE } from '../carrier-accounts/carrier-probe';
 import { GhnLabelGateway } from './ghn-gateways';
 import type { GhnClient } from './ghn-client';
-import { GHN_LABEL_DOCUMENT_ACTIVE, ghnLabelGateway } from './ghn.module';
+import { CARRIER_LABEL_DOCUMENT_ACTIVE, ghnLabelGateway } from './ghn.module';
 import { fixture, SHIPMENT } from '../labels/label.unit-support';
 
 for (const mode of ['live', 'disabled', 'mock']) {
@@ -92,7 +92,7 @@ function printingClient() {
 const PRINT = 'shipment:print_handover';
 
 test('AC-CAR-10-07 a live GHN label success is served as SHIPDE_NORMALIZED while the switch is off', async () => {
-  assert.equal(GHN_LABEL_DOCUMENT_ACTIVE, false);
+  assert.equal(CARRIER_LABEL_DOCUMENT_ACTIVE, false);
   const ghn = printingClient();
   const gateway = ghnLabelGateway(ghn.client);
   assert.ok(gateway instanceof UnconfirmedLabelGateway);

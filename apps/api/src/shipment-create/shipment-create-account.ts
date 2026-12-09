@@ -106,8 +106,10 @@ export async function createRefusal(
   merchant_id: string,
   account: Account
 ): Promise<CreateRefusal | null> {
+  if (gateway.configurationIssue?.(account.carrier_code)) return 'CARRIER_UNAVAILABLE';
   if (!gateway.supportsCreate(account.carrier_code)) return 'CARRIER_UNSUPPORTED';
-  if (gateway.environment !== undefined && gateway.environment !== account.environment)
+  const environment = gateway.environmentFor?.(account.carrier_code) ?? gateway.environment;
+  if (environment !== undefined && environment !== account.environment)
     return 'ENVIRONMENT_MISMATCH';
   const decision = await registry.check(tx, {
     merchant_id,
@@ -120,7 +122,7 @@ export async function createRefusal(
     : 'CARRIER_UNSUPPORTED';
 }
 
-export function refuse(code: CreateRefusal): never {
+export function refuse(code: CreateRefusal, configurationIssue?: string): never {
   if (code === 'ENVIRONMENT_MISMATCH')
     throw new CanonicalApiException(
       422,
@@ -133,9 +135,10 @@ export function refuse(code: CreateRefusal): never {
   throw new CanonicalApiException(
     422,
     code,
-    unavailable
-      ? 'Hãng vận chuyển đang tạm gián đoạn, chưa gửi yêu cầu tạo vận đơn'
-      : 'Chưa có xác nhận năng lực tạo vận đơn cho tài khoản này (cần đối tác xác nhận)',
+    configurationIssue ??
+      (unavailable
+        ? 'Hãng vận chuyển đang tạm gián đoạn, chưa gửi yêu cầu tạo vận đơn'
+        : 'Chưa có xác nhận năng lực tạo vận đơn cho tài khoản này (cần đối tác xác nhận)'),
     unavailable,
     unavailable ? 'RETRY_LATER' : 'CHOOSE_ANOTHER_ACCOUNT'
   );
@@ -149,7 +152,8 @@ export async function createRequest(
   tx: Tx,
   command: { id: string; merchant_id: string; draft_id: string; draft_version: number },
   account: Account,
-  recipient_address: CarrierAddressIds
+  recipient_address: CarrierAddressIds,
+  pickupWarehouse?: string | null
 ): Promise<CarrierCreateRequest> {
   const row = await tx.shipmentDraftVersion.findFirst({
     where: {
@@ -180,6 +184,21 @@ export async function createRequest(
   });
   // The booked version is written before its command and never changes; a gap is a data fault.
   if (!row) throw new Error('booked draft version missing');
+  const warehouse = pickupWarehouse || account.warehouse_id;
+  const sender =
+    account.carrier_code === 'JT' && warehouse
+      ? await tx.warehouse.findFirst({
+          where: { merchant_id: command.merchant_id, id: warehouse },
+          select: {
+            contact_name: true,
+            contact_phone: true,
+            city: true,
+            district: true,
+            ward: true,
+            address_line: true,
+          },
+        })
+      : null;
   return Object.freeze({
     merchant_id: command.merchant_id,
     carrier_account_id: account.id,
@@ -187,6 +206,7 @@ export async function createRequest(
     environment: account.environment,
     client_reference: clientReference(command.id),
     ...versionContent(row),
+    ...(account.carrier_code === 'JT' && { sender }),
     recipient: row.draft.order,
     recipient_address,
   });
