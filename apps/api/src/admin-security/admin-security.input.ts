@@ -10,6 +10,7 @@ export const SECURITY_REASONS = [
 export type SecurityReason = (typeof SECURITY_REASONS)[number];
 export const NOTE_MAX_CODE_POINTS = 500;
 const MAX_VERSION = 2147483647;
+const NOTE_CONTROL = /[\u0000-\u001f\u007f]/;
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
 export const isUuid = (value: unknown): value is string =>
@@ -57,9 +58,10 @@ function changeControl(b: Record<string, unknown>): ChangeControl {
   let note: string | null = null;
   if (b.note !== undefined && b.note !== null) {
     if (typeof b.note !== 'string') invalid('note');
+    // Control characters, tab and line breaks included, would let a note forge lines in an audit
+    // export. Checked before trimming, so a leading or trailing one is refused, not stripped.
+    if (NOTE_CONTROL.test(b.note)) invalid('note');
     const trimmed = b.note.trim();
-    // Control characters would let a note forge lines in an audit export.
-    if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(trimmed)) invalid('note');
     if ([...trimmed].length > NOTE_MAX_CODE_POINTS) invalid('note', 'TOO_LONG');
     note = trimmed.length > 0 ? trimmed : null;
   }
