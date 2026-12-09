@@ -900,7 +900,8 @@ button[title$='chép mã']::before {
   :is(.shell-sidebar, .shell-mobile-nav) .shell-nav-link[aria-current='page']::before {
     animation: nav-indicator var(--motion-base) var(--ease-out);
   }
-  .badge-urgent::before, .urgent-dot {
+  .badge-urgent::before,
+  .urgent-dot {
     animation: urgent-dot var(--motion-base) var(--ease-out) 2;
   }
   .kpi-intro .kpi-tile::after {
@@ -925,16 +926,31 @@ button[title$='chép mã']::before {
   }
 }
 @keyframes nav-indicator {
-  from { transform: scaleY(.2); }
+  from {
+    transform: scaleY(0.2);
+  }
 }
 @keyframes urgent-dot {
-  50% { opacity: .55; transform: scale(.8); }
+  50% {
+    opacity: 0.55;
+    transform: scale(0.8);
+  }
 }
 @keyframes kpi-shimmer {
-  from { transform: translateX(-100%); opacity: .28; }
-  to { transform: translateX(100%); opacity: 0; }
+  from {
+    transform: translateX(-100%);
+    opacity: 0.28;
+  }
+  to {
+    transform: translateX(100%);
+    opacity: 0;
+  }
 }
 @keyframes draw-check {
-  from { stroke-dashoffset: 64; }
-  to { stroke-dashoffset: 0; }
+  from {
+    stroke-dashoffset: 64;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
 }
