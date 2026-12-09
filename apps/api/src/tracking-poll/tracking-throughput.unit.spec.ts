@@ -260,6 +260,7 @@ for (const failure of [
 
 test('throughput configuration rejects invalid values and uses deployment defaults when omitted', () => {
   const env = {
+    NODE_ENV: 'test',
     DATABASE_URL: 'postgresql://db.test/example',
     S3_ACCESS_KEY: 'fixture',
     S3_SECRET_KEY: 'fixture',
