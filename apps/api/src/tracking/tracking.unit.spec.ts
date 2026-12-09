@@ -219,6 +219,7 @@ function firstMiddleware(): Middleware {
     set: (setting: string, value: unknown) => void settings.set(setting, value),
     use: (...args: unknown[]) => void chain.push(args),
     useBodyParser: () => undefined,
+    getHttpAdapter: () => ({ getInstance: () => ({ post: () => undefined }) }),
   };
   applyBodyParsers(app as never, 1024);
   assert.equal(typeof settings.get('query parser'), 'function', 'uncapped query parser installed');
