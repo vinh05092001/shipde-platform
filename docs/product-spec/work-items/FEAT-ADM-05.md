@@ -149,4 +149,3 @@ Checks:
   - The three console banners, no banner for ACTIVE, and the SHOP_CLOSED refusal.
 - apps/web `bun run typecheck` and oxlint (no findings in the changed files), biome lint and format.
 - The `admin-shops`, `app-shell` and `navigation-routes` unit tests pass.
-
