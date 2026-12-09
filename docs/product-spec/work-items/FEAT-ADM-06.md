@@ -8,8 +8,8 @@
 | Feature ID | FEAT-ADM-06 |
 | Status | READY_FOR_CODEX |
 | Delivery order | 416 |
-| Branch | feat/feat-adm-06-capabilities-limits-0912 (API), feat/feat-adm-06-capabilities-limits-web-0912 (web) |
-| Dependencies | FEAT-ADM-04 (#1405 API, #1406 web, both open; this item is stacked on them) |
+| Branch | feat/feat-adm-06-capabilities-limits-0912 |
+| Dependencies | FEAT-ADM-04 API (#1405); web delivery (#1420) follows the FEAT-ADM-04 web slice (#1406) |
 | Difficulty | L4 |
 | Reuse Decision | IN_REPO — FEAT-ADM-04 entitlement tables and service, AdminAuthGuard, AuditLog |
 | Risk | HIGH — server-side refusal of shop writes in eleven modules and blocking of new users, warehouses, branches and carrier accounts |
@@ -71,7 +71,17 @@ Admin page `/admin/shops/[id]/entitlements`: loading, loaded, saving, saved (aft
 
 Console: a capability that is explicitly off hides its nav entry (bulk import entries, export history, auto-routing settings, carrier performance report, bank reconciliation) and replaces the claim submit button with a note. A reached limit disables invite, create warehouse, create branch and connect carrier account with "Đã đạt hạn mức N …. Liên hệ quản trị nền tảng để nâng hạn mức."
 
-## Verify
+## WHERE
+
+- `apps/api/src/auth/shop-entitlements.controller.ts:40` exposes the platform administration routes.
+- `apps/api/src/auth/capability-gate.ts:74` checks shop capabilities at service entry.
+- `apps/api/src/auth/shop-limits.ts:108` enforces resource limits inside the write transaction.
+
+## Verify & RED
+
+From `apps/api`, run `bun test ./src/auth/shop-capabilities.supertest.spec.ts` to verify that disabling a capability refuses writes for the selected shop while its reads and another shop's writes still work.
+
+## Verification commands
 
 ```
 cd apps/api

@@ -8,10 +8,15 @@ export const PURPOSES = [
 ] as const;
 export type GrantPurpose = (typeof PURPOSES)[number];
 export const MAX_DURATION_HOURS = 72;
+/** D9: a grant reads only, unless the shop explicitly allows writes. */
+export const SCOPES = ['READ_ONLY', 'READ_WRITE'] as const;
+export type GrantScope = (typeof SCOPES)[number];
+export const DEFAULT_SCOPE: GrantScope = 'READ_ONLY';
 
 export interface GrantInput {
   purpose: GrantPurpose;
   duration_hours: number;
+  scope: GrantScope;
 }
 
 const WS = '[ \\t\\n\\r]*';
@@ -74,14 +79,16 @@ function invalid(field: string, code = 'INVALID_VALUE'): never {
 export function grantInput(body: unknown): GrantInput {
   if (!body || typeof body !== 'object' || Array.isArray(body)) invalid('body', 'INVALID_JSON');
   const b = body as Record<string, unknown>;
-  if (Object.keys(b).some((k) => k !== 'purpose' && k !== 'duration_hours')) {
+  if (Object.keys(b).some((k) => k !== 'purpose' && k !== 'duration_hours' && k !== 'scope')) {
     invalid('body', 'UNKNOWN_FIELD');
   }
-  const { purpose, duration_hours: hours } = b;
+  const { purpose, duration_hours: hours, scope = DEFAULT_SCOPE } = b;
   if (typeof purpose !== 'string' || !(PURPOSES as readonly string[]).includes(purpose)) {
     invalid('purpose');
   }
   if (typeof hours !== 'number' || !Number.isInteger(hours)) invalid('duration_hours');
   if (hours < 1 || hours > MAX_DURATION_HOURS) invalid('duration_hours', 'OUT_OF_RANGE');
-  return { purpose: purpose as GrantPurpose, duration_hours: hours };
+  // An explicit null is not "omitted": only a closed scope value or no key at all is accepted.
+  if (typeof scope !== 'string' || !(SCOPES as readonly string[]).includes(scope)) invalid('scope');
+  return { purpose: purpose as GrantPurpose, duration_hours: hours, scope: scope as GrantScope };
 }

@@ -46,6 +46,7 @@ test('grants support access with strict payload, revokes without body, and passe
             data: {
               id: GRANT_ID,
               purpose: 'CARRIER_CONNECTION',
+              scope: 'READ_ONLY',
               status: 'ACTIVE',
               granted_by: OWNER_ID,
               granted_at: '2026-12-05T10:00:00.000Z',
@@ -65,6 +66,7 @@ test('grants support access with strict payload, revokes without body, and passe
             data: {
               id: GRANT_ID,
               purpose: 'CARRIER_CONNECTION',
+              scope: 'READ_ONLY',
               status: 'REVOKED',
               granted_by: OWNER_ID,
               granted_at: '2026-12-05T10:00:00.000Z',
