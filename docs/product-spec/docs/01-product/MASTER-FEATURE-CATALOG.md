@@ -56,6 +56,7 @@ All features below are in the target product. Build order is a dependency sequen
 | FEAT-CAR-10 | GHN live connector | Create, cancel, label, update and shop discovery against GHN when CARRIER_MODE=live |
 | FEAT-CAR-12 | Viettel Post live connector | Create, cancel, label and status against Viettel Post when CARRIER_MODE=live |
 | FEAT-CAR-13 | J&T Express live connector | Create, cancel, label and status against J&T Express when CARRIER_MODE=live |
+| FEAT-CAR-11 | GHTK live connector | Create, cancel, label and status against GHTK when CARRIER_MODE=live |
 
 ## 4. Orders, addresses and quotes
 

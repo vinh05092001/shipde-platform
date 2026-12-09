@@ -4107,7 +4107,7 @@ paths:
       tags: [Carriers]
       operationId: testCarrierAccount
       description: >-
-        FEAT-CAR-04 A1, FEAT-CAR-12, FEAT-CAR-13. Authenticates a connected GHN account or, in live mode, a Viettel Post inventory or a provisioned J&T account using a signed fee inquiry.
+        FEAT-CAR-04 A1, FEAT-CAR-11, FEAT-CAR-12, FEAT-CAR-13. Authenticates a connected GHN account or, in live mode, a Viettel Post inventory, a provisioned J&T account using a signed fee inquiry or a GHTK account with its shop token.
         Missing J&T platform credentials return 503 CARRIER_VERIFICATION_UNAVAILABLE with enterprise certification pending.
         Uses the account's stored credential and records
         the outcome and the capabilities the probe exercised. Success moves TESTING to ACTIVE; a
@@ -4116,7 +4116,8 @@ paths:
         reuse for another account or command returns 409 IDEMPOTENCY_CONFLICT. A new test of the same
         account within 30 seconds returns 429 CARRIER_TEST_RATE_LIMITED with Retry-After. Foreign,
         missing and out-of-scope accounts return the same 404. An environment without a configured
-        provider endpoint returns 503 CARRIER_VERIFICATION_UNAVAILABLE and records nothing.
+        provider endpoint or a missing GHTK platform partner code returns 503
+        CARRIER_VERIFICATION_UNAVAILABLE and records nothing. GHTK verifies AUTHENTICATE only.
       parameters:
         - $ref: '#/components/parameters/Id'
         - $ref: '#/components/parameters/IdempotencyKey'

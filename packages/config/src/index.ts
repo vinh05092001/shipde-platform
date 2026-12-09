@@ -9,6 +9,8 @@ export { viettelPostOrigin, VTP_PRODUCTION } from './viettel-post.js';
 import { jtOrigin } from './jt.js';
 export { jtOrigin, JT_PRODUCTION, JT_SANDBOX } from './jt.js';
 import { ghnOrigin } from './ghn.js';
+import { ghtkOrigin } from './ghtk.js';
+export { ghtkOrigin, GHTK_STAGING, GHTK_PRODUCTION } from './ghtk.js';
 export { ghnOrigin, GHN_STAGING, GHN_PRODUCTION } from './ghn.js';
 import { attachmentDefaults, attachmentLimits } from './attachments.js';
 export { ATTACHMENT_DISALLOWED_EXTENSIONS } from './attachments.js';
@@ -74,6 +76,8 @@ export interface AppConfig extends DeliverySettings, Partial<TrackingPollConfig>
   JT_API_BASE_URL?: string;
   JT_API_ACCOUNT?: string;
   JT_PRIVATE_KEY?: string;
+  GHTK_API_BASE_URL?: string;
+  GHTK_CLIENT_SOURCE?: string;
   LOG_LEVEL: LogLevel;
   /** HMAC secret for access-token signing (FEAT-AUTH-03). Required in production (>= 32 chars). */
   AUTH_TOKEN_SECRET?: string;
@@ -392,6 +396,11 @@ export function validateConfig(
     invalidFields.push('VTP_API_BASE_URL (must be a Viettel Post partner origin)');
   const JT_API_BASE_URL = jtOrigin(rawEnv.JT_API_BASE_URL);
   if (!JT_API_BASE_URL) invalidFields.push('JT_API_BASE_URL (must be a J&T gateway origin)');
+  const GHTK_API_BASE_URL = ghtkOrigin(rawEnv.GHTK_API_BASE_URL);
+  if (!GHTK_API_BASE_URL) invalidFields.push('GHTK_API_BASE_URL (must be a GHTK service origin)');
+  const GHTK_CLIENT_SOURCE = rawEnv.GHTK_CLIENT_SOURCE?.trim() || undefined;
+  if (GHTK_CLIENT_SOURCE && !/^[\x21-\x7e]+$/.test(GHTK_CLIENT_SOURCE))
+    invalidFields.push('GHTK_CLIENT_SOURCE (must be a printable partner code)');
   const GHN_API_BASE_URL = ghnOrigin(rawEnv.GHN_API_BASE_URL);
   if (!GHN_API_BASE_URL) invalidFields.push('GHN_API_BASE_URL (must be a GHN gateway origin)');
 
@@ -765,6 +774,8 @@ export function validateConfig(
     JT_API_BASE_URL: JT_API_BASE_URL ?? undefined,
     JT_API_ACCOUNT: rawEnv.JT_API_ACCOUNT,
     JT_PRIVATE_KEY: rawEnv.JT_PRIVATE_KEY,
+    GHTK_API_BASE_URL: GHTK_API_BASE_URL ?? undefined,
+    GHTK_CLIENT_SOURCE,
     LOG_LEVEL,
     AUTH_TOKEN_SECRET,
     AUTH_TOKEN_TTL_SECONDS,

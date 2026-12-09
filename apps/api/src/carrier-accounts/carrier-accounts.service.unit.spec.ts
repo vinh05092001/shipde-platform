@@ -178,7 +178,7 @@ test('AC-CAR-02-05 (D1/D14) under one ready GHN consumer, GHTK connect is 503 wh
     external_account_ref,
     credential: { token: 'synthetic-token-value' },
   });
-  // The consumer claims GHN only: a GHTK account would stay TESTING forever, so nothing is saved.
+  // This consumer has no GHTK probe, so it cannot service a GHTK connect.
   const ghtk = harness(vault, canService);
   await assert.rejects(
     ghtk.service.connect(actor, request('GHTK', null), randomUUID(), randomUUID()),

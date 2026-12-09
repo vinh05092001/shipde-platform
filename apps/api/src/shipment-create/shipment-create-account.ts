@@ -166,6 +166,7 @@ export async function createRequest(
         select: {
           order: {
             select: {
+              warehouse_id: true,
               recipient_name: true,
               recipient_phone: true,
               recipient_address: true,
@@ -199,6 +200,24 @@ export async function createRequest(
           },
         })
       : null;
+  const { warehouse_id, ...recipient } = row.draft.order;
+  let pickup;
+  if (account.carrier_code === 'GHTK') {
+    const origin = await orderOrigin(tx, command.merchant_id, { warehouse_id, branch_id: null });
+    pickup = origin.warehouse_id
+      ? await tx.warehouse.findFirst({
+          where: { merchant_id: command.merchant_id, id: origin.warehouse_id },
+          select: {
+            contact_name: true,
+            contact_phone: true,
+            address_line: true,
+            ward: true,
+            district: true,
+            city: true,
+          },
+        })
+      : null;
+  }
   return Object.freeze({
     merchant_id: command.merchant_id,
     carrier_account_id: account.id,
@@ -207,7 +226,8 @@ export async function createRequest(
     client_reference: clientReference(command.id),
     ...versionContent(row),
     ...(account.carrier_code === 'JT' && { sender }),
-    recipient: row.draft.order,
+    ...(pickup !== undefined && { pickup }),
+    recipient,
     recipient_address,
   });
 }
