@@ -515,7 +515,10 @@ test('AC1 registration and admin provisioning inherit access at version zero', a
       const d = create.body.data;
       // FEAT-AUTH-01: the generic sign-up answer no longer returns ids, so read them from the database.
       const signedUp = signup
-        ? await db.user.findFirstOrThrow({ where: { email }, select: { id: true, merchant_id: true } })
+        ? await db.user.findFirstOrThrow({
+            where: { email },
+            select: { id: true, merchant_id: true },
+          })
         : null;
       const id = signedUp ? (signedUp.merchant_id as string) : d.merchant.id;
       ids.push(id);
