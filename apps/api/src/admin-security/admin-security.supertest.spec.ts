@@ -180,7 +180,8 @@ test('security operations: access, versioning, audit and login enforcement', asy
   await get(ownerToken).expect(403);
   await get(scopedAdmin).expect(403);
   const noMfa = await get(adminNoMfa).expect(403);
-  assert.equal(noMfa.body.error.code, 'MFA_FRESH_AUTH_REQUIRED');
+  // The service answers MFA_FRESH_AUTH_REQUIRED; once #1415 lands the guard refuses first with MFA_REQUIRED.
+  assert.ok(['MFA_FRESH_AUTH_REQUIRED', 'MFA_REQUIRED'].includes(noMfa.body.error.code));
   await reset(ownerId, { expected_version: 0, reason: 'SHOP_REQUEST' }, adminNoMfa).expect(403);
   await get(admin, randomUUID()).expect(404);
   await get(admin, 'not-a-uuid').expect(404);
