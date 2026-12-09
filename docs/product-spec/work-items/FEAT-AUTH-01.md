@@ -185,6 +185,17 @@ SMS and email delivery require a configured provider.
 
 From `apps/api`, run `bun test ./src/auth/default-verification-adapter.unit.spec.ts`.
 
+### Registration phone verification
+
+Registration verification locks the user before claiming the live OTP and records verification
+only for the phone currently on the account. The OTP claim and user update share one
+transaction. A pending account activates after its first verified channel, and an active
+account can verify its second contact.
+
+From `apps/api`, run `bun test ./src/auth/verify-status-guard.unit.spec.ts`. The fixture cases
+cover a changed phone, an unavailable OTP claim, lock ordering, and activation. The first
+three checks failed against the previous implementation.
+
 ## Verification commands
 
 Run from a clean checkout, on the prepared branch, after implementation:

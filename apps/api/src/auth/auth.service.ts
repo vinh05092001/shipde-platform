@@ -594,9 +594,6 @@ export class AuthService {
       orderBy: {
         created_at: 'desc',
       },
-      include: {
-        user: true,
-      },
     });
 
     if (!tokenRecord) {
@@ -659,14 +656,10 @@ export class AuthService {
       );
     }
 
-    // Success! Reset OTP attempt counters
-    await this.rateLimitService.resetOtpAttempts(phone);
-
     const updatedUser = await this.prisma.$transaction(async (tx) => {
-      const currentUser = await tx.user.findUnique({
-        where: { id: tokenRecord.user_id },
-        select: { id: true, status: true },
-      });
+      // Serialize contact verification with profile edits before touching the OTP row.
+      const [currentUser] = await tx.$queryRaw<{ phone: string | null; status: string }[]>`
+        SELECT phone, status FROM users WHERE id = ${tokenRecord.user_id}::uuid FOR NO KEY UPDATE`;
 
       if (!currentUser || currentUser.status === 'disabled') {
         throw new CanonicalApiException(
@@ -688,20 +681,58 @@ export class AuthService {
         );
       }
 
-      await tx.verificationToken.update({
-        where: { id: tokenRecord.id },
-        data: { consumed_at: new Date() },
+      if (currentUser.phone !== tokenRecord.identifier) {
+        throw new CanonicalApiException(
+          HttpStatus.BAD_REQUEST,
+          'INVALID_OTP',
+          'Mã OTP không chính xác hoặc không tồn tại',
+          false,
+          'Vui lòng kiểm tra lại mã OTP vừa nhận qua SMS'
+        );
+      }
+
+      const verifiedAt = new Date();
+      const claimed = await tx.verificationToken.updateMany({
+        where: {
+          id: tokenRecord.id,
+          user_id: tokenRecord.user_id,
+          identifier: tokenRecord.identifier,
+          channel: 'phone',
+          purpose: 'VERIFICATION',
+          consumed_at: null,
+          expires_at: { gte: verifiedAt },
+        },
+        data: { consumed_at: verifiedAt },
       });
+      if (claimed.count !== 1) {
+        if (tokenRecord.expires_at < verifiedAt) {
+          throw new CanonicalApiException(
+            HttpStatus.GONE,
+            'OTP_EXPIRED',
+            'Mã OTP đã hết hạn',
+            false,
+            'Vui lòng yêu cầu gửi mã OTP mới'
+          );
+        }
+        throw new CanonicalApiException(
+          HttpStatus.GONE,
+          'OTP_ALREADY_CONSUMED',
+          'Mã OTP này đã được sử dụng',
+          false,
+          'Vui lòng yêu cầu gửi mã OTP mới'
+        );
+      }
 
       return tx.user.update({
         where: { id: tokenRecord.user_id },
         data: {
-          phone_verified_at: new Date(),
+          phone_verified_at: verifiedAt,
           ...(currentUser.status === 'pending_verification' ? { status: 'active' } : {}),
         },
       });
     });
 
+    await this.rateLimitService.resetOtpAttempts(phone);
     await this.logAudit({
       merchantId: updatedUser.merchant_id,
       userId: updatedUser.id,
