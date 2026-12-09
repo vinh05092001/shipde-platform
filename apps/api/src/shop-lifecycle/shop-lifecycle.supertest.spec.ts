@@ -262,7 +262,7 @@ test('AC-ADM-05-03/04 restricted shops keep reads but not new work; closed shops
   users.push(member.id);
   const signIn = await http()
     .post('/auth/login')
-    .set('x-real-ip', '203.0.113.205')
+    .set('x-forwarded-for', '203.0.113.205')
     .send({ identifier: email, password })
     .expect(403);
   assert.equal(signIn.body.error.code, 'SHOP_CLOSED');

@@ -689,7 +689,7 @@ async function runAuthSupertestSuite() {
     };
     const freshBoth = await request(app.getHttpServer())
       .post('/auth/register')
-      .set('x-real-ip', '198.51.100.60')
+      .set('x-forwarded-for', '198.51.100.60')
       .send(mixedPayload)
       .expect(201);
     const freshUser = await prisma.user.findUniqueOrThrow({ where: { email: mixedEmail } });
@@ -703,7 +703,7 @@ async function runAuthSupertestSuite() {
     ]);
     const existingBoth = await request(app.getHttpServer())
       .post('/auth/register')
-      .set('x-real-ip', '198.51.100.61')
+      .set('x-forwarded-for', '198.51.100.61')
       .send({ ...mixedPayload, email: mixedCollision, phone: phone2 })
       .expect(201);
     assert.deepStrictEqual(existingBoth.body.data, {
