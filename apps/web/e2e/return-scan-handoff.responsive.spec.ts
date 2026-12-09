@@ -101,7 +101,8 @@ for (const viewport of [
     test.setTimeout(90_000);
     await page.setViewportSize(viewport);
     const problems = await openReturns(page, ['shipment:receive_return']);
-    const link = page.getByRole('link', { name: linkName });
+    // The shell nav also lists "Quét hàng hoàn"; this spec covers the Returns page handoff.
+    const link = page.locator('#shell-content').getByRole('link', { name: linkName });
     await expect(link).toHaveAttribute('href', '/returns/scan');
     await captureRoute(page, info, 'dashboard-returns');
     for (
