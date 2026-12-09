@@ -26,7 +26,6 @@ All features below are in the target product. Build order is a dependency sequen
 
 | ID | Feature | Key behavior |
 |---|---|---|
-| TASK-FOUND-08 | Tracking poll throughput | The tracking poller drains its due backlog each run within configured carrier call budgets |
 | FEAT-COM-01 | Global search | Orders, waybills, batches, cases and transactions |
 | FEAT-COM-02 | Lists | Filter, sort, pagination, saved views and column settings |
 | FEAT-COM-03 | Bulk actions | Permission-aware, progress and partial failure report |
@@ -95,6 +94,7 @@ All features below are in the target product. Build order is a dependency sequen
 | FEAT-TRK-02 | Polling/backfill | For missing webhooks and initial history |
 | FEAT-TRK-03 | Canonical tracking | Versioned mapping; unknown raw status preserved |
 | FEAT-TRK-04 | Timeline/current state | Event history plus derived current state and freshness |
+| FEAT-TRK-05 | Tracking poll throughput | The tracking poller drains its due backlog each run within configured carrier call budgets |
 | FEAT-RECIP-01 | Protected tracking page | Signed link or OTP, minimum necessary data |
 | FEAT-RECIP-02 | Recipient action | Reschedule/instructions only if carrier capability allows |
 | FEAT-EXC-01 | Exception detection | Slow pickup, stuck, delivery failure and return risk |
