@@ -69,13 +69,11 @@ export function StatTile({
   const shown = useCountUp(value);
   const formatted = formatCount(value);
   const name = `${label}: ${formatted}${footnote ? `. ${footnote}` : ''}`;
-  const valueSize = formatted.includes('.')
-    ? 'text-[clamp(1rem,20cqi,var(--text-kpi))]'
-    : 'text-kpi';
+  const groupedValue = formatted.includes('.') ? ' console-kpi-grouped' : '';
   const toneClass = TONE[tone];
   const body = (
     <>
-      <span className="flex items-center justify-between gap-2 text-meta font-medium text-(--text-secondary)">
+      <span className="flex items-center justify-between gap-2 console-label text-(--text-secondary)">
         {label}
         {toneClass.dot && (
           <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${toneClass.dot}`} />
@@ -85,7 +83,7 @@ export function StatTile({
       <span className="sr-only"> {formatted}. </span>
       <span
         aria-hidden="true"
-        className={`mt-2 block leading-none font-bold tabular-nums text-(--text-primary) ${valueSize}`}
+        className={`mt-2 block console-kpi leading-none text-(--text-primary)${groupedValue}`}
         data-testid={valueTestId}
       >
         {wrapThousands(formatCount(shown))}
@@ -97,7 +95,7 @@ export function StatTile({
       )}
     </>
   );
-  const shell = `kpi-tile kpi-accent @container block h-full rounded-xl border bg-(--bg-card) p-4 ${toneClass.border}`;
+  const shell = `kpi-tile kpi-accent @container block h-full rounded-xl border bg-(--bg-card) console-card-pad ${toneClass.border}`;
   return (
     <motion.div
       initial={reduce ? false : { opacity: 0, y: 8 }}

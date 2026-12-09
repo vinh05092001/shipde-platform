@@ -263,6 +263,17 @@ export function ShellSectionTabs({
   targets: NavTarget[];
   activeHref: string;
 }) {
+  const listRef = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    const list = listRef.current;
+    const current = list?.querySelector('[aria-current="page"]');
+    if (!list || !current) return;
+    const tab = current.getBoundingClientRect();
+    const row = list.getBoundingClientRect();
+    if (tab.right > row.right) list.scrollLeft += tab.right - row.right;
+    else if (tab.left < row.left) list.scrollLeft += tab.left - row.left;
+  }, [activeHref, targets]);
+
   const visibleSectionCount = SIDEBAR_SECTIONS.filter(
     (s) => sectionTargetsOf(s, targets).length > 0
   ).length;
@@ -293,7 +304,7 @@ export function ShellSectionTabs({
 
   return (
     <nav aria-label={`Danh mục con ${activeSection.label}`} className="shell-subnav">
-      <ul className="shell-subnav-list">
+      <ul ref={listRef} className="shell-subnav-list">
         {primaryTabs.map((target) => (
           <li key={target.id}>
             <Link
@@ -306,41 +317,39 @@ export function ShellSectionTabs({
             </Link>
           </li>
         ))}
-        {overflowTabs.length > 0 && (
-          <li className="ml-auto">
-            <details
-              className="shell-subnav-more"
-              onKeyDown={(event) => {
-                if (event.key === 'Escape') {
-                  event.currentTarget.open = false;
-                  event.currentTarget.querySelector('summary')?.focus();
-                }
-              }}
-            >
-              <summary className="shell-subnav-tab">
-                <span>Thêm ({overflowTabs.length})</span>
-                <ChevronRight size={14} aria-hidden="true" className="rotate-90" />
-              </summary>
-              <div className="shell-subnav-popover">
-                {overflowTabs.map((target) => (
-                  <Link
-                    key={target.id}
-                    href={target.href}
-                    className="shell-nav-link"
-                    aria-current={isTargetCurrent(target) ? 'page' : undefined}
-                    onClick={(event) => {
-                      event.currentTarget.closest('details')?.removeAttribute('open');
-                    }}
-                  >
-                    <target.icon size={15} aria-hidden="true" />
-                    <span>{target.label}</span>
-                  </Link>
-                ))}
-              </div>
-            </details>
-          </li>
-        )}
       </ul>
+      {overflowTabs.length > 0 && (
+        <details
+          className="shell-subnav-more"
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') {
+              event.currentTarget.open = false;
+              event.currentTarget.querySelector('summary')?.focus();
+            }
+          }}
+        >
+          <summary className="shell-subnav-tab">
+            <span>Thêm ({overflowTabs.length})</span>
+            <ChevronRight size={14} aria-hidden="true" className="rotate-90" />
+          </summary>
+          <div className="shell-subnav-popover">
+            {overflowTabs.map((target) => (
+              <Link
+                key={target.id}
+                href={target.href}
+                className="shell-nav-link"
+                aria-current={isTargetCurrent(target) ? 'page' : undefined}
+                onClick={(event) => {
+                  event.currentTarget.closest('details')?.removeAttribute('open');
+                }}
+              >
+                <target.icon size={15} aria-hidden="true" />
+                <span>{target.label}</span>
+              </Link>
+            ))}
+          </div>
+        </details>
+      )}
     </nav>
   );
 }
@@ -390,6 +399,8 @@ function ShellChrome({
   const { user } = useAuth();
   const pathname = usePathname();
   const query = useSearchParams().toString();
+  const overviewSibling =
+    pathname === '/dashboard' ? targets.find((target) => target.id === 'dashboard') : undefined;
   const [paletteOpen, setPaletteOpen] = useState(false);
   const { setOpenMobile } = useSidebar();
   useEffect(() => {
@@ -427,6 +438,11 @@ function ShellChrome({
           <SidebarTrigger />
           <ShellBreadcrumbs crumbs={deriveBreadcrumbs(pathname, query, targets)} />
           <div className="ml-auto flex shrink-0 items-center gap-1">
+            {overviewSibling && (
+              <Link href={overviewSibling.href} className="shell-nav-link">
+                {overviewSibling.label}
+              </Link>
+            )}
             <button
               type="button"
               className="shell-icon-button"
@@ -491,7 +507,9 @@ function ShellChrome({
             </details>
           </div>
         </header>
-        <ShellSectionTabs targets={targets} activeHref={currentHref(pathname, query)} />
+        {!overviewSibling && (
+          <ShellSectionTabs targets={targets} activeHref={currentHref(pathname, query)} />
+        )}
         <div id="shell-content" tabIndex={-1} className="min-w-0">
           <ShellRefreshGrants.Provider value={onRefreshGrants}>
             {children}
