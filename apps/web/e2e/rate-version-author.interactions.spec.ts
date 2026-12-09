@@ -78,7 +78,7 @@ test('authors a DRAFT structured rate version with brackets and extra step, show
     { match: API_MATCH }
   );
 
-  await page.getByLabel('Mã tài khoản hãng (UUID)').fill(ACCOUNT_ID);
+  await page.getByLabel('Tài khoản hãng', { exact: true }).selectOption(ACCOUNT_ID);
   await page.getByLabel('Nguồn hợp đồng / phụ lục (bắt buộc)').fill('Phụ lục 01 HĐ GHN-2026');
   await page.getByTestId('rate-submit-draft').click();
 
@@ -96,7 +96,7 @@ test('shows safe 403 panel on forbidden create without raw server text', async (
   allow(page, 403);
   await serve(page, () => failure(403, 'FORBIDDEN'), { match: API_MATCH });
 
-  await page.getByLabel('Mã tài khoản hãng (UUID)').fill(ACCOUNT_ID);
+  await page.getByLabel('Tài khoản hãng', { exact: true }).selectOption(ACCOUNT_ID);
   await page.getByLabel('Nguồn hợp đồng / phụ lục (bắt buộc)').fill('Phụ lục 01');
   await page.getByTestId('rate-submit-draft').click();
 
@@ -108,7 +108,7 @@ test('handles 401 session expiry cleanly', async ({ page }) => {
   allow(page, 401);
   await serve(page, () => failure(401, 'SESSION_INVALID'), { match: API_MATCH });
 
-  await page.getByLabel('Mã tài khoản hãng (UUID)').fill(ACCOUNT_ID);
+  await page.getByLabel('Tài khoản hãng', { exact: true }).selectOption(ACCOUNT_ID);
   await page.getByLabel('Nguồn hợp đồng / phụ lục (bắt buộc)').fill('Phụ lục 01');
   await page.getByTestId('rate-submit-draft').click();
 
@@ -122,11 +122,11 @@ test('a rejected draft or lookup marks and focuses the field and sends nothing',
 
   await page.getByTestId('rate-submit-draft').click();
   await expect(page.getByTestId('rate-validation-errors')).toBeVisible();
-  const account = page.getByLabel('Mã tài khoản hãng (UUID)');
+  const account = page.getByLabel('Tài khoản hãng', { exact: true });
   await expect(account).toHaveAttribute('aria-invalid', 'true');
   await expect(account).toHaveAttribute('aria-describedby', 'rate-validation-errors');
   await expect(account).toBeFocused();
-  await account.fill(ACCOUNT_ID);
+  await account.selectOption(ACCOUNT_ID);
   await expect(account).not.toHaveAttribute('aria-invalid', 'true');
 
   await page.getByTestId('rate-lookup-submit').click();

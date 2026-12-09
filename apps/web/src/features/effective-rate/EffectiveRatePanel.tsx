@@ -10,6 +10,7 @@ import {
   ForbiddenPanel,
   LoadingPanel,
 } from '@/components/notifications/StatePanels';
+import { CarrierAccountPicker } from '@/features/carriers/accounts/CarrierAccountPicker';
 import { type SessionInvalid, SessionScreen } from '@/features/cod-ledger/SessionScreen';
 import { beginLedgerSession, isCurrentSession } from '@/features/cod-ledger/session-end';
 import {
@@ -153,15 +154,16 @@ function EffectiveRateContent({
                 htmlFor="eff-rate-account"
                 className="block text-sm font-medium text-slate-700"
               >
-                Mã tài khoản hãng (UUID)
+                Tài khoản hãng
               </label>
-              <input
+              <CarrierAccountPicker
+                token={token}
                 id="eff-rate-account"
-                {...invalidProps('eff-rate-account')}
-                type="text"
+                invalid={errorField === 'eff-rate-account'}
+                describedBy={errorField === 'eff-rate-account' ? 'eff-rate-form-error' : undefined}
                 value={carrierAccountId}
-                onChange={(e) => {
-                  setCarrierAccountId(e.target.value);
+                onChange={(value) => {
+                  setCarrierAccountId(value);
                   if (errorField === 'eff-rate-account') setErrorField(null);
                 }}
                 placeholder="11111111-1111-4111-8111-111111111111"

@@ -4,6 +4,7 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Upload } from 'lucide-react';
 import { CorrelationId } from '@/components/notifications/StatePanels';
+import { CarrierAccountPicker } from '@/features/carriers/accounts/CarrierAccountPicker';
 import { FAILURE_TEXT, FAILURE_TITLE, FILE_PROBLEM_TEXT, fieldMessages } from './labels';
 import { StatementPromotionSection } from './StatementPromotionSection';
 import { StatementResult } from './StatementResult';
@@ -125,16 +126,15 @@ export function CarrierStatementCard({ token, onSignIn }: { token: string; onSig
         <form onSubmit={onSubmit} className="flex flex-col gap-3 sm:flex-row sm:items-end">
           <div className="space-y-1 sm:flex-1">
             <label htmlFor={accountInputId} className="block text-sm font-medium">
-              Mã tài khoản hãng (UUID)
+              Tài khoản hãng
             </label>
-            <input
+            <CarrierAccountPicker
+              token={token}
               id={accountInputId}
               value={accountId}
-              onChange={(event) => setAccountId(event.target.value)}
-              aria-invalid={accountId !== '' && !accountValid}
-              autoComplete="off"
-              spellCheck={false}
-              className="modern-input w-full font-mono"
+              onChange={setAccountId}
+              invalid={accountId !== '' && !accountValid}
+              className="modern-input w-full"
             />
           </div>
           <div className="space-y-1 sm:flex-1">

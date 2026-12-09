@@ -72,7 +72,7 @@ test('resolves COVERED version by date, resolves UNCOVERED gap by Vietnam instan
     { match: API_MATCH }
   );
 
-  await page.getByLabel('Mã tài khoản hãng (UUID)').fill(ACCOUNT_ID);
+  await page.getByLabel('Tài khoản hãng', { exact: true }).selectOption(ACCOUNT_ID);
   await page.getByRole('button', { name: 'Kiểm tra bảng giá hiệu lực' }).click();
 
   await expect(page.getByText('ĐƯỢC PHỦ (COVERED)')).toBeVisible();
@@ -103,7 +103,7 @@ test('an empty account marks and focuses the field, and editing clears the mark'
   );
   await page.getByRole('button', { name: 'Kiểm tra bảng giá hiệu lực' }).click();
 
-  const account = page.getByLabel('Mã tài khoản hãng (UUID)');
+  const account = page.getByLabel('Tài khoản hãng', { exact: true });
   await expect(page.getByRole('alert')).toContainText('UUID hợp lệ');
   await expect(account).toHaveAttribute('aria-invalid', 'true');
   await expect(account).toHaveAttribute('aria-describedby', 'eff-rate-form-error');
@@ -111,7 +111,7 @@ test('an empty account marks and focuses the field, and editing clears the mark'
 
   expect(calls).toBe(0);
 
-  await account.fill(ACCOUNT_ID);
+  await account.selectOption(ACCOUNT_ID);
   await expect(account).not.toHaveAttribute('aria-invalid', 'true');
 });
 
@@ -119,7 +119,7 @@ test('shows safe 403 panel without echoing raw server text', async ({ page }) =>
   allow(page, 403);
   await serve(page, () => failure(403, 'FORBIDDEN'), { match: API_MATCH });
 
-  await page.getByLabel('Mã tài khoản hãng (UUID)').fill(ACCOUNT_ID);
+  await page.getByLabel('Tài khoản hãng', { exact: true }).selectOption(ACCOUNT_ID);
   await page.getByRole('button', { name: 'Kiểm tra bảng giá hiệu lực' }).click();
 
   await expect(
@@ -132,7 +132,7 @@ test('401 ends the session cleanly without echoing raw server text', async ({ pa
   allow(page, 401);
   await serve(page, () => failure(401, 'SESSION_INVALID'), { match: API_MATCH });
 
-  await page.getByLabel('Mã tài khoản hãng (UUID)').fill(ACCOUNT_ID);
+  await page.getByLabel('Tài khoản hãng', { exact: true }).selectOption(ACCOUNT_ID);
   await page.getByRole('button', { name: 'Kiểm tra bảng giá hiệu lực' }).click();
 
   await expect(page.getByTestId('signed-out')).toBeVisible();

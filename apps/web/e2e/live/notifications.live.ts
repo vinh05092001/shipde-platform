@@ -211,7 +211,7 @@ test('AC-COM-09-07: the same link before and after the destination becomes forbi
   await follow();
   const banner = page.getByTestId('catalog-forbidden-banner');
   await expect(banner).toBeVisible();
-  await banner.getByRole('link', { name: 'Về trang Thông báo' }).click();
+  await banner.getByRole('link', { name: 'Mở trang Thông báo' }).click();
   await expect(page).toHaveURL(`${WEB}/settings/notifications`);
   await expect(row(page, notice.id)).toContainText('Chưa đọc');
 });

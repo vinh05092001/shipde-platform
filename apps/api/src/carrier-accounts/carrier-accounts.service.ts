@@ -16,6 +16,7 @@ import {
   type SealIntent,
 } from './carrier-account-input';
 import {
+  ACCOUNT_OPTION_PERMISSIONS,
   accountScope,
   assertLiveSession,
   authorizeTarget,
@@ -118,6 +119,60 @@ export class CarrierAccountsService {
           : null,
       created_at: r.created_at.toISOString(),
     }));
+  }
+
+  /**
+   * Picker read (FEAT-RBAC-01 follow-up 2026-12-09): the same tenant and scope filter as `list`, for
+   * any role whose job selects an account, projected to non-secret metadata only. No credential
+   * version, vault reference, external account reference or health detail is read.
+   */
+  async options(actor: ActorContext, page: Page, correlationId: string) {
+    try {
+      return await this.db
+        .$transaction(
+          async (tx) => {
+            await assertLiveSession(tx, actor);
+            const permissions = new Set(await this.rbac.getActorPermissions(actor, tx));
+            const grants = await loadGrants(tx, actor, permissions, ACCOUNT_OPTION_PERMISSIONS);
+            return tx.carrierAccount.findMany({
+              where: {
+                AND: [
+                  { merchant_id: actor.merchantId, environment: { not: null } },
+                  accountScope(grants),
+                ],
+              },
+              select: {
+                id: true,
+                carrier_code: true,
+                label: true,
+                environment: true,
+                permission_profile: true,
+                status: true,
+                warehouse_id: true,
+              },
+              orderBy: [{ created_at: 'asc' }, { id: 'asc' }],
+              skip: (page.page - 1) * page.page_size,
+              take: page.page_size,
+            });
+          },
+          { isolationLevel: 'RepeatableRead' }
+        )
+        .then((rows) =>
+          rows.map((r) => ({
+            id: r.id,
+            carrier_code: r.carrier_code,
+            alias: r.label,
+            environment: r.environment,
+            permission_profile: r.permission_profile,
+            status: r.status,
+            warehouse_id: r.warehouse_id,
+          }))
+        );
+    } catch (err) {
+      if (err instanceof CanonicalApiException) throw err;
+      log('carrier account options failed', correlationId, err);
+      throw new CanonicalApiException(503, 'SERVICE_UNAVAILABLE', 'Chưa tải được tài khoản', true);
+    }
   }
 
   async connect(actor: ActorContext, body: unknown, key: unknown, correlationId: string) {

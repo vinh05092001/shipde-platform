@@ -4,7 +4,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { clientRequestId } from '@/features/claim-policies/claim-policies-api';
 import { loadAuthorAccess } from '@/features/claim-policies/create-draft-api';
 import type { SessionOwner } from '@/features/claim-policies/session-request';
-import { loadAccountNames, type AccountName } from './account-names';
+import { loadAccountNames, type AccountName, type NamesAnswer } from './account-names';
+
+/** Why the account names did not load; the screen says so and keeps ids (D18). */
+export type NamesFailure = Omit<Extract<NamesAnswer, { kind: 'failed' }>, 'kind'>;
 import {
   APPROVE_PERMISSION,
   outcomeOf,
@@ -37,6 +40,7 @@ export function useSettlementPolicies(
 ) {
   const [query, setQuery] = useState<Query>({ page: 1, account: null });
   const [names, setNames] = useState<AccountName[] | null>(null);
+  const [namesFailure, setNamesFailure] = useState<NamesFailure | null>(null);
   const [result, setResult] = useState<Result | null>(null);
   const [access, setAccess] = useState<ReviewAccess>({ author: false, approve: false });
   const [busy, setBusy] = useState(false);
@@ -90,7 +94,7 @@ export function useSettlementPolicies(
     return () => abort.abort();
   }, [owner]);
 
-  // Best-effort names (D18): a failure keeps ids and never blocks the list or the form.
+  // Best-effort names (D18): a failure keeps ids, is shown, and never blocks the list or the form.
   useEffect(() => {
     const abort = new AbortController();
     loadAccountNames(owner, abort.signal).then(
@@ -98,6 +102,11 @@ export function useSettlementPolicies(
         if (abort.signal.aborted) return;
         if (answer.kind === 'session') sessionInvalid.current(answer.correlationId);
         setNames(answer.kind === 'names' ? answer.names : null);
+        setNamesFailure(
+          answer.kind === 'failed'
+            ? { forbidden: answer.forbidden, correlationId: answer.correlationId }
+            : null
+        );
       },
       () => {}
     );
@@ -146,6 +155,7 @@ export function useSettlementPolicies(
     account: query.account,
     setAccount,
     names,
+    namesFailure,
     retry,
     loading: current === null,
     data: current?.page ?? null,

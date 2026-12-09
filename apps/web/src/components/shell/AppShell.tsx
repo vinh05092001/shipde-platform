@@ -36,8 +36,8 @@ import { CommandPalette } from './CommandPalette';
 import {
   currentHref,
   deriveBreadcrumbs,
+  getAccountTargets,
   getNavigation,
-  personalTargets,
   resolveRolePermissions,
   type Crumb,
   type NavTarget,
@@ -387,12 +387,15 @@ export function ShellBreadcrumbs({ crumbs }: { crumbs: Crumb[] }) {
 }
 function ShellChrome({
   targets,
+  role,
   children,
   onLogout,
   logoutPending,
   onRefreshGrants,
 }: {
   targets: NavTarget[];
+  /** The role /me confirmed, else the login profile's; it only shapes the account menu. */
+  role?: string;
   children: React.ReactNode;
   onLogout: () => void;
   logoutPending: boolean;
@@ -474,28 +477,21 @@ function ShellChrome({
               <div className="shell-user-content">
                 <p className="px-3 py-2 font-semibold">{user?.full_name}</p>
                 <p className="px-3 pb-2 text-xs text-(--text-secondary)">{user?.role}</p>
-                {personalTargets.map((target) => (
-                  <Link
-                    key={target.href}
-                    href={target.href}
-                    className="shell-nav-link"
-                    onClick={(event) => {
-                      event.currentTarget.closest('details')?.removeAttribute('open');
-                    }}
-                  >
-                    <target.icon size={16} aria-hidden="true" />
-                    {target.label}
-                  </Link>
-                ))}
-                <Link
-                  href="/onboarding"
-                  className="shell-nav-link"
-                  onClick={(event) =>
-                    event.currentTarget.closest('details')?.removeAttribute('open')
-                  }
-                >
-                  Thiết lập ban đầu
-                </Link>
+                {getAccountTargets(role ?? (user?.role ? String(user.role) : undefined)).map(
+                  (target) => (
+                    <Link
+                      key={target.href}
+                      href={target.href}
+                      className="shell-nav-link"
+                      onClick={(event) => {
+                        event.currentTarget.closest('details')?.removeAttribute('open');
+                      }}
+                    >
+                      <target.icon size={16} aria-hidden="true" />
+                      {target.label}
+                    </Link>
+                  )
+                )}
                 <button
                   type="button"
                   className="shell-nav-link w-full text-(--status-risk-text)"
@@ -644,7 +640,12 @@ export function AppShell({
           setNavigation({
             token,
             permissions,
-            targets: getNavigation(permissions, profile.role),
+            // QA 09/12 (P2): billing and the audit log also need shop-wide scope from /me.
+            targets: getNavigation(permissions, profile.role, {
+              customRoleId: profile.custom_role_id,
+              storeScopes: profile.store_scopes,
+              warehouseScopes: profile.warehouse_scopes,
+            }),
             role: profile.role,
             shopState,
           });
@@ -692,6 +693,7 @@ export function AppShell({
     <SidebarProvider defaultOpen={defaultOpen}>
       <ShellChrome
         targets={navigation.targets}
+        role={confirmedRole ?? undefined}
         onLogout={() => void handleLogout()}
         logoutPending={logoutPending}
         onRefreshGrants={refreshGrants}

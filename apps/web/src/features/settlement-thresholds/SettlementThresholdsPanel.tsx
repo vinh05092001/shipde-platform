@@ -10,6 +10,7 @@ import {
   ForbiddenPanel,
   LoadingPanel,
 } from '@/components/notifications/StatePanels';
+import { CarrierAccountPicker } from '@/features/carriers/accounts/CarrierAccountPicker';
 import { isUuid } from '@/features/cod-ledger/cod-ledger-api';
 import { type SessionInvalid, SessionScreen } from '@/features/cod-ledger/SessionScreen';
 import { beginLedgerSession, isCurrentSession } from '@/features/cod-ledger/session-end';
@@ -446,11 +447,11 @@ function SettlementThresholdsContent({
               >
                 Tài khoản hãng
               </label>
-              <input
+              <CarrierAccountPicker
+                token={token}
                 id="threshold-account-id"
-                type="text"
                 value={carrierAccountId}
-                onChange={(e) => setCarrierAccountId(e.target.value)}
+                onChange={setCarrierAccountId}
                 placeholder="11111111-1111-4111-8111-111111111111"
                 className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
               />
@@ -543,11 +544,11 @@ function SettlementThresholdsContent({
               >
                 Tài khoản tra cứu
               </label>
-              <input
+              <CarrierAccountPicker
+                token={token}
                 id="effective-account-id"
-                type="text"
                 value={effAccountId}
-                onChange={(e) => setEffAccountId(e.target.value)}
+                onChange={setEffAccountId}
                 placeholder="11111111-1111-4111-8111-111111111111"
                 className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
               />
@@ -629,14 +630,15 @@ function SettlementThresholdsContent({
             noValidate
           >
             <label htmlFor="filter-threshold-account" className="sr-only">
-              Lọc theo mã tài khoản hãng
+              Lọc theo tài khoản hãng
             </label>
-            <input
+            <CarrierAccountPicker
+              token={token}
               id="filter-threshold-account"
-              type="text"
               value={accountFilter}
-              onChange={(e) => setAccountFilter(e.target.value)}
+              onChange={setAccountFilter}
               placeholder="Mã tài khoản hãng"
+              emptyLabel="Tất cả tài khoản"
               className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs text-slate-900"
             />
             <button

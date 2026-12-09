@@ -22,7 +22,20 @@ import {
   Route,
   Scale,
   ScrollText,
+  ScanLine,
+  Search,
+  Truck,
+  ClipboardList,
 } from 'lucide-react';
+
+/**
+ * QA 09/12 (P2): some APIs need more than the permission. `NavigationContext` carries the /me
+ * scope fields that decide it, so the menu does not lead to a 403:
+ * - `owner`: the shop's system OWNER (role OWNER without a custom role).
+ * - `shop_wide`: `owner`, or both `store_scopes` and `warehouse_scopes` hold `*` (billing).
+ * - `all_branches`: role OWNER, or `store_scopes` holds `*` (the shop audit log reader rule).
+ */
+export type NavRequirement = 'owner' | 'shop_wide' | 'all_branches';
 
 export interface NavTarget {
   id: string;
@@ -33,6 +46,17 @@ export interface NavTarget {
   permissions: readonly string[];
   /** Shown by profile role instead of permission. The API still decides access. */
   audience?: 'member' | 'OWNER' | 'PLATFORM_ADMIN';
+  /** Extra rule the API applies on top of the permission; checked only when a context is given. */
+  requires?: NavRequirement;
+  /** Limits `requires` to these permissions: any other listed permission opens the target alone. */
+  requiresFor?: readonly string[];
+}
+
+/** The /me fields that decide `requires`. Omitted: the menu follows permissions only. */
+export interface NavigationContext {
+  customRoleId?: string | null;
+  storeScopes?: readonly string[] | null;
+  warehouseScopes?: readonly string[] | null;
 }
 
 // Existing console tab destinations and canonical implemented settings routes.
@@ -58,6 +82,23 @@ const targets: NavTarget[] = [
     group: 'Tổng quan',
     icon: LayoutDashboard,
     permissions: ['order:view'],
+  },
+  {
+    // GET /api/v1/search needs only a shop session and scopes its results; the entry is shown to
+    // members who can read something it returns (orders, waybills, cases, batches, transactions).
+    id: 'search',
+    label: 'Tìm kiếm',
+    href: '/search',
+    group: 'Tổng quan',
+    icon: Search,
+    permissions: [
+      'order:view',
+      'order:view_create',
+      'shipment:track_exceptions',
+      'reconciliation:view_contract_rates',
+      'reconciliation:run_review_audit',
+      'search:tenant_wide',
+    ],
   },
   {
     id: 'users',
@@ -132,6 +173,15 @@ const targets: NavTarget[] = [
     permissions: ['shipment:print_handover'],
   },
   {
+    // /api/v1/pickup-requests: PICKUP_PERMISSION = shipment:print_handover.
+    id: 'pickups',
+    label: 'Yêu cầu lấy hàng',
+    href: '/pickups',
+    group: 'Vận hành giao hàng',
+    icon: Truck,
+    permissions: ['shipment:print_handover'],
+  },
+  {
     id: 'waybill-tracking',
     label: 'Tra cứu vận đơn',
     href: '/tracking',
@@ -201,6 +251,15 @@ const targets: NavTarget[] = [
     href: '/returns/expected',
     group: 'Vận hành giao hàng',
     icon: RotateCcw,
+    permissions: ['shipment:receive_return'],
+  },
+  {
+    // POST /api/v1/returns/scans: RETURN_SCAN_PERMISSION = shipment:receive_return.
+    id: 'return-scan',
+    label: 'Quét hàng hoàn',
+    href: '/returns/scan',
+    group: 'Vận hành giao hàng',
+    icon: ScanLine,
     permissions: ['shipment:receive_return'],
   },
   {
@@ -338,6 +397,8 @@ const targets: NavTarget[] = [
     group: 'Cấu hình',
     icon: Banknote,
     permissions: ['reconciliation:run_review_audit'],
+    // RenewalService: the system OWNER, or BILLING_PERMISSION on every branch and warehouse.
+    requires: 'shop_wide',
   },
   {
     id: 'shop',
@@ -386,6 +447,9 @@ const targets: NavTarget[] = [
     group: 'Cấu hình',
     icon: FileText,
     permissions: ['iam:manage_users', 'iam:shop_config', 'audit:view'],
+    // Export history lists audit-log jobs only for a reader the audit log itself accepts.
+    requires: 'all_branches',
+    requiresFor: ['audit:view'],
   },
   {
     id: 'carriers',
@@ -475,6 +539,8 @@ const targets: NavTarget[] = [
     group: 'Quản trị',
     icon: ScrollText,
     permissions: ['audit:view'],
+    // authorizeAuditReader: role OWNER or `store_scopes` `*`; never a platform admin.
+    requires: 'all_branches',
   },
   {
     id: 'admin-overview',
@@ -536,14 +602,38 @@ const targets: NavTarget[] = [
  * `role` comes from the loaded profile. A member with no permission keeps the empty menu and opens the
  * notification center from the account menu (`personalTargets`).
  */
-export function getNavigation(permissions: readonly string[], role?: string): NavTarget[] {
+export function getNavigation(
+  permissions: readonly string[],
+  role?: string,
+  context?: NavigationContext
+): NavTarget[] {
   if (role === 'PLATFORM_ADMIN') return targets.filter((t) => t.audience === role);
   if (!targets.some((t) => t.permissions.some((p) => permissions.includes(p)))) return [];
+  const opens = (t: NavTarget, p: string) =>
+    permissions.includes(p) &&
+    (!context ||
+      !t.requires ||
+      (t.requiresFor && !t.requiresFor.includes(p)) ||
+      meetsRequirement(t.requires, role, context));
   return targets.filter((t) =>
     t.audience
       ? t.audience === role || (t.audience === 'member' && !!role)
-      : t.permissions.some((p) => permissions.includes(p))
+      : t.permissions.some((p) => opens(t, p))
   );
+}
+
+/** Mirrors the API's scope rules (RenewalService, authorizeAuditReader); the API still decides. */
+export function meetsRequirement(
+  requirement: NavRequirement,
+  role: string | undefined,
+  context: NavigationContext
+): boolean {
+  const systemOwner = role === 'OWNER' && !context.customRoleId;
+  const allStores = context.storeScopes?.includes('*') ?? false;
+  const allWarehouses = context.warehouseScopes?.includes('*') ?? false;
+  if (requirement === 'owner') return systemOwner;
+  if (requirement === 'shop_wide') return systemOwner || (allStores && allWarehouses);
+  return role === 'OWNER' || allStores;
 }
 
 export interface RoleConfiguration {
@@ -557,6 +647,8 @@ export interface ShellProfile {
   merchant_id?: string | null;
   status?: string;
   custom_role_id?: string | null;
+  store_scopes?: string[] | null;
+  warehouse_scopes?: string[] | null;
 }
 export function resolveRolePermissions(
   profile: ShellProfile,
@@ -574,6 +666,27 @@ export const personalTargets = [
   { href: '/sessions', label: 'Phiên đăng nhập', icon: Lock },
   { href: '/settings/notifications', label: 'Thông báo', icon: Bell },
 ];
+
+export interface AccountTarget {
+  href: string;
+  label: string;
+  icon: typeof Package;
+}
+
+/**
+ * The account menu for a role. The notification center is a shop member's (it answers 403 to a
+ * platform admin), and the shop setup wizard is the owner's job, so only role OWNER sees it.
+ */
+export function getAccountTargets(role?: string): AccountTarget[] {
+  return [
+    ...personalTargets.filter(
+      (t) => role !== 'PLATFORM_ADMIN' || t.href !== '/settings/notifications'
+    ),
+    ...(role === 'OWNER'
+      ? [{ href: '/onboarding', label: 'Thiết lập ban đầu', icon: ClipboardList }]
+      : []),
+  ];
+}
 
 export function currentHref(pathname: string, query: string): string {
   if (pathname !== '/') return pathname;

@@ -1,8 +1,9 @@
 'use client';
 
 import Link from 'next/link';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useState } from 'react';
 import type { SourceOrder } from '@shipde/contracts';
+import { ShellPermissions } from '@/components/shell/AppShell';
 import {
   fetchSenderWarehouses,
   requestError,
@@ -79,14 +80,33 @@ export function NewSourceOrder() {
           className="modern-card min-h-96 max-w-4xl bg-(--bg-subtle) sm:min-h-144"
         />
       ) : warehouses.length === 0 ? (
-        <div data-testid="no-warehouse" className="max-w-4xl text-sm flex flex-col gap-2">
-          <p>Chưa có kho gửi đang hoạt động.</p>
-          <Link className="btn-secondary self-start" href="/settings/warehouses">
-            Quản lý kho
-          </Link>
-        </div>
+        <NoSenderWarehouse />
       ) : (
         <SourceOrderForm key={formKey} warehouses={warehouses} onCreated={opened} />
+      )}
+    </div>
+  );
+}
+
+/**
+ * No active sender warehouse. Adding one needs iam:shop_config (POST /warehouses), so a role
+ * without it is told to ask the owner instead of being sent to a screen it cannot use. Outside
+ * the shell (no ShellPermissions) the link stays and the API decides.
+ */
+export function NoSenderWarehouse() {
+  const shellPermissions = useContext(ShellPermissions);
+  const canManageWarehouses = shellPermissions?.includes('iam:shop_config') ?? true;
+  return (
+    <div data-testid="no-warehouse" className="max-w-4xl text-sm flex flex-col gap-2">
+      <p>Chưa có kho gửi đang hoạt động.</p>
+      {canManageWarehouses ? (
+        <Link className="btn-secondary self-start" href="/settings/warehouses">
+          Quản lý kho
+        </Link>
+      ) : (
+        <p data-testid="no-warehouse-ask-owner" className="text-(--text-secondary)">
+          Nhờ chủ shop thêm kho gửi.
+        </p>
       )}
     </div>
   );

@@ -92,12 +92,16 @@ test('AC-SET-01-20: an author creates a draft with one POST and the list reloads
 test('AC-SET-01-21: invalid values are stopped in the browser with no request', async ({
   page,
 }) => {
+  allow(page, 503);
   await grant(page, AUTHOR);
+  await serveNames(page, [], failure(503, 'SERVICE_UNAVAILABLE'));
   const seen = await serveAll(page, () => undefined);
   await expect(page.getByTestId(`policy-row-${policy(1).id}`)).toBeVisible();
+  await expect(page.getByTestId('account-names-failed')).toContainText('corr-503');
   await page.getByRole('button', { name: 'Tạo bản nháp' }).click();
   const form = page.getByTestId('create-form');
-  // No names answered: the account is a UUID field (D18).
+  // Names did not load: the account is a UUID field with its reason (D18).
+  await expect(form.getByTestId('account-picker-failed')).toContainText('UUID');
   await form.getByLabel('Tài khoản hãng').fill('GHN-1');
   await form.getByLabel('Đủ điều kiện sau giao (ngày)').fill('91');
   await form.getByRole('button', { name: 'Tạo bản nháp' }).click();
@@ -185,6 +189,7 @@ test('AC-SET-01-22: forbidden names keep ids and never block the list', async ({
   await serve(page, () => list([policy(1)]));
   await expect(page.getByTestId(`account-${ACCOUNT_A}`)).toContainText(ACCOUNT_A);
   await expect(page.getByTestId('account-name')).toHaveCount(0);
+  await expect(page.getByTestId('account-names-failed')).toContainText('không có quyền');
   await expect(page.getByText(SECRET)).toHaveCount(0);
 });
 

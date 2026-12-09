@@ -2,7 +2,8 @@
 
 import React, { useContext, useEffect, useState } from 'react';
 import { ShellPermissions } from '@/components/shell/AppShell';
-import { listAccounts, type CarrierAccountSummary } from '../carriers/accounts/api';
+import { listAccountOptions, type CarrierAccountOption } from '../carriers/accounts/options-api';
+import { accountLabel } from '../settlement-policies/account-names';
 import { RISK, WARN } from '../shipment-drafts/DraftOutcome';
 import type { BulkFailure } from './bulk-api';
 import { MAX_ROWS, readSelection, writeSelection, type Selected } from './bulk-store';
@@ -11,8 +12,9 @@ import { batchAction } from './row-outcome';
 import { useBulkJob } from './useBulkJob';
 
 type Accounts =
-  | { kind: 'loading' | 'failed' | 'forbidden' }
-  | { kind: 'ok'; rows: CarrierAccountSummary[] };
+  | { kind: 'loading' }
+  | { kind: 'failed' | 'forbidden'; correlationId: string | null }
+  | { kind: 'ok'; rows: CarrierAccountOption[] };
 
 const FAILURE: Record<BulkFailure, string> = {
   unauthenticated: 'Phiên đăng nhập đã hết hạn.',
@@ -36,11 +38,17 @@ export function BulkCreatePanel({ token, onExpired }: { token: string; onExpired
   useEffect(() => {
     if (frozen) return;
     let live = true;
-    void listAccounts(token).then((r) => {
+    void listAccountOptions(token).then((r) => {
       if (!live) return;
-      if (!r.ok && r.kind === 'expired') onExpired();
-      if (!r.ok) return setAccounts({ kind: r.kind === 'forbidden' ? 'forbidden' : 'failed' });
-      const rows = r.data.filter((a) => a.status === 'ACTIVE' && a.permission_profile === 'ACTION');
+      if (r.kind === 'expired') onExpired();
+      if (r.kind !== 'ok')
+        return setAccounts({
+          kind: r.kind === 'forbidden' ? 'forbidden' : 'failed',
+          correlationId: r.correlationId,
+        });
+      const rows = r.options.filter(
+        (a) => a.status === 'ACTIVE' && a.permission_profile === 'ACTION'
+      );
       setAccounts({ kind: 'ok', rows });
     });
     return () => {
@@ -90,11 +98,13 @@ export function BulkCreatePanel({ token, onExpired }: { token: string; onExpired
         {accounts.kind === 'forbidden' && (
           <p role="alert" className={RISK}>
             Bạn không có quyền xem tài khoản hãng (403), nên chưa thể gửi từ đây.
+            {accounts.correlationId && ` Mã tra cứu: ${accounts.correlationId}`}
           </p>
         )}
         {accounts.kind === 'failed' && (
           <p role="alert" className={WARN}>
             Không tải được danh sách tài khoản hãng, nên chưa thể gửi.
+            {accounts.correlationId && ` Mã tra cứu: ${accounts.correlationId}`}
           </p>
         )}
         {accounts.kind === 'ok' && (
@@ -111,7 +121,7 @@ export function BulkCreatePanel({ token, onExpired }: { token: string; onExpired
               <option value="">Chọn tài khoản</option>
               {accounts.rows.map((a) => (
                 <option key={a.id} value={a.id}>
-                  {a.carrier_code} · {a.alias} ({a.environment})
+                  {accountLabel(a.carrier_code, a.alias, a.id)} ({a.environment})
                 </option>
               ))}
             </select>

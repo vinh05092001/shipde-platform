@@ -74,10 +74,18 @@ export function validateRoleForm(
   return { isValid: Object.keys(errors).length === 0, errors };
 }
 
-/** Platform Admin has no shop roles; the screen says so instead of calling /roles for a 403. */
+/**
+ * Platform Admin has no shop roles; the screen says so instead of calling /roles for a 403.
+ * Shop members without iam:manage_users (role management, RBAC matrix) get the denied state:
+ * GET /roles stays open for the shell, but the roles list and user counts are not shown to them.
+ */
 export default function RolesSettingsPage(props: RolesSettingsPageProps = {}) {
   return (
-    <PermissionGate title="Vai trò và quyền">
+    <PermissionGate
+      title="Vai trò và quyền"
+      permission="iam:manage_users"
+      message="Bạn không có quyền quản lý vai trò. Liên hệ chủ shop để được cấp quyền."
+    >
       <RolesSettingsContent {...props} />
     </PermissionGate>
   );

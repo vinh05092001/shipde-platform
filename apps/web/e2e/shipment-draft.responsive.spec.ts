@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import { contractErrors } from './openapi-response';
-import { accounts } from './shipment-create-fixtures';
+import { accounts, isAccountOptions } from './shipment-create-fixtures';
 import { draft, failure, ID, type Stub, USER, versions } from './shipment-draft-fixtures';
 
 // FEAT-SHP-01 Slice B responsive proof on the real Next.js `/shipment-drafts/[id]` route and
@@ -175,7 +175,7 @@ async function openDraftRoute(page: Page, baseURL: string, queues: Queues) {
         },
       });
     }
-    if (request.method() === 'GET' && path === '/api/v1/carrier-accounts') {
+    if (request.method() === 'GET' && isAccountOptions(url)) {
       const reply = accounts();
       return route.fulfill({
         status: reply.status,

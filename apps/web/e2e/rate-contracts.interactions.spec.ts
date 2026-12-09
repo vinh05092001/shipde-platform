@@ -1,7 +1,14 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import { RATE_CONTRACT_DOCUMENTS_PATH } from '../src/features/rate-contracts/rate-contracts-api';
-import { allow, failure, registerLedgerHarness, SECRET, serve } from './cod-ledger-harness';
+import {
+  allow,
+  failure,
+  registerLedgerHarness,
+  SECRET,
+  serve,
+  serveAccountOptions,
+} from './cod-ledger-harness';
 
 const ACC_ID = '22222222-2222-4222-8222-222222222222';
 const DOC_1_ID = '11111111-1111-4111-8111-111111111111';
@@ -53,6 +60,7 @@ test('lists contract documents, uploads PDF with Idempotency-Key, refreshes and 
   const docs = [makeDoc(DOC_1_ID, 'Hợp đồng GHN 2026', '2026-v1')];
   const posts: { key: string | undefined; body: Record<string, unknown> }[] = [];
 
+  await serveAccountOptions(page, [ACC_ID]);
   await serve(
     page,
     (_url, route) => {
@@ -87,7 +95,7 @@ test('lists contract documents, uploads PDF with Idempotency-Key, refreshes and 
   await expect(page.getByText('Hợp đồng GHN 2026')).toBeVisible();
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 
-  await page.getByLabel(/Mã tài khoản vận chuyển/).fill(ACC_ID);
+  await page.getByLabel(/Tài khoản vận chuyển/).selectOption(ACC_ID);
   await page.getByLabel(/Tên hợp đồng/).fill('Phụ lục GHN Q4');
   await page.getByLabel(/Nhãn phiên bản/).fill('2026-Q4');
   await page.getByLabel(/Tệp hợp đồng PDF/).setInputFiles({
@@ -106,6 +114,7 @@ test('lists contract documents, uploads PDF with Idempotency-Key, refreshes and 
 
 test('surfaces 409 CONTRACT_VERSION_EXISTS without leaking raw server text', async ({ page }) => {
   allow(page, 409);
+  await serveAccountOptions(page, [ACC_ID]);
   await serve(
     page,
     (_url, route) => {
@@ -129,7 +138,7 @@ test('surfaces 409 CONTRACT_VERSION_EXISTS without leaking raw server text', asy
     options
   );
 
-  await page.getByLabel(/Mã tài khoản vận chuyển/).fill(ACC_ID);
+  await page.getByLabel(/Tài khoản vận chuyển/).selectOption(ACC_ID);
   await page.getByLabel(/Tên hợp đồng/).fill('Hợp đồng trùng');
   await page.getByLabel(/Nhãn phiên bản/).fill('2026-v1');
   await page.getByLabel(/Tệp hợp đồng PDF/).setInputFiles({

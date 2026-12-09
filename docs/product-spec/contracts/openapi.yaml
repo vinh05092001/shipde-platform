@@ -4139,6 +4139,47 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /carrier-accounts/options:
+    get:
+      tags: [Carriers]
+      operationId: listCarrierAccountOptions
+      description: >-
+        FEAT-RBAC-01 follow-up (2026-12-09). Account picker for roles whose job selects a carrier
+        account but who may not connect one: any of iam:connect_observe_token,
+        shipment:create_update, reconciliation:import_settlement_bank,
+        reconciliation:run_review_audit, reconciliation:view_contract_rates,
+        reconciliation:author_rate_policy or reconciliation:approve_rate_policy, checked live with
+        the caller's tenant and carrier-account/warehouse scope exactly as listCarrierAccounts.
+        Returns non-secret metadata only (no credential, vault reference, external account
+        reference, expiry or health). Platform operators and other roles get 403 FORBIDDEN. Sent
+        with Cache-Control private, no-store and no ETag.
+      parameters:
+        - name: page
+          in: query
+          description: Page number, at most 100000.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100000
+            default: 1
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Carrier account options in scope
+          headers:
+            Cache-Control: { schema: { type: string, const: 'private, no-store' } }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarrierAccountOptionListResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /carrier-accounts/{id}/permission-profile:
     put:
       tags: [Carriers]
@@ -18259,6 +18300,37 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/CarrierAccountSummary'
+        meta:
+          type: object
+          required: [correlation_id, page, page_size]
+          properties:
+            correlation_id:
+              type: string
+            page:
+              type: integer
+            page_size:
+              type: integer
+    CarrierAccountOption:
+      type: object
+      additionalProperties: false
+      # prettier-ignore
+      required: [id, carrier_code, alias, environment, permission_profile, status, warehouse_id]
+      properties:
+        id: { type: string, format: uuid }
+        carrier_code: { type: string, enum: [GHN, GHTK, VIETTEL_POST, JT] }
+        alias: { type: string }
+        environment: { type: string, enum: [sandbox, production] }
+        permission_profile: { type: string, enum: [OBSERVE, ACTION] }
+        status: { type: string }
+        warehouse_id: { type: [string, 'null'], format: uuid }
+    CarrierAccountOptionListResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/CarrierAccountOption'
         meta:
           type: object
           required: [correlation_id, page, page_size]

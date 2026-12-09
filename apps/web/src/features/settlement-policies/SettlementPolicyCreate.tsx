@@ -6,6 +6,7 @@ import { clientRequestId } from '@/features/claim-policies/claim-policies-api';
 import type { SessionOwner } from '@/features/claim-policies/session-request';
 import type { AccountName } from './account-names';
 import { DraftFields } from './DraftFields';
+import type { NamesFailure } from './useSettlementPolicies';
 import {
   EMPTY_DRAFT,
   FIELD_MESSAGE,
@@ -23,12 +24,14 @@ import { postDraft } from './settlement-policies-api';
 export function SettlementPolicyCreate({
   owner,
   names,
+  namesFailure = null,
   onSessionInvalid,
   onWritten,
 }: {
   owner: SessionOwner | null;
-  /** Named accounts for the select; null shows a UUID field instead (D18). */
+  /** Named accounts for the select; a failed read shows a UUID field and its reason (D18). */
   names: AccountName[] | null;
+  namesFailure?: NamesFailure | null;
   onSessionInvalid: (correlationId: string) => void;
   /** Re-reads the list after a create or an unknown outcome. */
   onWritten: () => void;
@@ -134,6 +137,7 @@ export function SettlementPolicyCreate({
             setValues={setValues}
             problems={problems}
             names={names}
+            namesFailure={namesFailure}
             disabled={sending}
           />
           <div className="flex flex-wrap gap-3">

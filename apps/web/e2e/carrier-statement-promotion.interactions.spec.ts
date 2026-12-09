@@ -417,6 +417,26 @@ async function openPage(page: Page, h: Harness): Promise<void> {
       await fulfillAnswer(route, h.promotions, 'promoteCarrierStatementImport', h.problems);
       return;
     }
+    if (url.pathname === '/api/v1/carrier-accounts/options' && method === 'GET') {
+      // The upload card's carrier account picker (safe options list).
+      await route.fulfill({
+        json: {
+          data: [
+            {
+              id: ACCOUNT,
+              carrier_code: 'GHN',
+              alias: 'Kho chính',
+              environment: 'production',
+              permission_profile: 'OBSERVE',
+              status: 'ACTIVE',
+              warehouse_id: null,
+            },
+          ],
+          meta: { correlation_id: 'corr-options', page: 1, page_size: 200 },
+        },
+      });
+      return;
+    }
     h.problems.push(`unexpected API request: ${method} ${url.pathname}${url.search}`);
     await route.fulfill({ status: 404, contentType: 'application/json', body: '{}' });
   });
@@ -439,7 +459,7 @@ const historyRegion = (page: Page) => page.getByRole('region', { name: 'Lịch s
 
 async function submitUpload(page: Page, fileName = 'bang-ke.csv'): Promise<void> {
   const card = uploadRegion(page);
-  await card.getByLabel('Mã tài khoản hãng (UUID)').fill(ACCOUNT);
+  await card.getByLabel('Tài khoản hãng', { exact: true }).selectOption(ACCOUNT);
   await card.getByLabel('Tệp bảng kê').setInputFiles({
     name: fileName,
     mimeType: 'text/csv',

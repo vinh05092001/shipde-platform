@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useRef, useState } from 'react';
 import { CorrelationId, ErrorPanel, ForbiddenPanel } from '@/components/notifications/StatePanels';
+import { CarrierAccountPicker } from '@/features/carriers/accounts/CarrierAccountPicker';
 import { SessionScreen, type SessionInvalid } from '@/features/cod-ledger/SessionScreen';
 import { beginLedgerSession, isCurrentSession } from '@/features/cod-ledger/session-end';
 import {
@@ -48,10 +49,11 @@ function SecondaryWaybillMatchWorkspace({
   const [clientError, setClientError] = useState<string | null>(null);
   const [errorField, setErrorField] = useState<MatchField | null>(null);
   const fieldRefs = {
-    carrierAccountId: useRef<HTMLInputElement>(null),
     waybill: useRef<HTMLInputElement>(null),
     sourceOrderId: useRef<HTMLInputElement>(null),
   };
+  // The account picker is a select, or the typed UUID when its list cannot load.
+  const accountRef = useRef<HTMLInputElement | HTMLSelectElement | null>(null);
   const invalidProps = (field: MatchField) =>
     errorField === field
       ? { 'aria-invalid': true as const, 'aria-describedby': 'waybill-match-form-error' }
@@ -83,7 +85,7 @@ function SecondaryWaybillMatchWorkspace({
       const field = fieldForError(validationError);
       setClientError(validationError);
       setErrorField(field);
-      fieldRefs[field].current?.focus();
+      (field === 'carrierAccountId' ? accountRef : fieldRefs[field]).current?.focus();
       return;
     }
     setErrorField(null);
@@ -181,20 +183,23 @@ function SecondaryWaybillMatchWorkspace({
                 htmlFor="match-account-id"
                 className="block text-sm font-medium text-slate-700"
               >
-                Mã tài khoản HVC (UUID)
+                Tài khoản HVC
               </label>
-              <input
-                ref={fieldRefs.carrierAccountId}
-                {...invalidProps('carrierAccountId')}
+              <CarrierAccountPicker
+                token={token}
+                controlRef={accountRef}
+                invalid={errorField === 'carrierAccountId'}
+                describedBy={
+                  errorField === 'carrierAccountId' ? 'waybill-match-form-error' : undefined
+                }
                 id="match-account-id"
-                type="text"
                 placeholder="11111111-1111-4111-8111-111111111111"
                 value={carrierAccountId}
-                onChange={(e) => {
-                  setCarrierAccountId(e.target.value);
+                onChange={(value) => {
+                  setCarrierAccountId(value);
                   clearMark('carrierAccountId');
                 }}
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm text-slate-900"
+                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
               />
             </div>
 

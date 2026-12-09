@@ -153,10 +153,10 @@ export function registerSettlementHarness() {
 
 const isNames = (url: URL) =>
   url.origin === ORIGIN &&
-  url.pathname === '/api/v1/carrier-accounts' &&
+  url.pathname === '/api/v1/carrier-accounts/options' &&
   url.search === '?page=1&page_size=200';
 
-/** GET /carrier-accounts (B2 names) answers these rows, or `reply` when given. */
+/** GET /carrier-accounts/options (B2 names) answers these rows, or `reply` when given. */
 export async function serveNames(
   page: Page,
   rows: { id: string; carrier_code: string; alias: string }[],
@@ -167,7 +167,13 @@ export async function serveNames(
     route.fulfill(
       reply ?? {
         json: {
-          data: rows.map((row) => ({ ...row, environment: 'production', status: 'ACTIVE' })),
+          data: rows.map((row) => ({
+            ...row,
+            environment: 'production',
+            permission_profile: 'OBSERVE',
+            status: 'ACTIVE',
+            warehouse_id: null,
+          })),
           meta: { correlation_id: 'corr-names', page: 1, page_size: 200 },
         },
       }

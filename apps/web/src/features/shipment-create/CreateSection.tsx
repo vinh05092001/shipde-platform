@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import { listAccounts, type CarrierAccountSummary } from '../carriers/accounts/api';
+import { listAccountOptions, type CarrierAccountOption } from '../carriers/accounts/options-api';
 import type { ShipmentDraft } from '../shipment-drafts/draft-api';
 import { OK, RISK, WARN } from '../shipment-drafts/DraftOutcome';
 import { FAILURE_TEXT, failureText, panelOf, resumesOnOpen } from './create-outcome';
@@ -20,7 +20,7 @@ export interface CreateSectionProps {
 
 type Accounts =
   | { kind: 'loading' | 'failed' | 'forbidden' }
-  | { kind: 'ok'; rows: CarrierAccountSummary[] };
+  | { kind: 'ok'; rows: CarrierAccountOption[] };
 
 const Code = ({ id }: { id: string | null }) =>
   id ? (
@@ -42,13 +42,14 @@ export function CreateSection({ token, draft, ready, refresh, onExpired }: Creat
   useEffect(() => {
     if (!wantAccounts) return;
     let live = true;
-    void listAccounts(token).then((r) => {
+    void listAccountOptions(token).then((r) => {
       if (!live) return;
-      if (!r.ok && r.kind === 'expired') onExpired();
-      const rows = r.ok
-        ? r.data.filter((a) => a.status === 'ACTIVE' && a.permission_profile === 'ACTION')
-        : [];
-      if (r.ok) setAccounts({ kind: 'ok', rows });
+      if (r.kind === 'expired') onExpired();
+      const rows =
+        r.kind === 'ok'
+          ? r.options.filter((a) => a.status === 'ACTIVE' && a.permission_profile === 'ACTION')
+          : [];
+      if (r.kind === 'ok') setAccounts({ kind: 'ok', rows });
       else setAccounts({ kind: r.kind === 'forbidden' ? 'forbidden' : 'failed' });
     });
     return () => {

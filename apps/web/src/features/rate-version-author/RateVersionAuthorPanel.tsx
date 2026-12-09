@@ -4,6 +4,7 @@ import React, { useRef, useState } from 'react';
 import Link from 'next/link';
 import { AlertTriangle, CheckCircle2, FilePlus2, Plus, Search, Trash2 } from 'lucide-react';
 import { CorrelationId, ForbiddenPanel } from '@/components/notifications/StatePanels';
+import { CarrierAccountPicker } from '@/features/carriers/accounts/CarrierAccountPicker';
 import { SessionScreen, type SessionInvalid } from '@/features/cod-ledger/SessionScreen';
 import { beginLedgerSession, isCurrentSession } from '@/features/cod-ledger/session-end';
 import { formatVnd } from '@/features/finding-cases/case-labels';
@@ -494,18 +495,19 @@ function RateVersionAuthorContent({
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
             <div className="space-y-1">
               <label htmlFor="rate-carrier-account" className="block text-xs font-medium">
-                Mã tài khoản hãng (UUID)
+                Tài khoản hãng
               </label>
-              <input
-                {...markIf('rate-carrier-account')}
-                id="rate-carrier-account"
-                type="text"
-                value={draft.carrier_account_id}
-                onChange={(e) =>
-                  setDraft((prev) => ({ ...prev, carrier_account_id: e.target.value }))
+              <CarrierAccountPicker
+                token={token}
+                invalid={invalidFields.has('rate-carrier-account')}
+                describedBy={
+                  invalidFields.has('rate-carrier-account') ? 'rate-validation-errors' : undefined
                 }
+                id="rate-carrier-account"
+                value={draft.carrier_account_id}
+                onChange={(value) => setDraft((prev) => ({ ...prev, carrier_account_id: value }))}
                 placeholder="11111111-1111-4111-8111-111111111111"
-                className="w-full rounded-md border border-(--border-subtle) bg-(--bg-surface) px-3 py-2 font-mono text-sm"
+                className="w-full rounded-md border border-(--border-subtle) bg-(--bg-surface) px-3 py-2 text-sm"
               />
             </div>
 

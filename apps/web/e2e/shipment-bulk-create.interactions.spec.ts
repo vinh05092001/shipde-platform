@@ -4,7 +4,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { sessionKey } from '../src/features/shipment-drafts/frozen-store';
 import { contractErrors } from './openapi-response';
 import { ROWS, SHIPMENT_A, SHIPMENT_C, job, resolved } from './shipment-bulk-create-fixtures';
-import { ACCOUNT, accounts } from './shipment-create-fixtures';
+import { ACCOUNT, accounts, isAccountOptions } from './shipment-create-fixtures';
 import { ORIGIN, type Stub } from './shipment-draft-fixtures';
 
 // FEAT-SHP-03 Slice B (AC-SHP-03-06): the real BulkCreatePanel against stubbed account and job
@@ -66,7 +66,10 @@ test.beforeEach(async ({ page }) => {
   await page.route(`${ORIGIN}/**`, (route) =>
     route.fulfill({ contentType: 'text/html', body: '<main id="root"></main>' })
   );
-  await page.route(`${ORIGIN}/api/v1/carrier-accounts`, (route) => route.fulfill(accounts()));
+  await page.route(
+    (url) => url.origin === ORIGIN && isAccountOptions(url),
+    (route) => route.fulfill(accounts())
+  );
   await page.route(`${ORIGIN}/api/v1/shipment-drafts/bulk-create-jobs**`, (route) => {
     const request = route.request();
     if (request.method() === 'GET')

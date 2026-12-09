@@ -1,7 +1,7 @@
-import { ID, USER } from './shipment-draft-fixtures';
+import { ID } from './shipment-draft-fixtures';
 import type { Stub } from './shipment-draft-fixtures';
 
-// FEAT-SHP-02 Slice B: stubbed answers of createShipmentFromDraft and listCarrierAccounts. The
+// FEAT-SHP-02 Slice B: stubbed answers of createShipmentFromDraft and the carrier account options list. The
 // browser spec checks every create answer it serves against the OpenAPI response schema, and
 // shipment-create-api.test.ts checks the command builder.
 export const ACCOUNT = '22222222-3333-4444-8555-666666666666';
@@ -15,18 +15,19 @@ const account = (id: string, alias: string, permission_profile: string) => ({
   alias,
   environment: 'sandbox',
   permission_profile,
-  scope: { shop_id: USER, warehouse_id: null },
   status: 'ACTIVE',
-  health: 'HEALTHY',
-  credential_expires_at: null,
-  created_at: at,
+  warehouse_id: null,
 });
+
+/** GET /api/v1/carrier-accounts/options: the safe picker read the create screens use. */
+export const isAccountOptions = (url: URL) =>
+  url.pathname === '/api/v1/carrier-accounts/options' && url.search === '?page=1&page_size=200';
 
 export const accounts = (): Stub => ({
   status: 200,
   json: {
     data: [account(ACCOUNT, 'GHN chính', 'ACTION'), account(OBSERVER, 'GHN xem', 'OBSERVE')],
-    meta: { correlation_id: 'corr-accounts' },
+    meta: { correlation_id: 'corr-accounts', page: 1, page_size: 200 },
   },
 });
 

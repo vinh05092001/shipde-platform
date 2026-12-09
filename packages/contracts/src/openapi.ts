@@ -2144,6 +2144,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/carrier-accounts/options': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-RBAC-01 follow-up (2026-12-09). Account picker for roles whose job selects a carrier account but who may not connect one: any of iam:connect_observe_token, shipment:create_update, reconciliation:import_settlement_bank, reconciliation:run_review_audit, reconciliation:view_contract_rates, reconciliation:author_rate_policy or reconciliation:approve_rate_policy, checked live with the caller's tenant and carrier-account/warehouse scope exactly as listCarrierAccounts. Returns non-secret metadata only (no credential, vault reference, external account reference, expiry or health). Platform operators and other roles get 403 FORBIDDEN. Sent with Cache-Control private, no-store and no ETag. */
+    get: operations['listCarrierAccountOptions'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/carrier-accounts/{id}/permission-profile': {
     parameters: {
       query?: never;
@@ -8121,6 +8138,28 @@ export interface components {
     };
     CarrierAccountListResponse: {
       data: components['schemas']['CarrierAccountSummary'][];
+      meta: {
+        correlation_id: string;
+        page: number;
+        page_size: number;
+      };
+    };
+    CarrierAccountOption: {
+      /** Format: uuid */
+      id: string;
+      /** @enum {string} */
+      carrier_code: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT';
+      alias: string;
+      /** @enum {string} */
+      environment: 'sandbox' | 'production';
+      /** @enum {string} */
+      permission_profile: 'OBSERVE' | 'ACTION';
+      status: string;
+      /** Format: uuid */
+      warehouse_id: string | null;
+    };
+    CarrierAccountOptionListResponse: {
+      data: components['schemas']['CarrierAccountOption'][];
       meta: {
         correlation_id: string;
         page: number;
@@ -19565,6 +19604,35 @@ export interface operations {
       403: components['responses']['Error'];
       409: components['responses']['Error'];
       413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  listCarrierAccountOptions: {
+    parameters: {
+      query?: {
+        /** @description Page number, at most 100000. */
+        page?: number;
+        page_size?: components['parameters']['PageSize'];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Carrier account options in scope */
+      200: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierAccountOptionListResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
       503: components['responses']['Error'];
     };
   };
