@@ -13,7 +13,7 @@
 | Difficulty | `L4` |
 | Reuse Decision | `EXTERNAL_OSS https://github.com/caddyserver/caddy pin:v2.11.9 SPDX:Apache-2.0` |
 | Risk | `HIGH` |
-| Allowed paths | `infra/prod/**`, `docs/product-spec/work-items/GOAL-PRODUCTION-READINESS-1.md`, `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv` |
+| Allowed paths | `infra/prod/**`, `docs/product-spec/work-items/GOAL-PRODUCTION-READINESS-1.md`, `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`, `apps/api/src/main.ts`, `apps/api/src/environment-mode.unit.spec.ts`, `apps/worker/src/main.ts`, `packages/config/src/index.ts`, `.env.example` |
 | Reviewer | Fresh independent high-tier cross-family reviewer |
 | Branch | `feat/task-found-08-proxy-topology` |
 | Checkout | `20261206-infra-edge-topology` |
@@ -124,3 +124,9 @@ Review fixes (Codex review of `b81e2b302`):
 - The Cloudflare feed is rejected when a prefix is broader than IPv4 /12 or IPv6 /29, or the total exceeds 2^22 IPv4 addresses or 64 IPv6 /32s.
 - Caddy follows the #1400 client-IP contract: `CF-Connecting-IP` only from `EDGE_TRUSTED_PROXIES`, `X-Real-IP` and `X-Forwarded-For` overwritten with `{client_ip}`, never deleted.
 - Caddy's response wait and read timeout are 150 s and the ingress read timeout 155 s, above the 120 s request-path transactions such as bank statement promotion, so no origin hop reports an error while that work can still commit.
+
+Review fixes (Codex review of `5aebb4989`):
+
+- `LISTEN_HOST` is normalized before the wildcard check; every spelling of `0.0.0.0`, `::` and `::ffff:0.0.0.0` is refused in production, as are zone ids and non-literals.
+- The live check compares exactly: every accepting rule must be a shipped rule (one Cloudflare rule per family, no other 443, `jump`, `goto` or UDP 443), and live set elements must equal the validated list after normalization. Drift is re-applied once, then fails.
+- Every entry is parsed as an IPv4 or IPv6 prefix (no regex), host bits must be zero, and the candidate passes `nft -c` (also in `DRY_RUN`) before the include changes. The last good copy is only written after a live load and verify; failures restore it. Offline scenarios: `bash infra/prod/hardening/firewall/test-update-cloudflare-ips.sh`.

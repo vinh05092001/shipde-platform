@@ -124,7 +124,35 @@ describe('production configuration', () => {
       '10.0.0.5'
     );
     assert.equal(validateConfig({ ...PRODUCTION, LISTEN_HOST: '::1' }).LISTEN_HOST, '::1');
-    for (const LISTEN_HOST of ['0.0.0.0', '::', 'localhost', 'api.internal', ' 127.0.0.1']) {
+    // Every IPv6 spelling is normalized before the wildcard check and before listen().
+    assert.equal(
+      validateConfig({ ...PRODUCTION, LISTEN_HOST: 'FD00:0:0:0:0:0:0:0005' }).LISTEN_HOST,
+      'fd00::5'
+    );
+    const wildcards = [
+      '0.0.0.0',
+      '::',
+      '::0',
+      '0::0',
+      '0:0::0:0',
+      '0000:0000::',
+      '0:0:0:0:0:0:0:0',
+      '0000:0000:0000:0000:0000:0000:0000:0000',
+      '::0.0.0.0',
+      '::ffff:0.0.0.0',
+      '::ffff:0:0',
+      '0:0:0:0:0:ffff:0:0',
+      '::FFFF:0.0.0.0',
+    ];
+    const notLiterals = [
+      'localhost',
+      'api.internal',
+      ' 127.0.0.1',
+      '127.1',
+      'fe80::1%eth0',
+      '[::1]',
+    ];
+    for (const LISTEN_HOST of [...wildcards, ...notLiterals]) {
       rejected({ ...PRODUCTION, LISTEN_HOST }, ['LISTEN_HOST']);
     }
     const testEnv = { ...BASE, NODE_ENV: 'test' };

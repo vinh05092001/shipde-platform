@@ -236,10 +236,31 @@ function parseStrictPort(val: string | undefined, defaultVal: number): number | 
 }
 
 /**
+ * Canonical text of an IP literal: IPv4 as given (Node accepts only dotted decimal), IPv6
+ * compressed and lowercase, so every spelling of one address compares equal. Returns undefined
+ * for anything that is not a plain IP literal (hostnames, IPv6 zone ids such as `%eth0`).
+ */
+function normalizeIp(raw: string): { family: 4 | 6; address: string } | undefined {
+  const family = isIP(raw);
+  if (family === 4) return { family, address: raw };
+  if (family !== 6) return undefined;
+  try {
+    const host = new URL(`http://[${raw}]/`).hostname;
+    return { family, address: host.slice(1, -1) };
+  } catch {
+    return undefined;
+  }
+}
+
+/** `0.0.0.0`, `::` and the IPv4-mapped `::ffff:0.0.0.0`, in any spelling once normalized. */
+const UNSPECIFIED_ADDRESSES = new Set(['0.0.0.0', '::', '::ffff:0:0']);
+
+/**
  * GOAL-PRODUCTION-READINESS-1: the API and worker sit behind Caddy on the same host, so production
- * binds loopback unless `LISTEN_HOST` names one specific private interface address. A wildcard
- * (`0.0.0.0`, `::`) or a hostname is rejected in production, so a firewall that failed to load can
- * never expose the private ports. Development and test keep the previous all-interfaces default.
+ * binds loopback unless `LISTEN_HOST` names one specific private interface address. Any spelling
+ * of an unspecified (wildcard) address, a hostname or a zone id is rejected in production, so a
+ * firewall that failed to load can never expose the private ports. Development and test keep the
+ * previous all-interfaces default.
  */
 function resolveListenHost(
   raw: string | undefined,
@@ -248,8 +269,8 @@ function resolveListenHost(
 ): string | undefined {
   const production = mode === 'production';
   if (raw === undefined || raw === '') return production ? '127.0.0.1' : undefined;
-  const wildcard = raw === '0.0.0.0' || raw === '::' || raw === '[::]';
-  if (isIP(raw) === 0 || (production && wildcard)) {
+  const ip = normalizeIp(raw);
+  if (!ip || (production && UNSPECIFIED_ADDRESSES.has(ip.address))) {
     invalidFields.push(
       production
         ? 'LISTEN_HOST (must be one specific IP address; wildcards are refused in production)'
@@ -257,7 +278,7 @@ function resolveListenHost(
     );
     return production ? '127.0.0.1' : undefined;
   }
-  return raw;
+  return ip.address;
 }
 
 /**

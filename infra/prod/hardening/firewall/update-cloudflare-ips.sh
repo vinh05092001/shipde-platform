@@ -2,21 +2,24 @@
 # Refreshes the Cloudflare address sets used by nftables.conf (infra/prod/hardening/README.md).
 #
 # - Fetches https://www.cloudflare.com/ips-v4 and ips-v6 over HTTPS with a short timeout.
-# - Accepts the new lists only if every line is a valid CIDR, each list has a sane size, no prefix is
-#   broader than Cloudflare publishes (IPv4 /12, IPv6 /29) and the total address space stays bounded.
-# - Writes /var/lib/shipde-firewall/cloudflare.nft, checks it with `nft -c`, then applies it in one
-#   atomic transaction. The previous file is kept as the last good list.
-# - On any fetch or validation failure it keeps (and re-applies) the last good list and exits 1 so
-#   the systemd unit shows as failed and alerts; it never applies an empty set.
-# - After every run (changed or not) it checks the LIVE ruleset: the input chain must have the drop
-#   policy and the Cloudflare-only 443 rules, and both sets must hold elements. Otherwise it re-applies
-#   the file once and, if the live rules are still missing, exits 1.
+# - Parses every entry as an IPv4 or IPv6 CIDR (no host bits set). Rejects the lists if any entry
+#   does not parse, a list has an odd size, a prefix is broader than Cloudflare publishes (IPv4 /12,
+#   IPv6 /29), or the total address space is too large.
+# - Builds a candidate file and checks it with `nft -c -f` (also with DRY_RUN=1) before anything
+#   is replaced. The active include and the last good copy are only replaced by a file that nft
+#   accepted; the last good copy only by one that was loaded AND verified live.
+# - Live check: every rule in the input chain that can accept a packet must be one of the shipped
+#   rules (exactly one rule each for Cloudflare v4/v6 on 443, no other 443 or jump/goto), the chain
+#   policy must be drop, and the live set elements must equal the validated list exactly. Drift is
+#   re-applied once; if it remains, the script exits 1.
+# - On any failure it restores the last good list and exits 1 so the systemd unit shows as failed
+#   and alerts; it never applies an empty set.
 #
 # Usage: update-cloudflare-ips.sh            refresh, apply, verify live
-#        update-cloudflare-ips.sh --verify   only verify the live ruleset (run after loading nftables)
+#        update-cloudflare-ips.sh --verify   only verify the live ruleset against the active include
 #
 # Environment (for testing): STATE_DIR, CF_IPS_V4_URL, CF_IPS_V6_URL, NFT (default nft),
-# DRY_RUN=1 (write the file but do not call nft; skips the live check).
+# DRY_RUN=1 (check with nft -c and write the include, but do not load or verify live rules).
 set -euo pipefail
 
 STATE_DIR="${STATE_DIR:-/var/lib/shipde-firewall}"
@@ -41,17 +44,103 @@ GOOD="$STATE_DIR/cloudflare.nft.last-good"
 
 log() { printf 'update-cloudflare-ips: %s\n' "$*" >&2; }
 
-apply() {
-  if [ "$DRY_RUN" = "1" ]; then
-    log "dry run: not applying $1"
-    return 0
-  fi
-  "$NFT" -c -f "$1" && "$NFT" -f "$1"
+# Reads one CIDR per line and prints its canonical form (IPv4 dotted decimal; IPv6 as eight
+# zero-padded lowercase groups), one per line. A bare address gets /32 or /128. Exits 1 if any
+# line is not a valid CIDR of the family or has host bits set. POSIX awk only (Debian mawk).
+canon() {
+  awk -v family="$1" '
+    function hexval(s,   i, d, v) {
+      v = 0
+      s = tolower(s)
+      for (i = 1; i <= length(s); i++) {
+        d = index("0123456789abcdef", substr(s, i, 1)) - 1
+        if (d < 0) return -1
+        v = v * 16 + d
+      }
+      return v
+    }
+    function c4(addr, len,   o, i, ip) {
+      if (split(addr, o, ".") != 4) return ""
+      ip = 0
+      for (i = 1; i <= 4; i++) {
+        if (o[i] !~ /^[0-9]+$/ || length(o[i]) > 3 || o[i] + 0 > 255) return ""
+        ip = ip * 256 + o[i]
+      }
+      if (len + 0 > 32 || ip % (2 ^ (32 - len)) != 0) return ""
+      return (o[1] + 0) "." (o[2] + 0) "." (o[3] + 0) "." (o[4] + 0) "/" (len + 0)
+    }
+    function c6(addr, len,   p, np, h, t, nh, nt, g, n, i, v, start, rem, out) {
+      if (len + 0 > 128 || addr ~ /:::/) return ""
+      np = split(addr, p, "::")
+      if (np > 2) return ""
+      if (np == 2) {
+        nh = (p[1] == "") ? 0 : split(p[1], h, ":")
+        nt = (p[2] == "") ? 0 : split(p[2], t, ":")
+        if (nh + nt > 7) return ""
+        n = 0
+        for (i = 1; i <= nh; i++) g[++n] = h[i]
+        for (i = 1; i <= 8 - nh - nt; i++) g[++n] = "0"
+        for (i = 1; i <= nt; i++) g[++n] = t[i]
+      } else {
+        n = split(addr, g, ":")
+        if (n != 8) return ""
+      }
+      out = ""
+      for (i = 1; i <= 8; i++) {
+        if (g[i] == "" || length(g[i]) > 4) return ""
+        v = hexval(g[i])
+        if (v < 0) return ""
+        start = (i - 1) * 16
+        if (start >= len && v != 0) return ""
+        if (start < len && start + 16 > len) {
+          rem = start + 16 - len
+          if (v % (2 ^ rem) != 0) return ""
+        }
+        out = out (i > 1 ? ":" : "") sprintf("%04x", v)
+      }
+      return out "/" (len + 0)
+    }
+    {
+      line = $0
+      gsub(/^[ \t]+|[ \t]+$/, "", line)
+      if (line == "") next
+      n = split(line, a, "/")
+      if (n > 2) { bad = 1; next }
+      len = (n == 2) ? a[2] : (family == "v4" ? 32 : 128)
+      if (len !~ /^[0-9]+$/ || length(len) > 3) { bad = 1; next }
+      r = (family == "v4") ? c4(a[1], len) : c6(a[1], len)
+      if (r == "") { bad = 1; next }
+      print r
+    }
+    END { exit bad }
+  '
 }
 
-# Fails unless the live ruleset enforces the drop policy and the Cloudflare-only 443 rules.
+# Prints the elements of set $2 written by `add element` lines in nft file $1, one per line.
+file_elements() {
+  sed -n "s/^add element $TABLE $2 { \(.*\) }\$/\1/p" "$1" | tr ',' '\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//;/^$/d'
+}
+
+# Prints the elements of live set $1, one per line (plain `nft list set` output).
+live_elements() {
+  "$NFT" list set $TABLE "$1" | tr '\n' ' ' | sed -n 's/.*elements = {\([^}]*\)}.*/\1/p' |
+    tr ',' '\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//;/^$/d'
+}
+
+# Every rule of the live input chain that can let a packet through must be one of these shapes
+# (the shipped nftables.conf, as nft lists it). Anything else that accepts, jumps or queues fails.
+ALLOWED_ACCEPTS='^ct state (established,related|related,established) accept$
+^iif "lo" accept$
+^(ip protocol icmp )?icmp type \{ [a-z, -]+ \} limit rate 10/second( burst [0-9]+ packets)? accept$
+^((ip6 nexthdr|meta l4proto) (ipv6-icmp|icmpv6) )?icmpv6 type \{ [a-z, -]+ \} accept$
+^udp dport [0-9]+ accept$
+^iifname "[^"]+" tcp dport 22 accept$
+^tcp dport 443 ip saddr @cloudflare_v4 accept$
+^tcp dport 443 ip6 saddr @cloudflare_v6 accept$'
+
+# Fails unless the live firewall enforces exactly the shipped policy with the sets from file $1.
 verify_live() {
-  local chain set
+  local file="$1" chain rules bad set fam expected live
   chain="$("$NFT" list chain $TABLE input 2>/dev/null)" || {
     log "live check: chain $TABLE input is not loaded"
     return 1
@@ -60,37 +149,51 @@ verify_live() {
     log "live check: input chain does not have policy drop"
     return 1
   fi
-  if ! grep -Eq 'tcp dport 443 ip saddr @cloudflare_v4 accept' <<<"$chain" ||
-    ! grep -Eq 'tcp dport 443 ip6 saddr @cloudflare_v6 accept' <<<"$chain"; then
-    log "live check: the Cloudflare-only 443 rules are missing"
+  # Rule lines only, whitespace collapsed, handles and counters' comments removed.
+  rules="$(sed -e 's/#.*$//' -e 's/[[:space:]]\{1,\}/ /g' -e 's/^ //' -e 's/ $//' <<<"$chain" |
+    grep -Ev '^(table |chain |type |\}|$)')" || true
+  bad="$(grep -E '(^| )(accept|jump|goto|queue)( |$)' <<<"$rules" | grep -Ev "$ALLOWED_ACCEPTS")" || true
+  if [ -n "$bad" ]; then
+    log "live check: unexpected rule(s) that can admit traffic: $(tr '\n' ';' <<<"$bad")"
+    return 1
+  fi
+  if grep -Eq '^udp dport 443 accept$' <<<"$rules"; then
+    log "live check: UDP 443 is open"
+    return 1
+  fi
+  if [ "$(grep -c '^tcp dport 443 ip saddr @cloudflare_v4 accept$' <<<"$rules")" != 1 ] ||
+    [ "$(grep -c '^tcp dport 443 ip6 saddr @cloudflare_v6 accept$' <<<"$rules")" != 1 ]; then
+    log "live check: expected exactly one Cloudflare-only 443 rule per family"
     return 1
   fi
   for set in cloudflare_v4 cloudflare_v6; do
-    if ! "$NFT" list set $TABLE "$set" 2>/dev/null | grep -q 'elements = {'; then
-      log "live check: set $set is empty or missing"
+    fam="${set#cloudflare_}"
+    expected="$(file_elements "$file" "$set" | canon "$fam" | sort -u)" || {
+      log "live check: $file has an invalid $set element"
+      return 1
+    }
+    live="$(live_elements "$set" 2>/dev/null | canon "$fam" | sort -u)" || {
+      log "live check: set $set is missing or has an element that is not a plain prefix"
+      return 1
+    }
+    if [ -z "$expected" ] || [ "$expected" != "$live" ]; then
+      log "live check: set $set differs from $file"
       return 1
     fi
   done
-  log "live check: drop policy and Cloudflare-only 443 rules are loaded"
+  log "live check: drop policy, shipped accept rules and Cloudflare sets match"
 }
 
-# Verifies the live rules; re-applies $1 once if they are missing. Exits 1 when still missing.
-verify_or_fail() {
-  [ "$DRY_RUN" = "1" ] && return 0
-  verify_live && return 0
-  if [ -s "$1" ]; then
-    log "re-applying $1"
-    apply "$1" && verify_live && return 0
-  fi
-  log "the live firewall does not enforce the Cloudflare-only policy: load /etc/nftables.conf"
-  exit 1
-}
-
+# Restores the last good list (on disk and, unless DRY_RUN, live) and exits 1.
 keep_last_good() {
   log "$1; keeping the last good list"
   if [ -s "$GOOD" ]; then
     cp "$GOOD" "$OUT"
-    apply "$OUT" || log "re-applying the last good list failed"
+    if [ "$DRY_RUN" != "1" ]; then
+      "$NFT" -f "$OUT" || log "re-applying the last good list failed"
+    fi
+  elif [ -s "$OUT" ]; then
+    log "no verified last good list yet: the current include is left unchanged"
   else
     log "no last good list exists yet: port 443 stays closed until a fetch succeeds"
   fi
@@ -102,37 +205,33 @@ fetch() {
     --connect-timeout 5 --max-time 20 --retry 2 --retry-delay 3 "$1"
 }
 
-# Prints the valid entries of one list, or fails.
+# Prints the entries of one list (as published), or fails.
 validate() {
-  local family="$1" min="$2" body="$3" pattern count
-  local min_prefix max_space
+  local family="$1" min="$2" body="$3" count min_prefix max_space canonical
   if [ "$family" = "v4" ]; then
-    pattern='^([0-9]{1,3}\.){3}[0-9]{1,3}/([0-9]|[12][0-9]|3[0-2])$'
     min_prefix="$MIN_PREFIX_V4" max_space="$MAX_ADDRESSES_V4"
   else
-    pattern='^[0-9a-fA-F:]+:[0-9a-fA-F:]*/([0-9]|[1-9][0-9]|1[01][0-9]|12[0-8])$'
     min_prefix="$MIN_PREFIX_V6" max_space="$MAX_SLASH32_V6"
   fi
-  body="$(printf '%s\n' "$body" | tr -d '\r' | sed '/^[[:space:]]*$/d')"
-  count="$(printf '%s\n' "$body" | grep -c . || true)"
+  body="$(tr -d '\r' <<<"$body" | sed '/^[[:space:]]*$/d')"
+  count="$(grep -c . <<<"$body" || true)"
   if [ "$count" -lt "$min" ] || [ "$count" -gt "$MAX_ENTRIES" ]; then
     log "$family list has $count entries (expected $min..$MAX_ENTRIES)"
     return 1
   fi
-  if printf '%s\n' "$body" | grep -Evq "$pattern"; then
-    log "$family list has a line that is not a CIDR"
+  if grep -vq '/' <<<"$body"; then
+    log "$family list has an entry without a prefix length"
     return 1
   fi
-  if [ "$family" = "v4" ] && printf '%s\n' "$body" | tr './' '  ' |
-    awk '{ for (i = 1; i <= 4; i++) if ($i > 255) bad = 1 } END { exit !bad }'; then
-    log "v4 list has an octet above 255"
+  canonical="$(canon "$family" <<<"$body")" || {
+    log "$family list has an entry that is not a valid $family CIDR"
     return 1
-  fi
+  }
   # Prefix bound and total space, as 2^(32-p): IPv4 addresses, or IPv6 /32 units.
   if ! awk -F/ -v min="$min_prefix" -v max="$max_space" '
     $2 + 0 < min { bad = 1 }
     { total += 2 ^ (32 - $2) }
-    END { exit (bad || total > max) }' <<<"$body"; then
+    END { exit (bad || total > max) }' <<<"$canonical"; then
     log "$family list has a prefix broader than /$min_prefix or covers more than $max_space units"
     return 1
   fi
@@ -140,7 +239,7 @@ validate() {
 }
 
 if [ "${1:-}" = "--verify" ]; then
-  verify_live
+  verify_live "$OUT"
   exit
 fi
 
@@ -160,25 +259,43 @@ trap 'rm -f "$tmp"' EXIT
   printf 'table %s {\n  set cloudflare_v4 { type ipv4_addr; flags interval; }\n' "$TABLE"
   printf '  set cloudflare_v6 { type ipv6_addr; flags interval; }\n}\n'
   printf 'flush set %s cloudflare_v4\n' "$TABLE"
-  printf 'add element %s cloudflare_v4 { %s }\n' "$TABLE" "$(printf '%s\n' "$v4" | paste -sd, - | sed 's/,/, /g')"
+  printf 'add element %s cloudflare_v4 { %s }\n' "$TABLE" "$(paste -sd, - <<<"$v4" | sed 's/,/, /g')"
   printf 'flush set %s cloudflare_v6\n' "$TABLE"
-  printf 'add element %s cloudflare_v6 { %s }\n' "$TABLE" "$(printf '%s\n' "$v6" | paste -sd, - | sed 's/,/, /g')"
+  printf 'add element %s cloudflare_v6 { %s }\n' "$TABLE" "$(paste -sd, - <<<"$v6" | sed 's/,/, /g')"
 } >"$tmp"
 chmod 0640 "$tmp"
 
+counts="$(grep -c . <<<"$v4") v4 and $(grep -c . <<<"$v6") v6 ranges"
+
 if [ -s "$OUT" ] && cmp -s <(tail -n +2 "$OUT") <(tail -n +2 "$tmp"); then
-  log "unchanged ($(printf '%s\n' "$v4" | wc -l | tr -d ' ') v4, $(printf '%s\n' "$v6" | wc -l | tr -d ' ') v6)"
+  log "unchanged ($counts)"
+  [ "$DRY_RUN" = "1" ] && exit 0
+  # Same list on disk proves nothing about the kernel: compare with what is actually loaded.
+  if ! verify_live "$OUT"; then
+    log "live rules drifted from $OUT: re-applying once"
+    if ! "$NFT" -f "$OUT" || ! verify_live "$OUT"; then
+      log "the live firewall still does not match: load /etc/nftables.conf and check the rules"
+      exit 1
+    fi
+  fi
   cp "$OUT" "$GOOD"
-  # Same list on disk proves nothing about the kernel: check what is actually loaded.
-  verify_or_fail "$OUT"
   exit 0
 fi
 
-if ! apply "$tmp"; then
-  keep_last_good "nft rejected the new list"
+# Real nft syntax check of the candidate before anything on disk or live is replaced.
+"$NFT" -c -f "$tmp" || keep_last_good "nft -c rejected the new list"
+
+if [ "$DRY_RUN" = "1" ]; then
+  # Loadable but not loaded: update the include for the first nftables load, keep last good.
+  mv "$tmp" "$OUT"
+  trap - EXIT
+  log "dry run: wrote $OUT ($counts); live rules not touched"
+  exit 0
 fi
+
+"$NFT" -f "$tmp" || keep_last_good "nft failed to load the new list"
+verify_live "$tmp" || keep_last_good "the new list did not verify live"
 mv "$tmp" "$OUT"
 trap - EXIT
 cp "$OUT" "$GOOD"
-verify_or_fail "$OUT"
-log "applied $(printf '%s\n' "$v4" | wc -l | tr -d ' ') v4 and $(printf '%s\n' "$v6" | wc -l | tr -d ' ') v6 ranges"
+log "applied $counts"
