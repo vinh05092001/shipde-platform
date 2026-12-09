@@ -6,6 +6,14 @@ For an operator-approved public host binding, follow the [Phase 4 TLS and CDN ru
 
 > **Verification scope boundary:** Running the native Caddy v2.11.9 loopback fixture on Windows proves host/path routing, static vs. private cache policy, upstream isolation, spoofed proxy-header stripping (`Forwarded`, `X-Real-IP`), and `/health/ready` failover/recovery against synthetic HTTP responders only. It does **not** prove OCI container images, container startup, dependency-backed readiness, TLS termination, CDN behavior, or production traffic.
 
+## Prepaid plan renewal
+
+Set `BILLING_BANK_BIN`, `BILLING_BANK_ACCOUNT_NO` and `BILLING_BANK_ACCOUNT_NAME` to the platform receiving account on every API instance. Set `SEPAY_WEBHOOK_API_KEY` through the secret store. Configure SePay for inbound transfers to that account, the `SD` payment prefix and `Authorization: Apikey …` at `POST /api/v1/webhooks/sepay`. Set `BILLING_GRACE_DAYS` to the agreed number of days (default 7). `BILLING_SETTLEMENT_GRACE_MINUTES` (default 30) is how long after a transfer deadline the page keeps checking for a delayed bank notification before it offers a new request (FEAT-BIL-03 D13). Expiry marks the subscription only. Before accepting payments, replace the sample offers and have accounting approve effective-dated VAT treatments. Create a new price version when changing an offer.
+
+Renewal stays closed in production until the operator opens it (FEAT-BIL-03 D10). `BILLING_RENEWAL_ENABLED` defaults to `false` when `NODE_ENV=production`; while it is off the plan list and payment-intent endpoints answer `409 RENEWAL_NOT_ACTIVE`, the billing page shows that renewal is not open yet with no QR, and SePay receipts are still stored as unmatched for platform reconciliation. Set `BILLING_RENEWAL_ENABLED=true` only after the sample plans and prices have been replaced with approved offers and the accountant has approved their VAT treatment. Any value other than `true`, `false` or empty fails configuration validation.
+
+Payment deadlines are judged on SePay's `transactionDate`, read as Vietnam local time (UTC+7). A transfer made before the deadline is paid even when SePay delivers or retries the webhook later. A missing or invalid `transactionDate`, or one more than 10 minutes ahead of the server clock, falls back to the receive time and is flagged `transaction_date_fallback` on the receipt; keep the API host clock synchronised (NTP).
+
 ## Listener contract and verification
 
 Use native Caddy v2.11.9 verified against the publisher SHA256 checksum ([Caddy v2.11.9 release](https://github.com/caddyserver/caddy/releases/tag/v2.11.9)). The current listener binds HTTP on `127.0.0.1` with `admin off`, `auto_https off`, and `persist_config off`.

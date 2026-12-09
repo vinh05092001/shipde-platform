@@ -188,6 +188,7 @@ All features below are in the target product. Build order is a dependency sequen
 | FEAT-DASH-04 | Batch/COD dashboard | Carrier report vs bank evidence |
 | FEAT-REP-01 | Drill-down reports | Summary to source row/rule/evidence |
 | FEAT-BIL-01 | Billable event | One event at first conclusive audit |
+| FEAT-BIL-03 | Prepaid plan renewal | Renew a shop subscription by verified VietQR bank transfer |
 | FEAT-BIL-02 | Usage statement | Explainable per-waybill ledger and adjustments |
 | FEAT-ADM-01 | Reference/config management | Carriers, services, fees, statuses and calendars |
 | FEAT-ADM-02 | Job/queue operations | Inspect, retry safely and dead-letter recovery |
