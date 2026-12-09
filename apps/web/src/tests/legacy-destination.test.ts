@@ -18,8 +18,13 @@ assert.equal(go('view=settings&section=integrations'), '/settings/carriers');
 assert.equal(go('view=admin_matrix'), '/admin/catalog');
 assert.equal(go('view=admin_unmapped'), '/admin/tracking-status-mappings');
 
-// Labelled sample views and the Control Tower stay on the console.
-for (const view of ['dashboard', 'shipments', 'three_ledgers', 'returns', '', 'unknown']) {
+// The prototype views that showed sample figures open the live screens instead.
+assert.equal(go('view=dashboard'), '/dashboard');
+assert.equal(go('view=shipments&period=7d'), '/orders?period=7d');
+assert.equal(go('view=three_ledgers'), '/reconciliation/cod-dashboard');
+
+// The live returns workspace stays on the console; unknown views have no destination.
+for (const view of ['returns', '', 'unknown']) {
   assert.equal(go(`view=${view}`), null, view);
 }
 

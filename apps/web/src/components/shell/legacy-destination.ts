@@ -1,12 +1,23 @@
 /**
- * Legacy `/?view=` bookmarks that have a live screen. The Control Tower view
- * (`dashboard`) stays in place with its sample badge; signed-in `/` is handled by
- * overview-entry. Query filters survive the move.
+ * Legacy `/?view=` bookmarks that have a live screen. The prototype Control Tower,
+ * shipment list and three-ledger report showed sample figures as if they were the
+ * shop's own; their views now open the live overview, order list and COD
+ * reconciliation dashboard. Signed-in `/` is handled by overview-entry. Query
+ * filters survive the move.
  */
 export function legacyDestination(view: string, query: URLSearchParams) {
   const params = new URLSearchParams(query);
   let path: string;
   switch (view) {
+    case 'dashboard':
+      path = '/dashboard';
+      break;
+    case 'shipments':
+      path = '/orders';
+      break;
+    case 'three_ledgers':
+      path = '/reconciliation/cod-dashboard';
+      break;
     case 'exceptions':
       path = '/exceptions';
       break;

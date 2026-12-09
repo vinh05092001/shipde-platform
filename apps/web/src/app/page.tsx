@@ -14,14 +14,9 @@ import { consoleResultDestination, legacyDestination } from '@/components/shell/
 import { LoginView } from '@/components/auth/LoginView';
 import { RegisterView } from '@/components/auth/RegisterView';
 import { landingPathForRole, takeSignIn } from '@/components/auth/landing';
-import { getUnifiedMetrics, type UnifiedShipment } from '@/services/unifiedDataStore';
+import Link from 'next/link';
 
-import { ShipmentListTab } from '@/components/ShipmentListTab';
-import { ControlTowerTab } from '@/components/ControlTowerTab';
-import { ThreeLedgersTab } from '@/components/ThreeLedgersTab';
 import { ReturnScanTab } from '@/components/ReturnScanTab';
-import { UnifiedTrackingModal } from '@/components/UnifiedTrackingModal';
-import { CreateOrderModal } from '@/components/CreateOrderModal';
 import { GlobalSearchModal } from '@/components/GlobalSearchModal';
 import { OrderIngestionHandoffLink } from '@/features/order-ingestion/OrderIngestionHandoffLink';
 
@@ -38,7 +33,6 @@ import {
   Settings,
   ShieldCheck,
   TrendingUp,
-  X,
 } from 'lucide-react';
 
 export default function ShipDeConsoleApp() {
@@ -87,49 +81,25 @@ export default function ShipDeConsoleApp() {
     platformLegacyTarget,
     router,
   ]);
-  const metrics = getUnifiedMetrics();
-
-  // Role-based Navigation Tabs (Max 4-5 items per role)
+  // Role-based console views. Only `returns` renders here; every other view opens its live
+  // screen through legacyDestination (the sample Control Tower, shipment list and three-ledger
+  // report were removed because they showed made-up figures as the shop's own).
   const getTabsForRole = (role: string) => {
     switch (role) {
       case 'OPS_CSKH':
         return [
           { id: 'dashboard', label: 'Tổng Quan CSKH', icon: LayoutDashboard },
-          {
-            id: 'exceptions',
-            label: 'Hộp Việc Cứu Đơn',
-            icon: AlertTriangle,
-            count: metrics.openExceptionsCount,
-            countType: 'risk',
-          },
+          { id: 'exceptions', label: 'Hộp Việc Cứu Đơn', icon: AlertTriangle },
           { id: 'shipments', label: 'Tra Cứu Vận Đơn', icon: Package },
-          {
-            id: 'claims',
-            label: 'Khiếu Nại Giao Hàng',
-            icon: FileText,
-            count: metrics.urgentClaimsCount,
-            countType: 'warn',
-          },
+          { id: 'claims', label: 'Khiếu Nại Giao Hàng', icon: FileText },
         ];
       case 'ACCOUNTANT':
         return [
           { id: 'dashboard', label: 'Tổng Quan Đối Soát', icon: LayoutDashboard },
-          {
-            id: 'reconciliation',
-            label: 'Đối Soát COD & Cước',
-            icon: DollarSign,
-            count: metrics.openDiscrepanciesCount,
-            countType: 'risk',
-          },
+          { id: 'reconciliation', label: 'Đối Soát COD & Cước', icon: DollarSign },
           { id: 'shipments', label: 'Tra Cứu Vận Đơn', icon: Package },
           { id: 'three_ledgers', label: 'Báo Cáo Ba Sổ', icon: TrendingUp },
-          {
-            id: 'claims',
-            label: 'Hồ Sơ Bồi Thường',
-            icon: FileText,
-            count: metrics.urgentClaimsCount,
-            countType: 'warn',
-          },
+          { id: 'claims', label: 'Hồ Sơ Bồi Thường', icon: FileText },
         ];
       case 'WAREHOUSE':
         return [
@@ -148,20 +118,8 @@ export default function ShipDeConsoleApp() {
         return [
           { id: 'dashboard', label: 'Bàn Điều Khiển & 3 Sổ', icon: LayoutDashboard },
           { id: 'shipments', label: 'Quản Lý Vận Đơn', icon: Package },
-          {
-            id: 'exceptions',
-            label: 'Hộp Việc Cứu Đơn',
-            icon: AlertTriangle,
-            count: metrics.openExceptionsCount,
-            countType: 'risk',
-          },
-          {
-            id: 'reconciliation',
-            label: 'Đối Soát COD & Cước',
-            icon: DollarSign,
-            count: metrics.openDiscrepanciesCount,
-            countType: 'risk',
-          },
+          { id: 'exceptions', label: 'Hộp Việc Cứu Đơn', icon: AlertTriangle },
+          { id: 'reconciliation', label: 'Đối Soát COD & Cước', icon: DollarSign },
           { id: 'returns', label: 'Quản Lý Nhập Hoàn', icon: RotateCcw },
         ];
     }
@@ -181,29 +139,8 @@ export default function ShipDeConsoleApp() {
     window.history.pushState(null, '', '/?view=' + encodeURIComponent(tab));
   };
 
-  // Deep search result selections (FEAT-COM-01)
-  const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
-  const [selectedOrderCode, setSelectedOrderCode] = useState<string | null>(null);
-
-  // Modals
-  const [createOrderOpen, setCreateOrderOpen] = useState(false);
-  const [sessionCreatedShipments, setSessionCreatedShipments] = useState<{
-    ownerKey: string;
-    items: UnifiedShipment[];
-  }>({ ownerKey: '', items: [] });
   const [globalSearchOpen, setGlobalSearchOpen] = useState(false);
-  const [selectedGlobalTracking, setSelectedGlobalTracking] = useState<string | null>(null);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
-  const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 4000);
-  };
-
-  const currentOwnerKey = `${user?.id ?? ''}:${user?.merchant_id ?? ''}`;
-  const activeSessionShipments =
-    currentOwnerKey !== ':' && sessionCreatedShipments.ownerKey === currentOwnerKey
-      ? sessionCreatedShipments.items
-      : [];
+  const canCreateOrder = targets.some((target) => target.id === 'source-order-new');
 
   const shellPermissions = React.useContext(ShellPermissions);
   const noConsoleAccess = shellPermissions?.length === 0;
@@ -295,25 +232,13 @@ export default function ShipDeConsoleApp() {
   // The shell owns recovery when navigation is unavailable or has no grants.
   if (noConsoleAccess || platformAdmin || overviewTarget || openLegacyTarget) return null;
 
+  // A view with no console content: either its live screen is still waiting for grants, or the
+  // bookmark names nothing. Never a sample screen.
+  const movedTarget = legacyDestination(activeTab, new URLSearchParams());
+
   return (
     <div className="console-fill bg-(--bg-app) text-(--text-primary) selection:bg-[#c23807] selection:text-white">
       <div className="console-fill">
-        {/* Global Toast Notification */}
-        {toastMessage && (
-          <div className="fixed bottom-5 right-5 z-50 bg-slate-900 text-white px-4 py-3 rounded-xl shadow-2xl border border-slate-700 text-xs font-semibold flex items-center gap-2.5 animate-in slide-in-from-bottom-2 duration-150">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-            <span>{toastMessage}</span>
-            <button
-              type="button"
-              aria-label="Đóng thông báo"
-              onClick={() => setToastMessage(null)}
-              className="text-slate-400 hover:text-white font-bold ml-2"
-            >
-              <X className="h-4 w-4" aria-hidden="true" />
-            </button>
-          </div>
-        )}
-
         {/* Top Action Toolbar (no duplicate brand logo — AppShell owns topbar chrome) */}
         <section
           aria-label="Thao tác vận hành"
@@ -335,19 +260,12 @@ export default function ShipDeConsoleApp() {
           {/* Scoped FEAT-SRC-02 handoff to /orders/ingestions (order:view_create) */}
           <OrderIngestionHandoffLink />
 
-          {/* Legacy order modal action for views without their own creation entry. */}
-          {(currentRole === 'OWNER' || currentRole === 'OPS_CSKH') &&
-            activeTab !== 'dashboard' &&
-            activeTab !== 'shipments' && (
-              <button
-                type="button"
-                onClick={() => setCreateOrderOpen(true)}
-                className="btn-primary"
-                title="Tạo đơn hàng thủ công và so sánh cước đa hãng"
-              >
-                <span>+ Tạo đơn hàng</span>
-              </button>
-            )}
+          {/* Manual orders are created on the real source-order form (order:view_create). */}
+          {canCreateOrder && (
+            <Link href="/orders/new" className="btn-primary" title="Tạo đơn hàng thủ công">
+              <span>+ Tạo đơn hàng</span>
+            </Link>
+          )}
 
           {/* Settings (Full-Page View) */}
           {currentRole === 'OWNER' && activeTab !== 'settings' && (
@@ -373,45 +291,24 @@ export default function ShipDeConsoleApp() {
               <h2 className="text-sm font-bold text-slate-900">{viewForbiddenNotice.title}</h2>
               <p className="text-xs text-slate-600">{viewForbiddenNotice.body}</p>
             </div>
+          ) : activeTab === 'returns' ? (
+            <ReturnScanTab />
+          ) : movedTarget && !grantsLoaded ? (
+            <div
+              role="status"
+              aria-label="Đang mở mục"
+              className="h-28 rounded-lg bg-(--bg-subtle)"
+            />
           ) : (
-            <>
-              {activeTab === 'dashboard' && (
-                <p className="mb-3 text-sm text-(--text-secondary)">
-                  Bảng tổng quan này hiển thị số liệu minh họa.
-                </p>
-              )}
-
-              {activeTab === 'dashboard' && (
-                <ControlTowerTab
-                  role={user?.role || 'OWNER'}
-                  onNavigate={(tab) => setActiveTab(tab)}
-                />
-              )}
-
-              {activeTab === 'shipments' && (
-                <ShipmentListTab
-                  onOpenTrackingModal={(code) => setSelectedGlobalTracking(code)}
-                  onNavigateToTab={(tab) => setActiveTab(tab)}
-                  onCreateOrder={
-                    targets.some((target) => target.id === 'source-order-new')
-                      ? () => setCreateOrderOpen(true)
-                      : undefined
-                  }
-                  userRole={user?.role || 'OWNER'}
-                  selectedOrderId={selectedOrderId}
-                  selectedOrderCode={selectedOrderCode}
-                  onClearSelection={() => {
-                    setSelectedOrderId(null);
-                    setSelectedOrderCode(null);
-                  }}
-                  sessionShipments={activeSessionShipments}
-                />
-              )}
-
-              {activeTab === 'three_ledgers' && <ThreeLedgersTab />}
-
-              {activeTab === 'returns' && <ReturnScanTab />}
-            </>
+            <div className="modern-card p-6 space-y-3" data-testid="console-view-moved">
+              <h2 className="text-sm font-bold">Mục này không còn trong bảng điều khiển cũ</h2>
+              <p className="text-xs text-(--text-secondary)">
+                Mở màn hình mới để xem số liệu thật của cửa hàng.
+              </p>
+              <Link href={movedTarget ?? '/dashboard'} className="btn-primary inline-flex">
+                Mở màn hình mới
+              </Link>
+            </div>
           )}
         </main>
       </div>
@@ -445,32 +342,6 @@ export default function ShipDeConsoleApp() {
           setGlobalSearchOpen(false);
           // Entity results open their live screen, never a sample console tab.
           router.push(consoleResultDestination(item));
-        }}
-      />
-
-      {/* Unified Tracking Modal */}
-      {selectedGlobalTracking && (
-        <UnifiedTrackingModal
-          trackingCode={selectedGlobalTracking}
-          onClose={() => setSelectedGlobalTracking(null)}
-          onActionReattempt={() => setActiveTab('exceptions')}
-          onActionClaim={() => setActiveTab('claims')}
-        />
-      )}
-
-      {/* Manual Order Creation & Rate Comparison Modal */}
-      <CreateOrderModal
-        isOpen={createOrderOpen}
-        onClose={() => setCreateOrderOpen(false)}
-        onOrderCreated={(newOrder) => {
-          setSessionCreatedShipments((prev) => ({
-            ownerKey: currentOwnerKey,
-            items: prev.ownerKey === currentOwnerKey ? [newOrder, ...prev.items] : [newOrder],
-          }));
-          showToast(
-            `Đã tạo vận đơn mới ${newOrder.tracking_code} (${newOrder.carrier_code}) và gửi sang hãng.`
-          );
-          setActiveTab('shipments');
         }}
       />
     </div>
