@@ -54,3 +54,7 @@ Migrate first. Deploy the enforcing reader to every report instance before routi
 ## Delivery onto main verification
 
 The API slice was cherry-picked from feat/feat-adm-shop-entitlements (1fc7fe29f, ff4ec748a, the API half of 2d3662bb7 and 10920ac09) onto origin/main 43e5cff5f. Delivery order 413 is the next free number on main. The migration 20261208190000_shop_entitlements sorts after main's newest migration 20261207183000. prisma validate passed. On a disposable PostgreSQL 16 cluster, prisma migrate deploy applied every migration. The schema diff showed no drift for the new tables, the capability row was seeded enabled, and both update and delete of a shop.entitlement_changed audit row were refused. The shop entitlement and carrier performance unit specs passed 15 of 15. The PostgreSQL supertest suite runs in CI.
+
+## Admin page verification
+
+The web slice adds /admin/shops/[id]/entitlements and a "Quyền dùng" link on each /admin/shops row, kept inside main's current list layout. The page uses main's button and select classes instead of the integration-only UI kit. The Playwright suites for shop entitlements and carrier performance passed 22 of 22 in Chromium, including revocation clearing the visible carrier figures. The admin shops frontend test and the web typecheck passed.
