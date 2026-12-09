@@ -309,3 +309,38 @@ test('security operations: access, versioning, audit and login enforcement', asy
   await reset(staffId, { expected_version: 4, reason: 'ACCOUNT_RECOVERY' }).expect(200);
   assert.equal((await login(staffEmail).expect(403)).body.error.code, 'MFA_ENROLLMENT_REQUIRED');
 });
+
+for (const operation of ['sessions_revoked', 'mfa_reset'] as const) {
+  test(`${operation} keeps the full 500-character note in the platform audit only`, async () => {
+    const shopId = await shop('Security Note Shop');
+    const operatorId = await user('PLATFORM_ADMIN', null);
+    const operator = await session(operatorId, 'PLATFORM_ADMIN', null, true);
+    const targetId = await user('OWNER', shopId);
+    const target = await session(targetId, 'OWNER', shopId);
+    const resetMfa = operation === 'mfa_reset';
+    const path = resetMfa ? `users/${targetId}/mfa-reset` : 'sessions/revoke';
+    const reason = 'SECURITY_INCIDENT';
+    const note = 'a'.repeat(500);
+
+    const response = await request(app.getHttpServer())
+      .post(`${base(shopId)}/${path}`)
+      .set('Authorization', `Bearer ${operator.token}`)
+      .send({ expected_version: 0, reason, note, ...(!resetMfa && { user_id: targetId }) })
+      .expect(200);
+    assert.equal(response.body.data.outcome.revoked_sessions_count, 1);
+    assert.ok(!response.text.includes(note));
+
+    const revoked = await db.deviceSession.findUniqueOrThrow({ where: { id: target.sid } });
+    const expectedReason = `${resetMfa ? 'Platform MFA reset' : 'Platform force sign-out'}: ${reason}`;
+    assert.equal(revoked.status, 'REVOKED');
+    assert.equal(revoked.revoke_reason, expectedReason);
+    const tenantAudit = await db.auditLog.findFirstOrThrow({
+      where: { merchant_id: shopId, action: 'SESSIONS_REVOKED_ALL', entity_id: targetId },
+    });
+    assert.deepEqual(tenantAudit.new_value, { revoked_count: 1, reason: expectedReason });
+    const platformAudit = await db.auditLog.findFirstOrThrow({
+      where: { merchant_id: null, action: `shop.security.${operation}`, entity_id: shopId },
+    });
+    assert.equal((platformAudit.new_value as { note?: string }).note, note);
+  });
+}

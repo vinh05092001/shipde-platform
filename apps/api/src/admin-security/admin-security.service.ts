@@ -84,11 +84,6 @@ export async function assertOperator(tx: Tx, actor: Operator) {
   if (!isMfaAssuranceFresh(session.auth_assurance, session.mfa_verified_at)) throw mfaRequired();
 }
 
-/** A free-text note is kept beside the reason code, never in place of it. */
-function reasonText(control: ChangeControl) {
-  return control.note ? `${control.reason}: ${control.note}` : control.reason;
-}
-
 @Injectable()
 export class AdminSecurityService {
   constructor(
@@ -262,7 +257,7 @@ export class AdminSecurityService {
           userId,
           merchantId,
           actor.userId,
-          `Platform force sign-out: ${reasonText(cmd)}`,
+          `Platform force sign-out: ${cmd.reason}`,
           correlationId,
           actor.clientIp,
           tx
@@ -312,7 +307,7 @@ export class AdminSecurityService {
         userId,
         merchantId,
         actor.userId,
-        `Platform MFA reset: ${reasonText(cmd)}`,
+        `Platform MFA reset: ${cmd.reason}`,
         correlationId,
         actor.clientIp,
         tx
