@@ -2112,6 +2112,17 @@ model TrackingPollState {
   @@map("tracking_poll_states")
 }
 
+// Cluster-wide tracking call slots. Each carrier shares one configured calls/second budget.
+model TrackingPollPermit {
+  carrier_code CarrierCodeEnum
+  slot         Int
+  token        String?         @db.Uuid
+  available_at DateTime        @db.Timestamptz
+
+  @@id([carrier_code, slot])
+  @@map("tracking_poll_permits")
+}
+
 // FEAT-TRK-02 A3: raw carrier statuses no FEAT-TRK-03 version maps, one row per carrier and raw
 // status (D20). Platform data: no merchant, shipment, tracking code or payload. CHECKs in the migration.
 model TrackingUnmappedStatus {

@@ -1,9 +1,11 @@
 import { Module } from '@nestjs/common';
+import { validateConfig } from '@shipde/config';
 import { CarrierVault } from '../carrier-accounts/carrier-vault';
 import { CapabilityRegistry } from '../carrier-capabilities/capability-registry';
 import { CarrierCapabilitiesModule } from '../carrier-capabilities/carrier-capabilities.module';
 import { CarrierHealthModule } from '../carrier-health/carrier-health.module';
 import { CarrierIsolationModule } from '../carrier-isolation/carrier-isolation.module';
+import { APP_CONFIG } from '../config.token';
 import { PrismaModule } from '../prisma/prisma.module';
 import { PrismaService } from '../prisma/prisma.service';
 import { SessionModule } from '../session/session.module';
@@ -29,6 +31,7 @@ import { NoTrackingSource, TRACKING_SOURCE } from './tracking-source';
   ],
   controllers: [TrackingReconcileController],
   providers: [
+    { provide: APP_CONFIG, useFactory: () => validateConfig() },
     TrackingPoller,
     TrackingReconcileService,
     {

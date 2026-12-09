@@ -19,7 +19,7 @@ export type PollOutcome = (typeof POLL_OUTCOMES)[number];
 
 const MINUTE = 60_000;
 
-/** D5: bounded work per run; a larger backlog drains over the following runs. */
+/** D5/D15: fixed reconciliation limits and the lease used by all runs. */
 export const POLL_LIMITS = { batchSize: 50, seedSize: 200, leaseMs: 15 * MINUTE };
 export type PollLimits = typeof POLL_LIMITS;
 

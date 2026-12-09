@@ -27,6 +27,9 @@ export interface RunOptions {
   isFailure?: (err: unknown) => boolean;
 }
 
+/** Admission was withdrawn before dispatch. There is no provider outcome to record. */
+export class CarrierCallNotStarted extends Error {}
+
 const countAll = () => true;
 
 /**
@@ -46,6 +49,10 @@ export class CarrierIsolationService {
   ) {
     this.policy = { ...DEFAULT_ISOLATION_POLICY, ...policy };
     this.now = clock ?? Date.now;
+  }
+
+  get timeoutMs(): number {
+    return this.policy.timeoutMs;
   }
 
   async run<T>(
@@ -81,6 +88,7 @@ export class CarrierIsolationService {
       this.record(id, entry, epoch, false);
       return value;
     } catch (err) {
+      if (err instanceof CarrierCallNotStarted) throw err;
       const counted = err instanceof CarrierIsolationError || (options.isFailure ?? countAll)(err);
       this.record(id, entry, epoch, counted);
       throw err;
@@ -170,7 +178,7 @@ export class CarrierIsolationService {
       timer = setTimeout(() => {
         controller.abort();
         reject(new CarrierIsolationError('TIMEOUT'));
-      }, this.policy.timeoutMs);
+      }, this.timeoutMs);
     });
     try {
       return await Promise.race([task, timeout]);

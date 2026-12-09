@@ -94,6 +94,22 @@ Both BullMQ queues prune completed and failed jobs as jobs finish. The worker ac
 
 The database purge deletes only `PUBLISHED` outbox rows older than the retention window. Each replica skips rows another transaction has locked.
 
+## Tracking poll capacity
+
+Each API replica starts a scheduled run every 120 seconds. Apply the tracking permit migration before rollout and use the same carrier limits on every replica. PostgreSQL shares both the shipment leases and the carrier call slots across replicas.
+
+| Environment key                     | Default | Accepted range | Controls                                                                           |
+| ----------------------------------- | ------: | -------------: | ---------------------------------------------------------------------------------- |
+| `TRACKING_POLL_BATCH_SIZE`          |      50 |        1–1,000 | Due shipments per scheduled claim                                                  |
+| `TRACKING_POLL_MAX_BATCHES`         |      10 |          1–100 | Nonempty claims per scheduled run across all configured carriers                   |
+| `TRACKING_POLL_RUN_BUDGET_MS`       | 100,000 |      1–105,000 | Deadline for claims and carrier calls. Final database writes can finish afterward. |
+| `TRACKING_POLL_CARRIER_CONCURRENCY` |       4 |           1–32 | Maximum in-flight calls per carrier across replicas                                |
+| `TRACKING_POLL_CARRIER_RPS`         |       5 |          1–100 | Maximum call starts per carrier in a rolling second across replicas                |
+
+For an hourly target, divide active shipments by 30 runs/hour and round up. For 10,000 shipments this requires **334 completed polls per run**. The default batch ceiling is 50 × 10 = 500. A single healthy carrier with 5 starts/second has a rate budget of 500 starts in 100 seconds. Size for observed carrier latency, sequential calls within an account, database overhead and the provider's approved quota. Extra replicas share the carrier budget.
+
+The `Tracking poll run` structured log reports `claimed`, `polled` (actual call starts), `deferred` (pre-call deferrals and unstarted claims returned to the queue) and `remainingDue` (eligible due schedules plus pollable shipments awaiting their first schedule). An HTTP 429 or 5xx pauses new calls to that carrier for the rest of its run. Its attempted shipment keeps the normal failure backoff. The shop reconciliation command keeps its single batch of 50.
+
 ## Deferred work items (out of scope for this slice)
 
 1. **Pending OCI Packaging Work Item (separate):** Multi-stage Docker/OCI build recipe (`api`, `worker`, `web`, and static-only `assets` targets using `bun@1.4.5`, `--frozen-lockfile`, and Prisma generation) cannot be built or started on this Windows host without Docker/WSL. Deliver and verify it in a dedicated pending OCI Work Item on an approved isolated Linux builder with disposable PostgreSQL, Redis, and S3 dependencies, recording source SHA, base image digest, output digests, `bun run db:migrate`, and dependency-backed readiness.
