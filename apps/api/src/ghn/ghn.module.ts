@@ -48,24 +48,42 @@ import {
  */
 export const CARRIER_LABEL_DOCUMENT_ACTIVE: boolean = false;
 
+/** FEAT-CAR-11 D1: GHTK is live only with the platform partner code configured. */
+const ghtkLive = (ghtk: GhtkClient) => !ghtk.configurationError;
+
 /** The GHN label port for live mode: GHN only when the document switch is on, otherwise unconfirmed. */
 export function ghnLabelGateway(client: GhnClient | null, active = CARRIER_LABEL_DOCUMENT_ACTIVE) {
   return client && active ? new GhnLabelGateway(client) : new UnconfirmedLabelGateway();
 }
 
-/** The label port for live mode: dispatches GHN and J&T by carrier only when the switch is on. */
+/**
+ * The label port for live mode: dispatches GHN, J&T and GHTK by carrier only when the switch is on.
+ * FEAT-CAR-11 follows FEAT-CAR-10 D6: GHTK is never asked for a document while the switch is off.
+ */
 export function carrierLabelGateway(
   ghn: GhnClient | null,
   jt: JtClient | null,
-  active = CARRIER_LABEL_DOCUMENT_ACTIVE
+  active = CARRIER_LABEL_DOCUMENT_ACTIVE,
+  ghtk: GhtkClient | null = null
 ): CarrierLabelGateway {
   if (!ghn || !jt || !active) return new UnconfirmedLabelGateway();
   const ghnLabel = new GhnLabelGateway(ghn);
   const jtLabel = new JtGateways(jt);
   return {
-    supportsLabel: (code) => (code === 'JT' ? jt.configured : ghnLabel.supportsLabel(code)),
+    supportsLabel: (code) =>
+      code === 'JT'
+        ? jt.configured
+        : code === 'GHTK'
+          ? !!ghtk && ghtkLive(ghtk)
+          : ghnLabel.supportsLabel(code),
     getLabel: (r, signal) =>
-      r.carrier_code === 'JT' ? jtLabel.label(r, signal) : ghnLabel.getLabel(r, signal),
+      r.carrier_code === 'JT'
+        ? jtLabel.label(r, signal)
+        : r.carrier_code === 'GHTK'
+          ? ghtk
+            ? ghtk.label(r, signal)
+            : Promise.resolve({ kind: 'NOT_SENT' })
+          : ghnLabel.getLabel(r, signal),
   };
 }
 
@@ -81,9 +99,6 @@ function binding<T>(
       ghn && jt && ghtk ? live(ghn, new JtGateways(jt), ghtk) : new Disabled(),
   };
 }
-
-/** FEAT-CAR-11 D1: GHTK is live only with the platform partner code configured. */
-const ghtkLive = (ghtk: GhtkClient) => !ghtk.configurationError;
 
 @Module({
   imports: [PrismaModule, CarrierCapabilitiesModule],
@@ -160,7 +175,13 @@ const ghtkLive = (ghtk: GhtkClient) => !ghtk.configurationError;
       (client, jt, ghtk) => {
         const ghn = new GhnCreateGateway(client);
         return {
-          environmentFor: (code) => (code === 'JT' ? jt.client.environment : ghn.environment),
+          // FEAT-CAR-11: the GHTK origin's environment is checked before the draft claim, like J&T.
+          environmentFor: (code) =>
+            code === 'JT'
+              ? jt.client.environment
+              : code === 'GHTK'
+                ? ghtk.environment
+                : ghn.environment,
           supportsCreate: (code) =>
             code === 'JT'
               ? jt.client.configured
@@ -230,8 +251,9 @@ const ghtkLive = (ghtk: GhtkClient) => !ghtk.configurationError;
     ),
     {
       provide: CARRIER_LABEL_GATEWAY,
-      inject: [GhnClient, JtClient],
-      useFactory: (ghn: GhnClient | null, jt: JtClient | null) => carrierLabelGateway(ghn, jt),
+      inject: [GhnClient, JtClient, GhtkClient],
+      useFactory: (ghn: GhnClient | null, jt: JtClient | null, ghtk: GhtkClient | null) =>
+        carrierLabelGateway(ghn, jt, CARRIER_LABEL_DOCUMENT_ACTIVE, ghtk),
     },
   ],
   exports: [

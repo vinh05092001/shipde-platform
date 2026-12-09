@@ -189,7 +189,8 @@ test('duplicate orders require an existing valid label, including on HTTP confli
   }
 });
 
-test('explicit business rejection and picked-up cancellation are definite', async () => {
+test('free-text refusals reconcile; only an allowlisted code or a 200 success is final', async () => {
+  // FEAT-CAR-10 D7/D9 applied to GHTK: a message can carry a timeout, so it never releases a booking.
   const f = fixture(async () =>
     Response.json(
       { success: false, message: 'Đơn đã lấy hàng, không thể hủy đơn' },
@@ -197,8 +198,7 @@ test('explicit business rejection and picked-up cancellation are definite', asyn
     )
   );
   assert.deepEqual(normalizeCancel(await f.client.cancel(request, signal)), {
-    kind: 'REJECTED',
-    failure_code: 'CARRIER_REJECTED',
+    kind: 'OUTCOME_UNKNOWN',
   });
   assert.equal(f.calls[0].path, '/services/shipment/cancel/' + request.tracking_code);
   assert.equal(f.calls[0].init.method, 'POST');
@@ -206,12 +206,34 @@ test('explicit business rejection and picked-up cancellation are definite', asyn
   const invalid = fixture(async () =>
     Response.json({ success: false, message: 'Invalid recipient address' })
   );
-  assert.deepEqual(await invalid.client.create(request), {
-    kind: 'REJECTED',
-    failure_code: 'CARRIER_REJECTED',
-  });
+  assert.deepEqual(await invalid.client.create(request), { kind: 'OUTCOME_UNKNOWN' });
   const ok = fixture(async () => Response.json({ success: true }));
   assert.equal((await ok.client.cancel(request, signal)).kind, 'SUCCEEDED');
+  const created = fixture(async () => Response.json({ success: true }, { status: 201 }));
+  assert.equal((await created.client.cancel(request, signal)).kind, 'OUTCOME_UNKNOWN');
+  const truthy = fixture(async () => Response.json({ success: 'true' }));
+  assert.equal((await truthy.client.cancel(request, signal)).kind, 'OUTCOME_UNKNOWN');
+});
+
+test('an echoed partner reference that is not ours is unknown', async () => {
+  for (const partner_id of ['OTHER', '', null, 42]) {
+    const f = fixture(async () =>
+      Response.json({ success: true, order: { partner_id, label: request.tracking_code } })
+    );
+    assert.deepEqual(await f.client.create(request), { kind: 'OUTCOME_UNKNOWN' });
+  }
+  const absent = fixture(async () =>
+    Response.json({ success: true, order: { label: request.tracking_code } })
+  );
+  assert.equal((await absent.client.create(request)).kind, 'SUCCEEDED');
+});
+
+test('a lookup the account can never make is UNSUPPORTED, not a wait', async () => {
+  const f = fixture(async () => assert.fail('no request may be sent'));
+  const other = { ...request, environment: 'production' };
+  assert.deepEqual(await f.client.lookupCreate(other), { kind: 'UNSUPPORTED' });
+  assert.deepEqual(await f.client.lookupCancel(other, signal), { kind: 'UNSUPPORTED' });
+  assert.deepEqual(f.calls, []);
 });
 
 test('only matching status evidence reconciles a pending command', async () => {
@@ -334,6 +356,7 @@ test('missing partner code refuses locally and config pins the credential destin
   assert.deepEqual(f.opened, []);
   assert.deepEqual(f.calls, []);
   const env = {
+    NODE_ENV: 'test',
     DATABASE_URL: 'postgresql://localhost/unused',
     S3_ACCESS_KEY: 'unused',
     S3_SECRET_KEY: 'unused',

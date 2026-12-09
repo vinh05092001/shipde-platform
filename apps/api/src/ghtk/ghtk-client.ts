@@ -16,6 +16,13 @@ const unavailable = { kind: 'NOT_SENT', failure_code: 'CARRIER_UNAVAILABLE' } as
 const rejected = { kind: 'REJECTED', failure_code: 'CARRIER_REJECTED' } as const;
 const auth = { kind: 'REJECTED', failure_code: 'CARRIER_AUTH_REQUIRED' } as const;
 const unresolved = { kind: 'UNKNOWN' } as const;
+const lookupUnsupported = { kind: 'UNSUPPORTED' } as const;
+/**
+ * FEAT-CAR-10 D7 applied to GHTK: structured `error.code` values that prove the request was refused
+ * without effect. The list is an allowlist on purpose and starts empty: GHTK's free-text `message`
+ * can carry a timeout, so no wording is trusted. Sandbox evidence may add a code, never a pattern.
+ */
+const DEFINITIVE: ReadonlySet<string> = new Set<string>();
 const validLabel = (label: unknown): label is string =>
   typeof label === 'string' && WAYBILL.test(label);
 type Fetch = (url: string, init: RequestInit) => Promise<Response>;
@@ -147,8 +154,13 @@ export class GhtkClient implements CarrierProbe {
     const error = record(envelope.error);
     const duplicate = envelope.success === false && error.code === 'ORDER_ID_EXIST';
     const order = record(envelope.order);
-    const partnerId = duplicate ? error.partner_id : order.partner_id;
-    if (partnerId !== undefined && partnerId !== request.client_reference) return unknown;
+    // FEAT-CAR-10 D8: an echoed reference that is not ours may name another order's label.
+    const echo = duplicate ? error : order;
+    if (Object.hasOwn(echo, 'partner_id')) {
+      const partnerId = echo.partner_id;
+      if (typeof partnerId !== 'string' || !partnerId || partnerId !== request.client_reference)
+        return unknown;
+    }
     const label = duplicate ? error.ghtk_label : order.label;
     if (duplicate || (status < 300 && envelope.success === true))
       return validLabel(label) ? { kind: 'SUCCEEDED', waybill_code: label } : unknown;
@@ -164,7 +176,8 @@ export class GhtkClient implements CarrierProbe {
     );
     if (reply.kind === 'REJECTED') return rejected;
     if (reply.kind !== 'JSON') return reply;
-    if (reply.status < 300 && reply.envelope.success === true) return { kind: 'SUCCEEDED' };
+    // FEAT-CAR-10 D9 applied to cancel: only GHTK's documented 200 `success: true` is final.
+    if (reply.status === 200 && reply.envelope.success === true) return { kind: 'SUCCEEDED' };
     return rejection(reply.envelope);
   }
 
@@ -180,6 +193,10 @@ export class GhtkClient implements CarrierProbe {
       signal,
       byReference,
     });
+    // FEAT-CAR-10 D10: a read the account can never make (no lookup capability, other carrier or
+    // environment) is UNSUPPORTED so the command goes to MANUAL instead of waiting.
+    if (reply.kind === 'NOT_SENT' && reply.failure_code === 'CARRIER_UNSUPPORTED')
+      return 'UNSUPPORTED' as const;
     if (reply.kind !== 'JSON' || reply.status >= 300 || reply.envelope.success !== true)
       return null;
     return record(reply.envelope.order);
@@ -187,6 +204,7 @@ export class GhtkClient implements CarrierProbe {
 
   async lookupCreate(request: CarrierLookupRequest) {
     const order = await this.readOrder(request, request.client_reference, true);
+    if (order === 'UNSUPPORTED') return lookupUnsupported;
     return order?.partner_id === request.client_reference && validLabel(order.label_id)
       ? { kind: 'FOUND', waybill_code: order.label_id }
       : unresolved;
@@ -194,6 +212,7 @@ export class GhtkClient implements CarrierProbe {
 
   async status(request: CarrierLabelRequest, signal: AbortSignal) {
     const order = await this.readOrder(request, request.tracking_code, false, signal);
+    if (order === 'UNSUPPORTED') return lookupUnsupported;
     if (!order || order.label_id !== request.tracking_code) return unresolved;
     if (typeof order.status !== 'number' && typeof order.status !== 'string') return unresolved;
     const status = String(order.status);
@@ -204,6 +223,7 @@ export class GhtkClient implements CarrierProbe {
 
   async lookupCancel(request: CarrierCancelRequest, signal: AbortSignal) {
     const state = await this.status(request, signal);
+    if (state.kind === 'UNSUPPORTED') return lookupUnsupported;
     if (state.kind !== 'FOUND') return unresolved;
     return state.status === -1 ? { kind: 'CANCELLED' } : { kind: 'ACTIVE' };
   }
@@ -230,19 +250,7 @@ export class GhtkClient implements CarrierProbe {
 
 function rejection(envelope: Record<string, unknown>) {
   if (envelope.success !== false) return unknown;
-  const message = envelope.message;
+  // Only a listed structured refusal can settle the command; anything else reconciles.
   const code = record(envelope.error).code;
-  const reason = [code, message].filter((value) => typeof value === 'string').join(' ');
-  if (
-    /timeout|timed[ _-]?out|internal|unavailable|unknown|try again|quá thời gian|hết thời gian|lỗi hệ thống|thử lại|không xác định/i.test(
-      reason
-    )
-  )
-    return unknown;
-  // Only a recognizable business refusal can settle the command.
-  return /invalid|required|rejected|refused|not allowed|already picked up|không hợp lệ|bắt buộc|không thể hủy|đã lấy hàng|từ chối|thiếu thông tin/i.test(
-    reason
-  )
-    ? rejected
-    : unknown;
+  return typeof code === 'string' && DEFINITIVE.has(code) ? rejected : unknown;
 }
