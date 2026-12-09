@@ -117,6 +117,22 @@ describe('production configuration', () => {
     assert.throws(() => resolveAccessTokenSecret(undefined, {}), /AUTH_TOKEN_SECRET/);
   });
 
+  test('production binds loopback unless one specific interface is named', () => {
+    assert.equal(validateConfig(PRODUCTION).LISTEN_HOST, '127.0.0.1');
+    assert.equal(
+      validateConfig({ ...PRODUCTION, LISTEN_HOST: '10.0.0.5' }).LISTEN_HOST,
+      '10.0.0.5'
+    );
+    assert.equal(validateConfig({ ...PRODUCTION, LISTEN_HOST: '::1' }).LISTEN_HOST, '::1');
+    for (const LISTEN_HOST of ['0.0.0.0', '::', 'localhost', 'api.internal', ' 127.0.0.1']) {
+      rejected({ ...PRODUCTION, LISTEN_HOST }, ['LISTEN_HOST']);
+    }
+    const testEnv = { ...BASE, NODE_ENV: 'test' };
+    assert.equal(validateConfig(testEnv).LISTEN_HOST, undefined);
+    assert.equal(validateConfig({ ...testEnv, LISTEN_HOST: '0.0.0.0' }).LISTEN_HOST, '0.0.0.0');
+    rejected({ ...testEnv, LISTEN_HOST: 'localhost' }, ['LISTEN_HOST']);
+  });
+
   test('invitation links exclude local origins when the mode is unset', () => {
     const saved = { NODE_ENV: process.env.NODE_ENV, FRONTEND_URL: process.env.FRONTEND_URL };
     try {

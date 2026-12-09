@@ -2,7 +2,9 @@
 [Unit]
 Description=Ship De worker (queues, exports, imports, reconciliation)
 Wants=network-online.target
-After=network-online.target postgresql.service redis-server.service
+# Never start while the host firewall is down or failed to load (defence in depth with LISTEN_HOST).
+Requires=nftables.service
+After=network-online.target nftables.service postgresql.service redis-server.service
 
 [Service]
 Type=simple
@@ -10,7 +12,7 @@ WorkingDirectory=/opt/shipde/current/apps/worker
 # Non-secret settings and secrets come from root-owned 0640 files readable by group shipde.
 EnvironmentFile=/etc/shipde/common.env
 EnvironmentFile=/etc/shipde/worker.env
-Environment=NODE_ENV=production WORKER_HEALTH_PORT=3002
+Environment=NODE_ENV=production WORKER_HEALTH_PORT=3002 LISTEN_HOST=127.0.0.1
 ExecStart=/usr/local/bin/bun dist/main.js
 Restart=on-failure
 RestartSec=5

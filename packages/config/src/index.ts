@@ -3,6 +3,7 @@
  * Shared workspace configuration, environment validation, correlation, and structured logging.
  */
 import { resolve } from 'node:path';
+import { isIP } from 'node:net';
 import { randomUUID } from 'node:crypto';
 import { jtOrigin } from './jt.js';
 export { jtOrigin, JT_PRODUCTION, JT_SANDBOX } from './jt.js';
@@ -50,6 +51,11 @@ export type TrackingPollConfig = typeof DEFAULT_TRACKING_POLL;
 export interface AppConfig extends Partial<TrackingPollConfig> {
   NODE_ENV: EnvironmentMode;
   PORT: number;
+  /**
+   * Interface the API and worker health listeners bind to. Production defaults to loopback so
+   * direct access never depends on the host firewall; undefined keeps every interface (local).
+   */
+  LISTEN_HOST?: string;
   METRICS_PORT?: number;
   WORKER_HEALTH_PORT: number;
   DATABASE_URL: string;
@@ -230,6 +236,31 @@ function parseStrictPort(val: string | undefined, defaultVal: number): number | 
 }
 
 /**
+ * GOAL-PRODUCTION-READINESS-1: the API and worker sit behind Caddy on the same host, so production
+ * binds loopback unless `LISTEN_HOST` names one specific private interface address. A wildcard
+ * (`0.0.0.0`, `::`) or a hostname is rejected in production, so a firewall that failed to load can
+ * never expose the private ports. Development and test keep the previous all-interfaces default.
+ */
+function resolveListenHost(
+  raw: string | undefined,
+  mode: EnvironmentMode,
+  invalidFields: string[]
+): string | undefined {
+  const production = mode === 'production';
+  if (raw === undefined || raw === '') return production ? '127.0.0.1' : undefined;
+  const wildcard = raw === '0.0.0.0' || raw === '::' || raw === '[::]';
+  if (isIP(raw) === 0 || (production && wildcard)) {
+    invalidFields.push(
+      production
+        ? 'LISTEN_HOST (must be one specific IP address; wildcards are refused in production)'
+        : 'LISTEN_HOST (must be an IP address)'
+    );
+    return production ? '127.0.0.1' : undefined;
+  }
+  return raw;
+}
+
+/**
  * Validates runtime environment configuration fail-closed.
  * Guarantees that sensitive values are NEVER exposed in error messages.
  */
@@ -262,6 +293,8 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
     );
   }
   const WORKER_HEALTH_PORT = workerHealthPortParsed ?? 3002;
+
+  const LISTEN_HOST = resolveListenHost(rawEnv.LISTEN_HOST, NODE_ENV, invalidFields);
 
   const databaseUrlRaw = rawEnv.DATABASE_URL;
   if (!databaseUrlRaw) {
@@ -715,6 +748,7 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
   return {
     NODE_ENV,
     PORT,
+    LISTEN_HOST,
     METRICS_PORT: metricsPort || undefined,
     WORKER_HEALTH_PORT,
     DATABASE_URL,

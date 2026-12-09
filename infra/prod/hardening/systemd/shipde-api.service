@@ -1,8 +1,10 @@
 # /etc/systemd/system/shipde-api.service (admin-access.md). Sandbox: shipde-sandbox.conf drop-in.
 [Unit]
-Description=Ship De API (Nest on port 3001 behind Caddy; the firewall keeps 3001 private)
+Description=Ship De API (Nest on 127.0.0.1:3001 behind Caddy)
 Wants=network-online.target
-After=network-online.target postgresql.service redis-server.service
+# Never start while the host firewall is down or failed to load (defence in depth with LISTEN_HOST).
+Requires=nftables.service
+After=network-online.target nftables.service postgresql.service redis-server.service
 
 [Service]
 Type=simple
@@ -10,7 +12,7 @@ WorkingDirectory=/opt/shipde/current/apps/api
 # Non-secret settings and secrets come from root-owned 0640 files readable by group shipde.
 EnvironmentFile=/etc/shipde/common.env
 EnvironmentFile=/etc/shipde/api.env
-Environment=NODE_ENV=production PORT=3001
+Environment=NODE_ENV=production PORT=3001 LISTEN_HOST=127.0.0.1
 ExecStart=/usr/local/bin/bun dist/main.js
 Restart=on-failure
 RestartSec=5
