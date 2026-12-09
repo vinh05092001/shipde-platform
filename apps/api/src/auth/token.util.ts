@@ -1,4 +1,5 @@
 import { createHmac, randomBytes, timingSafeEqual, randomUUID } from 'node:crypto';
+import { isProductionEnvironment } from '@shipde/config';
 
 /**
  * FEAT-AUTH-03 access-token utilities.
@@ -63,11 +64,21 @@ function base64UrlDecodeToObject(input: string): Record<string, unknown> {
  * Resolves the signing secret. Production requires an explicit secret via config
  * validation (fail-closed, >= 32 chars); dev/test fall back to an ephemeral
  * process-lifetime secret so local runs never sign with a hard-coded value.
+ * The fallback needs an explicit development/test mode (NODE_ENV or SHIPDE_ENV):
+ * an unset mode is production and refuses to mint a throwaway secret (Risk 3, 09/12 review).
  */
 let ephemeralSecret: string | undefined;
-export function resolveAccessTokenSecret(configuredSecret?: string): string {
+export function resolveAccessTokenSecret(
+  configuredSecret?: string,
+  env: NodeJS.ProcessEnv = process.env
+): string {
   if (configuredSecret && configuredSecret.trim().length > 0) {
     return configuredSecret.trim();
+  }
+  if (isProductionEnvironment(env)) {
+    throw new Error(
+      'AUTH_TOKEN_SECRET is required in production; refusing to use an ephemeral signing secret'
+    );
   }
   if (!ephemeralSecret) {
     ephemeralSecret = randomBytes(32).toString('hex');

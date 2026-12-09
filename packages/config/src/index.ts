@@ -126,6 +126,37 @@ export function resolveNotificationDeliveryConfig(
   };
 }
 
+const ENVIRONMENT_MODES: readonly EnvironmentMode[] = ['development', 'production', 'test'];
+
+/**
+ * Resolves the runtime mode fail-closed (architecture review 09/12, Risk 3).
+ *
+ * An explicit `NODE_ENV` wins. When `NODE_ENV` is unset or empty, `SHIPDE_ENV` may name
+ * `development` or `test`; otherwise the process is treated as production, so every
+ * production check (required secrets, no mock carriers, HSTS) runs. A host that forgets
+ * `NODE_ENV` therefore refuses to start without its secrets instead of silently running
+ * with a throwaway token secret and the hard-coded audit HMAC key. Unknown values also
+ * resolve to production; `validateConfig` reports them as invalid.
+ */
+export function resolveEnvironmentMode(rawEnv: NodeJS.ProcessEnv = process.env): EnvironmentMode {
+  const nodeEnv = rawEnv.NODE_ENV?.trim();
+  if (nodeEnv) {
+    return ENVIRONMENT_MODES.includes(nodeEnv as EnvironmentMode)
+      ? (nodeEnv as EnvironmentMode)
+      : 'production';
+  }
+  const shipdeEnv = rawEnv.SHIPDE_ENV?.trim();
+  if (shipdeEnv && ENVIRONMENT_MODES.includes(shipdeEnv as EnvironmentMode)) {
+    return shipdeEnv as EnvironmentMode;
+  }
+  return 'production';
+}
+
+/** True unless the mode is explicitly development or test (see `resolveEnvironmentMode`). */
+export function isProductionEnvironment(rawEnv: NodeJS.ProcessEnv = process.env): boolean {
+  return resolveEnvironmentMode(rawEnv) === 'production';
+}
+
 export class ConfigValidationError extends Error {
   public readonly invalidFields: string[];
 
@@ -151,11 +182,16 @@ function parseStrictPort(val: string | undefined, defaultVal: number): number | 
 export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConfig {
   const invalidFields: string[] = [];
 
-  const nodeEnvRaw = rawEnv.NODE_ENV || 'development';
-  if (!['development', 'production', 'test'].includes(nodeEnvRaw)) {
+  // Risk 3 (09/12 review): unset NODE_ENV no longer means development. See resolveEnvironmentMode.
+  const nodeEnvRaw = rawEnv.NODE_ENV?.trim();
+  if (nodeEnvRaw && !ENVIRONMENT_MODES.includes(nodeEnvRaw as EnvironmentMode)) {
     invalidFields.push('NODE_ENV (must be development, production, or test)');
   }
-  const NODE_ENV = nodeEnvRaw as EnvironmentMode;
+  const shipdeEnvRaw = rawEnv.SHIPDE_ENV?.trim();
+  if (shipdeEnvRaw && !ENVIRONMENT_MODES.includes(shipdeEnvRaw as EnvironmentMode)) {
+    invalidFields.push('SHIPDE_ENV (must be development, production, or test)');
+  }
+  const NODE_ENV = resolveEnvironmentMode(rawEnv);
 
   const portParsed = parseStrictPort(rawEnv.PORT, 3001);
   if (portParsed === null) {
@@ -345,6 +381,8 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
       );
     }
   }
+  // The fixed key below is a development/test convenience only: production never reaches it
+  // because the check above rejects a missing key, and an unset NODE_ENV resolves to production.
   const AUDIT_IDENTIFIER_HMAC_KEY =
     auditHmacKeyRaw || 'default-dev-audit-hmac-key-override-32-chars';
 
