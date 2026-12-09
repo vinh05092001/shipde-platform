@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect } from 'react';
 import type { ClaimEvidenceItem } from '@shipde/contracts';
 import { CorrelationId, LoadingPanel } from '@/components/notifications/StatePanels';
 import { EVIDENCE_LABEL } from '../claim-policies/labels';
@@ -21,13 +21,19 @@ export function ClaimEvidencePanel({
   token,
   claimId,
   onSessionInvalid,
+  onForbidden,
 }: {
   token: string;
   claimId: string;
   onSessionInvalid: (correlationId: string) => void;
+  /** Told when the read answers 403, so the case screen can hide actions it cannot take. */
+  onForbidden?: (forbidden: boolean) => void;
 }) {
   const { outcome, loading, reload } = useClaimEvidence(token, claimId, onSessionInvalid);
   const kind = outcome?.kind;
+  useEffect(() => {
+    if (kind) onForbidden?.(kind === 'forbidden');
+  }, [kind, onForbidden]);
   const message = kind && kind !== 'loaded' && kind !== 'session' ? EVIDENCE_MESSAGES[kind] : null;
   return (
     <section aria-labelledby="claim-evidence-title" className="modern-card space-y-3 p-5 text-sm">

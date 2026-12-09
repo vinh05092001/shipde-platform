@@ -2,7 +2,9 @@
 
 import Link from 'next/link';
 import React from 'react';
+import { NotFoundPanel, RecordGate } from '@/components/notifications/StatePanels';
 import { useAuth } from '@/context/AuthContext';
+import { checkShipment } from '@/features/tracking/tracking-api';
 import { ShipmentCancelPanel } from './ShipmentCancelPanel';
 
 /** `/shipments/{id}/cancel` (FEAT-SHP-06 Slice B, D11). */
@@ -21,12 +23,23 @@ export function ShipmentCancelPage({ shipmentId }: { shipmentId: string }) {
         </Link>
       </header>
       {token ? (
-        <ShipmentCancelPanel
-          key={`${token}:${shipmentId}`}
-          shipmentId={shipmentId}
-          token={token}
-          onSignedOut={logout}
-        />
+        <RecordGate
+          checkKey={`${token}:${shipmentId}`}
+          check={(signal) => checkShipment(token, shipmentId, signal)}
+          notFound={
+            <NotFoundPanel
+              message="Không tìm thấy vận đơn này trong cửa hàng của bạn."
+              back={{ href: '/shipments', label: 'Về danh sách vận đơn' }}
+            />
+          }
+        >
+          <ShipmentCancelPanel
+            key={`${token}:${shipmentId}`}
+            shipmentId={shipmentId}
+            token={token}
+            onSignedOut={logout}
+          />
+        </RecordGate>
       ) : (
         <div
           role="alert"

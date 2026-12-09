@@ -274,6 +274,9 @@ function ReturnDirectEvidenceWorkspace({
       >
         <p className="font-semibold">Không tìm thấy phiếu hoàn thuộc shop của bạn.</p>
         {listState.correlationId ? <CorrelationId value={listState.correlationId} /> : null}
+        <Link href="/returns/expected" className="btn-secondary inline-flex">
+          Về danh sách đơn hoàn dự kiến
+        </Link>
       </div>
     );
   }
