@@ -216,6 +216,29 @@ const stageAnimations = (page: Page) =>
 test('the form is usable before the 3D scene loads, which arrives after idle on a desktop', async ({
   page,
 }) => {
+  await page.addInitScript(() => {
+    const requestIdle = window.requestIdleCallback.bind(window);
+    const cancelIdle = window.cancelIdleCallback.bind(window);
+    const heldCallbacks = new Map<number, IdleRequestCallback>();
+    let nextHeldId = -1;
+    let released = false;
+
+    window.requestIdleCallback = (callback, options) => {
+      if (released) return requestIdle(callback, options);
+      const id = nextHeldId--;
+      heldCallbacks.set(id, callback);
+      return id;
+    };
+    window.cancelIdleCallback = (id) => {
+      if (id < 0) heldCallbacks.delete(id);
+      else cancelIdle(id);
+    };
+    window.addEventListener('test:release-idle', () => {
+      released = true;
+      for (const callback of heldCallbacks.values()) requestIdle(callback);
+      heldCallbacks.clear();
+    });
+  });
   await open(page);
   const stage = page.locator('.auth-brand-stage');
   // The first paint is the static poster and the form already takes input.
@@ -224,6 +247,7 @@ test('the form is usable before the 3D scene loads, which arrives after idle on 
   await account.fill('chu@cuahang.vn');
   await expect(account).toHaveValue('chu@cuahang.vn');
   expect(await stageAnimations(page)).toEqual(['auth-drift-a', 'auth-drift-b']);
+  await page.evaluate(() => window.dispatchEvent(new Event('test:release-idle')));
   await expect(stage).toHaveAttribute('data-scene', 'live', { timeout: 10_000 });
   await expect(stage.locator('canvas')).toHaveCount(1);
   expect(
