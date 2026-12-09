@@ -22,6 +22,8 @@ import {
 } from './renewal.service';
 
 type Payload = Record<string, unknown>;
+/** D20: intent statuses a platform admin may settle by manual match. */
+const MATCHABLE: readonly string[] = ['PENDING', 'EXPIRED', 'REVIEW', 'MISMATCH'];
 // SePay waits up to 30 s for its 200. A webhook burst queues behind one shop lock.
 const TX = { maxWait: 10_000, timeout: 15_000 } as const;
 const shortText = (value: unknown, max: number) => typeof value === 'string' && value.length <= max;
@@ -71,8 +73,8 @@ export class SepayService {
         where: { payment_code: data.code },
         select: { id: true, merchant_id: true },
       });
-      // D16: while renewal is closed nothing is settled automatically, but a receipt for a known
-      // intent is still linked to it and closes its payment instructions (held for review).
+      // D20: a receipt for a known intent is always linked to it. It settles automatically only as
+      // an exact, on-time payment of the shop's open intent while renewal is enabled.
       if (target) await this.apply(tx, data, target, undefined, !resolveBillingRenewalEnabled());
     }, TX);
   }
@@ -109,15 +111,17 @@ export class SepayService {
       await tx.$queryRaw`SELECT sepay_id FROM billing_bank_transactions WHERE sepay_id=${id} FOR UPDATE`;
       const row = await tx.billingBankTransaction.findUnique({ where: { sepay_id: id } });
       if (!row) return missing();
-      if (row.settled) {
-        if (row.intent_id === intentId) return;
-        return conflict();
-      }
+      // D20: a receipt that already bought a term is never matched again.
+      if (row.settled) return conflict();
       const target = await tx.paymentIntent.findUnique({
         where: { id: intentId },
         select: { id: true, merchant_id: true },
       });
-      await this.apply(tx, row, target ?? missing(), { user: actor.userId, reason });
+      if (!target) return missing();
+      // D20: a linked receipt resolves only the intent it is linked to, so its shop is never left
+      // holding a REVIEW intent whose money was moved elsewhere. An unlinked one may match any shop.
+      if (row.intent_id && row.intent_id !== target.id) return conflict();
+      await this.apply(tx, row, target, { user: actor.userId, reason });
     }, TX);
   }
 
@@ -139,47 +143,34 @@ export class SepayService {
       include: { price: true },
     });
     const now = new Date();
-    // D9: a transfer made before the deadline pays the intent even when its webhook arrives late,
-    // including after the expiry sweep has marked the intent EXPIRED. D15: an intent superseded by
-    // another payment still accepts its on-time receipt, which is then held for review (D14).
-    const paidAt = receipt.transaction_date ?? receipt.received_at;
-    if (
-      manual
-        ? intent.status === 'PAID'
-        : ![...OPEN_STATUSES, 'SUPERSEDED'].includes(intent.status) || intent.expires_at <= paidAt
-    ) {
-      if (manual) return conflict();
-      return;
+    if (manual) {
+      // D20: re-read the receipt under the shop lock; the intent was re-read above.
+      const fresh = await tx.billingBankTransaction.findUniqueOrThrow({
+        where: { sepay_id: receipt.sepay_id },
+      });
+      if (fresh.settled || (fresh.intent_id && fresh.intent_id !== intent.id)) return conflict();
     }
     // Only receipts whose transferType was exactly 'in' are ever stored (receive), so 'in' holds.
-    const decision = transferDecision('in', Number(receipt.amount_vnd), intent.amount_vnd);
-    if (manual && decision !== 'PAID') return conflict();
-    // D14: another intent of this shop was paid after this one was opened, so this exact receipt is
-    // likely a second payment for the same renewal (a delayed on-time transfer, D9). It is not
-    // granted another term automatically; it waits for platform review like any mismatch.
-    const doublePaid =
-      !manual &&
-      decision === 'PAID' &&
-      (await tx.paymentIntent.findFirst({
-        where: {
-          merchant_id: intent.merchant_id,
-          status: 'PAID',
-          id: { not: intent.id },
-          paid_at: { gt: intent.created_at },
-        },
-        select: { id: true },
-      }));
-    // D16/D17: an exact payment that may not settle automatically is held for review (REVIEW), which
-    // the page tells apart from a wrong amount (MISMATCH). Neither shows payment instructions again.
-    const held =
-      !manual && decision === 'PAID'
-        ? doublePaid
-          ? 'ANOTHER_INTENT_PAID'
-          : closed
-            ? 'RENEWAL_CLOSED'
-            : null
-        : null;
-    const paid = decision === 'PAID' && !held;
+    const exact = transferDecision('in', Number(receipt.amount_vnd), intent.amount_vnd) === 'PAID';
+    // D9: the deadline is judged on the bank transaction time (receive time only as a fallback).
+    const paidAt = receipt.transaction_date ?? receipt.received_at;
+    // D20: settle automatically only an exact, on-time payment of an open intent (PENDING, or
+    // EXPIRED inside the grace window) while renewal is enabled. Everything else is linked and held.
+    const open = OPEN_STATUSES.includes(intent.status) && intent.expires_at > checkingSince(now);
+    let held: string | null = null;
+    if (manual) {
+      if (!MATCHABLE.includes(intent.status) || !exact) return conflict();
+    } else
+      held = !open
+        ? 'NOT_OPEN'
+        : !exact
+          ? 'WRONG_AMOUNT'
+          : intent.expires_at <= paidAt
+            ? 'LATE'
+            : closed
+              ? 'RENEWAL_CLOSED'
+              : null;
+    const paid = !held;
     await tx.billingBankTransaction.update({
       where: { sepay_id: receipt.sepay_id },
       data: { intent_id: intent.id, settled: paid },
@@ -201,16 +192,14 @@ export class SepayService {
           sepay_id: receipt.sepay_id,
           amount_vnd: Number(receipt.amount_vnd),
           transaction_date: receipt.transaction_date?.toISOString() ?? null,
-          ...(held && { reason: held }),
-          ...(doublePaid && { other_intent_id: doublePaid.id }),
+          ...(held && { reason: held, intent_status: intent.status }),
         },
       },
     });
     if (!paid) {
-      await tx.paymentIntent.update({
-        where: target,
-        data: { status: held ? 'REVIEW' : 'MISMATCH' },
-      });
+      // A PAID intent keeps its term; the extra receipt stays in the platform queue for a refund.
+      if (intent.status !== 'PAID')
+        await tx.paymentIntent.update({ where: target, data: { status: 'REVIEW' } });
       return;
     }
     if (manual)
@@ -228,27 +217,6 @@ export class SepayService {
       where: target,
       data: { status: 'PAID', paid_at: now, ...period },
     });
-    // D15: this shop's money has arrived. Close every other open checkout of the shop (PENDING, or
-    // elapsed and still CHECKING) in the same transaction so none keeps asking for a transfer. The
-    // shop lock taken above serializes this with intent creation and other receipts.
-    const superseded = (
-      await tx.paymentIntent.findMany({
-        where: {
-          merchant_id,
-          id: { not: intent.id },
-          OR: [
-            { status: 'PENDING' },
-            { status: 'EXPIRED', expires_at: { gt: checkingSince(now) } },
-          ],
-        },
-        select: { id: true },
-      })
-    ).map((r) => r.id);
-    if (superseded.length)
-      await tx.paymentIntent.updateMany({
-        where: { merchant_id, id: { in: superseded }, status: { in: [...OPEN_STATUSES] } },
-        data: { status: 'SUPERSEDED' },
-      });
     const data = { ...period, plan_id: intent.price.plan_id, status: 'ACTIVE' };
     await tx.shopSubscription.upsert({
       where: { merchant_id },
@@ -266,7 +234,6 @@ export class SepayService {
           plan_id: data.plan_id,
           period_start: period.period_start.toISOString(),
           period_end: period.period_end.toISOString(),
-          ...(superseded.length > 0 && { superseded }),
         },
       },
     });

@@ -3610,7 +3610,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description FEAT-BIL-03 D12/D13. pending is the latest PENDING intent, or an elapsed one still inside the settlement grace window (status CHECKING). D16. Otherwise it is the latest exact payment held for review (status REVIEW, no bank details) that no later payment has overtaken. While renewal is closed pending is always null. */
+    /** @description FEAT-BIL-03 D12/D13. D20. pending is the latest intent holding money under review (REVIEW, or a legacy MISMATCH), without bank details; otherwise the shop's single open intent, PENDING or an elapsed one still inside the settlement grace window (status CHECKING). While renewal is closed pending is always null. */
     get: operations['getRenewalOverview'];
     put?: never;
     post?: never;
@@ -3629,7 +3629,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description FEAT-BIL-03 D10/D13. While BILLING_RENEWAL_ENABLED is false (the production default) this answers 409 RENEWAL_NOT_ACTIVE and creates nothing. An open intent for the same price is returned again; any other open intent, or an elapsed one still inside the settlement grace window, answers 409 PAYMENT_IN_PROGRESS. D16. A payment held for review (REVIEW) that no later payment has overtaken also answers 409 PAYMENT_IN_PROGRESS. */
+    /** @description FEAT-BIL-03 D10/D13. While BILLING_RENEWAL_ENABLED is false (the production default) this answers 409 RENEWAL_NOT_ACTIVE and creates nothing. An open intent for the same price is returned again; any other open intent, or an elapsed one still inside the settlement grace window, answers 409 PAYMENT_IN_PROGRESS. D20. A shop has at most one open intent (also enforced by a partial unique index), and any intent holding money under review (REVIEW or MISMATCH) also answers 409 PAYMENT_IN_PROGRESS. */
     post: operations['createRenewalIntent'];
     delete?: never;
     options?: never;
@@ -3644,7 +3644,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description FEAT-BIL-03 D12/D18. Only for an open PENDING intent (409 otherwise, including CHECKING, PAID, SUPERSEDED and REVIEW). While renewal is closed this answers 409 RENEWAL_NOT_ACTIVE. A 4xx answer means the checkout is closed or changed; the page shows no manual-transfer prompt for it. */
+    /** @description FEAT-BIL-03 D12/D18. Only for an open PENDING intent (409 otherwise, including CHECKING, PAID and REVIEW, or while the shop holds money under review). While renewal is closed this answers 409 RENEWAL_NOT_ACTIVE. A 4xx answer means the checkout is closed or changed; the page shows no manual-transfer prompt for it. */
     get: operations['getRenewalQr'];
     put?: never;
     post?: never;
@@ -3680,7 +3680,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description FEAT-BIL-03 D9/D10. The deadline is judged on transactionDate (Vietnam local time, UTC+7); a missing, invalid or more than 10 minutes future value falls back to the receive time. A transfer made before the deadline pays the intent even when delivered late, including after the intent was marked EXPIRED. Duplicate ids are ignored. While renewal is closed every receipt is stored unmatched. D11. Only a transferType of exactly the string in is stored; out is ignored and any other value (array, object, other case, missing) answers 400 and stores nothing. D14/D17. An exact receipt for an intent of a shop that had another intent paid after this one was created is not settled; the intent becomes REVIEW for platform review (reason ANOTHER_INTENT_PAID). D15. Settling an intent closes every other open intent of the shop (PENDING, or elapsed inside the grace window) as SUPERSEDED in the same transaction. D16. While renewal is closed a receipt for a known intent is still linked to it but never settled; an exact one makes the intent REVIEW (reason RENEWAL_CLOSED), a wrong amount MISMATCH. Storing a receipt requires only BILLING_BANK_ACCOUNT_NO and the webhook key. */
+    /** @description FEAT-BIL-03 D9/D10. The deadline is judged on transactionDate (Vietnam local time, UTC+7); a missing, invalid or more than 10 minutes future value falls back to the receive time. A transfer made before the deadline pays the intent even when delivered late, including after the intent was marked EXPIRED. Duplicate ids are ignored. While renewal is closed every receipt is stored unmatched. D11. Only a transferType of exactly the string in is stored; out is ignored and any other value (array, object, other case, missing) answers 400 and stores nothing. D20. Under the shop lock a receipt for a known intent settles it only when the intent is open (PENDING, or EXPIRED inside the grace window), the amount is exact, the transfer was made before the deadline and renewal is enabled. Every other receipt for a known intent is linked to it and the intent becomes REVIEW (audit reason NOT_OPEN, WRONG_AMOUNT, LATE or RENEWAL_CLOSED); a PAID intent stays PAID. Storing a receipt requires only BILLING_BANK_ACCOUNT_NO and the webhook key. */
     post: operations['receiveSepayNotification'];
     delete?: never;
     options?: never;
@@ -3713,6 +3713,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
+    /** @description FEAT-BIL-03 D20. Under the shop lock, settles an unsettled exact receipt against a PENDING, EXPIRED, REVIEW or MISMATCH intent and renews. A receipt already linked to an intent can only resolve that intent; an unlinked one may match any shop. A settled receipt or a PAID intent answers 409. */
     post: operations['matchSepayReceipt'];
     delete?: never;
     options?: never;
@@ -5905,10 +5906,10 @@ export interface components {
       /** Format: date-time */
       paid_at: string | null;
       /**
-       * @description FEAT-BIL-03 D13. CHECKING is an elapsed intent inside the settlement grace window (BILLING_SETTLEMENT_GRACE_MINUTES, default 30) whose on-time transfer may still be notified; it has no bank details and the shop must not pay again. D15. SUPERSEDED is a checkout closed because another payment of the shop settled. D16/D17. REVIEW is an exact payment received but held for platform review (renewal was closed, or another intent was already paid); MISMATCH is a wrong amount. bank is present only while PENDING.
+       * @description FEAT-BIL-03 D13. CHECKING is an elapsed intent inside the settlement grace window (BILLING_SETTLEMENT_GRACE_MINUTES, default 30) whose on-time transfer may still be notified; it has no bank details and the shop must not pay again. D20. REVIEW is money received for this intent that did not settle automatically and waits for platform review; MISMATCH is the legacy wrong-amount state and is treated the same. bank is present only while PENDING.
        * @enum {string}
        */
-      status: 'PENDING' | 'CHECKING' | 'PAID' | 'EXPIRED' | 'MISMATCH' | 'SUPERSEDED' | 'REVIEW';
+      status: 'PENDING' | 'CHECKING' | 'PAID' | 'EXPIRED' | 'MISMATCH' | 'REVIEW';
       bank: components['schemas']['RenewalBank'] | null;
     };
     RenewalPeriod: {

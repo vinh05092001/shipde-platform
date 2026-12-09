@@ -5,6 +5,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import type { RenewalIntent } from '@shipde/contracts';
 import {
   BillingRequestError,
+  createSequence,
+  keepSettled,
   pollFailure,
   qrFailure,
   RenewalCheckout,
@@ -193,7 +195,7 @@ test('D18: a refused QR (409 or any 4xx) closes or refreshes the checkout, never
   assert.match(fallback, manualPrompt);
   assert.match(fallback, /Số tài khoản/);
   assert.doesNotMatch(view(checkout('PENDING'), 'failed', true), manualPrompt);
-  for (const status of ['CHECKING', 'PAID', 'SUPERSEDED', 'REVIEW', 'EXPIRED'] as const)
+  for (const status of ['CHECKING', 'PAID', 'REVIEW', 'MISMATCH', 'EXPIRED'] as const)
     assert.doesNotMatch(view(checkout(status, true), 'failed'), manualPrompt, status);
 });
 
@@ -241,15 +243,36 @@ test('D19: a PAID poll removes the QR at once and a failed overview refresh neve
   assert.match(view(checkout('PENDING'), png), /<img/);
 });
 
-test('D15-D17: superseded and held payments have their own message and stop the checkout', () => {
-  for (const status of ['SUPERSEDED', 'REVIEW'] as const) {
+test('D17/D20: held payments have their own message and stop the checkout', () => {
+  for (const status of ['REVIEW'] as const) {
     assert.equal(watchesIntent(status), false, status);
     const html = view(checkout(status, true), png);
     assert.doesNotMatch(html, instructions, status);
     assert.doesNotMatch(html, /Số tiền chưa khớp/, status);
     assert.match(html, /đừng chuyển/i, status);
   }
-  assert.match(view(checkout('SUPERSEDED'), ''), /yêu cầu khác/);
   assert.match(view(checkout('REVIEW'), ''), /đang (kiểm tra|đối soát)/);
   assert.match(view(checkout('MISMATCH'), ''), /Số tiền chưa khớp/);
+});
+
+test('D20: a reload answer overtaken by a PAID poll never restores the bank details', () => {
+  const sequence = createSequence();
+  // The reload starts first; the poll starts later and answers PAID first.
+  const reload = sequence.next();
+  const poll = sequence.next();
+  assert.equal(sequence.accept(poll), true);
+  let shown: RenewalIntent | null = checkout('PAID');
+  // The older reload answer (still PENDING with bank details) is dropped.
+  assert.equal(sequence.accept(reload), false);
+  // Even an answer requested later that still reads PENDING for that intent cannot reopen it.
+  const later = sequence.next();
+  assert.equal(sequence.accept(later), true);
+  shown = keepSettled(shown, checkout('PENDING'));
+  assert.equal(shown?.status, 'PAID');
+  assert.doesNotMatch(view(shown as RenewalIntent, png), instructions);
+  // A different intent, or a settled answer, is applied normally.
+  const other = { ...checkout('PENDING'), id: 'b0000000-0000-4000-8000-000000000002' };
+  assert.equal(keepSettled(checkout('PAID'), other), other);
+  assert.equal(keepSettled(checkout('PENDING'), checkout('PAID'))?.status, 'PAID');
+  assert.equal(keepSettled(checkout('PAID'), null), null);
 });

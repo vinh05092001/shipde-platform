@@ -54,30 +54,21 @@ export function checkingSince(now: Date, grace = settlementGraceMinutes()) {
   return new Date(+now - grace * 60000);
 }
 /**
- * D16. The latest exact payment held for review (REVIEW) that no later payment has overtaken.
- * The shop is told it was received and may not open another request until the platform resolves it.
+ * D20. The latest intent of the shop that holds money not yet resolved (REVIEW, or a legacy
+ * MISMATCH). While one exists the shop gets no payment instructions and no new request.
  */
-async function heldPayment(tx: Tx, merchant_id: string) {
-  const lastPaid = await tx.paymentIntent.findFirst({
-    where: { merchant_id, status: 'PAID' },
-    orderBy: { paid_at: 'desc' },
-    select: { paid_at: true },
-  });
+function heldPayment(tx: Tx, merchant_id: string) {
   return tx.paymentIntent.findFirst({
-    where: {
-      merchant_id,
-      status: 'REVIEW',
-      ...(lastPaid?.paid_at && { created_at: { gt: lastPaid.paid_at } }),
-    },
+    where: { merchant_id, status: { in: ['REVIEW', 'MISMATCH'] } },
     orderBy: { created_at: 'desc' },
   });
 }
 /**
- * D8/D13. Bank instructions only for an open PENDING intent. SUPERSEDED (D15) and REVIEW (D16)
- * intents never carry them. After the deadline and inside the
+ * D8/D13/D20. Bank instructions only for an open PENDING intent while the shop holds no money under
+ * review. After the deadline and inside the
  * settlement grace window the intent reads CHECKING: a transfer made in time may still arrive.
  */
-export function intentView(row: PaymentIntent, now = new Date()) {
+export function intentView(row: PaymentIntent, now = new Date(), held = false) {
   const elapsed = ['PENDING', 'EXPIRED'].includes(row.status) && row.expires_at <= now;
   const status = !elapsed
     ? row.status
@@ -86,7 +77,7 @@ export function intentView(row: PaymentIntent, now = new Date()) {
       : 'EXPIRED';
   const { id, payment_code, amount_vnd, expires_at, paid_at } = row;
   let bank = null;
-  if (status === 'PENDING') {
+  if (status === 'PENDING' && !held) {
     const config = bankConfig();
     const query = new URLSearchParams({
       amount: String(amount_vnd),
@@ -197,16 +188,17 @@ export class RenewalService {
       });
       // D12: a closed renewal never shows payment instructions. D13: an elapsed intent inside the
       // settlement grace window is still shown, as CHECKING, so the shop is not invited to pay again.
-      // D16: otherwise a payment held for review is shown, without bank details.
+      // D20: money held for review is shown first, without bank details, and hides any checkout.
       const pending = resolveBillingRenewalEnabled()
-        ? ((await tx.paymentIntent.findFirst({
+        ? ((await heldPayment(tx, merchant_id)) ??
+          (await tx.paymentIntent.findFirst({
             where: {
               merchant_id,
               status: { in: [...OPEN_STATUSES] },
               expires_at: { gt: checkingSince(now) },
             },
             orderBy: { created_at: 'desc' },
-          })) ?? (await heldPayment(tx, merchant_id)))
+          })))
         : null;
       return {
         current: row && {
@@ -228,7 +220,7 @@ export class RenewalService {
     return this.shop(actor, false, async (tx, merchant_id) => {
       if (!isUuid(id)) return missing();
       const row = await tx.paymentIntent.findFirst({ where: { merchant_id, id } });
-      return intentView(row ?? missing());
+      return intentView(row ?? missing(), new Date(), !!(await heldPayment(tx, merchant_id)));
     });
   }
 
@@ -242,6 +234,14 @@ export class RenewalService {
         where: { id: body.price_id, ...available(now) },
       });
       if (!price) return conflict();
+      // D20: money held for review blocks any request until the platform resolves it.
+      if (await heldPayment(tx, merchant_id)) return inProgress();
+      // D20: one open intent per shop. A stale PENDING row is closed first so the partial unique
+      // index (one PENDING per shop) holds; the shop lock above serializes this with receipts.
+      await tx.paymentIntent.updateMany({
+        where: { merchant_id, status: 'PENDING', expires_at: { lte: now } },
+        data: { status: 'EXPIRED' },
+      });
       // D13: reuse the open intent for the same price; any other open intent, or an elapsed one whose
       // on-time transfer may still be notified, blocks a second request (and a second payment).
       const open = await tx.paymentIntent.findFirst({
@@ -257,8 +257,6 @@ export class RenewalService {
           return intentView(open, now);
         return inProgress();
       }
-      // D16: money already received for this shop is waiting for platform review.
-      if (await heldPayment(tx, merchant_id)) return inProgress();
       const quote = {
         merchant_id,
         price_id: price.id,

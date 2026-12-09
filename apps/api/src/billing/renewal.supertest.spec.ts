@@ -170,7 +170,8 @@ test('shop checkout, concurrent bank delivery, isolation, reconciliation and exp
     assert.equal((await get('payment-intents/' + intent.id)).body.data.status, 'PAID');
     const next = (await create(laterPlan.id)).body.data;
     await receive(first + 1, next.payment_code, next.amount_vnd - 1);
-    assert.equal((await get('payment-intents/' + next.id)).body.data.status, 'MISMATCH');
+    // D20: a wrong amount is linked and held for review.
+    assert.equal((await get('payment-intents/' + next.id)).body.data.status, 'REVIEW');
     await receive(first + 2, 'unknown', next.amount_vnd);
     const queue = '/api/v1/admin/billing/unmatched';
     await http.get(queue).set('Authorization', owner).expect(403);
@@ -187,7 +188,8 @@ test('shop checkout, concurrent bank delivery, isolation, reconciliation and exp
     await match(first + 1).expect(409);
     await match(first + 2, owner).expect(403);
     await match(first + 2).expect(200);
-    await match(first + 2).expect(200);
+    // D20: a receipt that already bought a term is refused.
+    await match(first + 2).expect(409);
     const current = (await get('subscription')).body.data.current;
     assert.equal(current.plan_name, plan.plan_name);
     assert.equal(current.period_start, subscription.current.period_start);
@@ -268,17 +270,31 @@ test('shop checkout, concurrent bank delivery, isolation, reconciliation and exp
       await db.auditLog.count({ where: { merchant_id: shop, action: 'SUBSCRIPTION_RENEWED' } }),
       3
     );
-    // D14: the shop paid a second request after the first one's grace window. The first, on-time
-    // transfer is notified even later. It is kept for review instead of buying another term.
+    // D20 (review round 3, scenario 1): the first request's grace window ended, so the shop opened
+    // a second one. The first request's on-time transfer is notified even later, while renewal is
+    // closed. It is linked and held for review, and from then on the open second request shows no
+    // bank details or QR and a same-price request is refused, also after reopening.
     const first2 = (await create()).body.data;
     const first2Deadline = await expire(first2.id, 40);
     assert.equal((await get('payment-intents/' + first2.id)).body.data.status, 'EXPIRED');
     assert.equal((await get('subscription')).body.data.pending, null);
     const second = (await create()).body.data;
     assert.notEqual(second.id, first2.id);
-    await receive(first + 11, second.payment_code, second.amount_vnd);
-    assert.equal((await get('payment-intents/' + second.id)).body.data.status, 'PAID');
+    assert.ok(second.bank);
+    // One open checkout per shop: the database refuses a second PENDING row for the same shop.
+    await assert.rejects(
+      db.paymentIntent.create({
+        data: {
+          merchant_id: shop,
+          price_id: plan.id,
+          amount_vnd: plan.amount_vnd,
+          payment_code: paymentCode(),
+          expires_at: new Date(Date.now() + 30 * 60000),
+        },
+      })
+    );
     const paidThrough = (await get('subscription')).body.data.current.paid_through;
+    process.env.BILLING_RENEWAL_ENABLED = 'false';
     await receive(
       first + 12,
       first2.payment_code,
@@ -286,7 +302,7 @@ test('shop checkout, concurrent bank delivery, isolation, reconciliation and exp
       'in',
       vn(new Date(+first2Deadline - 60000))
     );
-    // D17: an exact payment held for review reads REVIEW, not a wrong amount.
+    process.env.BILLING_RENEWAL_ENABLED = 'true';
     assert.equal((await get('payment-intents/' + first2.id)).body.data.status, 'REVIEW');
     assert.equal((await get('subscription')).body.data.current.paid_through, paidThrough);
     const doubled = await db.billingBankTransaction.findUniqueOrThrow({
@@ -297,48 +313,48 @@ test('shop checkout, concurrent bank delivery, isolation, reconciliation and exp
     const review = await db.auditLog.findFirstOrThrow({
       where: { merchant_id: shop, action: 'PAYMENT_MISMATCH', entity_id: first2.id },
     });
-    assert.equal((review.new_value as { reason?: string }).reason, 'ANOTHER_INTENT_PAID');
+    assert.equal((review.new_value as { reason?: string }).reason, 'NOT_OPEN');
+    const heldOverview = (await get('subscription')).body.data;
+    assert.equal(heldOverview.pending.id, first2.id);
+    assert.equal(heldOverview.pending.bank, null);
+    assert.equal(JSON.stringify(heldOverview).includes(settings.BILLING_BANK_ACCOUNT_NO), false);
+    const hidden = (await get('payment-intents/' + second.id).expect(200)).body.data;
+    assert.equal(hidden.status, 'PENDING');
+    assert.equal(hidden.bank, null);
+    await get('payment-intents/' + second.id + '/qr').expect(409);
+    for (const price_id of [plan.id, laterPlan.id]) {
+      const refused = await http
+        .post(root + 'payment-intents')
+        .set('Authorization', owner)
+        .send({ price_id });
+      assert.equal(refused.status, 409);
+      assert.equal(refused.body.error.code, 'PAYMENT_IN_PROGRESS');
+    }
+    // Scenario 5: a linked receipt cannot be moved to another shop's intent.
+    const foreignIntent = (
+      await http
+        .post(root + 'payment-intents')
+        .set('Authorization', foreign)
+        .send({ price_id: plan.id })
+        .expect(201)
+    ).body.data;
+    await http
+      .post('/api/v1/admin/billing/transactions/' + (first + 12) + '/match')
+      .set('Authorization', admin)
+      .send({ intent_id: foreignIntent.id, reason: 'Wrong shop' })
+      .expect(409);
+    // The platform resolves the held money on its own intent; the shop is not left in REVIEW.
+    await http
+      .post('/api/v1/admin/billing/transactions/' + (first + 12) + '/match')
+      .set('Authorization', admin)
+      .send({ intent_id: first2.id, reason: 'On-time transfer notified late' })
+      .expect(200);
+    assert.equal((await get('payment-intents/' + first2.id)).body.data.status, 'PAID');
     assert.equal(
       await db.auditLog.count({ where: { merchant_id: shop, action: 'SUBSCRIPTION_RENEWED' } }),
       4
     );
-
-    // D15: the original request's grace window ended, so the shop opened a replacement. The
-    // original's on-time receipt then arrives: it pays, and the replacement is closed in the same
-    // transaction (SUPERSEDED) so no screen keeps asking for a second transfer.
-    const original = (await create()).body.data;
-    const originalDeadline = await expire(original.id, 40);
-    const replacement = (await create(laterPlan.id)).body.data;
-    assert.notEqual(replacement.id, original.id);
-    assert.ok(replacement.bank);
-    await receive(
-      first + 13,
-      original.payment_code,
-      original.amount_vnd,
-      'in',
-      vn(new Date(+originalDeadline - 60000))
-    );
-    assert.equal((await get('payment-intents/' + original.id)).body.data.status, 'PAID');
-    const superseded = await get('payment-intents/' + replacement.id).expect(200);
-    assert.equal(superseded.body.data.status, 'SUPERSEDED');
-    assert.equal(superseded.body.data.bank, null);
-    assert.equal(JSON.stringify(superseded.body).includes(settings.BILLING_BANK_ACCOUNT_NO), false);
-    await get('payment-intents/' + replacement.id + '/qr').expect(409);
-    const renewedOverview = (await get('subscription')).body.data;
-    assert.equal(renewedOverview.pending, null);
-    assert.equal(JSON.stringify(renewedOverview).includes(settings.BILLING_BANK_ACCOUNT_NO), false);
-    // A transfer for the closed replacement is linked and held for review, never a second term.
-    await receive(first + 14, replacement.payment_code, replacement.amount_vnd);
-    assert.equal((await get('payment-intents/' + replacement.id)).body.data.status, 'REVIEW');
-    assert.equal(
-      (await get('subscription')).body.data.current.paid_through,
-      renewedOverview.current.paid_through
-    );
-    const heldReplacement = await db.billingBankTransaction.findUniqueOrThrow({
-      where: { sepay_id: String(first + 14) },
-    });
-    assert.equal(heldReplacement.settled, false);
-    assert.equal(heldReplacement.intent_id, replacement.id);
+    await expire(second.id, 40);
 
     const late = (await create(laterPlan.id)).body.data;
     const lateDeadline = await expire(late.id, 40);
@@ -349,7 +365,8 @@ test('shop checkout, concurrent bank delivery, isolation, reconciliation and exp
       'in',
       vn(new Date(+lateDeadline + 1000))
     );
-    assert.equal((await get('payment-intents/' + late.id)).body.data.status, 'EXPIRED');
+    // D20: a late transfer is linked and held for review, never left unlinked.
+    assert.equal((await get('payment-intents/' + late.id)).body.data.status, 'REVIEW');
     await receive(first + 5, late.payment_code, late.amount_vnd, 'in', '2026-02-30 10:00:00');
     const fallback = await db.billingBankTransaction.findUniqueOrThrow({
       where: { sepay_id: String(first + 5) },
@@ -430,17 +447,88 @@ test('shop checkout, concurrent bank delivery, isolation, reconciliation and exp
       .send({ intent_id: parked.id, reason: 'Received while renewal was closed' })
       .expect(200);
     assert.equal((await get('payment-intents/' + parked.id)).body.data.status, 'PAID');
-    assert.equal((await get('subscription')).body.data.pending, null);
+    // The late transfer is still held, so it (never a checkout) is what the shop sees.
+    assert.equal((await get('subscription')).body.data.pending.id, late.id);
+
+    // D20 (scenario 2): a manual match and a webhook for the same open intent race on the shop
+    // lock. Hold the shop row, wait until both requests are blocked on it, then release.
+    const exactUnknown = await http
+      .post('/api/v1/webhooks/sepay')
+      .set('Authorization', 'Apikey ' + settings.SEPAY_WEBHOOK_API_KEY)
+      .send({
+        id: first + 15,
+        accountNumber: settings.BILLING_BANK_ACCOUNT_NO,
+        transferType: 'in',
+        transferAmount: foreignIntent.amount_vnd,
+        content: 'Payment without a code',
+      });
+    assert.equal(exactUnknown.status, 200);
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let held = () => {};
+    const locked = new Promise<void>((resolve) => {
+      held = resolve;
+    });
+    const holder = db.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM merchants WHERE id = ${other}::uuid FOR UPDATE`;
+        held();
+        await gate;
+      },
+      { maxWait: 10_000, timeout: 30_000 }
+    );
+    await locked;
+    const manualRace = http
+      .post('/api/v1/admin/billing/transactions/' + (first + 15) + '/match')
+      .set('Authorization', admin)
+      .send({ intent_id: foreignIntent.id, reason: 'Race' })
+      .then((r) => r.status);
+    const webhookRace = receive(
+      first + 16,
+      foreignIntent.payment_code,
+      foreignIntent.amount_vnd
+    ).then(() => 200);
+    let waiting = 0;
+    for (let i = 0; i < 200 && waiting < 2; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      const [row] = await db.$queryRaw<
+        { n: number }[]
+      >`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND cardinality(pg_blocking_pids(pid)) > 0`;
+      waiting = row?.n ?? 0;
+    }
+    release();
+    await holder;
+    assert.ok(waiting >= 2, 'both requests waited on the shop lock');
+    const [manualStatus] = await Promise.all([manualRace, webhookRace]);
+    assert.ok([200, 409].includes(manualStatus));
+    assert.equal(
+      await db.auditLog.count({ where: { merchant_id: other, action: 'SUBSCRIPTION_RENEWED' } }),
+      1
+    );
+    assert.equal(
+      await db.billingBankTransaction.count({
+        where: { sepay_id: { in: [first + 15, first + 16].map(String) }, settled: true },
+      }),
+      1
+    );
+    assert.equal(
+      (await get('payment-intents/' + foreignIntent.id, foreign)).body.data.status,
+      'PAID'
+    );
   } finally {
     await db.billingBankTransaction.deleteMany({
       where: {
         sepay_id: {
-          in: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14].map((n) => String(first + n)),
+          in: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16].map((n) =>
+            String(first + n)
+          ),
         },
       },
     });
-    await db.paymentIntent.deleteMany({ where: { merchant_id: shop } });
-    await db.shopSubscription.deleteMany({ where: { merchant_id: shop } });
+    await db.paymentIntent.deleteMany({ where: { merchant_id: { in: [shop, other] } } });
+    await db.shopSubscription.deleteMany({ where: { merchant_id: { in: [shop, other] } } });
     await db.deviceSession.deleteMany({ where: { user_id: { in: users } } });
     await db.user.deleteMany({ where: { id: { in: users } } });
     await db.merchant.deleteMany({ where: { id: { in: [shop, other] } } });

@@ -27,8 +27,6 @@ const outcomes = {
   PAID: 'Đã nhận thanh toán và gia hạn gói.',
   MISMATCH: 'Số tiền chưa khớp. Vui lòng liên hệ bộ phận thanh toán.',
   EXPIRED: 'Yêu cầu đã hết hạn. Hãy tạo yêu cầu mới.',
-  SUPERSEDED:
-    'Đã nhận thanh toán cho một yêu cầu khác và gia hạn gói. Yêu cầu này đã đóng; đừng chuyển khoản cho yêu cầu này.',
   REVIEW:
     'Đã nhận khoản chuyển khoản cho yêu cầu này. Bộ phận thanh toán đang đối soát để gia hạn gói hoặc hoàn tiền; đừng chuyển lại.',
 };
@@ -57,12 +55,40 @@ export function pollFailure(err: unknown): 'closed' | 'retry' {
 
 /**
  * D18: how the page answers a failed QR request. RENEWAL_NOT_ACTIVE closes the checkout. Any other
- * 4xx means the checkout is no longer open (paid, superseded, checking) and the page refreshes it.
+ * 4xx means the checkout is no longer open (paid, checking, held for review) and the page refreshes it.
  * Only a network or server/image failure keeps the manual-transfer fallback for a PENDING intent.
  */
 export function qrFailure(err: unknown): 'closed' | 'refresh' | 'fallback' {
   if (!(err instanceof BillingRequestError) || err.status >= 500) return 'fallback';
   return err.code === 'RENEWAL_NOT_ACTIVE' ? 'closed' : err.status >= 400 ? 'refresh' : 'fallback';
+}
+
+/**
+ * D20: orders the answers that change the checkout. A ticket is taken when a request starts and its
+ * answer is applied only if no answer from a later request was applied first.
+ */
+export function createSequence() {
+  let issued = 0;
+  let applied = 0;
+  return {
+    next: () => ++issued,
+    accept(ticket: number) {
+      if (ticket <= applied) return false;
+      applied = ticket;
+      return true;
+    },
+  };
+}
+
+/** D20: an answer never reopens the checkout of an intent the page already showed as settled. */
+export function keepSettled(prev: RenewalIntent | null, next: RenewalIntent | null) {
+  return prev &&
+    next &&
+    prev.id === next.id &&
+    !watchesIntent(prev.status) &&
+    watchesIntent(next.status)
+    ? prev
+    : next;
 }
 
 /**
@@ -272,6 +298,7 @@ export function RenewalPanel({
   const [copy, setCopy] = useState('');
   const [reload, setReload] = useState(0);
   const sending = useRef(false);
+  const sequence = useRef(createSequence());
   const call = useCallback(
     async <T,>(path: string, signal?: AbortSignal, price?: string): Promise<T> => {
       const session = beginLedgerSession(token);
@@ -285,6 +312,7 @@ export function RenewalPanel({
 
   useEffect(() => {
     const ctrl = new AbortController();
+    const ticket = sequence.current.next();
     Promise.all([
       call<PrepaidOffer[]>('plans', ctrl.signal).catch((err: unknown) => {
         if (err instanceof BillingRequestError && err.code === 'RENEWAL_NOT_ACTIVE') return null;
@@ -296,10 +324,13 @@ export function RenewalPanel({
         if (ctrl.signal.aborted) return;
         setClosed(prices === null);
         setOffers(prices ?? []);
-        setOverview(summary);
-        setIntent(summary.pending);
-        setCopy('');
         setError('');
+        // D20: an answer overtaken by a later poll or reload is dropped, and never reopens a
+        // checkout the page already showed as settled.
+        if (!sequence.current.accept(ticket)) return;
+        setOverview(summary);
+        setIntent((prev) => keepSettled(prev, summary.pending));
+        setCopy('');
       })
       .catch(() => {
         if (!ctrl.signal.aborted)
@@ -347,10 +378,23 @@ export function RenewalPanel({
       () => setElapsedIntentId(watchId),
       Math.max(0, Date.parse(expiresAt) - Date.now())
     );
+    // D20: the overview refresh after a final poll outlives this effect (no abort signal), so the
+    // history and paid-through date update even though polling stops.
+    const refresh = () => {
+      const ticket = sequence.current.next();
+      return call<RenewalOverview>('subscription').then((updated) => {
+        if (sequence.current.accept(ticket)) setOverview(updated);
+      });
+    };
     async function poll() {
       try {
+        const ticket = sequence.current.next();
         const result = await call<RenewalIntent>(path, ctrl.signal);
         if (ctrl.signal.aborted) return;
+        if (!sequence.current.accept(ticket)) {
+          timer = setTimeout(poll, 5000);
+          return;
+        }
         // D19: PAID (or SUPERSEDED, REVIEW) removes the QR and bank details now; the overview
         // refresh follows and its failure never brings them back.
         settlePoll(
@@ -363,10 +407,7 @@ export function RenewalPanel({
               setCopy('');
             }
           },
-          () =>
-            call<RenewalOverview>('subscription', ctrl.signal).then((updated) => {
-              if (!ctrl.signal.aborted) setOverview(updated);
-            })
+          refresh
         );
         if (!watchesIntent(result.status)) return;
       } catch (err) {
@@ -376,11 +417,7 @@ export function RenewalPanel({
           setClosed(true);
           setIntent(null);
           setQrFor({ id: '', src: '' });
-          call<RenewalOverview>('subscription', ctrl.signal)
-            .then((updated) => {
-              if (!ctrl.signal.aborted) setOverview(updated);
-            })
-            .catch(() => undefined);
+          refresh().catch(() => undefined);
           return;
         }
         setError('Chưa kiểm tra được giao dịch. Hệ thống sẽ thử lại. Nếu đã chuyển, vui lòng chờ.');
@@ -401,7 +438,9 @@ export function RenewalPanel({
     sending.current = true;
     setBusy(true);
     try {
+      const ticket = sequence.current.next();
       const result = await call<RenewalIntent>('payment-intents', undefined, price.id);
+      if (!sequence.current.accept(ticket)) return;
       setQrFor({ id: '', src: '' });
       setCopy('');
       setIntent(result);
@@ -427,8 +466,8 @@ export function RenewalPanel({
     }
   }
   const checkingDeadline = pendingId !== null && elapsedIntentId === pendingId;
-  // D16: an exact payment held for review is shown instead of the plan picker.
-  const held = intent?.status === 'REVIEW';
+  // D20: money held for review (REVIEW, legacy MISMATCH) is shown instead of the plan picker.
+  const held = intent?.status === 'REVIEW' || intent?.status === 'MISMATCH';
   return (
     <section aria-labelledby="renewal-title" className="modern-card min-w-0 space-y-4 p-4 sm:p-6">
       <h2 id="renewal-title" className="text-xl font-semibold">
