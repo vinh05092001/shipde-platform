@@ -369,7 +369,7 @@ for (const viewport of [
       // Clear filters and trigger empty filtered state (no scroll region rendered).
       await page.getByRole('button', { name: 'Xoá bộ lọc' }).click();
       await expect(firstRow).toBeVisible();
-      await page.getByLabel('Hãng vận chuyển').selectOption('JT');
+      await page.getByLabel('Hãng vận chuyển', { exact: true }).selectOption('JT');
       await expect(page.getByTestId('state-empty')).toContainText(
         'Không có ngoại lệ nào khớp bộ lọc'
       );
