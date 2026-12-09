@@ -241,7 +241,7 @@ export default function SecuritySettingsPage() {
               </div>
               <div>
                 <h1 className="text-xl font-bold text-slate-900">Bảo mật tài khoản</h1>
-                <p className="text-sm text-slate-500">
+                <p className="text-sm text-(--text-muted)">
                   Quản lý xác thực hai yếu tố (MFA) và mã khôi phục dự phòng
                 </p>
               </div>
@@ -304,7 +304,7 @@ export default function SecuritySettingsPage() {
                 <h2 className="text-base font-semibold text-slate-900">
                   Xác thực hai yếu tố (TOTP Authenticator)
                 </h2>
-                <p className="text-sm text-slate-500 mt-1">
+                <p className="text-sm text-(--text-muted) mt-1">
                   Bảo vệ tài khoản bằng ứng dụng tạo mã một lần (Google Authenticator, Microsoft
                   Authenticator, v.v.)
                 </p>
