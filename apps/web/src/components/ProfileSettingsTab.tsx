@@ -21,6 +21,13 @@ import {
 } from 'lucide-react';
 
 const VIETNAMESE_PHONE_REGEX = /^(0|\+84)[3|5|7|8|9][0-9]{8}$/;
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
+
+/** Same rule as the API: +84… and 0… are one number. */
+function normalizePhone(phone: string | null | undefined): string {
+  const trimmed = (phone || '').trim();
+  return trimmed.startsWith('+84') ? `0${trimmed.slice(3)}` : trimmed;
+}
 
 interface NotificationSubscriptionsState {
   delivery_fail: boolean;
@@ -84,7 +91,7 @@ export const ProfileSettingsTab: React.FC<{
   initialProfile?: any;
   mockLoading?: boolean;
 }> = ({ initialProfile, mockLoading = false }) => {
-  const { user, getProfile, updateProfile } = useAuth();
+  const { user, token, getProfile, updateProfile } = useAuth();
 
   const [loading, setLoading] = useState(mockLoading || !initialProfile);
   const [submitting, setSubmitting] = useState(false);
@@ -93,6 +100,16 @@ export const ProfileSettingsTab: React.FC<{
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const nameRef = useRef<HTMLInputElement>(null);
   const phoneRef = useRef<HTMLInputElement>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
+  // security-1208 P1-2: a new phone needs the current password and an OTP sent to that number.
+  const [serverPhone, setServerPhone] = useState<string>(initialProfile?.phone || '');
+  const [phoneVerified, setPhoneVerified] = useState<boolean | undefined>(
+    initialProfile?.phone_verified
+  );
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [otp, setOtp] = useState('');
+  const [otpBusy, setOtpBusy] = useState(false);
+  const [otpMsg, setOtpMsg] = useState<{ ok: boolean; text: string } | null>(null);
   /** The form is shown only with data from the server, so saving never sends stale preferences. */
   const [profileReady, setProfileReady] = useState(Boolean(initialProfile));
   const [emailUsable, setEmailUsable] = useState<boolean | undefined>(initialProfile?.email_usable);
@@ -132,6 +149,8 @@ export const ProfileSettingsTab: React.FC<{
     setProfileReady(true);
     setEmailUsable(u.email_usable);
     setServerEmail(u.email || '');
+    setServerPhone(u.phone || '');
+    setPhoneVerified(u.phone_verified);
     const prefs = u.notification_preferences || {};
     setFormData({
       full_name: u.full_name || '',
@@ -197,6 +216,12 @@ export const ProfileSettingsTab: React.FC<{
     setErrorMsg(null);
 
     const validation = validateProfileForm(formData);
+    const phoneChanged = normalizePhone(formData.phone) !== normalizePhone(serverPhone);
+    if (validation.isValid && phoneChanged && !currentPassword) {
+      setFieldErrors({ current_password: 'Nhập mật khẩu hiện tại để đổi số điện thoại' });
+      passwordRef.current?.focus();
+      return;
+    }
     if (!validation.isValid) {
       setFieldErrors(validation.errors);
       // Event audit 08/12 (P2): move focus to the first invalid field.
@@ -209,7 +234,9 @@ export const ProfileSettingsTab: React.FC<{
     try {
       const payload: any = {
         full_name: formData.full_name.trim(),
-        phone: formData.phone.trim() || null,
+        ...(phoneChanged
+          ? { phone: formData.phone.trim() || null, current_password: currentPassword }
+          : {}),
         avatar_url: formData.avatar_url.trim() || null,
         language: formData.language,
         timezone: formData.timezone,
@@ -227,7 +254,19 @@ export const ProfileSettingsTab: React.FC<{
 
       const res = await updateProfile(payload);
       if (res.success) {
-        setSuccessMsg('Đã cập nhật thông tin cá nhân thành công');
+        setCurrentPassword('');
+        if (res.data) {
+          setServerPhone(res.data.phone || '');
+          setPhoneVerified(res.data.phone_verified);
+        }
+        setSuccessMsg(
+          phoneChanged && res.data?.phone
+            ? 'Đã lưu. Nhập mã OTP gửi tới số điện thoại mới để xác minh; các thiết bị khác đã được đăng xuất.'
+            : 'Đã cập nhật thông tin cá nhân thành công'
+        );
+      } else if (res.code === 'REAUTH_REQUIRED' || res.code === 'INVALID_CURRENT_PASSWORD') {
+        setFieldErrors({ current_password: res.error || 'Mật khẩu hiện tại không đúng' });
+        passwordRef.current?.focus();
       } else {
         setErrorMsg(res.error || 'Cập nhật thất bại. Vui lòng kiểm tra lại.');
       }
@@ -237,6 +276,57 @@ export const ProfileSettingsTab: React.FC<{
       setSubmitting(false);
     }
   };
+
+  const callPhoneApi = async (path: string, body?: unknown) => {
+    const res = await fetch(`${API_BASE}/api/v1/me/phone/${path}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify(body ?? {}),
+    });
+    const data = await res.json().catch(() => ({}));
+    return { ok: res.ok, data };
+  };
+
+  const handleResendOtp = async () => {
+    setOtpBusy(true);
+    setOtpMsg(null);
+    try {
+      const { ok, data } = await callPhoneApi('verification');
+      setOtpMsg(
+        ok
+          ? { ok: true, text: 'Đã gửi mã OTP tới số điện thoại của bạn.' }
+          : { ok: false, text: data?.error?.message || 'Không gửi được mã. Vui lòng thử lại.' }
+      );
+    } catch {
+      setOtpMsg({ ok: false, text: 'Không thể kết nối đến máy chủ. Vui lòng thử lại.' });
+    } finally {
+      setOtpBusy(false);
+    }
+  };
+
+  const handleVerifyOtp = async () => {
+    setOtpBusy(true);
+    setOtpMsg(null);
+    try {
+      const { ok, data } = await callPhoneApi('verify', { otp: otp.trim() });
+      if (ok) {
+        setPhoneVerified(true);
+        setOtp('');
+        setOtpMsg({ ok: true, text: 'Đã xác minh số điện thoại.' });
+      } else {
+        setOtpMsg({ ok: false, text: data?.error?.message || 'Mã OTP không đúng.' });
+      }
+    } catch {
+      setOtpMsg({ ok: false, text: 'Không thể kết nối đến máy chủ. Vui lòng thử lại.' });
+    } finally {
+      setOtpBusy(false);
+    }
+  };
+
+  const phoneDirty = normalizePhone(formData.phone) !== normalizePhone(serverPhone);
 
   if (loading) {
     return (
@@ -396,6 +486,100 @@ export const ProfileSettingsTab: React.FC<{
                 {fieldErrors.phone && (
                   <p id="profile-phone-error" role="alert" className="mt-1 text-xs text-rose-600">
                     {fieldErrors.phone}
+                  </p>
+                )}
+                {phoneDirty && (
+                  <div className="mt-3">
+                    <label
+                      htmlFor="profile-current-password"
+                      className="block text-sm font-medium text-slate-700 mb-1"
+                    >
+                      Mật khẩu hiện tại <span className="text-rose-500">*</span>
+                    </label>
+                    <input
+                      ref={passwordRef}
+                      id="profile-current-password"
+                      type="password"
+                      autoComplete="current-password"
+                      aria-invalid={fieldErrors.current_password ? true : undefined}
+                      aria-describedby={
+                        fieldErrors.current_password
+                          ? 'profile-current-password-error'
+                          : 'profile-current-password-hint'
+                      }
+                      value={currentPassword}
+                      onChange={(e) => setCurrentPassword(e.target.value)}
+                      className={`w-full px-3.5 py-2 rounded-lg border text-sm transition focus:outline-none focus:ring-2 ${
+                        fieldErrors.current_password
+                          ? 'border-rose-300 focus:ring-rose-200 text-rose-900'
+                          : 'border-slate-300 focus:border-indigo-500 focus:ring-indigo-100'
+                      }`}
+                    />
+                    {fieldErrors.current_password ? (
+                      <p
+                        id="profile-current-password-error"
+                        role="alert"
+                        className="mt-1 text-xs text-rose-600"
+                      >
+                        {fieldErrors.current_password}
+                      </p>
+                    ) : (
+                      <p id="profile-current-password-hint" className="mt-1 text-xs text-slate-500">
+                        Đổi số điện thoại cần mật khẩu hiện tại. Số mới phải xác minh bằng OTP và
+                        các thiết bị khác sẽ bị đăng xuất.
+                      </p>
+                    )}
+                  </div>
+                )}
+                {!phoneDirty && serverPhone && phoneVerified === false && (
+                  <div
+                    role="group"
+                    aria-labelledby="profile-phone-unverified"
+                    className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"
+                  >
+                    <p id="profile-phone-unverified" className="font-medium">
+                      Số điện thoại chưa xác minh. Chưa thể dùng số này để đăng nhập bằng OTP hoặc
+                      đặt lại mật khẩu.
+                    </p>
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                      <label htmlFor="profile-phone-otp" className="sr-only">
+                        Mã OTP
+                      </label>
+                      <input
+                        id="profile-phone-otp"
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        maxLength={6}
+                        placeholder="Mã OTP"
+                        value={otp}
+                        onChange={(e) => setOtp(e.target.value)}
+                        className="w-28 px-3 py-1.5 rounded-lg border border-slate-300 text-sm"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleVerifyOtp}
+                        disabled={otpBusy || otp.trim().length !== 6}
+                        className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-semibold disabled:opacity-50"
+                      >
+                        Xác minh
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleResendOtp}
+                        disabled={otpBusy}
+                        className="px-3 py-1.5 rounded-lg border border-amber-300 text-xs font-semibold disabled:opacity-50"
+                      >
+                        Gửi lại mã
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {otpMsg && (
+                  <p
+                    role={otpMsg.ok ? 'status' : 'alert'}
+                    className={`mt-1 text-xs ${otpMsg.ok ? 'text-emerald-700' : 'text-rose-600'}`}
+                  >
+                    {otpMsg.text}
                   </p>
                 )}
               </div>

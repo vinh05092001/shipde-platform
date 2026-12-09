@@ -101,3 +101,18 @@ test('profile: an empty name is announced on the field and focused, and nothing 
   await expect(page.getByLabel('Số điện thoại')).toHaveAttribute('aria-invalid', 'true');
   expect(writes.get(page)).toEqual([]);
 });
+
+test('profile: a new phone number asks for the current password before anything is saved', async ({
+  page,
+}) => {
+  // security-1208 review P1-2: a phone change needs re-authentication.
+  await open(page, 'profile');
+  await page.getByLabel('Số điện thoại').fill('0912334455');
+  const password = page.getByLabel(/Mật khẩu hiện tại/);
+  await expect(password).toBeVisible();
+  await page.getByRole('button', { name: /Lưu thay đổi/ }).click();
+  await expect(password).toHaveAttribute('aria-invalid', 'true');
+  await expect(password).toHaveAccessibleDescription('Nhập mật khẩu hiện tại để đổi số điện thoại');
+  await expect(password).toBeFocused();
+  expect(writes.get(page)).toEqual([]);
+});

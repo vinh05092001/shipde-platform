@@ -2,6 +2,7 @@ import {
   Controller,
   Get,
   Patch,
+  Post,
   Body,
   Req,
   HttpCode,
@@ -11,7 +12,7 @@ import {
   UseFilters,
 } from '@nestjs/common';
 import { MeService } from './me.service';
-import { type UpdateMeDto, type UpdatePreferencesDto } from './me.dto';
+import { type UpdateMeDto, type UpdatePreferencesDto, type VerifyMyPhoneDto } from './me.dto';
 import { SessionGuard } from '../session/session.guard';
 import { CanonicalExceptionFilter } from '../auth/canonical-exception.filter';
 import { normalizeCorrelationId } from '@shipde/config';
@@ -47,7 +48,42 @@ export class MeController {
     const userId = req.userId as string;
     const clientIp = extractClientIp(req);
 
-    return this.meService.updateMe(userId, dto, clientIp, correlationId);
+    return this.meService.updateMe(userId, dto, clientIp, correlationId, {
+      sessionId: req.sessionId,
+      authAssurance: req.authAssurance,
+      mfaVerifiedAt: req.mfaVerifiedAt,
+    });
+  }
+
+  /**
+   * POST /api/v1/me/phone/verification
+   * Send an OTP to the user's own unverified phone (security-1208 P1-2)
+   */
+  @Post('phone/verification')
+  @HttpCode(HttpStatus.OK)
+  async requestPhoneVerification(@Req() req: any) {
+    const correlationId = req.correlationId || normalizeCorrelationId();
+    return this.meService.requestPhoneVerification(
+      req.userId as string,
+      extractClientIp(req),
+      correlationId
+    );
+  }
+
+  /**
+   * POST /api/v1/me/phone/verify
+   * Confirm the OTP sent to the user's own phone (security-1208 P1-2)
+   */
+  @Post('phone/verify')
+  @HttpCode(HttpStatus.OK)
+  async verifyMyPhone(@Body() dto: VerifyMyPhoneDto, @Req() req: any) {
+    const correlationId = req.correlationId || normalizeCorrelationId();
+    return this.meService.verifyMyPhone(
+      req.userId as string,
+      dto,
+      extractClientIp(req),
+      correlationId
+    );
   }
 
   /**
