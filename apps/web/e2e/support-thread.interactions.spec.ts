@@ -41,8 +41,11 @@ const shopReply = (message: string) => ({
   message,
   created_at: '2026-12-02T05:00:00.000Z',
 });
-const openList = (page: Page) =>
-  page.evaluate(() => (window as unknown as { renderList: () => void }).renderList());
+const openList = (page: Page, search = '') =>
+  page.evaluate(
+    (query) => (window as unknown as { renderList: (q: string) => void }).renderList(query),
+    search
+  );
 const openTicket = async (page: Page) => {
   await page.evaluate(
     (id) => (window as unknown as { renderDetail: (id: string) => void }).renderDetail(id),
@@ -75,6 +78,38 @@ test('the list shows empty, rows, filters and pages', async ({ page }) => {
   ]);
   await page.getByLabel('Gắn với').selectOption('ORDER');
   await expect.poll(() => h.lists.at(-1)?.get('offset')).toBe('0');
+});
+
+test('the list filters survive reopening the address and browser Back and Forward', async ({
+  page,
+}) => {
+  await openList(page, '?ref=mail&status=WAITING_FOR_SHOP&context_type=NOPE');
+  await expect(page.getByLabel('Trạng thái')).toHaveValue('WAITING_FOR_SHOP');
+  await expect(page.getByLabel('Gắn với')).toHaveValue('');
+  await expect.poll(() => h.lists.length).toBe(1);
+  expect([h.lists[0]!.get('status'), h.lists[0]!.has('context_type')]).toEqual([
+    'WAITING_FOR_SHOP',
+    false,
+  ]);
+  await page.getByLabel('Gắn với').selectOption('ORDER');
+  await expect(page).toHaveURL(/\?ref=mail&status=WAITING_FOR_SHOP&context_type=ORDER$/);
+  await expect.poll(() => h.lists.at(-1)?.get('context_type')).toBe('ORDER');
+  await page.goBack();
+  await expect(page.getByLabel('Gắn với')).toHaveValue('');
+  await expect.poll(() => h.lists.at(-1)?.has('context_type')).toBe(false);
+  await page.goForward();
+  await expect(page.getByLabel('Gắn với')).toHaveValue('ORDER');
+  await expect(page.getByLabel('Trạng thái')).toHaveValue('WAITING_FOR_SHOP');
+  await page.getByRole('button', { name: 'Xóa bộ lọc' }).click();
+  await expect(page).toHaveURL(/\/support\?ref=mail$/);
+  await expect(page.getByLabel('Trạng thái')).toHaveValue('');
+  await expect(page.getByRole('button', { name: 'Xóa bộ lọc' })).toHaveCount(0);
+  const last = h.lists.at(-1)!;
+  expect([last.has('status'), last.has('context_type'), last.get('offset')]).toEqual([
+    false,
+    false,
+    '0',
+  ]);
 });
 
 test('the list shows forbidden and fails on a malformed row', async ({ page }) => {
