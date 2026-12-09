@@ -1,4 +1,6 @@
 import { Module, MiddlewareConsumer, NestModule } from '@nestjs/common';
+import { APP_FILTER } from '@nestjs/core';
+import { GlobalExceptionFilter } from './errors/global-exception.filter';
 import { HealthController } from './health/health.controller';
 import { HealthService } from './health/health.service';
 import { PrismaModule } from './prisma/prisma.module';
@@ -215,6 +217,8 @@ import { DetectionModule } from './exception-detection/detection.module';
       provide: APP_CONFIG,
       useFactory: (): AppConfig => validateConfig(),
     },
+    // P1-c: canonical 400/404/500 for anything no controller filter handles.
+    { provide: APP_FILTER, useClass: GlobalExceptionFilter },
     RedisService,
     StorageService,
     HealthService,

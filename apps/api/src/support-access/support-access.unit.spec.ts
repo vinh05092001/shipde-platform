@@ -30,6 +30,7 @@ test('AC-SEC-02-02 the create body is strict: exact integers, closed purposes, n
   assert.deepEqual(body('{"purpose":"ONBOARDING","duration_hours":24}'), {
     purpose: 'ONBOARDING',
     duration_hours: 24,
+    scope: 'READ_ONLY',
   });
   // JSON.parse would round this to 24 and keep the last of two repeated keys.
   assert.deepEqual(
@@ -94,6 +95,7 @@ test('AC-SEC-02-05 status is derived at read time: active, expired, revoked', ()
     id: 'g',
     merchant_id: 'm',
     purpose: 'ONBOARDING',
+    scope: 'READ_ONLY',
     granted_by: 'u',
     granted_at: new Date('2026-12-03T09:00:00Z'),
     expires_at: new Date('2026-12-03T11:00:00Z'),

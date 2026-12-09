@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { ArgumentsHost, Catch, HttpException, HttpStatus } from '@nestjs/common';
 import type { ExceptionFilter } from '@nestjs/common';
-import { BaseExceptionFilter, HttpAdapterHost } from '@nestjs/core';
 import type { Request, Response } from 'express';
 import { CORRELATION_ID_HEADER, formatStructuredLog, normalizeCorrelationId } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
@@ -17,7 +16,7 @@ const UUID = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
  * server's own form) cannot hold one and is logged as is; any other id is withheld, not hashed (a
  * phone number's hash is easy to reverse), and the line gets a fresh server UUID instead.
  */
-function logCorrelation(id: string) {
+export function logCorrelation(id: string) {
   return UUID.test(id) ? id : `withheld:${randomUUID()}`;
 }
 
@@ -127,7 +126,7 @@ export class OrderErrorFilter implements ExceptionFilter {
  * plain errors carrying their own status: 413 for an oversized body, 415 for an unsupported charset or
  * encoding. They keep that status in the canonical envelope instead of becoming a retryable 500.
  */
-function bodyParserRejection(exception: unknown) {
+export function bodyParserRejection(exception: unknown) {
   const err = exception as { type?: unknown; status?: unknown } | null;
   if (typeof err?.type !== 'string' || typeof err.status !== 'number') return null;
   if (err.status === HttpStatus.PAYLOAD_TOO_LARGE)
@@ -135,28 +134,4 @@ function bodyParserRejection(exception: unknown) {
   if (err.status === HttpStatus.UNSUPPORTED_MEDIA_TYPE)
     return new CanonicalApiException(415, 'UNSUPPORTED_MEDIA_TYPE', 'Body phải là JSON UTF-8');
   return null;
-}
-
-/** Express routes case-insensitively, so /api/v1/Orders and /api/v1/orders/?x=1 both match. */
-const ORDERS_PATH = /^\/api\/v1\/orders(?:[/?#]|$)/i;
-
-/**
- * The JSON body parser runs before routing, so its error never reaches the controller filter. This
- * app-wide filter (APP_FILTER) gives /orders requests the same envelope and leaves every other path to
- * Nest's default handling unchanged. Controller and method filters still take precedence.
- */
-@Catch()
-export class OrderBodyErrorFilter implements ExceptionFilter {
-  private readonly orders = new OrderErrorFilter();
-
-  // The adapter is read per call: a testing module compiles providers before the adapter exists.
-  constructor(private readonly adapterHost: HttpAdapterHost) {}
-
-  catch(exception: unknown, host: ArgumentsHost) {
-    const req = host.switchToHttp().getRequest<Request | undefined>();
-    const path = req?.originalUrl ?? req?.url ?? '';
-    if (host.getType() === 'http' && ORDERS_PATH.test(path))
-      return this.orders.catch(exception, host);
-    return new BaseExceptionFilter(this.adapterHost.httpAdapter).catch(exception, host);
-  }
 }

@@ -1,12 +1,15 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import {
   DEFAULT_QUERY,
   pageCount,
   readWarehousePage,
+  readWarehouseQuery,
   warehouseListPath,
+  warehouseQueryParams,
   type WarehouseListQuery,
   type WarehousePage,
 } from './list-query';
@@ -44,7 +47,19 @@ function correlationOf(body: unknown, response: Response): string | null {
  */
 export function useWarehouseList() {
   const { token, isHydrating, logout } = useAuth();
-  const [query, setQueryState] = useState<WarehouseListQuery>(DEFAULT_QUERY);
+  // Outside the Next router (the interaction harness) there are no search params; read the address.
+  const searchParams = useSearchParams();
+  const [query, setQueryState] = useState<WarehouseListQuery>(() =>
+    readWarehouseQuery(
+      searchParams
+        ? searchParams.toString()
+        : typeof window === 'undefined'
+          ? ''
+          : window.location.search
+    )
+  );
+  // The latest chosen view, updated in handlers only, so a quick second change merges onto it.
+  const latest = useRef(query);
   const [view, setView] = useState<WarehouseListView>({ kind: 'loading' });
   const [tick, setTick] = useState(0);
   const forbidden = useRef(false);
@@ -58,9 +73,28 @@ export function useWarehouseList() {
 
   const setQuery = useCallback((next: Partial<WarehouseListQuery>) => {
     if (forbidden.current) return;
+    const merged: WarehouseListQuery = { ...latest.current, page: 1, ...next };
     saved.current = false;
     setView({ kind: 'loading' });
-    setQueryState((current) => ({ ...current, page: 1, ...next }));
+    latest.current = merged;
+    setQueryState(merged);
+    // Each view the user picks becomes a history entry, so Back and Forward step through them.
+    const url = new URL(window.location.href);
+    url.search = warehouseQueryParams(merged, url.search).toString();
+    if (url.href !== window.location.href) window.history.pushState(null, '', url);
+  }, []);
+
+  useEffect(() => {
+    const restore = () => {
+      if (forbidden.current) return;
+      const next = readWarehouseQuery(window.location.search);
+      saved.current = false;
+      setView({ kind: 'loading' });
+      latest.current = next;
+      setQueryState(next);
+    };
+    window.addEventListener('popstate', restore);
+    return () => window.removeEventListener('popstate', restore);
   }, []);
 
   /** `afterWrite` marks a refresh that follows a committed change; a retry keeps the mark. */
@@ -129,7 +163,13 @@ export function useWarehouseList() {
         return;
       }
       if (page.rows.length === 0 && sent.page > 1) {
-        setQueryState({ ...sent, page: pageCount(page.total, sent.limit) });
+        const last = { ...sent, page: pageCount(page.total, sent.limit) };
+        latest.current = last;
+        setQueryState(last);
+        // The page in the address no longer exists, so the entry is corrected in place.
+        const url = new URL(window.location.href);
+        url.search = warehouseQueryParams(last, url.search).toString();
+        window.history.replaceState(window.history.state, '', url);
         return;
       }
       saved.current = false;
