@@ -131,25 +131,50 @@ function buildEndpoint(provinceRaw: string, districtRaw: string, wardRaw: string
   };
 }
 
-/** Build a schema-valid ServiceabilityInput; returns error message if partial dimensions or invalid ints. */
+type DraftField = keyof ServiceabilityFormDraft;
+
+/**
+ * Build a schema-valid ServiceabilityInput; returns the error message and the draft fields behind
+ * it if partial dimensions or invalid ints.
+ */
 export function buildServiceabilityInput(
   draft: ServiceabilityFormDraft
-): { ok: true; input: ServiceabilityInput } | { ok: false; error: string } {
+): { ok: true; input: ServiceabilityInput } | { ok: false; error: string; fields: DraftField[] } {
   const origin = buildEndpoint(draft.originProvince, draft.originDistrict, draft.originWard);
-  if (!origin) return { ok: false, error: 'Vui lòng nhập mã tỉnh/thành phố gửi hàng.' };
+  if (!origin) {
+    return {
+      ok: false,
+      error: 'Vui lòng nhập mã tỉnh/thành phố gửi hàng.',
+      fields: ['originProvince'],
+    };
+  }
 
   const destination = buildEndpoint(draft.destProvince, draft.destDistrict, draft.destWard);
-  if (!destination) return { ok: false, error: 'Vui lòng nhập mã tỉnh/thành phố nhận hàng.' };
+  if (!destination) {
+    return {
+      ok: false,
+      error: 'Vui lòng nhập mã tỉnh/thành phố nhận hàng.',
+      fields: ['destProvince'],
+    };
+  }
 
   const weight_g = parsePositiveInt(draft.weightG);
-  if (weight_g === null) return { ok: false, error: 'Khối lượng (gram) phải là số nguyên dương.' };
+  if (weight_g === null) {
+    return {
+      ok: false,
+      error: 'Khối lượng (gram) phải là số nguyên dương.',
+      fields: ['weightG'],
+    };
+  }
 
   const dims = [draft.lengthCm.trim(), draft.widthCm.trim(), draft.heightCm.trim()];
+  const DIM_FIELDS: DraftField[] = ['lengthCm', 'widthCm', 'heightCm'];
   const filledDims = dims.filter((d) => d !== '').length;
   if (filledDims > 0 && filledDims < 3) {
     return {
       ok: false,
       error: 'Hãy nhập đủ cả 3 kích thước (dài, rộng, cao) hoặc để trống cả 3.',
+      fields: DIM_FIELDS.filter((_, i) => dims[i] === ''),
     };
   }
 
@@ -159,7 +184,11 @@ export function buildServiceabilityInput(
     const width_cm = parsePositiveInt(dims[1]);
     const height_cm = parsePositiveInt(dims[2]);
     if (length_cm === null || width_cm === null || height_cm === null) {
-      return { ok: false, error: 'Các kích thước (cm) phải là số nguyên dương.' };
+      return {
+        ok: false,
+        error: 'Các kích thước (cm) phải là số nguyên dương.',
+        fields: DIM_FIELDS.filter((_, i) => parsePositiveInt(dims[i]) === null),
+      };
     }
     parcel = { weight_g, length_cm, width_cm, height_cm };
   } else {
@@ -168,12 +197,16 @@ export function buildServiceabilityInput(
 
   const cod_amount_vnd = parseNonNegativeInt(draft.codVnd);
   if (cod_amount_vnd === null) {
-    return { ok: false, error: 'Tiền thu hộ COD (VND) phải là số nguyên không âm.' };
+    return {
+      ok: false,
+      error: 'Tiền thu hộ COD (VND) phải là số nguyên không âm.',
+      fields: ['codVnd'],
+    };
   }
 
   const goods_categories = Array.from(new Set(draft.goods));
   if (goods_categories.length === 0) {
-    return { ok: false, error: 'Vui lòng chọn ít nhất một nhóm hàng hóa.' };
+    return { ok: false, error: 'Vui lòng chọn ít nhất một nhóm hàng hóa.', fields: ['goods'] };
   }
 
   return {

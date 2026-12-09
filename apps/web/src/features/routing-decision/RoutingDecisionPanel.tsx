@@ -22,6 +22,24 @@ import {
 
 const BUTTON = 'inline-flex h-10 items-center gap-2 rounded-md px-4';
 
+type DraftField = keyof RoutingDecisionDraft;
+
+/** Input ids of the draft fields the form renders (dimensions are not on this form). */
+const FIELD_IDS: Partial<Record<DraftField, string>> = {
+  originProvince: 'rd-orig-prov',
+  originDistrict: 'rd-orig-dist',
+  originWard: 'rd-orig-ward',
+  destProvince: 'rd-dest-prov',
+  destDistrict: 'rd-dest-dist',
+  destWard: 'rd-dest-ward',
+  weightGram: 'rd-weight',
+  declaredValueVnd: 'rd-declared',
+  codAmountVnd: 'rd-cod',
+  overrideAccountId: 'rd-ov-account',
+  overrideServiceCode: 'rd-ov-service',
+};
+const ERROR_ID = 'rd-form-error';
+
 function initialDraft(): RoutingDecisionDraft {
   return {
     originProvince: 'HCM',
@@ -58,6 +76,7 @@ function RoutingDecisionContent({
 }) {
   const [draft, setDraft] = useState<RoutingDecisionDraft>(initialDraft);
   const [validationErrors, setValidationErrors] = useState<string[]>([]);
+  const [invalid, setInvalid] = useState<DraftField[]>([]);
   const [busy, setBusy] = useState(false);
   const [forbiddenCorr, setForbiddenCorr] = useState<string | null | undefined>(undefined);
   const [disabledCorr, setDisabledCorr] = useState<string | null | undefined>(undefined);
@@ -127,11 +146,22 @@ function RoutingDecisionContent({
     const check = validateRoutingDecisionDraft(draft);
     if (!check.ok) {
       setValidationErrors(check.errors);
+      setInvalid(check.fields);
+      const first = check.fields.find((key) => key in FIELD_IDS);
+      if (first) document.getElementById(FIELD_IDS[first] ?? '')?.focus();
       return;
     }
     setValidationErrors([]);
+    setInvalid([]);
     executeDecision(check.payload);
   };
+
+  const edit = (key: DraftField, value: string) => {
+    setDraft((p) => ({ ...p, [key]: value }));
+    setInvalid((keys) => keys.filter((k) => k !== key));
+  };
+  const markProps = (key: DraftField) =>
+    invalid.includes(key) ? ({ 'aria-invalid': true, 'aria-describedby': ERROR_ID } as const) : {};
 
   const handleInlineOverride = (option: ComparedRoutingOption) => {
     if (busy || !lastPayload) return;
@@ -195,7 +225,8 @@ function RoutingDecisionContent({
                 id="rd-orig-prov"
                 type="text"
                 value={draft.originProvince}
-                onChange={(e) => setDraft((p) => ({ ...p, originProvince: e.target.value }))}
+                onChange={(e) => edit('originProvince', e.target.value)}
+                {...markProps('originProvince')}
                 className="w-full rounded-md border border-(--border-subtle) bg-(--bg-surface) px-3 py-2 text-sm"
               />
             </div>
@@ -207,7 +238,8 @@ function RoutingDecisionContent({
                 id="rd-orig-dist"
                 type="text"
                 value={draft.originDistrict}
-                onChange={(e) => setDraft((p) => ({ ...p, originDistrict: e.target.value }))}
+                onChange={(e) => edit('originDistrict', e.target.value)}
+                {...markProps('originDistrict')}
                 className="w-full rounded-md border border-(--border-subtle) bg-(--bg-surface) px-3 py-2 text-sm"
               />
             </div>
@@ -219,7 +251,8 @@ function RoutingDecisionContent({
                 id="rd-orig-ward"
                 type="text"
                 value={draft.originWard}
-                onChange={(e) => setDraft((p) => ({ ...p, originWard: e.target.value }))}
+                onChange={(e) => edit('originWard', e.target.value)}
+                {...markProps('originWard')}
                 className="w-full rounded-md border border-(--border-subtle) bg-(--bg-surface) px-3 py-2 text-sm"
               />
             </div>
@@ -231,7 +264,8 @@ function RoutingDecisionContent({
                 id="rd-dest-prov"
                 type="text"
                 value={draft.destProvince}
-                onChange={(e) => setDraft((p) => ({ ...p, destProvince: e.target.value }))}
+                onChange={(e) => edit('destProvince', e.target.value)}
+                {...markProps('destProvince')}
                 className="w-full rounded-md border border-(--border-subtle) bg-(--bg-surface) px-3 py-2 text-sm"
               />
             </div>
@@ -243,7 +277,8 @@ function RoutingDecisionContent({
                 id="rd-dest-dist"
                 type="text"
                 value={draft.destDistrict}
-                onChange={(e) => setDraft((p) => ({ ...p, destDistrict: e.target.value }))}
+                onChange={(e) => edit('destDistrict', e.target.value)}
+                {...markProps('destDistrict')}
                 className="w-full rounded-md border border-(--border-subtle) bg-(--bg-surface) px-3 py-2 text-sm"
               />
             </div>
@@ -255,7 +290,8 @@ function RoutingDecisionContent({
                 id="rd-dest-ward"
                 type="text"
                 value={draft.destWard}
-                onChange={(e) => setDraft((p) => ({ ...p, destWard: e.target.value }))}
+                onChange={(e) => edit('destWard', e.target.value)}
+                {...markProps('destWard')}
                 className="w-full rounded-md border border-(--border-subtle) bg-(--bg-surface) px-3 py-2 text-sm"
               />
             </div>
@@ -271,7 +307,8 @@ function RoutingDecisionContent({
                 type="text"
                 inputMode="numeric"
                 value={draft.weightGram}
-                onChange={(e) => setDraft((p) => ({ ...p, weightGram: e.target.value }))}
+                onChange={(e) => edit('weightGram', e.target.value)}
+                {...markProps('weightGram')}
                 className="w-full rounded-md border border-(--border-subtle) bg-(--bg-surface) px-3 py-2 text-sm tabular-nums"
               />
             </div>
@@ -284,7 +321,8 @@ function RoutingDecisionContent({
                 type="text"
                 inputMode="numeric"
                 value={draft.declaredValueVnd}
-                onChange={(e) => setDraft((p) => ({ ...p, declaredValueVnd: e.target.value }))}
+                onChange={(e) => edit('declaredValueVnd', e.target.value)}
+                {...markProps('declaredValueVnd')}
                 className="w-full rounded-md border border-(--border-subtle) bg-(--bg-surface) px-3 py-2 text-sm tabular-nums"
               />
             </div>
@@ -297,7 +335,8 @@ function RoutingDecisionContent({
                 type="text"
                 inputMode="numeric"
                 value={draft.codAmountVnd}
-                onChange={(e) => setDraft((p) => ({ ...p, codAmountVnd: e.target.value }))}
+                onChange={(e) => edit('codAmountVnd', e.target.value)}
+                {...markProps('codAmountVnd')}
                 className="w-full rounded-md border border-(--border-subtle) bg-(--bg-surface) px-3 py-2 text-sm tabular-nums"
               />
             </div>
@@ -332,7 +371,8 @@ function RoutingDecisionContent({
                 id="rd-ov-account"
                 type="text"
                 value={draft.overrideAccountId}
-                onChange={(e) => setDraft((p) => ({ ...p, overrideAccountId: e.target.value }))}
+                onChange={(e) => edit('overrideAccountId', e.target.value)}
+                {...markProps('overrideAccountId')}
                 placeholder="Để trống để chọn theo chính sách"
                 className="w-full rounded-md border border-(--border-subtle) bg-(--bg-surface) px-3 py-2 font-mono text-sm"
               />
@@ -345,7 +385,8 @@ function RoutingDecisionContent({
                 id="rd-ov-service"
                 type="text"
                 value={draft.overrideServiceCode}
-                onChange={(e) => setDraft((p) => ({ ...p, overrideServiceCode: e.target.value }))}
+                onChange={(e) => edit('overrideServiceCode', e.target.value)}
+                {...markProps('overrideServiceCode')}
                 placeholder="Ví dụ: ECO"
                 className="w-full rounded-md border border-(--border-subtle) bg-(--bg-surface) px-3 py-2 font-mono text-sm"
               />
@@ -354,6 +395,7 @@ function RoutingDecisionContent({
 
           {validationErrors.length > 0 && (
             <div
+              id={ERROR_ID}
               role="alert"
               data-testid="routing-decision-validation"
               className="space-y-1 rounded-md border border-(--status-risk-text) p-3 text-sm text-(--status-risk-text)"

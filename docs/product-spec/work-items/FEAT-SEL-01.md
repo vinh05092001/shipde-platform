@@ -162,3 +162,7 @@ Review rounds:
 ## Residual limitations
 
 No carrier is reachable until adapters bind, so production comparisons are empty. Weights are fixed at 50/50. Historical performance is absent until DASH-02 merges. `estimated_delivery_at` is not compared; only day ranges are.
+
+## Field error verification
+
+On `/shipping-options/compare`, "So sánh báo giá trực tiếp" is no longer disabled while the form is invalid, so a rejected submit gives feedback. The rejected fields (for example the empty origin district and ward codes) are marked `aria-invalid`, tied to the message through `aria-describedby`, the message keeps `role="alert"`, and focus moves to the first rejected field. Nothing is sent. The marks follow the live draft and clear once the value is fixed. `buildQuoteComparisonRequest` now names the rejected fields; its messages and rules are unchanged. `apps/web/e2e/quote-comparison.interactions.spec.ts` covers empty origin codes; it failed on the original build (the button could not be clicked). Typecheck, the quote-comparison unit test, Biome and Oxlint passed, and the spec file passed 5/5 locally in Chromium.
