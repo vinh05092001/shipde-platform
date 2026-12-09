@@ -356,3 +356,101 @@ test('AC-13: a 401 signs out and promises no lookup code', async ({ page }) => {
   await expect(state).not.toContainText('corr-401');
   expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
 });
+
+test('AC-13: date, status and warehouse live in the address across Back, Forward and clearing', async ({
+  page,
+}) => {
+  await page.evaluate(() => window.history.replaceState(null, '', '/?tab=day'));
+  const { lists } = await serve(page, {});
+  const warehouse = page.getByRole('combobox', { name: 'Kho lấy hàng' });
+  const status = page.getByTestId('pickup-status-filter');
+  await expect(page.getByTestId('pickup-row')).toHaveCount(1);
+  await expect(page.getByTestId('pickup-clear-filters')).toHaveCount(0);
+  await expect(warehouse).toBeEnabled();
+
+  await page.getByTestId('pickup-date').fill('2026-12-05');
+  await expect(page).toHaveURL(/\/\?tab=day&date=2026-12-05$/);
+  await status.selectOption('CANCELLED');
+  await expect(page).toHaveURL(/\/\?tab=day&date=2026-12-05&status=CANCELLED$/);
+  await warehouse.selectOption(W2);
+  await expect(page).toHaveURL(
+    new RegExp(`[?]tab=day&date=2026-12-05&status=CANCELLED&warehouse_id=${W2}$`)
+  );
+  await expect.poll(() => lists.length).toBe(4);
+
+  await page.goBack();
+  await expect(warehouse).toHaveValue('');
+  await expect(status).toHaveValue('CANCELLED');
+  await expect.poll(() => lists.length).toBe(5);
+  await page.goBack();
+  await expect(status).toHaveValue('');
+  await expect(page.getByTestId('pickup-date')).toHaveValue('2026-12-05');
+  await expect.poll(() => lists.length).toBe(6);
+  await page.goForward();
+  await expect(status).toHaveValue('CANCELLED');
+  await expect.poll(() => lists.length).toBe(7);
+  await page.goForward();
+  await expect(warehouse).toHaveValue(W2);
+  await expect.poll(() => lists.length).toBe(8);
+
+  await page.getByTestId('pickup-clear-filters').click();
+  await expect(page).toHaveURL(/\/\?tab=day$/);
+  await expect(page.getByTestId('pickup-date')).toHaveValue(DATE);
+  await expect(page.getByTestId('pickup-clear-filters')).toHaveCount(0);
+  await expect.poll(() => lists.length).toBe(9);
+  const day = { pickup_date: '2026-12-05' };
+  const cancelledDay = { ...day, status: 'CANCELLED' };
+  expect(lists.map((url) => Object.fromEntries(url.searchParams))).toEqual([
+    { pickup_date: DATE },
+    day,
+    cancelledDay,
+    { ...cancelledDay, warehouse_id: W2 },
+    cancelledDay,
+    day,
+    cancelledDay,
+    { ...cancelledDay, warehouse_id: W2 },
+    { pickup_date: DATE },
+  ]);
+});
+
+test('AC-13: an opened filter address sends one scoped request', async ({ page }) => {
+  await page.evaluate(
+    (w) =>
+      window.history.replaceState(
+        null,
+        '',
+        `/?date=2026-12-06&status=HANDED_OVER&warehouse_id=${w}`
+      ),
+    W1
+  );
+  const { lists } = await serve(page, {
+    list: () =>
+      listOk([request(R1, { status: 'HANDED_OVER', pickup_date: '2026-12-06', warehouse_id: W1 })]),
+  });
+  await expect(page.getByTestId('pickup-row')).toHaveCount(1);
+  await expect(page.getByTestId('pickup-date')).toHaveValue('2026-12-06');
+  await expect(page.getByTestId('pickup-status-filter')).toHaveValue('HANDED_OVER');
+  await expect(page.getByRole('combobox', { name: 'Kho lấy hàng' })).toHaveValue(W1);
+  await expect(page.getByTestId('pickup-clear-filters')).toBeVisible();
+  expect(lists.map((url) => Object.fromEntries(url.searchParams))).toEqual([
+    { pickup_date: '2026-12-06', status: 'HANDED_OVER', warehouse_id: W1 },
+  ]);
+});
+
+test('AC-13: invalid filters in the address fall back to the defaults', async ({ page }) => {
+  const other = '00000000-0000-4000-8000-0000000000d9';
+  await page.evaluate(
+    (w) =>
+      window.history.replaceState(null, '', `/?date=2026-02-30&status=LOST&warehouse_id=${w}&x=1`),
+    other
+  );
+  const { lists } = await serve(page, {});
+  await expect(page.getByTestId('pickup-row')).toHaveCount(1);
+  await expect(page.getByTestId('pickup-date')).toHaveValue(DATE);
+  await expect(page.getByTestId('pickup-status-filter')).toHaveValue('');
+  // A warehouse outside the user's directory is not applied and leaves the address in place.
+  await expect(page).toHaveURL(/\/\?x=1$/);
+  await expect(page.getByTestId('pickup-clear-filters')).toHaveCount(0);
+  await expect.poll(() => lists.at(-1)?.searchParams.has('warehouse_id')).toBe(false);
+  expect(Object.fromEntries(lists.at(-1)?.searchParams ?? [])).toEqual({ pickup_date: DATE });
+});

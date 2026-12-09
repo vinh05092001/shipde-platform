@@ -194,3 +194,7 @@ git diff --check origin/main...HEAD
 ## Residual limitations
 
 Nothing reaches the carrier until A3, so a REQUESTED pickup is a shop-side plan only, and a cancel needs no carrier call yet. A shipment's status can change between the snapshot and commit (a tracking event marking it picked); the request then holds a shipment that no longer waits, which A2's submission rechecks. The carrier account's own status is not checked in A1. The items' shipment foreign key is single-column (`shipments` has no `(id, merchant_id)` key); the service only ever links shipments read under the session's shop.
+
+## List filter URL verification
+
+On `/pickups` the date, status and warehouse filters now live in the address as `date`, `status` and `warehouse_id`. Each change adds one history entry and restarts the list from its first page, so reload, Back and Forward restore the controls and send the matching request. Today's Vietnam date and empty filters are left out of the address, and unrelated parameters are kept. An invalid date or status falls back to the default; a warehouse outside the user's directory is not applied and is removed from the address in place. "Xóa bộ lọc" appears while any filter differs from the default. Before the fix a reload returned to today's unfiltered list. Three new Chromium cases in `pickup-requests.interactions.spec.ts` failed on the base and passed after the fix, with the other ten pickup list cases. Typecheck and targeted lint passed.
