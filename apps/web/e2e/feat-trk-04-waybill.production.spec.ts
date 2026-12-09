@@ -177,6 +177,15 @@ async function enterForm(page: Page) {
   await expect(page.getByRole('link', { name: 'Đến nội dung chính' })).toBeFocused();
   await page.keyboard.press('Enter');
   await page.keyboard.press('Tab');
+  if (
+    await page
+      .getByRole('button', { name: 'Làm mới' })
+      .evaluateAll((elements) => elements.includes(document.activeElement as HTMLElement))
+  ) {
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('link', { name: 'Xem vận đơn' })).toBeFocused();
+    await page.keyboard.press('Tab');
+  }
   await expect(page.getByRole('textbox', { name: 'Mã vận đơn', exact: true })).toBeFocused();
 }
 
@@ -200,9 +209,7 @@ for (const viewport of [
 
       await page.goto(indexPath, { waitUntil: 'domcontentloaded' });
       await expect(page.locator('html')).toHaveAttribute('lang', 'vi');
-      await expect(
-        page.getByRole('heading', { level: 1, name: 'Tra cứu hành trình theo mã vận đơn' })
-      ).toBeVisible();
+      await expect(page.getByRole('heading', { level: 1, name: 'Tra vận đơn' })).toBeVisible();
       await expect(page.getByText(/SCR-TRACK-01/)).toHaveCount(0);
       await expect(page.getByTestId('waybill-tracking-result')).toHaveCount(0);
       await enterForm(page);
@@ -211,14 +218,14 @@ for (const viewport of [
       expect(calls).toBe(0);
       await capture(page, info, 'tracking-index-idle', input);
 
-      await page.getByRole('button', { name: 'Tra cứu hành trình' }).click();
+      await page.getByRole('button', { name: 'Tra vận đơn' }).click();
       await expect(
         page.getByRole('alert').filter({ hasText: 'Vui lòng nhập mã vận đơn cần tra cứu.' })
       ).toBeVisible();
       expect(calls).toBe(0);
 
       await input.fill(' test-trk-04 ');
-      await page.getByRole('button', { name: 'Tra cứu hành trình' }).click();
+      await page.getByRole('button', { name: 'Tra vận đơn' }).click();
       await expect(page.getByTestId('waybill-tracking-code')).toHaveText(waybill);
       await expect(page.getByTestId('waybill-freshness-badge')).toHaveText('Chưa có tin từ hãng');
       await expect(page.getByTestId('tracking-empty')).toContainText(
@@ -233,7 +240,8 @@ for (const viewport of [
         'Đã kết thúc hành trình'
       );
       await expect(page.getByTestId('waybill-tracking-summary')).toContainText('Đã giao');
-      await expect(page.getByTestId('waybill-tracking-summary')).toContainText(
+      await expect(page.getByTestId('waybill-freshness-badge')).toHaveAttribute(
+        'title',
         'Vận đơn đã ở trạng thái cuối, không chờ thêm cập nhật hành trình.'
       );
       await expect(page.getByTestId('tracking-events').getByRole('listitem')).toHaveCount(1);
@@ -272,12 +280,10 @@ for (const viewport of [
       await expect(page.getByTestId('waybill-freshness-badge')).toHaveText('Thông tin mới');
       await expect(page.getByTestId('waybill-recorded-mismatch')).toContainText('Đang lấy hàng');
       await page.keyboard.press('Tab');
-      await expect(
-        page.getByRole('combobox', { name: 'Hãng vận chuyển (tuỳ chọn)' })
-      ).toBeFocused();
+      await expect(page.getByRole('combobox', { name: 'Hãng vận chuyển' })).toBeFocused();
       await page.keyboard.press('ArrowDown');
       await page.keyboard.press('Tab');
-      const submit = page.getByRole('button', { name: 'Tra cứu hành trình' });
+      const submit = page.getByRole('button', { name: 'Tra vận đơn' });
       await capture(page, info, 'ready-submit-focused', submit);
       await page.keyboard.press('Enter');
       await expect.poll(() => queries).toEqual(['', '?carrier=GHN']);
@@ -288,8 +294,6 @@ for (const viewport of [
       for (const target of [
         page.getByRole('combobox'),
         submit,
-        refresh,
-        page.getByRole('link', { name: 'Mở trang chi tiết vận đơn →' }),
         page.getByTestId('waybill-load-more'),
       ]) {
         await page.keyboard.press('Tab');
@@ -302,7 +306,17 @@ for (const viewport of [
         'Đang lấy hàng'
       );
       await expect(page.getByTestId('waybill-load-more')).toHaveCount(0);
+      await expect(page.locator('ol li[aria-current="step"]')).toHaveCount(1);
       await capture(page, info, 'older-events-loaded');
+      await expect(page).toHaveURL(/carrier=GHN/);
+      await page.reload();
+      await expect(page.getByRole('combobox')).toHaveValue('GHN');
+      await page.getByRole('combobox').selectOption('');
+      await submit.click();
+      await expect(page).not.toHaveURL(/carrier=/);
+      await page.goBack();
+      await expect(page.getByRole('combobox')).toHaveValue('GHN');
+      await expect(page.getByTestId('waybill-tracking-code')).toHaveText(waybill);
     });
 
     for (const [state, label] of [
@@ -320,7 +334,8 @@ for (const viewport of [
         await expect(page.getByTestId('waybill-freshness-badge')).toHaveText(label);
         if (state === 'FINAL') {
           await expect(page.getByTestId('waybill-tracking-summary')).toContainText('Đã giao');
-          await expect(page.getByTestId('waybill-tracking-summary')).toContainText(
+          await expect(page.getByTestId('waybill-freshness-badge')).toHaveAttribute(
+            'title',
             'Vận đơn đã ở trạng thái cuối, không chờ thêm cập nhật hành trình.'
           );
         }
@@ -358,7 +373,7 @@ for (const viewport of [
           await enterForm(page);
           for (const target of [
             page.getByRole('combobox'),
-            page.getByRole('button', { name: 'Tra cứu hành trình' }),
+            page.getByRole('button', { name: 'Tra vận đơn' }),
             page.getByRole('button', { name: 'Thử lại' }),
           ]) {
             await page.keyboard.press('Tab');

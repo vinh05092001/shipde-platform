@@ -16,11 +16,13 @@ export type SessionInvalid = (session: LedgerSession, correlationId: string | nu
 export function SessionScreen({
   title,
   intro,
+  compact,
   navigation,
   children,
 }: {
   title: string;
   intro?: string;
+  compact?: boolean;
   navigation?: React.ReactNode;
   children: (token: string, onSessionInvalid: SessionInvalid) => React.ReactNode;
 }) {
@@ -36,8 +38,8 @@ export function SessionScreen({
   );
   if (isHydrating) return null;
   return (
-    <main className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6">
-      <header>
+    <main className={`mx-auto space-y-6 px-4 py-8 sm:px-6 ${compact ? 'max-w-3xl' : 'max-w-7xl'}`}>
+      <header className={compact ? 'mx-auto max-w-3xl' : undefined}>
         <h1 className="text-2xl font-bold">{title}</h1>
         {intro && <p className="mt-1 text-sm text-(--text-secondary)">{intro}</p>}
       </header>
