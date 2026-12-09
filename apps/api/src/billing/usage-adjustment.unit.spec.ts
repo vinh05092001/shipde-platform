@@ -279,7 +279,7 @@ test('AC-BIL-02-09 closed body fields are named without echo; malformed or large
     'Shop wrote secret = hunter2hunter2 in the ticket',
     // Review 6acd P1s: hyphenated header names and JSON fields that only contain a secret word.
     'Shop pasted X-API-Key: k-999-hunter2 by mistake',
-    'Log had {"access_token":"abc123hunter2"} inside',
+    'Log had {"access_token":"hunter2"} inside',
   ]) {
     assert.deepEqual(
       fields(() => adjustmentInput({ ...waive, note }, KEY)),
