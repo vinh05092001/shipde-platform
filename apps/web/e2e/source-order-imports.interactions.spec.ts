@@ -107,7 +107,9 @@ test('profiles text/csv without storing, stages revision with query file_name, a
   await page.locator('#source-import-csv').fill('source_order_id,expected_cod_vnd\nDH-1,550000');
   await page.getByRole('button', { name: 'Xem trước' }).click();
   await expect(page.getByText(/550\.000\s*[₫đ]/)).toBeVisible();
-  await expect(page.getByText('DATA_INCOMPLETE')).toBeVisible();
+  // Row issues are labelled in Vietnamese; the raw code is not shown.
+  await expect(page.getByText('Dữ liệu chưa đầy đủ')).toBeVisible();
+  await expect(page.getByText('DATA_INCOMPLETE')).toHaveCount(0);
   expect(sawTextCsv).toBe(true);
 
   await page.getByRole('button', { name: 'Lưu phiên bản' }).click();

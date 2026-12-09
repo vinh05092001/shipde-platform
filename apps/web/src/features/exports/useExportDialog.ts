@@ -29,7 +29,11 @@ export type ExportDialogPhase =
  * neither a newer request nor an abort can discard it. Loading, a status check and a download each
  * lock the form.
  */
-export function useExportDialog(resource: ExportDialogResource) {
+export function useExportDialog(
+  resource: ExportDialogResource,
+  /** Called whenever the API returns a job (created or re-checked), so a history can refresh. */
+  onJob?: (job: ExportJobItem) => void
+) {
   const [phase, setPhase] = useState<ExportDialogPhase>({ kind: 'idle' });
   const [forbidden, setForbidden] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -38,6 +42,10 @@ export function useExportDialog(resource: ExportDialogResource) {
   const command = useRef<ExportCommand | null>(null);
   const sequence = useRef(0);
   const controller = useRef<AbortController | null>(null);
+  const jobListener = useRef(onJob);
+  useEffect(() => {
+    jobListener.current = onJob;
+  }, [onJob]);
 
   // A 403 that arrives before its body ends the loading state at once.
   const loading = phase.kind === 'loading' && !forbidden;
@@ -58,6 +66,7 @@ export function useExportDialog(resource: ExportDialogResource) {
   const show = (job: ExportJobItem) => {
     if (jobOutcome(job).kind !== 'pending') command.current = null;
     setPhase({ kind: 'job', job });
+    jobListener.current?.(job);
   };
 
   const fail = (error: unknown, stale: boolean, sent?: ExportCommand) => {

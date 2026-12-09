@@ -584,6 +584,7 @@ export function ShopProfileForm({
       ) : (
         /* Edit Form */
         <form
+          noValidate
           id="shop-profile-form"
           onSubmit={handleSubmit}
           className="space-y-6"

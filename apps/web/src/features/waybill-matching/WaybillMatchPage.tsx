@@ -1,9 +1,10 @@
 'use client';
 
 import React, { useCallback } from 'react';
-import { SignInPanel } from '@/components/notifications/StatePanels';
+import { NotFoundPanel, SignInPanel } from '@/components/notifications/StatePanels';
 import { useAuth } from '@/context/AuthContext';
 import { storedSessionToken } from '@/features/branch-activity/api';
+import { isUuid } from '@/features/cod-ledger/cod-ledger-api';
 import { StatementMatchPanel } from './StatementMatchPanel';
 
 /** `/reconciliation/imports/{id}/waybill-matches` (SCR-IMPORT-01, FEAT-MAT-01 Slice B, D14). */
@@ -23,7 +24,14 @@ export function WaybillMatchPage({ importId }: { importId: string }) {
           Bảng kê: <span className="font-mono break-all">{importId}</span>
         </p>
       </header>
-      {token ? (
+      {token && !isUuid(importId) ? (
+        // AC-MAT-01-12/18: nothing is requested on open, so only a malformed id is known to be
+        // missing before the user asks; an unknown well-formed id gets the 404 state on its click.
+        <NotFoundPanel
+          message="Mã bảng kê không hợp lệ hoặc không tồn tại."
+          back={{ href: '/reconciliation/carrier-statements', label: 'Về bảng kê hãng' }}
+        />
+      ) : token ? (
         // Remounted per session, so no result of one session is shown in another.
         <StatementMatchPanel key={token} importId={importId} token={token} onExpired={onExpired} />
       ) : (

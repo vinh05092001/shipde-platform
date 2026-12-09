@@ -22,10 +22,16 @@ function failed(id: string, code: string, message: string): BulkActionItemResult
   return { id, status: BulkItemStatus.FAILED, error: { code, message } };
 }
 
-function scopesOverlap(granted: string[], target: string[]) {
-  return (
-    target.length > 0 && (granted.includes('*') || target.some((scope) => granted.includes(scope)))
-  );
+/**
+ * One scope dimension of a bulk user target. The system Owner is unscoped and reaches every user of
+ * the shop, as the A4 shop rows rule does. A wildcard grant is shop-wide for that dimension, so it
+ * also reaches users whose list is empty. Any other caller needs an overlapping grant: a user with
+ * an empty list is shop-wide-unassigned and stays outside a scoped manager's reach, and an empty
+ * caller grant reaches nobody.
+ */
+export function scopesOverlap(granted: string[], target: string[], unscopedCaller = false) {
+  if (unscopedCaller || granted.includes('*')) return true;
+  return target.length > 0 && target.some((scope) => granted.includes(scope));
 }
 
 export function authorizeUser<T extends UserScopes>(
@@ -41,7 +47,8 @@ export function authorizeUser<T extends UserScopes>(
         'Người dùng không tồn tại hoặc không thuộc cửa hàng của bạn'
       ),
     };
-  if (!scopesOverlap(actor.grants?.store_scopes ?? [], target.store_scopes)) {
+  const owner = actor.grants?.role === 'OWNER';
+  if (!scopesOverlap(actor.grants?.store_scopes ?? [], target.store_scopes, owner)) {
     return {
       failure: failed(
         id,
@@ -50,7 +57,7 @@ export function authorizeUser<T extends UserScopes>(
       ),
     };
   }
-  if (!scopesOverlap(actor.grants?.warehouse_scopes ?? [], target.warehouse_scopes)) {
+  if (!scopesOverlap(actor.grants?.warehouse_scopes ?? [], target.warehouse_scopes, owner)) {
     return {
       failure: failed(
         id,

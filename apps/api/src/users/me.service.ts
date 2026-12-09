@@ -18,6 +18,7 @@ import {
 import { auditCorrelationId } from '../audit/audit-correlation';
 import { capabilityMap } from '../auth/capability-gate';
 import { countUsage, LIMIT_KEYS, readLimits } from '../auth/shop-limits';
+import { effectiveScopes } from '../rbac/system-owner-scope';
 
 const VIETNAMESE_PHONE_REGEX = /^(0|\+84)[3|5|7|8|9][0-9]{8}$/;
 const SUPPORTED_LANGUAGES = new Set(['vi', 'en']);
@@ -328,7 +329,8 @@ export class MeService {
       if (dto.default_warehouse_id === null || dto.default_warehouse_id === '') {
         updates.default_warehouse_id = null;
       } else {
-        const scopes = user.warehouse_scopes || [];
+        // The system Owner is shop-wide even with empty stored scopes (FEAT-WH-01).
+        const scopes = effectiveScopes(user, user.warehouse_scopes);
         const hasWildcard = scopes.includes('*');
         if (!hasWildcard && !scopes.includes(dto.default_warehouse_id)) {
           throw new CanonicalApiException(

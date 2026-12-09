@@ -6,6 +6,7 @@ import type { RenewalIntent, RenewalOverview } from '@shipde/contracts';
 import {
   BillingRequestError,
   type CheckoutState,
+  createRefusal,
   checkoutReducer,
   initialCheckout,
   isClosure,
@@ -217,7 +218,15 @@ const loaded = (pending: RenewalIntent | null, explicit = false) =>
     overview: overviewWith(pending),
   });
 
-type Reply = { status?: number; body?: unknown; code?: string; wait?: Promise<void> };
+type Reply = {
+  status?: number;
+  body?: unknown;
+  code?: string;
+  message?: string;
+  wait?: Promise<void>;
+  /** Simulates network loss: the request throws before any answer. */
+  network?: boolean;
+};
 /**
  * An instrumented fetch for RenewalController: it fails the test if a request starts while another
  * one is in flight (D24) and answers each path from `routes`, optionally after `wait`.
@@ -236,11 +245,15 @@ function serialApi(routes: Record<string, Reply | (() => Reply)>) {
       if (!route) throw new Error('Unexpected route ' + path);
       const reply = typeof route === 'function' ? route() : route;
       if (reply.wait) await reply.wait;
+      if (reply.network) throw new TypeError('Failed to fetch');
       globalThis.fetch = (async () =>
         new Response(
           JSON.stringify(
             reply.code
-              ? { error: { code: reply.code, message: 'x' }, meta: { correlation_id: 'c' } }
+              ? {
+                  error: { code: reply.code, message: reply.message ?? 'x' },
+                  meta: { correlation_id: 'c' },
+                }
               : { data: reply.body }
           ),
           { status: reply.status ?? 200, headers: { 'content-type': 'application/json' } }
@@ -426,4 +439,63 @@ test('D23 marks: PAID, held or closed answers leave no account, and only an expl
   for (const status of ['CHECKING', 'PAID', 'REVIEW', 'MISMATCH', 'EXPIRED'] as const)
     assert.doesNotMatch(view(checkout(status, true), png), account, status);
   assert.ok(isClosure(new BillingRequestError(409, 'RENEWAL_NOT_ACTIVE')));
+});
+
+test('QA 09/12: a create the API refuses (503 no receiving account) shows its message, not "unknown"', async () => {
+  const unknown = /Chưa xác định được yêu cầu thanh toán/;
+  const refusedApi = serialApi({
+    subscription: { body: overviewWith(null) },
+    plans: { body: [offer] },
+    'payment-intents': {
+      status: 503,
+      code: 'SERVICE_UNAVAILABLE',
+      message: 'Chưa cấu hình tài khoản nhận tiền',
+    },
+  });
+  const c = new RenewalController(refusedApi.request);
+  await c.load();
+  assert.equal(await c.create(offer.id), true);
+  const notice = c.snapshot.state.notice;
+  assert.match(notice, /Không tạo được yêu cầu thanh toán: Chưa cấu hình tài khoản nhận tiền\./);
+  assert.doesNotMatch(notice, unknown);
+  assert.doesNotMatch(render(c.snapshot.state), account);
+  assert.deepEqual(refusedApi.overlaps, []);
+
+  // A 4xx with the envelope is a refusal too; RENEWAL_NOT_ACTIVE stays the closure notice.
+  const conflict = new BillingRequestError(409, 'CONFLICT', 'Giao dịch không còn phù hợp');
+  assert.match(createRefusal(conflict) ?? '', /Giao dịch không còn phù hợp/);
+  // Unknown outcomes: no envelope, a timeout, another 5xx.
+  assert.equal(createRefusal(new BillingRequestError(503, null, null)), null);
+  assert.equal(createRefusal(new BillingRequestError(408, 'TIMEOUT', 'Hết thời gian')), null);
+  assert.equal(createRefusal(new BillingRequestError(500, 'INTERNAL_ERROR', 'Lỗi')), null);
+  assert.equal(createRefusal(new BillingRequestError(502, 'BAD_GATEWAY', 'Lỗi')), null);
+  assert.equal(createRefusal(new TypeError('Failed to fetch')), null);
+
+  // Network loss on the create keeps the "unknown" notice and its reload instruction.
+  const lostApi = serialApi({
+    subscription: { body: overviewWith(null) },
+    plans: { body: [offer] },
+    'payment-intents': { network: true },
+  });
+  const lost = new RenewalController(lostApi.request);
+  await lost.load();
+  await lost.create(offer.id);
+  assert.match(lost.snapshot.state.notice, unknown);
+
+  // A QR failure after a created checkout is not worded as a refused create.
+  const qrApi = serialApi({
+    subscription: { body: overviewWith(null) },
+    plans: { body: [offer] },
+    'payment-intents': { body: pendingA, status: 201 },
+    ['payment-intents/' + A + '/qr']: {
+      status: 503,
+      code: 'SERVICE_UNAVAILABLE',
+      message: 'Chưa tải được mã VietQR',
+    },
+  });
+  const qr = new RenewalController(qrApi.request);
+  await qr.load();
+  await qr.create(offer.id);
+  assert.doesNotMatch(qr.snapshot.state.notice, /Không tạo được/);
+  assert.doesNotMatch(render(qr.snapshot.state), account);
 });

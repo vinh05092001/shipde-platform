@@ -229,6 +229,13 @@ export function userListHarness(): UserListHarness {
         h.lists.push(q);
         return h.listHandler(route, q);
       }
+      if (url.pathname === '/api/v1/invitations' && request.method() === 'GET') {
+        // The invitations tab badge reads the pending count up front.
+        return reply(route, 200, {
+          data: [],
+          meta: { total: 0, page: 1, limit: 1, correlation_id: 'invite-count' },
+        });
+      }
       if (url.pathname === '/api/v1/me' && request.method() === 'GET') {
         return reply(route, 200, { data: { id: SELF, role: 'OWNER', custom_role_id: null } });
       }

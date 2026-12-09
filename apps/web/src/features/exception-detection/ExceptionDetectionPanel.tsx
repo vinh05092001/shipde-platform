@@ -2,9 +2,16 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
-import { CorrelationId, ErrorPanel, ForbiddenPanel } from '@/components/notifications/StatePanels';
+import {
+  CorrelationId,
+  ErrorPanel,
+  ForbiddenPanel,
+  NotFoundPanel,
+  RecordGate,
+} from '@/components/notifications/StatePanels';
 import { SessionScreen, type SessionInvalid } from '@/features/cod-ledger/SessionScreen';
 import { beginLedgerSession, isCurrentSession } from '@/features/cod-ledger/session-end';
+import { checkShipment } from '@/features/tracking/tracking-api';
 import {
   detectShipmentExceptions,
   type ExceptionDetection,
@@ -286,11 +293,22 @@ export function ExceptionDetectionPanel({ shipmentId }: { shipmentId: string }) 
       intro="Đánh giá chậm lấy hàng hoặc kẹt trung chuyển cho từng vận đơn và mở hồ sơ ngoại lệ với hạn cứu đơn tính từ mốc quét mới nhất của hãng."
     >
       {(token, onSessionInvalid) => (
-        <ExceptionDetectionWorkspace
-          shipmentId={shipmentId}
-          token={token}
-          onSessionInvalid={onSessionInvalid}
-        />
+        <RecordGate
+          checkKey={`${token}:${shipmentId}`}
+          check={(signal) => checkShipment(token, shipmentId, signal)}
+          notFound={
+            <NotFoundPanel
+              message="Không tìm thấy vận đơn này trong cửa hàng của bạn."
+              back={{ href: '/exceptions', label: 'Về hộp công việc ngoại lệ' }}
+            />
+          }
+        >
+          <ExceptionDetectionWorkspace
+            shipmentId={shipmentId}
+            token={token}
+            onSessionInvalid={onSessionInvalid}
+          />
+        </RecordGate>
       )}
     </SessionScreen>
   );

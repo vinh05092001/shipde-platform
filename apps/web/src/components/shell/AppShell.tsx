@@ -8,7 +8,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { usePathname, useSearchParams } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
   Search,
   LogOut,
@@ -52,6 +52,7 @@ import {
 } from '@/features/shop-entitlements/shop-entitlements';
 import type { ShopLifecycleState } from '@shipde/contracts';
 import { ShopLifecycleBanner, stateOf } from '@/features/shop-lifecycle/lifecycle';
+import { userRoleLabel } from '@/features/user-list/user-list-query';
 
 export const ShellTargets = React.createContext<readonly NavTarget[]>([]);
 export const ShellPermissions = React.createContext<readonly string[] | null>(null);
@@ -373,7 +374,9 @@ export function ShellBreadcrumbs({ crumbs }: { crumbs: Crumb[] }) {
               (index < crumbs.length - 1 ? 'hidden sm:flex' : '')
             }
           >
-            {index > 0 && <ChevronRight size={14} aria-hidden="true" className="shrink-0" />}
+            {index > 0 && (
+              <ChevronRight size={14} aria-hidden="true" className="hidden shrink-0 sm:block" />
+            )}
             {index === crumbs.length - 1 ? (
               <span className="truncate" aria-current="page">
                 {crumb.label}
@@ -475,7 +478,11 @@ function ShellChrome({
               </summary>
               <div className="shell-user-content">
                 <p className="px-3 py-2 font-semibold">{user?.full_name}</p>
-                <p className="px-3 pb-2 text-xs text-(--text-secondary)">{user?.role}</p>
+                <p className="px-3 pb-2 text-xs text-(--text-secondary)">
+                  {String(user?.role) === 'PLATFORM_ADMIN'
+                    ? 'Quản trị nền tảng'
+                    : user?.role && userRoleLabel(String(user.role))}
+                </p>
                 {getAccountTargets(role ?? (user?.role ? String(user.role) : undefined)).map(
                   (target) => (
                     <Link
@@ -527,6 +534,7 @@ export function AppShell({
   const logoutInFlight = useRef(false);
   const [logoutPending, setLogoutPending] = useState(false);
   const [logoutUnconfirmed, setLogoutUnconfirmed] = useState(false);
+  const router = useRouter();
   // The result belongs to the previous sign-out. Clear it when a new session starts.
   if (token && logoutUnconfirmed) setLogoutUnconfirmed(false);
 
@@ -545,6 +553,8 @@ export function AppShell({
       if (isSameSession()) {
         setLogoutUnconfirmed(!revoked);
         logout();
+        // An explicit sign-out lands on the login screen, not on the page's expired-session panel.
+        router.replace('/');
       }
     } finally {
       logoutInFlight.current = false;

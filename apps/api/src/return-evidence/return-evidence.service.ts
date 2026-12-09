@@ -16,6 +16,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
 import { EVIDENCE_MIME_TYPE, evidenceUpload, returnNotFound } from './return-evidence-input';
+import { effectiveScopes } from '../rbac/system-owner-scope';
 
 const RETURN_PERMISSIONS: readonly string[] = [
   Permission.SHIPMENT_RECEIVE_RETURN,
@@ -136,7 +137,7 @@ export class ReturnEvidenceService {
       );
     const user = await tx.user.findFirst({
       where: { id: actor.userId, merchant_id: actor.merchantId },
-      select: { warehouse_scopes: true, store_scopes: true },
+      select: { role: true, custom_role_id: true, warehouse_scopes: true, store_scopes: true },
     });
     const scope = await resolveReturnScope(
       tx as unknown as PrismaService,
@@ -144,8 +145,8 @@ export class ReturnEvidenceService {
       dto,
       {
         permissions: permSet,
-        warehouseScopes: user?.warehouse_scopes ?? [],
-        storeScopes: user?.store_scopes ?? [],
+        warehouseScopes: effectiveScopes(user, user?.warehouse_scopes),
+        storeScopes: effectiveScopes(user, user?.store_scopes),
       },
       { exactId: true }
     );

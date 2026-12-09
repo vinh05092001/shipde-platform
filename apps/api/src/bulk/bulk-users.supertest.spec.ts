@@ -116,41 +116,62 @@ async function assertScopeDenied(targetId: string, token: string) {
   assert.equal(audits, 0);
 }
 
-test('denies targets with empty scopes', async () => {
-  for (const scopes of [
-    { store_scopes: [], warehouse_scopes: ['wh-south'] },
-    { store_scopes: ['branch-south'], warehouse_scopes: [] },
-    { store_scopes: [], warehouse_scopes: [] },
-  ]) {
-    const user = await suite.createUser({ status: 'suspended', ...scopes });
-    for (const token of [admin.token, suite.ownerToken]) {
-      await assertScopeDenied(user.id, token);
+async function setScopes(id: string, data: { store_scopes: string[]; warehouse_scopes: string[] }) {
+  await suite.prisma.user.update({ where: { merchant_id: suite.merchantId, id }, data });
+}
+
+test('a scoped admin is denied targets with empty scopes', async () => {
+  await setScopes(admin.id, { store_scopes: ['branch-south'], warehouse_scopes: ['wh-south'] });
+  try {
+    for (const scopes of [
+      { store_scopes: [], warehouse_scopes: ['wh-south'] },
+      { store_scopes: ['branch-south'], warehouse_scopes: [] },
+      { store_scopes: [], warehouse_scopes: [] },
+    ]) {
+      const user = await suite.createUser({ status: 'suspended', ...scopes });
+      await assertScopeDenied(user.id, admin.token);
     }
+  } finally {
+    await setScopes(admin.id, { store_scopes: ['*'], warehouse_scopes: ['*'] });
   }
 });
 
-test('denies actors with empty scopes', async () => {
+test('the owner and a wildcard admin reach users with empty scopes', async () => {
+  // Real owners often hold no scope lists: the system Owner is unscoped.
+  await setScopes(suite.owner.id, { store_scopes: [], warehouse_scopes: [] });
+  try {
+    for (const token of [suite.ownerToken, admin.token]) {
+      const user = await suite.createUser({
+        status: 'suspended',
+        store_scopes: [],
+        warehouse_scopes: [],
+      });
+      const result = await activate([user.id], token);
+      assert.deepEqual(result.succeeded_ids, [user.id]);
+      const where = { merchant_id: suite.merchantId, id: user.id };
+      assert.equal((await suite.prisma.user.findUniqueOrThrow({ where })).status, 'active');
+    }
+  } finally {
+    await setScopes(suite.owner.id, { store_scopes: ['*'], warehouse_scopes: ['*'] });
+  }
+});
+
+test('denies non-owner actors with empty scopes', async () => {
   const target = await suite.createUser({
     status: 'suspended',
     store_scopes: ['branch-south'],
     warehouse_scopes: ['wh-south'],
   });
-  for (const actor of [admin, { id: suite.owner.id, token: suite.ownerToken }]) {
-    const where = { merchant_id: suite.merchantId, id: actor.id };
-    try {
-      for (const scopes of [
-        { store_scopes: [], warehouse_scopes: ['*'] },
-        { store_scopes: ['*'], warehouse_scopes: [] },
-        { store_scopes: [], warehouse_scopes: [] },
-      ]) {
-        await suite.prisma.user.update({ where, data: scopes });
-        await assertScopeDenied(target.id, actor.token);
-      }
-    } finally {
-      await suite.prisma.user.update({
-        where,
-        data: { store_scopes: ['*'], warehouse_scopes: ['*'] },
-      });
+  try {
+    for (const scopes of [
+      { store_scopes: [], warehouse_scopes: ['*'] },
+      { store_scopes: ['*'], warehouse_scopes: [] },
+      { store_scopes: [], warehouse_scopes: [] },
+    ]) {
+      await setScopes(admin.id, scopes);
+      await assertScopeDenied(target.id, admin.token);
     }
+  } finally {
+    await setScopes(admin.id, { store_scopes: ['*'], warehouse_scopes: ['*'] });
   }
 });

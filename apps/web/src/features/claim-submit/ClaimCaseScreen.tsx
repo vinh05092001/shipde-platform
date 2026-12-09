@@ -48,6 +48,18 @@ export function ClaimCaseScreen({ claimId }: { claimId: string }) {
     },
     [claimId, token, logout]
   );
+  // Sections whose read answered 403; when all three did, the submit action is hidden too.
+  const [forbidden, setForbidden] = useState<Record<string, boolean>>({});
+  const reportEvidence = useCallback(
+    (no: boolean) => setForbidden((f) => ({ ...f, evidence: no })),
+    []
+  );
+  const reportFiles = useCallback((no: boolean) => setForbidden((f) => ({ ...f, files: no })), []);
+  const reportTracking = useCallback(
+    (no: boolean) => setForbidden((f) => ({ ...f, tracking: no })),
+    []
+  );
+  const allForbidden = Boolean(forbidden.evidence && forbidden.files && forbidden.tracking);
   if (isHydrating) return null;
   return (
     <main className="mx-auto max-w-3xl space-y-6 px-4 py-8 sm:px-6">
@@ -57,29 +69,34 @@ export function ClaimCaseScreen({ claimId }: { claimId: string }) {
       </header>
       {token ? (
         <>
-          <ClaimSubmitPanel
-            key={`${token}:${claimId}`}
-            token={token}
-            claimId={claimId}
-            onSessionInvalid={onSessionInvalid}
-          />
+          {!allForbidden && (
+            <ClaimSubmitPanel
+              key={`${token}:${claimId}`}
+              token={token}
+              claimId={claimId}
+              onSessionInvalid={onSessionInvalid}
+            />
+          )}
           <ClaimEvidencePanel
             key={`evidence:${token}:${claimId}`}
             token={token}
             claimId={claimId}
             onSessionInvalid={onSessionInvalid}
+            onForbidden={reportEvidence}
           />
           <ClaimAttachmentsPanel
             key={`files:${token}:${claimId}`}
             token={token}
             claimId={claimId}
             onSessionInvalid={onSessionInvalid}
+            onForbidden={reportFiles}
           />
           <ClaimTrackingPanel
             key={`tracking:${token}:${claimId}`}
             token={token}
             claimId={claimId}
             onSessionInvalid={onSessionInvalid}
+            onForbidden={reportTracking}
           />
         </>
       ) : (

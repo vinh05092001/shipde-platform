@@ -52,7 +52,9 @@ function warehouseFixture(scopes: string[], permissions = ['iam:shop_config']) {
   Object.assign(f.db.user, {
     findFirst: ({ where }: { where: { id: string; merchant_id: string } }) =>
       where.id === f.actor.userId && where.merchant_id === f.actor.merchantId
-        ? { role: 'OWNER', warehouse_scopes: live.scopes }
+        ? // A scoped shop-config holder: the system Owner is shop-wide (FEAT-WH-01), so scope
+          // filtering is exercised with a non-Owner role whose permissions come from the fixture.
+          { role: 'OPS_CSKH', custom_role_id: 'r-shop-config', warehouse_scopes: live.scopes }
         : null,
   });
   const create = () =>
@@ -119,6 +121,19 @@ test('AC-COM-05-05 an empty scope exports no warehouse and loads no row', async 
 
 test("AC-COM-05-05 '*' exports every warehouse of the session tenant and none of another", async () => {
   const f = warehouseFixture(['*']);
+  const { data } = await f.create();
+  assert.equal(data.succeeded_rows, 3);
+  assert.ok(!(await csvOf(f, data.id)).includes(ID(9)));
+});
+
+test('Owner shop-wide: the system Owner with empty stored scopes exports every shop warehouse', async () => {
+  const f = warehouseFixture([]);
+  Object.assign(f.db.user, {
+    findFirst: ({ where }: { where: { id: string; merchant_id: string } }) =>
+      where.id === f.actor.userId && where.merchant_id === f.actor.merchantId
+        ? { role: 'OWNER', custom_role_id: null, warehouse_scopes: [] }
+        : null,
+  });
   const { data } = await f.create();
   assert.equal(data.succeeded_rows, 3);
   assert.ok(!(await csvOf(f, data.id)).includes(ID(9)));

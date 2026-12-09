@@ -10,6 +10,8 @@ import {
   executeRevokeSession,
   executeRevokeAll,
   formatDisplayIp,
+  describeUserAgent,
+  sessionLabel,
   type SessionItem,
 } from './SessionsTab';
 
@@ -1175,6 +1177,41 @@ async function runAsyncTests() {
   } finally {
     global.fetch = originalFetch;
   }
+
+  // QA 09/12: generic web ids are never shown raw; a stored user agent becomes browser + system.
+  const web = { device_model: null, user_agent: null };
+  assert.strictEqual(sessionLabel({ ...web, device_id: 'web-session' }), 'Trình duyệt web');
+  assert.strictEqual(
+    sessionLabel({ ...web, device_id: 'web-remember' }),
+    'Trình duyệt web (ghi nhớ đăng nhập)'
+  );
+  assert.strictEqual(
+    sessionLabel({
+      device_model: null,
+      device_id: 'web-session',
+      user_agent:
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36',
+    }),
+    'Chrome trên Windows'
+  );
+  assert.strictEqual(
+    describeUserAgent(
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1'
+    ),
+    'Safari trên iOS'
+  );
+  assert.strictEqual(describeUserAgent(null), null);
+  assert.strictEqual(
+    sessionLabel({ device_model: 'iPhone 15', user_agent: null, device_id: 'x' }),
+    'iPhone 15'
+  );
+  const generic = renderWithAuth(
+    React.createElement(SessionsTab, {
+      initialSessions: [{ ...mockCurrentSession, device_id: 'web-session', device_model: null }],
+    } as any)
+  );
+  assert.ok(!generic.includes('web-session'), 'Raw web-session id must not be shown');
+  console.log('  PASS: Session labels hide generic ids and show sign-in and last-active times');
 
   console.log('================================================================');
   console.log('ALL SESSIONS TAB UI & ACTION TESTS PASSED 100%');

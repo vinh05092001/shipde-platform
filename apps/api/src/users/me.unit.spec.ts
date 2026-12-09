@@ -354,6 +354,33 @@ describe('MeService Unit Tests (FEAT-PRO-01)', () => {
     );
   });
 
+  it('Owner shop-wide: a system Owner with empty warehouse_scopes can set a default warehouse', async () => {
+    const owner = mockPrisma.users.find((u: any) => u.id === TEST_USER_ID);
+    owner.role = 'OWNER';
+    owner.custom_role_id = null;
+    owner.warehouse_scopes = [];
+    const res = await meService.updateMe(
+      TEST_USER_ID,
+      { default_warehouse_id: 'wh-owner-1' },
+      '127.0.0.1',
+      'corr-owner-wh'
+    );
+    assert.strictEqual(res.data.default_warehouse_id, 'wh-owner-1');
+    const narrowed = mockPrisma.users.find((u: any) => u.id === TEST_USER_ID);
+    narrowed.custom_role_id = 'r-custom';
+    narrowed.warehouse_scopes = [];
+    await assert.rejects(
+      () =>
+        meService.updateMe(
+          TEST_USER_ID,
+          { default_warehouse_id: 'wh-owner-2' },
+          '127.0.0.1',
+          'corr-owner-custom'
+        ),
+      (err: any) => err.code === 'WAREHOUSE_SCOPE_UNAUTHORIZED'
+    );
+  });
+
   it('AC-PRO-01-08: Rejects default warehouse assignment outside warehouse_scopes with 403 WAREHOUSE_SCOPE_UNAUTHORIZED', async () => {
     await assert.rejects(
       async () => {

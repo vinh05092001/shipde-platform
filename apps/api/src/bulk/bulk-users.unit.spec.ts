@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { CanonicalApiException } from '../auth/auth.service';
 import { bulkFixture } from './bulk-fixture.test';
+import { authorizeUser, scopesOverlap } from './bulk-user.executor';
 
 test('AC-COM-03-01 activates suspended users and reports successful items', async () => {
   const { suspended, execute } = bulkFixture();
@@ -171,4 +172,54 @@ test('AC-COM-03-05 locks the target row before reading its scopes', async () => 
   assert.equal(data.results[0].error?.code, 'SCOPE_FORBIDDEN');
   assert.ok(sql.some((query) => /FROM users .*merchant_id.*FOR UPDATE/.test(query)));
   assert.deepEqual([suspended.status, audits.length], ['suspended', 0]);
+});
+
+test('AC-COM-03-05 an unscoped OWNER reaches users with empty or any scopes', async () => {
+  const { owner, suspended, users, execute } = bulkFixture();
+  // Real owners usually hold no scope lists at all: the system Owner is unscoped.
+  owner.store_scopes = [];
+  owner.warehouse_scopes = [];
+  const unscoped = { ...suspended, id: randomUUID(), store_scopes: [], warehouse_scopes: [] };
+  const elsewhere = { ...suspended, id: randomUUID(), store_scopes: ['south'] };
+  users.push(unscoped, elsewhere);
+  const data = await execute([suspended.id, unscoped.id, elsewhere.id]);
+  assert.deepEqual(data.succeeded_ids, [suspended.id, unscoped.id, elsewhere.id]);
+  assert.deepEqual(data.failed_ids, []);
+  assert.ok([suspended, unscoped, elsewhere].every((u) => u.status === 'active'));
+});
+
+test('AC-COM-03-05 a wildcard manager reaches unscoped users; a scoped manager does not', async () => {
+  const { staff, suspended, users, execute } = bulkFixture();
+  const unscoped = { ...suspended, id: randomUUID(), store_scopes: [], warehouse_scopes: [] };
+  users.push(unscoped);
+  const scoped = await execute([unscoped.id], {}, staff);
+  assert.equal(scoped.results[0].error?.code, 'SCOPE_FORBIDDEN');
+  assert.equal(unscoped.status, 'suspended');
+  staff.store_scopes = ['*'];
+  staff.warehouse_scopes = ['*'];
+  const wide = await execute([unscoped.id], {}, staff);
+  assert.deepEqual(wide.succeeded_ids, [unscoped.id]);
+  assert.equal(unscoped.status, 'active');
+});
+
+test('scopesOverlap: owner and wildcard are shop-wide, empty grant or empty target denies', () => {
+  assert.equal(scopesOverlap([], [], true), true);
+  assert.equal(scopesOverlap([], ['north'], true), true);
+  assert.equal(scopesOverlap(['*'], []), true);
+  assert.equal(scopesOverlap(['north'], []), false);
+  assert.equal(scopesOverlap([], ['north']), false);
+  assert.equal(scopesOverlap(['north'], ['south']), false);
+  assert.equal(scopesOverlap(['north'], ['south', 'north']), true);
+});
+
+test('authorizeUser treats only the OWNER role as unscoped', () => {
+  const target = { store_scopes: [], warehouse_scopes: [] };
+  const actor = (role: string) => ({
+    userId: randomUUID(),
+    merchantId: randomUUID(),
+    grants: { role, store_scopes: ['north'], warehouse_scopes: ['warehouse'] },
+  });
+  assert.ok('user' in authorizeUser(actor('OWNER'), 'u1', target));
+  const denied = authorizeUser(actor('MANAGER'), 'u1', target);
+  assert.ok('failure' in denied && denied.failure.error?.code === 'SCOPE_FORBIDDEN');
 });

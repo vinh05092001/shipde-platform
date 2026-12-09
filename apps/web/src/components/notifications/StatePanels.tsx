@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { AlertTriangle as WarningIcon, Lock, MailWarning } from 'lucide-react';
 import type { NotificationApiError } from './notifications-api';
@@ -41,7 +41,7 @@ export function SignInPanel({ onSignIn }: { onSignIn?: () => void }) {
       <Lock aria-hidden="true" className="mx-auto h-8 w-8 text-(--status-warn-text)" />
       <h2 className="font-semibold">Bạn cần đăng nhập lại</h2>
       <p className="text-sm text-(--text-secondary)">
-        Phiên đăng nhập không còn hiệu lực. Nội dung thông báo đã được ẩn.
+        Bạn chưa đăng nhập hoặc phiên đã hết hạn. Đăng nhập để tiếp tục.
       </p>
       <Link href="/" className="btn-primary" onClick={onSignIn}>
         Đăng nhập
@@ -85,6 +85,69 @@ export function ForbiddenPanel({
       </div>
     </section>
   );
+}
+
+/** A record id that does not exist (404 or malformed): no action form, only a way back. */
+export function NotFoundPanel({
+  message,
+  correlationId = null,
+  back,
+}: {
+  message: string;
+  correlationId?: string | null;
+  back: { href: string; label: string };
+}) {
+  return (
+    <section
+      role="alert"
+      data-testid="state-record-not-found"
+      className="modern-card space-y-3 p-6 text-center"
+    >
+      <h2 className="font-semibold">Không tìm thấy hồ sơ (404)</h2>
+      <p className="text-sm text-(--text-secondary)">{message}</p>
+      <CorrelationId value={correlationId} />
+      <Link href={back.href} className="btn-secondary">
+        {back.label}
+      </Link>
+    </section>
+  );
+}
+
+export type RecordCheck = 'found' | 'missing' | 'unknown';
+
+/**
+ * Loads the record before its action form: `missing` shows `notFound`, while `found` and
+ * `unknown` (403, network, …) render `children`, which keep handling those answers themselves.
+ * `checkKey` names the record and session; a new key runs the check again.
+ */
+export function RecordGate({
+  checkKey,
+  check,
+  notFound,
+  children,
+}: {
+  checkKey: string;
+  check: (signal: AbortSignal) => Promise<RecordCheck>;
+  notFound: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  const [result, setResult] = useState<{ key: string; value: RecordCheck } | null>(null);
+  const checkRef = useRef(check);
+  useEffect(() => {
+    checkRef.current = check;
+  });
+  useEffect(() => {
+    const controller = new AbortController();
+    checkRef
+      .current(controller.signal)
+      .catch((): RecordCheck => 'unknown')
+      .then((value) => {
+        if (!controller.signal.aborted) setResult({ key: checkKey, value });
+      });
+    return () => controller.abort();
+  }, [checkKey]);
+  if (result?.key !== checkKey) return <LoadingPanel label="Đang tải hồ sơ" />;
+  return <>{result.value === 'missing' ? notFound : children}</>;
 }
 
 export function ErrorPanel({

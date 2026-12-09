@@ -182,9 +182,9 @@ test.describe('AC-COM-09-12: notification center states', () => {
     await page.evaluate(() => Object.assign(window, { sameDocument: true }));
     await page.locator('summary').filter({ hasText: 'Menu tài khoản' }).click();
     await page.getByRole('button', { name: 'Đăng xuất' }).click();
-    await expect(page.getByTestId('state-unauthenticated')).toBeVisible();
+    // An explicit sign-out lands on the login screen in the same document.
+    await expect(page).toHaveURL('/');
     await expect(page.getByText('Dữ liệu shop A')).toHaveCount(0);
-    await page.getByTestId('state-unauthenticated').getByRole('link').click();
     await page.getByPlaceholder('email@cuahang.vn hoặc 09xx.xxx.xxx').fill('b@example.test');
     await page.getByPlaceholder('••••••••').fill('fixture-password');
     await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();

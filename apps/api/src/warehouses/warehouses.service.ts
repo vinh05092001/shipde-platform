@@ -14,6 +14,7 @@ import {
 import { CanonicalApiException } from '../auth/auth.service';
 import { assertWithinLimit } from '../auth/shop-limits';
 import type { ActorContext } from '../rbac/rbac.dto';
+import { effectiveScopes } from '../rbac/system-owner-scope';
 import {
   CreateWarehouseDto,
   UpdateWarehouseDto,
@@ -127,7 +128,11 @@ export class WarehousesService {
   }
 
   /**
-   * Fetches the actor's live warehouse scopes from the database
+   * Fetches the actor's live warehouse scopes from the database. The system Owner (role OWNER, no
+   * custom role) is shop-wide and resolves to `*` in their own shop (FEAT-WH-01 RBAC rule "OWNER ...
+   * can access any warehouse in their merchant"); registration leaves their stored list empty. An
+   * Owner with a custom role and every other user, shop config permission or not, keep exactly their
+   * stored grants, so scoped managers stay restricted for list, read and every write.
    */
   public async getActorWarehouseScopes(actor: ActorContext): Promise<string[]> {
     if (!actor.userId) {
@@ -135,24 +140,9 @@ export class WarehousesService {
     }
     const user = await this.prisma.user.findFirst({
       where: { id: actor.userId, merchant_id: actor.merchantId },
-      select: { role: true, warehouse_scopes: true },
-    });
-    return user?.warehouse_scopes || [];
-  }
-
-  /**
-   * Scopes for the warehouse list only: the system Owner (no custom role) lists every warehouse of
-   * their own shop, as order scope treats them (FEAT-SRC-01 D22). Writes and single reads keep
-   * getActorWarehouseScopes, so shop config permission alone never bypasses scope there.
-   */
-  private async getActorListScopes(actor: ActorContext): Promise<string[]> {
-    if (!actor.userId) return [];
-    const user = await this.prisma.user.findFirst({
-      where: { id: actor.userId, merchant_id: actor.merchantId },
       select: { role: true, custom_role_id: true, warehouse_scopes: true },
     });
-    if (user?.role === 'OWNER' && !user.custom_role_id) return ['*'];
-    return user?.warehouse_scopes || [];
+    return effectiveScopes(user, user?.warehouse_scopes);
   }
 
   /**
@@ -176,7 +166,7 @@ export class WarehousesService {
     correlationId: string,
     query: WarehouseListQuery = parseListQuery({}, WAREHOUSE_LIST_POLICY)
   ) {
-    const scopes = await this.getActorListScopes(actor);
+    const scopes = await this.getActorWarehouseScopes(actor);
     if (!scopes.includes('*') && scopes.length === 0) {
       return { success: true, data: [], meta: listMeta(query, 0, correlationId) };
     }

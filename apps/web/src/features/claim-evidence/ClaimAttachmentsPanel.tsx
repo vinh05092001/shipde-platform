@@ -55,10 +55,13 @@ export function ClaimAttachmentsPanel({
   token,
   claimId,
   onSessionInvalid,
+  onForbidden,
 }: {
   token: string;
   claimId: string;
   onSessionInvalid: (correlationId: string) => void;
+  /** Told when the list read answers 403, so the case screen can hide actions it cannot take. */
+  onForbidden?: (forbidden: boolean) => void;
 }) {
   const [owner] = useState(() => screenOwner(token));
   const [state, setState] = useState<FileState>(owner ? { kind: 'loading' } : { kind: 'replaced' });
@@ -125,6 +128,18 @@ export function ClaimAttachmentsPanel({
       currentDelete.current = null;
     };
   }, [read, replaced]);
+
+  const settled =
+    state.kind === 'ready'
+      ? 'allowed'
+      : state.kind === 'failed'
+        ? state.failure.kind === 'forbidden' || state.failure.kind === 'scope_forbidden'
+          ? 'forbidden'
+          : 'allowed'
+        : null;
+  useEffect(() => {
+    if (settled) onForbidden?.(settled === 'forbidden');
+  }, [settled, onForbidden]);
 
   const navigate = (page: number) => {
     title.current?.focus();

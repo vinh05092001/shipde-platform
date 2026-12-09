@@ -579,6 +579,18 @@ async function runAdminShopsFrontendSuite() {
   );
   assert.strictEqual(filterShops([recentShop, oldShop], 'suspended', '30d', now).length, 0);
   assert.strictEqual(parseStatusFilter('bogus'), 'all');
+  assert.strictEqual(parseStatusFilter('closed'), 'closed');
+  // Lifecycle state wins over the legacy status mirror, so restricted/closed shops are counted.
+  const closedShop = { ...mockShopFromApi, id: 'm-closed', lifecycle_state: 'CLOSED' };
+  const restrictedShop = { ...mockShopFromApi, id: 'm-restricted', status: 'restricted' };
+  assert.deepStrictEqual(
+    filterShops([closedShop, restrictedShop], 'closed', 'all', now).map((s) => s.id),
+    ['m-closed']
+  );
+  assert.deepStrictEqual(
+    filterShops([closedShop, restrictedShop], 'restricted', 'all', now).map((s) => s.id),
+    ['m-restricted']
+  );
   assert.strictEqual(parsePeriodFilter('30d'), '30d');
   const filteredEmptyHtml = renderToStaticMarkup(
     React.createElement(AdminShopsView, {

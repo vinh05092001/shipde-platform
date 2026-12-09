@@ -18,10 +18,17 @@ import { useExportDialog } from './useExportDialog';
  * loading/check/download. The shared Sheet (native modal dialog) traps focus and returns it to
  * the launcher on close.
  */
-export function WarehouseExportDialog({ onClose }: { onClose: () => void }) {
+export function WarehouseExportDialog({
+  onClose,
+  onExported,
+}: {
+  onClose: () => void;
+  /** QA 09/12: refresh an export history as soon as the API returns the job. */
+  onExported?: () => void;
+}) {
   const domId = useId();
   const [filters, setFilters] = useState<WarehouseExportFilters>({ status: '', clamp: false });
-  const dialog = useExportDialog('warehouses');
+  const dialog = useExportDialog('warehouses', onExported);
   const { phase, problem, forbidden, loading, locked, refreshing, checkFailed, downloading } =
     dialog;
 

@@ -227,6 +227,12 @@ export async function openHarness(page: Page, role = 'OWNER', open = true): Prom
       },
     });
   });
+  // The invitations tab badge reads the pending count up front.
+  await page.route(`${ORIGIN}/api/v1/invitations**`, (route) =>
+    route.fulfill({
+      json: { data: [], meta: { total: 0, page: 1, limit: 1, correlation_id: 'invite-count' } },
+    })
+  );
   await page.route(`${ORIGIN}/api/v1/saved-views**`, (route) =>
     route.fulfill({
       json: { data: { items: [] }, meta: { correlation_id: 'corr-views' } },

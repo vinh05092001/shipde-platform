@@ -71,6 +71,8 @@ export const USER_ROLE_LABELS: Readonly<Record<string, string>> = {
   OPS_CSKH: 'CSKH / Vận hành',
   ACCOUNTANT: 'Kế toán',
   WAREHOUSE: 'Thủ kho',
+  // Listed on /settings/roles; not assignable as a base role through the users API.
+  FINANCE: 'Tài chính phê duyệt',
 };
 
 /** Displays a canonical Vietnamese label (or custom role name when present), never legacy STORE_MANAGER. */

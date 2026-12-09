@@ -11,6 +11,7 @@ import { RbacService } from '../rbac/rbac.service';
 import { authorizeReturn } from './return-issue-access';
 import { evidenceScopeWhere } from './return-issue-evidence';
 import { parseIssueType, returnNotFound, type ReturnIssueType } from './return-issue-input';
+import { effectiveScopes } from '../rbac/system-owner-scope';
 
 const RETURN_PERMISSIONS: readonly string[] = [
   Permission.SHIPMENT_RECEIVE_RETURN,
@@ -95,10 +96,10 @@ export class ReturnIssueService {
       throw new CanonicalApiException(403, 'FORBIDDEN', 'Bạn không có quyền ghi sự cố hàng hoàn.');
     const user = await tx.user.findFirst({
       where: { id: actor.userId, merchant_id: merchantId },
-      select: { warehouse_scopes: true, store_scopes: true },
+      select: { role: true, custom_role_id: true, warehouse_scopes: true, store_scopes: true },
     });
-    const warehouseScopes = user?.warehouse_scopes ?? [];
-    const storeScopes = user?.store_scopes ?? [];
+    const warehouseScopes = effectiveScopes(user, user?.warehouse_scopes);
+    const storeScopes = effectiveScopes(user, user?.store_scopes);
     await resolveReturnScope(
       tx as unknown as PrismaService,
       actor,

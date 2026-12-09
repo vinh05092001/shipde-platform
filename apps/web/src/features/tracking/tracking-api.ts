@@ -154,6 +154,20 @@ export function storedSessionToken(): string | null {
   }
 }
 
+/** Whether a shipment exists for this session: 404 is `missing`; 403 and other failures are unknown. */
+export async function checkShipment(
+  token: string,
+  shipmentId: string,
+  signal: AbortSignal
+): Promise<'found' | 'missing' | 'unknown'> {
+  try {
+    await fetchTracking(token, shipmentId, signal);
+    return 'found';
+  } catch (error) {
+    return error instanceof TrackingError && error.kind === 'not_found' ? 'missing' : 'unknown';
+  }
+}
+
 /**
  * GET /api/v1/shipments/{id}/tracking. Failures are decided on the status line alone, before any
  * body is read, so a 401/403/404 holds even if the body never arrives. Server text is never shown.
