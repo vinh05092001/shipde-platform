@@ -118,6 +118,10 @@ export interface LoginOtpVerifyDto {
 /** Max failed OTP verify attempts per identifier before the token is consumed (BR-AUTH-12). */
 const OTP_MAX_VERIFY_ATTEMPTS = 5;
 
+// Older challenges have no primary-method marker. Treat them as password-backed on reset.
+const PASSWORD_MFA_PURPOSE = 'MFA_LOGIN';
+const OTP_MFA_PURPOSE = 'MFA_LOGIN_OTP';
+
 // Match the audit privacy rule without depending on a module that imports AuthService.
 function mfaAuditCorrelationId(value?: string): string | null {
   return value?.length === 36 && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(value)
@@ -1279,9 +1283,10 @@ export class AuthService {
     const newPasswordHash = await hashPassword(password!);
 
     await this.prisma.$transaction(async (tx) => {
-      await tx.user.update({
+      const resetUser = await tx.user.update({
         where: { id: tokenRecord.user_id },
         data: { password_hash: newPasswordHash, updated_at: new Date() },
+        select: { merchant_id: true },
       });
 
       const { count } = await tx.passwordResetToken.updateMany({
@@ -1299,6 +1304,18 @@ export class AuthService {
         );
       }
 
+      if (resetUser.merchant_id) {
+        await tx.mfaChallenge.updateMany({
+          where: {
+            user_id: tokenRecord.user_id,
+            merchant_id: resetUser.merchant_id,
+            purpose: PASSWORD_MFA_PURPOSE,
+            consumed_at: null,
+            invalidated_at: null,
+          },
+          data: { invalidated_at: new Date() },
+        });
+      }
       await tx.deviceSession.updateMany({
         where: { user_id: tokenRecord.user_id, status: 'ACTIVE' },
         data: {
@@ -1785,7 +1802,9 @@ export class AuthService {
       : null;
 
     if (activeFactor) {
-      return this.issueMfaLoginChallenge(otpUser, activeFactor.id, correlationId);
+      return this.issueMfaLoginChallenge(otpUser, activeFactor.id, correlationId, {
+        method: 'OTP',
+      });
     }
 
     if (tokenRecord.user.role === RoleEnum.OWNER) {
@@ -1970,7 +1989,10 @@ export class AuthService {
       : null;
 
     if (activeFactor) {
-      return this.issueMfaLoginChallenge(user, activeFactor.id, correlationId);
+      return this.issueMfaLoginChallenge(user, activeFactor.id, correlationId, {
+        method: 'PASSWORD',
+        verifiedHash: user.password_hash,
+      });
     }
 
     if (user.role === RoleEnum.OWNER) {
@@ -2524,7 +2546,8 @@ export class AuthService {
   private async issueMfaLoginChallenge(
     user: { id: string; merchant_id: string | null },
     factorId: string,
-    correlationId: string
+    correlationId: string,
+    primary: { method: 'PASSWORD'; verifiedHash: string } | { method: 'OTP' }
   ) {
     const rawChallenge = 'mfa_ch_' + randomBytes(32).toString('hex');
     const challengeTtlSeconds = 300;
@@ -2540,6 +2563,9 @@ export class AuthService {
     await this.prisma.$transaction(async (tx) => {
       // Serialize challenge creation with suspension and reset, which invalidate under this lock.
       if (!(await this.lockActiveMfaUser(tx, user.id, merchantId))) throw unavailable;
+      if (primary.method === 'PASSWORD') {
+        await this.assertMfaPasswordCurrent(tx, user.id, merchantId, primary.verifiedHash);
+      }
       const factor = await tx.mfaFactor.findFirst({
         where: { ...scope, id: factorId, status: 'ACTIVE' },
         select: { id: true },
@@ -2550,7 +2576,7 @@ export class AuthService {
           ...scope,
           challenge_hash: createHash('sha256').update(rawChallenge).digest('hex'),
           login_transaction_ref: storedCorrelationId ?? randomUUID(),
-          purpose: 'MFA_LOGIN',
+          purpose: primary.method === 'PASSWORD' ? PASSWORD_MFA_PURPOSE : OTP_MFA_PURPOSE,
           expires_at: new Date(Date.now() + challengeTtlSeconds * 1000),
           correlation_id: storedCorrelationId,
         },
@@ -2564,6 +2590,25 @@ export class AuthService {
       },
       meta: { correlation_id: correlationId },
     };
+  }
+
+  private async assertMfaPasswordCurrent(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    merchantId: string,
+    verifiedHash: string
+  ) {
+    const unchangedCredential = await tx.user.findFirst({
+      where: { id: userId, merchant_id: merchantId, password_hash: verifiedHash },
+      select: { id: true },
+    });
+    if (!unchangedCredential) {
+      throw new CanonicalApiException(
+        HttpStatus.UNAUTHORIZED,
+        'INVALID_CREDENTIALS',
+        'Mật khẩu xác thực không chính xác'
+      );
+    }
   }
 
   /**
@@ -2619,17 +2664,7 @@ export class AuthService {
           'Phiên đăng nhập không hợp lệ'
         );
       }
-      const unchangedCredential = await tx.user.findFirst({
-        where: { id: userId, merchant_id: merchantId, password_hash: user.password_hash },
-        select: { id: true },
-      });
-      if (!unchangedCredential) {
-        throw new CanonicalApiException(
-          HttpStatus.UNAUTHORIZED,
-          'INVALID_CREDENTIALS',
-          'Mật khẩu xác thực không chính xác'
-        );
-      }
+      await this.assertMfaPasswordCurrent(tx, userId, merchantId, user.password_hash);
       const activeFactor = await tx.mfaFactor.findFirst({ where: { ...scope, status: 'ACTIVE' } });
       if (activeFactor) {
         throw new CanonicalApiException(
@@ -2979,7 +3014,7 @@ export class AuthService {
       });
       if (
         !binding ||
-        binding.purpose !== 'MFA_LOGIN' ||
+        (binding.purpose !== PASSWORD_MFA_PURPOSE && binding.purpose !== OTP_MFA_PURPOSE) ||
         !binding.login_transaction_ref ||
         binding.consumed_at ||
         binding.invalidated_at ||
@@ -3018,7 +3053,7 @@ export class AuthService {
       const challengeWhere = {
         ...scope,
         id: binding.id,
-        purpose: 'MFA_LOGIN',
+        purpose: binding.purpose,
         login_transaction_ref: binding.login_transaction_ref,
         consumed_at: null,
         invalidated_at: null,
