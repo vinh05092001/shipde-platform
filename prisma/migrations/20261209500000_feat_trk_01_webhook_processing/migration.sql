@@ -1,36 +1,37 @@
--- FEAT-TRK-01 processing slice: work state for stored carrier webhook deliveries. Additive only.
--- carrier_webhook_events stays append-only (its BEFORE UPDATE trigger is untouched); every
--- claim, retry and outcome is written to this side table instead.
-CREATE TABLE "carrier_webhook_processing" (
-    "event_id" UUID NOT NULL,
-    "status" VARCHAR(16) NOT NULL DEFAULT 'PENDING',
-    "attempts" INTEGER NOT NULL DEFAULT 0,
-    "next_attempt_at" TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "claim_token" UUID,
-    "last_error" VARCHAR(48),
-    "stored_events" INTEGER NOT NULL DEFAULT 0,
-    "processed_at" TIMESTAMPTZ,
-    "created_at" TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+BEGIN;
 
-    CONSTRAINT "carrier_webhook_processing_pkey" PRIMARY KEY ("event_id")
-);
+-- Old receipts and inserts from older replicas immediately become pending work.
+ALTER TABLE carrier_webhook_events
+  ADD COLUMN status varchar(16) NOT NULL DEFAULT 'PENDING',
+  ADD COLUMN attempts integer NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+  ADD COLUMN next_attempt_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  ADD COLUMN claim_token uuid,
+  ADD COLUMN processed_at timestamptz,
+  ADD COLUMN last_error varchar(48),
+  ALTER COLUMN raw_body DROP NOT NULL,
+  ADD CONSTRAINT carrier_webhook_processing_state_check CHECK (
+    (status IN ('PENDING', 'FAILED') AND processed_at IS NULL AND raw_body IS NOT NULL)
+    OR (status IN ('PROCESSED', 'UNMAPPED', 'DEAD_LETTER') AND processed_at IS NOT NULL)
+  ),
+  ADD CONSTRAINT carrier_webhook_error_code_check CHECK (last_error IS NULL OR last_error IN (
+    'NO_PAYLOAD_ADAPTER', 'NO_EFFECTIVE_VERSION', 'RAW_STATUS_NOT_MAPPED',
+    'INVALID_PAYLOAD', 'SHIPMENT_NOT_FOUND', 'PROCESSING_ERROR'
+  ));
 
-ALTER TABLE "carrier_webhook_processing" ADD CONSTRAINT "carrier_webhook_processing_event_id_fkey"
-  FOREIGN KEY ("event_id") REFERENCES "carrier_webhook_events"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+CREATE INDEX carrier_webhook_events_due_idx ON carrier_webhook_events(next_attempt_at, id)
+  WHERE status IN ('PENDING', 'FAILED');
+CREATE INDEX carrier_webhook_events_retention_idx ON carrier_webhook_events(processed_at, id)
+  WHERE processed_at IS NOT NULL AND raw_body IS NOT NULL;
 
-ALTER TABLE "carrier_webhook_processing" ADD CONSTRAINT "carrier_webhook_processing_status_check"
-  CHECK ("status" IN ('PENDING', 'FAILED', 'PROCESSED', 'UNMAPPED', 'DEAD_LETTER'));
-ALTER TABLE "carrier_webhook_processing" ADD CONSTRAINT "carrier_webhook_processing_counts_check"
-  CHECK ("attempts" >= 0 AND "stored_events" >= 0);
--- Reason codes only, never a driver message or payload text.
-ALTER TABLE "carrier_webhook_processing" ADD CONSTRAINT "carrier_webhook_processing_last_error_check"
-  CHECK ("last_error" IS NULL OR "last_error" ~ '^[A-Z][A-Z0-9_]{0,47}$');
+-- Signed evidence remains immutable. Only a terminal receipt may lose its original bytes.
+DROP TRIGGER trg_carrier_webhook_events_append_only ON carrier_webhook_events;
+CREATE TRIGGER trg_carrier_webhook_events_append_only
+  BEFORE UPDATE OF id, merchant_id, carrier_account_id, dedupe_key, provider_event_id,
+    body_sha256, signed_at, received_at, timestamp_text, sender_signature ON carrier_webhook_events
+  FOR EACH ROW EXECUTE FUNCTION carrier_webhook_events_append_only();
+CREATE TRIGGER trg_carrier_webhook_raw_body
+  BEFORE UPDATE OF raw_body ON carrier_webhook_events FOR EACH ROW
+  WHEN (OLD.processed_at IS NULL OR NEW.raw_body IS NOT NULL)
+  EXECUTE FUNCTION carrier_webhook_events_append_only();
 
--- Due work only: the processor claims from this partial index with FOR UPDATE SKIP LOCKED.
-CREATE INDEX "carrier_webhook_processing_due_idx" ON "carrier_webhook_processing"("next_attempt_at")
-  WHERE "status" IN ('PENDING', 'FAILED');
-
--- Backfill: every delivery stored before this slice is processed once, oldest first.
-INSERT INTO "carrier_webhook_processing" ("event_id", "next_attempt_at")
-SELECT "id", "received_at" FROM "carrier_webhook_events"
-ON CONFLICT ("event_id") DO NOTHING;
+COMMIT;

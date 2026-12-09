@@ -3,3 +3,5 @@ bun test ./src/carrier-accounts/carrier-vault.unit.spec.ts ./src/carrier-webhook
 bun test ./src/carrier-webhooks/carrier-webhooks-limit.supertest.spec.ts
 bun test ./src/carrier-webhooks/carrier-webhook-secret.supertest.spec.ts
 bun test ./src/carrier-webhooks/carrier-webhooks.supertest.spec.ts
+bun test ./src/carrier-webhooks/webhook-processing.unit.spec.ts
+bun test ./src/carrier-webhooks/webhook-processing.supertest.spec.ts --timeout 60000

@@ -1,4 +1,6 @@
 import { Module } from '@nestjs/common';
+import { validateConfig } from '@shipde/config';
+import { APP_CONFIG } from '../config.token';
 import { PrismaModule } from '../prisma/prisma.module';
 import { CarrierWebhookProcessor } from './webhook-processor';
 
@@ -8,7 +10,7 @@ import { CarrierWebhookProcessor } from './webhook-processor';
  */
 @Module({
   imports: [PrismaModule],
-  providers: [CarrierWebhookProcessor],
+  providers: [CarrierWebhookProcessor, { provide: APP_CONFIG, useFactory: () => validateConfig() }],
   exports: [CarrierWebhookProcessor],
 })
 export class CarrierWebhookProcessingModule {}

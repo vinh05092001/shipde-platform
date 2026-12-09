@@ -242,8 +242,7 @@ export class TrackingPoller implements OnModuleInit, OnModuleDestroy {
   /**
    * D4/D6: scans are mapped by the version in force at each (A3 D18) and appended idempotently
    * (BR-TRK-02: the (shipment, raw status, occurrence) key drops repeats, whichever channel stored
-   * them first); unmapped raw statuses are queued (D20); the shipment status follows the event
-   * that occurred last (`applyCarrierScans`, shared with webhook processing); then the schedule is
+   * them first); unmapped raw statuses are queued (D20); then the schedule is
    * written, all in one transaction. A run whose lease was taken over writes nothing and returns
    * null (D21).
    */

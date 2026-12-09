@@ -890,46 +890,19 @@ export class RateLimitService {
   }
 
   /**
-   * FEAT-TRK-01 public carrier webhook route (SECURITY-NFR "rate limit ... webhook routes"), first
-   * of two budgets: a coarse per-client-IP flood brake consumed atomically before signature
-   * verification or any database lookup. Carriers push for many shops from a few IPs in bursts, so
-   * it is sized well above one carrier's normal rate (D12); the real budget is per verified account
-   * (`checkCarrierWebhookAccountLimit`). No account ID or request data enters the key; fails
-   * closed like every other consume when Redis is configured but unusable.
+   * FEAT-TRK-01 Slice A2a public carrier webhook route (SECURITY-NFR "rate limit ... webhook routes"):
+   * per client IP, at most 120 deliveries per 60 seconds across all account IDs, consumed atomically
+   * before signature verification or any database lookup. No account ID or request data enters the
+   * key; fails closed like every other consume when Redis is configured but unusable.
    */
   async checkCarrierWebhookLimit(ip: string): Promise<RateLimitResult> {
     const safeIp = ip && ip.trim() ? ip.trim() : 'unknown';
-    const { limit, windowSeconds } = CARRIER_WEBHOOK_LIMITS.perIp;
-    const consume = await this.consumeAttemptKey(
-      `ratelimit:carrier:webhook:ip:${safeIp}`,
-      limit,
-      windowSeconds
-    );
+    const consume = await this.consumeAttemptKey(`ratelimit:carrier:webhook:ip:${safeIp}`, 120, 60);
     if (consume.allowed) return { allowed: true };
     return {
       allowed: false,
       retryAfterSeconds: consume.retryAfterSeconds,
       reason: 'Quá nhiều yêu cầu webhook từ địa chỉ IP này. Vui lòng thử lại sau.',
-    };
-  }
-
-  /**
-   * FEAT-TRK-01 D12, second budget: per carrier account, consumed only after the delivery's HMAC
-   * signature verified (no database read happens before either check). An unsigned or forged
-   * request therefore never spends an account's budget, and one busy shop never throttles another.
-   */
-  async checkCarrierWebhookAccountLimit(accountId: string): Promise<RateLimitResult> {
-    const { limit, windowSeconds } = CARRIER_WEBHOOK_LIMITS.perAccount;
-    const consume = await this.consumeAttemptKey(
-      `ratelimit:carrier:webhook:account:${accountId}`,
-      limit,
-      windowSeconds
-    );
-    if (consume.allowed) return { allowed: true };
-    return {
-      allowed: false,
-      retryAfterSeconds: consume.retryAfterSeconds,
-      reason: 'Quá nhiều webhook cho tài khoản vận chuyển này. Vui lòng thử lại sau.',
     };
   }
 

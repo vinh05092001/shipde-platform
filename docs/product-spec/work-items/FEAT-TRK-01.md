@@ -6,16 +6,16 @@
 |---|---|
 | Work Item ID | `FEAT-TRK-01` |
 | Feature ID | `FEAT-TRK-01` |
-| Status | `IN_PROGRESS` |
+| Status | `READY_FOR_CODEX` |
 | Delivery order | 64, S05, Tracking, recipient and exceptions |
 | Dependencies | Registered prerequisite `TASK-FOUND-04` (MERGED). A1 also uses the merged `FEAT-CAR-02` carrier account rows and `CarrierVault`. It does not depend on shipments (`FEAT-SHP-*`) or canonical mapping (`FEAT-TRK-03`). |
-| Assigned author | Codex (Slice B handover from AGY02); `GEMINI` (Slices A2a, A2b API); `CLAUDE` (Slice A1) |
+| Assigned author | Codex (Slice C, operator-assigned local implementation); Codex (Slice B handover from AGY02); `GEMINI` (Slices A2a, A2b API); `CLAUDE` (Slice A1) |
 | Difficulty | `L4` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. The route is public. A forged or replayed delivery could later move a shipment's state or a COD outcome, and a lost or rewritten delivery removes the evidence a claim needs. |
-| Allowed paths | Slice B: `apps/web/src/app/settings/carriers/page.tsx`, `apps/web/src/features/carriers/accounts/CarrierAccountsPanel.tsx`, `apps/web/src/features/carriers/webhook-secret/**`, `apps/web/src/tests/carrier-webhook-secret.test.ts`, `apps/web/e2e/carrier-webhook-secret.interactions.spec.ts`, this Work Item and its trace/register rows. Prior slices: `apps/api/src/carrier-webhooks/**`, `apps/api/src/auth/rate-limit.service.ts`, `apps/api/test-manifest/360-carrier-webhooks.txt`, `apps/api/src/carrier-accounts/carrier-vault.ts` (webhook secret derivation), `apps/api/src/carrier-accounts/carrier-vault.unit.spec.ts`, `apps/api/src/body-parsers.ts`, `apps/api/src/app.module.ts`, `apps/api/package.json`, `prisma/schema.prisma`, `prisma/migrations/20261206410000_feat_trk_01_carrier_webhook_events/**`, `prisma/migrations/20261206411000_feat_trk_01_webhook_verification_headers/migration.sql`, `prisma/migrations/20261207005000_feat_trk_01_webhook_secret_rotation/migration.sql`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its traceability row. |
-| Reviewer | Independent high-tier cross-family reviewer of the exact Slice B head |
-| Branch | `feat/feat-trk-01-b-webhook-secret-ui` |
+| Allowed paths | Slice C scope is listed below. Slice B: `apps/web/src/app/settings/carriers/page.tsx`, `apps/web/src/features/carriers/accounts/CarrierAccountsPanel.tsx`, `apps/web/src/features/carriers/webhook-secret/**`, `apps/web/src/tests/carrier-webhook-secret.test.ts`, `apps/web/e2e/carrier-webhook-secret.interactions.spec.ts`, this Work Item and its trace/register rows. Prior slices: `apps/api/src/carrier-webhooks/**`, `apps/api/src/auth/rate-limit.service.ts`, `apps/api/test-manifest/360-carrier-webhooks.txt`, `apps/api/src/carrier-accounts/carrier-vault.ts` (webhook secret derivation), `apps/api/src/carrier-accounts/carrier-vault.unit.spec.ts`, `apps/api/src/body-parsers.ts`, `apps/api/src/app.module.ts`, `apps/api/package.json`, `prisma/schema.prisma`, `prisma/migrations/20261206410000_feat_trk_01_carrier_webhook_events/**`, `prisma/migrations/20261206411000_feat_trk_01_webhook_verification_headers/migration.sql`, `prisma/migrations/20261207005000_feat_trk_01_webhook_secret_rotation/migration.sql`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`, `packages/contracts/src/index.ts`, this Work Item, its register row and its traceability row. |
+| Reviewer | Independent high-tier cross-family reviewer of the exact Slice C head |
+| Branch | `fix/feat-trk-01-webhook-processor-0912` |
 | Pull Request | Slice B owner UI [#1184](https://github.com/vinh05092001/shipde-platform/pull/1184) merged at `0dd6f26cbca1274445c083d463445d86dafe90d0`. Slice A2b API #1160 merged at `e0f78d68024393c7e7deeb210787b243b79ec2cf`. |
 
 ## Business outcome
@@ -210,6 +210,40 @@ git diff --check
 - [ ] Independent cross-family reviewer records an exact-head verdict.
 - [ ] Record READY-to-merge time, repair rounds and cleanup in the PR receipt.
 
-## Residual limitations
+## Slice B residual limitations at handoff
 
 Slice B uses the merged A2b endpoints. Browser acceptance uses synthetic API responses. The signature format is Ship Dễ's own; GHN, GHTK, J&T and Viettel Post callbacks need adapter slices to verify their formats. Events are not yet linked to shipments or mapped to canonical status. Deleting an account or shop cascades to its ledger and rotation receipt rows, and the retention policy for raw payloads is not set yet. Native PostgreSQL execution of `carrier-webhooks.supertest.spec.ts` (including the new AC-TRK-01-07 PG subtest and forward migration check) requires an injected isolated `DATABASE_URL` in CI / isolated PG gate (D7).
+
+## Slice C — Process stored carrier deliveries
+
+The 09/12 architecture review found that accepted deliveries stopped at the inbox. This slice connects signed receipts to UC-TRK-01 and BR-TRK-01/02 using FEAT-TRK-03 mapping versions and the FEAT-TRK-02 scan writer. The operator authorized local implementation on merged checkout `39bf9466f`, based on main `0c9bf4501`.
+
+**Allowed paths** include `apps/api/src/carrier-webhooks/**`, `apps/api/src/tracking-poll/{apply-scans,tracking-poller}.ts`, `apps/api/src/app.module.ts`, `apps/api/test-manifest/360-carrier-webhooks.txt`, `prisma/schema.prisma`, `prisma/migrations/20261209500000_feat_trk_01_webhook_processing/migration.sql`, `packages/config/src/index.ts`, `.env.example`, `infra/prod/README.md`, this Work Item and its register, catalog and traceability rows. The WIP edit to `apps/api/src/auth/rate-limit.service.ts` is restored to main.
+
+### Decisions
+
+12. **D12 — Claim and retry.** Old and new receipts default to PENDING. Each API replica ticks every two seconds, claims one due receipt at a time with `FOR UPDATE SKIP LOCKED` and stops admitting work after 100 receipts or five seconds. A 60-second lease recovers abandoned work. A token check under row lock fences both success and failure writes. Transient database failures and missing waybills retry from 30 seconds with exponential backoff capped at one hour. The eighth failed attempt is terminal. Only fixed reason codes reach the receipt.
+13. **D13 — Carrier input and ownership.** Use the account and merchant on the verified receipt. Match the waybill under both IDs and the carrier code. GHN uses `OrderCode/Status/Time`. GHTK uses `label_id/status_id/action_time`, with explicit offsets or Vietnam local time for unzoned SQL-format timestamps. These are fixture-tested adapters behind the existing signed JSON route. J&T and Viettel Post produce `NO_PAYLOAD_ADAPTER`. A missing mapping produces the poller's unmapped-queue entry and a terminal UNMAPPED receipt. Malformed input ends with INVALID_PAYLOAD.
+14. **D14 — Apply and order.** Both channels use the mapping version at occurrence time, the same unique shipment/scan key and the same unmapped queue. Under a shipment lock the webhook projects the latest event by occurrence, receipt and ID, even if polling already stored the scan. Status changes bump the shipment version and record the first delivery timestamp. The receipt outcome and event writes commit together. The poller retains FEAT-TRK-02 scheduling and ledger-only writes.
+15. **D15 — Expire original bytes.** The worker nulls terminal receipt bodies in batches of up to 100 after `CARRIER_WEBHOOK_RETENTION_DAYS` (1–3650, default 30) from completion. Signed receipt metadata, the hash and unique key remain immutable, so a later replay still returns its original receipt or a hash conflict. Per-account rate budgeting is deferred to a separate change. #1400 owns rate-limit changes.
+
+### Acceptance criteria
+
+| ID | Scenario | Observable outcome | Evidence |
+|---|---|---|---|
+| AC-TRK-01-09 | Two workers encounter a locked receipt and concurrent deliveries | The other due receipt proceeds, the released receipt is applied once and duplicate scans retain one event. | PostgreSQL HTTP processor spec |
+| AC-TRK-01-10 | Poll first, then deliver a duplicate scan, a newer status and an older callback | Both channels use the same mapping and scan identity. The recorded shipment reflects the latest occurrence and only real changes increase its version. | Parser/mapping unit and PostgreSQL HTTP processor specs |
+| AC-TRK-01-11 | Unsupported carrier, invalid body, unknown status, foreign waybill or interrupted write | The worker records a code, rolls back partial event writes and retries eligible failures with capped attempts. | Policy unit and PostgreSQL HTTP processor specs |
+| AC-TRK-01-12 | A completed receipt exceeds configured retention | The worker clears its bytes, keeps recent bodies and still distinguishes a replay from conflicting bytes. | PostgreSQL HTTP processor spec |
+
+### Verification
+
+The initial parser regression run against the WIP produced two failures and one pass. The WIP rejected a GHTK local timestamp and accepted a numeric GHN status. The corrected readers pass both cases. The acceptance commands are in `apps/api/test-manifest/360-carrier-webhooks.txt` and the polling regressions in `apps/api/test-manifest/740-tracking-poll.txt`.
+
+| Local check | Result |
+|---|---|
+| `bunx prisma generate` and `bunx prisma migrate deploy` against an isolated PostgreSQL 16 instance | Passed. A separate application of the forward migration to a populated legacy inbox preserved the body and made the receipt immediately due with zero attempts. |
+| `bun test ./src/carrier-webhooks/webhook-processing.unit.spec.ts` and `webhook-processing.supertest.spec.ts` from `apps/api` | 4 unit tests and 1 signed HTTP/PostgreSQL test passed. The database test also forces a status write to fail after event insertion and verifies rollback, retry, and one committed event. |
+| Existing webhook and tracking-poll suites | 17 vault/receiver/secret tests, 1 PostgreSQL ingestion suite, all 32 polling unit tests and 6 PostgreSQL polling tests passed. Carrier calls used fixtures. |
+| Both API `tsgo --noEmit` projects, API `oxlint`, `bun scripts/verify-formatting.ts`, `python docs/product-spec/scripts/validate_docs.py` and strict Work Item validation | Passed. |
+| `git diff --check` and `bun scripts/verify-secrets.ts` | Passed. The native scanner reported zero findings. |

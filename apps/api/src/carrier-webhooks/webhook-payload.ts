@@ -25,8 +25,13 @@ function field(value: unknown, key: string): unknown {
 }
 
 /** `shipments.tracking_code` is stored upper-case without whitespace. */
-export function normalizeTrackingCode(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
+function normalizeTrackingCode(value: unknown): string | null {
+  if (
+    typeof value !== 'string' ||
+    /[\u0000-\u001f\u007f-\u009f]/.test(value) ||
+    /[\uD800-\uDFFF]/u.test(value)
+  )
+    return null;
   const code = value.replace(/\s+/g, '').toUpperCase();
   return code.length >= 1 && code.length <= MAX_TRACKING_CODE ? code : null;
 }
@@ -40,7 +45,7 @@ function rawStatus(value: unknown): string | null {
 
 function scans(code: unknown, status: unknown, at: unknown): ParsedWebhook {
   const trackingCode = normalizeTrackingCode(code);
-  const raw = rawStatus(status);
+  const raw = typeof status === 'string' ? status : null;
   const occurred_at = typeof at === 'string' ? rfc3339(at) : null;
   if (!trackingCode || raw === null || !occurred_at) return { kind: 'INVALID_PAYLOAD' };
   return { kind: 'SCANS', trackingCode, events: [{ raw_status: raw, occurred_at }] };
@@ -49,18 +54,20 @@ function scans(code: unknown, status: unknown, at: unknown): ParsedWebhook {
 /**
  * Per-carrier callback readers. GHN posts `OrderCode`, `Status` (the same raw values its order
  * detail `log` carries) and `Time` (RFC 3339). GHTK posts `label_id`, numeric `status_id` and
- * `action_time` (RFC 3339 with offset). Any other carrier has no reader yet.
+ * `action_time` (an explicit offset or Vietnam local wall time). Any other carrier has no reader yet.
  */
 const READERS: Partial<Record<CarrierCodeEnum, (body: unknown) => ParsedWebhook>> = {
   GHN: (body) => scans(field(body, 'OrderCode'), field(body, 'Status'), field(body, 'Time')),
-  GHTK: (body) =>
-    scans(field(body, 'label_id'), field(body, 'status_id'), field(body, 'action_time')),
+  GHTK: (body) => {
+    const time = field(body, 'action_time');
+    // Unzoned GHTK action times are Vietnam local time.
+    const at =
+      typeof time === 'string' && /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(time)
+        ? time.replace(' ', 'T') + '+07:00'
+        : time;
+    return scans(field(body, 'label_id'), rawStatus(field(body, 'status_id')), at);
+  },
 };
-
-/** Whether stored deliveries of this carrier can be turned into scans. */
-export function hasPayloadAdapter(carrier: CarrierCodeEnum): boolean {
-  return Object.hasOwn(READERS, carrier);
-}
 
 /**
  * Reads one stored delivery. The bytes were checked as a UTF-8 JSON object at ingest, but are read

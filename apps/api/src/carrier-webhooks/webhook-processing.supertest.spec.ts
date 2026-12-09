@@ -1,0 +1,223 @@
+import 'reflect-metadata';
+import assert from 'node:assert/strict';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { test } from 'node:test';
+import { Test } from '@nestjs/testing';
+import request from 'supertest';
+
+const injectedUrl = process.env.DATABASE_URL?.trim();
+test('signed callbacks share the polling ledger, survive competing claims and expire only the bytes', async (t) => {
+  const url =
+    injectedUrl ||
+    (process.env.GITHUB_ACTIONS === 'true'
+      ? 'postgresql://postgres:postgres@localhost:5433/shipde_dev?schema=public'
+      : undefined);
+  assert.ok(
+    url && URL.canParse(url) && /^postgres(?:ql)?:$/.test(new URL(url).protocol),
+    '[FAIL_CLOSED] Inject DATABASE_URL for a test database'
+  );
+  const { PrismaService } = await import('../prisma/prisma.service');
+  const { CarrierVault } = await import('../carrier-accounts/carrier-vault');
+  const { RateLimitService } = await import('../auth/rate-limit.service');
+  const { CarrierWebhooksController } = await import('./carrier-webhooks.controller');
+  const { CarrierWebhooksService } = await import('./carrier-webhooks.service');
+  const { CarrierWebhookProcessor } = await import('./webhook-processor');
+  const { registerWebhookBodyReader } = await import('./webhook-body-reader');
+  const { sign, EVENT_ID_HEADER, TIMESTAMP_HEADER, SIGNATURE_HEADER } = await import(
+    './webhook-signature'
+  );
+  const { poller } = await import('../tracking-poll/tracking-poll.support.spec');
+  const db = new PrismaService({ datasourceUrl: url });
+  const vault = new CarrierVault(randomBytes(32));
+  const module = await Test.createTestingModule({
+    controllers: [CarrierWebhooksController],
+    providers: [
+      CarrierWebhooksService,
+      { provide: PrismaService, useValue: db },
+      { provide: CarrierVault, useValue: vault },
+      { provide: RateLimitService, useValue: new RateLimitService() },
+    ],
+  }).compile();
+  const app = module.createNestApplication();
+  registerWebhookBodyReader(app);
+  await app.init();
+  const shop = randomUUID();
+  const foreign = randomUUID();
+  const unknownStatus = 'unknown-' + randomUUID();
+  t.after(async () => {
+    try {
+      await db.merchant.deleteMany({ where: { id: { in: [shop, foreign] } } });
+      await db.trackingUnmappedStatus.deleteMany({
+        where: { carrier_code: 'GHN', raw_status: unknownStatus },
+      });
+    } finally {
+      await app.close();
+    }
+  });
+  await db.merchant.createMany({
+    data: [shop, foreign].map((id) => ({ id, code: id, name: 'Fixture' })),
+  });
+  const account = async (merchant_id: string) =>
+    db.carrierAccount.create({
+      data: {
+        merchant_id,
+        status: 'ACTIVE',
+        carrier_code: 'GHN',
+        label: randomUUID(),
+        encrypted_credentials: '-',
+      },
+    });
+  const own = await account(shop);
+  const other = await account(foreign);
+  const order = await db.order.create({
+    data: {
+      merchant_id: shop,
+      order_code: randomUUID(),
+      recipient_name: 'Fixture',
+      recipient_phone: '0000000000',
+      recipient_province: 'Fixture',
+      recipient_address: 'Fixture',
+      created_at: new Date(),
+    },
+  });
+  const shipment = await db.shipment.create({
+    data: {
+      merchant_id: shop,
+      order_id: order.id,
+      order_code: order.order_code,
+      carrier_code: 'GHN',
+      carrier_account_id: own.id,
+      tracking_code: randomUUID().toUpperCase(),
+      current_status: 'PICKING',
+    },
+  });
+  const when = new Date(Date.now() - 60000);
+  const send = (status: string, id = randomUUID(), acct = own.id, at = when) => {
+    const body = JSON.stringify({
+      OrderCode: shipment.tracking_code,
+      Status: status,
+      Time: at.toISOString(),
+    });
+    const timestamp = String(Math.floor(Date.now() / 1000));
+    return request(app.getHttpServer())
+      .post('/api/v1/carrier-webhooks/' + acct)
+      .set('Content-Type', 'application/json')
+      .set(EVENT_ID_HEADER, id)
+      .set(TIMESTAMP_HEADER, timestamp)
+      .set(
+        SIGNATURE_HEADER,
+        'v1=' + sign(vault.webhookSecret(acct), timestamp, id, Buffer.from(body))
+      )
+      .send(body);
+  };
+  const worker = new CarrierWebhookProcessor(db, { CARRIER_WEBHOOK_RETENTION_DAYS: 2 });
+  const replica = new CarrierWebhookProcessor(db, { CARRIER_WEBHOOK_RETENTION_DAYS: 2 });
+  const row = (id: string) => db.carrierWebhookEvent.findUniqueOrThrow({ where: { id } });
+  const current = () => db.shipment.findUniqueOrThrow({ where: { id: shipment.id } });
+  const events = () =>
+    db.shipmentEvent.findMany({
+      where: { shipment_id: shipment.id },
+      orderBy: { occurred_at: 'asc' },
+    });
+
+  // The real poller writes the first occurrence using a deterministic carrier source.
+  const polling = poller(
+    {
+      carriers: ['GHN'],
+      track: async () => ({
+        kind: 'EVENTS',
+        events: [{ raw_status: 'transporting', occurred_at: when }],
+      }),
+    },
+    db
+  ).poller;
+  assert.equal((await polling.run({ merchantId: shop })).stored, 1);
+  assert.equal((await current()).current_status, 'PICKING');
+  const key = randomUUID();
+  const accepted = await send('transporting', key).expect(202);
+  const id: string = accepted.body.data.event_id;
+  const unknown = (await send(unknownStatus).expect(202)).body.data.event_id;
+  await db.$transaction(
+    async (tx) => {
+      await tx.$queryRaw`SELECT id FROM carrier_webhook_events WHERE id = ${id}::uuid FOR UPDATE`;
+      await worker.run();
+      assert.equal((await row(id)).attempts, 0);
+      assert.equal((await row(unknown)).last_error, 'RAW_STATUS_NOT_MAPPED');
+    },
+    { timeout: 30000 }
+  );
+  await Promise.all([worker.run(), replica.run()]);
+  assert.equal((await row(id)).attempts, 1);
+  assert.equal((await row(id)).status, 'PROCESSED');
+  assert.equal((await current()).current_status, 'IN_TRANSIT');
+  assert.deepEqual(
+    (await events()).map((e) => [e.source, e.normalized_status]),
+    [['POLLING', 'IN_TRANSIT']]
+  );
+
+  const delivered = new Date(when.getTime() + 1000);
+  await send('delivered', randomUUID(), own.id, delivered).expect(202);
+  await send('delivered', randomUUID(), own.id, delivered).expect(202);
+  await Promise.all([worker.run(), replica.run()]);
+  await send('picked', randomUUID(), own.id, new Date(when.getTime() - 1000)).expect(202);
+  const otherId = (await send('returned', randomUUID(), other.id).expect(202)).body.data.event_id;
+  await worker.run();
+  const latest = await current();
+  assert.equal(latest.current_status, 'DELIVERED');
+  assert.deepEqual(latest.delivered_at, delivered);
+  assert.equal(latest.version, shipment.version + 2);
+  assert.deepEqual(
+    (await events()).map((e) => [e.source, e.raw_status]),
+    [
+      ['WEBHOOK', 'picked'],
+      ['POLLING', 'transporting'],
+      ['WEBHOOK', 'delivered'],
+    ]
+  );
+  const retry = await row(otherId);
+  assert.equal(retry.last_error, 'SHIPMENT_NOT_FOUND');
+  assert.equal(retry.status, 'FAILED');
+  assert.ok(retry.next_attempt_at > new Date());
+  assert.equal(retry.processed_at, null);
+  await db.carrierWebhookEvent.update({
+    where: { id: otherId },
+    data: { attempts: 7, next_attempt_at: new Date(0) },
+  });
+  await worker.run();
+  assert.equal((await row(otherId)).status, 'DEAD_LETTER');
+  assert.equal((await row(otherId)).attempts, 8);
+
+  // Fail the projection after createMany succeeds. The event must roll back with it.
+  const returnedId = (
+    await send('returned', randomUUID(), own.id, new Date(when.getTime() + 2000)).expect(202)
+  ).body.data.event_id;
+  await db.shipment.update({ where: { id: shipment.id }, data: { version: 2147483647 } });
+  await worker.run();
+  const rolledBack = await row(returnedId);
+  assert.equal(rolledBack.last_error, 'PROCESSING_ERROR');
+  assert.equal(rolledBack.status, 'FAILED');
+  assert.equal((await events()).length, 3);
+  assert.equal((await current()).current_status, 'DELIVERED');
+  await db.shipment.update({ where: { id: shipment.id }, data: { version: latest.version } });
+  await db.carrierWebhookEvent.update({
+    where: { id: returnedId },
+    data: { next_attempt_at: new Date(0) },
+  });
+  await worker.run();
+  assert.equal((await row(returnedId)).status, 'PROCESSED');
+  assert.equal((await row(returnedId)).attempts, 2);
+  assert.equal((await events()).length, 4);
+  assert.equal((await current()).current_status, 'RETURNED');
+
+  await db.carrierWebhookEvent.update({
+    where: { id },
+    data: { processed_at: new Date(Date.now() - 3 * 86400000) },
+  });
+  await worker.run();
+  assert.equal((await row(id)).raw_body, null);
+  assert.ok((await row(unknown)).raw_body);
+  const replay = await send('transporting', key).expect(200);
+  assert.equal(replay.body.data.event_id, id);
+  await send('returned', key).expect(409);
+  assert.equal((await row(id)).attempts, 1);
+});
