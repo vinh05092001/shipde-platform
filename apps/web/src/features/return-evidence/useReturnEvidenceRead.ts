@@ -120,6 +120,23 @@ type PendingSelectionPlan =
       id: string;
     };
 
+/** Address parameter that keeps the applied list filter across reload, Back and Forward. */
+export const EVIDENCE_FILTER_PARAM = 'return_ref';
+
+/** Reads the applied filter from the address; an invalid code falls back to the full list. */
+export function readEvidenceFilter(search: string): string {
+  const value = (new URLSearchParams(search).get(EVIDENCE_FILTER_PARAM) ?? '').trim();
+  return value && !returnRefProblem(value) ? value : '';
+}
+
+/** Records an applied filter as one history entry, keeping every unrelated parameter. */
+function recordEvidenceFilter(value: string) {
+  const url = new URL(window.location.href);
+  if (value) url.searchParams.set(EVIDENCE_FILTER_PARAM, value);
+  else url.searchParams.delete(EVIDENCE_FILTER_PARAM);
+  if (url.href !== window.location.href) window.history.pushState(null, '', url);
+}
+
 function liveToken(): string | null {
   if (typeof window === 'undefined') return null;
   try {
@@ -134,8 +151,11 @@ export function useReturnEvidenceRead(
   onSignedOut: () => void,
   canQuarantine: boolean
 ) {
-  const [filterInput, setFilterInput] = useState('');
-  const [appliedFilter, setAppliedFilter] = useState('');
+  // The list mounts only in the browser, after the access check, so the address is final here.
+  const [filterInput, setFilterInput] = useState(() =>
+    typeof window === 'undefined' ? '' : readEvidenceFilter(window.location.search)
+  );
+  const [appliedFilter, setAppliedFilter] = useState(filterInput);
   const [filterProblem, setFilterProblem] = useState<EvidenceProblem | null>(null);
   const [page, setPage] = useState(1);
   const [reloadNonce, setReloadNonce] = useState(0);
@@ -419,6 +439,7 @@ export function useReturnEvidenceRead(
       }
       setFilterProblem(null);
       setFilterInput(value);
+      recordEvidenceFilter(value);
       beginListTransition(1);
       setPage(1);
       if (value === appliedFilter && page === 1) {
@@ -433,6 +454,7 @@ export function useReturnEvidenceRead(
   const clearFilter = useCallback(() => {
     setFilterInput('');
     setFilterProblem(null);
+    recordEvidenceFilter('');
     beginListTransition(1);
     setPage(1);
     if (appliedFilter === '' && page === 1) {
@@ -441,6 +463,21 @@ export function useReturnEvidenceRead(
       setAppliedFilter('');
     }
   }, [appliedFilter, page, beginListTransition]);
+
+  // Browser Back and Forward restore the filter recorded in the address, from the first page.
+  useEffect(() => {
+    const restore = () => {
+      const next = readEvidenceFilter(window.location.search);
+      setFilterInput(next);
+      setFilterProblem(null);
+      if (next === appliedFilter) return;
+      beginListTransition(1);
+      setPage(1);
+      setAppliedFilter(next);
+    };
+    window.addEventListener('popstate', restore);
+    return () => window.removeEventListener('popstate', restore);
+  }, [appliedFilter, beginListTransition]);
 
   const reload = useCallback(() => {
     beginListTransition(page);
