@@ -123,3 +123,7 @@ The `Tracking poll run` structured log reports `claimed`, `polled` (actual call 
 ### Carrier webhook payload retention
 
 Set `CARRIER_WEBHOOK_RETENTION_DAYS` in the API environment to retain completed webhook bodies for 1–3650 days. The default is 30. Each processor tick removes expired bytes in a bounded batch. Receipt hashes, verification headers and deduplication keys remain available after expiry.
+
+## Backup, recovery and key custody
+
+Self-hosted PostgreSQL PITR, the offsite object copy, backup alerting and key custody live in [`recovery/`](recovery/README.md). For a new server, follow the [server setup checklist](recovery/SERVER-SETUP-CHECKLIST.md) in order. Add `CARRIER_VAULT_KEY` to the API and worker secrets above (64 hex characters; without it, carrier credentials cannot be stored). Keep the three copies of every key described in [KEY-CUSTODY.md](recovery/KEY-CUSTODY.md).
