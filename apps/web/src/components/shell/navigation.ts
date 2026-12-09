@@ -23,6 +23,7 @@ import {
   Scale,
   ScrollText,
 } from 'lucide-react';
+import type { ShopCapabilityId } from '@shipde/contracts';
 
 export interface NavTarget {
   id: string;
@@ -33,6 +34,8 @@ export interface NavTarget {
   permissions: readonly string[];
   /** Shown by profile role instead of permission. The API still decides access. */
   audience?: 'member' | 'OWNER' | 'PLATFORM_ADMIN';
+  /** FEAT-ADM-06: hidden when the shop's capability is explicitly off. The API still decides. */
+  capability?: ShopCapabilityId;
 }
 
 // Existing console tab destinations and canonical implemented settings routes.
@@ -102,6 +105,7 @@ const targets: NavTarget[] = [
     group: 'Đơn hàng',
     icon: FileText,
     permissions: ['order:view_create'],
+    capability: 'BULK_IMPORT',
   },
   {
     id: 'order-validate',
@@ -174,6 +178,15 @@ const targets: NavTarget[] = [
     group: 'Vận hành giao hàng',
     icon: TrendingUp,
     permissions: ['shipment:track_exceptions'],
+  },
+  {
+    id: 'carrier-performance',
+    label: 'Hiệu suất hãng vận chuyển',
+    href: '/reports',
+    group: 'Vận hành giao hàng',
+    icon: TrendingUp,
+    permissions: ['shipment:track_exceptions'],
+    capability: 'CARRIER_PERFORMANCE_READ',
   },
   {
     id: 'returns',
@@ -288,6 +301,15 @@ const targets: NavTarget[] = [
     permissions: ['reconciliation:run_review_audit'],
   },
   {
+    id: 'bank-statements',
+    label: 'Sao kê & đối soát ngân hàng',
+    href: '/reconciliation/bank-statements',
+    group: 'Đối soát',
+    icon: Banknote,
+    permissions: ['reconciliation:import_settlement_bank', 'reconciliation:allocate_bank_receipt'],
+    capability: 'COD_BANK_RECONCILIATION',
+  },
+  {
     id: 'billing-events',
     label: 'Lịch sử phát sinh cước',
     href: '/reconciliation/billing/events',
@@ -358,6 +380,7 @@ const targets: NavTarget[] = [
     group: 'Cấu hình',
     icon: FileText,
     permissions: ['iam:shop_config'],
+    capability: 'BULK_IMPORT',
   },
   {
     id: 'exports',
@@ -366,6 +389,7 @@ const targets: NavTarget[] = [
     group: 'Cấu hình',
     icon: FileText,
     permissions: ['iam:manage_users', 'iam:shop_config', 'audit:view'],
+    capability: 'DATA_EXPORT',
   },
   {
     id: 'carriers',
@@ -414,6 +438,7 @@ const targets: NavTarget[] = [
     group: 'Cấu hình',
     icon: Route,
     permissions: ['shipment:quote_carrier', 'iam:shop_config'],
+    capability: 'AUTO_ROUTING',
   },
   {
     id: 'recommendation-weights',
@@ -516,13 +541,20 @@ const targets: NavTarget[] = [
  * `role` comes from the loaded profile. A member with no permission keeps the empty menu and opens the
  * notification center from the account menu (`personalTargets`).
  */
-export function getNavigation(permissions: readonly string[], role?: string): NavTarget[] {
+export function getNavigation(
+  permissions: readonly string[],
+  role?: string,
+  capabilities?: Partial<Record<ShopCapabilityId, boolean>> | null
+): NavTarget[] {
   if (role === 'PLATFORM_ADMIN') return targets.filter((t) => t.audience === role);
   if (!targets.some((t) => t.permissions.some((p) => permissions.includes(p)))) return [];
-  return targets.filter((t) =>
-    t.audience
-      ? t.audience === role || (t.audience === 'member' && !!role)
-      : t.permissions.some((p) => permissions.includes(p))
+  return targets.filter(
+    (t) =>
+      // Only an explicit `false` hides an entry; unknown capabilities show everything.
+      !(t.capability && capabilities?.[t.capability] === false) &&
+      (t.audience
+        ? t.audience === role || (t.audience === 'member' && !!role)
+        : t.permissions.some((p) => permissions.includes(p)))
   );
 }
 

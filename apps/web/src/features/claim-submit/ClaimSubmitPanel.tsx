@@ -7,6 +7,7 @@ import { formatVietnamTime } from '../exceptions/timestamp';
 import type { SubmitOutcome } from './submit-claim-api';
 import { submitView } from './submit-view';
 import { useClaimSubmit } from './useClaimSubmit';
+import { useCapability } from '../shop-entitlements/shop-entitlements';
 
 const TITLE = 'Xác nhận gửi khiếu nại';
 const CLOSED = Symbol('closed');
@@ -34,6 +35,8 @@ export function ClaimSubmitPanel({
   const [attested, setAttested] = useState(false);
   const [missing, setMissing] = useState(false);
   const { outcome, sending } = submit;
+  // FEAT-ADM-06: reading the claim stays allowed; only a new submission is hidden.
+  const claimsOn = useCapability('CLAIMS');
   const open = openedWith !== CLOSED && (sending || (openedWith === outcome && view.canConfirm));
 
   const close = () => {
@@ -79,8 +82,13 @@ export function ClaimSubmitPanel({
           <CorrelationId value={outcome.correlationId} />
         </div>
       )}
+      {!claimsOn && view.canConfirm && (
+        <p data-testid="claim-submit-disabled" className="text-(--text-secondary)">
+          Gửi khiếu nại chưa được mở cho cửa hàng. Liên hệ quản trị nền tảng để mở tính năng.
+        </p>
+      )}
       <div className="flex flex-wrap gap-2">
-        {view.canConfirm && (
+        {claimsOn && view.canConfirm && (
           <button type="button" className="btn-primary" onClick={() => setOpenedWith(outcome)}>
             Gửi khiếu nại
           </button>
