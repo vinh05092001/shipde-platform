@@ -19,8 +19,11 @@ const states = {
   GRACE: 'Đang trong thời gian ân hạn. Hãy gia hạn gói.',
   EXPIRED: 'Gói đã hết hạn. Hãy chọn kỳ mới.',
 };
+const checkingText =
+  'Đã đến hạn chuyển khoản. Đang kiểm tra kết quả giao dịch. Nếu bạn đã chuyển khoản, đừng chuyển lại; vui lòng chờ.';
 const outcomes = {
   PENDING: 'Đang chờ thanh toán',
+  CHECKING: checkingText,
   PAID: 'Đã nhận thanh toán và gia hạn gói.',
   MISMATCH: 'Số tiền chưa khớp. Vui lòng liên hệ bộ phận thanh toán.',
   EXPIRED: 'Yêu cầu đã hết hạn. Hãy tạo yêu cầu mới.',
@@ -34,6 +37,33 @@ export class BillingRequestError extends Error {
   ) {
     super('billing');
   }
+}
+
+/** D13: an open intent, or one whose on-time transfer may still be notified, keeps the page polling. */
+export function watchesIntent(status: RenewalIntent['status'] | undefined) {
+  return status === 'PENDING' || status === 'CHECKING';
+}
+
+/** D12: a poll that answers RENEWAL_NOT_ACTIVE closes the checkout instead of retrying. */
+export function pollFailure(err: unknown): 'closed' | 'retry' {
+  return err instanceof BillingRequestError && err.code === 'RENEWAL_NOT_ACTIVE'
+    ? 'closed'
+    : 'retry';
+}
+
+/** The outcome line of an intent. Never invites a new request while a payment is being checked. */
+export function RenewalIntentStatus({
+  intent,
+  deadlinePassed = false,
+}: {
+  intent: RenewalIntent;
+  deadlinePassed?: boolean;
+}) {
+  return (
+    <p role="status" className="font-semibold">
+      {deadlinePassed && intent.status === 'PENDING' ? checkingText : outcomes[intent.status]}
+    </p>
+  );
 }
 
 /** FEAT-BIL-03 D10: renewal is not open yet. No plan picker, no QR. */
@@ -179,25 +209,33 @@ export function RenewalPanel({
     return () => ctrl.abort();
   }, [call, reload]);
 
-  const pendingId = !denied && !closed && intent?.status === 'PENDING' ? intent.id : null;
+  const live = !denied && !closed;
+  const pendingId = live && intent?.status === 'PENDING' ? intent.id : null;
+  // D13: keep polling while the payment is being checked after the deadline.
+  const watchId = live && intent && watchesIntent(intent.status) ? intent.id : null;
   const expiresAt = intent?.expires_at;
   useEffect(() => {
-    if (!pendingId || !expiresAt) return;
+    if (!pendingId) return;
     const ctrl = new AbortController();
-    const path = 'payment-intents/' + pendingId;
-    let timer: ReturnType<typeof setTimeout>;
-    // Hide transfer instructions at the deadline. A receipt may already have settled the intent.
-    const expiryTimer = setTimeout(
-      () => setElapsedIntentId(pendingId),
-      Math.max(0, Date.parse(expiresAt) - Date.now())
-    );
-    call<string>(path + '/qr', ctrl.signal)
+    call<string>('payment-intents/' + pendingId + '/qr', ctrl.signal)
       .then((src) => {
         if (!ctrl.signal.aborted) setQr(src);
       })
       .catch(() => {
         if (!ctrl.signal.aborted) setQr('failed');
       });
+    return () => ctrl.abort();
+  }, [pendingId, call]);
+  useEffect(() => {
+    if (!watchId || !expiresAt) return;
+    const ctrl = new AbortController();
+    const path = 'payment-intents/' + watchId;
+    let timer: ReturnType<typeof setTimeout>;
+    // Hide transfer instructions at the deadline. A receipt may already have settled the intent.
+    const expiryTimer = setTimeout(
+      () => setElapsedIntentId(watchId),
+      Math.max(0, Date.parse(expiresAt) - Date.now())
+    );
     async function poll() {
       try {
         const result = await call<RenewalIntent>(path, ctrl.signal);
@@ -209,9 +247,21 @@ export function RenewalPanel({
         }
         setIntent(result);
         setError('');
-        if (result.status !== 'PENDING') return;
-      } catch {
+        if (!watchesIntent(result.status)) return;
+      } catch (err) {
         if (ctrl.signal.aborted) return;
+        if (pollFailure(err) === 'closed') {
+          // D12: renewal was closed. Drop the QR and bank details now and stop polling.
+          setClosed(true);
+          setIntent(null);
+          setQr('');
+          call<RenewalOverview>('subscription', ctrl.signal)
+            .then((updated) => {
+              if (!ctrl.signal.aborted) setOverview(updated);
+            })
+            .catch(() => undefined);
+          return;
+        }
         setError('Chưa kiểm tra được giao dịch. Hệ thống sẽ thử lại. Nếu đã chuyển, vui lòng chờ.');
       }
       timer = setTimeout(poll, 5000);
@@ -222,7 +272,7 @@ export function RenewalPanel({
       clearTimeout(timer);
       clearTimeout(expiryTimer);
     };
-  }, [pendingId, expiresAt, call]);
+  }, [watchId, expiresAt, call]);
 
   const price = offers.find((p) => p.id === choice) ?? offers[0];
   async function pay() {
@@ -241,6 +291,11 @@ export function RenewalPanel({
         setIntent(null);
         return;
       }
+      if (err instanceof BillingRequestError && err.code === 'PAYMENT_IN_PROGRESS') {
+        // D13: an earlier request is still open or being checked. Show it instead of a new one.
+        setReload((n) => n + 1);
+        return;
+      }
       setOverview(null);
       setError(
         'Chưa xác định được yêu cầu thanh toán. Tải lại để kiểm tra trước khi tạo yêu cầu khác.'
@@ -251,7 +306,7 @@ export function RenewalPanel({
     }
   }
   const checkingDeadline = pendingId !== null && elapsedIntentId === pendingId;
-  const bank = checkingDeadline ? null : intent?.bank;
+  const bank = checkingDeadline || !pendingId ? null : intent?.bank;
   return (
     <section aria-labelledby="renewal-title" className="modern-card min-w-0 space-y-4 p-4 sm:p-6">
       <h2 id="renewal-title" className="text-xl font-semibold">
@@ -264,7 +319,7 @@ export function RenewalPanel({
           {error && (
             <div role="alert">
               {error}{' '}
-              {!pendingId && (
+              {!watchId && (
                 <button
                   type="button"
                   className="btn-secondary"
@@ -281,7 +336,7 @@ export function RenewalPanel({
               <RenewalSummary overview={overview} />
               {closed ? (
                 <RenewalClosed />
-              ) : price && !pendingId ? (
+              ) : price && !watchId ? (
                 <div className="space-y-2">
                   <label htmlFor="renewal-price" className="block font-medium">
                     Gói và kỳ hạn
@@ -318,11 +373,7 @@ export function RenewalPanel({
               )}
               {intent && !closed && (
                 <div className="space-y-2 border-t pt-3">
-                  <p role="status" className="font-semibold">
-                    {checkingDeadline
-                      ? 'Đã đến hạn chuyển khoản. Đang kiểm tra kết quả giao dịch…'
-                      : outcomes[intent.status]}
-                  </p>
+                  <RenewalIntentStatus intent={intent} deadlinePassed={checkingDeadline} />
                   {pendingId && bank && (
                     <>
                       {qr && qr !== 'failed' ? (

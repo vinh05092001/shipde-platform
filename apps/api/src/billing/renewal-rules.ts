@@ -112,3 +112,13 @@ export function assertRenewalOpen(env: NodeJS.ProcessEnv = process.env) {
       'Chức năng gia hạn gói chưa mở. Vui lòng quay lại sau.'
     );
 }
+
+/**
+ * D13. Minutes after an intent's transfer deadline during which a delayed bank notification may
+ * still settle it (D9). The intent reads as CHECKING and the shop cannot open another request.
+ */
+export function settlementGraceMinutes(env: NodeJS.ProcessEnv = process.env) {
+  const value = env.BILLING_SETTLEMENT_GRACE_MINUTES ?? '30';
+  if (!/^\d{1,4}$/.test(value)) throw new Error('Invalid billing settlement grace period');
+  return Number(value);
+}

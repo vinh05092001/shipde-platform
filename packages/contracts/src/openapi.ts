@@ -3610,6 +3610,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** @description FEAT-BIL-03 D12/D13. pending is the latest PENDING intent, or an elapsed one still inside the settlement grace window (status CHECKING). While renewal is closed pending is always null. */
     get: operations['getRenewalOverview'];
     put?: never;
     post?: never;
@@ -3628,7 +3629,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description FEAT-BIL-03 D10. While BILLING_RENEWAL_ENABLED is false (the production default) this answers 409 RENEWAL_NOT_ACTIVE and creates nothing. */
+    /** @description FEAT-BIL-03 D10/D13. While BILLING_RENEWAL_ENABLED is false (the production default) this answers 409 RENEWAL_NOT_ACTIVE and creates nothing. An open intent for the same price is returned again; any other open intent, or an elapsed one still inside the settlement grace window, answers 409 PAYMENT_IN_PROGRESS. */
     post: operations['createRenewalIntent'];
     delete?: never;
     options?: never;
@@ -3643,6 +3644,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** @description FEAT-BIL-03 D12. Only for an open PENDING intent (409 otherwise). While renewal is closed this answers 409 RENEWAL_NOT_ACTIVE. */
     get: operations['getRenewalQr'];
     put?: never;
     post?: never;
@@ -3659,6 +3661,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** @description FEAT-BIL-03 D12/D13. While renewal is closed this answers 409 RENEWAL_NOT_ACTIVE and returns no payment instructions. An elapsed intent inside the settlement grace window reads CHECKING. */
     get: operations['getRenewalIntent'];
     put?: never;
     post?: never;
@@ -3677,7 +3680,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description FEAT-BIL-03 D9/D10. The deadline is judged on transactionDate (Vietnam local time, UTC+7); a missing, invalid or more than 10 minutes future value falls back to the receive time. A transfer made before the deadline pays the intent even when delivered late, including after the intent was marked EXPIRED. Duplicate ids are ignored. While renewal is closed every receipt is stored unmatched. */
+    /** @description FEAT-BIL-03 D9/D10. The deadline is judged on transactionDate (Vietnam local time, UTC+7); a missing, invalid or more than 10 minutes future value falls back to the receive time. A transfer made before the deadline pays the intent even when delivered late, including after the intent was marked EXPIRED. Duplicate ids are ignored. While renewal is closed every receipt is stored unmatched. D11. Only a transferType of exactly the string in is stored; out is ignored and any other value (array, object, other case, missing) answers 400 and stores nothing. D14. An exact receipt for an intent of a shop that had another intent paid after this one was created is not settled; the intent becomes MISMATCH for platform review. */
     post: operations['receiveSepayNotification'];
     delete?: never;
     options?: never;
@@ -5901,8 +5904,11 @@ export interface components {
       expires_at: string;
       /** Format: date-time */
       paid_at: string | null;
-      /** @enum {string} */
-      status: 'PENDING' | 'PAID' | 'EXPIRED' | 'MISMATCH';
+      /**
+       * @description FEAT-BIL-03 D13. CHECKING is an elapsed intent inside the settlement grace window (BILLING_SETTLEMENT_GRACE_MINUTES, default 30) whose on-time transfer may still be notified; it has no bank details and the shop must not pay again. bank is present only while PENDING.
+       * @enum {string}
+       */
+      status: 'PENDING' | 'CHECKING' | 'PAID' | 'EXPIRED' | 'MISMATCH';
       bank: components['schemas']['RenewalBank'] | null;
     };
     RenewalPeriod: {

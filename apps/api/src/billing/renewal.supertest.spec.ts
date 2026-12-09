@@ -126,6 +126,38 @@ test('shop checkout, concurrent bank delivery, isolation, reconciliation and exp
         })
         .expect(200, { success: true });
     await http.post('/api/v1/webhooks/sepay').send({}).expect(401);
+    // D11: only the exact string 'in' can settle. Anything else stores nothing and pays nothing.
+    for (const [n, transferType] of [
+      [7, ['in']],
+      [8, { value: 'in' }],
+      [9, 'IN'],
+      [10, null],
+    ] as const)
+      await http
+        .post('/api/v1/webhooks/sepay')
+        .set('Authorization', 'Apikey ' + settings.SEPAY_WEBHOOK_API_KEY)
+        .send({
+          id: first + n,
+          accountNumber: settings.BILLING_BANK_ACCOUNT_NO,
+          transferType,
+          transferAmount: intent.amount_vnd,
+          content: 'Payment ' + intent.payment_code,
+        })
+        .expect(400);
+    assert.equal(
+      await db.billingBankTransaction.count({
+        where: { sepay_id: { in: [7, 8, 9, 10].map((n) => String(first + n)) } },
+      }),
+      0
+    );
+    assert.equal((await get('payment-intents/' + intent.id)).body.data.status, 'PENDING');
+    // D13: one open request per shop. Another price is refused while this one is open.
+    const busy = await http
+      .post(root + 'payment-intents')
+      .set('Authorization', owner)
+      .send({ price_id: laterPlan.id });
+    assert.equal(busy.status, 409);
+    assert.equal(busy.body.error.code, 'PAYMENT_IN_PROGRESS');
     await receive(first, intent.payment_code, intent.amount_vnd, 'out');
     assert.equal((await get('payment-intents/' + intent.id)).body.data.status, 'PENDING');
     await Promise.all([
@@ -199,14 +231,27 @@ test('shop checkout, concurrent bank delivery, isolation, reconciliation and exp
     // D9: the bank's transactionDate (Vietnam local time) decides the deadline, not webhook arrival.
     const vn = (at: Date) =>
       new Date(+at + 7 * 3600000).toISOString().slice(0, 19).replace('T', ' ');
-    const expire = async (id: string) => {
-      const expires_at = new Date(Date.now() - 10 * 60000);
+    const expire = async (id: string, minutes = 10) => {
+      const expires_at = new Date(Date.now() - minutes * 60000);
       await db.paymentIntent.update({ where: { id }, data: { expires_at, status: 'EXPIRED' } });
       return expires_at;
     };
     const onTime = (await create()).body.data;
     const onTimeDeadline = await expire(onTime.id);
     const madeAt = new Date(+onTimeDeadline - 60000);
+    // D13: 10 minutes after the deadline the intent is still being checked: no bank details and
+    // no new request until the settlement grace window (30 minutes) has passed.
+    const checking = (await get('payment-intents/' + onTime.id)).body.data;
+    assert.equal(checking.status, 'CHECKING');
+    assert.equal(checking.bank, null);
+    assert.equal((await get('subscription')).body.data.pending.status, 'CHECKING');
+    await get('payment-intents/' + onTime.id + '/qr').expect(409);
+    const again = await http
+      .post(root + 'payment-intents')
+      .set('Authorization', owner)
+      .send({ price_id: laterPlan.id });
+    assert.equal(again.status, 409);
+    assert.equal(again.body.error.code, 'PAYMENT_IN_PROGRESS');
     for (let delivery = 0; delivery < 2; delivery++)
       await receive(first + 3, onTime.payment_code, onTime.amount_vnd, 'in', vn(madeAt));
     assert.equal((await get('payment-intents/' + onTime.id)).body.data.status, 'PAID');
@@ -223,8 +268,42 @@ test('shop checkout, concurrent bank delivery, isolation, reconciliation and exp
       await db.auditLog.count({ where: { merchant_id: shop, action: 'SUBSCRIPTION_RENEWED' } }),
       3
     );
+    // D14: the shop paid a second request after the first one's grace window. The first, on-time
+    // transfer is notified even later. It is kept for review instead of buying another term.
+    const first2 = (await create()).body.data;
+    const first2Deadline = await expire(first2.id, 40);
+    assert.equal((await get('payment-intents/' + first2.id)).body.data.status, 'EXPIRED');
+    assert.equal((await get('subscription')).body.data.pending, null);
+    const second = (await create()).body.data;
+    assert.notEqual(second.id, first2.id);
+    await receive(first + 11, second.payment_code, second.amount_vnd);
+    assert.equal((await get('payment-intents/' + second.id)).body.data.status, 'PAID');
+    const paidThrough = (await get('subscription')).body.data.current.paid_through;
+    await receive(
+      first + 12,
+      first2.payment_code,
+      first2.amount_vnd,
+      'in',
+      vn(new Date(+first2Deadline - 60000))
+    );
+    assert.equal((await get('payment-intents/' + first2.id)).body.data.status, 'MISMATCH');
+    assert.equal((await get('subscription')).body.data.current.paid_through, paidThrough);
+    const doubled = await db.billingBankTransaction.findUniqueOrThrow({
+      where: { sepay_id: String(first + 12) },
+    });
+    assert.equal(doubled.settled, false);
+    assert.equal(doubled.intent_id, first2.id);
+    const review = await db.auditLog.findFirstOrThrow({
+      where: { merchant_id: shop, action: 'PAYMENT_MISMATCH', entity_id: first2.id },
+    });
+    assert.equal((review.new_value as { reason?: string }).reason, 'ANOTHER_INTENT_PAID');
+    assert.equal(
+      await db.auditLog.count({ where: { merchant_id: shop, action: 'SUBSCRIPTION_RENEWED' } }),
+      4
+    );
+
     const late = (await create(laterPlan.id)).body.data;
-    const lateDeadline = await expire(late.id);
+    const lateDeadline = await expire(late.id, 40);
     await receive(
       first + 4,
       late.payment_code,
@@ -263,7 +342,18 @@ test('shop checkout, concurrent bank delivery, isolation, reconciliation and exp
       },
     });
     await receive(first + 6, parked.payment_code, parked.amount_vnd);
-    assert.equal((await get('payment-intents/' + parked.id)).body.data.status, 'PENDING');
+    assert.equal(
+      (await db.paymentIntent.findUniqueOrThrow({ where: { id: parked.id } })).status,
+      'PENDING'
+    );
+    // D12: an open checkout gets no payment instructions once renewal is closed.
+    for (const path of ['payment-intents/' + parked.id, 'payment-intents/' + parked.id + '/qr']) {
+      const res = await get(path);
+      assert.equal(res.status, 409);
+      assert.equal(res.body.error.code, 'RENEWAL_NOT_ACTIVE');
+      assert.equal(JSON.stringify(res.body).includes(settings.BILLING_BANK_ACCOUNT_NO), false);
+    }
+    assert.equal((await get('subscription')).body.data.pending, null);
     assert.ok(
       (await http.get(queue).set('Authorization', admin).expect(200)).body.data.some(
         (r: { sepay_id: string }) => r.sepay_id === String(first + 6)
@@ -271,7 +361,9 @@ test('shop checkout, concurrent bank delivery, isolation, reconciliation and exp
     );
   } finally {
     await db.billingBankTransaction.deleteMany({
-      where: { sepay_id: { in: [0, 1, 2, 3, 4, 5, 6].map((n) => String(first + n)) } },
+      where: {
+        sepay_id: { in: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((n) => String(first + n)) },
+      },
     });
     await db.paymentIntent.deleteMany({ where: { merchant_id: shop } });
     await db.shopSubscription.deleteMany({ where: { merchant_id: shop } });

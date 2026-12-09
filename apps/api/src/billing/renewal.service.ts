@@ -13,8 +13,10 @@ import {
   graceDays,
   paymentCode,
   priceTotal,
+  settlementGraceMinutes,
   subscriptionStatus,
 } from './renewal-rules';
+import { resolveBillingRenewalEnabled } from '@shipde/config';
 
 export type Tx = Prisma.TransactionClient;
 export function invalid(): never {
@@ -30,6 +32,14 @@ export function conflict(): never {
     'Giao dịch hoặc yêu cầu thanh toán không còn phù hợp'
   );
 }
+/** D13. Another request of the shop is open or still waiting for a delayed bank notification. */
+function inProgress(): never {
+  throw new CanonicalApiException(
+    409,
+    'PAYMENT_IN_PROGRESS',
+    'Đang có yêu cầu thanh toán chờ kết quả. Nếu bạn đã chuyển khoản, đừng chuyển lại; vui lòng chờ hệ thống kiểm tra.'
+  );
+}
 export async function lockShop(tx: Tx, id: string) {
   await tx.$queryRaw`SELECT id FROM merchants WHERE id = ${id}::uuid FOR NO KEY UPDATE`;
 }
@@ -37,8 +47,21 @@ const available = (now: Date) => ({
   effective_from: { lte: now },
   OR: [{ effective_to: null }, { effective_to: { gt: now } }],
 });
-function intentView(row: PaymentIntent) {
-  const status = row.status === 'PENDING' && row.expires_at <= new Date() ? 'EXPIRED' : row.status;
+/** Earliest deadline whose intent may still be settled by a delayed notification (D13). */
+export function checkingSince(now: Date, grace = settlementGraceMinutes()) {
+  return new Date(+now - grace * 60000);
+}
+/**
+ * D8/D13. Bank instructions only for an open PENDING intent. After the deadline and inside the
+ * settlement grace window the intent reads CHECKING: a transfer made in time may still arrive.
+ */
+export function intentView(row: PaymentIntent, now = new Date()) {
+  const elapsed = ['PENDING', 'EXPIRED'].includes(row.status) && row.expires_at <= now;
+  const status = !elapsed
+    ? row.status
+    : row.expires_at > checkingSince(now)
+      ? 'CHECKING'
+      : 'EXPIRED';
   const { id, payment_code, amount_vnd, expires_at, paid_at } = row;
   let bank = null;
   if (status === 'PENDING') {
@@ -150,10 +173,18 @@ export class RenewalService {
         take: 50,
         select: { id: true, payment_code: true, paid_at: true, amount_vnd: true },
       });
-      const pending = await tx.paymentIntent.findFirst({
-        where: { merchant_id, status: 'PENDING', expires_at: { gt: new Date() } },
-        orderBy: { created_at: 'desc' },
-      });
+      // D12: a closed renewal never shows payment instructions. D13: an elapsed intent inside the
+      // settlement grace window is still shown, as CHECKING, so the shop is not invited to pay again.
+      const pending = resolveBillingRenewalEnabled()
+        ? await tx.paymentIntent.findFirst({
+            where: {
+              merchant_id,
+              status: { in: ['PENDING', 'EXPIRED'] },
+              expires_at: { gt: checkingSince(now) },
+            },
+            orderBy: { created_at: 'desc' },
+          })
+        : null;
       return {
         current: row && {
           plan_name: active?.price.plan.name ?? row.plan.name,
@@ -169,6 +200,8 @@ export class RenewalService {
   }
 
   intent(actor: BillingActor, id: string) {
+    // D12: once renewal is closed an open checkout must stop showing the QR and bank details.
+    assertRenewalOpen();
     return this.shop(actor, false, async (tx, merchant_id) => {
       if (!isUuid(id)) return missing();
       const row = await tx.paymentIntent.findFirst({ where: { merchant_id, id } });
@@ -186,10 +219,21 @@ export class RenewalService {
         where: { id: body.price_id, ...available(now) },
       });
       if (!price) return conflict();
+      // D13: reuse the open intent for the same price; any other open intent, or an elapsed one whose
+      // on-time transfer may still be notified, blocks a second request (and a second payment).
       const open = await tx.paymentIntent.findFirst({
-        where: { merchant_id, price_id: price.id, status: 'PENDING', expires_at: { gt: now } },
+        where: {
+          merchant_id,
+          status: { in: ['PENDING', 'EXPIRED'] },
+          expires_at: { gt: checkingSince(now) },
+        },
+        orderBy: { created_at: 'desc' },
       });
-      if (open) return intentView(open);
+      if (open) {
+        if (open.status === 'PENDING' && open.expires_at > now && open.price_id === price.id)
+          return intentView(open, now);
+        return inProgress();
+      }
       const quote = {
         merchant_id,
         price_id: price.id,

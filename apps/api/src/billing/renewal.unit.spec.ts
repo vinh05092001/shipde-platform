@@ -9,6 +9,7 @@ import {
   paymentCode,
   periodAfterPayment,
   priceTotal,
+  settlementGraceMinutes,
   subscriptionStatus,
   transferDecision,
 } from './renewal-rules';
@@ -18,7 +19,8 @@ import { renewalQr } from './renewal-qr';
 import { RenewalMaintenance } from './renewal-maintenance';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { RbacService } from '../rbac/rbac.service';
-import { RenewalService } from './renewal.service';
+import { intentView, RenewalService } from './renewal.service';
+import type { PaymentIntent } from '@prisma/client';
 import type { BillingActor } from './billing.service';
 
 async function deliver(body: Record<string, unknown>, tx: Record<string, unknown>) {
@@ -168,7 +170,11 @@ describe('prepaid renewal', () => {
 });
 
 /** A transaction double for one webhook delivery that matches an intent. */
-function settlement(intent: { status: string; expires_at: Date }) {
+function settlement(
+  intent: { status: string; expires_at: Date },
+  otherPaid: { id: string; paid_at: Date } | null = null
+) {
+  const renewals: unknown[] = [];
   const stored: Record<string, unknown>[] = [];
   const writes: { model: string; data: Record<string, unknown> }[] = [];
   const record = (model: string) => async (args: { data: Record<string, unknown> }) => {
@@ -186,20 +192,28 @@ function settlement(intent: { status: string; expires_at: Date }) {
     },
     paymentIntent: {
       findUnique: async () => ({ id: 'intent', merchant_id: 'shop' }),
+      findFirst: async () => otherPaid,
       findFirstOrThrow: async () => ({
         id: 'intent',
         merchant_id: 'shop',
         amount_vnd: 100,
+        created_at: new Date(+intent.expires_at - 30 * 60000),
         ...intent,
         price: { plan_id: 'basic', term_months: 1 },
       }),
       update: record('intent'),
     },
     auditLog: { create: record('audit') },
-    shopSubscription: { findUnique: async () => null, upsert: async () => ({}) },
+    shopSubscription: {
+      findUnique: async () => null,
+      upsert: async (args: unknown) => {
+        renewals.push(args);
+        return {};
+      },
+    },
   };
   const statuses = () => writes.filter((w) => w.model === 'intent').map((w) => w.data.status);
-  return { tx, stored, statuses };
+  return { tx, stored, statuses, writes, renewals };
 }
 
 /** Vietnam wall-clock text for an instant, as SePay sends it. */
@@ -359,5 +373,220 @@ describe('D10 renewal stays closed in production until opened', () => {
       if (old === undefined) delete process.env.BILLING_RENEWAL_ENABLED;
       else process.env.BILLING_RENEWAL_ENABLED = old;
     }
+  });
+});
+
+describe('D11 only an exact string "in" direction can settle a receipt', () => {
+  test('array, object, wrong-case, numeric or missing directions are refused before storage', async () => {
+    const malformed: unknown[] = [
+      ['in'],
+      ['out'],
+      { toString: () => 'in' },
+      'IN',
+      ' in',
+      1,
+      null,
+      undefined,
+    ];
+    for (const transferType of malformed) {
+      const run = settlement({ status: 'PENDING', expires_at: new Date(Date.now() + 60000) });
+      const body: Record<string, unknown> = { content: 'SDABCDEFGH' };
+      if (transferType !== undefined) body.transferType = transferType;
+      await assert.rejects(deliver(body, run.tx), { status: 400 }, String(transferType));
+      assert.equal(run.stored.length, 0, String(transferType));
+      assert.deepEqual(run.statuses(), [], String(transferType));
+    }
+    const outgoing = settlement({ status: 'PENDING', expires_at: new Date(Date.now() + 60000) });
+    await deliver({ transferType: 'out', content: 'SDABCDEFGH' }, outgoing.tx);
+    assert.equal(outgoing.stored.length, 0);
+    assert.deepEqual(outgoing.statuses(), []);
+  });
+});
+
+const bankEnv = {
+  BILLING_BANK_BIN: '000000',
+  BILLING_BANK_ACCOUNT_NO: '00000001',
+  BILLING_BANK_ACCOUNT_NAME: 'Fixture',
+};
+async function withEnv<T>(env: Record<string, string | undefined>, run: () => T | Promise<T>) {
+  const old = Object.fromEntries(Object.keys(env).map((k) => [k, process.env[k]]));
+  for (const [k, v] of Object.entries(env)) {
+    if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+  }
+  try {
+    return await run();
+  } finally {
+    for (const [k, v] of Object.entries(old)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+}
+const intentRow = (status: string, expires_at: Date) =>
+  ({
+    id: 'a0000000-0000-4000-8000-000000000001',
+    merchant_id: 'shop',
+    price_id: 'basic-1',
+    amount_vnd: 100,
+    payment_code: 'SDABCDEFGH',
+    status,
+    created_at: new Date(+expires_at - 30 * 60000),
+    expires_at,
+    paid_at: null,
+    period_start: null,
+    period_end: null,
+  }) as PaymentIntent;
+
+describe('D12 closed renewal never returns payment instructions', () => {
+  test('the intent read and its QR answer RENEWAL_NOT_ACTIVE while closed', async () => {
+    await withEnv({ BILLING_RENEWAL_ENABLED: 'false', ...bankEnv }, async () => {
+      const db = {
+        $transaction: async () => assert.fail('a closed renewal must not read an intent'),
+      };
+      const service = new RenewalService(db as unknown as PrismaService, {} as RbacService);
+      const actor = { userId: 'u', merchantId: 'm' } as BillingActor;
+      await assert.rejects(
+        async () => service.intent(actor, 'a0000000-0000-4000-8000-000000000001'),
+        (err: { code?: string; getStatus?: () => number }) =>
+          err.code === 'RENEWAL_NOT_ACTIVE' && err.getStatus?.() === 409
+      );
+    });
+  });
+
+  test('the overview drops the pending intent while closed', async () => {
+    const row = intentRow('PENDING', new Date(Date.now() + 10 * 60000));
+    const overview = (enabled: string) =>
+      withEnv({ BILLING_RENEWAL_ENABLED: enabled, ...bankEnv }, () => {
+        const tx = {
+          deviceSession: {
+            findFirst: async () => ({
+              id: 's',
+              status: 'ACTIVE',
+              expires_at: new Date(Date.now() + 3600000),
+              last_active_at: new Date(),
+            }),
+          },
+          user: {
+            findFirst: async () => ({ role: 'OWNER', custom_role_id: null }),
+            findUnique: async () => ({ status: 'active', merchant_id: 'm' }),
+          },
+          shopSubscription: { findUnique: async () => null },
+          paymentIntent: { findMany: async () => [], findFirst: async () => row },
+        };
+        const db = { $transaction: (run: (client: typeof tx) => unknown) => run(tx) };
+        const rbac = { getActorPermissions: async () => [] };
+        return new RenewalService(
+          db as unknown as PrismaService,
+          rbac as unknown as RbacService
+        ).subscription({ userId: 'u', merchantId: 'm', sessionId: 's' } as BillingActor);
+      });
+    assert.equal((await overview('true')).pending?.status, 'PENDING');
+    assert.ok((await overview('true')).pending?.bank);
+    assert.equal((await overview('false')).pending, null);
+  });
+});
+
+describe('D13 a settlement grace window follows the transfer deadline', () => {
+  test('defaults to 30 minutes, is configurable and rejects invalid values', () => {
+    assert.equal(settlementGraceMinutes({}), 30);
+    assert.equal(settlementGraceMinutes({ BILLING_SETTLEMENT_GRACE_MINUTES: '45' }), 45);
+    assert.equal(settlementGraceMinutes({ BILLING_SETTLEMENT_GRACE_MINUTES: '0' }), 0);
+    for (const bad of ['', '-1', '1.5', 'abc', '100000'])
+      assert.throws(
+        () => settlementGraceMinutes({ BILLING_SETTLEMENT_GRACE_MINUTES: bad }),
+        /Invalid/,
+        bad
+      );
+  });
+
+  test('inside the window an elapsed intent reads CHECKING without bank details', async () => {
+    await withEnv({ ...bankEnv, BILLING_SETTLEMENT_GRACE_MINUTES: undefined }, () => {
+      const now = new Date('2026-12-09T10:00:00Z');
+      const at = (minutes: number) => new Date(+now + minutes * 60000);
+      const open = intentView(intentRow('PENDING', at(5)), now);
+      assert.equal(open.status, 'PENDING');
+      assert.ok(open.bank);
+      for (const status of ['PENDING', 'EXPIRED']) {
+        const checking = intentView(intentRow(status, at(-10)), now);
+        assert.equal(checking.status, 'CHECKING', status);
+        assert.equal(checking.bank, null);
+        assert.equal(intentView(intentRow(status, at(0)), now).status, 'CHECKING', status);
+        assert.equal(intentView(intentRow(status, at(-30)), now).status, 'EXPIRED', status);
+        assert.equal(intentView(intentRow(status, at(-31)), now).bank, null);
+      }
+      assert.equal(intentView(intentRow('PAID', at(-10)), now).status, 'PAID');
+      assert.equal(intentView(intentRow('MISMATCH', at(-10)), now).status, 'MISMATCH');
+    });
+  });
+
+  test('a new request is refused while an earlier one is open or being checked', async () => {
+    const attempt = (earlier: PaymentIntent | null) =>
+      withEnv({ BILLING_RENEWAL_ENABLED: 'true', ...bankEnv }, () => {
+        const created: unknown[] = [];
+        const tx = {
+          $queryRaw: async () => [],
+          deviceSession: { findFirst: async () => ({ id: 's' }) },
+          user: { findFirst: async () => ({ role: 'OWNER', custom_role_id: null }) },
+          planPrice: {
+            findFirst: async () => ({ id: 'basic-1', net_vnd: 100, vat_treatment: 'KCT' }),
+          },
+          paymentIntent: {
+            findFirst: async () => earlier,
+            createManyAndReturn: async (args: { data: Record<string, unknown> }) => {
+              created.push(args.data);
+              return [{ ...intentRow('PENDING', new Date(Date.now() + 30 * 60000)), ...args.data }];
+            },
+          },
+        };
+        const db = { $transaction: (run: (client: typeof tx) => unknown) => run(tx) };
+        const rbac = { lockAndAuthorizeActor: async () => ({ permSet: new Set() }) };
+        const service = new RenewalService(
+          db as unknown as PrismaService,
+          rbac as unknown as RbacService
+        );
+        return service
+          .create({ userId: 'u', merchantId: 'm', sessionId: 's' } as BillingActor, {
+            price_id: 'basic-1',
+          })
+          .then((view) => ({ view, created }));
+      });
+    const inProgress = (err: { code?: string; getStatus?: () => number }) =>
+      err.code === 'PAYMENT_IN_PROGRESS' && err.getStatus?.() === 409;
+    // An open intent for another price, or an elapsed one still inside the window, blocks a new one.
+    const other = { ...intentRow('PENDING', new Date(Date.now() + 60000)), price_id: 'pro-1' };
+    await assert.rejects(attempt(other), inProgress);
+    await assert.rejects(attempt(intentRow('EXPIRED', new Date(Date.now() - 60000))), inProgress);
+    await assert.rejects(attempt(intentRow('PENDING', new Date(Date.now() - 60000))), inProgress);
+    // The same open price is reused, and with no blocking intent a new one is created.
+    const same = intentRow('PENDING', new Date(Date.now() + 60000));
+    const reused = await attempt(same);
+    assert.equal(reused.view.id, same.id);
+    assert.equal(reused.created.length, 0);
+    const fresh = await attempt(null);
+    assert.equal(fresh.created.length, 1);
+    assert.equal(fresh.view.status, 'PENDING');
+  });
+
+  test('a receipt for an older intent after another intent was paid goes to review', async () => {
+    const run = settlement(
+      { status: 'EXPIRED', expires_at: new Date(Date.now() - 60 * 60000) },
+      { id: 'newer', paid_at: new Date() }
+    );
+    await deliver(
+      {
+        transferType: 'in',
+        content: 'SDABCDEFGH',
+        transactionDate: vnText(new Date(Date.now() - 61 * 60000)),
+      },
+      run.tx
+    );
+    assert.deepEqual(run.statuses(), ['MISMATCH']);
+    assert.equal(run.renewals.length, 0);
+    const receipt = run.writes.find((w) => w.model === 'receipt');
+    assert.equal(receipt?.data.settled, false);
+    const audit = run.writes.find((w) => w.model === 'audit');
+    assert.equal(audit?.data.action, 'PAYMENT_MISMATCH');
+    assert.equal((audit?.data.new_value as { reason?: string }).reason, 'ANOTHER_INTENT_PAID');
   });
 });

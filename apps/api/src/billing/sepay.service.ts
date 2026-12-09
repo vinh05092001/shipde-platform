@@ -139,9 +139,25 @@ export class SepayService {
       if (manual) return conflict();
       return;
     }
+    // Only receipts whose transferType was exactly 'in' are ever stored (receive), so 'in' holds.
     const decision = transferDecision('in', Number(receipt.amount_vnd), intent.amount_vnd);
     if (manual && decision !== 'PAID') return conflict();
-    const paid = decision === 'PAID';
+    // D14: another intent of this shop was paid after this one was opened, so this exact receipt is
+    // likely a second payment for the same renewal (a delayed on-time transfer, D9). It is not
+    // granted another term automatically; it waits for platform review like any mismatch.
+    const doublePaid =
+      !manual &&
+      decision === 'PAID' &&
+      (await tx.paymentIntent.findFirst({
+        where: {
+          merchant_id: intent.merchant_id,
+          status: 'PAID',
+          id: { not: intent.id },
+          paid_at: { gt: intent.created_at },
+        },
+        select: { id: true },
+      }));
+    const paid = decision === 'PAID' && !doublePaid;
     await tx.billingBankTransaction.update({
       where: { sepay_id: receipt.sepay_id },
       data: { intent_id: intent.id, settled: paid },
@@ -163,6 +179,7 @@ export class SepayService {
           sepay_id: receipt.sepay_id,
           amount_vnd: Number(receipt.amount_vnd),
           transaction_date: receipt.transaction_date?.toISOString() ?? null,
+          ...(doublePaid && { reason: 'ANOTHER_INTENT_PAID', other_intent_id: doublePaid.id }),
         },
       },
     });
