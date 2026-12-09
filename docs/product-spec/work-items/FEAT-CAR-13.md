@@ -28,6 +28,7 @@ DEC-002 ties shipment operations to the shop's carrier account. J&T production c
 - D4. Poll by waybill after checking tracking capability. Preserve the scan code and instant for versioned status mapping. Confirm cancellation on an unambiguous latest 105 scan. Read-only reconciliation never resends a mutation.
 - D5. Accept a validated PDF up to one MiB. A URL-only response or invalid document selects the existing normalized shipment label. The service never follows the print URL.
 - D6. An explicit connection test for a provisioned account requests a sample fee. A valid answer records authentication and shop access. Missing platform keys return an enterprise-certification-pending explanation. Webhook activation and self-service onboarding require separate partner evidence.
+- D7 (2026-12-09, Claude). J&T labels follow FEAT-CAR-10 D6. The SCR-LABEL-01 decoder accepts only `SHIPDE_NORMALIZED` until FEAT-LBL-01 Slice C. One switch, `CARRIER_LABEL_DOCUMENT_ACTIVE` in `apps/api/src/ghn/ghn.module.ts`, gates the live label document for GHN and J&T and defaults to `false`. While it is off, `carrierLabelGateway` binds `UnconfirmedLabelGateway`, so neither carrier is asked and the read returns the `SHIPDE_NORMALIZED` label. Switched on, the port dispatches by carrier: `printOrder` for J&T, the GHN print path otherwise. Only a reader holding `pii:unmask` can reach a carrier.
 
 ## WHERE
 
@@ -43,6 +44,7 @@ DEC-002 ties shipment operations to the shop's carrier account. J&T production c
 | AC-CAR-13-04 | PDF labels pass size and header checks. URL-only, oversized and malformed replies fall back. | Unit, label normalization |
 | AC-CAR-13-05 | A signed fee inquiry tests the stored shop. Missing platform credentials refuse the call and explain pending certification. | Unit, probe and live module |
 | AC-CAR-13-06 | Live dispatch respects environment, tenant credentials and capabilities. Disabled mode stays closed and provider errors omit secrets. | Unit, vault and module |
+| AC-CAR-13-07 | While `CARRIER_LABEL_DOCUMENT_ACTIVE` is off, a live J&T print success never reaches clients: the label port is unconfirmed, J&T gets no `printOrder` call and the read returns `SHIPDE_NORMALIZED` without `carrier_document`. Switched on, the same path returns `CARRIER`. | Unit, live module and label read |
 
 ## Verify & RED
 

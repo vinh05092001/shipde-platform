@@ -7,9 +7,17 @@ import { GhnModule } from '../ghn/ghn.module';
 import { PrismaService } from '../prisma/prisma.service';
 import { CARRIER_CREATE_GATEWAY } from '../shipment-create/carrier-create-gateway';
 import { CARRIER_CANCEL_GATEWAY } from '../shipment-cancel/cancel-gateway';
-import { CARRIER_LABEL_GATEWAY } from '../labels/label-carrier-gateway';
+import {
+  CARRIER_LABEL_GATEWAY,
+  UnconfirmedLabelGateway,
+  type CarrierLabelGateway,
+} from '../labels/label-carrier-gateway';
 import { CARRIER_UPDATE_GATEWAY } from '../shipment-update/carrier-update-gateway';
 import { CARRIER_PROBE } from '../carrier-accounts/carrier-probe';
+import type { GhnClient } from '../ghn/ghn-client';
+import { CARRIER_LABEL_DOCUMENT_ACTIVE, carrierLabelGateway } from '../ghn/ghn.module';
+import { fixture, SHIPMENT } from '../labels/label.unit-support';
+import { JtClient } from './jt-client';
 
 for (const mode of ['live', 'disabled']) {
   test(`${mode} carrier dispatch with platform credentials`, async () => {
@@ -23,13 +31,17 @@ for (const mode of ['live', 'disabled']) {
       for (const [token, method] of [
         [CARRIER_CREATE_GATEWAY, 'supportsCreate'],
         [CARRIER_CANCEL_GATEWAY, 'supportsCancel'],
-        [CARRIER_LABEL_GATEWAY, 'supportsLabel'],
       ] as const) {
         const port = module.get(token);
         assert.equal(port[method]('JT'), mode === 'live');
         assert.equal(port[method]('GHN'), mode === 'live');
         assert.equal(port[method]('VIETTEL_POST'), false);
       }
+      // FEAT-CAR-10 D6 (FEAT-CAR-13 D7): the carrier label document stays off in every mode.
+      const label: CarrierLabelGateway = module.get(CARRIER_LABEL_GATEWAY);
+      assert.equal(label.supportsLabel('JT'), false);
+      assert.equal(label.supportsLabel('GHN'), false);
+      assert.ok(label instanceof UnconfirmedLabelGateway);
       assert.equal(module.get(CARRIER_CREATE_GATEWAY).supportsLookup('JT'), false);
       assert.equal(module.get(CARRIER_UPDATE_GATEWAY).supportsUpdate('JT'), false);
       assert.equal(module.get(CARRIER_PROBE).canProbe('sandbox', 'JT'), mode === 'live');
@@ -38,3 +50,52 @@ for (const mode of ['live', 'disabled']) {
     }
   });
 }
+
+/** A configured sandbox J&T client whose print always succeeds; every request path is recorded. */
+function printingJt() {
+  const paths: string[] = [];
+  const pdf = Buffer.from('%PDF-1.4 fixture').toString('base64');
+  const client = new JtClient(
+    { JT_API_ACCOUNT: 'fixture', JT_PRIVATE_KEY: 'fixture', JT_API_BASE_URL: undefined },
+    async () => ({ customerCode: 'fixture', password: 'fixture' }),
+    async (url, init) => {
+      paths.push(new URL(url).pathname);
+      const json = new URLSearchParams(String(init.body)).get('bizContent')!;
+      const { billCode } = JSON.parse(json) as { billCode: string };
+      return Response.json({ code: '1', data: { billCode, base64EncodeContent: pdf } });
+    }
+  );
+  const printOrders = () => paths.filter((p) => p.endsWith('/order/printOrder')).length;
+  return { client, printOrders };
+}
+
+const ghn = {} as GhnClient;
+const unmasked = {
+  allowed: true,
+  carrier: 'JT',
+  environment: 'sandbox',
+  permissions: ['shipment:print_handover', 'pii:unmask'],
+};
+
+test('AC-CAR-13-07 a live J&T label success is served as SHIPDE_NORMALIZED while the switch is off', async () => {
+  assert.equal(CARRIER_LABEL_DOCUMENT_ACTIVE, false);
+  const jt = printingJt();
+  const gateway = carrierLabelGateway(ghn, jt.client);
+  assert.ok(gateway instanceof UnconfirmedLabelGateway);
+  const f = fixture({ ...unmasked, gateway });
+  const { view } = await f.service.read(f.actor, SHIPMENT, 'c1');
+  assert.equal(view.source, 'SHIPDE_NORMALIZED');
+  assert.equal(Object.hasOwn(view, 'carrier_document'), false);
+  assert.equal(jt.printOrders(), 0);
+});
+
+test('AC-CAR-13-07 switched on, the label port dispatches J&T and returns CARRIER', async () => {
+  const jt = printingJt();
+  const gateway = carrierLabelGateway(ghn, jt.client, true);
+  assert.equal(gateway.supportsLabel('JT'), true);
+  const f = fixture({ ...unmasked, gateway });
+  const { view } = await f.service.read(f.actor, SHIPMENT, 'c1');
+  assert.equal(view.source, 'CARRIER');
+  assert.equal(jt.printOrders(), 1);
+  assert.ok(carrierLabelGateway(null, jt.client, true) instanceof UnconfirmedLabelGateway);
+});
