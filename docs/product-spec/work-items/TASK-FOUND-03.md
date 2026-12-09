@@ -215,3 +215,17 @@ Executed sequentially from a clean checkout on branch `feat/task-found-03-api-wo
 before the `watch` subcommand, so tsx read `watch` as the entry file and `src/main.ts` as
 an argument. The flags now follow `tsx watch`. Verified by booting the worker with the
 corrected order: it starts and stays up (only Redis 5.0 version advice is printed).
+
+## Server timeouts and request limits (2026-12-09)
+
+The API now sets the Node `requestTimeout` (90 s), `headersTimeout` (20 s) and `keepAliveTimeout` (65 s, longer than Caddy's 60 s upstream keepalive) from validated config. The global JSON and urlencoded body limit is back to 100 KiB (`API_JSON_BODY_LIMIT_BYTES`). Before this change the attachment limit of about 13.4 MB applied to every route, including `/auth/*`. Upload and import routes keep their own bounded readers. Every API database session gets `statement_timeout=30000` and `idle_in_transaction_session_timeout=60000` through the libpq `options` parameter (`DB_STATEMENT_TIMEOUT_MS`, `DB_IDLE_IN_TRANSACTION_TIMEOUT_MS`; 0 leaves the role default, for PgBouncer). A shared `timedFetch` / `deadlineSignal` helper gives outbound calls a 10 s default cap, still honouring an earlier caller signal. The 22 config, URL, server and helper unit checks and 6 body-limit checks passed, including a 1 MB JSON body to `/auth/login` getting 413. A 1 MB body on the attachment upload route is still accepted. API typecheck including specs, config typecheck and oxlint passed. The budget is documented in `infra/prod/hardening/timeout-budget.md`.
+
+## Queue and outbox retention (Risk 5)
+
+Risk 5 (P1) in the 09/12/2026 architecture review identified unbounded BullMQ job and delivered outbox retention. The smoke and notification queues both prune finished jobs as jobs finish. The defaults keep completed jobs for up to 7 days or 10,000 jobs per queue, and failed jobs for up to 30 days or 50,000 jobs per queue.
+
+Every hour the worker purges only `PUBLISHED` outbox rows older than 30 days, using `published_at` or, for legacy rows without a delivery timestamp, `created_at`. Each statement locks up to 1,000 eligible rows with `FOR UPDATE SKIP LOCKED` and deletes that set in the same transaction. A replica runs at most 50 statements per pass. `FAILED` rows remain available for admin requeue. `PENDING`, `PROCESSING` and `DISCARDED` rows also stay. `infra/prod/README.md` lists every worker override and its range. An invalid override fails worker startup.
+
+FEAT-CAR-07 already owns `carrier_call_events` retention. Its API maintenance job purges events at or before the seven-day health lookback in up to 20 batches of 1,000 rows per minute. A separate 30-day worker purge would duplicate that job and could not extend the retention window. The webhook processor PR owns `carrier_webhook_events` retention.
+
+CI runs `apps/worker/src/dispatcher/outbox-retention.unit.spec.ts` through the worker package’s `test` script. The spec covers both queues, invalid startup settings, the exact retention cutoff, the per-run cap and all five outbox states. An offline PostgreSQL 16.9 check also held a lock on an eligible row in a prepared transaction. The purge removed the unlocked eligible row, then removed the locked row after release. The failed row survived both passes.

@@ -18,6 +18,7 @@ import { PrismaService } from '../prisma/prisma.service';
 /** FEAT-ADM-07: platform admin security operations on a shop, against PostgreSQL. */
 let app: NestExpressApplication;
 let db: PrismaService;
+const otpDelivery = new MockVerificationDeliveryAdapter();
 const shopIds: string[] = [];
 const PASSWORD = 'TestPassword123!';
 const suffix = randomUUID().slice(0, 8);
@@ -95,7 +96,7 @@ before(async () => {
     CARRIER_MODE: 'disabled',
     LOG_LEVEL: 'info',
     AUTH_TOKEN_TTL_SECONDS: 43200,
-    AUTH_LOGIN_OTP_ENABLED: false,
+    AUTH_LOGIN_OTP_ENABLED: true,
     PASSWORD_RESET_TTL_SECONDS: 3600,
     FRONTEND_URL: 'http://localhost:3000',
     AUDIT_IDENTIFIER_HMAC_KEY: 'test-key-32-chars',
@@ -105,7 +106,7 @@ before(async () => {
     .overrideProvider(APP_CONFIG)
     .useValue(config)
     .overrideProvider(VERIFICATION_ADAPTER)
-    .useValue(new MockVerificationDeliveryAdapter())
+    .useValue(otpDelivery)
     .compile();
   app = fixture.createNestApplication<NestExpressApplication>();
   app.set('trust proxy', 1);
@@ -133,6 +134,22 @@ const login = (email: string) =>
     .post('/auth/login')
     .set('x-forwarded-for', `203.0.113.${ip++}`)
     .send({ identifier: email, password: PASSWORD });
+
+const loginOtp = async (identifier: string, status: number) => {
+  const server = app.getHttpServer();
+  await request(server)
+    .post('/auth/login/otp/request')
+    .set('x-forwarded-for', `203.0.113.${ip++}`)
+    .send({ identifier })
+    .expect(200);
+  const otp = otpDelivery.findMessagesByRecipient(identifier).at(-1)?.otp;
+  assert.ok(otp);
+  return request(server)
+    .post('/auth/login/otp/verify')
+    .set('x-forwarded-for', `203.0.113.${ip++}`)
+    .send({ identifier, otp })
+    .expect(status);
+};
 
 test('security operations: access, versioning, audit and login enforcement', async () => {
   const server = app.getHttpServer();
@@ -249,6 +266,10 @@ test('security operations: access, versioning, audit and login enforcement', asy
   assert.ok(forced.body.error.setup_token, 'the existing MFA setup flow gets its token');
   // The flag of one shop does not reach another.
   assert.equal((await login(controlEmail).expect(200)).body.data.status, 'AUTHENTICATED');
+  const forcedOtp = await loginOtp(staffEmail, 403);
+  assert.equal(forcedOtp.body.error.code, 'MFA_ENROLLMENT_REQUIRED');
+  assert.ok(forcedOtp.body.error.setup_token);
+  assert.equal((await loginOtp(controlEmail, 200)).body.data.status, 'AUTHENTICATED');
 
   // AC4: force sign-out of one user, then of the whole shop.
   const ownerSession = await session(ownerId, 'OWNER', shopId);
@@ -309,3 +330,38 @@ test('security operations: access, versioning, audit and login enforcement', asy
   await reset(staffId, { expected_version: 4, reason: 'ACCOUNT_RECOVERY' }).expect(200);
   assert.equal((await login(staffEmail).expect(403)).body.error.code, 'MFA_ENROLLMENT_REQUIRED');
 });
+
+for (const operation of ['sessions_revoked', 'mfa_reset'] as const) {
+  test(`${operation} keeps the full 500-character note in the platform audit only`, async () => {
+    const shopId = await shop('Security Note Shop');
+    const operatorId = await user('PLATFORM_ADMIN', null);
+    const operator = await session(operatorId, 'PLATFORM_ADMIN', null, true);
+    const targetId = await user('OWNER', shopId);
+    const target = await session(targetId, 'OWNER', shopId);
+    const resetMfa = operation === 'mfa_reset';
+    const path = resetMfa ? `users/${targetId}/mfa-reset` : 'sessions/revoke';
+    const reason = 'SECURITY_INCIDENT';
+    const note = 'a'.repeat(500);
+
+    const response = await request(app.getHttpServer())
+      .post(`${base(shopId)}/${path}`)
+      .set('Authorization', `Bearer ${operator.token}`)
+      .send({ expected_version: 0, reason, note, ...(!resetMfa && { user_id: targetId }) })
+      .expect(200);
+    assert.equal(response.body.data.outcome.revoked_sessions_count, 1);
+    assert.ok(!response.text.includes(note));
+
+    const revoked = await db.deviceSession.findUniqueOrThrow({ where: { id: target.sid } });
+    const expectedReason = `${resetMfa ? 'Platform MFA reset' : 'Platform force sign-out'}: ${reason}`;
+    assert.equal(revoked.status, 'REVOKED');
+    assert.equal(revoked.revoke_reason, expectedReason);
+    const tenantAudit = await db.auditLog.findFirstOrThrow({
+      where: { merchant_id: shopId, action: 'SESSIONS_REVOKED_ALL', entity_id: targetId },
+    });
+    assert.deepEqual(tenantAudit.new_value, { revoked_count: 1, reason: expectedReason });
+    const platformAudit = await db.auditLog.findFirstOrThrow({
+      where: { merchant_id: null, action: `shop.security.${operation}`, entity_id: shopId },
+    });
+    assert.equal((platformAudit.new_value as { note?: string }).note, note);
+  });
+}

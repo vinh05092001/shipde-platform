@@ -1,15 +1,21 @@
 import * as path from 'path';
 import { NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
+import { API_METRICS, MetricsServer } from './observability/observability.module';
+import { createAccessLogMiddleware } from './observability/access-log.middleware';
+import { installCrashHandlers } from './observability/crash-handlers';
+import { CorrelationMiddleware } from './correlation/correlation.middleware';
 import { AppModule } from './app.module';
 import { applyBodyParsers } from './body-parsers';
 import { enableWebCors } from './cors';
+import { applyServerTimeouts } from './http/server-timeouts';
 import { applySecurityHeaders } from './security-headers';
 import {
   validateConfig,
   formatStructuredLog,
   ConfigValidationError,
   initTelemetry,
+  serverLimitDefaults,
 } from '@shipde/config';
 
 export async function bootstrap(): Promise<void> {
@@ -69,14 +75,25 @@ export async function bootstrap(): Promise<void> {
   });
 
   app.set('trust proxy', config.TRUST_PROXY_HOPS);
+  app.use(new CorrelationMiddleware().use);
+  app.use(createAccessLogMiddleware(app.get(API_METRICS)));
   applySecurityHeaders(app, config.NODE_ENV);
   // CORS first, so a body-parser rejection still carries the allowed-origin headers (#670).
   enableWebCors(app, config.FRONTEND_URL);
-  applyBodyParsers(app, config.MAX_ATTACHMENT_SIZE_BYTES, config.MAX_IMPORT_FILE_SIZE_BYTES);
+  const limits = config.SERVER_LIMITS ?? serverLimitDefaults;
+  applyBodyParsers(
+    app,
+    config.MAX_ATTACHMENT_SIZE_BYTES,
+    config.MAX_IMPORT_FILE_SIZE_BYTES,
+    limits.API_JSON_BODY_LIMIT_BYTES
+  );
+  // Slow-client and keep-alive timeouts (infra/prod/hardening/timeout-budget.md).
+  applyServerTimeouts(app.getHttpServer(), limits);
 
   app.enableShutdownHooks();
 
   await app.listen(config.PORT);
+  await app.get(MetricsServer).listen(config.METRICS_PORT);
 
   console.log(
     formatStructuredLog({
@@ -93,12 +110,13 @@ export async function bootstrap(): Promise<void> {
 }
 
 if (require.main === module) {
-  bootstrap().catch((err) => {
+  installCrashHandlers();
+  bootstrap().catch(() => {
     console.error(
       formatStructuredLog({
         level: 'error',
         service: 'api',
-        message: `Unhandled exception during API bootstrap: ${err.message}`,
+        message: 'Unhandled exception during API bootstrap',
       })
     );
     process.exit(1);

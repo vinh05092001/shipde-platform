@@ -208,9 +208,16 @@ test('hydrates onboarding checklist, skips optional step via POST, and passes ax
     (window as unknown as { mountOnboarding: () => void }).mountOnboarding();
   });
 
-  await expect(page.getByRole('heading', { name: 'Hồ sơ Cửa hàng & Pháp lý' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Kho hàng đầu tiên' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Mời thành viên & Phân quyền' })).toBeVisible();
+  const checklist = page.getByRole('list', { name: 'Các bước gửi hàng' });
+  await expect(checklist.getByRole('listitem')).toHaveCount(3);
+  await expect(checklist.getByRole('heading')).toHaveText([
+    'Hãng vận chuyển',
+    'Kho lấy hàng',
+    'Đơn đầu tiên',
+  ]);
+  await expect(checklist.getByRole('button', { name: 'Thêm kho' })).toBeEnabled();
+  await page.getByText('Thiết lập thêm', { exact: true }).click();
+  await expect(page.getByRole('link', { name: 'Mời thành viên' })).toBeVisible();
 
   const axe = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
@@ -218,13 +225,12 @@ test('hydrates onboarding checklist, skips optional step via POST, and passes ax
   expect(axe.violations).toEqual([]);
 
   const skipButton = page.getByTestId('skip-step-INVITE_USERS');
-  if ((await skipButton.count()) > 0) {
-    await skipButton.click();
-    expect(skipCalls).toBe(1);
-  }
+  await skipButton.click();
+  await expect(page.getByTestId('step-card-INVITE_USERS')).toContainText('Đã bỏ qua');
+  expect(skipCalls).toBe(1);
 });
 
-test('keeps "Hoàn thành" disabled with a reason until the step has its live evidence', async ({
+test('offers no bare "Hoàn thành" for evidence steps and shows the reason instead', async ({
   page,
 }) => {
   const completes: string[] = [];
@@ -261,13 +267,14 @@ test('keeps "Hoàn thành" disabled with a reason until the step has its live ev
     ['WAREHOUSE', 'Cần tạo kho hàng trước'],
     ['CARRIER_ACCOUNT', 'kiểm tra kết nối thành công trước'],
   ]) {
-    const button = page.getByTestId(`complete-step-${id}`);
-    await expect(button).toBeDisabled();
-    await expect(button).toHaveAttribute('aria-describedby', `complete-reason-${id}`);
+    // The server refuses a bare completion (#1384); the checklist never offers one.
+    await expect(page.getByTestId(`complete-step-${id}`)).toHaveCount(0);
     await expect(page.getByTestId(`complete-reason-${id}`)).toContainText(reason);
   }
-  // A step completed by hand keeps its enabled button and shows no reason.
-  await expect(page.getByTestId('complete-step-OPERATING_DEFAULTS')).toBeEnabled();
+  await expect(page.getByTestId('toggle-warehouse-form')).toHaveAttribute(
+    'aria-describedby',
+    'complete-reason-WAREHOUSE'
+  );
   await expect(page.getByTestId('complete-reason-OPERATING_DEFAULTS')).toHaveCount(0);
   expect(completes).toEqual([]);
 });
@@ -308,5 +315,5 @@ test('renders 403 error banner and recovers on retry', async ({ page }) => {
     page.getByText('Bạn không có quyền truy cập quy trình thiết lập của cửa hàng.')
   ).toBeVisible();
   await page.getByRole('button', { name: /Thử lại/i }).click();
-  await expect(page.getByText('Hồ sơ Cửa hàng & Pháp lý')).toBeVisible();
+  await expect(page.getByText('Hồ sơ shop', { exact: true })).toBeVisible();
 });

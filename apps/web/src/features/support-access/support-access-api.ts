@@ -1,4 +1,9 @@
-import type { SupportAccessGrant, SupportAccessGrantInput } from '@shipde/contracts';
+import type {
+  SupportAccessGrant,
+  SupportAccessGrantInput,
+  SupportAccessRequestEvent,
+  SupportAccessRequestPage,
+} from '@shipde/contracts';
 import { storedSessionToken } from '@/features/branch-activity/api';
 import { clientRequestId, closed, isObject, isUuid } from '@/features/cod-ledger/cod-ledger-api';
 
@@ -172,6 +177,7 @@ export async function grantSupportAccess(
       body: JSON.stringify({
         purpose: input.purpose,
         duration_hours: input.duration_hours,
+        scope: input.scope ?? 'READ_ONLY',
       }),
     });
   } catch {
@@ -235,4 +241,113 @@ export async function revokeActiveSupportAccess(
   if (!grant) throw new SupportAccessError('invalid', correlationId);
 
   return { grant, correlationId };
+}
+
+/** FEAT-SEC-02 D11: the requests Ship Dễ support made under this shop's grants. */
+export const SUPPORT_ACCESS_REQUESTS_PATH = '/api/v1/support/access-grants/requests';
+
+export type SupportRequestEvent = SupportAccessRequestEvent;
+export type SupportRequestPage = SupportAccessRequestPage;
+
+const METHOD_SET = new Set<string>(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE']);
+const OUTCOME_SET = new Set<string>(['ADMITTED', 'DENIED_READ_ONLY']);
+const ROUTE_RE = /^\/[A-Za-z0-9/:_.-]{0,199}$/;
+const EVENT_KEYS = [
+  'id',
+  'support_grant_id',
+  'method',
+  'route_template',
+  'scope',
+  'outcome',
+  'actor_id',
+  'occurred_at',
+];
+
+const nullable = <T>(value: unknown, ok: (v: unknown) => boolean): T | null | undefined =>
+  value === null ? null : ok(value) ? (value as T) : undefined;
+
+/** Closed schema: every field is a known value or null; anything else rejects the event. */
+export function decodeSupportRequestEvent(raw: unknown): SupportRequestEvent | null {
+  if (!isObject(raw) || !closed(raw, EVENT_KEYS)) return null;
+  if (!isUuid(raw.id) || !isTimestamp(raw.occurred_at)) return null;
+  const grant = nullable<string>(raw.support_grant_id, isUuid);
+  const actor = nullable<string>(raw.actor_id, isUuid);
+  const method = nullable<string>(raw.method, (v) => typeof v === 'string' && METHOD_SET.has(v));
+  const route = nullable<string>(
+    raw.route_template,
+    (v) => typeof v === 'string' && ROUTE_RE.test(v)
+  );
+  const scope = nullable<string>(raw.scope, (v) => typeof v === 'string' && SCOPE_SET.has(v));
+  const outcome = nullable<string>(raw.outcome, (v) => typeof v === 'string' && OUTCOME_SET.has(v));
+  if ([grant, actor, method, route, scope, outcome].includes(undefined)) return null;
+  return {
+    id: raw.id as string,
+    support_grant_id: grant as string | null,
+    method: method as SupportRequestEvent['method'],
+    route_template: route as string | null,
+    scope: scope as SupportRequestEvent['scope'],
+    outcome: outcome as SupportRequestEvent['outcome'],
+    actor_id: actor as string | null,
+    occurred_at: raw.occurred_at as string,
+  };
+}
+
+export function decodeSupportRequestPage(raw: unknown): SupportRequestPage | null {
+  if (!isObject(raw) || !closed(raw, ['items', 'page', 'page_size', 'has_more'])) return null;
+  if (!Array.isArray(raw.items) || typeof raw.has_more !== 'boolean') return null;
+  if (!Number.isSafeInteger(raw.page) || (raw.page as number) < 1) return null;
+  if (!Number.isSafeInteger(raw.page_size) || (raw.page_size as number) < 1) return null;
+  const items: SupportRequestEvent[] = [];
+  for (const item of raw.items) {
+    const event = decodeSupportRequestEvent(item);
+    if (!event) return null;
+    items.push(event);
+  }
+  return {
+    items,
+    page: raw.page as number,
+    page_size: raw.page_size as number,
+    has_more: raw.has_more,
+  };
+}
+
+export async function listSupportAccessRequests(
+  token: string,
+  page: number,
+  signal: AbortSignal
+): Promise<{ page: SupportRequestPage; correlationId: string | null }> {
+  if (storedSessionToken() !== token) {
+    throw new SupportAccessError('stale-session', null);
+  }
+  const reqId = clientRequestId();
+  let response: Response;
+  try {
+    response = await fetch(
+      `${API_BASE}${SUPPORT_ACCESS_REQUESTS_PATH}?page=${encodeURIComponent(String(page))}`,
+      {
+        method: 'GET',
+        cache: 'no-store',
+        signal,
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: 'application/json',
+          'X-Correlation-Id': reqId,
+        },
+      }
+    );
+  } catch {
+    throw new SupportAccessError('unavailable', reqId);
+  }
+
+  const body = await readJsonSafe(response);
+  const correlationId =
+    readCorrelationId(body) ?? response.headers.get('x-correlation-id') ?? reqId;
+
+  if (response.status === 401) throw new SupportAccessError('session', correlationId);
+  if (response.status === 403) throw new SupportAccessError('forbidden', correlationId);
+  if (response.status !== 200) throw new SupportAccessError('unavailable', correlationId);
+
+  const decoded = isObject(body) ? decodeSupportRequestPage(body.data) : null;
+  if (!decoded) throw new SupportAccessError('invalid', correlationId);
+  return { page: decoded, correlationId };
 }

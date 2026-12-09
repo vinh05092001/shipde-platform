@@ -1,43 +1,36 @@
 import { RoleEnum } from '@prisma/client';
 
-type PolicyReader = {
-  user: {
-    findFirst(args: {
-      where: { id: string; merchant_id: string };
-      select: {
-        mfa_enrollment_required_at: true;
-        merchant: { select: { require_mfa_all_staff: true } };
-      };
-    }): Promise<{
-      mfa_enrollment_required_at: Date | null;
-      merchant: { require_mfa_all_staff: boolean } | null;
-    } | null>;
-  };
-};
+interface LockedLoginPolicy {
+  password_hash: string;
+  status: string;
+  require_mfa_all_staff: boolean;
+  mfa_enrollment_required_at: Date | null;
+}
 
-/**
- * Whether a shop user who has no ACTIVE factor must enroll before a session is issued.
- * FEAT-AUTH-05: owners always. FEAT-ADM-07 D7: every user of a shop with require_mfa_all_staff,
- * and a user whose MFA a platform administrator reset. Users with an active factor get the
- * challenge instead, so this is asked only on the no-factor path. A failed read fails closed.
- */
-export async function mustEnrollMfa(
-  db: PolicyReader,
-  user: { id: string; role: RoleEnum | string; merchant_id: string | null }
-): Promise<boolean> {
-  if (user.role === RoleEnum.OWNER) return true;
-  if (!user.merchant_id) return false;
-  const row = await db.user.findFirst({
-    where: { id: user.id, merchant_id: user.merchant_id },
-    select: {
-      mfa_enrollment_required_at: true,
-      merchant: { select: { require_mfa_all_staff: true } },
-    },
-  });
-  if (!row) return true;
-  return (
-    row.mfa_enrollment_required_at instanceof Date || row.merchant?.require_mfa_all_staff === true
-  );
+/** Lock the matching shop before locking the user in the same transaction as session creation. */
+export async function lockMfaEnrollmentPolicy(
+  tx: { $queryRaw<T>(query: TemplateStringsArray, ...values: unknown[]): Promise<T> },
+  user: { id: string; role: RoleEnum; merchant_id: string | null }
+): Promise<LockedLoginPolicy | undefined> {
+  // The materialized shop read supplies the join row before FOR UPDATE OF u can lock the user.
+  // FOR SHARE conflicts with admin policy writes but allows concurrent sign-ins for the shop.
+  const [policy] = await tx.$queryRaw<LockedLoginPolicy[]>`
+    WITH locked_shop AS MATERIALIZED (
+      SELECT id, require_mfa_all_staff
+      FROM merchants
+      WHERE id = ${user.merchant_id}::uuid
+      FOR SHARE
+    )
+    SELECT u.password_hash, u.status, u.mfa_enrollment_required_at,
+      COALESCE(locked_shop.require_mfa_all_staff, false) AS require_mfa_all_staff
+    FROM users AS u
+    LEFT JOIN locked_shop ON locked_shop.id = u.merchant_id
+    WHERE u.id = ${user.id}::uuid
+      AND u.merchant_id IS NOT DISTINCT FROM ${user.merchant_id}::uuid
+      AND u.role::text = ${user.role}
+      AND (u.merchant_id IS NULL OR locked_shop.id IS NOT NULL)
+    FOR UPDATE OF u`;
+  return policy;
 }
 
 export function enrollmentRequiredMessage(role: RoleEnum | string): string {

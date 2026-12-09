@@ -6,6 +6,13 @@ import { randomUUID } from 'node:crypto';
 import { attachmentDefaults, attachmentLimits } from './attachments.js';
 export { ATTACHMENT_DISALLOWED_EXTENSIONS } from './attachments.js';
 import { draftLimits } from './drafts.js';
+import { serverLimits, type ServerLimits } from './server-limits.js';
+export {
+  serverLimitDefaults,
+  serverLimits,
+  withPostgresSessionTimeouts,
+  type ServerLimits,
+} from './server-limits.js';
 export { DEFAULT_FORM_DRAFT_TTL_DAYS, resolveFormDraftTtlMs } from './drafts.js';
 
 export const WORKSPACE_ENV = {
@@ -28,6 +35,7 @@ export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 export interface AppConfig {
   NODE_ENV: EnvironmentMode;
   PORT: number;
+  METRICS_PORT?: number;
   WORKER_HEALTH_PORT: number;
   DATABASE_URL: string;
   REDIS_HOST: string;
@@ -75,6 +83,8 @@ export interface AppConfig {
   EXPORT_JOB_TTL_SECONDS?: number;
   /** Current business/data rule version embedded in export metadata (FEAT-COM-05). Default 'RULES_V1_2026'. */
   EXPORT_RULE_VERSION?: string;
+  /** HTTP server, body and database session limits (TASK-FOUND-03 hardening); always set by validateConfig. */
+  SERVER_LIMITS?: ServerLimits;
   /** Maximum allowed size in bytes for attachment uploads (FEAT-COM-06). Default 10MB (10485760). */
   MAX_ATTACHMENT_SIZE_BYTES: number;
   /** Default retention period in days for evidence attachments (FEAT-COM-06). Default 90 days. */
@@ -90,6 +100,7 @@ export interface AppConfig {
   NOTIFICATION_EMAIL_BACKOFF_MS?: number[];
   NOTIFICATION_LIST_DEFAULT_LIMIT?: number;
   NOTIFICATION_LIST_MAX_LIMIT?: number;
+  CARRIER_WEBHOOK_RETENTION_DAYS?: number;
   NOTIFICATION_RETENTION_DAYS?: number;
   NOTIFICATION_DIGEST_HOUR_LOCAL?: number;
   NOTIFICATION_ESCALATION_HOURS?: number[];
@@ -164,6 +175,11 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
     );
   }
   const PORT = portParsed ?? 3001;
+
+  const metricsPort = parseStrictPort(rawEnv.METRICS_PORT, 0);
+  if (metricsPort === null || metricsPort === PORT) {
+    invalidFields.push('METRICS_PORT (must be blank or a valid port distinct from PORT)');
+  }
 
   const workerHealthPortParsed = parseStrictPort(rawEnv.WORKER_HEALTH_PORT, 3002);
   if (workerHealthPortParsed === null) {
@@ -454,6 +470,7 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
   }
   const attachmentConfig = attachmentLimits(rawEnv, invalidFields);
   const draftConfig = draftLimits(rawEnv, invalidFields);
+  const SERVER_LIMITS = serverLimits(rawEnv, invalidFields);
   // --- FEAT-COM-03: Bulk action max items ---
   const bulkActionMaxItemsRaw = rawEnv.BULK_ACTION_MAX_ITEMS;
   let bulkActionMaxItemsParsed: number | null = 100;
@@ -559,6 +576,12 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
     1,
     200
   );
+  const CARRIER_WEBHOOK_RETENTION_DAYS = parsePositiveIntField(
+    'CARRIER_WEBHOOK_RETENTION_DAYS',
+    30,
+    1,
+    3650
+  );
   const NOTIFICATION_RETENTION_DAYS = parsePositiveIntField(
     'NOTIFICATION_RETENTION_DAYS',
     90,
@@ -600,6 +623,7 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
   return {
     NODE_ENV,
     PORT,
+    METRICS_PORT: metricsPort || undefined,
     WORKER_HEALTH_PORT,
     DATABASE_URL,
     REDIS_HOST,
@@ -629,6 +653,7 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
     MALWARE_SCANNER_ENABLED,
     ...attachmentConfig,
     ...draftConfig,
+    SERVER_LIMITS,
     BULK_ACTION_MAX_ITEMS,
     NOTIFICATION_EMAIL_PROVIDER_MODE,
     NOTIFICATION_EMAIL_LOOKUP_SUPPORTED,
@@ -636,6 +661,7 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
     NOTIFICATION_EMAIL_BACKOFF_MS,
     NOTIFICATION_LIST_DEFAULT_LIMIT,
     NOTIFICATION_LIST_MAX_LIMIT,
+    CARRIER_WEBHOOK_RETENTION_DAYS,
     NOTIFICATION_RETENTION_DAYS,
     NOTIFICATION_DIGEST_HOUR_LOCAL,
     NOTIFICATION_ESCALATION_HOURS,
