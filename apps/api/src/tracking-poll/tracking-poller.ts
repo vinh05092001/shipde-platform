@@ -8,7 +8,10 @@ import {
   type TrackingPollConfig,
 } from '@shipde/config';
 import { CarrierCallRecorder, MAX_LATENCY_MS } from '../carrier-health/carrier-call-recorder';
-import { CarrierIsolationService } from '../carrier-isolation/carrier-isolation.service';
+import {
+  CarrierCallNotStarted,
+  CarrierIsolationService,
+} from '../carrier-isolation/carrier-isolation.service';
 import { CarrierIsolationError } from '../carrier-isolation/isolation-policy';
 import { APP_CONFIG } from '../config.token';
 import { PrismaService } from '../prisma/prisma.service';
@@ -49,9 +52,10 @@ const realClock: PollClock = {
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 };
 const POLL_CLOCK = Symbol('tracking poll clock');
+const SAVE_MARGIN_MS = 1000;
 
 interface RunBudget {
-  deadline: number;
+  latestStart: number;
   paused: Set<CarrierCodeEnum>;
   polled: number;
   deferred: number;
@@ -178,11 +182,11 @@ export class TrackingPoller implements OnModuleInit, OnModuleDestroy {
       let seedMore = true;
       while (
         batches > 0 &&
-        this.clock.now() < budget.deadline &&
+        this.clock.now() <= budget.latestStart &&
         scope.some((c) => !budget.paused.has(c))
       ) {
         const batch = await this.exclusive(async () => {
-          if (batches === 0 || this.clock.now() >= budget.deadline) return null;
+          if (batches === 0 || this.clock.now() > budget.latestStart) return null;
           const filter = pollFilter(scope, merchant, [...this.busy]);
           if (seedMore) {
             const limit = Math.max(size, POLL_LIMITS.seedSize);
@@ -190,7 +194,7 @@ export class TrackingPoller implements OnModuleInit, OnModuleDestroy {
             out.seeded += seeded;
             seedMore = seeded === limit;
           }
-          if (this.clock.now() >= budget.deadline) return null;
+          if (this.clock.now() > budget.latestStart) return null;
           const claims = await claimDue(this.db, filter, runId, size);
           if (!claims.length) return null;
           batches--;
@@ -201,7 +205,7 @@ export class TrackingPoller implements OnModuleInit, OnModuleDestroy {
         });
         if (!batch) break;
         await this.processBatch(batch.targets, out, budget);
-        if (!batch.full) break;
+        if (!batch.full || this.clock.now() >= budget.latestStart) break;
       }
     };
     if (carriers.length) {
@@ -269,7 +273,11 @@ export class TrackingPoller implements OnModuleInit, OnModuleDestroy {
 
   private newBudget(): RunBudget {
     return {
-      deadline: this.clock.now() + this.config.TRACKING_POLL_RUN_BUDGET_MS,
+      latestStart:
+        this.clock.now() +
+        this.config.TRACKING_POLL_RUN_BUDGET_MS -
+        this.isolation.timeoutMs -
+        SAVE_MARGIN_MS,
       paused: new Set(),
       polled: 0,
       deferred: 0,
@@ -277,7 +285,7 @@ export class TrackingPoller implements OnModuleInit, OnModuleDestroy {
   }
 
   private stopped(carrier: CarrierCodeEnum, budget: RunBudget) {
-    return this.clock.now() >= budget.deadline || budget.paused.has(carrier);
+    return this.clock.now() > budget.latestStart || budget.paused.has(carrier);
   }
 
   private exclusive<T>(work: () => Promise<T>): Promise<T> {
@@ -324,7 +332,9 @@ export class TrackingPoller implements OnModuleInit, OnModuleDestroy {
     while (!this.stopped(carrier, budget)) {
       const permit = await takePermit(this.db, carrier, this.config);
       if (permit) return permit;
-      await this.clock.sleep(Math.min(50, Math.max(0, budget.deadline - this.clock.now())));
+      const remaining = budget.latestStart - this.clock.now();
+      if (remaining <= 0 || budget.paused.has(carrier)) return null;
+      await this.clock.sleep(Math.min(50, remaining));
     }
     return null;
   }
@@ -342,6 +352,7 @@ export class TrackingPoller implements OnModuleInit, OnModuleDestroy {
       capability: POLL_CAPABILITY,
     };
     const call = await prepareCall(this.source, input); // D9: refused before any call: deferred
+    if (this.stopped(target.carrier_code, budget)) return null;
     if (!call) return attemptOf('DEFERRED', FAILURE_CAP_MS);
     const carrier = target.carrier_code;
     const permit = await this.waitForPermit(carrier, budget);
@@ -358,38 +369,36 @@ export class TrackingPoller implements OnModuleInit, OnModuleDestroy {
     const started = Date.now();
     let attempt: PollAttempt;
     try {
-      const checked = await this.isolation.run(
-        key,
-        async (signal) => {
-          if (this.stopped(carrier, budget)) return null;
-          dispatched = true;
-          budget.polled++;
-          const start = this.clock.now();
-          let raw;
-          try {
-            raw = await call(signal);
-            if (
-              raw?.kind === 'RATE_LIMITED' ||
-              (raw?.kind === 'UNAVAILABLE' && raw.serverError === true)
-            ) {
-              budget.paused.add(carrier);
-            }
-          } finally {
-            // Keep the permit until the adapter settles, including after an isolation timeout.
-            releasing = release(this.clock.now() - start);
+      if (this.stopped(carrier, budget)) return null;
+      const checked = await this.isolation.run(key, async (signal) => {
+        // Isolation invokes the callback in a later microtask. Recheck at dispatch, too.
+        if (this.stopped(carrier, budget)) throw new CarrierCallNotStarted();
+        dispatched = true;
+        budget.polled++;
+        const start = this.clock.now();
+        let raw;
+        try {
+          raw = await call(signal);
+          if (
+            raw?.kind === 'RATE_LIMITED' ||
+            (raw?.kind === 'UNAVAILABLE' && raw.serverError === true)
+          ) {
+            budget.paused.add(carrier);
           }
-          const result = checkResult(raw, Date.now());
-          if (result.kind === 'UNAVAILABLE') throw new ProviderUnavailable();
-          return result;
-        },
-        { timeoutMs: Math.max(1, budget.deadline - this.clock.now()) }
-      );
-      if (!checked) return null;
+        } finally {
+          // Keep the permit until the adapter settles, including after an isolation timeout.
+          releasing = release(this.clock.now() - start);
+        }
+        const result = checkResult(raw, Date.now());
+        if (result.kind === 'UNAVAILABLE') throw new ProviderUnavailable();
+        return result;
+      });
       attempt =
         checked.kind === 'EVENTS'
           ? { ...attemptOf('SUCCEEDED'), events: checked.events }
           : attemptOf(checked.kind);
     } catch (error) {
+      if (error instanceof CarrierCallNotStarted) return null;
       if (error instanceof CarrierIsolationError) {
         attempt =
           error.reason === 'TIMEOUT'

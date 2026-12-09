@@ -8,7 +8,8 @@ import {
   validateConfig,
   type TrackingPollConfig,
 } from '@shipde/config';
-import { fakeDb, poller, shipment } from './tracking-poll.support.spec';
+import { fakeDb, poller, shipment, source } from './tracking-poll.support.spec';
+import { POLL_CAPABILITY } from './tracking-poller';
 import type { TrackingSource, PollResult } from './tracking-source';
 import type { PollShipment } from './poll-store';
 
@@ -77,6 +78,90 @@ async function run(
 
 const ok = (): PollResult => ({ kind: 'EVENTS', events: [] });
 
+test('one millisecond left after taking a permit yields the shipment with its failure history', async () => {
+  const clock = new Clock();
+  const row = { ...shipment(randomUUID(), 'LATE'), failures: 3 };
+  const fake = fakeDb([row], {
+    now: clock.now,
+    onPermitTaken: () => {
+      clock.time = 4999;
+    },
+  });
+  const gateway = source(
+    (_target, signal) =>
+      new Promise((resolve) => signal.addEventListener('abort', () => resolve(ok())))
+  );
+  const {
+    poller: engine,
+    health,
+    isolation,
+  } = poller(
+    gateway,
+    fake.db,
+    { failureThreshold: 1, timeoutMs: 2000 },
+    { TRACKING_POLL_RUN_BUDGET_MS: 5000 },
+    clock
+  );
+  const result = await engine.run();
+  assert.deepEqual(result.outcomes, {});
+  assert.deepEqual(gateway.calls, []);
+  assert.deepEqual(fake.yielded, [row.id]);
+  assert.deepEqual(fake.schedules, []);
+  assert.deepEqual(health, []);
+  assert.deepEqual(isolation.snapshot(row.merchant_id, [row.carrier_account_id]), []);
+});
+
+for (const phase of ['permit acquisition', 'isolation dispatch'] as const) {
+  test(`a deadline reached during ${phase} leaves the half-open probe available`, async () => {
+    const clock = new Clock();
+    const row = shipment(randomUUID(), 'PROBE');
+    const fake = fakeDb([row], {
+      now: clock.now,
+      onPermitTaken: () => {
+        if (phase === 'permit acquisition') clock.time += 5000;
+      },
+    });
+    const gateway = source(async () => ok());
+    const {
+      poller: engine,
+      health,
+      isolation,
+    } = poller(
+      gateway,
+      fake.db,
+      { failureThreshold: 1, openMs: 100, timeoutMs: 2000 },
+      { TRACKING_POLL_RUN_BUDGET_MS: 5000 },
+      clock
+    );
+    const key = {
+      merchantId: row.merchant_id,
+      accountId: row.carrier_account_id,
+      capability: POLL_CAPABILITY,
+    };
+    await assert.rejects(
+      isolation.run(key, async () => {
+        throw new Error('carrier unavailable');
+      })
+    );
+    clock.time += 100;
+    const before = isolation.snapshot(key.merchantId, [key.accountId]);
+    assert.equal(before[0].state, 'HALF_OPEN');
+    if (phase === 'isolation dispatch') {
+      const run = isolation.run.bind(isolation);
+      isolation.run = (key, call, options) => {
+        const task = run(key, call, options);
+        clock.time += 5000; // The isolated callback is queued and has yet to dispatch.
+        return task;
+      };
+    }
+    await engine.run();
+    assert.deepEqual(isolation.snapshot(key.merchantId, [key.accountId]), before);
+    assert.deepEqual(gateway.calls, []);
+    assert.deepEqual(fake.yielded, [row.id]);
+    assert.deepEqual(health, []);
+  });
+}
+
 test('one scheduled run drains enough batches for 10,000 shipments/hour with default limits', async () => {
   const n = Math.ceil((10000 * TRACKING_POLL_INTERVAL_MS) / 3600000);
   const { metrics, fake, clock } = await run(backlog(n), {}, async (_, time) => {
@@ -102,12 +187,13 @@ test('batch and time ceilings yield the exact remaining backlog without changing
       TRACKING_POLL_BATCH_SIZE: 2,
       TRACKING_POLL_CARRIER_RPS: 2,
       TRACKING_POLL_CARRIER_CONCURRENCY: 1,
-      TRACKING_POLL_RUN_BUDGET_MS: 1100,
+      // The default 10 s call timeout and 1 s save margin allow starts through t = 1000.
+      TRACKING_POLL_RUN_BUDGET_MS: 12_000,
     },
     async () => ok()
   );
   assert.deepEqual(timed.metrics, { claimed: 4, polled: 3, deferred: 1, remainingDue: 5 });
-  assert.equal(timed.clock.now(), 1100);
+  assert.equal(timed.clock.now(), 1000);
   assert.deepEqual(timed.fake.yielded, [rows[3].id]);
   assert.equal(timed.fake.schedules.length, 3);
 });

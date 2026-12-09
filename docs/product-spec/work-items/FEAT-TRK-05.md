@@ -32,6 +32,10 @@ At the base, `apps/api/src/tracking-poll/tracking-poller.ts:140` runs one claim 
 - D3. A 429 or explicit server-error response pauses new calls for its carrier in this run. Preserve the shipment's normal D6 schedule for attempted calls. Return unattempted work to the due queue without recording a poll or changing its failure history.
 - D4. Emit claimed, actual call starts, deferrals and remaining due schedules in structured run logs. The reconciliation response retains its existing fields.
 
+- D5. Admit a tracking call only while the remaining run budget covers the account isolation policy's full call timeout plus 1,000 ms for saving. An admitted call uses the full policy timeout. Yield a claim that misses this cutoff to the due queue with its poll history intact.
+
+- D6. Recheck the carrier pause and admission cutoff after permit acquisition and at adapter dispatch. If either prevents the call, release the permit and yield the claim. Preserve the circuit's failure count and any half-open probe, and write no connector-health row.
+
 ## Acceptance matrix
 
 | ID | Scenario | Evidence |
@@ -41,6 +45,8 @@ At the base, `apps/api/src/tracking-poll/tracking-poller.ts:140` runs one claim 
 | AC-TRK-05-03 | A slow carrier or a 429/5xx leaves other carriers able to advance | Independent-carrier unit scenarios |
 | AC-TRK-05-04 | Two poller instances see the same due shipment | PostgreSQL integration spec, one call |
 | AC-TRK-05-05 | Validated configuration and aggregate logs support operations | Configuration tests, run counters and production sizing instructions |
+| AC-TRK-05-06 | A permit arrives with 1 ms left for a shipment with three prior failures | Zero calls, schedule writes and health rows. The claim returns to the due queue and the circuit stays closed. A call with exactly the timeout and save margin remaining can start. |
+| AC-TRK-05-07 | A half-open account reaches the deadline during permit acquisition or before adapter dispatch | The claim returns to the queue, the half-open probe remains available with its prior failure count, and no health row is recorded. |
 
 ## Verify & RED
 
@@ -51,7 +57,9 @@ At the base, `apps/api/src/tracking-poll/tracking-poller.ts:140` runs one claim 
 | Check | Local evidence |
 |---|---|
 | Regression before implementation | The two-batch test claimed 50 of 51 due shipments at the base. |
-| Tracking and isolation unit specs | `bun test` over all 10 unit spec files passed 43 tests, including 334 successful calls in one default run with 100 ms fake carrier latency. |
+| Tracking and isolation unit specs | `bun test` over all 10 unit spec files passed 46 tests, including 334 successful calls in one default run with 100 ms fake carrier latency. |
+| AC-TRK-05-06 (D5) | RED on the review head: one `TIMEOUT` with 1 ms left. GREEN in `tracking-throughput.unit.spec.ts`: the late claim is yielded with zero schedule writes, health rows or circuit failures. The time-ceiling test admits the call exactly at the cutoff. |
+| AC-TRK-05-07 (D6) | RED on the review head: a late permit closed the half-open circuit without a call. GREEN in `tracking-throughput.unit.spec.ts`: expiry during permit acquisition and expiry while the isolated callback is queued both preserve the half-open snapshot with one failure and zero calls in flight. |
 | PostgreSQL 16 | `bunx prisma generate` and `bunx prisma migrate deploy` succeeded on an isolated loopback database. The seven tracking integration tests cover the live shipment lease, permit contention and cooldown. |
-| API static checks | Both `bunx tsgo --noEmit -p tsconfig.json` and `bunx tsgo --noEmit -p tsconfig.spec.json` passed in apps/api. `bunx oxlint` exited 0. |
+| API static checks | Both `bunx tsgo --noEmit -p tsconfig.json` and `bunx tsgo --noEmit -p tsconfig.spec.json` passed in apps/api. `bunx oxlint` exited 0 there. A separate run from the repository root exited 1 because Oxlint rejects `options.typeAware` in a nested API configuration. |
 | Documentation | Strict Work Item handoff validation and `python docs/product-spec/scripts/validate_docs.py` passed for FEAT-TRK-05. |

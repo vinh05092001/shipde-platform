@@ -100,6 +100,7 @@ type FakeOptions = {
   /** Scripted successive claims for overlap tests. */
   batches?: PollShipment[][];
   now?: () => number;
+  onPermitTaken?: () => void;
 };
 
 /**
@@ -190,6 +191,7 @@ export function fakeDb(rows: PollShipment[], options: FakeOptions = {}) {
           const key = `${carrier}:${slot}`;
           if ((permits.get(key)?.available ?? 0) <= now()) {
             permits.set(key, { token, available: Infinity });
+            options.onPermitTaken?.();
             return Promise.resolve([{ slot }]);
           }
         }
@@ -247,6 +249,10 @@ export function poller(
   clock?: PollClock
 ) {
   const { calls, health } = recorder();
-  const isolation = new CarrierIsolationService(policy);
-  return { poller: new TrackingPoller(db, isolation, calls, src, config, clock), health };
+  const isolation = new CarrierIsolationService(policy, clock?.now);
+  return {
+    poller: new TrackingPoller(db, isolation, calls, src, config, clock),
+    health,
+    isolation,
+  };
 }
