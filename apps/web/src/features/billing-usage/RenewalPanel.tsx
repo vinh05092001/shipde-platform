@@ -1,7 +1,7 @@
 'use client';
 
 import Image from 'next/image';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import type { PrepaidOffer, RenewalIntent, RenewalOverview } from '@shipde/contracts';
 import { beginLedgerSession } from '@/features/cod-ledger/session-end';
 import type { SessionInvalid } from '@/features/cod-ledger/SessionScreen';
@@ -46,43 +46,13 @@ export function watchesIntent(status: RenewalIntent['status'] | undefined) {
   return status === 'PENDING' || status === 'CHECKING';
 }
 
-/** D12: a poll that answers RENEWAL_NOT_ACTIVE closes the checkout instead of retrying. */
-export function pollFailure(err: unknown): 'closed' | 'retry' {
-  return err instanceof BillingRequestError && err.code === 'RENEWAL_NOT_ACTIVE'
-    ? 'closed'
-    : 'retry';
+/** D12/D22: RENEWAL_NOT_ACTIVE from any endpoint closes the checkout. */
+export function isClosure(err: unknown) {
+  return err instanceof BillingRequestError && err.code === 'RENEWAL_NOT_ACTIVE';
 }
 
-/**
- * D18: how the page answers a failed QR request. RENEWAL_NOT_ACTIVE closes the checkout. Any other
- * 4xx means the checkout is no longer open (paid, checking, held for review) and the page refreshes it.
- * Only a network or server/image failure keeps the manual-transfer fallback for a PENDING intent.
- */
-export function qrFailure(err: unknown): 'closed' | 'refresh' | 'fallback' {
-  if (!(err instanceof BillingRequestError) || err.status >= 500) return 'fallback';
-  return err.code === 'RENEWAL_NOT_ACTIVE' ? 'closed' : err.status >= 400 ? 'refresh' : 'fallback';
-}
-
-/**
- * D20: orders the answers that change the checkout. A ticket is taken when a request starts and its
- * answer is applied only if no answer from a later request was applied first.
- */
-export function createSequence() {
-  let issued = 0;
-  let applied = 0;
-  return {
-    next: () => ++issued,
-    accept(ticket: number) {
-      if (ticket <= applied) return false;
-      applied = ticket;
-      return true;
-    },
-    /** D21: a closure is applied now; every answer to a request started before it is dropped. */
-    close() {
-      applied = ++issued;
-    },
-  };
-}
+const failureNotice =
+  'Chưa xác nhận được trạng thái thanh toán. Thông tin chuyển khoản đã được ẩn; vui lòng bấm Tải lại để xem trạng thái mới nhất.';
 
 /** D20: an answer never reopens the checkout of an intent the page already showed as settled. */
 export function keepSettled(prev: RenewalIntent | null, next: RenewalIntent | null) {
@@ -106,6 +76,105 @@ export function settlePoll(
 ) {
   show(result);
   if (!watchesIntent(result.status)) refresh().catch(() => undefined);
+}
+
+/**
+ * D22: what the page shows. Every request takes a ticket when it starts. `applied` is the latest
+ * applied ticket and `closedAt` the ticket of the latest closure or failure; an answer to a request
+ * started before either is dropped. Bank details come only from `intent`, the latest accepted
+ * answer, and the QR only when it was fetched for that intent and the same full overview (`gen`).
+ */
+export type CheckoutState = {
+  applied: number;
+  closedAt: number;
+  gen: number;
+  overview: RenewalOverview | null;
+  offers: PrepaidOffer[];
+  intent: RenewalIntent | null;
+  qr: { id: string; gen: number; src: string } | null;
+  notice: string;
+  closed: boolean;
+};
+export const initialCheckout: CheckoutState = {
+  applied: 0,
+  closedAt: 0,
+  gen: 0,
+  overview: null,
+  offers: [],
+  intent: null,
+  qr: null,
+  notice: '',
+  closed: false,
+};
+export type CheckoutAction =
+  | { type: 'loaded'; ticket: number; offers: PrepaidOffer[]; overview: RenewalOverview }
+  | { type: 'intent'; ticket: number; intent: RenewalIntent }
+  | { type: 'overview'; ticket: number; overview: RenewalOverview }
+  | { type: 'qr'; ticket: number; id: string; gen: number; src: string }
+  | { type: 'failed'; ticket: number; closure: boolean; notice?: string };
+
+export function checkoutReducer(state: CheckoutState, action: CheckoutAction): CheckoutState {
+  if (action.type === 'failed') {
+    // D22: any error hides the bank details until a full reload; a closure also closes renewal.
+    const at = Math.max(state.applied, state.closedAt, action.ticket);
+    return {
+      ...state,
+      applied: at,
+      closedAt: at,
+      qr: null,
+      ...(action.closure
+        ? { closed: true, intent: null }
+        : { notice: action.notice ?? failureNotice }),
+    };
+  }
+  if (action.ticket <= state.closedAt) {
+    // Started before a closure or failure: dropped. A first summary still fills an empty page,
+    // without its pending intent (it carries no payment instructions then).
+    return action.type === 'loaded' && !state.overview
+      ? { ...state, overview: { ...action.overview, pending: null }, offers: action.offers }
+      : state;
+  }
+  if (action.type === 'qr')
+    return action.gen === state.gen && state.intent?.id === action.id
+      ? { ...state, qr: { id: action.id, gen: action.gen, src: action.src } }
+      : state;
+  if (action.ticket <= state.applied) return state;
+  if (action.type === 'loaded')
+    return {
+      ...state,
+      applied: action.ticket,
+      gen: action.ticket,
+      overview: action.overview,
+      offers: action.offers,
+      intent: keepSettled(state.intent, action.overview.pending),
+      qr: null,
+      notice: '',
+      closed: false,
+    };
+  if (action.type === 'intent') {
+    const intent = keepSettled(state.intent, action.intent);
+    return {
+      ...state,
+      applied: action.ticket,
+      intent,
+      qr: intent?.status === 'PENDING' ? state.qr : null,
+    };
+  }
+  return { ...state, applied: action.ticket, overview: action.overview };
+}
+
+/** D22: bank details only for the latest accepted PENDING intent, renewal open, no error shown. */
+export function payableBank(state: CheckoutState, deadlinePassed = false) {
+  const intent = state.intent;
+  return !state.closed && !state.notice && intent?.status === 'PENDING' && !deadlinePassed
+    ? intent.bank
+    : null;
+}
+/** D22: the QR fetched for the latest accepted intent of the current full overview, or ''. */
+export function shownQr(state: CheckoutState) {
+  return state.qr && state.qr.id === state.intent?.id && state.qr.gen === state.gen
+    ? state.qr.src
+    : '';
 }
 
 /** The outcome line of an intent. Never invites a new request while a payment is being checked. */
@@ -133,41 +202,30 @@ export function RenewalClosed() {
 }
 
 /**
- * The status of the current request and, only while it is confirmed PENDING before its deadline,
- * the QR and bank details. `qr` is the image data URL, '' while loading, 'failed' after a
- * network or image failure (manual-transfer fallback) or 'refused' after a 4xx (D18).
+ * The status of the current request and, only when `bank` is given (D22: the latest accepted
+ * PENDING answer), the QR and bank details. There is no manual-transfer fallback.
  */
 export function RenewalCheckout({
   intent,
+  bank,
   qr,
   deadlinePassed,
   copy,
   onCopy,
-  onReload,
 }: {
   intent: RenewalIntent;
+  bank: RenewalIntent['bank'];
   qr: string;
   deadlinePassed: boolean;
   copy: string;
   onCopy: () => void;
-  onReload: () => void;
 }) {
-  const open = intent.status === 'PENDING' && !deadlinePassed;
-  const bank = open && qr !== 'refused' ? intent.bank : null;
   return (
     <div className="space-y-2 border-t pt-3">
       <RenewalIntentStatus intent={intent} deadlinePassed={deadlinePassed} />
-      {open && qr === 'refused' && (
-        <p>
-          Yêu cầu thanh toán vừa thay đổi. Đang cập nhật trạng thái; vui lòng chưa chuyển khoản.{' '}
-          <button type="button" className="btn-secondary" onClick={onReload}>
-            Tải lại thông tin
-          </button>
-        </p>
-      )}
       {bank && (
         <>
-          {qr && qr !== 'failed' ? (
+          {qr ? (
             <Image
               unoptimized
               src={qr}
@@ -177,11 +235,7 @@ export function RenewalCheckout({
               className="h-auto max-w-full"
             />
           ) : (
-            <p>
-              {qr === 'failed'
-                ? 'Chưa tải được VietQR. Bạn có thể chuyển khoản theo thông tin bên dưới.'
-                : 'Đang tải VietQR…'}
-            </p>
+            <p>Đang tải VietQR…</p>
           )}
           <p>
             Ngân hàng (BIN) {bank.bin} · Số tài khoản <strong>{bank.account}</strong>
@@ -288,21 +342,16 @@ export function RenewalPanel({
   token: string;
   onSessionInvalid: SessionInvalid;
 }) {
-  const [offers, setOffers] = useState<PrepaidOffer[]>([]);
-  const [overview, setOverview] = useState<RenewalOverview | null>(null);
-  const [intent, setIntent] = useState<RenewalIntent | null>(null);
+  const [state, dispatch] = useReducer(checkoutReducer, initialCheckout);
   const [elapsedIntentId, setElapsedIntentId] = useState<string | null>(null);
   const [choice, setChoice] = useState('');
-  const [error, setError] = useState('');
   const [denied, setDenied] = useState(false);
-  const [closed, setClosed] = useState(false);
   const [busy, setBusy] = useState(false);
-  // The QR answer is kept per intent, so a reload or a new request never shows another intent's image.
-  const [qrFor, setQrFor] = useState({ id: '', src: '' });
   const [copy, setCopy] = useState('');
   const [reload, setReload] = useState(0);
   const sending = useRef(false);
-  const sequence = useRef(createSequence());
+  const issued = useRef(0);
+  const ticket = useCallback(() => ++issued.current, []);
   const call = useCallback(
     async <T,>(path: string, signal?: AbortSignal, price?: string): Promise<T> => {
       const session = beginLedgerSession(token);
@@ -313,66 +362,58 @@ export function RenewalPanel({
     },
     [token, onSessionInvalid]
   );
+  const fail = useCallback(
+    (err: unknown, notice?: string) =>
+      dispatch({ type: 'failed', ticket: ticket(), closure: isClosure(err), notice }),
+    [ticket]
+  );
 
   useEffect(() => {
     const ctrl = new AbortController();
-    const ticket = sequence.current.next();
+    const started = ticket();
     Promise.all([
       call<PrepaidOffer[]>('plans', ctrl.signal).catch((err: unknown) => {
-        if (err instanceof BillingRequestError && err.code === 'RENEWAL_NOT_ACTIVE') return null;
+        // D22: a closure from /plans applies now, not after the overview answers.
+        if (isClosure(err)) {
+          if (!ctrl.signal.aborted) fail(err);
+          return [];
+        }
         throw err;
       }),
       call<RenewalOverview>('subscription', ctrl.signal),
     ])
-      .then(([prices, summary]) => {
-        if (ctrl.signal.aborted) return;
-        setOffers(prices ?? []);
-        setError('');
-        // D20/D21: an answer overtaken by a later poll, reload or closure is dropped, and never
-        // reopens a checkout the page already showed as settled or closed.
-        if (!sequence.current.accept(ticket)) return;
-        setClosed(prices === null);
-        setOverview(summary);
-        setIntent((prev) => keepSettled(prev, summary.pending));
-        setCopy('');
+      .then(([offers, overview]) => {
+        if (!ctrl.signal.aborted) dispatch({ type: 'loaded', ticket: started, offers, overview });
       })
-      .catch(() => {
+      .catch((err: unknown) => {
         if (!ctrl.signal.aborted)
-          setError('Chưa tải được gói và lịch sử thanh toán. Vui lòng tải lại.');
+          fail(err, 'Chưa tải được gói và lịch sử thanh toán. Vui lòng bấm Tải lại.');
       });
     return () => ctrl.abort();
-  }, [call, reload]);
+  }, [call, fail, ticket, reload]);
 
+  const { intent, overview, offers, closed, notice, gen } = state;
   const live = !denied && !closed;
-  const pendingId = live && intent?.status === 'PENDING' ? intent.id : null;
-  const qr = qrFor.id === pendingId ? qrFor.src : '';
+  const bankAvailable = !!payableBank(state);
+  const pendingId = live && bankAvailable && intent ? intent.id : null;
   // D13: keep polling while the payment is being checked after the deadline.
   const watchId = live && intent && watchesIntent(intent.status) ? intent.id : null;
   const expiresAt = intent?.expires_at;
   useEffect(() => {
     if (!pendingId) return;
     const ctrl = new AbortController();
+    const started = ticket();
     call<string>('payment-intents/' + pendingId + '/qr', ctrl.signal)
       .then((src) => {
-        if (!ctrl.signal.aborted) setQrFor({ id: pendingId, src });
+        if (!ctrl.signal.aborted)
+          dispatch({ type: 'qr', ticket: started, id: pendingId, gen, src });
       })
       .catch((err: unknown) => {
-        if (ctrl.signal.aborted) return;
-        const outcome = qrFailure(err);
-        if (outcome === 'closed') {
-          // D12/D18: renewal was closed. Show the closed notice, never a manual-transfer prompt.
-          sequence.current.close();
-          setClosed(true);
-          setIntent(null);
-          setQrFor({ id: '', src: '' });
-          return;
-        }
-        // D18: a 4xx means this checkout is no longer open. Hide the bank details; the poll below
-        // (or a reload) shows the new state. Only a network or image failure keeps the fallback.
-        setQrFor({ id: pendingId, src: outcome === 'refresh' ? 'refused' : 'failed' });
+        // D22: any QR error hides the bank details; there is no manual-transfer fallback.
+        if (!ctrl.signal.aborted) fail(err);
       });
     return () => ctrl.abort();
-  }, [pendingId, call, reload]);
+  }, [pendingId, gen, call, fail, ticket]);
   useEffect(() => {
     if (!watchId || !expiresAt) return;
     const ctrl = new AbortController();
@@ -383,50 +424,33 @@ export function RenewalPanel({
       () => setElapsedIntentId(watchId),
       Math.max(0, Date.parse(expiresAt) - Date.now())
     );
-    // D20: the overview refresh after a final poll outlives this effect (no abort signal), so the
-    // history and paid-through date update even though polling stops.
+    // D20: the overview refresh after a final poll outlives this effect (no abort signal).
     const refresh = () => {
-      const ticket = sequence.current.next();
-      return call<RenewalOverview>('subscription').then((updated) => {
-        if (sequence.current.accept(ticket)) setOverview(updated);
-      });
+      const started = ticket();
+      return call<RenewalOverview>('subscription').then((updated) =>
+        dispatch({ type: 'overview', ticket: started, overview: updated })
+      );
     };
     async function poll() {
+      const started = ticket();
       try {
-        const ticket = sequence.current.next();
         const result = await call<RenewalIntent>(path, ctrl.signal);
         if (ctrl.signal.aborted) return;
-        if (!sequence.current.accept(ticket)) {
-          timer = setTimeout(poll, 5000);
-          return;
-        }
-        // D19: PAID (or SUPERSEDED, REVIEW) removes the QR and bank details now; the overview
-        // refresh follows and its failure never brings them back.
+        // D19: PAID (or REVIEW) removes the QR and bank details now; the refresh follows.
         settlePoll(
           result,
           (shown) => {
-            setIntent(shown);
-            setError('');
-            if (shown.status !== 'PENDING') {
-              setQrFor({ id: '', src: '' });
-              setCopy('');
-            }
+            dispatch({ type: 'intent', ticket: started, intent: shown });
+            if (shown.status !== 'PENDING') setCopy('');
           },
           refresh
         );
         if (!watchesIntent(result.status)) return;
       } catch (err) {
         if (ctrl.signal.aborted) return;
-        if (pollFailure(err) === 'closed') {
-          // D12: renewal was closed. Drop the QR and bank details now and stop polling.
-          sequence.current.close();
-          setClosed(true);
-          setIntent(null);
-          setQrFor({ id: '', src: '' });
-          refresh().catch(() => undefined);
-          return;
-        }
-        setError('Chưa kiểm tra được giao dịch. Hệ thống sẽ thử lại. Nếu đã chuyển, vui lòng chờ.');
+        fail(err);
+        // D12: renewal was closed. Stop polling.
+        if (isClosure(err)) return;
       }
       timer = setTimeout(poll, 5000);
     }
@@ -436,43 +460,35 @@ export function RenewalPanel({
       clearTimeout(timer);
       clearTimeout(expiryTimer);
     };
-  }, [watchId, expiresAt, call]);
+  }, [watchId, expiresAt, call, fail, ticket]);
 
   const price = offers.find((p) => p.id === choice) ?? offers[0];
   async function pay() {
     if (!price || sending.current || denied || closed) return;
     sending.current = true;
     setBusy(true);
+    const started = ticket();
     try {
-      const ticket = sequence.current.next();
       const result = await call<RenewalIntent>('payment-intents', undefined, price.id);
-      if (!sequence.current.accept(ticket)) return;
-      setQrFor({ id: '', src: '' });
       setCopy('');
-      setIntent(result);
-      setError('');
+      dispatch({ type: 'intent', ticket: started, intent: result });
     } catch (err) {
-      if (err instanceof BillingRequestError && err.code === 'RENEWAL_NOT_ACTIVE') {
-        sequence.current.close();
-        setClosed(true);
-        setIntent(null);
-        return;
-      }
       if (err instanceof BillingRequestError && err.code === 'PAYMENT_IN_PROGRESS') {
         // D13: an earlier request is still open or being checked. Show it instead of a new one.
         setReload((n) => n + 1);
         return;
       }
-      setOverview(null);
-      setError(
-        'Chưa xác định được yêu cầu thanh toán. Tải lại để kiểm tra trước khi tạo yêu cầu khác.'
+      fail(
+        err,
+        'Chưa xác định được yêu cầu thanh toán. Bấm Tải lại để kiểm tra trước khi tạo yêu cầu khác.'
       );
     } finally {
       sending.current = false;
       setBusy(false);
     }
   }
-  const checkingDeadline = pendingId !== null && elapsedIntentId === pendingId;
+  const checkingDeadline =
+    intent?.status === 'PENDING' && elapsedIntentId === intent.id && intent.id === watchId;
   // D20: money held for review (REVIEW, legacy MISMATCH) is shown instead of the plan picker.
   const held = intent?.status === 'REVIEW' || intent?.status === 'MISMATCH';
   return (
@@ -484,27 +500,25 @@ export function RenewalPanel({
         <p role="alert">Bạn cần quyền thanh toán trên toàn cửa hàng để xem và gia hạn gói.</p>
       ) : (
         <>
-          {error && (
+          {notice && (
             <div role="alert">
-              {error}{' '}
-              {!watchId && (
-                <button
-                  type="button"
-                  className="btn-secondary"
-                  onClick={() => setReload((n) => n + 1)}
-                >
-                  Tải lại thông tin
-                </button>
-              )}
+              {notice}{' '}
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => setReload((n) => n + 1)}
+              >
+                Tải lại
+              </button>
             </div>
           )}
-          {!overview && !error && <p role="status">Đang tải thông tin gói…</p>}
+          {!overview && !notice && <p role="status">Đang tải thông tin gói…</p>}
           {overview && (
             <>
               <RenewalSummary overview={overview} />
               {closed ? (
                 <RenewalClosed />
-              ) : price && !watchId && !held ? (
+              ) : price && !watchId && !held && !notice ? (
                 <div className="space-y-2">
                   <label htmlFor="renewal-price" className="block font-medium">
                     Gói và kỳ hạn
@@ -537,12 +551,13 @@ export function RenewalPanel({
                   </button>
                 </div>
               ) : (
-                !price && !held && <p>Chưa có gói mở bán.</p>
+                !price && !held && !notice && <p>Chưa có gói mở bán.</p>
               )}
               {intent && !closed && (
                 <RenewalCheckout
                   intent={intent}
-                  qr={qr}
+                  bank={live ? payableBank(state, checkingDeadline) : null}
+                  qr={shownQr(state)}
                   deadlinePassed={checkingDeadline}
                   copy={copy}
                   onCopy={async () => {
@@ -553,7 +568,6 @@ export function RenewalPanel({
                       setCopy('Hãy chọn và sao chép mã hiển thị ở trên.');
                     }
                   }}
-                  onReload={() => setReload((n) => n + 1)}
                 />
               )}
             </>

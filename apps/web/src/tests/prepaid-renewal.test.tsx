@@ -2,19 +2,22 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { RenewalIntent } from '@shipde/contracts';
+import type { RenewalIntent, RenewalOverview } from '@shipde/contracts';
 import {
   BillingRequestError,
-  createSequence,
+  type CheckoutState,
+  checkoutReducer,
+  initialCheckout,
+  isClosure,
   keepSettled,
-  pollFailure,
-  qrFailure,
+  payableBank,
   RenewalCheckout,
   RenewalClosed,
   RenewalIntentStatus,
   RenewalSummary,
   requestBilling,
   settlePoll,
+  shownQr,
   watchesIntent,
 } from '../features/billing-usage/RenewalPanel';
 
@@ -107,10 +110,10 @@ test('D12: a poll answered RENEWAL_NOT_ACTIVE closes the checkout instead of ret
   } finally {
     globalThis.fetch = original;
   }
-  assert.equal(pollFailure(failure), 'closed');
-  assert.equal(pollFailure(new BillingRequestError(409, 'CONFLICT')), 'retry');
-  assert.equal(pollFailure(new BillingRequestError(503, null)), 'retry');
-  assert.equal(pollFailure(new TypeError('network')), 'retry');
+  assert.equal(isClosure(failure), true);
+  assert.equal(isClosure(new BillingRequestError(409, 'CONFLICT')), false);
+  assert.equal(isClosure(new BillingRequestError(503, null)), false);
+  assert.equal(isClosure(new TypeError('network')), false);
   // What the panel renders once closed: the notice, never the QR or bank details.
   const html = renderToStaticMarkup(<RenewalClosed />);
   assert.doesNotMatch(html, /<img|Số tài khoản|Nội dung chuyển khoản/);
@@ -158,46 +161,34 @@ const checkout = (
   bank: withBank ? bank : null,
 });
 const png = 'data:image/png;base64,iVBORw0KGgo=';
+/** Renders what the panel shows for a state (D22: bank details only via payableBank). */
+const render = (state: CheckoutState, deadlinePassed = false) =>
+  state.intent
+    ? renderToStaticMarkup(
+        <RenewalCheckout
+          intent={state.intent}
+          bank={payableBank(state, deadlinePassed)}
+          qr={shownQr(state)}
+          deadlinePassed={deadlinePassed}
+          copy=""
+          onCopy={() => {}}
+        />
+      )
+    : '';
+/** The latest accepted answer is `intent`, with a QR fetched for it. */
 const view = (intent: RenewalIntent, qr: string, deadlinePassed = false) =>
-  renderToStaticMarkup(
-    <RenewalCheckout
-      intent={intent}
-      qr={qr}
-      deadlinePassed={deadlinePassed}
-      copy=""
-      onCopy={() => {}}
-      onReload={() => {}}
-    />
+  render(
+    {
+      ...initialCheckout,
+      applied: 1,
+      gen: 1,
+      intent,
+      qr: qr ? { id: intent.id, gen: 1, src: qr } : null,
+    },
+    deadlinePassed
   );
-const manualPrompt = /chuyển khoản theo thông tin/;
+const manualPrompt = /chuyển khoản theo thông tin|Chưa tải được VietQR/;
 const instructions = /<img|Số tài khoản|Nội dung chuyển khoản/;
-
-test('D18: a refused QR (409 or any 4xx) closes or refreshes the checkout, never prompts a manual transfer', () => {
-  assert.equal(qrFailure(new BillingRequestError(409, 'RENEWAL_NOT_ACTIVE')), 'closed');
-  for (const err of [
-    new BillingRequestError(409, 'CONFLICT'),
-    new BillingRequestError(409, null),
-    new BillingRequestError(404, 'RESOURCE_NOT_FOUND'),
-    new BillingRequestError(400, 'VALIDATION_ERROR'),
-    new BillingRequestError(429, null),
-  ])
-    assert.equal(qrFailure(err), 'refresh', String(err.status) + ' ' + err.code);
-  // Only a network or image failure may fall back to manual transfer details.
-  assert.equal(qrFailure(new BillingRequestError(503, 'SERVICE_UNAVAILABLE')), 'fallback');
-  assert.equal(qrFailure(new BillingRequestError(500, null)), 'fallback');
-  assert.equal(qrFailure(new TypeError('network')), 'fallback');
-  const refused = view(checkout('PENDING'), 'refused');
-  assert.doesNotMatch(refused, manualPrompt);
-  assert.doesNotMatch(refused, instructions);
-  assert.match(refused, /Tải lại thông tin/);
-  // The fallback is shown only while the intent is confirmed PENDING and before the deadline.
-  const fallback = view(checkout('PENDING'), 'failed');
-  assert.match(fallback, manualPrompt);
-  assert.match(fallback, /Số tài khoản/);
-  assert.doesNotMatch(view(checkout('PENDING'), 'failed', true), manualPrompt);
-  for (const status of ['CHECKING', 'PAID', 'REVIEW', 'MISMATCH', 'EXPIRED'] as const)
-    assert.doesNotMatch(view(checkout(status, true), 'failed'), manualPrompt, status);
-});
 
 test('D19: a PAID poll removes the QR at once and a failed overview refresh never undoes it', async () => {
   const shown: RenewalIntent[] = [];
@@ -255,37 +246,119 @@ test('D17/D20: held payments have their own message and stop the checkout', () =
   assert.match(view(checkout('MISMATCH'), ''), /Số tiền chưa khớp/);
 });
 
-test('D20: a reload answer overtaken by a PAID poll never restores the bank details', () => {
-  const sequence = createSequence();
-  // The reload starts first; the poll starts later and answers PAID first.
-  const reload = sequence.next();
-  const poll = sequence.next();
-  assert.equal(sequence.accept(poll), true);
-  let shown: RenewalIntent | null = checkout('PAID');
-  // The older reload answer (still PENDING with bank details) is dropped.
-  assert.equal(sequence.accept(reload), false);
-  // Even an answer requested later that still reads PENDING for that intent cannot reopen it.
-  const later = sequence.next();
-  assert.equal(sequence.accept(later), true);
-  shown = keepSettled(shown, checkout('PENDING'));
-  assert.equal(shown?.status, 'PAID');
-  assert.doesNotMatch(view(shown as RenewalIntent, png), instructions);
-  // A different intent, or a settled answer, is applied normally.
+const overviewWith = (pending: RenewalIntent | null): RenewalOverview => ({
+  current: null,
+  pending,
+  history: [],
+});
+const account = /00000001|Số tài khoản/;
+
+test('D20/D22: a reload answer overtaken by a PAID poll never restores the bank details', () => {
+  let state = checkoutReducer(initialCheckout, {
+    type: 'loaded',
+    ticket: 1,
+    offers: [],
+    overview: overviewWith(checkout('PENDING')),
+  });
+  assert.match(render(state), account);
+  // The reload starts (ticket 2), a later poll (ticket 3) answers PAID first.
+  state = checkoutReducer(state, { type: 'intent', ticket: 3, intent: checkout('PAID') });
+  state = checkoutReducer(state, {
+    type: 'loaded',
+    ticket: 2,
+    offers: [],
+    overview: overviewWith(checkout('PENDING')),
+  });
+  assert.equal(state.intent?.status, 'PAID');
+  assert.doesNotMatch(render(state), instructions);
+  // Even a later answer that still reads PENDING for that intent cannot reopen it.
+  assert.equal(keepSettled(checkout('PAID'), checkout('PENDING'))?.status, 'PAID');
   const other = { ...checkout('PENDING'), id: 'b0000000-0000-4000-8000-000000000002' };
   assert.equal(keepSettled(checkout('PAID'), other), other);
-  assert.equal(keepSettled(checkout('PENDING'), checkout('PAID'))?.status, 'PAID');
   assert.equal(keepSettled(checkout('PAID'), null), null);
 });
 
-test('D21: a closure from the QR drops an earlier reload answer, so it cannot restore the checkout', () => {
-  const sequence = createSequence();
-  // The reload starts while the checkout is pending.
-  const reload = sequence.next();
-  // Its QR request then answers RENEWAL_NOT_ACTIVE: the page closes the checkout.
-  assert.equal(qrFailure(new BillingRequestError(409, 'RENEWAL_NOT_ACTIVE')), 'closed');
-  sequence.close();
-  // The stale overview (still PENDING with bank details) arrives afterwards and is dropped.
-  assert.equal(sequence.accept(reload), false);
-  // A reload the shop starts after the closure is applied normally.
-  assert.equal(sequence.accept(sequence.next()), true);
+test('D22 (finding 2): a /plans closure, then an earlier QR success, shows no account number', () => {
+  let state = checkoutReducer(initialCheckout, {
+    type: 'loaded',
+    ticket: 1,
+    offers: [],
+    overview: overviewWith(checkout('PENDING')),
+  });
+  // The QR request starts (ticket 2), then a reload (ticket 3) whose /plans answers RENEWAL_NOT_ACTIVE
+  // while its overview is still outstanding: the closure applies at once (ticket 4).
+  assert.equal(isClosure(new BillingRequestError(409, 'RENEWAL_NOT_ACTIVE')), true);
+  state = checkoutReducer(state, { type: 'failed', ticket: 4, closure: true });
+  // The earlier QR success arrives, then the reload's overview, still PENDING with bank details.
+  const id = checkout('PENDING').id;
+  state = checkoutReducer(state, { type: 'qr', ticket: 2, id, gen: 1, src: png });
+  state = checkoutReducer(state, {
+    type: 'loaded',
+    ticket: 3,
+    offers: [],
+    overview: overviewWith(checkout('PENDING')),
+  });
+  assert.equal(state.closed, true);
+  assert.equal(state.intent, null);
+  assert.equal(payableBank(state), null);
+  assert.equal(shownQr(state), '');
+  // Even forcing the stale intent back into view renders no instructions while closed.
+  assert.doesNotMatch(render({ ...state, intent: checkout('PENDING') }), account);
+});
+
+test('D22 (finding 3): QR 409, reload, then a QR network error before the overview: nothing to pay', () => {
+  let state = checkoutReducer(initialCheckout, {
+    type: 'loaded',
+    ticket: 1,
+    offers: [],
+    overview: overviewWith(checkout('PENDING')),
+  });
+  const id = checkout('PENDING').id;
+  // QR (ticket 2) answers 409: bank details hidden, notice with Tải lại.
+  state = checkoutReducer(state, { type: 'failed', ticket: 3, closure: false });
+  assert.ok(state.notice);
+  assert.doesNotMatch(render(state), account);
+  // The shop reloads (ticket 4). A QR retry (ticket 5) hits a network error (ticket 6) first.
+  state = checkoutReducer(state, { type: 'failed', ticket: 6, closure: false });
+  // The reload's overview then arrives with the cached PENDING checkout: it is dropped.
+  state = checkoutReducer(state, {
+    type: 'loaded',
+    ticket: 4,
+    offers: [],
+    overview: overviewWith(checkout('PENDING')),
+  });
+  state = checkoutReducer(state, { type: 'qr', ticket: 5, id, gen: 4, src: png });
+  const html = render(state);
+  assert.doesNotMatch(html, account);
+  assert.doesNotMatch(html, manualPrompt);
+  assert.ok(state.notice);
+  // Only a reload started after the error, answering PENDING, shows the details again.
+  state = checkoutReducer(state, {
+    type: 'loaded',
+    ticket: 7,
+    offers: [],
+    overview: overviewWith(checkout('PENDING')),
+  });
+  assert.equal(state.notice, '');
+  assert.match(render(state), account);
+});
+
+test('D22: no endpoint error ever leaves bank details or a manual-transfer prompt', () => {
+  const loaded = checkoutReducer(initialCheckout, {
+    type: 'loaded',
+    ticket: 1,
+    offers: [],
+    overview: overviewWith(checkout('PENDING')),
+  });
+  for (const closure of [false, true]) {
+    const state = checkoutReducer(loaded, { type: 'failed', ticket: 2, closure });
+    assert.doesNotMatch(render(state), account);
+    assert.doesNotMatch(render(state), manualPrompt);
+  }
+  // The QR loading line never offers manual transfer.
+  assert.doesNotMatch(view(checkout('PENDING'), ''), manualPrompt);
+  // Only bank details from an accepted PENDING answer, before the deadline.
+  assert.doesNotMatch(view(checkout('PENDING'), png, true), account);
+  for (const status of ['CHECKING', 'PAID', 'REVIEW', 'MISMATCH', 'EXPIRED'] as const)
+    assert.doesNotMatch(view(checkout(status, true), png), account, status);
 });

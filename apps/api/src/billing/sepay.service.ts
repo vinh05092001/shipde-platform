@@ -219,16 +219,18 @@ export class SepayService {
       where: target,
       data: { status: 'PAID', paid_at: now, ...period },
     });
-    // D21: a granted term closes every other open checkout of the shop in this transaction, under the
-    // same shop lock. Each becomes EXPIRED with its deadline moved before any grace window, so its
-    // bank details disappear at once and a later receipt for it is held for review (D20).
+    // D21/D22: a granted term closes every other unsettled checkout of the shop (PENDING or EXPIRED,
+    // with no grace cutoff, so a stale PENDING row the sweep has not reached is closed too) in this
+    // transaction, under the same shop lock. Each becomes EXPIRED with its deadline 30 days back, so
+    // its bank details disappear at once and a later receipt for it is held for review (D20).
+    // Rows already that far back are skipped: no grace window (max 9999 minutes) reaches them.
     const closing = (
       await tx.paymentIntent.findMany({
         where: {
           merchant_id: intent.merchant_id,
           id: { not: intent.id },
           status: { in: [...OPEN_STATUSES] },
-          expires_at: { gt: checkingSince(now) },
+          expires_at: { gt: closedDeadline(now) },
         },
         select: { id: true },
       })

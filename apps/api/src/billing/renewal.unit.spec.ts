@@ -182,6 +182,7 @@ function settlement(
   others: string[] = []
 ) {
   const closed: { where: Record<string, unknown>; data: Record<string, unknown> }[] = [];
+  const lookups: unknown[] = [];
   const renewals: unknown[] = [];
   const stored: Record<string, unknown>[] = [];
   const writes: { model: string; data: Record<string, unknown> }[] = [];
@@ -209,7 +210,10 @@ function settlement(
         price: { plan_id: 'basic', term_months: 1 },
       }),
       update: record('intent'),
-      findMany: async () => others.map((id) => ({ id })),
+      findMany: async (args: unknown) => {
+        lookups.push(args);
+        return others.map((id) => ({ id }));
+      },
       updateMany: async (args: {
         where: Record<string, unknown>;
         data: Record<string, unknown>;
@@ -228,7 +232,7 @@ function settlement(
     },
   };
   const statuses = () => writes.filter((w) => w.model === 'intent').map((w) => w.data.status);
-  return { tx, stored, statuses, writes, renewals, closed };
+  return { tx, stored, statuses, writes, renewals, closed, lookups };
 }
 
 /** Vietnam wall-clock text for an instant, as SePay sends it. */
@@ -673,6 +677,11 @@ describe('D20 one open checkout per shop; anything else waits for review', () =>
     assert.equal(run.closed.length, 1);
     assert.deepEqual(run.closed[0]?.where.id, { in: ['newer'] });
     assert.equal(run.closed[0]?.data.status, 'EXPIRED');
+    // D22: no grace cutoff; only rows already beyond any grace window are skipped.
+    const lookup = (run.lookups[0] as { where: Record<string, unknown> }).where;
+    assert.deepEqual(lookup.status, { in: ['PENDING', 'EXPIRED'] });
+    const floor = (lookup.expires_at as { gt: Date }).gt;
+    assert.ok(+floor < Date.now() - 10000 * 60000);
     // Closed before any grace window (max 9999 minutes), so a later receipt for it never settles.
     const deadline = run.closed[0]?.data.expires_at as Date;
     assert.ok(+deadline < Date.now() - 10000 * 60000);
