@@ -117,7 +117,8 @@ test('AC-DASH-04-08: applying a window and carrier sends exactly those values', 
   const seen = await serve(
     page,
     (url) => {
-      if (!url.searchParams.has('from')) return answer(dashboard());
+      if (!url.searchParams.has('from'))
+        return answer(url.searchParams.has('carrier_code') ? ghnWindow() : dashboard());
       const ghn = dashboard().carriers[0];
       const { carrier_code: _code, ...totals } = ghn;
       return answer(
@@ -143,11 +144,15 @@ test('AC-DASH-04-08: applying a window and carrier sends exactly those values', 
   await expect(page.getByTestId('totals')).toBeVisible();
   await page.getByLabel('Giao từ ngày').fill('2026-11-01');
   await page.getByLabel('Đến ngày').fill('2026-11-30');
-  // Choosing a carrier applies the form at once; no extra click is needed.
+  // Choosing a carrier applies at once over the applied window; the typed dates stay a draft.
   await page.getByLabel('Hãng vận chuyển').selectOption('GHN');
+  await expect(page.getByTestId('window')).toContainText('hãng GHN');
+  expect(Object.fromEntries(seen[1].searchParams)).toEqual({ carrier_code: 'GHN' });
+  await expect(page.getByLabel('Giao từ ngày')).toHaveValue('2026-11-01');
+  await page.getByRole('button', { name: 'Xem số liệu' }).click();
   await expect(page.getByTestId('window')).toContainText('01/11/2026 đến 30/11/2026');
   await expect(page.getByTestId('window')).toContainText('hãng GHN');
-  expect(Object.fromEntries(seen[1].searchParams)).toEqual({
+  expect(Object.fromEntries(seen[2].searchParams)).toEqual({
     from: '2026-11-01',
     to: '2026-11-30',
     carrier_code: 'GHN',
