@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test, type TestContext } from 'node:test';
+import { narrowOwner } from '../../test-support/scoped-owner';
 import { exportHttpFixture } from './export-http.support';
 
 const body = { resource: 'warehouses', format: 'csv' };
@@ -30,6 +31,9 @@ async function setup(t: TestContext, scopes: (ids: string[], codes: string[]) =>
     own.push(await add(owner.merchantId, `WH-${tag}-${n}`, `09${n}0000000`));
   // Another tenant's warehouse shares the first code; its id is also put in the scope list.
   const foreign = await add(other.merchantId, own[0].code, '0940000000');
+  // The system Owner is shop-wide; a custom role with every permission (pii:unmask included)
+  // holds the fixture Owner to the stored scopes under test.
+  await narrowOwner(prisma, owner.merchantId, owner.userId);
   await prisma.user.update({
     where: { id: owner.userId },
     data: {

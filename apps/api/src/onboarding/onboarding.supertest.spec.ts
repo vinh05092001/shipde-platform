@@ -94,6 +94,7 @@ async function runOnboardingSupertestSuite() {
   let merchantIdB: string | undefined;
   let financeRoleId: string | undefined;
   let noPermRoleId: string | undefined;
+  let shopConfigRoleId: string | undefined;
 
   try {
     const tokenSecret = 'test-token-secret-for-onboarding-supertest-32-chars';
@@ -672,11 +673,35 @@ async function runOnboardingSupertestSuite() {
         assert.ok(rejected.body.error.fields.some((error: any) => error.field === field));
       }
     }
-    // Shop config permission alone cannot bypass warehouse scope.
-    await prisma.user.update({ where: { id: ownerB.userId }, data: { warehouse_scopes: [] } });
+    // Shop config permission alone cannot bypass warehouse scope: a non-Owner holding
+    // iam:shop_config through a custom role, with empty warehouse_scopes, is denied.
+    const shopConfigPerm = await prisma.permission.findUnique({
+      where: { code: 'iam:shop_config' },
+    });
+    assert.ok(shopConfigPerm, 'iam:shop_config permission must exist in DB');
+    shopConfigRoleId = randomUUID();
+    await prisma.role.create({
+      data: {
+        id: shopConfigRoleId,
+        merchant_id: merchantIdB,
+        code: `SHOP_CONFIG_${testSuffix}`,
+        name: 'Quản lý cấu hình (giới hạn kho)',
+        description: 'Holds iam:shop_config but no warehouse scope',
+        is_system: false,
+      },
+    });
+    await prisma.rolePermission.create({
+      data: { role_id: shopConfigRoleId, permission_id: shopConfigPerm.id },
+    });
+    const scopedConfigB = await setupUserSession(
+      merchantIdB,
+      RoleEnum.OPS_CSKH,
+      'cfg_scoped_b',
+      shopConfigRoleId
+    );
     const deniedWarehouse = await request(server)
       .post('/api/v1/onboarding/steps/WAREHOUSE/complete')
-      .set('Authorization', `Bearer ${ownerB.token}`)
+      .set('Authorization', `Bearer ${scopedConfigB.token}`)
       .send({ data: validWarehouse })
       .expect(403);
     assert.strictEqual(deniedWarehouse.body.error.code, 'WAREHOUSE_SCOPE_UNAUTHORIZED');
@@ -691,7 +716,9 @@ async function runOnboardingSupertestSuite() {
       where: { merchant_id: merchantIdB },
     });
     assert.ok(!afterDenied.completed_steps.includes(OnboardingStepId.WAREHOUSE));
-    await prisma.user.update({ where: { id: ownerB.userId }, data: { warehouse_scopes: ['*'] } });
+    // The system Owner is shop-wide (FEAT-WH-01): a freshly registered Owner keeps empty
+    // warehouse_scopes and still completes the warehouse step.
+    await prisma.user.update({ where: { id: ownerB.userId }, data: { warehouse_scopes: [] } });
     const retriesRequests = [
       () =>
         request(server)
@@ -737,7 +764,7 @@ async function runOnboardingSupertestSuite() {
       const createdMerchantIds = [merchantIdA, merchantIdB].filter(
         (id): id is string => typeof id === 'string'
       );
-      const createdRoleIds = [financeRoleId, noPermRoleId].filter(
+      const createdRoleIds = [financeRoleId, noPermRoleId, shopConfigRoleId].filter(
         (id): id is string => typeof id === 'string'
       );
 

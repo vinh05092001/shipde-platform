@@ -123,6 +123,20 @@ function createMockPrismaService() {
       role: 'WAREHOUSE',
       warehouse_scopes: [],
     },
+    // A freshly registered system Owner: registration leaves warehouse_scopes empty.
+    {
+      id: 'u-owner-empty',
+      role: 'OWNER',
+      custom_role_id: null,
+      warehouse_scopes: [],
+    },
+    // An Owner narrowed by a custom role keeps exactly their stored grants.
+    {
+      id: 'u-owner-custom',
+      role: 'OWNER',
+      custom_role_id: 'r-custom-1',
+      warehouse_scopes: [],
+    },
   ];
 
   const auditLogs: any[] = [];
@@ -936,6 +950,142 @@ describe('FEAT-WH-01: Warehouses Unit Test Suite', () => {
       );
       assert.strictEqual(res.success, true);
       assert.strictEqual(res.data.name, 'Kho Hà Nội Updated by Wildcard');
+    });
+
+    it('Owner shop-wide: system Owner with empty warehouse_scopes lists, reads, creates, updates, sets default and deactivates', async () => {
+      const mockPrisma = createMockPrismaService();
+      const service = new WarehousesService(mockPrisma as any);
+      const actor: ActorContext = {
+        userId: 'u-owner-empty',
+        merchantId: 'm-tenant-1',
+        role: 'OWNER',
+      };
+
+      assert.deepStrictEqual(await service.getActorWarehouseScopes(actor), ['*']);
+      const listed = await service.listWarehouses('m-tenant-1', actor, true, 'corr-own-list');
+      assert.strictEqual(listed.data.length, 2);
+      const read = await service.getWarehouseById('wh-hn-01', 'm-tenant-1', actor, true, 'c-r');
+      assert.strictEqual(read.data.id, 'wh-hn-01');
+
+      const created = await service.createWarehouse(
+        {
+          name: 'Kho Đầu Tiên',
+          contact_name: 'Chủ Shop',
+          contact_phone: '0901234567',
+          address_line: '1 Lê Lợi',
+          district: 'Quận 1',
+          city: 'TP. Hồ Chí Minh',
+        },
+        'm-tenant-1',
+        actor,
+        'corr-own-create',
+        '127.0.0.1'
+      );
+      assert.strictEqual(created.success, true);
+      assert.ok(created.data.code.startsWith('WH-'));
+
+      const updated = await service.updateWarehouse(
+        'wh-hn-01',
+        { name: 'Kho Hà Nội (Owner)' },
+        'm-tenant-1',
+        actor,
+        'corr-own-up',
+        '127.0.0.1'
+      );
+      assert.strictEqual(updated.data.name, 'Kho Hà Nội (Owner)');
+      const def = await service.setDefaultWarehouse(
+        'wh-hn-01',
+        'm-tenant-1',
+        actor,
+        'corr-own-def',
+        '127.0.0.1'
+      );
+      assert.strictEqual(def.data.is_default, true);
+      const off = await service.deactivateWarehouse(
+        'a1b2c3d4-0000-4000-8000-000000000001',
+        'm-tenant-1',
+        actor,
+        'corr-own-off',
+        '127.0.0.1'
+      );
+      assert.strictEqual(off.data.status, 'inactive');
+    });
+
+    it('Owner shop-wide: an Owner with a custom role and empty scopes stays restricted (403)', async () => {
+      const mockPrisma = createMockPrismaService();
+      const service = new WarehousesService(mockPrisma as any);
+      const actor: ActorContext = {
+        userId: 'u-owner-custom',
+        merchantId: 'm-tenant-1',
+        role: 'OWNER',
+        customRoleId: 'r-custom-1',
+      };
+      assert.deepStrictEqual(await service.getActorWarehouseScopes(actor), []);
+      const isScopeDenied = (err: any) => {
+        assert.strictEqual(err.code, 'WAREHOUSE_SCOPE_UNAUTHORIZED');
+        assert.strictEqual(err.getStatus(), 403);
+        return true;
+      };
+      await assert.rejects(
+        () =>
+          service.createWarehouse(
+            {
+              name: 'Kho Bị Chặn',
+              contact_name: 'Nguyễn Văn C',
+              contact_phone: '0901234567',
+              address_line: '1 Lê Lợi',
+              district: 'Quận 1',
+              city: 'TP. Hồ Chí Minh',
+            },
+            'm-tenant-1',
+            actor,
+            'corr-cust-create',
+            '127.0.0.1'
+          ),
+        isScopeDenied
+      );
+      await assert.rejects(
+        () =>
+          service.updateWarehouse(
+            'wh-hn-01',
+            { name: 'Kho Hà Nội Đổi Tên' },
+            'm-tenant-1',
+            actor,
+            'corr-cust-up',
+            '127.0.0.1'
+          ),
+        isScopeDenied
+      );
+      const listed = await service.listWarehouses('m-tenant-1', actor, true, 'corr-cust-list');
+      assert.strictEqual(listed.data.length, 0);
+    });
+
+    it('Owner shop-wide: a manager with empty scopes stays restricted on create (403)', async () => {
+      const mockPrisma = createMockPrismaService();
+      const service = new WarehousesService(mockPrisma as any);
+      const actor: ActorContext = {
+        userId: 'u-scoped-empty',
+        merchantId: 'm-tenant-1',
+        role: 'WAREHOUSE',
+      };
+      await assert.rejects(
+        () =>
+          service.createWarehouse(
+            {
+              name: 'Kho Bị Chặn',
+              contact_name: 'Nguyễn Văn C',
+              contact_phone: '0901234567',
+              address_line: '1 Lê Lợi',
+              district: 'Quận 1',
+              city: 'TP. Hồ Chí Minh',
+            },
+            'm-tenant-1',
+            actor,
+            'corr-mgr-create',
+            '127.0.0.1'
+          ),
+        (err: any) => err.code === 'WAREHOUSE_SCOPE_UNAUTHORIZED'
+      );
     });
 
     it('AC-WH-01-13: Set warehouse as default and unset previous default', async () => {

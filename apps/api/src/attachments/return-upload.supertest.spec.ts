@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { narrowOwner } from '../../test-support/scoped-owner';
 import { withUpload, checksum } from './upload.supertest-support';
 
 test('AC-COM-06-01/02 uploads private PNG return evidence and verifies the supplied checksum', async () => {
@@ -43,6 +44,8 @@ test('AC-COM-06-25 isolates the return and enforces current actor scope before s
     process.env.DATABASE_URL,
     async ({ upload, db, merchant, user, secondToken }) => {
       assert.equal((await upload({}, secondToken).expect(400)).body.error.code, 'VALIDATION_ERROR');
+      // The system Owner is shop-wide; a custom role holds the fixture Owner to stored scopes.
+      await narrowOwner(db, merchant, user);
       await db.user.update({
         where: { id: user, merchant_id: merchant },
         data: { warehouse_scopes: [] },
