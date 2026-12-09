@@ -3,13 +3,15 @@
 import type { RecipientTracking, RecipientTrackingResponse } from '@shipde/contracts';
 import { useEffect, useState } from 'react';
 import { CARRIER_LABEL, FRESHNESS_BADGE, STATUS_LABEL, formatTime } from '../tracking/labels';
+import { DeliveryTimeline, DeliverySkeleton } from '../tracking/DeliveryTimeline';
+import { RefreshCw } from 'lucide-react';
 import { RecipientActionForm } from './RecipientActionForm';
 
 const api = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 
 type State =
   | { kind: 'loading' | 'unavailable' | 'forbidden' | 'limited' | 'error' }
-  | { kind: 'ready'; tracking: RecipientTracking };
+  | { kind: 'ready'; tracking: RecipientTracking; refreshError?: string };
 
 function validTimeline(data: RecipientTracking) {
   return (
@@ -58,13 +60,35 @@ const message = {
   error: ['Chưa thể tải hành trình', 'Kiểm tra kết nối và thử lại.'],
 };
 
-function Overview({ tracking }: { tracking: RecipientTracking }) {
+function Overview({
+  tracking,
+  refresh,
+  busy,
+}: {
+  tracking: RecipientTracking;
+  refresh: () => void;
+  busy: boolean;
+}) {
   const badge = FRESHNESS_BADGE[tracking.freshness];
   return (
     <>
-      <section className="modern-card p-5 sm:p-7" aria-labelledby="recipient-current">
-        <p className={badge.className}>{badge.label}</p>
-        <h2 id="recipient-current" className="mt-3 text-2xl font-semibold">
+      <section
+        className="modern-card border-t-4 border-t-(--primary) p-5 sm:p-7"
+        aria-labelledby="recipient-current"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <span className={badge.className}>{badge.label}</span>
+          <button
+            type="button"
+            className="btn-secondary"
+            aria-label="Cập nhật đơn"
+            disabled={busy}
+            onClick={refresh}
+          >
+            <RefreshCw size={16} />
+          </button>
+        </div>
+        <h2 id="recipient-current" className="mt-3 text-3xl font-bold tracking-tight sm:text-4xl">
           {STATUS_LABEL[tracking.current_status]}
         </h2>
         {tracking.current_status_at && (
@@ -75,42 +99,21 @@ function Overview({ tracking }: { tracking: RecipientTracking }) {
             {formatTime(tracking.current_status_at)}
           </time>
         )}
-        <dl className="mt-5 grid gap-4 border-t border-(--border-default) pt-4 sm:grid-cols-2">
-          <div>
-            <dt className="text-sm text-(--text-secondary)">Hãng vận chuyển</dt>
-            <dd className="font-medium">{CARRIER_LABEL[tracking.carrier_code]}</dd>
-          </div>
-          <div>
-            <dt className="text-sm text-(--text-secondary)">Mã vận đơn đã che</dt>
-            <dd className="break-all font-medium">{tracking.tracking_code_masked || '—'}</dd>
-          </div>
-        </dl>
+        <div className="mt-4 flex flex-wrap gap-2 border-t border-(--border-subtle) pt-3 text-sm">
+          <strong>{CARRIER_LABEL[tracking.carrier_code]}</strong>
+          <span className="font-mono" aria-label="Mã vận đơn">
+            {tracking.tracking_code_masked || '—'}
+          </span>
+        </div>
       </section>
-      <section className="modern-card p-5 sm:p-7" aria-labelledby="recipient-timeline">
-        <h2 id="recipient-timeline" className="mb-4 text-lg font-semibold">
-          Lịch sử vận chuyển
-        </h2>
-        {tracking.events.length ? (
-          <ol aria-labelledby="recipient-timeline" className="divide-y divide-(--border-default)">
-            {tracking.events.map((event, index) => (
-              <li
-                key={index}
-                className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3"
-              >
-                <span className="font-medium">{STATUS_LABEL[event.status]}</span>
-                <time className="text-sm text-(--text-secondary)" dateTime={event.occurred_at}>
-                  {formatTime(event.occurred_at)}
-                </time>
-              </li>
-            ))}
-          </ol>
-        ) : (
-          <p className="text-sm text-(--text-secondary)">Chưa có mốc vận chuyển.</p>
-        )}
+      <DeliveryTimeline
+        events={tracking.events.map((event, index) => ({ ...event, id: String(index) }))}
+        empty="Chưa có mốc vận chuyển."
+      >
         {tracking.events_truncated && (
-          <p className="text-sm text-(--text-secondary)">Đang hiển thị các mốc gần nhất.</p>
+          <p className="mt-3 text-xs text-(--text-secondary)">Chỉ hiện các mốc gần nhất.</p>
         )}
-      </section>
+      </DeliveryTimeline>
       <p className="text-sm text-(--text-secondary)">
         Liên kết hết hạn lúc{' '}
         <time dateTime={tracking.link_expires_at}>{formatTime(tracking.link_expires_at)}</time>.
@@ -121,6 +124,7 @@ function Overview({ tracking }: { tracking: RecipientTracking }) {
 
 export function RecipientTrackingPage({ token }: { token: string | null }) {
   const [state, setState] = useState<State>({ kind: token ? 'loading' : 'unavailable' });
+  const [refreshing, setRefreshing] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
@@ -132,21 +136,43 @@ export function RecipientTrackingPage({ token }: { token: string | null }) {
       void readTracking(token, controller.signal)
         .catch((): State => ({ kind: 'error' }))
         .then((result) => {
-          if (!controller.signal.aborted) setState(result);
+          if (!controller.signal.aborted) {
+            setState((previous) => {
+              if (previous.kind === 'unavailable') return previous;
+              if (
+                previous.kind === 'ready' &&
+                (result.kind === 'error' || result.kind === 'limited')
+              ) {
+                return { ...previous, refreshError: message[result.kind].join('. ') };
+              }
+              return result;
+            });
+            setRefreshing(false);
+          }
         });
     });
     return () => controller.abort();
   }, [token, attempt]);
 
+  function retry() {
+    if (state.kind === 'ready') setRefreshing(true);
+    else setState({ kind: 'loading' });
+    setAttempt((value) => value + 1);
+  }
+
   return (
-    <main className="mx-auto grid max-w-2xl gap-5 px-4 py-8 sm:px-6 sm:py-14">
+    <main className="mx-auto grid max-w-2xl gap-5 px-4 py-8 sm:px-6 sm:py-8">
       <header>
-        <p className="mb-2 text-sm font-semibold text-(--text-secondary)">Ship Dễ</p>
-        <h1 className="text-3xl font-semibold tracking-tight">Theo dõi vận đơn</h1>
+        <h1 className="text-2xl font-bold">Theo dõi đơn</h1>
       </header>
       {state.kind === 'ready' ? (
         <>
-          <Overview tracking={state.tracking} />
+          {state.refreshError && (
+            <p role="alert" className="text-sm text-(--status-warn-text)">
+              {state.refreshError}
+            </p>
+          )}
+          <Overview tracking={state.tracking} refresh={retry} busy={refreshing} />
           {token &&
             ['PICKING', 'IN_TRANSIT', 'OUT_FOR_DELIVERY'].includes(
               state.tracking.current_status
@@ -158,9 +184,7 @@ export function RecipientTrackingPage({ token }: { token: string | null }) {
             )}
         </>
       ) : state.kind === 'loading' ? (
-        <p className="modern-card p-5" role="status">
-          Đang tải hành trình…
-        </p>
+        <DeliverySkeleton />
       ) : (
         <section className="modern-card p-5">
           <div role="status">
@@ -168,14 +192,7 @@ export function RecipientTrackingPage({ token }: { token: string | null }) {
             <p className="mt-2 text-sm text-(--text-secondary)">{message[state.kind][1]}</p>
           </div>
           {(state.kind === 'error' || state.kind === 'limited') && (
-            <button
-              type="button"
-              className="btn-primary mt-4"
-              onClick={() => {
-                setState({ kind: 'loading' });
-                setAttempt((value) => value + 1);
-              }}
-            >
+            <button type="button" className="btn-primary mt-4" onClick={retry}>
               Thử lại
             </button>
           )}

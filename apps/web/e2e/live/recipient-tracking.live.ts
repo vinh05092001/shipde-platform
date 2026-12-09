@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 
 test.use({ baseURL: process.env.SHIPDE_RECIPIENT_WEB_URL || 'http://localhost:3000' });
@@ -32,13 +33,25 @@ test('shows only the recipient projection on a public route', async ({ page }) =
   expect(response?.headers()['x-robots-tag']).toBe('noindex');
   await expect(page.getByRole('heading', { name: 'Đang giao hàng' })).toBeVisible();
   await expect(page.getByText('Có thể đã cũ')).toBeVisible();
+  await expect(page.locator('ol li[aria-current="step"]')).toHaveText(/Đang giao hàng/);
+  await expect(page.locator('ol li').nth(1)).not.toHaveAttribute('aria-current', 'step');
   await expect(page.getByText('******1234')).toBeVisible();
-  await expect(page.getByRole('list', { name: 'Lịch sử vận chuyển' }).locator('li')).toHaveText([
+  await expect(page.getByRole('list', { name: 'Hành trình' }).locator('li')).toHaveText([
     /Đang giao hàng/,
     /Đang vận chuyển/,
   ]);
   await expect(page.getByText('PRIVATE_FIXTURE')).toHaveCount(0);
   await expect(page.getByRole('navigation')).toHaveCount(0);
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
+    ).toBe(true);
+    const audit = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])
+      .analyze();
+    expect(audit.violations).toEqual([]);
+  }
 });
 
 test('retries a temporary failure and treats unsuccessful links uniformly', async ({ page }) => {

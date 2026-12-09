@@ -1,2 +1,2 @@
-# FEAT-TRK-02 Tracking polling/backfill
-bun test ./src/tracking-poll/tracking-poll.unit.spec.ts && bun test ./src/tracking-poll/tracking-poll-guards.unit.spec.ts && bun test ./src/tracking-poll/tracking-poll.supertest.spec.ts
+# FEAT-TRK-02 Tracking polling/backfill and FEAT-TRK-05 Tracking poll throughput
+bun test ./src/tracking-poll/tracking-poll.unit.spec.ts && bun test ./src/tracking-poll/tracking-poll-guards.unit.spec.ts && bun test ./src/tracking-poll/tracking-throughput.unit.spec.ts && bun test ./src/tracking-poll/tracking-poll.supertest.spec.ts

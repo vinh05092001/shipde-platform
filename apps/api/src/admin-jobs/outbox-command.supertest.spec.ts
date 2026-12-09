@@ -91,6 +91,9 @@ async function login(role: RoleEnum = 'PLATFORM_ADMIN', merchant = false) {
       user_id: user.id,
       device_id: sid,
       status: 'ACTIVE',
+      ...(role === 'PLATFORM_ADMIN' && merchant_id === null
+        ? { auth_assurance: 'MFA' as const, mfa_verified_at: new Date() }
+        : {}),
       expires_at: new Date(Date.now() + 3600000),
       last_active_at: new Date(),
       session_token_hash: createHash('sha256').update(token).digest('hex'),

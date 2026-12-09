@@ -17,6 +17,7 @@ export interface TestRow {
 export interface Prepared {
   request: string;
   account: {
+    carrier_code?: string;
     id: string;
     status: string;
     environment: string | null;
