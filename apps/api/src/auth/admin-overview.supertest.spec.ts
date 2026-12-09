@@ -39,6 +39,9 @@ async function account(role: RoleEnum, merchant_id: string | null) {
   );
   await db.deviceSession.create({
     data: {
+      // Admin routes require an MFA-level session (security review 09/12 P1-1).
+      auth_assurance: 'MFA',
+      mfa_verified_at: new Date(),
       id: sid,
       user_id: id,
       merchant_id,

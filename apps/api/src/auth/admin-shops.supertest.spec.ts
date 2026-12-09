@@ -165,6 +165,9 @@ async function runAdminShopsSupertestSuite() {
 
     await prisma.deviceSession.create({
       data: {
+        // Admin routes require an MFA-level session (security review 09/12 P1-1).
+        auth_assurance: 'MFA',
+        mfa_verified_at: new Date(),
         id: operatorSessionId,
         user_id: operatorId,
         session_token_hash: createHash('sha256').update(platformAdminToken).digest('hex'),
@@ -212,6 +215,9 @@ async function runAdminShopsSupertestSuite() {
 
     await prisma.deviceSession.create({
       data: {
+        // Admin routes require an MFA-level session (security review 09/12 P1-1).
+        auth_assurance: 'MFA',
+        mfa_verified_at: new Date(),
         id: ownerSessionId,
         user_id: ownerId,
         merchant_id: testMerchant.id,

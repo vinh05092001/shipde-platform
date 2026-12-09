@@ -51,16 +51,15 @@ Fields/actions:
 - Password (min 8 chars, with show/hide toggle).
 - Terms of service & Privacy policy acceptance (checkbox with link, mandatory).
 - "Đăng Ký Cửa Hàng" submit button.
-- Link to `/login` ("Đã có tài khoản? Đăng nhập").
+- Link to the sign-in screen ("Đã có tài khoản? Đăng nhập"), available at every step.
 
 State coverage:
 
 - **Loading**: Submit button disabled with spinning indicator; fields set to read-only during in-flight network submission.
 - **Empty**: Initial clean form with helpful placeholders; zero production-like pre-filled sample text.
 - **Validation**: Per-field inline error messages sourced from `ErrorResponse.error.fields`; terms checkbox highlight if unchecked upon submit.
-- **Duplicate error**: Explicit notice ("Email hoặc Số điện thoại đã được sử dụng") with direct link to login (`/login`).
 - **Rate-limited error**: Actionable warning with cooldown countdown window hint (`BR-AUTH-07`).
-- **Pending verification**: Success transition displaying "Xác thực tài khoản" instructions with active verification channel details, OTP/link input, and "Gửi lại mã" (Resend) button with 60s cooldown.
+- **Pending verification**: The same "Xác thực tài khoản" screen for every accepted registration. Ask the user to check the submitted contact channels for next steps. Provide the verification input and a "Gửi lại mã" button with a 60-second cooldown.
 - **Verification error**: Distinct screens for expired token ("Mã xác thực đã hết hạn") and consumed token ("Mã xác thực đã được sử dụng") with single-click resend option.
 - **Verification success**: Confirmation screen celebrating account activation, leading into session start or login.
 - **Recovery**: Unsaved form warning on navigation; network interruptions preserve entered values.
