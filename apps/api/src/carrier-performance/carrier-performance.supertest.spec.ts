@@ -500,19 +500,27 @@ test('AC1 registration and admin provisioning inherit access at version zero', a
   try {
     for (const path of ['/admin/shops', '/auth/register']) {
       const signup = path === '/auth/register';
+      const email = `${randomUUID()}@example.invalid`;
       const create = await request(app.getHttpServer())
         .post(path)
         .set('Authorization', `Bearer ${admin.token}`)
         .send({
           merchant_name: 'Entitlement fixture',
           full_name: 'Fixture owner',
-          email: `${randomUUID()}@example.invalid`,
+          email,
           password: randomUUID(),
           ...(signup && { terms_accepted: true, terms_version: '2026.1' }),
         });
       assert.equal(create.status, 201, create.body?.error?.code);
       const d = create.body.data;
-      const id = signup ? d.merchant_id : d.merchant.id;
+      // FEAT-AUTH-01: the generic sign-up answer no longer returns ids, so read them from the database.
+      const signedUp = signup
+        ? await db.user.findFirstOrThrow({
+            where: { email },
+            select: { id: true, merchant_id: true },
+          })
+        : null;
+      const id = signedUp ? (signedUp.merchant_id as string) : d.merchant.id;
       ids.push(id);
       const state = await request(app.getHttpServer())
         .get(`/api/v1/admin/shops/${id}/entitlements/carrier-performance`)
@@ -521,7 +529,7 @@ test('AC1 registration and admin provisioning inherit access at version zero', a
         [state.status, state.body.data?.source, state.body.data?.version, state.body.data?.enabled],
         [200, 'default', 0, true]
       );
-      const ownerSession = await issueSession(signup ? d.user_id : d.user.id, id, 'OWNER');
+      const ownerSession = await issueSession(signedUp ? signedUp.id : d.user.id, id, 'OWNER');
       const res = await read(ownerSession.token);
       if (signup) {
         assert.ok([401, 403].includes(res.status));
