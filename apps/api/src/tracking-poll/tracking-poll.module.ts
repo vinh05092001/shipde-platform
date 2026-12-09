@@ -1,13 +1,18 @@
 import { Module } from '@nestjs/common';
+import { validateConfig } from '@shipde/config';
 import { CarrierVault } from '../carrier-accounts/carrier-vault';
 import { CapabilityRegistry } from '../carrier-capabilities/capability-registry';
 import { CarrierCapabilitiesModule } from '../carrier-capabilities/carrier-capabilities.module';
 import { CarrierHealthModule } from '../carrier-health/carrier-health.module';
 import { CarrierIsolationModule } from '../carrier-isolation/carrier-isolation.module';
+import { APP_CONFIG } from '../config.token';
 import { PrismaModule } from '../prisma/prisma.module';
 import { PrismaService } from '../prisma/prisma.service';
 import { SessionModule } from '../session/session.module';
 import { GhnTrackingSource } from './ghn-tracking-source';
+import { GhnModule } from '../ghn/ghn.module';
+import { JtClient } from '../jt/jt-client';
+import { withJtTracking } from '../jt/jt-trace';
 import { TrackingReconcileController } from './reconcile.controller';
 import { TrackingReconcileService } from './reconcile.service';
 import { TrackingPoller } from './tracking-poller';
@@ -21,6 +26,7 @@ import { NoTrackingSource, TRACKING_SOURCE } from './tracking-source';
  */
 @Module({
   imports: [
+    GhnModule,
     PrismaModule,
     SessionModule,
     CarrierIsolationModule,
@@ -29,14 +35,24 @@ import { NoTrackingSource, TRACKING_SOURCE } from './tracking-source';
   ],
   controllers: [TrackingReconcileController],
   providers: [
+    { provide: APP_CONFIG, useFactory: () => validateConfig() },
     TrackingPoller,
     TrackingReconcileService,
     {
       provide: TRACKING_SOURCE,
-      inject: [PrismaService, CapabilityRegistry],
-      useFactory: (db: PrismaService, registry: CapabilityRegistry) => {
-        const ghn = GhnTrackingSource.fromEnvironment(db, registry, CarrierVault.fromEnvironment());
-        return ghn.carriers.length > 0 ? ghn : new NoTrackingSource();
+      inject: [PrismaService, CapabilityRegistry, CarrierVault, JtClient],
+      useFactory: (
+        db: PrismaService,
+        registry: CapabilityRegistry,
+        vault: CarrierVault,
+        jt: JtClient | null
+      ) => {
+        const ghn = GhnTrackingSource.fromEnvironment(db, registry, vault);
+        return withJtTracking(
+          ghn.carriers.length > 0 ? ghn : new NoTrackingSource(),
+          jt,
+          vault.ready
+        );
       },
     },
   ],

@@ -23,6 +23,7 @@ import {
   createConcurrencyConflictException,
 } from '../rbac/rbac.service';
 import { RateLimitService } from '../auth/rate-limit.service';
+import { PII_UNMASK } from '../orders/order-view';
 import type { InvitationDispatchReservation } from '../auth/rate-limit.service';
 import { resolveFrontendBaseUrl, sanitizeCorrelationId } from './invitation-url.util';
 
@@ -144,6 +145,7 @@ export function validatePasswordStrength(password: string): { valid: boolean; er
 type DeliveryFailureReason = 'DELIVERY_EXCEPTION' | 'DELIVERY_FAILED';
 
 type InvitationManager = {
+  id?: string;
   role: RoleEnum;
   customRoleId: string | null;
   store_scopes: string[];
@@ -1003,17 +1005,11 @@ export class InvitationsService {
     correlationId: string
   ) {
     const safeCorrelationId = sanitizeCorrelationId(correlationId);
-    const actorUser = await this.resolveActorUser(actor);
-    const isOwner = actorUser?.role === RoleEnum.OWNER;
-    const isOps = actorUser?.role === RoleEnum.OPS_CSKH;
-    if (!actorUser || (!isOwner && !isOps)) {
-      throw new CanonicalApiException(
-        HttpStatus.FORBIDDEN,
-        'FORBIDDEN',
-        'Bạn không có quyền quản lý người dùng và vai trò',
-        false
-      );
-    }
+    // Prior P1 #6: the same live iam:manage_users grant as resend/cancel, not the base role alone.
+    const actorUser = await this.invitationManager(actor);
+    const isOwner = actorUser.role === RoleEnum.OWNER;
+    // Invitee contacts are PII: masked unless the caller holds pii:unmask.
+    const showContacts = actorUser.permissions.includes(PII_UNMASK);
 
     const validStatuses = [
       'ALL',
@@ -1128,8 +1124,8 @@ export class InvitationsService {
       return {
         id: rec.id,
         merchant_id: rec.merchant_id,
-        email: rec.email,
-        phone: rec.phone,
+        email: showContacts || !rec.email ? rec.email : maskIdentifier(rec.email),
+        phone: showContacts || !rec.phone ? rec.phone : maskIdentifier(rec.phone),
         role: rec.role as InvitationItem['role'],
         store_scopes: rec.store_scopes,
         warehouse_scopes: rec.warehouse_scopes,

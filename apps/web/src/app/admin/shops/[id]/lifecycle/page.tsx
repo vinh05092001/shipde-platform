@@ -78,7 +78,7 @@ async function refusal(res: Response): Promise<DecisionError | null> {
   const code = res.status === 403 ? (await res.json().catch(() => null))?.error?.code : undefined;
   if (res.status === 403 && code === 'MFA_REQUIRED')
     return new DecisionError(
-      'Cần xác thực hai yếu tố trước khi đổi trạng thái. Chưa có thay đổi nào được lưu.',
+      'Cần xác thực hai yếu tố để xem hoặc đổi trạng thái. Chưa có thay đổi nào được lưu.',
       true
     );
   if (res.status === 403) return new DecisionError(DENIED, false, true);

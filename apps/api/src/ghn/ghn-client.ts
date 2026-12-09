@@ -1,0 +1,208 @@
+import { GHN_PRODUCTION, ghnOrigin } from '@shipde/config';
+import { GhnProbe } from '../carrier-accounts/carrier-probe';
+import { boundedText } from '../tracking-poll/ghn-tracking-answer';
+import type { AccountTarget, OpenCredentials, GhnCredentials } from './ghn-credentials';
+import { printDocument } from './ghn-label';
+
+const PREFIX = '/shiip/public-api';
+export const unknown = { kind: 'OUTCOME_UNKNOWN' } as const;
+export const unsupported = { kind: 'NOT_SENT', failure_code: 'CARRIER_UNSUPPORTED' } as const;
+const unavailable = { kind: 'NOT_SENT', failure_code: 'CARRIER_UNAVAILABLE' } as const;
+const rejected = { kind: 'REJECTED', failure_code: 'CARRIER_REJECTED' } as const;
+const auth = { kind: 'REJECTED', failure_code: 'CARRIER_AUTH_REQUIRED' } as const;
+/**
+ * D7: GHN `code_message` values that prove the request was refused without effect. The list is an
+ * allowlist on purpose; sandbox evidence may extend it, never a match on timeout wording.
+ */
+const DEFINITIVE: ReadonlySet<string> = new Set(['VALIDATION_ERROR']);
+type Answer =
+  | typeof unknown
+  | typeof unsupported
+  | typeof unavailable
+  | typeof rejected
+  | typeof auth
+  | { kind: 'ABSENT' }
+  | { kind: 'OK'; data: unknown };
+type Fetch = (url: string, init: RequestInit) => Promise<Response>;
+
+export function record(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+export class GhnClient extends GhnProbe {
+  private readonly origin: string;
+  readonly environment: string;
+  constructor(
+    base: string | undefined,
+    private readonly credentials: OpenCredentials,
+    private readonly send: Fetch = (url, init) => fetch(url, init),
+    private readonly timeoutMs = 7000
+  ) {
+    const origin = ghnOrigin(base);
+    if (!origin) throw new Error('Invalid GHN_API_BASE_URL');
+    const environment = origin === GHN_PRODUCTION ? 'production' : 'sandbox';
+    super({ [environment]: origin + PREFIX }, send, 'GET');
+    this.environment = environment;
+    this.origin = origin;
+  }
+
+  async call(
+    target: AccountTarget,
+    path: string,
+    body?: Record<string, unknown>,
+    mutation = false,
+    parent?: AbortSignal
+  ): Promise<Answer> {
+    if (target.carrier_code !== 'GHN' || target.environment !== this.environment)
+      return unsupported;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    const signal = parent ? AbortSignal.any([controller.signal, parent]) : controller.signal;
+    try {
+      // The command services gate their own operation. These two additional reads have their own catalog entries.
+      const capability =
+        path === 'shipping-order/create'
+          ? 'SERVICEABILITY'
+          : path.startsWith('shipping-order/detail-by-client-code?')
+            ? 'LOOKUP_BY_CLIENT_REF'
+            : undefined;
+      const account = await this.credentials(target, mutation, capability).catch(() => null);
+      if (signal.aborted) return unknown;
+      if (!account) return unavailable;
+      if ('kind' in account) return account;
+      if (path === 'shipping-order/create' && body) {
+        const service = await this.availableService(account, body, signal);
+        if (service.kind !== 'OK') return service;
+        body = { ...body, service_type_id: undefined, service_id: service.data };
+      }
+      return await this.request(account, path, body, signal);
+    } catch {
+      return unknown;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private async availableService(
+    account: GhnCredentials,
+    body: Record<string, unknown>,
+    signal: AbortSignal
+  ): Promise<Answer> {
+    const shop = await this.probe(
+      { token: account.token, shopId: account.shopId, environment: this.environment },
+      signal
+    );
+    if (shop.kind === 'REJECTED') return auth;
+    if (shop.kind !== 'AUTHENTICATED') return unknown;
+    if (!shop.pickupDistrict) return unavailable;
+    if (!Number.isSafeInteger(Number(account.shopId))) return unsupported;
+    const response = await this.request(
+      account,
+      'shipping-order/available-services',
+      {
+        shop_id: Number(account.shopId),
+        from_district: shop.pickupDistrict,
+        to_district: body.to_district_id,
+        is_new_to_address: body.is_new_to_address,
+        to_ward_id_v2: body.to_ward_id_v2,
+      },
+      signal
+    );
+    if (response.kind !== 'OK') return response.kind === 'ABSENT' ? unavailable : response;
+    if (!Array.isArray(response.data)) return unknown;
+    const services = response.data.map(record);
+    if (
+      services.some(
+        (s) =>
+          !Number.isSafeInteger(s.service_type_id) ||
+          !Number.isSafeInteger(s.service_id) ||
+          Number(s.service_id) <= 0
+      )
+    )
+      return unknown;
+    const service = services.find((s) => s.service_type_id === body.service_type_id);
+    return service ? { kind: 'OK', data: service.service_id } : unsupported;
+  }
+
+  private async request(
+    account: GhnCredentials,
+    path: string,
+    body: Record<string, unknown> | undefined,
+    signal: AbortSignal
+  ): Promise<Answer> {
+    signal.throwIfAborted();
+    const res = await this.send(this.origin + PREFIX + '/v2/' + path, {
+      method: body ? 'POST' : 'GET',
+      body: body && JSON.stringify(body),
+      headers: { 'Content-Type': 'application/json', Token: account.token, ShopId: account.shopId },
+      signal,
+      redirect: 'error',
+    });
+    if (![200, 400, 404, 422].includes(res.status)) {
+      await res.body?.cancel();
+      return res.status === 401 || res.status === 403 ? auth : unknown;
+    }
+    const text = await boundedText(res);
+    if (!text) return unknown;
+    const envelope = record(JSON.parse(text));
+    if (res.ok && envelope.code === 200 && Object.hasOwn(envelope, 'data')) {
+      const shop = record(envelope.data).shop_id;
+      if ((shop !== undefined && String(shop) !== account.shopId) || text.includes(account.token))
+        return unknown;
+      return { kind: 'OK', data: envelope.data };
+    }
+    if (envelope.code === 401 || envelope.code === 403) return auth;
+    if (typeof envelope.code === 'number' && [400, 404, 422].includes(envelope.code)) {
+      if (envelope.code_message === 'CLIENT_NOT_OWNER_OF_SHOP') return auth;
+      if (envelope.code_message === 'ORDER_NOT_FOUND') return { kind: 'ABSENT' };
+      // D7: only a listed business rejection is final. GHN can report a timeout in `message` under
+      // a 400 envelope, so any other code may still have applied and goes to reconciliation.
+      if (typeof envelope.code_message === 'string' && DEFINITIVE.has(envelope.code_message))
+        return rejected;
+    }
+    return unknown;
+  }
+
+  detail(
+    target: AccountTarget,
+    key: 'order_code' | 'client_order_code',
+    value: string,
+    signal?: AbortSignal
+  ) {
+    const endpoint = key === 'order_code' ? 'detail' : 'detail-by-client-code';
+    return this.call(
+      target,
+      `shipping-order/${endpoint}?${key}=${encodeURIComponent(value)}`,
+      undefined,
+      false,
+      signal
+    );
+  }
+
+  async label(target: AccountTarget, code: string, parent: AbortSignal) {
+    const signal = AbortSignal.any([parent, AbortSignal.timeout(this.timeoutMs)]);
+    const answer = await this.call(target, 'a5/gen-token', { order_codes: [code] }, false, signal);
+    if (answer.kind !== 'OK') return answer;
+    const token = record(answer.data).token;
+    if (typeof token !== 'string' || !token || token.length > 2048) return unknown;
+    try {
+      const res = await this.send(
+        this.origin + '/a5/public-api/printA5?token=' + encodeURIComponent(token),
+        { method: 'GET', redirect: 'error', signal }
+      );
+      const pdf = res.ok ? await printDocument(res, code, signal) : null;
+      return pdf
+        ? {
+            kind: 'SUCCEEDED',
+            format: 'PDF',
+            tracking_code: code,
+            content_base64: pdf.toString('base64'),
+          }
+        : unknown;
+    } catch {
+      return unknown;
+    }
+  }
+}

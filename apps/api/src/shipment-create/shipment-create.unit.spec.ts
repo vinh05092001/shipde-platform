@@ -164,6 +164,10 @@ describe('FEAT-SHP-02 reconcile before retry (AC-SHP-02-03)', () => {
     assert.deepEqual(reconcileStep(missing, 3, ago(RECONCILE_WINDOW_MS), NOW), { step: 'MANUAL' });
     assert.deepEqual(reconcileStep(missing, 3, ago(1), NOW), { step: 'WAIT' });
     assert.deepEqual(reconcileStep(null, 1, ago(RECONCILE_WINDOW_MS), NOW), { step: 'MANUAL' });
+    // FEAT-CAR-10 D10: a lookup the account can never make stops for a person at once.
+    const never = normalizeLookup({ kind: 'UNSUPPORTED' });
+    assert.deepEqual(never, { kind: 'UNSUPPORTED' });
+    assert.deepEqual(reconcileStep(never, 1, ago(0), NOW), { step: 'MANUAL' });
   });
 
   it('reconciles an unknown or abandoned attempt, never a running, settled or manual one', () => {

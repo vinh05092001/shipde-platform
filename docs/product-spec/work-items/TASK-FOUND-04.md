@@ -9,11 +9,14 @@
 | Status          | `READY_FOR_CODEX`                                                                                                                                                                                                                                                                                                                                                         |
 | Delivery order  | `4`                                                                                                                                                                                                                                                                                                                                                                       |
 | Dependencies    | `TASK-FOUND-03` — `MERGED` by PR `#8` at `ff1dbc770257b1a581b51951ab481ad037ed3ed1`                                                                                                                                                                                                                                                                                       |
-| Assigned author | `GEMINI`                                                                                                                                                                                                                                                                                                                                                                  |
+| Assigned author | Codex (operator-assigned continuation of the committed WIP) |
+| Difficulty | L3 |
+| Reuse Decision | IN_REPO — structured formatter, exception filters, Prisma client and Prometheus text registry. |
 | Risk            | `HIGH`                                                                                                                                                                                                                                                                                                                                                                    |
 | Allowed paths   | `docs/product-spec/work-items/TASK-FOUND-04.md`; `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`; `package.json`; `pnpm-lock.yaml`; `turbo.json`; `packages/contracts/**`; `packages/testkit/**`; `packages/config/**`; `apps/web/**`; `apps/api/**`; `apps/worker/**`; `.github/workflows/**`; `scripts/**`; `docs/product-spec/contracts/**` |
-| Branch          | `feat/task-found-04-contracts-quality-gates`                                                                                                                                                                                                                                                                                                                              |
-| Pull Request    | `#13`                                                                                                                                                                                                                                                                                                                                                                     |
+| Visual baseline slice allowed paths | `tests/visual-baselines/critical-surfaces.json` (six operator-approved records only) and this Work Item. |
+| Branch | `fix/task-found-04-access-log-metrics-0912` |
+| Original foundation merge | PR #13, `9d101f4e5d9de9b880cc4311126ce8fe06de4206` |
 
 ## Business outcome
 
@@ -76,3 +79,56 @@ Establish the shared OpenAPI type generation, contract drift validation, testing
 - `pnpm build`: PASS (Prisma generate + Turbopack Next.js build).
 - `pnpm test:baseline`: PASS (10/10 preservation smoke surfaces).
 - `pnpm security:secrets`: PASS (Gitleaks scan clean, 0 secrets).
+
+### Visual baseline repair (#1425)
+
+The operator approved updating only `SMOKE-DASH-01`, `SMOKE-SHP-01`, `SMOKE-EXC-01`, `SMOKE-REC-01`, `SMOKE-RBAC-01`, and `SMOKE-UPL-01` in `tests/visual-baselines/critical-surfaces.json`. The existing `bun run test:visual` reported the six stale records on `a2f795676` (4/10) and passed after the repair (10/10). `bun run test:baseline` passed 10/10. The shipment anchors cover both calculation and rendering of the masked phone value. The existing carrier statement unit and upload tests passed 9/9, including the rendered complete SHA-256 assertion. The focused Chromium carrier statement validation test passed 1/1.
+
+## Canonical error envelope hardening
+
+Security review findings P1-c and P2-5. A global exception filter now answers every error no controller filter handles with the canonical envelope and `meta.correlation_id`: malformed JSON and validation errors are 400, unknown routes are 404, and anything else is a generic 500 that never echoes parser, framework or stack text. A runtime `TypeError` is a 500, not a 400. Wrongly typed `/auth` bodies (a number, object or array in a field) are rejected as 400 `VALIDATION_ERROR` with `INVALID_TYPE` before the service runs. The orders filter reuses the shared handler. The global filter supertest passed 7/7; the order edit and address deadlock unit specs passed 11/11; API typecheck and spec typecheck passed.
+
+## Production failures become visible
+
+### Source requirements
+
+Architecture review of 9 December 2026, finding 7, “Production failures cannot be seen”, and its Logging and Metrics and tracing notes. Resume from WIP `8d748f9da` at checkout `0912-ops-r7`, merge head `a16c73dcc`, integrated base `bd5ed3b13`. The operator assigned implementation and local verification on this branch.
+
+### Decisions
+
+- **D1.** Start timing before CORS and body parsing. Use the Express route template or `unmatched`, the final status, elapsed milliseconds, and the session guard’s merchant ID when available. Record each response or disconnect once. For non-UUID client correlation IDs, reuse one server-generated replacement across access and error diagnostics. Successful health probes contribute metrics only.
+- **D2.** Collect bounded HTTP counter and histogram series by method, template and status class. The optional `METRICS_PORT` must differ from the public port and binds to loopback. The private listener belongs to the API lifecycle.
+- **D3.** Read outbox counts, due queue depth and oldest due poll age at scrape time. The synchronous carrier receiver acknowledges a stored receipt and has no durable pending flag. Measure requests awaiting an HTTP outcome per replica. The installed Prisma generator exposes no enabled pool metrics. A failed collector omits its samples and increments an error counter.
+- **D4.** Both fatal process events synchronously emit a structured event name to stderr and exit with status 1 so the supervisor can restart the process. Request failures use the existing filters and retain their response envelopes.
+
+### Allowed paths for this slice
+
+`apps/api/src/observability/**`, `apps/api/src/main.ts`, `apps/api/src/app.module.ts`, `apps/api/src/correlation/correlation.middleware.ts`, `apps/api/src/carrier-webhooks/webhook-body-reader.ts`, the existing global and orders error filters, `apps/api/test-manifest/010-foundation.txt`, `packages/config/src/index.ts`, `.env.example`, `infra/prod/README.md`, this Work Item and its register, feature catalog and traceability rows.
+
+### Acceptance criteria
+
+| ID | Outcome | Verification |
+|---|---|---|
+| AC-FOUND-04-09 | One redacted access line includes the template, method, status, duration, correlation and available merchant. | Supertest covers an ID route with query, header and body canaries, early 400, unmatched 404 and health probes. |
+| AC-FOUND-04-10 | An operator can correlate a handled 5xx with its request. | A canonical 503 and its access line share the same safe correlation, route and merchant. The existing global filter suite covers unknown 500s. |
+| AC-FOUND-04-11 | Prometheus receives the HTTP counter and histogram only on the opt-in loopback listener. | Supertest covers production defaults, invalid and colliding ports, a public 404, private scrape and listener shutdown. |
+| AC-FOUND-04-12 | Scrapes expose actual backlog and lag and identify failed collectors. | Registry tests exercise aggregate rows, empty schedules and collector failures. A live request observes webhook backlog rise and fall. |
+| AC-FOUND-04-13 | Fatal process errors leave a redacted structured diagnostic and exit non-zero. | Two child processes trigger real fatal events and assert stderr and exit status. |
+
+## WHERE
+
+`apps/api/src/main.ts:1` wires request and process diagnostics. `apps/api/src/observability/api-metrics.ts:1` defines the scrape-time collectors and HTTP series.
+
+## Verify & RED
+
+From `apps/api`, `bun test ./src/observability/observability.supertest.spec.ts` failed on the WIP because an opaque client correlation ID reached the access line verbatim. API spec typechecking also found missing declarations for both WIP imports of `bun:test`.
+
+## Verification
+
+From `apps/api`, run `bun test` on each of the three observability specs and the existing global exception filter supertest. The tests use loopback HTTP, isolated child processes and a fake Prisma query surface. Live database counts and supervisor restart are deployment checks.
+
+Local results for this slice:
+
+- Both API `bunx tsgo --noEmit` checks passed (`tsconfig.json` and `tsconfig.spec.json`). API and shared config `bunx oxlint` passed.
+- `bun test` passed all 22 cases across the three observability specs and the existing global exception filter supertest. An additional in-memory PGlite scrape exercised the collector SQL against empty, due and future rows and confirmed the oldest of two overdue polls.
+- `python docs/product-spec/scripts/validate_docs.py`, the strict Work Item validator, `bun scripts/verify-formatting.ts`, `git diff --check` and `bun scripts/verify-secrets.ts` passed. Gitleaks reported zero findings.

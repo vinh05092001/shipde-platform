@@ -86,7 +86,7 @@ test('AC-ADM-05-03 SHOP_RESTRICTED carries a Vietnamese, non-retryable message',
 
 test('AC-ADM-05-04 CLOSED keeps only the owner, for reads, export and own sessions', () => {
   const decide = (state: string, role: string | undefined, method: string, path: string) => {
-    const refusal = closedShopRefusal(state, role, method, path);
+    const refusal = closedShopRefusal(state, role, method, path, SESSION);
     return refusal ? codeOf(refusal) : 'pass';
   };
   for (const state of ['ACTIVE', 'RESTRICTED', 'SUSPENDED'])
@@ -95,6 +95,17 @@ test('AC-ADM-05-04 CLOSED keeps only the owner, for reads, export and own sessio
     assert.equal(decide('CLOSED', role, 'GET', '/api/v1/shipments'), '403 SHOP_CLOSED');
     assert.equal(decide('CLOSED', role, 'GET', '/api/v1/me'), '403 SHOP_CLOSED');
     assert.equal(decide('CLOSED', role, 'POST', '/api/v1/auth/logout'), 'pass');
+    assert.equal(decide('CLOSED', role, 'POST', '/auth/logout'), 'pass');
+    assert.equal(decide('CLOSED', role, 'GET', '/api/v1/sessions'), 'pass');
+    assert.equal(decide('CLOSED', role, 'DELETE', `/api/v1/sessions/${SESSION}`), 'pass');
+    for (const [method, path] of [
+      ['GET', '/auth/logout'],
+      ['DELETE', `/api/v1/sessions/${CID}`],
+      ['POST', '/api/v1/sessions/revoke-all'],
+      ['PATCH', `/api/v1/sessions/${SESSION}/heartbeat`],
+      ['GET', `/api/v1/sessions/${SESSION}`],
+    ])
+      assert.equal(decide('CLOSED', role, method, path), '403 SHOP_CLOSED');
   }
   assert.equal(decide('CLOSED', 'OWNER', 'GET', '/api/v1/cod-ledger'), 'pass');
   assert.equal(decide('CLOSED', 'OWNER', 'GET', '/api/v1/exports/x/download'), 'pass');
@@ -266,7 +277,7 @@ async function result(run: () => Promise<unknown>) {
   }
 }
 
-test('AC-ADM-05-01 only an active shopless PLATFORM_ADMIN reads; writes also need MFA', async () => {
+test('AC-ADM-05-01 reads and writes require an active shopless PLATFORM_ADMIN with MFA', async () => {
   for (const options of [
     { role: 'OWNER' },
     { sessionMerchant: SHOP },
@@ -280,7 +291,10 @@ test('AC-ADM-05-01 only an active shopless PLATFORM_ADMIN reads; writes also nee
     assert.deepEqual(calls, ['session']);
   }
   const noMfa = serviceFixture({ assurance: 'PASSWORD' });
-  assert.equal((await result(() => noMfa.service.execute(SHOP, operator, CID))).status, 200);
+  assert.deepEqual(await result(() => noMfa.service.execute(SHOP, operator, CID)), {
+    status: 403,
+    code: 'MFA_REQUIRED',
+  });
   assert.deepEqual(await result(() => noMfa.service.execute(SHOP, operator, CID, { raw: valid })), {
     status: 403,
     code: 'MFA_REQUIRED',
@@ -304,7 +318,9 @@ test('AC-ADM-05-01 only an active shopless PLATFORM_ADMIN reads; writes also nee
 
 test('AC-ADM-05-02 a change locks, checks the version and audits in the same transaction', async () => {
   const { service, calls, audits, updates } = serviceFixture();
-  const changed = await result(() => service.execute(SHOP, operator, CID, { raw: valid }));
+  const changed = await result(() =>
+    service.execute(SHOP.toUpperCase(), operator, CID, { raw: valid })
+  );
   assert.equal(changed.status, 200);
   assert.equal(changed.data!.state, 'SUSPENDED');
   assert.equal(changed.data!.version, 1);
@@ -324,6 +340,7 @@ test('AC-ADM-05-02 a change locks, checks the version and audits in the same tra
   assert.equal(audits.length, 1);
   assert.equal(audits[0].action, 'shop.lifecycle_changed');
   assert.equal(audits[0].merchant_id, null);
+  assert.equal(audits[0].entity_id, SHOP);
   assert.equal(audits[0].reason, 'NON_PAYMENT');
   assert.deepEqual(audits[0].old_value, { state: 'ACTIVE', version: 0 });
   assert.deepEqual(audits[0].new_value, {

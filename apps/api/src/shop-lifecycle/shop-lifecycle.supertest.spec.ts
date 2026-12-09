@@ -2,7 +2,7 @@ import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
-import type { INestApplication } from '@nestjs/common';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import type { RoleEnum } from '@prisma/client';
 import request from 'supertest';
@@ -12,7 +12,7 @@ import { resolveAccessTokenSecret, signAccessToken } from '../auth/token.util';
 
 const shops = [randomUUID(), randomUUID()];
 const users: string[] = [];
-let app: INestApplication;
+let app: NestExpressApplication;
 let db: PrismaService;
 let admin: string;
 const path = (shop: string) => `/api/v1/admin/shops/${shop}/lifecycle`;
@@ -71,7 +71,9 @@ before(async () => {
   const { AppModule } = await import('../app.module.js');
   const { PrismaService } = await import('../prisma/prisma.service.js');
   const fixture = await Test.createTestingModule({ imports: [AppModule] }).compile();
-  app = fixture.createNestApplication();
+  app = fixture.createNestApplication<NestExpressApplication>();
+  // Keep the synthetic login client out of the shared loopback quota in CI.
+  app.set('trust proxy', 1);
   await app.init();
   db = app.get(PrismaService);
   const { RbacService } = await import('../rbac/rbac.service.js');
@@ -105,7 +107,7 @@ const change = (state: string, expected_version: number, reason = 'NON_PAYMENT')
   note: 'Quá hạn thanh toán tháng 11',
 });
 
-test('AC-ADM-05-01 only an active shopless PLATFORM_ADMIN reads; a change also needs MFA', async () => {
+test('AC-ADM-05-01 only an active shopless PLATFORM_ADMIN with MFA can read or change lifecycle', async () => {
   await http().get(path(shops[0])).expect(401);
   await get(shops[0], 'v1.invalid').expect(401);
   for (const [role, shop] of [
@@ -122,12 +124,16 @@ test('AC-ADM-05-01 only an active shopless PLATFORM_ADMIN reads; a change also n
   await get(shops[0], suspended).expect(403);
 
   const noMfa = await login('PLATFORM_ADMIN', null);
-  const read = await get(shops[0], noMfa).expect(200);
+  const refusedRead = await get(shops[0], noMfa).expect(403);
+  assert.equal(refusedRead.body.error.code, 'MFA_REQUIRED');
+  const refusedChange = await put(shops[0], change('SUSPENDED', 0), noMfa).expect(403);
+  assert.equal(refusedChange.body.error.code, 'MFA_REQUIRED');
+
+  const withMfa = await login('PLATFORM_ADMIN', null, true);
+  const read = await get(shops[0], withMfa).expect(200);
   assert.equal(read.body.data.state, 'ACTIVE');
   assert.equal(read.body.data.version, 0);
   assert.equal(read.headers['cache-control'], 'private, no-store');
-  const refused = await put(shops[0], change('SUSPENDED', 0), noMfa).expect(403);
-  assert.equal(refused.body.error.code, 'MFA_REQUIRED');
   await get(randomUUID()).expect(404);
   await get('not-a-uuid').expect(404);
 });
@@ -148,11 +154,14 @@ test('AC-ADM-05-02 a change is versioned, audited in the same transaction and im
   }
   await put(randomUUID(), change('SUSPENDED', 0)).expect(404);
 
-  const res = await put(shop, change('SUSPENDED', 0)).expect(200);
+  const res = await put(shop.toUpperCase(), change('SUSPENDED', 0)).expect(200);
   assert.equal(res.body.data.state, 'SUSPENDED');
   assert.equal(res.body.data.version, 1);
   assert.equal(res.body.data.history[0].note, 'Quá hạn thanh toán tháng 11');
   assert.equal(res.body.data.history[0].previous_state, 'ACTIVE');
+  for (const id of [shop, shop.toUpperCase()]) {
+    assert.deepEqual((await get(id).expect(200)).body.data.history, res.body.data.history);
+  }
   const row = await db.merchant.findUniqueOrThrow({ where: { id: shop } });
   assert.equal(row.lifecycle_state, 'SUSPENDED');
   assert.equal(row.status, 'suspended');
@@ -196,12 +205,39 @@ test('AC-ADM-05-02 a change is versioned, audited in the same transaction and im
   }).expect(200);
   assert.equal(reopened.body.data.state, 'ACTIVE');
   assert.equal((await db.merchant.findUniqueOrThrow({ where: { id: shop } })).status, 'active');
+  // Previously written mixed-case keys are immutable. They remain visible alongside new rows.
+  await db.auditLog.create({
+    data: {
+      action: 'shop.lifecycle_changed',
+      entity_type: 'shop_lifecycle',
+      entity_id: shop.toUpperCase(),
+      new_value: { state: 'ACTIVE', version: 0 },
+      created_at: new Date(0),
+    },
+  });
+  const history = (await get(shop).expect(200)).body.data.history;
+  assert.deepEqual(
+    history.map((row: { version: number }) => row.version),
+    [3, 2, 1, 0]
+  );
+  assert.equal(history[3].previous_state, null);
+  assert.equal(history[3].actor_id, null);
 });
 
 test('AC-ADM-05-03/04 restricted shops keep reads but not new work; closed shops keep the owner', async () => {
   const shop = shops[1];
   const owner = await login('OWNER', shop);
   const staff = await login('OPS_CSKH', shop);
+  const staffId = users.at(-1)!;
+  const otherSession = await db.deviceSession.create({
+    data: {
+      user_id: staffId,
+      merchant_id: shop,
+      device_id: randomUUID(),
+      session_token_hash: randomUUID(),
+      expires_at: new Date(Date.now() + 3600000),
+    },
+  });
   const newWork = (token: string) =>
     http()
       .post('/api/v1/pickup-requests')
@@ -233,6 +269,27 @@ test('AC-ADM-05-03/04 restricted shops keep reads but not new work; closed shops
     .set('Authorization', 'Bearer ' + staff)
     .expect(403);
   assert.equal(staffRefused.body.error.code, 'SHOP_CLOSED');
+  const sessions = '/api/v1/sessions';
+  const auth = 'Bearer ' + staff;
+  const list = await http().get(sessions).set('Authorization', auth).expect(200);
+  assert.equal(list.body.data.length, 1);
+  const [current] = list.body.data;
+  assert.equal(current.is_current, true);
+  const other = await http()
+    .delete(`${sessions}/${otherSession.id}`)
+    .set('Authorization', auth)
+    .expect(403);
+  assert.equal(other.body.error.code, 'SHOP_CLOSED');
+  const revoked = await http()
+    .delete(`${sessions}/${current.session_id}`)
+    .set('Authorization', auth)
+    .expect(200);
+  assert.equal(revoked.body.status, 'REVOKED');
+  await http().get(sessions).set('Authorization', auth).expect(401);
+  assert.equal(
+    (await db.deviceSession.findUniqueOrThrow({ where: { id: otherSession.id } })).status,
+    'ACTIVE'
+  );
   const ownerMe = await http()
     .get('/api/v1/me')
     .set('Authorization', 'Bearer ' + owner)

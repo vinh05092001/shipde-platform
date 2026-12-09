@@ -160,9 +160,26 @@ export class SessionGuard implements CanActivate {
       session.shopLifecycleState,
       session.userRole,
       req.method,
-      typeof req.path === 'string' ? req.path : ((req as any).url ?? '').split('?')[0]
+      typeof req.path === 'string' ? req.path : ((req as any).url ?? '').split('?')[0],
+      session.sessionId
     );
     if (closed) throw closed;
+
+    // Platform routes using this guard must honor the same MFA boundary as AdminAuthGuard.
+    if (
+      session.merchantId === null &&
+      jwtClaims.role === 'PLATFORM_ADMIN' &&
+      (session.authAssurance !== 'MFA' || !session.mfaVerifiedAt)
+    ) {
+      throw new ForbiddenException({
+        error: {
+          code: 'MFA_REQUIRED',
+          message: 'Khu vực quản trị yêu cầu phiên đăng nhập đã xác thực hai yếu tố (MFA)',
+          retryable: false,
+          next_action: 'Vui lòng đăng xuất rồi đăng nhập lại và hoàn tất xác thực hai yếu tố',
+        },
+      });
+    }
 
     // Attach session context to request for downstream use
     (req as any).shopLifecycleState = session.shopLifecycleState;

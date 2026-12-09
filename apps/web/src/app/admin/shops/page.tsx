@@ -4,7 +4,16 @@ import React, { Suspense, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { motion, useReducedMotion } from 'framer-motion';
-import { AlertTriangle, History, Plus, Power, RefreshCw, Search, ShieldAlert } from 'lucide-react';
+import {
+  AlertTriangle,
+  History,
+  KeyRound,
+  Plus,
+  Power,
+  RefreshCw,
+  Search,
+  ShieldAlert,
+} from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { LifecycleBadge, stateOf } from '@/features/shop-lifecycle/lifecycle';
 
@@ -431,22 +440,31 @@ export function AdminShopsView({
                       <td className="px-4 py-3 tabular-nums text-(--text-secondary)">
                         {new Date(s.created_at).toLocaleDateString('vi-VN')}
                       </td>
-                      <td className="space-x-2 whitespace-nowrap px-4 py-3 text-right">
-                        <Link
-                          href={`/admin/shops/${encodeURIComponent(s.id)}/lifecycle`}
-                          aria-label={`Trạng thái hoạt động của ${s.name}`}
-                          className="btn-secondary inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs"
-                        >
-                          <Power aria-hidden="true" className="h-3.5 w-3.5" />
-                          Trạng thái
-                        </Link>
-                        <Link
-                          href={`/admin/shops/${encodeURIComponent(s.id)}/audit-logs`}
-                          className="btn-secondary inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs"
-                        >
-                          <History aria-hidden="true" className="h-3.5 w-3.5" />
-                          Xem nhật ký
-                        </Link>
+                      <td className="px-4 py-3 text-right">
+                        <div className="inline-flex gap-2">
+                          <Link
+                            href={`/admin/shops/${encodeURIComponent(s.id)}/lifecycle`}
+                            aria-label={`Trạng thái hoạt động của ${s.name}`}
+                            className="btn-secondary inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs"
+                          >
+                            <Power aria-hidden="true" className="h-3.5 w-3.5" />
+                            Trạng thái
+                          </Link>
+                          <Link
+                            href={`/admin/shops/${encodeURIComponent(s.id)}/entitlements`}
+                            className="btn-secondary inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs"
+                          >
+                            <KeyRound aria-hidden="true" className="h-3.5 w-3.5" />
+                            Quyền dùng
+                          </Link>
+                          <Link
+                            href={`/admin/shops/${encodeURIComponent(s.id)}/audit-logs`}
+                            className="btn-secondary inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs"
+                          >
+                            <History aria-hidden="true" className="h-3.5 w-3.5" />
+                            Xem nhật ký
+                          </Link>
+                        </div>
                       </td>
                     </motion.tr>
                   );
