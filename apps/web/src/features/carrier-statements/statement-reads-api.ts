@@ -116,6 +116,16 @@ export function listImports(token: string, accountId: string, cursor: string | n
   return read(token, target, (json) => page(json, decodeImportSummary));
 }
 
+/** Whether a statement import exists: 404 or a malformed id (400) is `missing`; else unknown. */
+export async function checkStatementImport(
+  token: string,
+  importId: string
+): Promise<'found' | 'missing' | 'unknown'> {
+  const res = await getImport(token, importId);
+  if (res.ok) return 'found';
+  return res.kind === 'not-found' || res.kind === 'invalid' ? 'missing' : 'unknown';
+}
+
 /** `GET /imports/{import_id}` (A2): exactly the upload's answer, decoded as B1 does. */
 export function getImport(token: string, importId: string) {
   return read<CarrierStatementImport>(token, `/${encodeURIComponent(importId)}`, (json) =>

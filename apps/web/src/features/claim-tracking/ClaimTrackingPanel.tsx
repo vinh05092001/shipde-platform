@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect } from 'react';
 import type { ClaimTracking } from '@shipde/contracts';
 import { CorrelationId, LoadingPanel } from '@/components/notifications/StatePanels';
 import { formatVietnamTime } from '../exceptions/timestamp';
@@ -26,12 +26,19 @@ export function ClaimTrackingPanel({
   token,
   claimId,
   onSessionInvalid,
+  onForbidden,
 }: {
   token: string;
   claimId: string;
   onSessionInvalid: (correlationId: string) => void;
+  /** Told when the read answers 403, so the case screen can hide actions it cannot take. */
+  onForbidden?: (forbidden: boolean) => void;
 }) {
   const { outcome, loading, reload } = useClaimTracking(token, claimId, onSessionInvalid);
+  const readKind = outcome?.kind;
+  useEffect(() => {
+    if (readKind) onForbidden?.(readKind === 'forbidden');
+  }, [readKind, onForbidden]);
   // Lives here, not in the loaded details, so its answer survives a re-read that fails (D20).
   const record = useRecordStep(token, claimId, reload, onSessionInvalid);
   const kind = outcome?.kind;

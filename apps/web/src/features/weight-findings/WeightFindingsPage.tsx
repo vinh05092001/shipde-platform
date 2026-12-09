@@ -1,9 +1,10 @@
 'use client';
 
 import React, { useCallback } from 'react';
-import { SignInPanel } from '@/components/notifications/StatePanels';
+import { NotFoundPanel, RecordGate, SignInPanel } from '@/components/notifications/StatePanels';
 import { useAuth } from '@/context/AuthContext';
 import { storedSessionToken } from '@/features/branch-activity/api';
+import { checkStatementImport } from '@/features/carrier-statements/statement-reads-api';
 import { WeightFindingsPanel } from './WeightFindingsPanel';
 
 /** `/reconciliation/imports/{id}/weight-findings` (SCR-AUD-01, FEAT-AUD-04 Slice B, D10). */
@@ -25,7 +26,23 @@ export function WeightFindingsPage({ importId }: { importId: string }) {
       </header>
       {token ? (
         // Remounted per session, so no result of one session is shown in another.
-        <WeightFindingsPanel key={token} importId={importId} token={token} onExpired={onExpired} />
+        <RecordGate
+          checkKey={`${token}:${importId}`}
+          check={() => checkStatementImport(token, importId)}
+          notFound={
+            <NotFoundPanel
+              message="Không tìm thấy bảng kê này trong cửa hàng của bạn."
+              back={{ href: '/reconciliation/carrier-statements', label: 'Về bảng kê hãng' }}
+            />
+          }
+        >
+          <WeightFindingsPanel
+            key={token}
+            importId={importId}
+            token={token}
+            onExpired={onExpired}
+          />
+        </RecordGate>
       ) : (
         <SignInPanel />
       )}
