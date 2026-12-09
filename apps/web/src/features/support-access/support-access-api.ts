@@ -3,6 +3,7 @@ import { storedSessionToken } from '@/features/branch-activity/api';
 import { clientRequestId, closed, isObject, isUuid } from '@/features/cod-ledger/cod-ledger-api';
 
 export type SupportAccessPurpose = SupportAccessGrant['purpose'];
+export type SupportAccessScope = SupportAccessGrant['scope'];
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 export const SUPPORT_ACCESS_GRANTS_PATH = '/api/v1/support/access-grants';
@@ -73,9 +74,13 @@ function isTimestamp(v: unknown): v is string {
 
 const PURPOSE_SET = new Set<string>(SUPPORT_PURPOSES);
 const STATUS_SET = new Set<string>(['ACTIVE', 'EXPIRED', 'REVOKED']);
+/** FEAT-SEC-02 D9: READ_ONLY unless the owner explicitly allows writes. */
+export const SUPPORT_SCOPES: readonly SupportAccessScope[] = ['READ_ONLY', 'READ_WRITE'] as const;
+const SCOPE_SET = new Set<string>(SUPPORT_SCOPES);
 const GRANT_KEYS = [
   'id',
   'purpose',
+  'scope',
   'status',
   'granted_by',
   'granted_at',
@@ -98,6 +103,7 @@ export function decodeSupportAccessGrant(raw: unknown): SupportAccessGrant | nul
   if (!isObject(raw) || !closed(raw, GRANT_KEYS)) return null;
   if (!isUuid(raw.id) || !isUuid(raw.granted_by)) return null;
   if (typeof raw.purpose !== 'string' || !PURPOSE_SET.has(raw.purpose)) return null;
+  if (typeof raw.scope !== 'string' || !SCOPE_SET.has(raw.scope)) return null;
   if (typeof raw.status !== 'string' || !STATUS_SET.has(raw.status)) return null;
   if (!isTimestamp(raw.granted_at) || !isTimestamp(raw.expires_at)) return null;
 
@@ -114,6 +120,7 @@ export function decodeSupportAccessGrant(raw: unknown): SupportAccessGrant | nul
   return {
     id: raw.id as string,
     purpose: raw.purpose as SupportAccessPurpose,
+    scope: raw.scope as SupportAccessScope,
     status: raw.status as SupportAccessGrant['status'],
     granted_by: raw.granted_by as string,
     granted_at: raw.granted_at,

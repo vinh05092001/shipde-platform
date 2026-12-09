@@ -10,6 +10,7 @@ import {
   HttpStatus,
   Inject,
   UseFilters,
+  UsePipes,
 } from '@nestjs/common';
 import { type Request, type Response } from 'express';
 import { extractClientIp } from '../utils/ip.util';
@@ -35,9 +36,11 @@ import { CanonicalExceptionFilter } from './canonical-exception.filter';
 import { normalizeCorrelationId } from '@shipde/config';
 import { SessionGuard } from '../session/session.guard';
 import { ThrottleBucket } from '../throttle/throttle.policy';
+import { FlatScalarBodyPipe } from './flat-body.pipe';
 
 @Controller('auth')
 @ThrottleBucket('auth')
+@UsePipes(new FlatScalarBodyPipe())
 @UseFilters(CanonicalExceptionFilter)
 export class AuthController {
   constructor(@Inject(AuthService) private readonly authService: AuthService) {}
