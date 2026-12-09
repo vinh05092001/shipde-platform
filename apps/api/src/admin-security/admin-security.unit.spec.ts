@@ -3,7 +3,7 @@ import { describe, test } from 'node:test';
 import { CanonicalApiException } from '../auth/auth.service';
 import { enrollmentRequiredMessage, mustEnrollMfa } from '../auth/mfa-enrollment-policy';
 import { mfaResetCommand, revokeCommand, settingsCommand } from './admin-security.input';
-import { assertOperator, type Operator } from './admin-security.service';
+import { AdminSecurityService, assertOperator, type Operator } from './admin-security.service';
 
 /** Minimal matcher so the spec runs under node:test as well as bun test. */
 const expect = (actual: unknown) => ({
@@ -153,5 +153,42 @@ describe('FEAT-ADM-07 operator check', () => {
     expect(await code(admin({ mfa_verified_at: new Date(Date.now() - 31 * 60 * 1000) }))).toBe(
       'MFA_FRESH_AUTH_REQUIRED'
     );
+  });
+
+  test('a write observes a session revocation that commits while it waits for the actor lock', async () => {
+    const locks: string[] = [];
+    let revoked = false;
+    let shopRead = false;
+    const transaction = {
+      $queryRaw: async (query: TemplateStringsArray) => {
+        const table = query.join(' ').match(/FROM (\w+)/)?.[1];
+        assert.ok(table);
+        locks.push(table);
+        if (table === 'device_sessions') revoked = true;
+        return [{ security_version: 0 }];
+      },
+      deviceSession: { findFirst: async () => (revoked ? null : admin()) },
+      merchant: {
+        findUniqueOrThrow: async () => {
+          shopRead = true;
+          return { require_mfa_all_staff: false };
+        },
+      },
+    };
+    const db = {
+      $transaction: async (work: (tx: typeof transaction) => unknown) => work(transaction),
+    };
+    const service = new AdminSecurityService(db as never, {} as never);
+    await assert.rejects(
+      service.updateSettings(
+        '00000000-0000-0000-0000-000000000001',
+        actor,
+        { expected_version: 0, require_mfa_all_staff: true, reason: 'SHOP_REQUEST', note: null },
+        'test-correlation'
+      ),
+      (err: unknown) => err instanceof CanonicalApiException && err.code === 'SESSION_INVALID'
+    );
+    assert.deepEqual(locks, ['merchants', 'users', 'device_sessions']);
+    assert.equal(shopRead, false);
   });
 });

@@ -9,7 +9,7 @@
 | Status | READY_FOR_CODEX |
 | Delivery order | 417 |
 | Dependencies | FEAT-AUTH-02 (PLATFORM_ADMIN), FEAT-AUTH-05 (MFA factors, setup flow, tenant admin reset), FEAT-AUTH-06 (sessions). Depends on no open branch. |
-| Branch | API `feat/feat-adm-07-security-ops-0912`; web `feat/feat-adm-07-security-ops-web-0912` |
+| Branch | `feat/feat-adm-07-security-ops-0912` |
 | Difficulty | L4 |
 | Reuse Decision | IN_REPO — AdminAuthGuard, SessionService.revokeTargetUserSessions, the FEAT-AUTH-05 factor reset (extracted to `users/mfa-factor-reset.ts`), the FEAT-AUTH-05 MFA setup flow and AuditLog |
 | Risk | HIGH — signs users out and clears authentication factors of a shop |
@@ -21,11 +21,16 @@
 
 The owner delegated wave 4 on 09/12 (C:/Users/gumac/AI/shipde-ops/security-1208/admin-capabilities-spec.md); decisions D2 and D7 there are binding. A platform administrator can protect a shop when an account is compromised or lost: sign every session of the shop out, or one user's; reset a user's MFA so the user must enroll again at the next login; and require MFA for every staff member of the shop. Each operation names a reason, is checked against the version the administrator saw and leaves an immutable platform audit row written in the same transaction. An IP allowlist is deferred (D7).
 
+## WHERE
+
+- API authorization and transaction handling live in `apps/api/src/admin-security/admin-security.service.ts:56`.
+- The web slice on `feat/feat-adm-07-security-ops-web-0912` places the operator panel in `apps/web/src/features/shop-security/`.
+
 ## Decisions
 
 | ID | Decision |
 |---|---|
-| D1 | Caller: an active, shopless PLATFORM_ADMIN (AdminAuthGuard) whose own session passed MFA within the FEAT-AUTH-05 fresh window (`isMfaAssuranceFresh`, 30 minutes). Re-checked inside the transaction, before and after the shop row lock. Otherwise 401 `SESSION_INVALID`, 403 `FORBIDDEN` or 403 `MFA_FRESH_AUTH_REQUIRED`. Reads need the same MFA assurance, because the read lists the shop's users. |
+| D1 | Caller: an active, shopless PLATFORM_ADMIN (AdminAuthGuard) whose own session passed MFA within the FEAT-AUTH-05 fresh window (`isMfaAssuranceFresh`, 30 minutes). Writes check before locking the shop, then lock the operator's user and session and check again before applying changes. Otherwise 401 `SESSION_INVALID`, 403 `FORBIDDEN` or 403 `MFA_FRESH_AUTH_REQUIRED`. Reads need the same MFA assurance, because the read lists the shop's users. |
 | D2 | Every write carries `expected_version` (the shop's `security_version`), a reason code (`SHOP_REQUEST`, `SECURITY_INCIDENT`, `ACCOUNT_RECOVERY`, `PLATFORM_REVIEW`) and an optional note of at most 500 code points without control characters. A stale version is 409 `VERSION_CONFLICT`. Every write bumps the version. Validation errors name the field and never echo the value. |
 | D3 | The audit row has action `shop.security.settings_changed`, `shop.security.sessions_revoked` or `shop.security.mfa_reset`, entity `shop_security`/<shop id>, `merchant_id` null (as FEAT-ADM-04, so the platform record survives the shop) and is refused on update or delete by a trigger. The reused session revocation also writes its existing per-user `SESSIONS_REVOKED_ALL` row for the shop. |
 | D4 | Force sign-out reuses `SessionService.revokeTargetUserSessions` per user, which also invalidates open MFA challenges. Without `user_id` it covers every user of the shop with an active session; with `user_id` the user must belong to the shop (404 otherwise). |
@@ -54,7 +59,12 @@ Loading skeleton; denied (not a platform admin, or 403); MFA required (403 `MFA_
 - `GET` and `PUT /api/v1/admin/shops/{merchant_id}/security`, `POST /api/v1/admin/shops/{merchant_id}/sessions/revoke`, `POST /api/v1/admin/shops/{merchant_id}/users/{user_id}/mfa-reset` (OpenAPI and `@shipde/contracts`).
 - Migration `20261209300001_admin_shop_security`: `merchants.require_mfa_all_staff` (default false), `merchants.security_version` (default 0), `users.mfa_enrollment_required_at` (nullable), immutable audit trigger for `shop.security.%`. Additive only.
 
-## Verify
+## Verify & RED
+
+- From `apps/api`, run `bun test ./src/admin-security/admin-security.unit.spec.ts`. The operator lock regression fails on the prior API code and confirms that settings write is refused if the actor loses the session before its row lock is acquired.
+- On PostgreSQL, sign-out and MFA reset previously returned 503 for a valid 500-character note. Both now succeed and retain the note in the platform audit only.
+
+## Verification commands
 
 - `bun test ./src/admin-security/admin-security.unit.spec.ts` (apps/api)
 - `bun test ./src/admin-security/admin-security.supertest.spec.ts` (apps/api, PostgreSQL)

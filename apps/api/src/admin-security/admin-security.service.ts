@@ -104,14 +104,18 @@ export class AdminSecurityService {
       });
   }
 
-  /** Locks the shop, re-checks the operator under the lock and compares the version. */
+  /** Lock the shop and the operator's authority before accepting the supplied version. */
   private async lockShop(tx: Tx, merchantId: string, actor: Operator, expected: number) {
     await assertOperator(tx, actor);
     if (!isUuid(merchantId)) throw shopMissing();
     const rows = await tx.$queryRaw<{ security_version: number }[]>`
       SELECT security_version FROM merchants WHERE id = ${merchantId}::uuid FOR UPDATE`;
     if (rows.length === 0) throw shopMissing();
-    // The operator may have been revoked while this transaction waited for the shop lock.
+    // Keep the existing user-before-session order. Share locks allow concurrent authorized
+    // reads and serialize the action with a role/status change or session revocation.
+    await tx.$queryRaw`SELECT id FROM users WHERE id = ${actor.userId}::uuid FOR SHARE`;
+    await tx.$queryRaw`SELECT id FROM device_sessions WHERE id = ${actor.sessionId}::uuid
+      AND user_id = ${actor.userId}::uuid FOR SHARE`;
     await assertOperator(tx, actor);
     if (rows[0].security_version !== expected)
       throw new CanonicalApiException(
