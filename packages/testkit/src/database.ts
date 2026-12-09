@@ -94,6 +94,8 @@ export async function createLocalTestDatabase<T extends PrismaClient>(
   const { PrismaPGlite } = await import('pglite-prisma-adapter');
   // FEAT-RATE-04 creates btree_gist for its exclusion constraint; PGlite bundles it as an extension.
   const { btree_gist } = await import('@electric-sql/pglite/contrib/btree_gist');
+  // FEAT-COM-12 creates pg_trgm for its search indexes; PGlite bundles it as an extension too.
+  const { pg_trgm } = await import('@electric-sql/pglite/contrib/pg_trgm');
   const directory = fileURLToPath(new URL('../../../prisma/migrations/', import.meta.url));
   const names = (await readdir(directory, { withFileTypes: true }))
     .filter((entry) => entry.isDirectory())
@@ -107,7 +109,7 @@ export async function createLocalTestDatabase<T extends PrismaClient>(
       sql: await readFile(join(directory, name, 'migration.sql'), 'utf8'),
     }))
   );
-  const pg = new PGlite({ extensions: { btree_gist } });
+  const pg = new PGlite({ extensions: { btree_gist, pg_trgm } });
   let prisma: T | undefined;
 
   async function migrate(): Promise<void> {
