@@ -4,6 +4,8 @@
  */
 import { randomUUID } from 'node:crypto';
 import { ghnOrigin } from './ghn.js';
+import { ghtkOrigin } from './ghtk.js';
+export { ghtkOrigin, GHTK_STAGING, GHTK_PRODUCTION } from './ghtk.js';
 export { ghnOrigin, GHN_STAGING, GHN_PRODUCTION } from './ghn.js';
 import { attachmentDefaults, attachmentLimits } from './attachments.js';
 export { ATTACHMENT_DISALLOWED_EXTENSIONS } from './attachments.js';
@@ -43,6 +45,8 @@ export interface AppConfig {
   S3_FORCE_PATH_STYLE: boolean;
   CARRIER_MODE: CarrierMode;
   GHN_API_BASE_URL?: string;
+  GHTK_API_BASE_URL?: string;
+  GHTK_CLIENT_SOURCE?: string;
   LOG_LEVEL: LogLevel;
   /** HMAC secret for access-token signing (FEAT-AUTH-03). Required in production (>= 32 chars). */
   AUTH_TOKEN_SECRET?: string;
@@ -280,6 +284,11 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
     invalidFields.push('CARRIER_MODE (mock mode is strictly prohibited in production)');
   }
   const CARRIER_MODE = carrierModeRaw as CarrierMode;
+  const GHTK_API_BASE_URL = ghtkOrigin(rawEnv.GHTK_API_BASE_URL);
+  if (!GHTK_API_BASE_URL) invalidFields.push('GHTK_API_BASE_URL (must be a GHTK service origin)');
+  const GHTK_CLIENT_SOURCE = rawEnv.GHTK_CLIENT_SOURCE?.trim() || undefined;
+  if (GHTK_CLIENT_SOURCE && !/^[\x21-\x7e]+$/.test(GHTK_CLIENT_SOURCE))
+    invalidFields.push('GHTK_CLIENT_SOURCE (must be a printable partner code)');
   const GHN_API_BASE_URL = ghnOrigin(rawEnv.GHN_API_BASE_URL);
   if (!GHN_API_BASE_URL) invalidFields.push('GHN_API_BASE_URL (must be a GHN gateway origin)');
 
@@ -618,6 +627,8 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
     S3_FORCE_PATH_STYLE,
     CARRIER_MODE,
     GHN_API_BASE_URL: GHN_API_BASE_URL ?? undefined,
+    GHTK_API_BASE_URL: GHTK_API_BASE_URL ?? undefined,
+    GHTK_CLIENT_SOURCE,
     LOG_LEVEL,
     AUTH_TOKEN_SECRET,
     AUTH_TOKEN_TTL_SECONDS,

@@ -9,7 +9,13 @@ import { RbacService } from '../rbac/rbac.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { accountScope, loadGrants } from './carrier-account-scope';
 import { keyHash } from './carrier-account-store';
-import { CARRIER_PROBE, type CarrierProbe, type ProbeRun, probeOnce } from './carrier-probe';
+import {
+  CARRIER_PROBE,
+  type CarrierProbes,
+  accountProbe,
+  type ProbeRun,
+  probeOnce,
+} from './carrier-probe';
 import { CarrierVault } from './carrier-vault';
 import { recordProbeEvidence } from './connection-evidence';
 import {
@@ -43,7 +49,7 @@ type Input = { id: string; key: string };
 
 const isUniqueViolation = (err: unknown) => (err as { code?: unknown } | null)?.code === 'P2002';
 
-/** FEAT-CAR-04 A1: authenticate a connected GHN account and record what the token grants. */
+/** Authenticate the connected account and record what its carrier actually verified. */
 @Injectable()
 export class ConnectionTestService {
   private readonly logger = new Logger(ConnectionTestService.name);
@@ -52,7 +58,7 @@ export class ConnectionTestService {
     @Inject(PrismaService) private readonly db: PrismaService,
     @Inject(RbacService) private readonly rbac: RbacService,
     @Inject(CarrierVault) private readonly vault: CarrierVault,
-    @Inject(CARRIER_PROBE) private readonly probe: CarrierProbe,
+    @Inject(CARRIER_PROBE) private readonly probe: CarrierProbes,
     @Inject(CapabilityRegistry) private readonly capabilities: CapabilityRegistry
   ) {}
 
@@ -102,7 +108,12 @@ export class ConnectionTestService {
     const account = await tx.carrierAccount.findFirst({
       where: {
         AND: [
-          { merchant_id, id: input.id, carrier_code: 'GHN', environment: { not: null } },
+          {
+            merchant_id,
+            id: input.id,
+            carrier_code: { in: this.probe.ghtk ? ['GHN', 'GHTK'] : ['GHN'] },
+            environment: { not: null },
+          },
           accountScope(grants),
         ],
       },
@@ -110,6 +121,7 @@ export class ConnectionTestService {
         id: true,
         status: true,
         environment: true,
+        carrier_code: true,
         external_account_ref: true,
         encrypted_credentials: true,
       },
@@ -139,8 +151,14 @@ export class ConnectionTestService {
         'Cập nhật thông tin xác thực trước khi kiểm tra lại'
       );
     }
-    if (!this.probe.canProbe(account.environment as string)) {
-      throw new CanonicalApiException(503, 'CARRIER_VERIFICATION_UNAVAILABLE', UNAVAILABLE, true);
+    const probe = accountProbe(this.probe, account.carrier_code);
+    if (!probe?.canProbe(account.environment as string)) {
+      throw new CanonicalApiException(
+        503,
+        'CARRIER_VERIFICATION_UNAVAILABLE',
+        probe?.configurationError ?? UNAVAILABLE,
+        true
+      );
     }
     await this.cooldown(tx, merchant_id, account.id);
     const version = await tx.carrierCredentialVersion.findFirst({
@@ -162,7 +180,7 @@ export class ConnectionTestService {
       },
       select: { id: true },
     });
-    return { request: request.id, account, version };
+    return { request: request.id, account, version, probe };
   }
 
   private async cooldown(tx: Prisma.TransactionClient, merchant_id: string, account_id: string) {
@@ -194,7 +212,7 @@ export class ConnectionTestService {
       version_id: p.version.id,
     };
     const probed = await probeOnce(
-      this.probe,
+      p.probe,
       () => this.vault.open(address, p.version.ciphertext),
       {
         environment: p.account.environment as string,
@@ -253,7 +271,15 @@ export class ConnectionTestService {
       account.encrypted_credentials === p.version.id
     ) {
       const target = { merchant_id, account_id: p.account.id, environment: account.environment };
-      await recordProbeEvidence(this.capabilities, tx, target, row.id, checked_at, result);
+      await recordProbeEvidence(
+        this.capabilities,
+        tx,
+        target,
+        row.id,
+        checked_at,
+        result,
+        p.account.carrier_code
+      );
     }
     await tx.auditLog.create({
       data: {

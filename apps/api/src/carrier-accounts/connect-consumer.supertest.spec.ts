@@ -8,7 +8,8 @@ import { Test } from '@nestjs/testing';
 import type { PrismaService } from '../prisma/prisma.service';
 import { resolveAccessTokenSecret, signAccessToken } from '../auth/token.util';
 import { CarrierVault } from './carrier-vault';
-import type { CarrierProbe, ProbeInput } from './carrier-probe';
+import type { CarrierProbes, ProbeInput } from './carrier-probe';
+import { GhtkClient } from '../ghtk/ghtk-client';
 import type { ConnectQueueConsumer } from './connect-consumer';
 
 const tenants: string[] = [];
@@ -16,7 +17,18 @@ const vault = new CarrierVault(randomBytes(32));
 const route = '/api/v1/carrier-accounts';
 // Scripted stub, no network: only sandbox has an endpoint, so production stays closed.
 const calls: ProbeInput[] = [];
-const probe: CarrierProbe = {
+const ghtkTokens: string[] = [];
+const probe: CarrierProbes = {
+  ghtk: new GhtkClient(
+    undefined,
+    'test-platform',
+    async () => null,
+    async (url, init) => {
+      assert.ok(url.endsWith('/services/authenticated'));
+      ghtkTokens.push(new Headers(init.headers).get('Token')!);
+      return Response.json({ success: true });
+    }
+  ),
   canProbe: (env) => env === 'sandbox',
   probe: async (input) => (calls.push(input), { kind: 'AUTHENTICATED', shops: ['12345'] }),
 };
@@ -100,18 +112,25 @@ async function shop() {
   return { id, owner: token };
 }
 
-function connect(owner: string, shop_id: string, key: string, token: string, environment: string) {
+function connect(
+  owner: string,
+  shop_id: string,
+  key: string,
+  token: string,
+  environment: string,
+  carrier: 'GHN' | 'GHTK' = 'GHN'
+) {
   return request(app.getHttpServer())
     .post(route)
     .set('Authorization', 'Bearer ' + owner)
     .set('Idempotency-Key', key)
     .send({
-      carrier_code: 'GHN',
+      carrier_code: carrier,
       alias: 'Kho ' + key,
       permission_profile: 'OBSERVE',
       environment,
       scope: { shop_id, warehouse_id: null },
-      external_account_ref: '12345',
+      external_account_ref: carrier === 'GHN' ? '12345' : null,
       credential: { token },
     });
 }
@@ -153,6 +172,40 @@ test('AC-CAR-04-08 connect opens for a configured environment and its request is
   assert.equal(calls.length, before + 1);
   // The other shop's request was outside the scoped run and is still queued.
   assert.equal((await requestRow(b.id, other.data.command_id)).status, 'PENDING');
+});
+
+test('GHTK queued and manual tests use the encrypted shop token and record only authentication', async () => {
+  const s = await shop();
+  const token = randomBytes(32).toString('hex');
+  const data = (await connect(s.owner, s.id, randomUUID(), token, 'sandbox', 'GHTK').expect(202))
+    .body.data;
+  const before = ghtkTokens.length;
+  assert.equal((await consumer.run({ merchantId: s.id })).recorded, 1);
+  assert.deepEqual((await requestRow(s.id, data.command_id)).capabilities, ['AUTHENTICATE']);
+  assert.equal(await accountStatus(s.id, data.resource_id), 'ACTIVE');
+  const res = await request(app.getHttpServer())
+    .post(route + '/' + data.resource_id + '/test')
+    .set('Authorization', 'Bearer ' + s.owner)
+    .set('Idempotency-Key', randomUUID())
+    .expect(202);
+  assert.deepEqual(res.body.data.result.capabilities, ['AUTHENTICATE']);
+  assert.deepEqual(ghtkTokens.slice(before), [token, token]);
+  assert.ok(!JSON.stringify(res.body).includes(token));
+
+  const configured = probe.ghtk;
+  try {
+    probe.ghtk = new GhtkClient(undefined, undefined, async () => null);
+    const refused = await request(app.getHttpServer())
+      .post(route + '/' + data.resource_id + '/test')
+      .set('Authorization', 'Bearer ' + s.owner)
+      .set('Idempotency-Key', randomUUID())
+      .expect(503);
+    assert.equal(refused.body.error.code, 'CARRIER_VERIFICATION_UNAVAILABLE');
+    assert.match(refused.body.error.message, /GHTK_CLIENT_SOURCE/);
+    assert.equal(ghtkTokens.length, before + 2);
+  } finally {
+    probe.ghtk = configured;
+  }
 });
 
 test('AC-CAR-04-08 a lost consumer leaves the request recoverable after its lease', async () => {

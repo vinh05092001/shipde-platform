@@ -105,6 +105,7 @@ export async function createRefusal(
   merchant_id: string,
   account: Account
 ): Promise<'CARRIER_UNSUPPORTED' | 'CARRIER_UNAVAILABLE' | null> {
+  if (gateway.configurationError?.(account.carrier_code)) return 'CARRIER_UNAVAILABLE';
   if (!gateway.supportsCreate(account.carrier_code)) return 'CARRIER_UNSUPPORTED';
   const decision = await registry.check(tx, {
     merchant_id,
@@ -117,14 +118,18 @@ export async function createRefusal(
     : 'CARRIER_UNSUPPORTED';
 }
 
-export function refuse(code: 'CARRIER_UNSUPPORTED' | 'CARRIER_UNAVAILABLE'): never {
+export function refuse(
+  code: 'CARRIER_UNSUPPORTED' | 'CARRIER_UNAVAILABLE',
+  configurationError?: string
+): never {
   const unavailable = code === 'CARRIER_UNAVAILABLE';
   throw new CanonicalApiException(
     422,
     code,
-    unavailable
-      ? 'Hãng vận chuyển đang tạm gián đoạn, chưa gửi yêu cầu tạo vận đơn'
-      : 'Chưa có xác nhận năng lực tạo vận đơn cho tài khoản này (cần đối tác xác nhận)',
+    configurationError ??
+      (unavailable
+        ? 'Hãng vận chuyển đang tạm gián đoạn, chưa gửi yêu cầu tạo vận đơn'
+        : 'Chưa có xác nhận năng lực tạo vận đơn cho tài khoản này (cần đối tác xác nhận)'),
     unavailable,
     unavailable ? 'RETRY_LATER' : 'CHOOSE_ANOTHER_ACCOUNT'
   );
@@ -151,6 +156,7 @@ export async function createRequest(
         select: {
           order: {
             select: {
+              warehouse_id: true,
               recipient_name: true,
               recipient_phone: true,
               recipient_address: true,
@@ -169,6 +175,24 @@ export async function createRequest(
   });
   // The booked version is written before its command and never changes; a gap is a data fault.
   if (!row) throw new Error('booked draft version missing');
+  const { warehouse_id, ...recipient } = row.draft.order;
+  let pickup;
+  if (account.carrier_code === 'GHTK') {
+    const origin = await orderOrigin(tx, command.merchant_id, { warehouse_id, branch_id: null });
+    pickup = origin.warehouse_id
+      ? await tx.warehouse.findFirst({
+          where: { merchant_id: command.merchant_id, id: origin.warehouse_id },
+          select: {
+            contact_name: true,
+            contact_phone: true,
+            address_line: true,
+            ward: true,
+            district: true,
+            city: true,
+          },
+        })
+      : null;
+  }
   return Object.freeze({
     merchant_id: command.merchant_id,
     carrier_account_id: account.id,
@@ -176,7 +200,8 @@ export async function createRequest(
     environment: account.environment,
     client_reference: clientReference(command.id),
     ...versionContent(row),
-    recipient: row.draft.order,
+    ...(pickup !== undefined && { pickup }),
+    recipient,
     recipient_address,
   });
 }

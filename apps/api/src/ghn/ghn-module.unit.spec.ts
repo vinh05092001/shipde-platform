@@ -36,7 +36,7 @@ for (const mode of ['live', 'disabled', 'mock']) {
       ],
     })
       .overrideProvider(APP_CONFIG)
-      .useValue({ CARRIER_MODE: mode })
+      .useValue({ CARRIER_MODE: mode, GHTK_CLIENT_SOURCE: 'test-platform' })
       .overrideProvider(PrismaService)
       .useValue({})
       .compile();
@@ -51,7 +51,8 @@ for (const mode of ['live', 'disabled', 'mock']) {
         const gateway = module.get(token);
         assert.equal(gateway instanceof disabled, mode !== 'live');
         assert.equal(gateway[supports]('GHN'), mode === 'live');
-        assert.equal(gateway[supports]('GHTK'), false);
+        assert.equal(gateway[supports]('GHTK'), mode === 'live' && supports !== 'supportsUpdate');
+        assert.equal(gateway[supports]('JT'), false);
       }
       assert.equal(module.get(CARRIER_PROBE).canProbe('sandbox'), mode === 'live');
       assert.equal(module.get(CARRIER_PROBE).canProbe('production'), false);

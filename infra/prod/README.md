@@ -57,6 +57,7 @@ Do not commit secret values or live credentials into this directory or into envi
 - Non-secret runtime settings: `NODE_ENV=production`, `PORT`, `WORKER_HEALTH_PORT`, `FRONTEND_URL` (exact Web origin for CORS), `TRUST_PROXY_HOPS=1`, `CARRIER_MODE` (`disabled` or `live`; `mock` is rejected in production), `REDIS_HOST`, `REDIS_PORT`, `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_FORCE_PATH_STYLE`.
 - `GHN_API_BASE_URL` selects the GHN environment when `CARRIER_MODE=live`. The default `https://dev-online-gateway.ghn.vn` serves sandbox accounts. Set `https://online-gateway.ghn.vn` for production accounts. Supply the origin only. The connector appends the API prefix and reads each shop's Token from the carrier credential vault (`CARRIER_VAULT_KEY`). The selected ShopId must belong to that token.
 - Install stable Google Chrome on the API host to print self-contained GHN HTML labels. Run the API as a user that can launch sandboxed headless Chrome. If rendering is unavailable, the label endpoint serves its normalized shipment label.
+- For live GHTK accounts, set `GHTK_CLIENT_SOURCE` to the platform partner code issued by GHTK. Each shop supplies its own Token via the carrier credential vault. `GHTK_API_BASE_URL` defaults to `https://services-staging.ghtklab.com`. Set `https://services.giaohangtietkiem.vn` for production accounts.
 - Name-only secrets (required in production by `validateConfig`; inject via secret manager):
   - `DATABASE_URL`
   - `REDIS_PASSWORD` (when Redis authentication is enabled)

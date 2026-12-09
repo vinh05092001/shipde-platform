@@ -1,0 +1,2 @@
+# FEAT-CAR-11 GHTK connector
+bun test ./src/ghtk/ghtk-client.unit.spec.ts

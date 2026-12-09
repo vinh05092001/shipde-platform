@@ -5,6 +5,7 @@ export const CARRIER_PROBE = Symbol('carrier connection probe');
 /** What the provider said, without its body: no token, shop name, phone or address leaves here. */
 export type ProbeOutcome =
   | { kind: 'AUTHENTICATED'; shops: string[]; truncated?: boolean; pickupDistrict?: number }
+  | { kind: 'TOKEN_AUTHENTICATED' }
   | { kind: 'REJECTED' | 'RATE_LIMITED' | 'TIMEOUT' | 'UNAVAILABLE' | 'INVALID_RESPONSE' };
 
 export interface ProbeInput {
@@ -14,7 +15,16 @@ export interface ProbeInput {
   shopId?: string;
 }
 
+export interface CarrierProbes extends CarrierProbe {
+  ghtk?: CarrierProbe;
+}
+
+export function accountProbe(probes: CarrierProbes, carrier: string) {
+  return carrier === 'GHN' ? probes : carrier === 'GHTK' ? probes.ghtk : undefined;
+}
+
 export interface CarrierProbe {
+  readonly configurationError?: string;
   /** False when no provider endpoint is configured for the environment; the test fails closed. */
   canProbe(environment: string): boolean;
   probe(input: ProbeInput, signal: AbortSignal): Promise<ProbeOutcome>;
@@ -28,7 +38,10 @@ export interface TestResult {
   next: 'ACTIVE' | 'INVALID' | null;
 }
 
-const FAILURE: Record<Exclude<ProbeOutcome['kind'], 'AUTHENTICATED'>, string> = {
+const FAILURE: Record<
+  Exclude<ProbeOutcome['kind'], 'AUTHENTICATED' | 'TOKEN_AUTHENTICATED'>,
+  string
+> = {
   REJECTED: 'CARRIER_AUTH_REQUIRED',
   RATE_LIMITED: 'CARRIER_RATE_LIMITED',
   TIMEOUT: 'CARRIER_TIMEOUT',
@@ -41,6 +54,14 @@ const FAILURE: Record<Exclude<ProbeOutcome['kind'], 'AUTHENTICATED'>, string> = 
  * declared GHN shop is invalid for this account; transient failures never invalidate it.
  */
 export function classify(outcome: ProbeOutcome, shopId: string): TestResult {
+  if (outcome.kind === 'TOKEN_AUTHENTICATED') {
+    return {
+      status: 'SUCCEEDED',
+      error_code: null,
+      capabilities: ['AUTHENTICATE'],
+      next: 'ACTIVE',
+    };
+  }
   if (outcome.kind === 'AUTHENTICATED') {
     if (shopId && outcome.shops.includes(shopId)) {
       return {

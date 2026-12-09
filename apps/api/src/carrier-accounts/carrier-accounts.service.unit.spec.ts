@@ -4,7 +4,10 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { test } from 'node:test';
 import { CanonicalApiException } from '../auth/auth.service';
-import type { PrismaService } from '../prisma/prisma.service';
+import { Test } from '@nestjs/testing';
+import { APP_CONFIG } from '../config.token';
+import { PrismaService } from '../prisma/prisma.service';
+import { CARRIER_PROBE } from './carrier-probe';
 import type { RbacService } from '../rbac/rbac.service';
 import { CarrierAccountsModule } from './carrier-accounts.module';
 import { CarrierAccountsService } from './carrier-accounts.service';
@@ -118,25 +121,19 @@ test('AC-CAR-02-02 list reads permissions, grants and rows on one RepeatableRead
 });
 
 test('AC-CAR-02-05 default providers without a vault key answer CARRIER_VERIFICATION_UNAVAILABLE', async () => {
-  const providers = Reflect.getMetadata('providers', CarrierAccountsModule) as Array<{
-    provide?: unknown;
-    useFactory?: (...deps: never[]) => unknown;
-  }>;
   const saved = process.env.CARRIER_VAULT_KEY;
   delete process.env.CARRIER_VAULT_KEY;
   try {
-    const vault = providers.find((p) => p.provide === CarrierVault)!.useFactory!() as CarrierVault;
-    // FEAT-CAR-04 A2: a configured probe alone does not open connect; the vault key is needed too.
-    const probe = { canProbe: () => true, probe: () => Promise.reject(new Error('no network')) };
-    const consumer = new ConnectQueueConsumer(
-      {} as PrismaService,
-      vault,
-      probe,
-      {} as CapabilityRegistry
-    );
-    const factory = providers.find((p) => p.provide === CAN_SERVICE_TEST)!.useFactory!;
-    const canService = (factory as (c: ConnectQueueConsumer) => CanService)(consumer);
-    const { service } = harness(vault, canService);
+    const module = await Test.createTestingModule({ imports: [CarrierAccountsModule] })
+      .overrideProvider(APP_CONFIG)
+      .useValue({ CARRIER_MODE: 'live' })
+      .overrideProvider(PrismaService)
+      .useValue({})
+      .overrideProvider(CARRIER_PROBE)
+      .useValue({ canProbe: () => true, probe: () => assert.fail('unexpected probe') })
+      .compile();
+    const { service } = harness(module.get(CarrierVault), module.get(CAN_SERVICE_TEST));
+    await module.close();
     const body = {
       carrier_code: 'GHN',
       alias: 'Kho chính',
@@ -177,7 +174,7 @@ test('AC-CAR-02-05 (D1/D14) under one ready GHN consumer, GHTK connect is 503 wh
     external_account_ref,
     credential: { token: 'synthetic-token-value' },
   });
-  // The consumer claims GHN only: a GHTK account would stay TESTING forever, so nothing is saved.
+  // This consumer has no GHTK probe, so it cannot service a GHTK connect.
   const ghtk = harness(vault, canService);
   await assert.rejects(
     ghtk.service.connect(actor, request('GHTK', null), randomUUID(), randomUUID()),
