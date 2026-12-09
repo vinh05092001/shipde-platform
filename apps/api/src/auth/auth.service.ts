@@ -255,6 +255,8 @@ export class AuthService {
       );
     }
 
+    this.assertVerificationDeliveryAvailable();
+
     // 2. Anti-abuse Rate Limiting (BR-AUTH-07)
     const rateLimitCheck = await this.rateLimitService.checkRegistrationLimit(
       clientIp,
@@ -740,6 +742,8 @@ export class AuthService {
     const identifier = dto.identifier.trim();
     const channel = dto.channel;
 
+    this.assertVerificationDeliveryAvailable();
+
     // Resend Rate Limiting (BR-AUTH-08: 60s cooldown and 5/hour cap)
     const rateCheck = await this.rateLimitService.checkResendLimit(identifier, channel);
     if (!rateCheck.allowed) {
@@ -921,6 +925,7 @@ export class AuthService {
       );
     }
 
+    this.assertVerificationDeliveryAvailable();
     const ipRateCheck = await this.rateLimitService.checkForgotPasswordLimit(clientIp, 'ip');
     if (!ipRateCheck.allowed) {
       throw new CanonicalApiException(
@@ -1457,6 +1462,8 @@ export class AuthService {
       );
     }
 
+    this.assertVerificationDeliveryAvailable();
+
     // BR-AUTH-12 limits: IP max 10/hour; identifier 60s cooldown + max 5/hour (recorded upfront)
     await this.rateLimitService.prepareLoginRateLimits();
     const ipCheck = await this.rateLimitService.checkLoginOtpIpLimit(clientIp);
@@ -1581,6 +1588,22 @@ export class AuthService {
     });
 
     return genericResponse;
+  }
+
+  /**
+   * Prior P1 #19: with no real email/SMS provider, flows that must deliver a code or link fail with
+   * 503 VERIFICATION_UNAVAILABLE before any account lookup, so the answer is the same whether or not
+   * the account exists (no enumeration through the outage).
+   */
+  private assertVerificationDeliveryAvailable(): void {
+    if ((this.deliveryAdapter as { available?: boolean } | undefined)?.available === false) {
+      throw new CanonicalApiException(
+        HttpStatus.SERVICE_UNAVAILABLE,
+        'VERIFICATION_UNAVAILABLE',
+        'Chưa gửi được mã xác thực. Vui lòng thử lại sau.',
+        true
+      );
+    }
   }
 
   private maskIdentifier(identifier: string): string {
