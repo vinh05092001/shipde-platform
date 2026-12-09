@@ -6,6 +6,7 @@ import { isUserActiveStatus, type RbacService } from '../rbac/rbac.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import type { UploadAttachmentDto } from './attachments.dto';
 import { isUuid } from '../branches/branches.service';
+import { effectiveScopes } from '../rbac/system-owner-scope';
 
 export async function returnScopes(
   prisma: Prisma.TransactionClient,
@@ -15,7 +16,13 @@ export async function returnScopes(
 ) {
   const user = await prisma.user.findFirst({
     where: { merchant_id: actor.merchantId, id: actor.userId },
-    select: { status: true, warehouse_scopes: true, store_scopes: true },
+    select: {
+      status: true,
+      role: true,
+      custom_role_id: true,
+      warehouse_scopes: true,
+      store_scopes: true,
+    },
   });
   const permissions = new Set(
     actor.userId && user && isUserActiveStatus(user.status)
@@ -35,8 +42,9 @@ export async function returnScopes(
     );
   return {
     permissions,
-    warehouseScopes: user?.warehouse_scopes ?? [],
-    storeScopes: user?.store_scopes ?? [],
+    // The system Owner is shop-wide; registration leaves their stored scopes empty.
+    warehouseScopes: effectiveScopes(user, user?.warehouse_scopes),
+    storeScopes: effectiveScopes(user, user?.store_scopes),
   };
 }
 

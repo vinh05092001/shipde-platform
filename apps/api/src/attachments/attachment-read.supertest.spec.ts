@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import request from 'supertest';
+import { narrowOwner } from '../../test-support/scoped-owner';
 import { withUpload, checksum } from './upload.supertest-support';
 import { jpeg, webp } from './format.unit-support';
 import { receiptPdf } from './pdf-content.fixture';
@@ -89,6 +90,8 @@ test('AC-COM-06-07/08/09/10/13/22 lists, reads and downloads return evidence in 
           where: { id: user, merchant_id: merchant },
           data: { warehouse_scopes, store_scopes },
         });
+      // The system Owner is shop-wide; a full-permission custom role holds it to stored scopes.
+      await narrowOwner(db, merchant, user);
       await setScopes([row.warehouse_id]);
       const scoped = (await list('page_size=10').expect(200)).body;
       assert.deepEqual(
@@ -143,6 +146,7 @@ test('AC-COM-06-11/12/14/23 denies other tenants, other warehouses and malformed
         assert.equal(res.body.error.code, 'VALIDATION_ERROR');
         assert.ok(res.body.meta.correlation_id);
       }
+      await narrowOwner(db, merchant, user);
       await db.user.update({
         where: { id: user, merchant_id: merchant },
         data: { warehouse_scopes: [randomUUID()] },

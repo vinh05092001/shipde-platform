@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import type { Prisma } from '@prisma/client';
 import type { PromoteImportResponse } from '@shipde/contracts';
+import { narrowOwner } from '../../test-support/scoped-owner';
 import type { ImportsSuite } from './imports.supertest-support.spec';
 
 test('COM-04-07/08/09: warehouse promotion enforces effective scope on both the new and old default', async (t) => {
@@ -28,6 +29,8 @@ test('COM-04-07/08/09: warehouse promotion enforces effective scope on both the 
   };
   const promote = (id: string, token?: string) =>
     authorized('post', `/api/v1/imports/${id}/promote`, token);
+  // The system Owner is shop-wide; a full-permission custom role holds it to stored scopes.
+  await narrowOwner(s.prisma, s.merchantId, s.owner.userId);
   const first = await stage('WH-FIRST');
   assert.equal((await promote(first, s.foreignOwner.token)).status, 404);
   const denied = await promote(first);

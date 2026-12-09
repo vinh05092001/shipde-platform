@@ -575,6 +575,67 @@ async function runWarehousesSupertestSuite() {
       `  PASS: AC-WH-01-17 verified ${allWhAudits.length} audit logs clean of secrets and PII.`
     );
 
+    // ========================================================================
+    // Owner shop-wide: a freshly registered system Owner has empty warehouse_scopes and must still
+    // create, update, set default and deactivate warehouses in their own shop; a scoped manager with
+    // empty scopes stays denied.
+    // ========================================================================
+    console.log('🧪 Testing Owner shop-wide warehouse writes with empty warehouse_scopes...');
+    const freshOwnerB = await setupUserSession(merchantIdB, RoleEnum.OWNER, 'owner-b-fresh', []);
+    const ownerCreate = await request(app.getHttpServer())
+      .post('/api/v1/warehouses')
+      .set('Authorization', `Bearer ${freshOwnerB.token}`)
+      .send({
+        name: `Kho Đầu Tiên ${testSuffix}`,
+        contact_name: 'Chủ Shop B',
+        contact_phone: '0901234567',
+        address_line: '1 Lê Lợi',
+        district: 'Quận 1',
+        city: 'TP. Hồ Chí Minh',
+      })
+      .expect(201);
+    const ownerWarehouseId = ownerCreate.body.data.id;
+    assert.ok(ownerWarehouseId);
+    await request(app.getHttpServer())
+      .patch(`/api/v1/warehouses/${ownerWarehouseId}`)
+      .set('Authorization', `Bearer ${freshOwnerB.token}`)
+      .send({ name: `Kho Đầu Tiên Đổi Tên ${testSuffix}` })
+      .expect(200);
+    const ownerSingle = await request(app.getHttpServer())
+      .get(`/api/v1/warehouses/${ownerWarehouseId}`)
+      .set('Authorization', `Bearer ${freshOwnerB.token}`)
+      .expect(200);
+    assert.strictEqual(ownerSingle.body.data.name, `Kho Đầu Tiên Đổi Tên ${testSuffix}`);
+    const ownerList = await request(app.getHttpServer())
+      .get('/api/v1/warehouses')
+      .set('Authorization', `Bearer ${freshOwnerB.token}`)
+      .expect(200);
+    assert.ok(ownerList.body.data.every((w: any) => w.merchant_id !== merchantIdA));
+    assert.ok(ownerList.body.data.some((w: any) => w.id === ownerWarehouseId));
+    // Tenant boundary still holds for the shop-wide Owner.
+    await request(app.getHttpServer())
+      .get(`/api/v1/warehouses/${warehouseId1}`)
+      .set('Authorization', `Bearer ${freshOwnerB.token}`)
+      .expect(404);
+    // A scoped user with empty scopes in shop A still cannot create.
+    await prisma.user.update({
+      where: { id: warehouseUserA.userId },
+      data: { warehouse_scopes: [] },
+    });
+    const scopedCreate = await request(app.getHttpServer())
+      .post('/api/v1/warehouses')
+      .set('Authorization', `Bearer ${warehouseUserA.token}`)
+      .send({
+        name: `Kho Bị Chặn ${testSuffix}`,
+        contact_name: 'Nhân viên kho',
+        contact_phone: '0901234567',
+        address_line: '1 Lê Lợi',
+        district: 'Quận 1',
+        city: 'TP. Hồ Chí Minh',
+      });
+    assert.strictEqual(scopedCreate.status, 403);
+    console.log('  PASS: Owner shop-wide warehouse writes verified; scoped user still denied.');
+
     console.log('================================================================');
     console.log('🎉 ALL FEAT-WH-01 SUPERTEST CHECKS PASSED (AC-01..17)!');
     console.log('================================================================');

@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import request from 'supertest';
 import { AttachmentRetention } from './attachment-retention';
+import { narrowOwner } from '../../test-support/scoped-owner';
 import { withUpload } from './upload.supertest-support';
 
 const bulk = (server: Parameters<typeof request>[0], token: string) =>
@@ -17,6 +18,8 @@ test('AC-20: a confirmed batch reports each scoped deletion and failure in input
     const missing = randomUUID();
     const outsideWhere = { id: outside.id, merchant_id: f.merchant };
     await f.db.attachment.update({ where: outsideWhere, data: { warehouse_id: randomUUID() } });
+    // The system Owner is shop-wide; a full-permission custom role holds it to stored scopes.
+    await narrowOwner(f.db, f.merchant, f.user);
     await f.db.user.update({
       where: { id: f.user, merchant_id: f.merchant },
       data: { warehouse_scopes: [valid.warehouse_id] },
@@ -173,6 +176,7 @@ test('AC-18/20/21/22/25: enforces auth, live RBAC, parent scope, tenant isolatio
     assert.equal((await f.storage.headObject(valid.storage_key)).exists, true);
 
     // Parent return moving out of actor scope fails closed with SCOPE_FORBIDDEN.
+    await narrowOwner(f.db, f.merchant, f.user);
     await f.db.user.update({
       where: { id: f.user, merchant_id: f.merchant },
       data: { warehouse_scopes: [valid.warehouse_id] },

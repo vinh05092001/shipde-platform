@@ -4,6 +4,7 @@ import { EventEmitter, once } from 'node:events';
 import { test } from 'node:test';
 import request from 'supertest';
 import { AttachmentRetention } from './attachment-retention';
+import { narrowOwner } from '../../test-support/scoped-owner';
 import { withUpload } from './upload.supertest-support';
 
 const remove = (server: Parameters<typeof request>[0], id: string, token: string) =>
@@ -70,7 +71,8 @@ test('AC-15…18: only a confirmed, authorized return attachment can be deleted'
     });
     await f.db.user.update({ where: user, data: { custom_role_id: role.id } });
     assert.equal((await del().send(confirmed).expect(403)).body.error.code, 'FORBIDDEN');
-    await f.db.user.update({ where: user, data: { custom_role_id: null } });
+    // The system Owner is shop-wide; a full-permission custom role holds it to stored scopes.
+    await narrowOwner(f.db, f.merchant, f.user);
     await f.db.user.update({ where: user, data: { warehouse_scopes: [randomUUID()] } });
     assert.equal((await del().send(confirmed).expect(403)).body.error.code, 'SCOPE_FORBIDDEN');
     await f.db.user.update({ where: user, data: { warehouse_scopes: [row.warehouse_id] } });

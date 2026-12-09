@@ -12,6 +12,7 @@ import {
 import { validateCreateWarehouseDto } from '../warehouses/warehouses.dto';
 import { blocked, MAX_PROMOTION_ROWS } from './branch-promotion-plan';
 import { auditImport } from './import-audit';
+import { effectiveScopes } from '../rbac/system-owner-scope';
 
 function readObject(value: Prisma.JsonValue): Prisma.JsonObject {
   return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
@@ -191,15 +192,18 @@ export async function applyWarehousePromotion(
 ) {
   const tenant = { merchant_id: imp.merchant_id };
   await lockMerchantWarehouses(tx, imp.merchant_id);
-  const [user] = await tx.$queryRaw<{ warehouse_scopes: string[] }[]>`
-    SELECT warehouse_scopes FROM users
+  const [user] = await tx.$queryRaw<
+    { role: string; custom_role_id: string | null; warehouse_scopes: string[] }[]
+  >`
+    SELECT role, custom_role_id, warehouse_scopes FROM users
     WHERE merchant_id = ${imp.merchant_id}::uuid AND id = ${actor.userId}::uuid AND lower(status) = 'active'
     FOR SHARE
   `;
   const { changes, displaced, replacementRow } = await planWarehouses(
     tx,
     imp,
-    user?.warehouse_scopes ?? []
+    // The system Owner is shop-wide; registration leaves their stored scopes empty.
+    effectiveScopes(user, user?.warehouse_scopes)
   );
   const auditWarehouse = (
     warehouse: Pick<Target, 'id' | 'status' | 'is_default'>,

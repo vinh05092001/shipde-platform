@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
+import { narrowOwner } from '../../test-support/scoped-owner';
 import {
   BRANCH_HEADER,
   startImportsSuite,
@@ -88,12 +89,19 @@ test('COM-04-01/05/07: warehouse CSV stages separately and requires warehouse sc
   assert.ok(
     branches.body.data.every((item: { template_type: string }) => item.template_type === 'branches')
   );
-  const promote = await suite
-    .http()
-    .post(`/api/v1/imports/${staged.id}/promote`)
-    .set('Authorization', auth);
-  assert.equal(promote.status, 403);
-  assert.equal(promote.body.error.code, 'SCOPE_UNAUTHORIZED');
+  // The system Owner is shop-wide; a full-permission custom role holds it to its empty scopes.
+  const user = { id: suite.owner.userId, merchant_id: suite.merchantId };
+  await narrowOwner(suite.prisma, suite.merchantId, suite.owner.userId);
+  try {
+    const promote = await suite
+      .http()
+      .post(`/api/v1/imports/${staged.id}/promote`)
+      .set('Authorization', auth);
+    assert.equal(promote.status, 403);
+    assert.equal(promote.body.error.code, 'SCOPE_UNAUTHORIZED');
+  } finally {
+    await suite.prisma.user.update({ where: user, data: { custom_role_id: null } });
+  }
 });
 
 test('COM-04-02: rejects unsupported file types, unknown templates and malware', async () => {
