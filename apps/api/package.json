@@ -5,8 +5,8 @@
   "private": true,
   "scripts": {
     "build": "tsgo -p tsconfig.json",
-    "start": "bun --env-file=../../.env --env-file=.env dist/main.js",
-    "dev": "bun --watch --env-file=../../.env --env-file=.env src/main.ts",
+    "start": "bun --no-env-file dist/main.js",
+    "dev": "bun --watch --no-env-file src/main.ts --development",
     "lint": "oxlint",
     "typecheck": "tsgo --noEmit && bun run typecheck:spec",
     "typecheck:spec": "tsgo -p tsconfig.spec.json",

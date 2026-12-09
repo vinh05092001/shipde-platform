@@ -8,7 +8,7 @@ All features below are in the target product. Build order is a dependency sequen
 |---|---|---|
 | FEAT-AUTH-01 | Self-registration | Email/phone verification, terms acceptance, anti-abuse |
 | FEAT-AUTH-02 | Admin-created shop account | Operator can create initial owner without public signup |
-| FEAT-AUTH-03 | Login | Password or configured OTP; disabled/unverified states handled |
+| FEAT-AUTH-03 | Login | Password or configured OTP; disabled/unverified states handled. Production signing key enforced at startup (TASK-FOUND-03). |
 | FEAT-AUTH-04 | Password recovery | Expiring one-time reset; revoke previous sessions |
 | FEAT-AUTH-05 | MFA | Setup, verify, recovery and admin reset |
 | FEAT-AUTH-06 | Session management | List/revoke sessions, inactivity expiry, logout all |

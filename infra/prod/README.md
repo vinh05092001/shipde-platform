@@ -64,6 +64,9 @@ Do not commit secret values or live credentials into this directory or into envi
 
 ### API and Worker runtime variables (`packages/config/src/index.ts`)
 
+- API and worker read production settings from the service environment. An absent or blank `NODE_ENV` uses production checks and skips local `.env` files. Unknown modes fail validation. Only exact `development` and `test` enable local file loading.
+- Generate the release Prisma client from a clean checkout without root or schema `.env` files. Prisma 6 records dotenv paths it finds during generation and can read those paths on import.
+- Leave `ALLOW_DEV_DEFAULTS` unset in production. Only explicit development with `ALLOW_DEV_DEFAULTS=1`, or test mode, permits fallback signing, audit and MFA keys.
 - Non-secret runtime settings: `NODE_ENV=production`, `PORT`, `WORKER_HEALTH_PORT`, `FRONTEND_URL` (exact Web origin for CORS), `TRUST_PROXY_HOPS=1`, `CARRIER_MODE` (`disabled` or `live`; `mock` is rejected in production), `REDIS_HOST`, `REDIS_PORT`, `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_FORCE_PATH_STYLE`.
 - `GHN_API_BASE_URL` selects the GHN environment when `CARRIER_MODE=live`. The default `https://dev-online-gateway.ghn.vn` serves sandbox accounts. Set `https://online-gateway.ghn.vn` for production accounts. Supply the origin only. The connector appends the API prefix and reads each shop's Token from the carrier credential vault (`CARRIER_VAULT_KEY`). The selected ShopId must belong to that token.
 - Install stable Google Chrome on the API host to print self-contained GHN HTML labels. Run the API as a user that can launch sandboxed headless Chrome. If rendering is unavailable, the label endpoint serves its normalized shipment label.
@@ -75,6 +78,7 @@ Do not commit secret values or live credentials into this directory or into envi
   - `S3_SECRET_KEY`
   - `AUTH_TOKEN_SECRET` (minimum 32 characters)
   - `MFA_ENCRYPTION_KEY` (minimum 32 characters)
+  - `CARRIER_VAULT_KEY` (32 bytes encoded as exactly 64 hex characters)
   - `AUDIT_IDENTIFIER_HMAC_KEY` (minimum 32 characters)
 
 ### Worker queue and outbox retention

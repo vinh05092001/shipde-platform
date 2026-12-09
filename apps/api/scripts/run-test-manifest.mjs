@@ -6,7 +6,7 @@
 // order, one shell command per line, and blank lines and lines starting with #
 // are skipped. Each command runs through the platform shell the way package
 // scripts run (cmd.exe on Windows, sh elsewhere), with the inherited
-// environment and apps/api as its directory.
+// environment and apps/api as its directory. Plain Bun scripts also need a test mode when none is set.
 // The run stops at the first failing command and exits with its exit code.
 // `--list` prints the commands instead of running them.
 import { spawnSync } from 'node:child_process';
@@ -90,6 +90,7 @@ for (const { name, line, command } of commands) {
   console.log(`\n> [${name}:${line}] ${command}`);
   const result = spawnSync(toBunCommand(command), {
     cwd: packageDir,
+    env: { ...process.env, NODE_ENV: process.env.NODE_ENV ?? 'test' },
     shell: true,
     stdio: 'inherit',
   });
