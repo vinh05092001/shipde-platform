@@ -5,8 +5,8 @@
   "private": true,
   "scripts": {
     "build": "tsgo -p tsconfig.json",
-    "start": "bun --env-file=../../.env --env-file=.env dist/main.js",
-    "dev": "bun --watch --env-file=../../.env --env-file=.env src/main.ts",
+    "start": "bun --no-env-file dist/main.js",
+    "dev": "bun --watch --no-env-file src/main.ts --development",
     "lint": "oxlint",
     "typecheck": "tsgo --noEmit",
     "test": "bun src/worker.test.ts && bun src/worker.supertest.spec.ts && bun test ./src/notifications/notifications.unit.spec.ts && bun test ./src/dispatcher/source-order-sync.unit.spec.ts && bun test ./src/dispatcher/outbox-retention.unit.spec.ts",

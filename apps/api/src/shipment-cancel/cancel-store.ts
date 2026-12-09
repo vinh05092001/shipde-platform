@@ -6,6 +6,7 @@ import type {
 } from '@prisma/client';
 import { redactSensitiveData } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
+import { clientReference } from '../shipment-create/shipment-create-policy';
 import { voidLabel } from '../labels/label-validity';
 import { isUuid } from '../orders/order-input';
 import type { ActorContext } from '../rbac/rbac.dto';
@@ -114,6 +115,8 @@ export function outcomeStatus(outcome: CancelOutcome): {
   failure_code: FailureCode | null;
 } {
   if (outcome.kind === 'SUCCEEDED') return { status: 'CANCELLED', failure_code: null };
+  if (outcome.kind === 'LOOKUP_UNSUPPORTED')
+    return { status: 'MANUAL_REQUIRED', failure_code: 'CARRIER_UNSUPPORTED' };
   if (outcome.kind === 'REJECTED')
     return { status: 'REJECTED', failure_code: outcome.failure_code };
   if (outcome.kind === 'NOT_SENT')
@@ -127,7 +130,8 @@ export function outcomeStatus(outcome: CancelOutcome): {
  * A carrier confirmation is a fact about the waybill whatever attempt sent it (a late answer after
  * the call limit included): it settles the request while it is still open (PENDING or
  * OUTCOME_UNKNOWN, at any attempt) and always moves the shipment to CANCELLED with the cancel event
- * on its timeline (D7); that move also syncs the source order (D15).
+ * on its timeline (D7); that move also syncs the source order (D15). A late confirmation also
+ * settles a request already handed to the operator after an unsupported reconciliation read.
  */
 export async function recordOutcome(
   tx: Tx,
@@ -142,7 +146,7 @@ export async function recordOutcome(
   const shipment = await lockShipment(tx, request.merchant_id, request.shipment_id);
   const claimed = await tx.shipmentCancelRequest.updateMany({
     where: confirmed
-      ? { id: request.id, status: { in: OPEN_STATUSES } }
+      ? { id: request.id, status: { in: [...OPEN_STATUSES, 'MANUAL_REQUIRED'] } }
       : { id: request.id, status: 'PENDING', attempt: request.attempt },
     data: { status, failure_code, updated_at: now },
   });
@@ -249,12 +253,30 @@ export async function requestView(tx: Tx, merchant_id: string, id: string) {
 }
 
 /** Plain frozen data for the adapter; it never sees a Prisma row. */
-export function carrierTarget(
+export async function carrierTarget(
+  tx: Tx,
   shipment: LockedShipment,
   environment: string,
-  request: Pick<ShipmentCancelRequest, 'id'>
-): CarrierCancelRequest {
+  request: Pick<ShipmentCancelRequest, 'id' | 'reason_code'>
+): Promise<CarrierCancelRequest> {
+  const command =
+    shipment.carrier_code === 'JT'
+      ? await tx.shipmentCreateCommand.findFirst({
+          where: {
+            merchant_id: shipment.merchant_id,
+            carrier_account_id: shipment.carrier_account_id,
+            shipment_id: shipment.id,
+            waybill_code: shipment.tracking_code,
+            status: 'CREATED',
+          },
+          select: { id: true },
+        })
+      : null;
   return Object.freeze({
+    ...(command && {
+      create_reference: clientReference(command.id),
+      reason_code: request.reason_code,
+    }),
     merchant_id: shipment.merchant_id,
     carrier_account_id: shipment.carrier_account_id,
     carrier_code: shipment.carrier_code,

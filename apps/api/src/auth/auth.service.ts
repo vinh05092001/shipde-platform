@@ -8,7 +8,11 @@ import {
   generateRecoveryCodes,
   hashRecoveryCode,
 } from './totp.util';
-import { resolveMfaEncryptionKey, normalizeCorrelationId } from '@shipde/config';
+import {
+  resolveMfaEncryptionKey,
+  resolveAuditIdentifierHmacKey,
+  normalizeCorrelationId,
+} from '@shipde/config';
 import {
   NOTIFICATION_EVENT,
   NotificationEventType,
@@ -2406,8 +2410,8 @@ export class AuthService {
   }
 
   private hashIdentifierForAudit(identifier: string): string {
-    const key =
-      this.config?.AUDIT_IDENTIFIER_HMAC_KEY || 'default-dev-audit-hmac-key-override-32-chars';
+    const key = this.config?.AUDIT_IDENTIFIER_HMAC_KEY || resolveAuditIdentifierHmacKey();
+    if (!key) throw new Error('AUDIT_IDENTIFIER_HMAC_KEY is required');
     return createHmac('sha256', key).update(identifier).digest('hex').substring(0, 16);
   }
 

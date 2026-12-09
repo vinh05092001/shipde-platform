@@ -1,5 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { type AppConfig, formatStructuredLog } from '@shipde/config';
+import {
+  type AppConfig,
+  formatStructuredLog,
+  isProductionEnvironment,
+  resolveEnvironmentMode,
+} from '@shipde/config';
 import {
   maskNotificationEmail,
   type IVerificationDeliveryAdapter,
@@ -59,7 +64,7 @@ export function createVerificationAdapter(
   logError: (line: string) => void = (line) => console.error(line)
 ): IVerificationDeliveryAdapter {
   const provider = env.VERIFICATION_DELIVERY_PROVIDER?.trim() || 'stub';
-  const production = (config?.NODE_ENV ?? env.NODE_ENV) === 'production';
+  const production = (config?.NODE_ENV ?? resolveEnvironmentMode(env)) === 'production';
   if (provider === 'stub' && !production) return new DefaultVerificationAdapter();
   const missing = missingSmtpFields(config);
   if (provider === 'smtp' && config && !missing.length)
@@ -109,7 +114,7 @@ export class DefaultVerificationAdapter implements IVerificationDeliveryAdapter 
   async sendVerification(
     _message: Omit<VerificationMessage, 'sentAt'>
   ): Promise<{ success: boolean; messageId: string }> {
-    if (process.env.NODE_ENV === 'production') {
+    if (isProductionEnvironment()) {
       // Never report a delivery that did not happen (startup should already have refused).
       this.logger.warn('[PRODUCTION] Verification provider unavailable. Nothing was delivered.');
       return { success: false, messageId: '' };

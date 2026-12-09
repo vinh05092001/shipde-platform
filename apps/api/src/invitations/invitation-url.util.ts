@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { isProductionEnvironment } from '@shipde/config';
 
 const STRICT_UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -24,7 +25,7 @@ export function sanitizeCorrelationId(candidate?: unknown): string {
  * Prevents host-header/Origin injection attacks that could leak raw tokens to attacker servers (SECURITY-NFR / BR-INV-02).
  */
 export function resolveFrontendBaseUrl(requestOrigin?: string): string {
-  const isProd = process.env.NODE_ENV === 'production';
+  const isProd = isProductionEnvironment(process.env);
   const configured = [
     process.env.FRONTEND_URL,
     process.env.APP_BASE_URL,

@@ -8,7 +8,7 @@ import {
 import { randomBytes, createHash, createHmac } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { SessionStatusEnum } from '@prisma/client';
-import { formatStructuredLog } from '@shipde/config';
+import { formatStructuredLog, isProductionEnvironment } from '@shipde/config';
 
 export interface RevokeAllDto {
   include_current?: boolean;
@@ -88,7 +88,7 @@ export class SessionService implements OnApplicationBootstrap {
   onApplicationBootstrap() {
     this.wrapPrismaTransactionForAudit(this.prisma);
     const key = process.env.AUDIT_IDENTIFIER_HMAC_KEY;
-    if (process.env.NODE_ENV === 'production' && (!key || key.trim().length === 0)) {
+    if (isProductionEnvironment(process.env) && (!key || key.trim().length === 0)) {
       throw new Error(
         'AUDIT_IDENTIFIER_HMAC_KEY is required in production for IP pseudonymization; refusing to start application'
       );
@@ -317,7 +317,7 @@ export class SessionService implements OnApplicationBootstrap {
             const isPostgres =
               dbUrl.startsWith('postgresql:') ||
               dbUrl.startsWith('postgres:') ||
-              (!dbUrl && process.env.NODE_ENV === 'production');
+              (!dbUrl && isProductionEnvironment());
             const errorMessage = String(lockErr?.message || lockErr || '');
             const isDocumentedUnsupported =
               errorMessage.includes('NOT_IMPLEMENTED_FOR_UPDATE') ||

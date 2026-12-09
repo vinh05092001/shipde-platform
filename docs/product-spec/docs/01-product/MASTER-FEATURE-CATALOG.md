@@ -8,7 +8,7 @@ All features below are in the target product. Build order is a dependency sequen
 |---|---|---|
 | FEAT-AUTH-01 | Self-registration | Email/phone verification, terms acceptance, anti-abuse |
 | FEAT-AUTH-02 | Admin-created shop account | Operator can create initial owner without public signup |
-| FEAT-AUTH-03 | Login | Password or configured OTP; disabled/unverified states handled |
+| FEAT-AUTH-03 | Login | Password or configured OTP; disabled/unverified states handled. Production signing key enforced at startup (TASK-FOUND-03). |
 | FEAT-AUTH-04 | Password recovery | Expiring one-time reset; revoke previous sessions |
 | FEAT-AUTH-05 | MFA | Setup, verify, recovery and admin reset |
 | FEAT-AUTH-06 | Session management | List/revoke sessions, inactivity expiry, logout all |
@@ -52,6 +52,8 @@ All features below are in the target product. Build order is a dependency sequen
 | FEAT-CAR-07 | Connector health | Availability, latency, error and data freshness |
 | FEAT-CAR-08 | Failure isolation | One carrier/account does not block another |
 | FEAT-CAR-09 | Manual/file fallback | Explicit when API is unavailable or unsupported |
+| FEAT-CAR-10 | GHN live connector | Create, cancel, label, update and shop discovery against GHN when CARRIER_MODE=live |
+| FEAT-CAR-13 | J&T Express live connector | Create, cancel, label and status against J&T Express when CARRIER_MODE=live |
 
 ## 4. Orders, addresses and quotes
 
@@ -96,6 +98,7 @@ All features below are in the target product. Build order is a dependency sequen
 | FEAT-TRK-02 | Polling/backfill | For missing webhooks and initial history |
 | FEAT-TRK-03 | Canonical tracking | Versioned mapping; unknown raw status preserved |
 | FEAT-TRK-04 | Timeline/current state | Event history plus derived current state and freshness |
+| FEAT-TRK-05 | Tracking poll throughput | The tracking poller drains its due backlog each run within configured carrier call budgets |
 | FEAT-RECIP-01 | Protected tracking page | Signed link or OTP, minimum necessary data |
 | FEAT-RECIP-02 | Recipient action | Reschedule/instructions only if carrier capability allows |
 | FEAT-EXC-01 | Exception detection | Slow pickup, stuck, delivery failure and return risk |

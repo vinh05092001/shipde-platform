@@ -131,14 +131,19 @@ export class LabelService {
       DENIED
     );
     const scopes = await orderScopes(tx, actor, permissions);
-    const label = await loadLabel(tx, actor.merchantId, scopes, permissions.has(PII_UNMASK), id);
+    const unmask = permissions.has(PII_UNMASK);
+    const label = await loadLabel(tx, actor.merchantId, scopes, unmask, id);
     if (!label) return null;
     // D10: every A1 gate has passed; the carrier is chosen in the same snapshot, called after it.
-    const target = await carrierLabelTarget(tx, this.registry, this.gateway, actor.merchantId, {
-      carrier_code: label.view.carrier_code,
-      carrier_account_id: label.carrier_account_id,
-      tracking_code: label.view.tracking_code,
-    });
+    // FEAT-CAR-10 D6: a carrier document prints the recipient unmasked, so a reader without
+    // pii:unmask gets the masked normalized label and the carrier is never asked.
+    const target = unmask
+      ? await carrierLabelTarget(tx, this.registry, this.gateway, actor.merchantId, {
+          carrier_code: label.view.carrier_code,
+          carrier_account_id: label.carrier_account_id,
+          tracking_code: label.view.tracking_code,
+        })
+      : null;
     return { view: label.view, generated_at: await dbNow(tx), target };
   }
 }
