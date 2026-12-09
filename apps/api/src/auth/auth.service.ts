@@ -129,6 +129,11 @@ function mfaAuditCorrelationId(value?: string): string | null {
     : null;
 }
 
+/** Roles that never receive a session without MFA (FEAT-AUTH-05, security review 09/12 P1-1). */
+export function isMfaRequiredRole(role: RoleEnum | string | null | undefined): boolean {
+  return role === RoleEnum.OWNER || role === RoleEnum.PLATFORM_ADMIN;
+}
+
 export interface CanonicalFieldError {
   field: string;
   code: string;
@@ -1309,18 +1314,16 @@ export class AuthService {
         );
       }
 
-      if (resetUser.merchant_id) {
-        await tx.mfaChallenge.updateMany({
-          where: {
-            user_id: tokenRecord.user_id,
-            merchant_id: resetUser.merchant_id,
-            purpose: PASSWORD_MFA_PURPOSE,
-            consumed_at: null,
-            invalidated_at: null,
-          },
-          data: { invalidated_at: new Date() },
-        });
-      }
+      await tx.mfaChallenge.updateMany({
+        where: {
+          user_id: tokenRecord.user_id,
+          merchant_id: resetUser.merchant_id,
+          purpose: PASSWORD_MFA_PURPOSE,
+          consumed_at: null,
+          invalidated_at: null,
+        },
+        data: { invalidated_at: new Date() },
+      });
       await tx.deviceSession.updateMany({
         where: { user_id: tokenRecord.user_id, status: 'ACTIVE' },
         data: {
@@ -1818,49 +1821,14 @@ export class AuthService {
 
     // FEAT-AUTH-05: Check MFA factor enrollment (AC-AUTH-05-06, AC-AUTH-05-12)
     const otpUser = tokenRecord.user;
-    const activeFactor = otpUser.merchant_id
-      ? await this.prisma.mfaFactor.findFirst({
-          where: { user_id: otpUser.id, merchant_id: otpUser.merchant_id, status: 'ACTIVE' },
-        })
-      : null;
-
+    const activeFactor = await this.findActiveMfaFactor(otpUser);
     if (activeFactor) {
       return this.issueMfaLoginChallenge(otpUser, activeFactor.id, correlationId, {
         method: 'OTP',
       });
     }
-
-    if (tokenRecord.user.role === RoleEnum.OWNER) {
-      const setupTtlSeconds = 600;
-      const secret = resolveAccessTokenSecret(this.config?.AUTH_TOKEN_SECRET);
-      const { token: setupToken } = signAccessToken(
-        {
-          sub: tokenRecord.user.id,
-          sid: 'mfa-setup-session',
-          mid: tokenRecord.user.merchant_id,
-          role: tokenRecord.user.role,
-          st: tokenRecord.user.status,
-          scope: 'setup',
-        },
-        secret,
-        setupTtlSeconds
-      );
-
-      throw new CanonicalApiException(
-        HttpStatus.FORBIDDEN,
-        'MFA_ENROLLMENT_REQUIRED',
-        'Tài khoản Chủ shop (Owner) bắt buộc phải hoàn thành thiết lập xác thực hai yếu tố (MFA)',
-        false,
-        'Vui lòng hoàn thành thiết lập MFA bằng mã token được cấp',
-        undefined,
-        undefined,
-        {
-          setup_token: setupToken,
-          access_token: setupToken,
-          expires_in: setupTtlSeconds,
-        }
-      );
-    }
+    // OWNER and PLATFORM_ADMIN never get a session without MFA (AC-AUTH-05-12).
+    if (isMfaRequiredRole(otpUser.role)) this.throwMfaEnrollmentRequired(otpUser);
 
     return this.createLoginSessionAndResponse(
       tokenRecord.user,
@@ -2005,50 +1973,15 @@ export class AuthService {
     await this.rateLimitService.resetLoginIdentifierFailures(normalized.stored);
 
     // FEAT-AUTH-05: Check MFA factor enrollment (AC-AUTH-05-05, AC-AUTH-05-12)
-    const activeFactor = user.merchant_id
-      ? await this.prisma.mfaFactor.findFirst({
-          where: { user_id: user.id, merchant_id: user.merchant_id, status: 'ACTIVE' },
-        })
-      : null;
-
+    const activeFactor = await this.findActiveMfaFactor(user);
     if (activeFactor) {
       return this.issueMfaLoginChallenge(user, activeFactor.id, correlationId, {
         method: 'PASSWORD',
         verifiedHash: user.password_hash,
       });
     }
-
-    if (user.role === RoleEnum.OWNER) {
-      const setupTtlSeconds = 600;
-      const secret = resolveAccessTokenSecret(this.config?.AUTH_TOKEN_SECRET);
-      const { token: setupToken } = signAccessToken(
-        {
-          sub: user.id,
-          sid: 'mfa-setup-session',
-          mid: user.merchant_id,
-          role: user.role,
-          st: user.status,
-          scope: 'setup',
-        },
-        secret,
-        setupTtlSeconds
-      );
-
-      throw new CanonicalApiException(
-        HttpStatus.FORBIDDEN,
-        'MFA_ENROLLMENT_REQUIRED',
-        'Tài khoản Chủ shop (Owner) bắt buộc phải hoàn thành thiết lập xác thực hai yếu tố (MFA)',
-        false,
-        'Vui lòng hoàn thành thiết lập MFA bằng mã token được cấp',
-        undefined,
-        undefined,
-        {
-          setup_token: setupToken,
-          access_token: setupToken,
-          expires_in: setupTtlSeconds,
-        }
-      );
-    }
+    // OWNER and PLATFORM_ADMIN never get a session without MFA (AC-AUTH-05-12).
+    if (isMfaRequiredRole(user.role)) this.throwMfaEnrollmentRequired(user);
 
     // Prior P1 #17: the password was checked outside any transaction. Lock the user row and
     // re-check that the hash (and status) are still the ones verified, then create the session in
@@ -2541,7 +2474,7 @@ export class AuthService {
       });
     }
 
-    const isRequired = role === RoleEnum.OWNER || role === 'OWNER';
+    const isRequired = isMfaRequiredRole(role);
 
     return {
       data: {
@@ -2554,13 +2487,61 @@ export class AuthService {
     };
   }
 
+  /** A shop user's factor carries the shop; a shopless PLATFORM_ADMIN's factor carries none. */
+  private findActiveMfaFactor(user: { id: string; merchant_id: string | null }) {
+    return this.prisma.mfaFactor.findFirst({
+      where: { user_id: user.id, merchant_id: user.merchant_id ?? null, status: 'ACTIVE' },
+      select: { id: true },
+    });
+  }
+
+  /** Bounded setup-only token (10 min) that reaches MFA enrollment and nothing else (BR-SESS-01). */
+  private throwMfaEnrollmentRequired(user: {
+    id: string;
+    merchant_id: string | null;
+    role: RoleEnum | string;
+    status: string;
+  }): never {
+    const setupTtlSeconds = 600;
+    const secret = resolveAccessTokenSecret(this.config?.AUTH_TOKEN_SECRET);
+    const { token: setupToken } = signAccessToken(
+      {
+        sub: user.id,
+        sid: 'mfa-setup-session',
+        mid: user.merchant_id,
+        role: user.role,
+        st: user.status,
+        scope: 'setup',
+      },
+      secret,
+      setupTtlSeconds
+    );
+    throw new CanonicalApiException(
+      HttpStatus.FORBIDDEN,
+      'MFA_ENROLLMENT_REQUIRED',
+      user.role === RoleEnum.PLATFORM_ADMIN
+        ? 'Tài khoản Quản trị viên nền tảng bắt buộc phải hoàn thành thiết lập xác thực hai yếu tố (MFA)'
+        : 'Tài khoản Chủ shop (Owner) bắt buộc phải hoàn thành thiết lập xác thực hai yếu tố (MFA)',
+      false,
+      'Vui lòng hoàn thành thiết lập MFA bằng mã token được cấp',
+      undefined,
+      undefined,
+      {
+        setup_token: setupToken,
+        access_token: setupToken,
+        expires_in: setupTtlSeconds,
+      }
+    );
+  }
+
   private async lockActiveMfaUser(
     tx: Prisma.TransactionClient,
     userId: string,
-    merchantId: string
+    merchantId: string | null
   ) {
+    // IS NOT DISTINCT FROM also matches the shopless PLATFORM_ADMIN (merchant_id NULL).
     const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM users
-      WHERE id = ${userId}::uuid AND merchant_id = ${merchantId}::uuid
+      WHERE id = ${userId}::uuid AND merchant_id IS NOT DISTINCT FROM ${merchantId}::uuid
         AND status IN ('active', 'ACTIVE')
       FOR NO KEY UPDATE`;
     return rows.length > 0;
@@ -2580,8 +2561,7 @@ export class AuthService {
       'FORBIDDEN',
       'Phiên đăng nhập không hợp lệ. Vui lòng đăng nhập lại.'
     );
-    const merchantId = user.merchant_id;
-    if (!merchantId) throw unavailable;
+    const merchantId = user.merchant_id ?? null;
     const scope = { user_id: user.id, merchant_id: merchantId };
     await this.prisma.$transaction(async (tx) => {
       // Serialize challenge creation with suspension and reset, which invalidate under this lock.
@@ -2618,7 +2598,7 @@ export class AuthService {
   private async assertMfaPasswordCurrent(
     tx: Prisma.TransactionClient,
     userId: string,
-    merchantId: string,
+    merchantId: string | null,
     verifiedHash: string
   ) {
     const unchangedCredential = await tx.user.findFirst({
@@ -2639,7 +2619,7 @@ export class AuthService {
    */
   async startMfaSetup(
     userId: string,
-    merchantId: string,
+    merchantId: string | null,
     dto: MfaSetupDto,
     clientIp: string,
     correlationId: string
@@ -2751,7 +2731,7 @@ export class AuthService {
    */
   async verifyMfaSetup(
     userId: string,
-    merchantId: string,
+    merchantId: string | null,
     dto: MfaSetupVerifyDto,
     clientIp: string,
     correlationId: string
@@ -2801,7 +2781,16 @@ export class AuthService {
         orderBy: { created_at: 'desc' },
         include: { user: { include: { merchant: true } } },
       });
-      if (!factor) {
+      // Password reset is serialized on the same user row. A reset after enrollment started
+      // invalidates the pending platform factor before it can issue an MFA session.
+      const resetAfterSetup =
+        factor && merchantId === null
+          ? await tx.passwordResetToken.findFirst({
+              where: { user_id: userId, consumed_at: { gte: factor.created_at } },
+              select: { id: true },
+            })
+          : null;
+      if (!factor || resetAfterSetup) {
         throw new CanonicalApiException(
           HttpStatus.BAD_REQUEST,
           'MFA_CHALLENGE_INVALID',
@@ -3067,7 +3056,8 @@ export class AuthService {
           last_accepted_step: bigint | null;
         }[]
       >`SELECT id, secret_ciphertext, last_accepted_step FROM mfa_factors
-        WHERE user_id = ${scope.user_id}::uuid AND merchant_id = ${scope.merchant_id}::uuid
+        WHERE user_id = ${scope.user_id}::uuid
+          AND merchant_id IS NOT DISTINCT FROM ${scope.merchant_id}::uuid
           AND status = 'ACTIVE' AND type = 'TOTP' AND created_at <= ${binding.created_at}
           AND (activated_at IS NULL OR activated_at <= ${binding.created_at})
         FOR NO KEY UPDATE`;
@@ -3218,7 +3208,7 @@ export class AuthService {
    */
   async regenerateRecoveryCodes(
     userId: string,
-    merchantId: string,
+    merchantId: string | null,
     dto: MfaRegenerateRecoveryCodesDto,
     clientIp: string,
     correlationId: string
