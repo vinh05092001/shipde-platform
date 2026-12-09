@@ -7,6 +7,7 @@ import {
 const ACTIVE_GRANT = {
   id: '11111111-1111-4111-8111-111111111111',
   purpose: 'SUPPORT_REQUEST',
+  scope: 'READ_ONLY',
   status: 'ACTIVE',
   granted_by: '22222222-2222-4222-8222-222222222222',
   granted_at: '2026-12-05T10:00:00.000Z',
@@ -57,6 +58,15 @@ assert.equal(
   }),
   null
 );
+
+// FEAT-SEC-02 D9: the scope is required and closed
+assert.equal(
+  decodeSupportAccessGrant({ ...ACTIVE_GRANT, scope: 'READ_WRITE' })?.scope,
+  'READ_WRITE'
+);
+assert.equal(decodeSupportAccessGrant({ ...ACTIVE_GRANT, scope: 'ADMIN' }), null);
+const { scope: _scope, ...withoutScope } = ACTIVE_GRANT;
+assert.equal(decodeSupportAccessGrant(withoutScope), null);
 
 // Reject unknown purpose or extra keys
 assert.equal(decodeSupportAccessGrant({ ...ACTIVE_GRANT, purpose: 'UNKNOWN' }), null);
