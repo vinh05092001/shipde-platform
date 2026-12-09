@@ -13,7 +13,7 @@
 | Difficulty | `L3` |
 | Reuse Decision | `IN_REPO` |
 | Risk | HIGH. A wrong bracket, rounding or VAT basis later makes an audit call a correct carrier charge wrong (or miss a real overcharge); a leaked rate version exposes another shop's negotiated contract. |
-| Allowed paths | `apps/api/src/rate-versions/**`, one import line each in `apps/api/src/app.module.ts` and `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/720-rate-versions.txt`, `prisma/schema.prisma` (two models, one CarrierAccount relation line), `prisma/migrations/20261203121000_feat_rate_02_rate_versions/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. |
+| Allowed paths | `apps/api/src/rate-versions/**`, one import line each in `apps/api/src/app.module.ts` and `apps/api/src/body-parsers.ts`, `apps/api/test-manifest/720-rate-versions.txt`, `prisma/schema.prisma` (two models, one CarrierAccount relation line), `prisma/migrations/20261203121000_feat_rate_02_rate_versions/`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/{openapi,index}.ts`, this Work Item, its register row and one TRACEABILITY row. Form-errors slice (0912): `apps/web/src/features/rate-version-author/**`, `apps/web/src/tests/rate-version-author.test.ts`, `apps/web/e2e/rate-version-author.interactions.spec.ts`. |
 | Reviewer | `Codex — fresh independent task` |
 | Branch | `feat/feat-rate-02-b1-structured-rules-ui` |
 | Pull Request | A1 merged. B1 pending, proposed title `[FEAT-RATE-02] Slice B1: structured contract rate version authoring and bracket viewer UI (/reconciliation/rates/versions/new)` |
@@ -200,3 +200,7 @@ From `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/rate-version
 - Drafts cannot be approved, listed or used yet (A2, FEAT-RATE-03/04/05); owner: next slices; risk LOW because a draft never decides a finding.
 - Zones are a closed set and service codes are not checked against the carrier catalog until approval; owner: FEAT-RATE-03.
 - The HTTP + PostgreSQL suite and the migration were not executed locally; the isolated gate runs them.
+
+## Form error verification
+
+On `/reconciliation/rates/versions/new`, a draft rejected by the browser checks marks each failing input `aria-invalid="true"` with `aria-describedby` pointing at the `role="alert"` error list, and moves keyboard focus to the first failing input in form order; editing an input clears its mark. A malformed lookup id marks and focuses the lookup field and points it at the error banner. Neither case sends a request. The validator now also returns the ids of the failing inputs; the unit test checks them and a new interactions test asserts mark, focus, clearing and no request. Typecheck, targeted lint, format and unit tests passed locally; Playwright runs in hosted CI.

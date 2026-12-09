@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useId, useState } from 'react';
+import React, { useId, useRef, useState } from 'react';
 import { screenOwner } from '@/features/claim-policies/session-request';
 import { versionIdOf } from './rate-versions-api';
 import { RateVersionView } from './RateVersionView';
@@ -24,12 +24,16 @@ export function RateVersionTab({
   const [input, setInput] = useState(() => opened ?? '');
   const [problem, setProblem] = useState<string | null>(null);
   const inputId = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
 
   const open = (event: React.FormEvent) => {
     event.preventDefault();
     const id = versionIdOf(input);
     setProblem(id ? null : 'Mã phiên bản gồm 36 ký tự dạng xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx.');
-    if (!id) return;
+    if (!id) {
+      inputRef.current?.focus();
+      return;
+    }
     setOpened(id);
     const url = new URL(window.location.href);
     url.searchParams.set('id', id);
@@ -44,6 +48,7 @@ export function RateVersionTab({
             Mã phiên bản biểu giá
           </label>
           <input
+            ref={inputRef}
             id={inputId}
             className="modern-input w-96 max-w-full font-mono"
             value={input}
@@ -51,7 +56,10 @@ export function RateVersionTab({
             spellCheck={false}
             aria-invalid={problem !== null}
             aria-describedby={problem ? `${inputId}-problem` : undefined}
-            onChange={(event) => setInput(event.target.value)}
+            onChange={(event) => {
+              setInput(event.target.value);
+              setProblem(null);
+            }}
           />
         </div>
         <button type="submit" className="btn-primary">

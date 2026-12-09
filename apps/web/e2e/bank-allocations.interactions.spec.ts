@@ -169,3 +169,40 @@ test('401 ends the session cleanly without echoing raw server text', async ({ pa
   await expect(page.getByTestId('signed-out')).toBeVisible();
   await expect(page.getByText(SECRET)).toHaveCount(0);
 });
+
+test('marks and focuses the rejected field on an invalid submit, then clears the mark', async ({
+  page,
+}) => {
+  let apiCalls = 0;
+  await serve(
+    page,
+    () => {
+      apiCalls += 1;
+      return failure(404, 'RESOURCE_NOT_FOUND');
+    },
+    { match: API_MATCH }
+  );
+
+  const line = page.getByLabel('Mã dòng sao kê ngân hàng (Bank Line UUID)');
+  await page.getByRole('button', { name: 'Xác nhận phân bổ' }).click();
+  await expect(line).toHaveAttribute('aria-invalid', 'true');
+  await expect(line).toHaveAttribute('aria-describedby', 'bank-alloc-form-error');
+  await expect(line).toBeFocused();
+
+  await line.fill(LINE_ID);
+  await expect(line).not.toHaveAttribute('aria-invalid', 'true');
+  const account = page.getByLabel('Mã tài khoản hãng vận chuyển (UUID)');
+  await page.getByRole('button', { name: 'Xác nhận phân bổ' }).click();
+  await expect(account).toHaveAttribute('aria-invalid', 'true');
+  await expect(account).toBeFocused();
+
+  const queryLine = page.getByLabel('Mã dòng sao kê cần xem (UUID)');
+  await page.getByRole('button', { name: 'Xem phân bổ' }).click();
+  await expect(
+    page.getByRole('alert').filter({ hasText: 'Mã dòng sao kê ngân hàng phải là UUID hợp lệ.' })
+  ).toBeVisible();
+  await expect(queryLine).toHaveAttribute('aria-invalid', 'true');
+  await expect(queryLine).toHaveAttribute('aria-describedby', 'bank-alloc-query-error');
+  await expect(queryLine).toBeFocused();
+  expect(apiCalls).toBe(0);
+});

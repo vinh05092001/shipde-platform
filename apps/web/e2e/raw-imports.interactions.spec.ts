@@ -69,6 +69,94 @@ test('AC-IMP-01-18/20: upload a statement, then the same bytes again, and see th
   expect(seen.at(-1)!.url.searchParams.get('offset')).toBe('0');
 });
 
+test('AC-IMP-01-18: the source filter is kept in the URL and restored by Back and Forward', async ({
+  page,
+}) => {
+  const seen = await serve(page, (url) =>
+    list([
+      url.searchParams.get('source_type') === 'BANK_STATEMENT'
+        ? record(9, { source_type: 'BANK_STATEMENT' })
+        : record(7),
+    ])
+  );
+  const filter = page.getByLabel('Lọc theo loại nguồn');
+  await expect(page.getByTestId(`raw-import-${record(7).id}`)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Xóa bộ lọc' })).toHaveCount(0);
+  await filter.selectOption('BANK_STATEMENT');
+  await expect(
+    page.getByTestId(`raw-import-${record(9, { source_type: 'BANK_STATEMENT' }).id}`)
+  ).toBeVisible();
+  await expect(page).toHaveURL(/\/reconciliation\/data-sources\?source_type=BANK_STATEMENT$/);
+  await page.goBack();
+  await expect(page.getByTestId(`raw-import-${record(7).id}`)).toBeVisible();
+  await expect(filter).toHaveValue('');
+  await page.goForward();
+  await expect(
+    page.getByTestId(`raw-import-${record(9, { source_type: 'BANK_STATEMENT' }).id}`)
+  ).toBeVisible();
+  await expect(filter).toHaveValue('BANK_STATEMENT');
+  await page.getByRole('button', { name: 'Xóa bộ lọc' }).click();
+  await expect(page.getByTestId(`raw-import-${record(7).id}`)).toBeVisible();
+  await expect(page).toHaveURL(/\/reconciliation\/data-sources$/);
+  expect(seen.map((s) => s.url.searchParams.get('source_type'))).toEqual([
+    null,
+    'BANK_STATEMENT',
+    null,
+    'BANK_STATEMENT',
+    null,
+  ]);
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+});
+
+test('AC-IMP-01-18: a filtered URL opens filtered, ignoring unknown values and keeping other parameters', async ({
+  page,
+}) => {
+  const seen = await serve(
+    page,
+    () => list([record(9, { source_type: 'BANK_STATEMENT' })]),
+    '/reconciliation/data-sources?merchant_id=other-shop&source_type=BANK_STATEMENT'
+  );
+  await expect(
+    page.getByTestId(`raw-import-${record(9, { source_type: 'BANK_STATEMENT' }).id}`)
+  ).toBeVisible();
+  await expect(page.getByLabel('Lọc theo loại nguồn')).toHaveValue('BANK_STATEMENT');
+  expect(seen.map((s) => s.url.searchParams.get('source_type'))).toEqual(['BANK_STATEMENT']);
+  await page.getByLabel('Lọc theo loại nguồn').selectOption('');
+  await expect(page).toHaveURL(/\/reconciliation\/data-sources\?merchant_id=other-shop$/);
+});
+
+test('AC-IMP-01-18: an unknown source in the URL opens the whole list', async ({ page }) => {
+  const seen = await serve(
+    page,
+    () => list([record(7)]),
+    '/reconciliation/data-sources?source_type=EMAIL'
+  );
+  await expect(page.getByTestId(`raw-import-${record(7).id}`)).toBeVisible();
+  await expect(page.getByLabel('Lọc theo loại nguồn')).toHaveValue('');
+  expect(seen[0].url.searchParams.has('source_type')).toBe(false);
+});
+
+test('AC-IMP-01-18: a filter answered only after a retry is still written to the URL', async ({
+  page,
+}) => {
+  allow(page, 503);
+  let bank = 0;
+  await serve(page, (url) => {
+    if (url.searchParams.get('source_type') !== 'BANK_STATEMENT') return list([record(7)]);
+    bank += 1;
+    return bank === 1
+      ? failure(503, 'SERVICE_UNAVAILABLE')
+      : list([record(9, { source_type: 'BANK_STATEMENT' })]);
+  });
+  await expect(page.getByTestId(`raw-import-${record(7).id}`)).toBeVisible();
+  await page.getByLabel('Lọc theo loại nguồn').selectOption('BANK_STATEMENT');
+  await page.getByRole('button', { name: /Thử lại/ }).click();
+  await expect(
+    page.getByTestId(`raw-import-${record(9, { source_type: 'BANK_STATEMENT' }).id}`)
+  ).toBeVisible();
+  await expect(page).toHaveURL(/\?source_type=BANK_STATEMENT$/);
+});
+
 test('AC-IMP-01-19: refusals show fixed text, storage failure retries the same file', async ({
   page,
 }) => {

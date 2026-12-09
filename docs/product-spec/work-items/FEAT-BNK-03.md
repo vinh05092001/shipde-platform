@@ -208,3 +208,7 @@ Recorded in the PR receipt after merge: READY-to-merge time, repair rounds, gate
 ## Residual limitations
 
 Links point at staged lines and batches until both promotions exist (A3). A2 lists and reverses links; an in-place amount correction is A4 (D16), and reversal history is kept in its table and the audit log but not listed. A later carrier revision can lower a batch's net below what is already allocated; that is shown, not prevented (D10). Links do not yet change a batch's bank status (FEAT-BAT-02) or a case's received amount. The HTTP + PostgreSQL suite was not executed locally. The PR diff includes FEAT-IMP-05 until that branch merges.
+
+## Form error verification
+
+A rejected allocation or lookup submit now marks the field the message is about with `aria-invalid="true"` and `aria-describedby` pointing at the `role="alert"` message, and moves focus to it, checking fields in the same order as the validator (bank line, carrier account, batch_ref, amount). Editing the field clears the mark. The base build showed the message but left focus on the button and the field unmarked. Chromium passed all 4 bank allocation interaction tests including the new one, which also asserts no request is sent; typecheck, targeted lint, format and the bank allocation unit tests passed.

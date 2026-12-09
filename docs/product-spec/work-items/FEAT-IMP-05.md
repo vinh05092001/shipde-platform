@@ -273,3 +273,7 @@ Imports and lines can be read (A2). A3 promotes a STAGED import into `bank_trans
 ### Follow-up receipt (2026-12-08)
 
 - `2026-12-08` (PR #1298): Bound Load More pagination in `BankStatementsPanel.tsx` to `appliedFilters` instead of unsubmitted draft form inputs, with Chromium Playwright regression coverage.
+
+## Form error verification
+
+A rejected upload on `/reconciliation/bank-statements` now marks the field at fault (file name or CSV content) with `aria-invalid="true"`, links it to the `role="alert"` notice through `aria-describedby` and moves keyboard focus to it, without posting. Editing that field or picking a file clears the mark. Chromium passed the new rejected-upload case with the existing seven cases; typecheck, targeted lint, format and the unit tests passed.

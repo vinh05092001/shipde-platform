@@ -124,3 +124,37 @@ test('401 ends the session cleanly without echoing raw server text', async ({ pa
   await expect(page.getByTestId('signed-out')).toBeVisible();
   await expect(page.getByText(SECRET)).toHaveCount(0);
 });
+
+test('rejected submit marks and focuses the first invalid field without calling the API', async ({
+  page,
+}) => {
+  let calls = 0;
+  await serve(
+    page,
+    () => {
+      calls += 1;
+      return { status: 500, json: {} };
+    },
+    { match: API_MATCH }
+  );
+
+  const account = page.getByLabel('Mã tài khoản HVC (UUID)');
+  const waybill = page.getByLabel('Mã vận đơn (Waybill)');
+  const submit = page.getByRole('button', { name: 'Kiểm tra đối khớp' });
+
+  await submit.click();
+  await expect(page.locator('#waybill-match-form-error')).toHaveText(
+    'Vui lòng nhập mã tài khoản HVC (UUID hợp lệ).'
+  );
+  await expect(account).toHaveAttribute('aria-invalid', 'true');
+  await expect(account).toHaveAttribute('aria-describedby', 'waybill-match-form-error');
+  await expect(account).toBeFocused();
+
+  await account.fill(ACCOUNT_ID);
+  await expect(account).not.toHaveAttribute('aria-invalid', 'true');
+  await submit.click();
+  await expect(waybill).toHaveAttribute('aria-invalid', 'true');
+  await expect(waybill).toBeFocused();
+  await expect(account).not.toHaveAttribute('aria-invalid', 'true');
+  expect(calls).toBe(0);
+});
