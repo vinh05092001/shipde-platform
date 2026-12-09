@@ -4,8 +4,9 @@ import { expect, type Page, test } from '@playwright/test';
 import type { SearchResponse } from '@shipde/contracts';
 import { SAMPLE_ITEMS } from '../src/tests/search-results-fixture';
 
-// FEAT-COM-01: the standalone /search keyword and type survive reload, Back and Forward through
-// the page URL; the header modal never writes the address. Renders the real GlobalSearchContent
+// FEAT-COM-01: the standalone /search category survives reload, Back and Forward through the
+// page URL. The keyword (possibly a customer phone or email) never enters the address or the
+// history; a legacy ?q= link still searches but is scrubbed. The header modal never writes it. Renders the real GlobalSearchContent
 // the way app/search/page.tsx does (initial values read from ?q and ?type).
 const ORIGIN = 'http://search-url.test';
 let script: string;
@@ -68,33 +69,33 @@ async function open(page: Page, search: string, mode: 'page' | 'modal' = 'page')
   return { seen, problems };
 }
 
-test('search keyword and type survive reload, Back and Forward, and clear', async ({ page }) => {
+const historyLength = (page: Page) => page.evaluate(() => window.history.length);
+
+test('the category survives reload, Back and Forward; the keyword stays out of the URL', async ({
+  page,
+}) => {
   const { seen, problems } = await open(page, '?tab=x');
   const input = page.getByTestId('search-input');
   await expect(page.getByTestId('search-clear-filters')).toHaveCount(0);
 
   await input.fill('GHN');
-  await expect(page).toHaveURL(/\/search\?tab=x&q=GHN$/);
+  await expect.poll(() => seen).toContain('?q=GHN');
+  await expect(page).toHaveURL(/\/search\?tab=x$/);
   await page.getByTestId('type-filter-ORDER').click();
-  await expect(page).toHaveURL(/\/search\?tab=x&q=GHN&type=ORDER$/);
+  await expect(page).toHaveURL(/\/search\?tab=x&type=ORDER$/);
 
   await page.goBack();
-  await expect(page).toHaveURL(/\/search\?tab=x&q=GHN$/);
+  await expect(page).toHaveURL(/\/search\?tab=x$/);
   await expect(page.getByTestId('type-filter-ALL')).toHaveAttribute('aria-pressed', 'true');
   await expect(input).toHaveValue('GHN');
 
-  await page.goBack();
-  await expect(input).toHaveValue('');
-
   await page.goForward();
-  await page.goForward();
-  await expect(input).toHaveValue('GHN');
   await expect(page.getByTestId('type-filter-ORDER')).toHaveAttribute('aria-pressed', 'true');
 
   await page.reload();
   await page.evaluate(() => localStorage.setItem('shipde_token', 'e30.e30.x'));
   await page.addScriptTag({ content: script });
-  await expect(page.getByTestId('search-input')).toHaveValue('GHN');
+  await expect(page.getByTestId('search-input')).toHaveValue('');
   await expect(page.getByTestId('type-filter-ORDER')).toHaveAttribute('aria-pressed', 'true');
 
   await page.getByTestId('search-clear-filters').click();
@@ -105,11 +106,46 @@ test('search keyword and type survive reload, Back and Forward, and clear', asyn
   expect(problems).toEqual([]);
 });
 
+test('a customer phone or email search shows results but never reaches the URL or history', async ({
+  page,
+}) => {
+  const { seen, problems } = await open(page, '?tab=x');
+  const input = page.getByTestId('search-input');
+  await expect(page.getByTestId('search-input')).toBeVisible();
+  const before = await historyLength(page);
+  for (const keyword of ['0901234567', 'khach.hang@example.com']) {
+    await input.fill(keyword);
+    await expect.poll(() => seen).toContain(`?${new URLSearchParams({ q: keyword }).toString()}`);
+    await expect(page.getByTestId('search-results-list')).toBeVisible();
+    await page.waitForTimeout(400);
+    expect(page.url()).toBe(`${ORIGIN}/search?tab=x`);
+    expect(page.url()).not.toContain(encodeURIComponent(keyword));
+    expect(await historyLength(page)).toBe(before);
+  }
+  expect(problems).toEqual([]);
+});
+
+test('a legacy ?q= link still searches, and q is scrubbed before a category change', async ({
+  page,
+}) => {
+  const { seen, problems } = await open(page, '?tab=x&q=0901234567');
+  await expect(page.getByTestId('search-input')).toHaveValue('0901234567');
+  await expect.poll(() => seen).toEqual(['?q=0901234567']);
+  await expect(page).toHaveURL(/\/search\?tab=x$/);
+  await page.getByTestId('type-filter-ORDER').click();
+  await expect(page).toHaveURL(/\/search\?tab=x&type=ORDER$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/search\?tab=x$/);
+  expect(page.url()).not.toContain('0901234567');
+  expect(problems).toEqual([]);
+});
+
 test('an unknown type in the URL falls back to all categories', async ({ page }) => {
   const { seen } = await open(page, '?q=GHN&type=zzz');
   await expect(page.getByTestId('search-input')).toHaveValue('GHN');
   await expect(page.getByTestId('type-filter-ALL')).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(() => seen).toEqual(['?q=GHN']);
+  await expect(page).toHaveURL(/\/search$/);
 });
 
 test('the header search modal never writes the page address', async ({ page }) => {

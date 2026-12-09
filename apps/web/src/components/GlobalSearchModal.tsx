@@ -146,16 +146,14 @@ export function readSearchUrl(search: string): { query: string; type: SearchEnti
   };
 }
 
-/** Writes the settled keyword and type into a query string, keeping unrelated parameters. */
-export function searchUrlParams(
-  query: string,
-  type: SearchEntityType,
-  search = ''
-): URLSearchParams {
+/**
+ * Writes the category into a query string, keeping unrelated parameters. The keyword is never
+ * written and any `q` is dropped: searches may be customer phone numbers or emails, which must
+ * not end up in the address bar or browser history.
+ */
+export function searchUrlParams(type: SearchEntityType, search = ''): URLSearchParams {
   const params = new URLSearchParams(search);
-  const trimmed = query.trim();
-  if (trimmed) params.set('q', trimmed);
-  else params.delete('q');
+  params.delete('q');
   if (type !== 'ALL') params.set('type', type);
   else params.delete('type');
   return params;
@@ -369,25 +367,28 @@ export const GlobalSearchContent: React.FC<GlobalSearchProps> = ({
     return () => clearTimeout(timeout);
   }, [query, activeType, executeSearch, initialItems, initialError, initialForbidden]);
 
-  // Standalone /search page only: the settled keyword and type live in the page URL, so reload,
-  // Back and Forward restore them. The header modal never touches the address.
+  // Standalone /search page only: the category lives in the page URL, so reload, Back and Forward
+  // restore it; the keyword stays out of the address and history. On open the current entry is
+  // rewritten in place: a legacy `/search?q=…` link still runs its search (the initial query) but
+  // `q` is scrubbed with replaceState before any category change can push a new entry, and an
+  // unknown `type` is normalised without adding an entry. The header modal never touches the address.
+  const urlSynced = useRef(false);
   useEffect(() => {
     if (!standalone) return;
-    const timeout = setTimeout(() => {
-      const url = new URL(window.location.href);
-      url.search = searchUrlParams(query, activeType, url.search).toString();
-      if (url.href !== window.location.href) window.history.pushState(null, '', url);
-    }, 250);
-    return () => clearTimeout(timeout);
-  }, [standalone, query, activeType]);
+    const url = new URL(window.location.href);
+    url.search = searchUrlParams(activeType, url.search).toString();
+    if (url.href === window.location.href) {
+      urlSynced.current = true;
+      return;
+    }
+    if (urlSynced.current) window.history.pushState(null, '', url);
+    else window.history.replaceState(window.history.state, '', url);
+    urlSynced.current = true;
+  }, [standalone, activeType]);
 
   useEffect(() => {
     if (!standalone) return;
-    const restore = () => {
-      const next = readSearchUrl(window.location.search);
-      setQuery(next.query);
-      setActiveType(next.type);
-    };
+    const restore = () => setActiveType(readSearchUrl(window.location.search).type);
     window.addEventListener('popstate', restore);
     return () => window.removeEventListener('popstate', restore);
   }, [standalone]);
@@ -594,7 +595,7 @@ export const GlobalSearchContent: React.FC<GlobalSearchProps> = ({
               type="button"
               data-testid="search-clear-filters"
               onClick={handleClearFilters}
-              className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-slate-700 hover:bg-slate-100 underline underline-offset-2 transition cursor-pointer"
+              className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-100 underline underline-offset-2 transition cursor-pointer"
             >
               Xóa bộ lọc
             </button>
