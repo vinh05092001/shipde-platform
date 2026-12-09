@@ -6,7 +6,7 @@
 // order, one shell command per line, and blank lines and lines starting with #
 // are skipped. Each command runs through the platform shell the way package
 // scripts run (cmd.exe on Windows, sh elsewhere), with the inherited
-// environment and apps/api as its directory.
+// environment and apps/api as its directory. Plain Bun scripts also need a test mode when none is set.
 // The run stops at the first failing command and exits with its exit code.
 // `--list` prints the commands instead of running them.
 import { spawnSync } from 'node:child_process';
@@ -80,14 +80,6 @@ function toBunCommand(command) {
     .join(' && ');
 }
 
-// Risk 3 (09/12 review): an unset NODE_ENV now means production. Test commands keep the
-// development defaults they always had by naming the mode explicitly; `bun test` still sets
-// NODE_ENV=test itself, and an explicit NODE_ENV or SHIPDE_ENV from the caller wins.
-function testEnvironment(env = process.env) {
-  if (env.NODE_ENV?.trim() || env.SHIPDE_ENV?.trim()) return env;
-  return { ...env, SHIPDE_ENV: 'development' };
-}
-
 const commands = loadCommands();
 if (process.argv.includes('--list')) {
   for (const { command } of commands) console.log(toBunCommand(command));
@@ -98,7 +90,7 @@ for (const { name, line, command } of commands) {
   console.log(`\n> [${name}:${line}] ${command}`);
   const result = spawnSync(toBunCommand(command), {
     cwd: packageDir,
-    env: testEnvironment(),
+    env: { ...process.env, NODE_ENV: process.env.NODE_ENV ?? 'test' },
     shell: true,
     stdio: 'inherit',
   });

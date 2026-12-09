@@ -2,6 +2,7 @@
  * @shipde/config
  * Shared workspace configuration, environment validation, correlation, and structured logging.
  */
+import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { attachmentDefaults, attachmentLimits } from './attachments.js';
 export { ATTACHMENT_DISALLOWED_EXTENSIONS } from './attachments.js';
@@ -126,35 +127,59 @@ export function resolveNotificationDeliveryConfig(
   };
 }
 
-const ENVIRONMENT_MODES: readonly EnvironmentMode[] = ['development', 'production', 'test'];
-
-/**
- * Resolves the runtime mode fail-closed (architecture review 09/12, Risk 3).
- *
- * An explicit `NODE_ENV` wins. When `NODE_ENV` is unset or empty, `SHIPDE_ENV` may name
- * `development` or `test`; otherwise the process is treated as production, so every
- * production check (required secrets, no mock carriers, HSTS) runs. A host that forgets
- * `NODE_ENV` therefore refuses to start without its secrets instead of silently running
- * with a throwaway token secret and the hard-coded audit HMAC key. Unknown values also
- * resolve to production; `validateConfig` reports them as invalid.
- */
-export function resolveEnvironmentMode(rawEnv: NodeJS.ProcessEnv = process.env): EnvironmentMode {
-  const nodeEnv = rawEnv.NODE_ENV?.trim();
-  if (nodeEnv) {
-    return ENVIRONMENT_MODES.includes(nodeEnv as EnvironmentMode)
-      ? (nodeEnv as EnvironmentMode)
-      : 'production';
-  }
-  const shipdeEnv = rawEnv.SHIPDE_ENV?.trim();
-  if (shipdeEnv && ENVIRONMENT_MODES.includes(shipdeEnv as EnvironmentMode)) {
-    return shipdeEnv as EnvironmentMode;
-  }
-  return 'production';
+export function resolveEnvironmentMode(env: NodeJS.ProcessEnv = process.env): EnvironmentMode {
+  const mode = env.NODE_ENV;
+  return mode === 'development' || mode === 'test' ? mode : 'production';
 }
 
-/** True unless the mode is explicitly development or test (see `resolveEnvironmentMode`). */
-export function isProductionEnvironment(rawEnv: NodeJS.ProcessEnv = process.env): boolean {
-  return resolveEnvironmentMode(rawEnv) === 'production';
+export function isProductionEnvironment(env: NodeJS.ProcessEnv = process.env): boolean {
+  return resolveEnvironmentMode(env) === 'production';
+}
+
+export function loadLocalEnvFiles(service: string, moduleDirectory: string): void {
+  if (process.env.NODE_ENV === undefined && process.argv.includes('--development')) {
+    process.env.NODE_ENV = 'development';
+  }
+  if (isProductionEnvironment()) return;
+
+  const files = new Set([
+    resolve(process.cwd(), '../../.env'),
+    resolve(moduleDirectory, '../../.env'),
+    resolve(moduleDirectory, '../../../.env'),
+    resolve(process.cwd(), '.env'),
+  ]);
+  for (const file of files) {
+    try {
+      process.loadEnvFile(file);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+        console.warn(
+          formatStructuredLog({ level: 'warn', service, message: 'Failed to load local .env file' })
+        );
+      }
+    }
+  }
+}
+
+export function allowsDevDefaults(env: NodeJS.ProcessEnv = process.env): boolean {
+  return (
+    env.NODE_ENV === 'test' || (env.NODE_ENV === 'development' && env.ALLOW_DEV_DEFAULTS === '1')
+  );
+}
+
+const DEV_AUDIT_KEY = 'default-dev-audit-hmac-key-override-32-chars';
+const DEV_MFA_KEY = 'shipde_dev_mfa_encryption_key_32bytes_aes256gcm_secret!';
+
+export function resolveAuditIdentifierHmacKey(
+  env: NodeJS.ProcessEnv = process.env
+): string | undefined {
+  const key = env.AUDIT_IDENTIFIER_HMAC_KEY;
+  if (allowsDevDefaults(env)) return key?.trim() ? key : DEV_AUDIT_KEY;
+  return key && key.trim().length >= 32 && key.trim() !== DEV_AUDIT_KEY ? key : undefined;
+}
+
+export function isCarrierVaultKey(key: string | undefined): key is string {
+  return key !== undefined && /^[a-f0-9]{64}$/i.test(key);
 }
 
 export class ConfigValidationError extends Error {
@@ -182,16 +207,11 @@ function parseStrictPort(val: string | undefined, defaultVal: number): number | 
 export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConfig {
   const invalidFields: string[] = [];
 
-  // Risk 3 (09/12 review): unset NODE_ENV no longer means development. See resolveEnvironmentMode.
-  const nodeEnvRaw = rawEnv.NODE_ENV?.trim();
-  if (nodeEnvRaw && !ENVIRONMENT_MODES.includes(nodeEnvRaw as EnvironmentMode)) {
+  const NODE_ENV = resolveEnvironmentMode(rawEnv);
+  if (rawEnv.NODE_ENV?.trim() && rawEnv.NODE_ENV !== NODE_ENV) {
     invalidFields.push('NODE_ENV (must be development, production, or test)');
   }
-  const shipdeEnvRaw = rawEnv.SHIPDE_ENV?.trim();
-  if (shipdeEnvRaw && !ENVIRONMENT_MODES.includes(shipdeEnvRaw as EnvironmentMode)) {
-    invalidFields.push('SHIPDE_ENV (must be development, production, or test)');
-  }
-  const NODE_ENV = resolveEnvironmentMode(rawEnv);
+  const allowDevDefaults = allowsDevDefaults(rawEnv);
 
   const portParsed = parseStrictPort(rawEnv.PORT, 3001);
   if (portParsed === null) {
@@ -227,6 +247,11 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
   const DATABASE_URL = databaseUrlRaw || '';
 
   if (NODE_ENV === 'production') {
+    if (!isCarrierVaultKey(rawEnv.CARRIER_VAULT_KEY)) {
+      invalidFields.push(
+        'CARRIER_VAULT_KEY (required in production with exactly 64 hex characters)'
+      );
+    }
     if (!rawEnv.REDIS_HOST || rawEnv.REDIS_HOST.trim().length === 0) {
       invalidFields.push('REDIS_HOST (required in production)');
     }
@@ -322,10 +347,8 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
 
   // --- FEAT-AUTH-03: session token secret + TTL + OTP login gate ---
   const authTokenSecretRaw = rawEnv.AUTH_TOKEN_SECRET;
-  if (NODE_ENV === 'production') {
-    if (!authTokenSecretRaw || authTokenSecretRaw.trim().length < 32) {
-      invalidFields.push('AUTH_TOKEN_SECRET (required in production with at least 32 characters)');
-    }
+  if (!allowDevDefaults && (!authTokenSecretRaw || authTokenSecretRaw.trim().length < 32)) {
+    invalidFields.push('AUTH_TOKEN_SECRET (requires a configured key of at least 32 characters)');
   }
   const AUTH_TOKEN_SECRET = authTokenSecretRaw || undefined;
 
@@ -358,12 +381,13 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
 
   // --- FEAT-AUTH-05: dedicated MFA encryption key ---
   const mfaEncryptionKeyRaw = rawEnv.MFA_ENCRYPTION_KEY;
-  if (NODE_ENV === 'production') {
-    if (!mfaEncryptionKeyRaw || mfaEncryptionKeyRaw.trim().length < 32) {
-      invalidFields.push(
-        'MFA_ENCRYPTION_KEY (required in production with at least 32 characters or 64 hex characters)'
-      );
-    }
+  if (
+    !allowDevDefaults &&
+    (!mfaEncryptionKeyRaw ||
+      mfaEncryptionKeyRaw.trim().length < 32 ||
+      mfaEncryptionKeyRaw.trim() === DEV_MFA_KEY)
+  ) {
+    invalidFields.push('MFA_ENCRYPTION_KEY (requires a configured key of at least 32 characters)');
   }
   const MFA_ENCRYPTION_KEY = mfaEncryptionKeyRaw || undefined;
 
@@ -373,18 +397,12 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
     invalidFields.push('PASSWORD_RESET_TTL_SECONDS (must be positive number)');
   }
 
-  const auditHmacKeyRaw = rawEnv.AUDIT_IDENTIFIER_HMAC_KEY;
-  if (NODE_ENV === 'production') {
-    if (!auditHmacKeyRaw || auditHmacKeyRaw.trim().length < 32) {
-      invalidFields.push(
-        'AUDIT_IDENTIFIER_HMAC_KEY (required in production with at least 32 characters)'
-      );
-    }
+  const AUDIT_IDENTIFIER_HMAC_KEY = resolveAuditIdentifierHmacKey(rawEnv);
+  if (!AUDIT_IDENTIFIER_HMAC_KEY) {
+    invalidFields.push(
+      'AUDIT_IDENTIFIER_HMAC_KEY (requires a configured key of at least 32 characters)'
+    );
   }
-  // The fixed key below is a development/test convenience only: production never reaches it
-  // because the check above rejects a missing key, and an unset NODE_ENV resolves to production.
-  const AUDIT_IDENTIFIER_HMAC_KEY =
-    auditHmacKeyRaw || 'default-dev-audit-hmac-key-override-32-chars';
 
   const trustProxyRaw = rawEnv.TRUST_PROXY_HOPS;
   let TRUST_PROXY_HOPS = 0;
@@ -655,7 +673,7 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
     AUTH_TOKEN_TTL_SECONDS,
     AUTH_LOGIN_OTP_ENABLED,
     PASSWORD_RESET_TTL_SECONDS,
-    AUDIT_IDENTIFIER_HMAC_KEY,
+    AUDIT_IDENTIFIER_HMAC_KEY: AUDIT_IDENTIFIER_HMAC_KEY!,
     TRUST_PROXY_HOPS,
     FRONTEND_URL,
     MFA_ENCRYPTION_KEY,
@@ -864,15 +882,16 @@ export function formatStructuredLog(entry: StructuredLogEntry): string {
 
 export * from './telemetry.js';
 
-let ephemeralMfaKey: string | undefined;
-export function resolveMfaEncryptionKey(configuredKey?: string): string {
-  if (configuredKey && configuredKey.trim().length >= 32) {
-    return configuredKey.trim();
-  }
-  if (!ephemeralMfaKey) {
-    ephemeralMfaKey = 'shipde_dev_mfa_encryption_key_32bytes_aes256gcm_secret!';
-  }
-  return ephemeralMfaKey;
+export function resolveMfaEncryptionKey(
+  configuredKey?: string,
+  env: NodeJS.ProcessEnv = process.env
+): string {
+  const key = configuredKey?.trim();
+  if (key && key.length >= 32 && key !== DEV_MFA_KEY) return key;
+  if (allowsDevDefaults(env)) return DEV_MFA_KEY;
+  throw new ConfigValidationError([
+    'MFA_ENCRYPTION_KEY (requires a configured key of at least 32 characters)',
+  ]);
 }
 
 export {

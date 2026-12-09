@@ -54,6 +54,9 @@ Do not commit secret values or live credentials into this directory or into envi
 
 ### API and Worker runtime variables (`packages/config/src/index.ts`)
 
+- API and worker read production settings from the service environment. An absent or blank `NODE_ENV` uses production checks and skips local `.env` files. Unknown modes fail validation. Only exact `development` and `test` enable local file loading.
+- Generate the release Prisma client from a clean checkout without root or schema `.env` files. Prisma 6 records dotenv paths it finds during generation and can read those paths on import.
+- Leave `ALLOW_DEV_DEFAULTS` unset in production. Only explicit development with `ALLOW_DEV_DEFAULTS=1`, or test mode, permits fallback signing, audit and MFA keys.
 - Non-secret runtime settings: `NODE_ENV=production`, `PORT`, `WORKER_HEALTH_PORT`, `FRONTEND_URL` (exact Web origin for CORS), `TRUST_PROXY_HOPS=1`, `CARRIER_MODE` (`disabled` or `live`; `mock` is rejected in production), `REDIS_HOST`, `REDIS_PORT`, `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_FORCE_PATH_STYLE`.
 - `VERIFICATION_DELIVERY_PROVIDER` (API): email/SMS provider for account verification and OTP. Only `stub` (default) is implemented and it delivers nothing. With `NODE_ENV=production` (or an unknown value) the API still starts, logs one error, reports `checks.verification_delivery: "down"` on the private `/health/ready` (readiness is not affected), and answers every flow that must send a code or link (registration, resend, forgot password, OTP login) with `503 VERIFICATION_UNAVAILABLE` and invitation dispatch with its existing `502 DELIVERY_FAILED`; it never reports a delivery that did not happen. Those flows stay unavailable until a real provider is added and selected here.
 - Name-only secrets (required in production by `validateConfig`; inject via secret manager):
@@ -63,6 +66,7 @@ Do not commit secret values or live credentials into this directory or into envi
   - `S3_SECRET_KEY`
   - `AUTH_TOKEN_SECRET` (minimum 32 characters)
   - `MFA_ENCRYPTION_KEY` (minimum 32 characters)
+  - `CARRIER_VAULT_KEY` (32 bytes encoded as exactly 64 hex characters)
   - `AUDIT_IDENTIFIER_HMAC_KEY` (minimum 32 characters)
 
 ## Deferred work items (out of scope for this slice)

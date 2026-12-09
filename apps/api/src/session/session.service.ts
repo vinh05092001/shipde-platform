@@ -317,7 +317,7 @@ export class SessionService implements OnApplicationBootstrap {
             const isPostgres =
               dbUrl.startsWith('postgresql:') ||
               dbUrl.startsWith('postgres:') ||
-              (!dbUrl && process.env.NODE_ENV === 'production');
+              (!dbUrl && isProductionEnvironment());
             const errorMessage = String(lockErr?.message || lockErr || '');
             const isDocumentedUnsupported =
               errorMessage.includes('NOT_IMPLEMENTED_FOR_UPDATE') ||
