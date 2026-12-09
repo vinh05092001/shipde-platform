@@ -9,6 +9,10 @@ import type { PrismaService } from '../prisma/prisma.service';
 import type { RbacService } from '../rbac/rbac.service';
 import { SessionService } from '../session/session.service';
 import { CanonicalApiException } from '../auth/auth.service';
+import { capabilityStore } from '../auth/capability-store.fixture';
+
+/** FEAT-ADM-06: every capability on unless a test disables one. */
+export const capabilities = capabilityStore();
 
 type Row = {
   id: string;
@@ -82,6 +86,8 @@ function shopFixture(permission = 'iam:shop_config') {
       rows.filter((r) => matches(r, where)).forEach((r) => Object.assign(r, data)),
   });
   const tx = {
+    productCapability: capabilities,
+    shopLimit: { findUnique: async () => null },
     $queryRaw: () => undefined,
     $executeRaw: () => undefined,
     user: {
@@ -278,5 +284,29 @@ test('BR-WH-07 status and export audits store the client IP hash, never the addr
   for (const audit of f.audits) {
     assert.equal(audit.ip_address, hash, `${audit.action} stores the hash`);
     assert.ok(!JSON.stringify(audit).includes(ip), `${audit.action} never stores the address`);
+  }
+});
+
+test('FEAT-ADM-06 without DATA_EXPORT a CSV export is refused; other bulk actions still run', async () => {
+  capabilities.disable('DATA_EXPORT');
+  try {
+    const f = shopFixture();
+    const [main, north] = f.branches;
+    await assert.rejects(
+      f.execute({ entity_type: 'branches', action: 'export_csv', ids: [main.id] }),
+      (e: unknown) =>
+        e instanceof CanonicalApiException &&
+        e.getStatus() === 403 &&
+        e.code === 'CAPABILITY_DISABLED'
+    );
+    assert.equal(f.audits.length, 0);
+    const data = await f.execute({
+      entity_type: 'branches',
+      action: 'deactivate',
+      ids: [north.id],
+    });
+    assert.deepEqual(data.failed_ids, []);
+  } finally {
+    capabilities.reset();
   }
 });

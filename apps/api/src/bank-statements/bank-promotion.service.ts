@@ -6,6 +6,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { RbacService } from '../rbac/rbac.service';
 import { UUID } from './bank-statement-input';
 import { IMPORT_PERMISSION, type BankActor } from './bank-statements.service';
+import { requireCapability } from '../auth/capability-gate';
 
 type Tx = Prisma.TransactionClient;
 type Statement = {
@@ -74,6 +75,7 @@ export class BankPromotionService {
     // D18: the A1 shop lock serializes uploads and promotions; then the grant is re-read.
     await tx.$queryRaw`SELECT id FROM merchants WHERE id = ${merchantId}::uuid FOR NO KEY UPDATE`;
     await this.rbac.lockAndAuthorizeActor(tx, actor, [IMPORT_PERMISSION]);
+    await requireCapability(tx, merchantId, 'COD_BANK_RECONCILIATION', actor);
     // An unknown, malformed or foreign id is the same 404, checked after authorization.
     if (!UUID.test(importId)) notFound();
     const statement: Statement | null = await tx.bankStatementImport.findFirst({

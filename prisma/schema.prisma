@@ -164,6 +164,7 @@ model Merchant {
   security_version      Int             @default(0)
 
   entitlements      ShopEntitlement[]
+  limits            ShopLimit?
   users             User[]
   carrier_accounts  CarrierAccount[]
   rate_cards        RateCard[]
@@ -3930,10 +3931,26 @@ model ShopEntitlement {
   capability_id String            @db.VarChar(64)
   enabled       Boolean
   version       Int
+  // FEAT-ADM-06 D4: after this instant the capability default applies again.
+  effective_until DateTime?       @db.Timestamptz
   updated_at    DateTime          @default(now()) @db.Timestamptz
   merchant      Merchant          @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
   capability    ProductCapability @relation(fields: [capability_id], references: [id], onDelete: Restrict)
 
   @@id([merchant_id, capability_id])
   @@map("shop_entitlements")
+}
+
+/// FEAT-ADM-06 D5: per-shop resource limits; NULL is unlimited and only new additions are blocked.
+model ShopLimit {
+  merchant_id          String   @id @db.Uuid
+  max_active_users     Int?
+  max_warehouses       Int?
+  max_branches         Int?
+  max_carrier_accounts Int?
+  version              Int
+  updated_at           DateTime @default(now()) @db.Timestamptz
+  merchant             Merchant @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
+
+  @@map("shop_limits")
 }

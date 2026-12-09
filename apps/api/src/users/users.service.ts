@@ -8,6 +8,7 @@ import {
   isMfaAssuranceFresh,
 } from '../rbac/rbac.service';
 import { CanonicalApiException } from '../auth/auth.service';
+import { assertWithinLimit } from '../auth/shop-limits';
 import { Prisma, RoleEnum } from '@prisma/client';
 import { isActiveStatus, type MfaAdminResetResponse } from '@shipde/contracts';
 import { isUuid } from '../orders/order-input';
@@ -1229,6 +1230,8 @@ export class UsersService {
     let result: any;
     try {
       result = await this.prisma.$transaction(async (tx) => {
+        // FEAT-ADM-06 D5: reactivation takes a user seat.
+        await assertWithinLimit(tx, actor.merchantId, 'max_active_users');
         await tx.user.update({
           where: { id: targetUserId },
           data: { status: 'active' },

@@ -31,6 +31,7 @@ function recorder() {
     contact_phone: '0901234567',
   };
   const tx = {
+    shopLimit: { findUnique: async () => null },
     $queryRaw: async (sql: TemplateStringsArray, ...values: unknown[]) => {
       const text = sql.join('?');
       if (text.includes('pg_advisory_xact_lock')) {

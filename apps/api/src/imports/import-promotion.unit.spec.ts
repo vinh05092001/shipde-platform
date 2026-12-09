@@ -121,3 +121,35 @@ test('COM-04-08: a deadlock victim is retried in a fresh transaction, never a 50
   });
   assert.equal(next.status, 'STAGED');
 });
+
+test('FEAT-ADM-06 D5: a branch import past max_branches is 409 and applies nothing; updates are not additions', async () => {
+  const f = importsFixture();
+  let max_branches: number | null = 1;
+  f.db.shopLimit = {
+    findUnique: async () => ({
+      max_active_users: null,
+      max_warehouses: null,
+      max_branches,
+      max_carrier_accounts: null,
+    }),
+  };
+  const first = (await f.upload(csv(row('BR-A'), row('BR-B')))).record;
+  await assert.rejects(f.service.promoteImport(first.id, f.actor, 'corr-limit'), (err: any) => {
+    const body = err.getResponse().error;
+    assert.equal(err.getStatus(), 409);
+    assert.deepEqual(
+      [body.code, body.limit_key, body.limit],
+      ['SHOP_LIMIT_REACHED', 'max_branches', 1]
+    );
+    return true;
+  });
+  assert.equal(f.branches.rows.length, 0);
+  assert.equal(first.status, 'STAGED');
+  max_branches = null;
+  assert.equal((await f.service.promoteImport(first.id, f.actor, 'c')).data.promoted_rows_count, 2);
+  // Lowered below usage: an import that only updates existing branches still applies.
+  max_branches = 1;
+  const edit = (await f.upload(csv(row('BR-B', 'Renamed')))).record;
+  assert.equal((await f.service.promoteImport(edit.id, f.actor, 'c2')).data.promoted_rows_count, 1);
+  assert.equal(f.branches.rows.length, 2);
+});

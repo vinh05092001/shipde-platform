@@ -4,6 +4,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { RbacService } from '../rbac/rbac.service';
 import { CanonicalApiException } from '../auth/auth.service';
+import { assertWithinLimit } from '../auth/shop-limits';
 import type { ActorContext } from '../rbac/rbac.dto';
 import {
   CreateBranchDto,
@@ -344,6 +345,8 @@ export class BranchesService {
     try {
       const created = await this.prisma.$transaction(async (tx) => {
         await this.lockMerchantBranches(tx, merchantId);
+        // FEAT-ADM-06 D5: an active branch takes a slot; checked under the tenant lock.
+        await assertWithinLimit(tx, merchantId, 'max_branches');
 
         // Count and authorize affected defaults only after the tenant lock is held.
         const existingCount = await tx.branch.count({
@@ -716,6 +719,9 @@ export class BranchesService {
     }
 
     const updated = await this.prisma.$transaction(async (tx) => {
+      // FEAT-ADM-06 D5: reactivating an inactive branch takes a slot again.
+      if (String(existing.status).toUpperCase() !== 'ACTIVE')
+        await assertWithinLimit(tx, merchantId, 'max_branches');
       const result = await tx.branch.update({
         where: { id: branchId },
         data: { status: 'ACTIVE' },

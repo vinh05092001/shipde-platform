@@ -15,6 +15,8 @@ import {
   VerifyMyPhoneDto,
 } from './me.dto';
 import { auditCorrelationId } from '../audit/audit-correlation';
+import { capabilityMap } from '../auth/capability-gate';
+import { countUsage, LIMIT_KEYS, readLimits } from '../auth/shop-limits';
 
 const VIETNAMESE_PHONE_REGEX = /^(0|\+84)[3|5|7|8|9][0-9]{8}$/;
 const SUPPORTED_LANGUAGES = new Set(['vi', 'en']);
@@ -101,6 +103,7 @@ export class MeService {
 
     const notificationPreferences =
       (user.notification_preferences as any) || DEFAULT_NOTIFICATION_PREFERENCES;
+    const entitlements = user.merchant_id ? await this.shopEntitlements(user.merchant_id) : null;
 
     return {
       data: {
@@ -130,12 +133,44 @@ export class MeService {
               lifecycle_state: user.merchant.lifecycle_state,
             }
           : null,
+        // FEAT-ADM-06: lets the console hide disabled entry points; the server still enforces.
+        capabilities: entitlements?.capabilities ?? null,
+        shop_limits: entitlements?.limits ?? null,
         created_at: user.created_at.toISOString(),
       },
       meta: {
         correlation_id: correlationId,
       },
     };
+  }
+
+  /**
+   * FEAT-ADM-06: effective capabilities, and usage for each limit that is set (unset ones are
+   * omitted). A read failure degrades to null so the profile still loads; enforcement is
+   * server-side at each module, so a hidden entry point is a convenience, not the control.
+   */
+  private async shopEntitlements(merchantId: string) {
+    try {
+      const capabilities = await capabilityMap(this.prisma, merchantId);
+      const { limits } = await readLimits(this.prisma, merchantId);
+      const set = LIMIT_KEYS.filter((k) => limits[k] !== null);
+      const used = await Promise.all(set.map((k) => countUsage(this.prisma, merchantId, k)));
+      return {
+        capabilities,
+        limits: Object.fromEntries(
+          set.map((k, i) => [
+            k,
+            {
+              limit: limits[k] as number,
+              used: used[i],
+              reached: used[i] >= (limits[k] as number),
+            },
+          ])
+        ),
+      };
+    } catch {
+      return null;
+    }
   }
 
   /**

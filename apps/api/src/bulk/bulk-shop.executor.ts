@@ -9,6 +9,8 @@ import {
   type BulkActionResponseData,
 } from '@shipde/contracts';
 import { auditCorrelationReason } from '../audit/audit-correlation';
+import { CanonicalApiException } from '../auth/auth.service';
+import { assertWithinLimit } from '../auth/shop-limits';
 import { orderScopes, type ScopeGrant } from '../orders/order-scope';
 import type { ActorContext } from '../rbac/rbac.dto';
 
@@ -145,6 +147,21 @@ export async function executeShopItem(
   if (row.status.toLowerCase() === status.toLowerCase()) {
     const note = activating ? 'ALREADY_ACTIVE' : 'ALREADY_INACTIVE';
     return { id, status: BulkItemStatus.SUCCEEDED, data: { id, status, note } };
+  }
+  // FEAT-ADM-06 D5: reactivating takes a slot; a full shop fails only this item.
+  if (activating) {
+    const key = entity === BulkEntityType.BRANCHES ? 'max_branches' : 'max_warehouses';
+    try {
+      await assertWithinLimit(tx, merchant_id, key);
+    } catch (err) {
+      if (err instanceof CanonicalApiException && err.code === 'SHOP_LIMIT_REACHED')
+        return failed(
+          id,
+          err.code,
+          (err.getResponse() as { error: { message: string } }).error.message
+        );
+      throw err;
+    }
   }
   const where = { id, merchant_id };
   if (entity === BulkEntityType.BRANCHES) {

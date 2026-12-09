@@ -7,6 +7,10 @@ import type { PrismaService } from '../prisma/prisma.service';
 import type { RbacService } from '../rbac/rbac.service';
 import { SessionService } from '../session/session.service';
 import { CanonicalApiException } from '../auth/auth.service';
+import { capabilityStore } from '../auth/capability-store.fixture';
+
+/** FEAT-ADM-06: every capability on unless a test disables one. */
+export const capabilities = capabilityStore();
 
 export function bulkFixture(permission = true) {
   const merchantId = randomUUID();
@@ -50,6 +54,8 @@ export function bulkFixture(permission = true) {
   const findUser = (where: UserKey) =>
     users.find((user) => user.id === where.id && user.merchant_id === where.merchant_id);
   const tx = {
+    productCapability: capabilities,
+    shopLimit: { findUnique: async () => null },
     $queryRaw: (query: TemplateStringsArray) => {
       sql.push(query.join('?'));
       hooks.onLock?.(query.join('?'));

@@ -19,6 +19,7 @@ import {
   type AllocationActor,
   type Tx,
 } from './allocation-scope';
+import { requireCapability } from '../auth/capability-gate';
 
 export type { AllocationActor } from './allocation-scope';
 
@@ -54,6 +55,7 @@ export class BankAllocationsService {
         async (tx) => {
           await this.rbac.lockAndAuthorizeActor(tx, actor, [ALLOCATE_PERMISSION]);
           await assertSession(tx, actor);
+          await requireCapability(tx, merchantId, 'COD_BANK_RECONCILIATION', actor);
           // D5: serialize allocations from this line while permitting the reversal's FK key-share lock.
           const [line] = await tx.$queryRaw<LineRow[]>`
             SELECT l.transaction_id, l.amount_vnd, l.direction, l.status, l.is_duplicate,

@@ -2,6 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { ImportAuditEvent, ImportStatus, type PromoteImportResponse } from '@shipde/contracts';
 import { AddressReferenceStore } from '../addresses/reference-store';
 import { CanonicalApiException } from '../auth/auth.service';
+import { assertWithinLimit } from '../auth/shop-limits';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import {
@@ -104,6 +105,16 @@ export async function promoteImport(
             contact_phone: before.phone,
           }
         );
+
+      // FEAT-ADM-06 D5: only a net gain of active branches is checked against the limit.
+      const isActive = (status?: string | null) =>
+        String(status ?? 'ACTIVE').toUpperCase() === 'ACTIVE';
+      let adding = 0;
+      for (const { data, existing } of changes.values()) {
+        const was = existing ? isActive(existing.status) : false;
+        adding += Number(isActive(data.status ?? existing?.status)) - Number(was);
+      }
+      if (adding > 0) await assertWithinLimit(tx, merchantId, 'max_branches', adding);
 
       if (displaced && !changes.has(displaced.code.toUpperCase())) {
         const updated = await tx.branch.update({

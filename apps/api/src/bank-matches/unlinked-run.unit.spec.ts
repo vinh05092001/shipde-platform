@@ -3,6 +3,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BankMatchesService, type MatchActor } from './bank-matches.service';
 import { countOutcomes, decideExactMatches } from './exact-reference-match';
+import { capabilityStore } from '../auth/capability-store.fixture';
+
+/** FEAT-ADM-06: every capability on unless a test disables one. */
+const capabilities = capabilityStore();
 
 const ACC = '11111111-1111-4111-8111-111111111111';
 const CSI = '33333333-3333-4333-8333-333333333333';
@@ -40,6 +44,7 @@ test('AC-BNK-01-10 a transaction a person unlinked is UNLINKED on the next run a
   const unlinkLookups: any[] = [];
   const created: unknown[] = [];
   const tx = {
+    productCapability: capabilities,
     $queryRaw: async (strings: TemplateStringsArray) =>
       strings.join('?').includes('carrier_statement_import_lines') ? [hit] : [],
     bankStatementImport: { findFirst: async () => ({ id: BANK_IMPORT, status: 'STAGED' }) },
