@@ -14,6 +14,14 @@ import {
   sameFile,
 } from './raw-import-lineage';
 import type { UploadContext } from './raw-imports.service';
+import {
+  canReadSourceType,
+  canWriteSourceType,
+  orderFileForbidden,
+} from './raw-import-source-access';
+
+/** The caller's live permissions decide which source types it may supersede (review P1-3). */
+export type SupersedeContext = UploadContext & { permissions: ReadonlySet<string> };
 
 type Db = Prisma.TransactionClient | PrismaService;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -33,7 +41,7 @@ export class RawImportLineageService {
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
 
   /** D15: replace current file `id` with `replacementId`; 201 new link or 200 exact replay. */
-  async supersede(id: string, replacementId: string, ctx: UploadContext) {
+  async supersede(id: string, replacementId: string, ctx: SupersedeContext) {
     assertRawImportId(id);
     const currentId = id.toLowerCase();
     if (currentId === replacementId) throw sameFile();
@@ -48,6 +56,14 @@ export class RawImportLineageService {
         const current = files.find((f) => f.id === currentId);
         const replacement = files.find((f) => f.id === replacementId);
         if (!current || !replacement) throw notFound();
+        // P1-3: an order file the caller may not read stays hidden (404); one it may read but
+        // not create is refused (403). Both checks run before any link is read or written.
+        for (const file of [current, replacement]) {
+          if (!canReadSourceType(ctx.permissions, file.source_type)) throw notFound();
+        }
+        for (const file of [current, replacement]) {
+          if (!canWriteSourceType(ctx.permissions, file.source_type)) throw orderFileForbidden();
+        }
         const ids = [currentId, replacementId];
         const links = await tx.rawSourceFileRevision.findMany({
           where: {
@@ -102,9 +118,21 @@ export class RawImportLineageService {
     }
   }
 
-  /** D16: the lineage read; 404 for a foreign, missing or malformed id. */
-  async lineage(merchantId: string, id: string): Promise<RawImportLineageView> {
+  /**
+   * D16: the lineage read; 404 for a foreign, missing or malformed id, or for a file whose source
+   * type the caller may not read (P1-3: order files need order:view + pii:unmask).
+   */
+  async lineage(
+    merchantId: string,
+    id: string,
+    readableTypes: readonly string[]
+  ): Promise<RawImportLineageView> {
     assertRawImportId(id);
+    const file = await this.prisma.rawSourceFile.findFirst({
+      where: { id: id.toLowerCase(), merchant_id: merchantId },
+      select: { id: true, source_type: true },
+    });
+    if (!file || !readableTypes.includes(file.source_type)) throw notFound();
     const view = await this.readLineage(this.prisma, merchantId, id.toLowerCase());
     if (!view) throw notFound();
     return view;
