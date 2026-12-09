@@ -27,6 +27,7 @@ import { CarrierAccountsExceptionFilter } from './carrier-accounts-exception.fil
 import { CarrierAccountsService } from './carrier-accounts.service';
 
 import { CarrierProfileService, GRANT_PROFILE } from './carrier-profile.service';
+import { ShopLifecycleGuard } from '../shop-lifecycle/shop-lifecycle.guard';
 
 type ShopRequest = Request & {
   correlationId?: string;
@@ -86,6 +87,7 @@ export class CarrierAccountsController {
   }
 
   // The connect permission is checked live under the tenant lock so denials are audited.
+  @UseGuards(ShopLifecycleGuard)
   @Post()
   @HttpCode(202)
   async connect(

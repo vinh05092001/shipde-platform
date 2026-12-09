@@ -22,6 +22,7 @@ import { correlationOf, sendJson } from '../shipment-drafts/shipment-draft-http'
 import { PickupHandoverService } from './pickup-handover.service';
 import { PickupLifecycleService } from './pickup-lifecycle.service';
 import { PICKUP_PERMISSION, PickupRequestsService } from './pickup-requests.service';
+import { ShopLifecycleGuard } from '../shop-lifecycle/shop-lifecycle.guard';
 
 type ShopRequest = IncomingMessage & {
   merchantId?: string;
@@ -51,6 +52,7 @@ export class PickupRequestsController {
     return actor;
   }
 
+  @UseGuards(ShopLifecycleGuard)
   @Post()
   @RequirePermissions(PICKUP_PERMISSION)
   async create(

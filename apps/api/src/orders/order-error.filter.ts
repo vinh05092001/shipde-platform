@@ -1,25 +1,15 @@
-import { randomUUID } from 'node:crypto';
+import { capabilityErrorFields } from '../auth/shop-entitlement';
+import { logServerError } from '../observability/request-log-context';
+export { logCorrelation } from '../observability/request-log-context';
 import { ArgumentsHost, Catch, HttpException, HttpStatus } from '@nestjs/common';
 import type { ExceptionFilter } from '@nestjs/common';
-import { BaseExceptionFilter, HttpAdapterHost } from '@nestjs/core';
 import type { Request, Response } from 'express';
-import { CORRELATION_ID_HEADER, formatStructuredLog, normalizeCorrelationId } from '@shipde/config';
+import { CORRELATION_ID_HEADER, normalizeCorrelationId } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
 
 type ErrorBody = Record<string, unknown>;
 
 const GENERIC = 'Yêu cầu không được xử lý';
-
-const UUID = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
-
-/**
- * The correlation id may come from the client, and an OMS could send a recipient phone. A UUID (the
- * server's own form) cannot hold one and is logged as is; any other id is withheld, not hashed (a
- * phone number's hash is easy to reverse), and the line gets a fresh server UUID instead.
- */
-function logCorrelation(id: string) {
-  return UUID.test(id) ? id : `withheld:${randomUUID()}`;
-}
 
 /** Fields are rebuilt from their three string members, so nothing else an error carries leaks out. */
 function cleanFields(value: unknown) {
@@ -48,6 +38,7 @@ function canonicalError(payload: unknown): ErrorBody | null {
     code: e.code,
     message: e.message,
     retryable: e.retryable,
+    ...capabilityErrorFields(e.code, e.capability),
     ...(e.next_action !== undefined && { next_action: e.next_action }),
     ...(fields && { fields }),
     ...(typeof e.cooldown_seconds === 'number' && { cooldown_seconds: e.cooldown_seconds }),
@@ -72,12 +63,16 @@ export class OrderErrorFilter implements ExceptionFilter {
       correlation_id = normalizeCorrelationId();
       res.setHeader(CORRELATION_ID_HEADER, correlation_id);
     }
-    const send = (status: number, error: ErrorBody) =>
-      res
+    const send = (status: number, error: ErrorBody) => {
+      if (status >= 500) {
+        logServerError(req, correlation_id, status, 'Order request failed', exception);
+      }
+      return res
         .status(status)
         .setHeader('Cache-Control', 'private, no-store')
         .setHeader('Content-Type', 'application/json; charset=utf-8')
         .end(JSON.stringify({ error, meta: { correlation_id } }));
+    };
     if (exception instanceof CanonicalApiException && exception.retryAfterSeconds !== undefined)
       res.setHeader('Retry-After', exception.retryAfterSeconds.toString());
     const known = exception instanceof HttpException ? exception : bodyParserRejection(exception);
@@ -102,18 +97,6 @@ export class OrderErrorFilter implements ExceptionFilter {
         return send(503, { code: 'SERVICE_UNAVAILABLE', message: GENERIC, retryable: true });
       return send(status, { code: 'HTTP_ERROR', message: GENERIC, retryable: false });
     }
-    // Only the error class is logged: driver messages can echo recipient data.
-    console.error(
-      formatStructuredLog({
-        level: 'error',
-        service: 'api',
-        message: 'Order request failed',
-        correlationId: logCorrelation(correlation_id),
-        metadata: {
-          error: exception instanceof Error ? exception.constructor.name : typeof exception,
-        },
-      })
-    );
     return send(500, {
       code: 'INTERNAL_ERROR',
       message: 'Hệ thống đang gặp sự cố, vui lòng thử lại',
@@ -127,7 +110,7 @@ export class OrderErrorFilter implements ExceptionFilter {
  * plain errors carrying their own status: 413 for an oversized body, 415 for an unsupported charset or
  * encoding. They keep that status in the canonical envelope instead of becoming a retryable 500.
  */
-function bodyParserRejection(exception: unknown) {
+export function bodyParserRejection(exception: unknown) {
   const err = exception as { type?: unknown; status?: unknown } | null;
   if (typeof err?.type !== 'string' || typeof err.status !== 'number') return null;
   if (err.status === HttpStatus.PAYLOAD_TOO_LARGE)
@@ -135,28 +118,4 @@ function bodyParserRejection(exception: unknown) {
   if (err.status === HttpStatus.UNSUPPORTED_MEDIA_TYPE)
     return new CanonicalApiException(415, 'UNSUPPORTED_MEDIA_TYPE', 'Body phải là JSON UTF-8');
   return null;
-}
-
-/** Express routes case-insensitively, so /api/v1/Orders and /api/v1/orders/?x=1 both match. */
-const ORDERS_PATH = /^\/api\/v1\/orders(?:[/?#]|$)/i;
-
-/**
- * The JSON body parser runs before routing, so its error never reaches the controller filter. This
- * app-wide filter (APP_FILTER) gives /orders requests the same envelope and leaves every other path to
- * Nest's default handling unchanged. Controller and method filters still take precedence.
- */
-@Catch()
-export class OrderBodyErrorFilter implements ExceptionFilter {
-  private readonly orders = new OrderErrorFilter();
-
-  // The adapter is read per call: a testing module compiles providers before the adapter exists.
-  constructor(private readonly adapterHost: HttpAdapterHost) {}
-
-  catch(exception: unknown, host: ArgumentsHost) {
-    const req = host.switchToHttp().getRequest<Request | undefined>();
-    const path = req?.originalUrl ?? req?.url ?? '';
-    if (host.getType() === 'http' && ORDERS_PATH.test(path))
-      return this.orders.catch(exception, host);
-    return new BaseExceptionFilter(this.adapterHost.httpAdapter).catch(exception, host);
-  }
 }

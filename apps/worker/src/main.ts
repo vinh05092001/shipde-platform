@@ -1,8 +1,7 @@
-import * as path from 'path';
 import { NestFactory } from '@nestjs/core';
-import { WorkerAppModule } from './app.module';
 import {
   validateConfig,
+  loadLocalEnvFiles,
   formatStructuredLog,
   ConfigValidationError,
   initTelemetry,
@@ -11,30 +10,7 @@ import {
 export async function bootstrap(): Promise<void> {
   initTelemetry('shipde-worker');
 
-  // Explicitly load .env file from root monorepo or local directory (Node 24 native, Finding 2)
-  if (typeof (process as any).loadEnvFile === 'function') {
-    const candidateEnvPaths = [
-      path.resolve(process.cwd(), '../../.env'),
-      path.resolve(__dirname, '../../.env'),
-      path.resolve(__dirname, '../../../.env'),
-      path.resolve(process.cwd(), '.env'),
-    ];
-    for (const envPath of candidateEnvPaths) {
-      try {
-        (process as any).loadEnvFile(envPath);
-      } catch (err: any) {
-        if (err.code !== 'ENOENT') {
-          console.warn(
-            formatStructuredLog({
-              level: 'warn',
-              service: 'worker',
-              message: `Failed to load .env from ${envPath}: ${err.message}`,
-            })
-          );
-        }
-      }
-    }
-  }
+  loadLocalEnvFiles('worker', __dirname);
 
   let config;
   try {
@@ -60,6 +36,8 @@ export async function bootstrap(): Promise<void> {
     process.exit(1);
   }
 
+  process.env.NODE_ENV = config.NODE_ENV;
+  const { WorkerAppModule } = await import('./app.module');
   const app = await NestFactory.create(WorkerAppModule, {
     logger: false,
   });

@@ -100,6 +100,7 @@ function createMockPrismaService() {
   const auditLogs: any[] = [];
 
   const mockTx = {
+    $executeRaw: async () => 0,
     shopLimit: { findUnique: async () => null },
     branch: {
       create: async ({ data }: any) => {
@@ -200,7 +201,10 @@ function createMockPrismaService() {
         ? Promise.all(cb)
         : cb({
             ...mockTx,
-            $queryRaw: async () => [{ id: 'm-tenant-1' }],
+            $queryRaw: async (sql: TemplateStringsArray, id: string, merchantId: string) =>
+              sql.join('?').includes('FROM branches')
+                ? branches.filter((b) => b.id === id && b.merchant_id === merchantId)
+                : [{ id: 'm-tenant-1' }],
             branch: { ...db.branch },
           }),
   };
@@ -1372,7 +1376,47 @@ describe('FEAT-ADM-06 D5: branch limit', () => {
       }
     );
     assert.strictEqual(db.branches.length, before);
-    assert.strictEqual(locks.length, 1);
+    assert.strictEqual(locks.length, 2);
+  });
+
+  it('creates an inactive branch at capacity', async () => {
+    const { service } = limited(2);
+    const res = await service.createBranch(
+      'm-tenant-1',
+      owner,
+      { ...dto, status: 'INACTIVE' },
+      '',
+      'corr'
+    );
+    assert.equal(res.data.status, 'INACTIVE');
+  });
+
+  it('checks a status change through the general update route', async () => {
+    const { db, service } = limited(1);
+    db.branches.find((b) => b.id === B2_ID)!.status = 'INACTIVE';
+    const update = (id: string) =>
+      service.updateBranch(id, 'm-tenant-1', owner, { status: 'ACTIVE' }, '', 'corr');
+    await update(B1_ID);
+    await assert.rejects(
+      () => update(B2_ID),
+      (e: any) => e.getResponse().error.code === 'SHOP_LIMIT_REACHED'
+    );
+    assert.equal(db.branches.find((b) => b.id === B2_ID)!.status, 'INACTIVE');
+  });
+
+  it('checks the branch status committed as activation enters its transaction', async () => {
+    const { db, service } = limited(1);
+    const run = db.$transaction;
+    db.$transaction = async (cb: any) => {
+      const i = db.branches.findIndex((b) => b.id === B2_ID);
+      db.branches[i] = { ...db.branches[i], status: 'INACTIVE' };
+      return run(cb);
+    };
+    await assert.rejects(
+      () => service.activateBranch(B2_ID, 'm-tenant-1', owner, '', 'corr'),
+      (e: any) => e.getResponse().error.code === 'SHOP_LIMIT_REACHED'
+    );
+    assert.equal(db.branches.find((b) => b.id === B2_ID)!.status, 'INACTIVE');
   });
 
   it('create below the limit or without one succeeds', async () => {

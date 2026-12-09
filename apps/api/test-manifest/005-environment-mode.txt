@@ -1,0 +1,2 @@
+# Risk 3 (09/12 architecture review): an unset NODE_ENV is production, not development
+bun test ./src/environment-mode.unit.spec.ts

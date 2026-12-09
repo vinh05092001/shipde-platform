@@ -60,7 +60,8 @@ export function bulkFixture(permission = true) {
       sql.push(query.join('?'));
       hooks.onLock?.(query.join('?'));
     },
-    $executeRaw: (statement: Prisma.Sql) => sql.push(statement.sql),
+    $executeRaw: (statement: Prisma.Sql | TemplateStringsArray) =>
+      sql.push('sql' in statement ? statement.sql : statement.join('?')),
     user: {
       findFirst: ({ where }: { where: UserKey }) => {
         const user = findUser(where);

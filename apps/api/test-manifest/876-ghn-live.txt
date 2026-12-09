@@ -1,0 +1,2 @@
+# FEAT-CAR-10 GHN connector protocol and gateway selection
+bun test ./src/ghn/ghn-client.unit.spec.ts && bun test ./src/ghn/ghn-module.unit.spec.ts

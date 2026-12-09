@@ -69,6 +69,26 @@ export class BranchesService {
     }
   }
 
+  /** A PATCH and the dedicated activation route both reserve a slot from the locked status. */
+  private async checkActivation(
+    tx: Prisma.TransactionClient,
+    merchantId: string,
+    branchId: string
+  ) {
+    const [branch] = await tx.$queryRaw<{ status: string }[]>`
+      SELECT status FROM branches WHERE id = ${branchId}::uuid AND merchant_id = ${merchantId}::uuid FOR UPDATE`;
+    if (!branch)
+      throw new CanonicalApiException(
+        HttpStatus.NOT_FOUND,
+        'BRANCH_NOT_FOUND',
+        'Không tìm thấy thông tin chi nhánh',
+        false
+      );
+    if (branch.status.toUpperCase() !== 'ACTIVE')
+      await assertWithinLimit(tx, merchantId, 'max_branches');
+    return branch.status;
+  }
+
   private formatBranch(branch: any): FormattedBranch {
     return {
       id: branch.id,
@@ -346,7 +366,8 @@ export class BranchesService {
       const created = await this.prisma.$transaction(async (tx) => {
         await this.lockMerchantBranches(tx, merchantId);
         // FEAT-ADM-06 D5: an active branch takes a slot; checked under the tenant lock.
-        await assertWithinLimit(tx, merchantId, 'max_branches');
+        const status = dto.status || 'ACTIVE';
+        if (status === 'ACTIVE') await assertWithinLimit(tx, merchantId, 'max_branches');
 
         // Count and authorize affected defaults only after the tenant lock is held.
         const existingCount = await tx.branch.count({
@@ -397,7 +418,7 @@ export class BranchesService {
             address: dto.address ? dto.address.trim() : null,
             phone: dto.phone ? dto.phone.trim().replace(/[\s.-]/g, '') : null,
             is_default: isDefault,
-            status: dto.status || 'ACTIVE',
+            status,
           },
         });
 
@@ -606,6 +627,7 @@ export class BranchesService {
           dataToUpdate.phone = dto.phone ? dto.phone.trim().replace(/[\s.-]/g, '') : null;
         if (dto.is_default !== undefined) dataToUpdate.is_default = dto.is_default;
         if (dto.status !== undefined) dataToUpdate.status = dto.status;
+        if (dto.status === 'ACTIVE') await this.checkActivation(tx, merchantId, branchId);
 
         if (dto.is_default === true) {
           await tx.branch.updateMany({
@@ -695,35 +717,33 @@ export class BranchesService {
       );
     }
 
-    const existing = await this.prisma.branch.findFirst({
-      where: { id: branchId, merchant_id: merchantId },
-    });
-
-    if (!existing) {
-      throw new CanonicalApiException(
-        HttpStatus.NOT_FOUND,
-        'BRANCH_NOT_FOUND',
-        'Không tìm thấy thông tin chi nhánh',
-        false
-      );
-    }
-
-    const hasScope = await this.checkActorBranchScope(actor, existing);
-    if (!hasScope) {
-      throw new CanonicalApiException(
-        HttpStatus.FORBIDDEN,
-        'FORBIDDEN',
-        'Người dùng không có quyền kích hoạt chi nhánh được yêu cầu',
-        false
-      );
-    }
-
     const updated = await this.prisma.$transaction(async (tx) => {
-      // FEAT-ADM-06 D5: reactivating an inactive branch takes a slot again.
-      if (String(existing.status).toUpperCase() !== 'ACTIVE')
-        await assertWithinLimit(tx, merchantId, 'max_branches');
+      await this.lockMerchantBranches(tx, merchantId);
+      const existing = await tx.branch.findFirst({
+        where: { id: branchId, merchant_id: merchantId },
+      });
+
+      if (!existing) {
+        throw new CanonicalApiException(
+          HttpStatus.NOT_FOUND,
+          'BRANCH_NOT_FOUND',
+          'Không tìm thấy thông tin chi nhánh',
+          false
+        );
+      }
+
+      const hasScope = await this.checkActorBranchScope(actor, existing);
+      if (!hasScope) {
+        throw new CanonicalApiException(
+          HttpStatus.FORBIDDEN,
+          'FORBIDDEN',
+          'Người dùng không có quyền kích hoạt chi nhánh được yêu cầu',
+          false
+        );
+      }
+      const oldStatus = await this.checkActivation(tx, merchantId, branchId);
       const result = await tx.branch.update({
-        where: { id: branchId },
+        where: { id: branchId, merchant_id: merchantId },
         data: { status: 'ACTIVE' },
       });
 
@@ -735,7 +755,7 @@ export class BranchesService {
           action: 'BRANCH_ACTIVATED',
           entity_type: 'branch',
           entity_id: branchId.toLowerCase(),
-          old_value: { status: existing.status },
+          old_value: { status: oldStatus },
           new_value: { status: 'ACTIVE' },
           reason: auditCorrelationReason(correlationId),
           ip_address: this.hashIp(clientIp),

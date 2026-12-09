@@ -32,7 +32,7 @@ const LABELS: Record<LimitKey, string> = {
 
 type Tx = Pick<
   Prisma.TransactionClient,
-  'shopLimit' | 'user' | 'invitation' | 'warehouse' | 'branch' | 'carrierAccount' | '$executeRaw'
+  'shopLimit' | 'warehouse' | 'branch' | 'carrierAccount' | '$executeRaw' | '$queryRaw'
 >;
 
 export async function readLimits(tx: Pick<Tx, 'shopLimit'>, merchant_id: string) {
@@ -52,13 +52,13 @@ export async function countUsage(
 ): Promise<number> {
   switch (key) {
     case 'max_active_users': {
-      const [users, invitations] = await Promise.all([
-        tx.user.count({
-          where: { merchant_id, status: { equals: 'active', mode: 'insensitive' } },
-        }),
-        tx.invitation.count({ where: { merchant_id, status: 'PENDING', expires_at: { gt: now } } }),
-      ]);
-      return users + invitations;
+      // One statement sees either the pending invitation or the accepted user in the same snapshot.
+      const [row] = await tx.$queryRaw<{ occupied: bigint }[]>`
+        SELECT (SELECT count(*) FROM users
+                WHERE merchant_id = ${merchant_id}::uuid AND lower(status) = 'active')
+             + (SELECT count(*) FROM invitations
+                WHERE merchant_id = ${merchant_id}::uuid AND status = 'PENDING' AND expires_at > ${now}) AS occupied`;
+      return Number(row.occupied);
     }
     case 'max_warehouses':
       return tx.warehouse.count({
@@ -99,11 +99,9 @@ export function limitReached(key: LimitKey, current: number, limit: number) {
 
 /**
  * Call inside the transaction that adds the resource, before the insert or status change.
- * When a limit is set, a no-op UPDATE of the shop's limits row serialises concurrent
- * additions so two requests cannot both take the last slot: a READ COMMITTED caller waits and
- * then counts the earlier commit; a REPEATABLE READ or SERIALIZABLE caller whose snapshot
- * predates a concurrent addition fails with a serialization error (the request can be retried)
- * instead of exceeding the limit.
+ * The merchant key-share lock excludes the admin's FOR UPDATE, including its first limit insert.
+ * A no-op write to an existing limit row serializes additions and makes a stale repeatable-read
+ * writer fail with a serialization error. Acquire both locks in the admin's merchant-first order.
  */
 export async function assertWithinLimit(
   tx: Tx,
@@ -111,10 +109,11 @@ export async function assertWithinLimit(
   key: LimitKey,
   adding = 1
 ): Promise<void> {
+  await tx.$executeRaw`SELECT id FROM merchants WHERE id = ${merchant_id}::uuid FOR KEY SHARE`;
+  await tx.$executeRaw`UPDATE shop_limits SET updated_at = updated_at WHERE merchant_id = ${merchant_id}::uuid`;
   const { limits } = await readLimits(tx, merchant_id);
   const limit = limits[key];
   if (limit === null) return;
-  await tx.$executeRaw`UPDATE shop_limits SET updated_at = updated_at WHERE merchant_id = ${merchant_id}::uuid`;
   const current = await countUsage(tx, merchant_id, key);
   if (current + adding > limit) throw limitReached(key, current, limit);
 }

@@ -61,6 +61,10 @@ export class ShopLimitsService {
       if (LIMIT_KEYS.every((k) => before.limits[k] === command.limits[k]))
         return { ...identity, ...before, usage };
       const version = before.version + 1;
+      // A repeatable-read addition may have started before this first limit row existed.
+      // Version the already-locked merchant tuple so that waiter's key-share lock detects the change.
+      if (before.version === 0)
+        await tx.$executeRaw`UPDATE merchants SET updated_at = updated_at WHERE id = ${identity.merchant_id}::uuid`;
       await tx.shopLimit.upsert({
         where: { merchant_id: identity.merchant_id },
         create: { merchant_id: identity.merchant_id, ...command.limits, version },

@@ -8,18 +8,22 @@
 | Feature ID | FEAT-ADM-06 |
 | Status | READY_FOR_CODEX |
 | Delivery order | 416 |
-| Branch | feat/feat-adm-06-capabilities-limits-0912 (API), feat/feat-adm-06-capabilities-limits-web-0912 (web) |
-| Dependencies | FEAT-ADM-04 (#1405 API, #1406 web, both open; this item is stacked on them) |
+| Branch | feat/feat-adm-06-capabilities-limits-0912 |
+| Dependencies | FEAT-ADM-04 API (#1405); web delivery (#1420) follows the FEAT-ADM-04 web slice (#1406) |
 | Difficulty | L4 |
 | Reuse Decision | IN_REPO — FEAT-ADM-04 entitlement tables and service, AdminAuthGuard, AuditLog |
 | Risk | HIGH — server-side refusal of shop writes in eleven modules and blocking of new users, warehouses, branches and carrier accounts |
-| Assigned author | Claude (wave 4, 2026-12-09) |
+| Assigned author | Claude (wave 4, 2026-12-09), Codex for the operator-assigned PR #1419 repairs at 9a0cdb5202f91dcde9b56299bfb6d2652e103798 |
 | Reviewer | Independent cross-family reviewer |
-| Allowed paths | prisma/schema.prisma, prisma/migrations/20261209200000_shop_capability_catalog/, apps/api/src/auth/, apps/api/src/body-parsers.ts, apps/api/src/users/, apps/api/src/bank-statements/, apps/api/src/bank-matches/, apps/api/src/bank-allocations/, apps/api/src/quotes/, apps/api/src/shops/, apps/api/src/imports/, apps/api/src/source-order-imports/, apps/api/src/shipment-create/, apps/api/src/exports/, apps/api/src/bulk/, apps/api/src/claim-submissions/, apps/api/src/invitations/, apps/api/src/warehouses/, apps/api/src/branches/, apps/api/src/carrier-accounts/, apps/api/src/settlement-periods/closed-period-guard.unit.spec.ts, apps/api/test-manifest/1005-shop-capabilities-limits.txt, apps/web/src/app/admin/shops/, apps/web/src/features/shop-entitlements/, apps/web/src/components/shell/navigation.ts, apps/web/src/components/shell/AppShell.tsx, apps/web/src/components/BranchManagementView.tsx, apps/web/src/components/WarehouseManagementView.tsx, apps/web/src/components/UserManagementTab.tsx, apps/web/src/features/carriers/accounts/, apps/web/src/features/claim-submit/ClaimSubmitPanel.tsx, apps/web/src/features/shipment-bulk-create/SelectForBulk.tsx, apps/web/e2e/shop-entitlements.interactions.spec.ts, apps/web/e2e/shop-capabilities-console.interactions.spec.ts, apps/web/src/tests/shop-entitlements.test.tsx, docs/product-spec/docs/01-product/MASTER-FEATURE-CATALOG.md, docs/product-spec/contracts/openapi.yaml, packages/contracts/src/, this item and its register row |
+| Allowed paths | prisma/schema.prisma, prisma/migrations/20261209960000_shop_capability_catalog/, apps/api/src/auth/, apps/api/src/body-parsers.ts, apps/api/src/users/, apps/api/src/bank-statements/, apps/api/src/bank-matches/, apps/api/src/bank-allocations/, apps/api/src/quotes/, apps/api/src/orders/order-error.filter.ts, apps/api/src/shipment-drafts/shipment-draft-error.filter.ts, apps/api/src/recommendation-weights/recommendation-weights.filter.ts, apps/api/src/shops/, apps/api/src/imports/, apps/api/src/source-order-imports/, apps/api/src/shipment-create/, apps/api/src/exports/, apps/api/src/bulk/, apps/api/src/claim-submissions/, apps/api/src/invitations/, apps/api/src/warehouses/, apps/api/src/branches/, apps/api/src/carrier-accounts/, apps/api/src/settlement-periods/closed-period-guard.unit.spec.ts, apps/api/src/onboarding/onboarding.unit.spec.ts, apps/api/src/addresses/canonical-address.lock-order.unit.spec.ts, apps/api/test-manifest/1005-shop-capabilities-limits.txt, apps/web/src/app/admin/shops/, apps/web/src/features/shop-entitlements/, apps/web/src/components/shell/navigation.ts, apps/web/src/components/shell/AppShell.tsx, apps/web/src/components/BranchManagementView.tsx, apps/web/src/components/WarehouseManagementView.tsx, apps/web/src/components/UserManagementTab.tsx, apps/web/src/features/carriers/accounts/, apps/web/src/features/claim-submit/ClaimSubmitPanel.tsx, apps/web/src/features/shipment-bulk-create/SelectForBulk.tsx, apps/web/e2e/shop-entitlements.interactions.spec.ts, apps/web/e2e/shop-capabilities-console.interactions.spec.ts, apps/web/src/tests/shop-entitlements.test.tsx, docs/product-spec/docs/01-product/MASTER-FEATURE-CATALOG.md, docs/product-spec/contracts/openapi.yaml, packages/contracts/src/, docs/product-spec/docs/00-control/TRACEABILITY.md, this item and its register row |
 
 ## Business outcome
 
 FEAT-ADM-04 let the platform lock or open one report per shop. The owner then asked for the full set (`security-1208/admin-capabilities-spec.md`, decisions D3, D4 and D5, binding for wave 4). A platform administrator can now switch six product capabilities per shop, each optionally until an expiry date, and cap how many users, warehouses, branches and carrier accounts a shop may add. The shop console hides what is switched off and explains a reached limit next to the create button. The server is the control: every capability is refused at its module's service entry, and every limit is checked in the transaction that adds the resource.
+
+## Source requirements
+
+The [feature catalog](../docs/01-product/MASTER-FEATURE-CATALOG.md) assigns per-shop capabilities and limits to FEAT-ADM-06. The [OpenAPI contract](../contracts/openapi.yaml) defines the limit values, usage and refusal fields. Decisions D3–D5 below carry the owner's wave 4 requirements for defaults, capability refusals and which resources occupy a slot.
 
 ## Decisions
 
@@ -32,6 +36,10 @@ FEAT-ADM-04 let the platform lock or open one report per shop. The owner then as
 | D1 | The shop's own COD data is never withheld. Bank reconciliation reads, claim reads, import reads and the download of already-created exports stay open when the capability is off. The API on main has no shop COD export route; nothing COD-related is gated. |
 | L1 | FEAT-ADM-04's carrier-performance routes stay as an alias with their original command and response; they share the catalog row and version. The carrier report keeps FEAT-ADM-04's 403 `FORBIDDEN`. |
 | L2 | A paused shop keeps its overrides and limits; admin reads and writes on it return 403 `SHOP_INACTIVE` as in FEAT-ADM-04. |
+| D6 | Branch PATCH and dedicated activation check the tenant-scoped branch status under a row lock. Warehouse PATCH uses the status from its existing pickup row lock. An already-active resource consumes no additional slot, and creating an inactive branch is allowed at capacity. |
+| D7 | Additions acquire a merchant key-share lock before locking the limits row and reading the cap. Admin changes take the merchant update lock first. On first configuration the admin versions the merchant tuple so a writer with an older repeatable-read snapshot must retry. |
+| D8 | One SQL statement counts active users and pending, unexpired invitations for the same merchant. An invitation accepted during enforcement still contributes exactly one seat. |
+| D9 | Capability refusals carry the catalog identifier through the HTTP error filters. The OpenAPI 3.1 limit value accepts either an integer in 0–100000 or JSON null. |
 
 ## Enforcement points
 
@@ -47,7 +55,7 @@ FEAT-ADM-04 let the platform lock or open one report per shop. The owner then as
 |---|---|
 | max_active_users | invitation create; resend of an expired invitation; user reactivation; bulk user ACTIVATE (per item) |
 | max_warehouses | warehouse create; inactive→active update; bulk ACTIVATE; warehouse import (net additions) |
-| max_branches | branch create; branch activate; bulk ACTIVATE; branch import (net additions) |
+| max_branches | active branch create; PATCH to ACTIVE; branch activate; bulk ACTIVATE; branch import (net additions) |
 | max_carrier_accounts | carrier account connect |
 
 The capability check reads the catalog once per request (cached on the request's actor). `/api/v1/me` returns `capabilities` and `shop_limits` (only the limits that are set, with `used` and `reached`) so the console can hide entry points; a read failure returns null and hides nothing.
@@ -64,6 +72,11 @@ The capability check reads the catalog once per request (cached on the request's
 | AC6 | The FEAT-ADM-04 alias keeps its shape and shares the version. | supertest, `shop-entitlements.unit.spec.ts`, `carrier-performance.supertest.spec.ts` |
 | AC7 | The admin page changes each capability (with expiry) and the limits with reason and note, shows usage beside each limit, warns below usage, and keeps conflict, refusal, paused shop and failure states distinct. | `apps/web/e2e/shop-entitlements.interactions.spec.ts` |
 | AC8 | The console hides disabled nav entries and shows the limit message on the create buttons. | `apps/web/e2e/shop-capabilities-console.interactions.spec.ts`, `shop-entitlements.test.tsx` |
+| AC9 | At capacity, an inactive branch can be created and an active branch can be saved. PATCH activating an inactive branch returns 409. | `branches.unit.spec.ts` |
+| AC10 | An activation queued while another transaction deactivates the target and fills its slot returns 409 and leaves the branch or warehouse inactive. | Branch and warehouse units, `shop-limits-races.supertest.spec.ts` |
+| AC11 | A waiting addition observes a lowered cap. A repeatable-read writer with an older unlimited snapshot retries after the first cap is committed. | `shop-capabilities.unit.spec.ts`, `shop-limits-races.supertest.spec.ts`, `shop-limits-enforcement.supertest.spec.ts` |
+| AC12 | Accepting a pending invitation while a user reactivation is counting seats preserves the occupied seat and returns 409 at capacity. | `shop-capabilities.unit.spec.ts`, `shop-limits-races.supertest.spec.ts` |
+| AC13 | Disabled automatic routing and the representative gated writes return 403 with the expected capability. All four integer limits accept JSON null. | `shop-capabilities.supertest.spec.ts`, OpenAPI generation and drift check |
 
 ## UI states
 
@@ -71,7 +84,17 @@ Admin page `/admin/shops/[id]/entitlements`: loading, loaded, saving, saved (aft
 
 Console: a capability that is explicitly off hides its nav entry (bulk import entries, export history, auto-routing settings, carrier performance report, bank reconciliation) and replaces the claim submit button with a note. A reached limit disables invite, create warehouse, create branch and connect carrier account with "Đã đạt hạn mức N …. Liên hệ quản trị nền tảng để nâng hạn mức."
 
-## Verify
+## WHERE
+
+- `apps/api/src/auth/shop-entitlements.controller.ts:40` exposes the platform administration routes.
+- `apps/api/src/auth/capability-gate.ts:74` checks shop capabilities at service entry.
+- `apps/api/src/auth/shop-limits.ts:108` enforces resource limits inside the write transaction.
+
+## Verify & RED
+
+From `apps/api`, run `bun test ./src/auth/shop-capabilities.supertest.spec.ts` to verify that disabling a capability refuses writes for the selected shop while its reads and another shop's writes still work.
+
+## Verification commands
 
 ```
 cd apps/api
@@ -79,14 +102,29 @@ bun test ./src/auth/shop-capabilities.unit.spec.ts
 bun test ./src/auth/shop-catalog-admin.supertest.spec.ts
 bun test ./src/auth/shop-capabilities.supertest.spec.ts
 bun test ./src/auth/shop-limits-enforcement.supertest.spec.ts
+bun test ./src/auth/shop-limits-races.supertest.spec.ts
 cd ../web
 bun x playwright test e2e/shop-entitlements.interactions.spec.ts e2e/shop-capabilities-console.interactions.spec.ts
 ```
 
 ## Release and rollback
 
-Migrate first (`20261209200000_shop_capability_catalog`: relaxes FEAT-ADM-04's CHECKs, seeds the catalog ON, adds `effective_until` and `shop_limits`, and protects `shop.limits_changed` audit rows). Nothing changes for a shop until an administrator sets an override or a limit. Rollback: clear overrides and limits (set them back through the API), then deploy the previous build; keep the tables and audit history.
+Migrate first (`20261209960000_shop_capability_catalog`: relaxes FEAT-ADM-04's CHECKs, seeds the catalog ON, adds `effective_until` and `shop_limits`, and protects `shop.limits_changed` audit rows). Nothing changes for a shop until an administrator sets an override or a limit. Rollback: clear overrides and limits (set them back through the API), then deploy the previous build; keep the tables and audit history.
 
 ## Delivery verification
 
 Built on `feat/feat-adm-04-shop-entitlements-api-0912` (#1405) at 7da788fb4. On a disposable PostgreSQL 16 cluster `prisma migrate deploy` applied every migration; the schema diff showed no drift for the new tables, the old single-capability CHECKs were gone and the six capabilities were seeded enabled. Locally: API typechecks (src and spec), every touched unit spec, and the PostgreSQL supertests for the new suites and the touched modules (bank statements, bank matches, bank allocations, quotes, shops, source orders, bulk create, exports, claim submissions, bulk, warehouses, branches, users, carrier accounts, carrier performance) passed. The imports upload/promote and invitations supertests need S3 and Redis, which CI provides. Web typecheck, unit tests and the two Playwright specs passed against a stub server.
+
+On CI head 2b20072577cdb0432be3c956597eae180f0d26e9, three onboarding warehouse cases stopped at `readLimits` because their fake transaction lacked the `shopLimit` delegate. The onboarding fixture now returns a missing limit row, which exercises the unchanged unlimited-shop behavior.
+
+### PR #1419 review verification
+
+| Acceptance | RED on 9a0cdb520 | GREEN on the repaired checkout |
+|---|---|---|
+| AC9 | General branch PATCH admitted an extra active branch and inactive creation returned 409. | Both branch unit regressions pass. |
+| AC10 | The branch and warehouse HTTP requests each returned 200 after the competing transaction filled the slot. | Both return 409 with usage 1 and limit 1. The target rows stay inactive. |
+| AC11 | User reactivation waited for the limit write, then returned 200 against the previous cap. | The HTTP request returns 409 against the committed cap. A separate repeatable-read test covers a first limit set through the admin API. |
+| AC12 | User reactivation returned 200 when an invitation became an active user during the count. | The same interleaving returns 409 with both occupied seats counted. |
+| AC13 | A representative refusal omitted the capability field. The OpenAPI 3.1 limit types excluded null. | HTTP assertions cover the representative writes, automatic routing decisions and policy saves. All four value schemas declare integer or null. Regeneration and drift verification passed. |
+
+Local verification used a disposable PostgreSQL 16 database with the repository migrations. The 15 focused unit suites passed 330 tests. The four FEAT-ADM-06 PostgreSQL suites passed 18 tests. Both API typechecks, API lint, documentation validation, strict Work Item validation, formatting, OpenAPI verification, the hardcode guard, the secret scan and `git diff --check` passed.

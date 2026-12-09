@@ -108,6 +108,10 @@ async function open(page: Page, session?: 'stored') {
       body: `<!doctype html><html lang="vi"><head><style>${css}</style></head><body><div id="root"></div></body></html>`,
     })
   );
+  // The brand poster; the 3D scene itself is bundled into this harness script.
+  await page.route(`${ORIGIN}/auth/parcel-3d.webp`, (route) =>
+    route.fulfill({ contentType: 'image/webp', body: Buffer.alloc(0) })
+  );
   await page.route(`${ORIGIN}/api/v1/me`, (route) =>
     route.fulfill({ json: { data: { role: 'OWNER' } } })
   );
@@ -198,4 +202,151 @@ test('a stored session restores after hydration without a server/client mismatch
   await open(page, 'stored');
   await expect(page.getByTestId('signed-in')).toBeVisible();
   await expect(page.getByPlaceholder('email@cuahang.vn hoặc 09xx.xxx.xxx')).toHaveCount(0);
+});
+
+// FEAT-AUTH-01 brand stage: the 3D scene is optional decoration and never blocks the form.
+const stageAnimations = (page: Page) =>
+  page.evaluate(() =>
+    ['.auth-blob-a', '.auth-blob-b'].map((sel) => {
+      const el = document.querySelector(sel);
+      return el ? getComputedStyle(el).animationName : 'missing';
+    })
+  );
+
+test('the form is usable before the 3D scene loads, which arrives after idle on a desktop', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const requestIdle = window.requestIdleCallback.bind(window);
+    const cancelIdle = window.cancelIdleCallback.bind(window);
+    const heldCallbacks = new Map<number, IdleRequestCallback>();
+    let nextHeldId = -1;
+    let released = false;
+
+    window.requestIdleCallback = (callback, options) => {
+      if (released) return requestIdle(callback, options);
+      const id = nextHeldId--;
+      heldCallbacks.set(id, callback);
+      return id;
+    };
+    window.cancelIdleCallback = (id) => {
+      if (id < 0) heldCallbacks.delete(id);
+      else cancelIdle(id);
+    };
+    window.addEventListener('test:release-idle', () => {
+      released = true;
+      for (const callback of heldCallbacks.values()) requestIdle(callback);
+      heldCallbacks.clear();
+    });
+  });
+  await open(page);
+  const stage = page.locator('.auth-brand-stage');
+  // The first paint is the static poster and the form already takes input.
+  await expect(stage).toHaveAttribute('data-scene', 'static');
+  const account = page.getByPlaceholder('email@cuahang.vn hoặc 09xx.xxx.xxx');
+  await account.fill('chu@cuahang.vn');
+  await expect(account).toHaveValue('chu@cuahang.vn');
+  expect(await stageAnimations(page)).toEqual(['auth-drift-a', 'auth-drift-b']);
+  await page.evaluate(() => window.dispatchEvent(new Event('test:release-idle')));
+  await expect(stage).toHaveAttribute('data-scene', 'live', { timeout: 10_000 });
+  await expect(stage.locator('canvas')).toHaveCount(1);
+  expect(
+    await stage
+      .locator('canvas')
+      .evaluate((canvas: HTMLCanvasElement) => canvas.width / canvas.clientWidth)
+  ).toBeLessThanOrEqual(1.5);
+  await expect(account).toHaveValue('chu@cuahang.vn');
+});
+
+test('the live scene stops drawing while the tab is hidden and resumes when it is shown', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as { hidden: boolean; frames: number };
+    w.hidden = false;
+    w.frames = 0;
+    Object.defineProperty(document, 'visibilityState', {
+      get: () => (w.hidden ? 'hidden' : 'visible'),
+    });
+    const raf = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (callback) => {
+      w.frames += 1;
+      return raf(callback);
+    };
+  });
+  await open(page);
+  const stage = page.locator('.auth-brand-stage');
+  await expect(stage).toHaveAttribute('data-scene', 'live', { timeout: 10_000 });
+  await page.waitForTimeout(3800); // the 3.6 s settle animation ends; drawing is now on demand
+  const box = (await stage.boundingBox())!;
+  const frames = () => page.evaluate(() => (window as unknown as { frames: number }).frames);
+  const sweep = async () => {
+    for (let i = 1; i <= 5; i += 1) {
+      await page.mouse.move(box.x + (box.width * i) / 6, box.y + box.height / 2);
+    }
+    await page.waitForTimeout(300);
+  };
+
+  await page.evaluate(() => {
+    (window as unknown as { hidden: boolean }).hidden = true;
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  const hiddenStart = await frames();
+  await sweep();
+  expect(await frames()).toBe(hiddenStart);
+
+  await page.evaluate(() => {
+    (window as unknown as { hidden: boolean }).hidden = false;
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  const shownStart = await frames();
+  await sweep();
+  expect(await frames()).toBeGreaterThan(shownStart);
+});
+
+test.describe('reduced motion', () => {
+  test.use({ reducedMotion: 'reduce' });
+
+  test('keeps the static brand poster and a still sign-in stage', async ({ page }) => {
+    await open(page);
+    await page.waitForTimeout(2800); // past the idle window that would load the 3D scene
+    const stage = page.locator('.auth-brand-stage');
+    await expect(stage).toHaveAttribute('data-scene', 'static');
+    await expect(stage.locator('canvas')).toHaveCount(0);
+    await expect(stage.locator('.auth-brand-poster')).toBeVisible();
+    expect(await stageAnimations(page)).toEqual(['none', 'none']);
+  });
+});
+
+test('without WebGL the brand panel keeps the static poster and never adds a canvas', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const getContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (
+      this: HTMLCanvasElement,
+      kind: string,
+      ...rest: unknown[]
+    ) {
+      if (kind === 'webgl2' || kind === 'webgl') return null;
+      return (getContext as (...a: unknown[]) => unknown).call(this, kind, ...rest);
+    } as typeof getContext;
+  });
+  await open(page);
+  await page.waitForTimeout(2800);
+  const stage = page.locator('.auth-brand-stage');
+  await expect(stage).toHaveAttribute('data-scene', 'static');
+  await expect(stage.locator('canvas')).toHaveCount(0);
+  await expect(stage.locator('.auth-brand-poster')).toBeVisible();
+});
+
+test.describe('narrow viewport', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test('hides the brand panel and never starts the 3D scene', async ({ page }) => {
+    await open(page);
+    await page.waitForTimeout(2800);
+    await expect(page.locator('.auth-brand-stage canvas')).toHaveCount(0);
+    await expect(page.getByRole('complementary', { name: 'Giới thiệu Ship Dễ' })).toBeHidden();
+  });
 });

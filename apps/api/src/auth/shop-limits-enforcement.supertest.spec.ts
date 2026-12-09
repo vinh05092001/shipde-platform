@@ -7,6 +7,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { RoleEnum } from '@prisma/client';
 import request from 'supertest';
 import { resolveAccessTokenSecret, signAccessToken } from './token.util';
+import { assertWithinLimit } from './shop-limits';
 import { VERIFICATION_ADAPTER } from './auth.tokens';
 import type { PrismaService } from '../prisma/prisma.service';
 
@@ -52,6 +53,9 @@ async function session(merchant: string | null, role: RoleEnum) {
       device_id: 'limit-fixture',
       session_token_hash: createHash('sha256').update(token).digest('hex'),
       expires_at: new Date(Date.now() + 3600000),
+      ...(merchant === null && role === 'PLATFORM_ADMIN'
+        ? { auth_assurance: 'MFA', mfa_verified_at: new Date() }
+        : {}),
     },
   });
   return token;
@@ -229,4 +233,19 @@ test('D5 null is unlimited again', async () => {
   assert.equal((await branch(owner)).status, 201);
   assert.equal((await warehouse(owner)).status, 201);
   assert.equal((await invite(owner)).status, 201);
+});
+
+test('a repeatable-read writer with an unlimited snapshot cannot miss the first configured cap', async () => {
+  await assert.rejects(
+    db.$transaction(
+      async (tx) => {
+        assert.equal(await tx.shopLimit.findUnique({ where: { merchant_id: other } }), null);
+        const configured = await setLimits(0, { max_branches: 0 }, other);
+        assert.equal(configured.status, 200, configured.body.error?.code);
+        await assertWithinLimit(tx, other, 'max_branches');
+      },
+      { isolationLevel: 'RepeatableRead' }
+    ),
+    /could not serialize access|write conflict/i
+  );
 });
