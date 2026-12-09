@@ -1,5 +1,8 @@
 import { NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
+import { createAccessLogMiddleware } from './observability/access-log.middleware';
+import { installCrashHandlers } from './observability/crash-handlers';
+import { CorrelationMiddleware } from './correlation/correlation.middleware';
 import { enableWebCors } from './cors';
 import { applyServerTimeouts } from './http/server-timeouts';
 import { applySecurityHeaders } from './security-headers';
@@ -44,11 +47,14 @@ export async function bootstrap(): Promise<void> {
   process.env.NODE_ENV = config.NODE_ENV;
   const { AppModule } = await import('./app.module');
   const { applyBodyParsers } = await import('./body-parsers');
+  const { API_METRICS, MetricsServer } = await import('./observability/observability.module');
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     logger: false, // Structured JSON logs are handled directly
   });
 
   app.set('trust proxy', config.TRUST_PROXY_HOPS);
+  app.use(new CorrelationMiddleware().use);
+  app.use(createAccessLogMiddleware(app.get(API_METRICS)));
   applySecurityHeaders(app, config.NODE_ENV);
   // CORS first, so a body-parser rejection still carries the allowed-origin headers (#670).
   enableWebCors(app, config.FRONTEND_URL);
@@ -65,6 +71,7 @@ export async function bootstrap(): Promise<void> {
   app.enableShutdownHooks();
 
   await app.listen(config.PORT);
+  await app.get(MetricsServer).listen(config.METRICS_PORT);
 
   console.log(
     formatStructuredLog({
@@ -81,12 +88,13 @@ export async function bootstrap(): Promise<void> {
 }
 
 if (require.main === module) {
-  bootstrap().catch((err) => {
+  installCrashHandlers();
+  bootstrap().catch(() => {
     console.error(
       formatStructuredLog({
         level: 'error',
         service: 'api',
-        message: `Unhandled exception during API bootstrap: ${err.message}`,
+        message: 'Unhandled exception during API bootstrap',
       })
     );
     process.exit(1);
