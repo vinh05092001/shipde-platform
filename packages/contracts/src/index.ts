@@ -2648,3 +2648,10 @@ export type FindingCasePeriodsResponse = components['schemas']['FindingCasePerio
 
 // --- Generated OpenAPI Schema Types ---
 export type * from './openapi';
+
+// FEAT-ADM-07 platform admin security operations on a shop
+export type ShopSecurityResponse = components['schemas']['ShopSecurityResponse'];
+export type ShopSecurityUser = components['schemas']['ShopSecurityUser'];
+export type ShopSecuritySettingsCommand = components['schemas']['ShopSecuritySettingsCommand'];
+export type ShopSessionRevokeCommand = components['schemas']['ShopSessionRevokeCommand'];
+export type ShopChangeControl = components['schemas']['ShopChangeControl'];

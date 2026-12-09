@@ -34,6 +34,7 @@ import type { IVerificationDeliveryAdapter } from '@shipde/contracts';
 import { formatStructuredLog, type AppConfig } from '@shipde/config';
 import { APP_CONFIG } from '../config.token';
 import { RoleEnum } from '@prisma/client';
+import { enrollmentRequiredMessage, mustEnrollMfa } from './mfa-enrollment-policy';
 import { AdminCreateShopDto, AdminListShopsQuery, AdminCreatedShopResult } from './admin-shops.dto';
 
 export type { AdminCreateShopDto, AdminListShopsQuery, AdminCreatedShopResult };
@@ -1788,7 +1789,7 @@ export class AuthService {
       return this.issueMfaLoginChallenge(otpUser, activeFactor.id, correlationId);
     }
 
-    if (tokenRecord.user.role === RoleEnum.OWNER) {
+    if (await mustEnrollMfa(this.prisma, tokenRecord.user)) {
       const setupTtlSeconds = 600;
       const secret = resolveAccessTokenSecret(this.config?.AUTH_TOKEN_SECRET);
       const { token: setupToken } = signAccessToken(
@@ -1807,7 +1808,7 @@ export class AuthService {
       throw new CanonicalApiException(
         HttpStatus.FORBIDDEN,
         'MFA_ENROLLMENT_REQUIRED',
-        'Tài khoản Chủ shop (Owner) bắt buộc phải hoàn thành thiết lập xác thực hai yếu tố (MFA)',
+        enrollmentRequiredMessage(tokenRecord.user.role),
         false,
         'Vui lòng hoàn thành thiết lập MFA bằng mã token được cấp',
         undefined,
@@ -1973,7 +1974,7 @@ export class AuthService {
       return this.issueMfaLoginChallenge(user, activeFactor.id, correlationId);
     }
 
-    if (user.role === RoleEnum.OWNER) {
+    if (await mustEnrollMfa(this.prisma, user)) {
       const setupTtlSeconds = 600;
       const secret = resolveAccessTokenSecret(this.config?.AUTH_TOKEN_SECRET);
       const { token: setupToken } = signAccessToken(
@@ -1992,7 +1993,7 @@ export class AuthService {
       throw new CanonicalApiException(
         HttpStatus.FORBIDDEN,
         'MFA_ENROLLMENT_REQUIRED',
-        'Tài khoản Chủ shop (Owner) bắt buộc phải hoàn thành thiết lập xác thực hai yếu tố (MFA)',
+        enrollmentRequiredMessage(user.role),
         false,
         'Vui lòng hoàn thành thiết lập MFA bằng mã token được cấp',
         undefined,
