@@ -48,6 +48,7 @@ import { MissingStatementSweepModule } from './missing-statements/missing-statem
 import { CarrierCatalogModule } from './carrier-catalog/carrier-catalog.module';
 import { AdminCatalogModule } from './admin-catalog/admin-catalog.module';
 import { CarrierAccountsModule } from './carrier-accounts/carrier-accounts.module';
+import { CarrierWebhookProcessingModule } from './carrier-webhooks/carrier-webhook-processing.module';
 import { CarrierWebhooksModule } from './carrier-webhooks/carrier-webhooks.module';
 import { CarrierCredentialsModule } from './carrier-credentials/carrier-credentials.module';
 import { CarrierAddressMappingModule } from './carrier-address-mapping/carrier-address-mapping.module';
@@ -72,6 +73,7 @@ import { RateVersionsModule } from './rate-versions/rate-versions.module';
 import { SettlementPeriodsModule } from './settlement-periods/settlement-periods.module';
 import { SettlementBatchesModule } from './settlement-batches/settlement-batches.module';
 import { AdminJobsModule } from './admin-jobs/admin-jobs.module';
+import { AdminSecurityModule } from './admin-security/admin-security.module';
 import { AdminFinanceModule } from './admin-finance/admin-finance.module';
 import { CarrierStatementsModule } from './carrier-statements/carrier-statements.module';
 import { RetentionModule } from './privacy/retention.module';
@@ -111,10 +113,12 @@ import { ReportsModule } from './reports/reports.module';
 import { ClaimSubmissionsModule } from './claim-submissions/claim-submissions.module';
 import { BillingModule } from './billing/billing.module';
 import { DetectionModule } from './exception-detection/detection.module';
+import { ObservabilityModule } from './observability/observability.module';
 
 @Module({
   imports: [
     PrismaModule,
+    ObservabilityModule,
     AuthModule,
     SessionModule,
     RbacModule,
@@ -140,6 +144,7 @@ import { DetectionModule } from './exception-detection/detection.module';
     AdminCatalogModule,
     CarrierAccountsModule,
     CarrierWebhooksModule,
+    CarrierWebhookProcessingModule,
     CarrierCredentialsModule,
     CarrierAddressMappingModule,
     CarrierFallbackModule,
@@ -166,6 +171,7 @@ import { DetectionModule } from './exception-detection/detection.module';
     SettlementPeriodsModule,
     SettlementBatchesModule,
     AdminJobsModule,
+    AdminSecurityModule,
     AdminFinanceModule,
     CarrierStatementsModule,
     RetentionModule,

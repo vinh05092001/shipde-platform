@@ -223,3 +223,13 @@ The API now sets the Node `requestTimeout` (90 s), `headersTimeout` (20 s) and `
 ## Client IP and API throttle verification
 
 The API now takes the client IP only from `X-Real-IP` sent by a proxy listed in `TRUSTED_PROXY_CIDRS`, and the edge sets that header from the socket address. A spoofed `X-Forwarded-For` or `X-Real-IP` from any other peer is ignored (security review P0-1). A global guard applies per-user, per-shop and per-IP budgets before every controller, keys IPv6 clients by their /64, and fails closed with 503 for auth and exports when Redis is unusable (P0-2). The review follow-ups P2-1, P2-2, P2-3, P2-4 and P2-6 are included: the auth IP rule also applies to signed-in callers, the shop export quota is counted only after authorization, production warns when the proxy list is defaulted, and the test budget multiplier is refused in production. The IP, login rate-limit and export quota unit specs (20), the throttle guard and client-IP login Supertest specs (17), API typecheck and targeted lint passed locally.
+
+## Queue and outbox retention (Risk 5)
+
+Risk 5 (P1) in the 09/12/2026 architecture review identified unbounded BullMQ job and delivered outbox retention. The smoke and notification queues both prune finished jobs as jobs finish. The defaults keep completed jobs for up to 7 days or 10,000 jobs per queue, and failed jobs for up to 30 days or 50,000 jobs per queue.
+
+Every hour the worker purges only `PUBLISHED` outbox rows older than 30 days, using `published_at` or, for legacy rows without a delivery timestamp, `created_at`. Each statement locks up to 1,000 eligible rows with `FOR UPDATE SKIP LOCKED` and deletes that set in the same transaction. A replica runs at most 50 statements per pass. `FAILED` rows remain available for admin requeue. `PENDING`, `PROCESSING` and `DISCARDED` rows also stay. `infra/prod/README.md` lists every worker override and its range. An invalid override fails worker startup.
+
+FEAT-CAR-07 already owns `carrier_call_events` retention. Its API maintenance job purges events at or before the seven-day health lookback in up to 20 batches of 1,000 rows per minute. A separate 30-day worker purge would duplicate that job and could not extend the retention window. The webhook processor PR owns `carrier_webhook_events` retention.
+
+CI runs `apps/worker/src/dispatcher/outbox-retention.unit.spec.ts` through the worker package’s `test` script. The spec covers both queues, invalid startup settings, the exact retention cutoff, the per-run cap and all five outbox states. An offline PostgreSQL 16.9 check also held a lock on an eligible row in a prepared transaction. The purge removed the unlocked eligible row, then removed the locked row after release. The failed row survived both passes.

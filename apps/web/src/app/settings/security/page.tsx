@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/context/AuthContext';
+import { landingPathForRole } from '@/components/auth/landing';
 import {
   Shield,
   ShieldAlert,
@@ -224,7 +225,7 @@ export default function SecuritySettingsPage() {
         {/* Back Link */}
         <div>
           <Link
-            href="/dashboard"
+            href={landingPathForRole(user?.role)}
             className="inline-flex items-center text-sm font-medium text-slate-600 hover:text-slate-900 transition-colors"
           >
             <ArrowLeft className="w-4 h-4 mr-2" />
@@ -248,7 +249,9 @@ export default function SecuritySettingsPage() {
             </div>
             {isRequired && (
               <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800">
-                Bắt buộc cho Chủ shop
+                {(user?.role as string | undefined) === 'PLATFORM_ADMIN'
+                  ? 'Bắt buộc cho Quản trị viên nền tảng'
+                  : 'Bắt buộc cho vai trò của bạn'}
               </span>
             )}
           </div>

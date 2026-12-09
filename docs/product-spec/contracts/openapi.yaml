@@ -780,7 +780,7 @@ paths:
     post:
       tags: [Auth]
       summary: Self-register new merchant and owner user (API-AUTH-REGISTER)
-      description: Creates a new merchant tenant and its initial owner user in a single transaction in pending-verification status.
+      description: Accepts a registration with email, phone, or both. Creates a pending owner and merchant in a single transaction only when all submitted contacts are available. For the same inputs, the response is 201 with the same body whether the contacts are new, pending, or already registered, with no account identifiers.
       operationId: register
       security: []
       requestBody:
@@ -791,7 +791,7 @@ paths:
               $ref: '#/components/schemas/RegisterRequest'
       responses:
         '201':
-          description: Registration initiated, pending verification
+          description: Registration accepted with generic instructions
           content:
             application/json:
               schema:
@@ -967,6 +967,10 @@ paths:
         Non-active statuses are rejected with distinct 403 codes
         (AUTH_PENDING_VERIFICATION, AUTH_ACCOUNT_SUSPENDED, AUTH_ACCOUNT_DISABLED,
         AUTH_INVITATION_PENDING). Rate limited per IP and per identifier.
+        OWNER and PLATFORM_ADMIN accounts (shopless included) never get a
+        password-only session: with an active MFA factor the answer is an
+        MFA_REQUIRED challenge, without one it is 403 MFA_ENROLLMENT_REQUIRED
+        carrying a 10-minute setup-scope token that reaches only MFA setup.
       operationId: login
       security: []
       requestBody:
@@ -3043,7 +3047,7 @@ paths:
       tags: [Admin]
       operationId: getAdminOverview
       summary: Shop registry and account counts for platform administrators
-      description: Shopless platform sessions only. Inclusive Asia/Ho_Chi_Minh calendar dates, up to 93 days. Weeks start on Monday. Only registration counts are windowed.
+      description: Shopless platform sessions that passed MFA only (403 MFA_REQUIRED otherwise). Inclusive Asia/Ho_Chi_Minh calendar dates, up to 93 days. Weeks start on Monday. Only registration counts are windowed.
       security: [{ bearerAuth: [] }]
       parameters:
         - { name: from, in: query, required: true, schema: { type: string, format: date } }
@@ -3117,10 +3121,124 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /admin/shops/{merchant_id}/security:
+    parameters:
+      - { name: merchant_id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [Admin]
+      summary: Read shop security settings and users (FEAT-ADM-07)
+      operationId: getShopSecurity
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Shop security state
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShopSecurityResponse' }
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+    put:
+      tags: [Admin]
+      summary: Change shop security settings with an audited reason
+      operationId: setShopSecurity
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ShopSecuritySettingsCommand' }
+      responses:
+        '200':
+          description: Shop security state after the change
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShopSecurityResponse' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /admin/shops/{merchant_id}/sessions/revoke:
+    parameters:
+      - { name: merchant_id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [Admin]
+      summary: Force sign-out of every session of the shop, or of one user
+      operationId: revokeShopSessions
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ShopSessionRevokeCommand' }
+      responses:
+        '200':
+          description: Shop security state with the revoked session count
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShopSecurityResponse' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /admin/shops/{merchant_id}/users/{user_id}/mfa-reset:
+    parameters:
+      - { name: merchant_id, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: user_id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [Admin]
+      summary: Reset a shop user's MFA, sign the user out and require enrollment
+      operationId: resetShopUserMfa
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ShopChangeControl' }
+      responses:
+        '200':
+          description: Shop security state with the reset outcome
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShopSecurityResponse' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /admin/shops:
     get:
       tags: [Admin]
       summary: List all shops (admin) (API-ADMIN-SHOP-LIST, FEAT-AUTH-02)
+      description: Active, shopless platform administrator whose session passed MFA (403 MFA_REQUIRED otherwise).
       operationId: listAdminShops
       security:
         - bearerAuth: []
@@ -3156,7 +3274,7 @@ paths:
     post:
       tags: [Admin]
       summary: Admin-created shop account (API-ADMIN-SHOP-CREATE, FEAT-AUTH-02)
-      description: Platform operator provisions initial shop owner account without exposing public self-registration.
+      description: Platform operator provisions initial shop owner account without exposing public self-registration. The operator's session must have passed MFA (403 MFA_REQUIRED otherwise).
       operationId: createAdminShop
       security:
         - bearerAuth: []
@@ -14169,7 +14287,7 @@ paths:
     get:
       tags: [Admin]
       operationId: getAdminFinanceUsagePreview
-      description: Monthly recorded billing usage across all active shops for an active, shopless platform administrator. Authorization and totals share a repeatable-read snapshot. Private, no-store.
+      description: Monthly recorded billing usage across all active shops for an active, shopless platform administrator whose session passed MFA (403 MFA_REQUIRED otherwise). Authorization and totals share a repeatable-read snapshot. Private, no-store.
       parameters:
         - name: period
           in: query
@@ -15309,6 +15427,10 @@ components:
           $ref: '#/components/schemas/Meta'
     RegisterRequest:
       type: object
+      description: At least one of email and phone is required. Both are accepted when valid.
+      anyOf:
+        - required: [email]
+        - required: [phone]
       required: [merchant_name, full_name, password, terms_accepted, terms_version]
       properties:
         merchant_name:
@@ -15338,17 +15460,11 @@ components:
       properties:
         data:
           type: object
-          required: [user_id, merchant_id, status]
+          required: [status]
           properties:
-            user_id:
-              type: string
-              format: uuid
-            merchant_id:
-              type: string
-              format: uuid
             status:
               type: string
-              enum: [PENDING_VERIFICATION, ACTIVE]
+              enum: [PENDING_VERIFICATION]
             email:
               type: string
             phone:
@@ -15565,6 +15681,33 @@ components:
           type: string
           minLength: 6
           maxLength: 6
+    ShopEntitlementCommand:
+      type: object
+      additionalProperties: false
+      required: [enabled, expected_version, reason]
+      properties:
+        enabled: { type: boolean }
+        expected_version: { type: integer, minimum: 0, maximum: 2147483647 }
+        reason: { type: string, enum: [SHOP_REQUEST, PLATFORM_REVIEW] }
+    ShopEntitlementResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          required: [merchant_id, shop_name, capability_id, enabled, source, version]
+          properties:
+            merchant_id: { type: string, format: uuid }
+            shop_name: { type: string }
+            capability_id: { type: string, enum: [CARRIER_PERFORMANCE_READ] }
+            enabled: { type: boolean }
+            source: { type: string, enum: [default, explicit] }
+            version: { type: integer, minimum: 0 }
+        meta:
+          type: object
+          required: [correlation_id]
+          properties:
+            correlation_id: { type: string }
     ShopInput:
       type: object
       required: [name]
@@ -28183,28 +28326,66 @@ components:
           maxItems: 4
           items:
             $ref: '#/components/schemas/CarrierPerformanceRow'
-    ShopEntitlementCommand:
+    ShopChangeControl:
       type: object
       additionalProperties: false
-      required: [enabled, expected_version, reason]
+      required: [expected_version, reason]
       properties:
-        enabled: { type: boolean }
         expected_version: { type: integer, minimum: 0, maximum: 2147483647 }
-        reason: { type: string, enum: [SHOP_REQUEST, PLATFORM_REVIEW] }
-    ShopEntitlementResponse:
+        reason: { type: string, enum: [SHOP_REQUEST, SECURITY_INCIDENT, ACCOUNT_RECOVERY, PLATFORM_REVIEW] }
+        note: { type: [string, 'null'], maxLength: 500 }
+    ShopSecuritySettingsCommand:
+      type: object
+      additionalProperties: false
+      required: [require_mfa_all_staff, expected_version, reason]
+      properties:
+        require_mfa_all_staff: { type: boolean }
+        expected_version: { type: integer, minimum: 0, maximum: 2147483647 }
+        reason: { type: string, enum: [SHOP_REQUEST, SECURITY_INCIDENT, ACCOUNT_RECOVERY, PLATFORM_REVIEW] }
+        note: { type: [string, 'null'], maxLength: 500 }
+    ShopSessionRevokeCommand:
+      type: object
+      additionalProperties: false
+      required: [expected_version, reason]
+      properties:
+        user_id: { type: [string, 'null'], format: uuid, description: Omit to sign out every user of the shop }
+        expected_version: { type: integer, minimum: 0, maximum: 2147483647 }
+        reason: { type: string, enum: [SHOP_REQUEST, SECURITY_INCIDENT, ACCOUNT_RECOVERY, PLATFORM_REVIEW] }
+        note: { type: [string, 'null'], maxLength: 500 }
+    ShopSecurityUser:
+      type: object
+      required: [user_id, full_name, role, status, mfa_active, mfa_enrollment_required, active_sessions]
+      properties:
+        user_id: { type: string, format: uuid }
+        full_name: { type: string }
+        role: { type: string }
+        status: { type: string }
+        mfa_active: { type: boolean }
+        mfa_enrollment_required: { type: boolean }
+        active_sessions: { type: integer, minimum: 0 }
+    ShopSecurityResponse:
       type: object
       required: [data, meta]
       properties:
         data:
           type: object
-          required: [merchant_id, shop_name, capability_id, enabled, source, version]
+          required: [merchant_id, shop_name, require_mfa_all_staff, version, users_truncated, users]
           properties:
             merchant_id: { type: string, format: uuid }
             shop_name: { type: string }
-            capability_id: { type: string, enum: [CARRIER_PERFORMANCE_READ] }
-            enabled: { type: boolean }
-            source: { type: string, enum: [default, explicit] }
+            require_mfa_all_staff: { type: boolean }
             version: { type: integer, minimum: 0 }
+            users_truncated: { type: boolean }
+            users:
+              type: array
+              maxItems: 200
+              items: { $ref: '#/components/schemas/ShopSecurityUser' }
+            outcome:
+              type: object
+              properties:
+                changed: { type: boolean }
+                revoked_sessions_count: { type: integer, minimum: 0 }
+                factors_reset_count: { type: integer, minimum: 0 }
         meta:
           type: object
           required: [correlation_id]

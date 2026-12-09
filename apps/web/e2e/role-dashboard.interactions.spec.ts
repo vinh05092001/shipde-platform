@@ -218,7 +218,9 @@ test('AC-DASH-01-09: quiet day renders empty notice and reload supersedes slow i
   ];
   await openPage(page, script, h);
 
-  await expect(page.getByTestId('role-dashboard-empty')).toHaveText('Chưa có việc cần xử lý');
+  await expect(page.getByTestId('role-dashboard-empty').getByRole('heading')).toHaveText(
+    'Chưa có việc cần xử lý'
+  );
 
   // Trigger a slow reload, then immediately trigger another reload while the first is pending
   await page.getByTestId('role-dashboard-reload').click();

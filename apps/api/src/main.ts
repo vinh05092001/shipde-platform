@@ -1,6 +1,10 @@
 import * as path from 'path';
 import { NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
+import { API_METRICS, MetricsServer } from './observability/observability.module';
+import { createAccessLogMiddleware } from './observability/access-log.middleware';
+import { installCrashHandlers } from './observability/crash-handlers';
+import { CorrelationMiddleware } from './correlation/correlation.middleware';
 import { AppModule } from './app.module';
 import { applyBodyParsers } from './body-parsers';
 import { enableWebCors } from './cors';
@@ -73,8 +77,11 @@ export async function bootstrap(): Promise<void> {
 
   app.set('trust proxy', config.TRUST_PROXY_HOPS);
   // Client IP for rate limits and audit comes only from X-Real-IP sent by these proxies (P0-1).
+  // Configured before any middleware so every later reader of the client IP uses the trusted list.
   configureTrustedProxies(config.TRUSTED_PROXY_CIDRS);
   warnIfTrustedProxiesDefaulted();
+  app.use(new CorrelationMiddleware().use);
+  app.use(createAccessLogMiddleware(app.get(API_METRICS)));
   applySecurityHeaders(app, config.NODE_ENV);
   // CORS first, so a body-parser rejection still carries the allowed-origin headers (#670).
   enableWebCors(app, config.FRONTEND_URL);
@@ -91,6 +98,7 @@ export async function bootstrap(): Promise<void> {
   app.enableShutdownHooks();
 
   await app.listen(config.PORT);
+  await app.get(MetricsServer).listen(config.METRICS_PORT);
 
   console.log(
     formatStructuredLog({
@@ -107,12 +115,13 @@ export async function bootstrap(): Promise<void> {
 }
 
 if (require.main === module) {
-  bootstrap().catch((err) => {
+  installCrashHandlers();
+  bootstrap().catch(() => {
     console.error(
       formatStructuredLog({
         level: 'error',
         service: 'api',
-        message: `Unhandled exception during API bootstrap: ${err.message}`,
+        message: 'Unhandled exception during API bootstrap',
       })
     );
     process.exit(1);
