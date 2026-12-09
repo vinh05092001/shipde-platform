@@ -107,7 +107,7 @@ const change = (state: string, expected_version: number, reason = 'NON_PAYMENT')
   note: 'Quá hạn thanh toán tháng 11',
 });
 
-test('AC-ADM-05-01 only an active shopless PLATFORM_ADMIN reads; a change also needs MFA', async () => {
+test('AC-ADM-05-01 only an active shopless PLATFORM_ADMIN with MFA can read or change lifecycle', async () => {
   await http().get(path(shops[0])).expect(401);
   await get(shops[0], 'v1.invalid').expect(401);
   for (const [role, shop] of [
@@ -124,12 +124,16 @@ test('AC-ADM-05-01 only an active shopless PLATFORM_ADMIN reads; a change also n
   await get(shops[0], suspended).expect(403);
 
   const noMfa = await login('PLATFORM_ADMIN', null);
-  const read = await get(shops[0], noMfa).expect(200);
+  const refusedRead = await get(shops[0], noMfa).expect(403);
+  assert.equal(refusedRead.body.error.code, 'MFA_REQUIRED');
+  const refusedChange = await put(shops[0], change('SUSPENDED', 0), noMfa).expect(403);
+  assert.equal(refusedChange.body.error.code, 'MFA_REQUIRED');
+
+  const withMfa = await login('PLATFORM_ADMIN', null, true);
+  const read = await get(shops[0], withMfa).expect(200);
   assert.equal(read.body.data.state, 'ACTIVE');
   assert.equal(read.body.data.version, 0);
   assert.equal(read.headers['cache-control'], 'private, no-store');
-  const refused = await put(shops[0], change('SUSPENDED', 0), noMfa).expect(403);
-  assert.equal(refused.body.error.code, 'MFA_REQUIRED');
   await get(randomUUID()).expect(404);
   await get('not-a-uuid').expect(404);
 });

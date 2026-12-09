@@ -14178,8 +14178,9 @@ paths:
       summary: Read a shop's lifecycle state and change history (FEAT-ADM-05)
       operationId: getShopLifecycle
       description: >-
-        Active, shopless PLATFORM_ADMIN only. Returns the state, its version and the latest 20
-        history rows. RESTRICTED and SUSPENDED shops get 403 SHOP_RESTRICTED on new work (shipment
+        Active, shopless PLATFORM_ADMIN with an MFA session only (403 MFA_REQUIRED otherwise).
+        Returns the state, its version and the latest 20 history rows. RESTRICTED and SUSPENDED
+        shops get 403 SHOP_RESTRICTED on new work (shipment
         create, update and cancel, bulk create, source-order imports, quotes, pickup requests and
         carrier-account connect). A CLOSED shop keeps only its owner for reads and export; other
         users get 403 SHOP_CLOSED at login and on every request.
