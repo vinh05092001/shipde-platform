@@ -59,6 +59,11 @@ export const roles = (...codes: string[]) => ({
   },
 });
 
+// Outside Next the page reads its address from the window (path and query).
+const navigationStub = `export const usePathname = () => window.location.pathname;
+  export const useSearchParams = () => new URLSearchParams(window.location.search);
+  export const useRouter = () => ({ push() {}, replace() {}, prefetch() {} });`;
+
 let script: string;
 
 // Fails a test on a page error, console error, foreign request, undeclared 4xx/5xx or a failed
@@ -79,11 +84,28 @@ export function registerClaimsHarness() {
         import { createRoot } from 'react-dom/client';
         import Page from './src/app/reconciliation/rates/claims/page';
         import { AuthProvider } from './src/context/AuthContext';
-        window.mountClaims = () => createRoot(document.getElementById('root')).render(
-          <AuthProvider><Page /></AuthProvider>);`,
+        window.mountClaims = (at) => {
+          if (at) window.history.replaceState(null, '', at);
+          createRoot(document.getElementById('root')).render(<AuthProvider><Page /></AuthProvider>);
+        };`,
         resolveDir: resolve(process.cwd()),
         loader: 'tsx',
       },
+      plugins: [
+        {
+          name: 'next-navigation-stub',
+          setup(stub: {
+            onResolve: (o: object, f: () => object) => void;
+            onLoad: (o: object, f: () => object) => void;
+          }) {
+            stub.onResolve({ filter: /^next\/navigation$/ }, () => ({
+              path: 'nav',
+              namespace: 'stub',
+            }));
+            stub.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: navigationStub }));
+          },
+        },
+      ],
       bundle: true,
       write: false,
       platform: 'browser',
@@ -141,8 +163,11 @@ export function registerClaimsHarness() {
   });
 }
 
-/** Routes the list endpoint and records every query string it receives. */
-export async function serve(page: Page, answer: (url: URL, route: Route) => unknown) {
+/**
+ * Routes the list endpoint, mounts the page (at `at`, path and query, when given) and records every
+ * query string it receives.
+ */
+export async function serve(page: Page, answer: (url: URL, route: Route) => unknown, at?: string) {
   const seen: URL[] = [];
   await page.route(`${ORIGIN}${LIST}*`, async (route) => {
     const url = new URL(route.request().url());
@@ -152,6 +177,9 @@ export async function serve(page: Page, answer: (url: URL, route: Route) => unkn
     if (reply) await route.fulfill(reply as Parameters<Route['fulfill']>[0]).catch(() => {});
   });
   await page.addScriptTag({ content: script });
-  await page.evaluate(() => (window as unknown as { mountClaims: () => void }).mountClaims());
+  await page.evaluate(
+    (path) => (window as unknown as { mountClaims: (at?: string) => void }).mountClaims(path),
+    at
+  );
   return seen;
 }

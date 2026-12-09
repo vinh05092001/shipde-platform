@@ -5,6 +5,7 @@ import { useSearchParams, useRouter } from 'next/navigation';
 import { GlobalSearchContent } from '@/components/GlobalSearchModal';
 import { SearchEntityType, SearchResultItem } from '@shipde/contracts';
 import { Search } from 'lucide-react';
+import { PermissionGate } from '@/components/shell/PermissionGate';
 
 export interface SearchPageProps {
   initialQuery?: string;
@@ -112,18 +113,20 @@ export const SearchPageInner: React.FC<SearchPageProps> = (props) => {
 
 export const SearchPage: React.FC<SearchPageProps> = (props = {}) => {
   return (
-    <Suspense
-      fallback={
-        <div className="min-h-screen bg-[#FDFCFB] flex items-center justify-center p-8 text-xs text-slate-600">
-          <div className="flex items-center gap-2">
-            <Search className="w-4 h-4 text-[#c23807] animate-pulse" aria-hidden="true" />
-            <span>Đang chuẩn bị trang tìm kiếm...</span>
+    <PermissionGate title="Tìm kiếm">
+      <Suspense
+        fallback={
+          <div className="min-h-screen bg-[#FDFCFB] flex items-center justify-center p-8 text-xs text-slate-600">
+            <div className="flex items-center gap-2">
+              <Search className="w-4 h-4 text-[#c23807] animate-pulse" aria-hidden="true" />
+              <span>Đang chuẩn bị trang tìm kiếm...</span>
+            </div>
           </div>
-        </div>
-      }
-    >
-      <SearchPageInner {...props} />
-    </Suspense>
+        }
+      >
+        <SearchPageInner {...props} />
+      </Suspense>
+    </PermissionGate>
   );
 };
 
