@@ -292,7 +292,7 @@ export default function ShipDeConsoleApp() {
               <p className="text-xs text-slate-600">{viewForbiddenNotice.body}</p>
             </div>
           ) : activeTab === 'returns' ? (
-            <ReturnScanTab />
+            <ReturnScanTab focusKey={searchParams.toString()} />
           ) : movedTarget && !grantsLoaded ? (
             <div
               role="status"
