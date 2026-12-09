@@ -7,12 +7,13 @@
 | Work Item ID | FEAT-ONB-TRACKING |
 | Feature ID | FEAT-ONB-01 / FEAT-TRK-04 / recipient tracking |
 | Status | READY_FOR_CODEX |
+| Delivery order | 413 |
 | Difficulty | L2 |
 | Reuse Decision | IN_REPO |
 | Assigned author | Codex, operator-assigned UI wave of 2026-12-08 |
-| Branch | fix/feat-onb-tracking-ui-wave |
-| Base | 47e3773533178fa4b1606be100c8d487d7cba242 |
-| Checkout | .worktrees/1208-ui-onboarding-tracking |
+| Branch | fix/feat-onb-tracking-0912 |
+| Base | 43e5cff5f (origin/main, 2026-12-09) |
+| Checkout | .worktrees/0912-onbtrk |
 | Allowed paths | apps/web/src/app/onboarding/page.tsx, apps/web/src/components/{OnboardingFlow,OnboardingScreen}.tsx, apps/web/src/features/{waybill-tracking,tracking,recipient-tracking}/, apps/web/src/features/cod-ledger/SessionScreen.tsx, apps/web/src/tests/onboarding-page-states.test.ts, scoped browser specs under apps/web/e2e/, this Work Item, delivery register and docs/ai-audit/ui-onboarding-tracking-20261208.md |
 | Reviewer | Independent cross-family review pending |
 
@@ -37,3 +38,15 @@ Run the web package lint and typecheck, onboarding UI state suite, affected Play
 ## Verify & RED
 
 `bun run test:interactions onboarding.interactions waybill-tracking.interactions --workers=1` with the wave assertions failed on the base. The shipping list had zero steps and an invalid search had no field-level error association.
+
+## Main re-delivery verification (2026-12-09)
+
+The UI wave reached the integration preview only. This branch re-applies it on fresh `origin/main` with `git cherry-pick -x` of 5e7b8be27, 03d5b30af, 3bacacdd6 and b2ad23a9b.
+
+| Conflict | Resolution |
+|---|---|
+| `OnboardingFlow.tsx` against #1384 (FEAT-ONB-01) | The checklist never offers a bare "Hoàn thành" for the warehouse or carrier step, so the server never sees a bare completion. The #1384 reason text stays, now under the checklist row (`complete-reason-WAREHOUSE`, `complete-reason-CARRIER_ACCOUNT`) and tied to the row action with `aria-describedby`. The #1384 browser test now asserts no `complete-step-*` button and the visible reason. |
+| `WaybillTrackingPanel.tsx` against #1388 (FEAT-TRK-04) | The status-first layout keeps #1388's field marks: a rejected lookup marks the named field (`waybill-code-input`, or `waybill-carrier-select` for an unknown carrier) with `aria-invalid` and `aria-describedby="waybill-form-error"`, focuses it, and typing clears it. The #1388 test follows the new button name "Tra vận đơn". |
+
+Delivery order 413 is the next free row on main. The register `feature_id` is empty because FEAT-ONB-01 already owns its feature row.
+
