@@ -159,8 +159,25 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description FEAT-SEC-02. The shop consents to Ship Dễ support access for one purpose and 1 to 72 hours from now. At most one grant is active per shop; while one is active the answer is 409. Writes an audit row. Requires iam:shop_config. */
+    /** @description FEAT-SEC-02. The shop consents to Ship Dễ support access for one purpose and 1 to 72 hours from now. At most one grant is active per shop; while one is active the answer is 409. The grant is READ_ONLY unless scope READ_WRITE is sent; under READ_ONLY any support request other than GET or HEAD is 403 SUPPORT_READ_ONLY. Writes an audit row. Requires iam:shop_config. */
     post: operations['grantSupportAccess'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/support/access-grants/requests': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-SEC-02 C1. The requests Ship Dễ support made under this shop's support grants, newest first, 20 per page: grant id, method, route template, scope, outcome (ADMITTED or DENIED_READ_ONLY), operator id and time. No request body, query string or parameter value is ever recorded. Requires iam:shop_config. */
+    get: operations['listSupportAccessRequests'];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -362,7 +379,7 @@ export interface paths {
     put?: never;
     /**
      * Self-register new merchant and owner user (API-AUTH-REGISTER)
-     * @description Creates a new merchant tenant and its initial owner user in a single transaction in pending-verification status. The 201 body is identical whether the identifier is new, pending or already registered (no account ids), so the response cannot be used to enumerate accounts; an existing owner is notified out of band instead.
+     * @description Accepts a registration with email, phone, or both. Creates a pending owner and merchant in a single transaction only when all submitted contacts are available. For the same inputs, the response is 201 with the same body whether the contacts are new, pending, or already registered, with no account identifiers.
      */
     post: operations['register'];
     delete?: never;
@@ -962,7 +979,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** List user invitations for merchant (API-USR-INVITE-LIST, FEAT-USR-01) */
+    /**
+     * List user invitations for merchant (API-USR-INVITE-LIST, FEAT-USR-01)
+     * @description Requires the live `iam:manage_users` grant (403 otherwise). Invitee `email` and `phone` are masked unless the caller holds `pii:unmask`.
+     */
     get: operations['listInvitations'];
     put?: never;
     /** Send team member invitation (API-USR-INVITE-SEND, FEAT-USR-01) */
@@ -1599,6 +1619,26 @@ export interface paths {
      */
     get: operations['getAdminOverview'];
     put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/admin/shops/{merchant_id}/entitlements/carrier-performance': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        merchant_id: string;
+      };
+      cookie?: never;
+    };
+    /** Read effective shop access */
+    get: operations['getShopEntitlement'];
+    /** Set shop access with an audited reason */
+    put: operations['setShopEntitlement'];
     post?: never;
     delete?: never;
     options?: never;
@@ -6392,18 +6432,21 @@ export interface components {
       };
       meta?: components['schemas']['Meta'];
     };
-    /** @description Exactly one of `email` or `phone`. Sending both is 400 VALIDATION_ERROR (`phone`, `ONE_IDENTIFIER_ONLY`), so a registration cannot reveal whether the other identifier is taken. */
-    RegisterRequest: {
-      merchant_name: string;
-      full_name: string;
-      /** Format: email */
-      email?: string;
-      phone?: string;
-      /** Format: password */
-      password: string;
-      terms_accepted: boolean;
-      terms_version: string;
-    };
+    /** @description At least one of email and phone is required. Both are accepted when valid. */
+    RegisterRequest:
+      | {
+          merchant_name: string;
+          full_name: string;
+          /** Format: email */
+          email?: string;
+          phone?: string;
+          /** Format: password */
+          password: string;
+          terms_accepted: boolean;
+          terms_version: string;
+        }
+      | unknown
+      | unknown;
     RegistrationResponse: {
       data: {
         /** @enum {string} */
@@ -10771,14 +10814,21 @@ export interface components {
       | 'ONBOARDING'
       | 'DATA_CORRECTION'
       | 'CARRIER_CONNECTION';
+    /**
+     * @description FEAT-SEC-02 C1. READ_ONLY admits only GET and HEAD support requests.
+     * @enum {string}
+     */
+    SupportAccessScope: 'READ_ONLY' | 'READ_WRITE';
     SupportAccessGrantInput: {
       purpose: components['schemas']['SupportAccessPurpose'];
       duration_hours: number;
+      scope?: components['schemas']['SupportAccessScope'];
     };
     SupportAccessGrant: {
       /** Format: uuid */
       id: string;
       purpose: components['schemas']['SupportAccessPurpose'];
+      scope: components['schemas']['SupportAccessScope'];
       /** @enum {string} */
       status: 'ACTIVE' | 'EXPIRED' | 'REVOKED';
       /** Format: uuid */
@@ -10791,6 +10841,36 @@ export interface components {
       revoked_by: string | null;
       /** Format: date-time */
       revoked_at: string | null;
+    };
+    SupportAccessRequestEvent: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      support_grant_id: string | null;
+      /** @enum {string|null} */
+      method: 'GET' | 'HEAD' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | null;
+      /** @description The declared route, such as /api/v1/admin/shops/:merchantId/audit-logs. */
+      route_template: string | null;
+      /** @enum {string|null} */
+      scope: 'READ_ONLY' | 'READ_WRITE' | null;
+      /** @enum {string|null} */
+      outcome: 'ADMITTED' | 'DENIED_READ_ONLY' | null;
+      /** Format: uuid */
+      actor_id: string | null;
+      /** Format: date-time */
+      occurred_at: string;
+    };
+    SupportAccessRequestPage: {
+      items: components['schemas']['SupportAccessRequestEvent'][];
+      page: number;
+      page_size: number;
+      has_more: boolean;
+    };
+    SupportAccessRequestResponse: {
+      data: components['schemas']['SupportAccessRequestPage'];
+      meta: {
+        correlation_id: string;
+      };
     };
     SupportAccessGrantResponse: {
       data: components['schemas']['SupportAccessGrant'];
@@ -13380,6 +13460,28 @@ export interface components {
       scope: 'SHOP' | 'GRANTED';
       carriers: components['schemas']['CarrierPerformanceRow'][];
     };
+    ShopEntitlementCommand: {
+      enabled: boolean;
+      expected_version: number;
+      /** @enum {string} */
+      reason: 'SHOP_REQUEST' | 'PLATFORM_REVIEW';
+    };
+    ShopEntitlementResponse: {
+      data: {
+        /** Format: uuid */
+        merchant_id: string;
+        shop_name: string;
+        /** @enum {string} */
+        capability_id: 'CARRIER_PERFORMANCE_READ';
+        enabled: boolean;
+        /** @enum {string} */
+        source: 'default' | 'explicit';
+        version: number;
+      };
+      meta: {
+        correlation_id: string;
+      };
+    };
     CarrierPerformanceResponse: {
       data: components['schemas']['CarrierPerformance'];
       meta: {
@@ -15263,6 +15365,33 @@ export interface operations {
       503: components['responses']['Error'];
     };
   };
+  listSupportAccessRequests: {
+    parameters: {
+      query?: {
+        page?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of support requests */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SupportAccessRequestResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   revokeSupportAccess: {
     parameters: {
       query?: never;
@@ -15665,7 +15794,7 @@ export interface operations {
       };
     };
     responses: {
-      /** @description Registration initiated, pending verification */
+      /** @description Registration accepted with generic instructions */
       201: {
         headers: {
           [name: string]: unknown;
@@ -17777,6 +17906,65 @@ export interface operations {
       400: components['responses']['Error'];
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getShopEntitlement: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        merchant_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Effective carrier performance access */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShopEntitlementResponse'];
+        };
+      };
+      401: components['responses']['Error'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  setShopEntitlement: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        merchant_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ShopEntitlementCommand'];
+      };
+    };
+    responses: {
+      /** @description Effective carrier performance access */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShopEntitlementResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['Error'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
       503: components['responses']['Error'];
     };
   };

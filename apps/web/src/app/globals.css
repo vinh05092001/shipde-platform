@@ -191,19 +191,127 @@ th {
   }
 }
 
-/* Editorial Auth Brand Panel (subtle warm ambient depth + fine grid, no flat slab) */
+/* Public authentication brand panel */
 .auth-brand-panel {
-  background-color: #0b1120;
+  isolation: isolate;
+  overflow: hidden;
+  background-color: #091722;
   background-image:
-    radial-gradient(640px circle at 85% 15%, rgba(234, 88, 12, 0.22), transparent 60%),
-    radial-gradient(520px circle at 15% 88%, rgba(56, 189, 248, 0.12), transparent 55%),
-    linear-gradient(160deg, #0b1120 0%, #111827 55%, #171c2b 100%);
+    radial-gradient(ellipse at 5% 58%, #0c3e43 0%, transparent 62%),
+    radial-gradient(ellipse at 96% 34%, #462b39 0%, transparent 53%),
+    linear-gradient(155deg, #101d31 0%, #080f1b 84%);
 }
+/* Reset-password still uses the fine grid over the panel. */
 .auth-brand-grid {
   background-image:
     linear-gradient(to right, rgba(255, 255, 255, 0.04) 1px, transparent 1px),
     linear-gradient(to bottom, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
   background-size: 36px 36px;
+}
+.auth-brand-accent {
+  color: #ffc58a;
+}
+.auth-brand-stage {
+  aspect-ratio: 8 / 5;
+}
+/* Static poster: the default, and the only image whenever the live scene is not allowed. */
+.auth-brand-poster {
+  position: absolute;
+  inset: 0;
+  background: url('/auth/parcel-3d.webp') center / contain no-repeat;
+  transition: opacity 0.4s ease;
+}
+.auth-brand-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  transition: opacity 0.4s ease;
+}
+.auth-brand-stage[data-scene='live'] .auth-brand-canvas {
+  opacity: 1;
+}
+.auth-brand-stage[data-scene='live'] .auth-brand-poster {
+  opacity: 0;
+}
+.auth-brand-stage::before {
+  position: absolute;
+  inset: -16% -12% -12%;
+  z-index: -1;
+  background:
+    radial-gradient(ellipse at 52% 53%, #ff8b4a55 0%, transparent 52%),
+    radial-gradient(ellipse at 68% 70%, #52d4c334 0%, transparent 51%);
+  mask-image: radial-gradient(ellipse closest-side, black 40%, transparent);
+  content: '';
+}
+.auth-brand-stage::after {
+  position: absolute;
+  inset: 4% -4% 0;
+  z-index: -2;
+  background: radial-gradient(circle, #a1edee4a 0.8px, transparent 1px) 0 0 / 17px 17px;
+  mask-image: radial-gradient(ellipse closest-side, black 36%, transparent);
+  content: '';
+}
+.auth-route-stop {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  border: 1px solid #cceaff36;
+  border-radius: 0.85rem;
+  padding: 0.58rem 0.75rem;
+  background: #102332ed;
+  box-shadow: 0 12px 24px #0005;
+  color: #f4f9fc;
+  font-size: clamp(0.7rem, 1vw, 0.9rem);
+  font-weight: 600;
+}
+.auth-route-stop svg {
+  flex: none;
+  width: 1.125rem;
+  height: 1.125rem;
+  color: #83ecd5;
+}
+.auth-route-pickup {
+  top: 24%;
+  inset-inline-start: 1%;
+}
+.auth-route-transit {
+  top: 18%;
+  inset-inline-end: 0;
+  border-color: #ffc58a78;
+}
+.auth-route-transit svg {
+  color: #ffc58a;
+}
+.auth-route-delivered {
+  bottom: 19%;
+  inset-inline-end: 2%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .auth-route-stop {
+    animation: auth-rise 0.65s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+  .auth-route-transit {
+    animation-delay: 0.2s;
+  }
+  .auth-route-delivered {
+    animation-delay: 0.4s;
+  }
+}
+@keyframes auth-rise {
+  from {
+    opacity: 0;
+    transform: translateY(0.75rem);
+  }
+}
+
+/* Sign-in card rise; reduced motion shows the card in place. */
+@media (prefers-reduced-motion: no-preference) {
+  .auth-card {
+    animation: auth-rise 0.42s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
 }
 .auth-form-pane {
   background-color: #f6f5f2;
@@ -857,5 +965,125 @@ button[title$='chép mã']::before {
   }
   #shell-content {
     overflow-x: auto;
+  }
+}
+
+/* Sign-in stage: warm glow + faint dot grid so the form side echoes the brand panel.
+   The card keeps its solid surface for AA text contrast. Brand values fall back to literals
+   until the console colour tokens land. */
+.auth-stage {
+  background:
+    radial-gradient(
+      55% 45% at 88% 8%,
+      color-mix(in oklab, var(--brand-200, #fdddd0) 60%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      45% 40% at 8% 96%,
+      color-mix(in oklab, #0c3e43 16%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      circle at 1px 1px,
+      color-mix(in oklab, var(--text-primary) 10%, transparent) 1px,
+      transparent 0
+    )
+    0 0 / 22px 22px,
+    var(--bg-app);
+}
+.auth-card {
+  box-shadow:
+    0 28px 60px -28px color-mix(in oklab, var(--brand-700, #c23807) 40%, transparent),
+    0 2px 6px rgb(12 20 33 / 0.06);
+}
+.auth-card::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 4px;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    var(--brand-500, #ef6a34),
+    var(--brand-700, #c23807) 55%,
+    #0f766e
+  );
+}
+
+/* Sign-in stage motion: two drifting light blobs and a slowly turning glow ring behind the card.
+   Transform/opacity only (the blur is painted once, then the layer moves on the compositor);
+   everything is static under reduced motion. */
+.auth-blob {
+  position: absolute;
+  z-index: -1;
+  width: 26rem;
+  aspect-ratio: 1;
+  border-radius: 9999px;
+  pointer-events: none;
+  filter: blur(40px);
+  opacity: 0.55;
+}
+.auth-blob-a {
+  top: -6rem;
+  right: -6rem;
+  background: radial-gradient(circle, var(--brand-300, #ffb592), transparent 65%);
+}
+.auth-blob-b {
+  bottom: -8rem;
+  left: -6rem;
+  background: radial-gradient(
+    circle,
+    color-mix(in oklab, #14b8a6 45%, transparent),
+    transparent 65%
+  );
+}
+.auth-card-wrap::before {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  z-index: -1;
+  border-radius: 1.1rem;
+  pointer-events: none;
+  background: conic-gradient(
+    from 0deg,
+    var(--brand-500, #ef6a34),
+    #14b8a6,
+    var(--brand-300, #ffb592),
+    var(--brand-700, #c23807),
+    var(--brand-500, #ef6a34)
+  );
+  filter: blur(14px);
+  opacity: 0.35;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .auth-blob-a {
+    animation: auth-drift-a 18s ease-in-out infinite alternate;
+  }
+  .auth-blob-b {
+    animation: auth-drift-b 22s ease-in-out infinite alternate;
+  }
+  .auth-card-wrap::before {
+    animation: auth-glow 6s ease-in-out infinite alternate;
+  }
+}
+@keyframes auth-drift-a {
+  to {
+    transform: translate3d(-5rem, 4rem, 0) scale(1.1);
+  }
+}
+@keyframes auth-drift-b {
+  to {
+    transform: translate3d(6rem, -3rem, 0) scale(0.95);
+  }
+}
+@keyframes auth-glow {
+  from {
+    opacity: 0.22;
+    transform: scale(0.99);
+  }
+  to {
+    opacity: 0.45;
+    transform: scale(1.015);
   }
 }

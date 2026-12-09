@@ -386,7 +386,8 @@ paths:
       description: >-
         FEAT-SEC-02. The shop consents to Ship Dễ support access for one purpose and 1 to 72 hours
         from now. At most one grant is active per shop; while one is active the answer is 409.
-        Writes an audit row. Requires iam:shop_config.
+        The grant is READ_ONLY unless scope READ_WRITE is sent; under READ_ONLY any support request
+        other than GET or HEAD is 403 SUPPORT_READ_ONLY. Writes an audit row. Requires iam:shop_config.
       requestBody:
         required: true
         content:
@@ -409,6 +410,37 @@ paths:
         '409':
           $ref: '#/components/responses/Error'
         '413':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /support/access-grants/requests:
+    get:
+      tags: [Support]
+      operationId: listSupportAccessRequests
+      description: >-
+        FEAT-SEC-02 C1. The requests Ship Dễ support made under this shop's support grants, newest
+        first, 20 per page: grant id, method, route template, scope, outcome (ADMITTED or
+        DENIED_READ_ONLY), operator id and time. No request body, query string or parameter value is
+        ever recorded. Requires iam:shop_config.
+      parameters:
+        - name: page
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 500, default: 1 }
+      responses:
+        '200':
+          description: One page of support requests
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupportAccessRequestResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
           $ref: '#/components/responses/Error'
         '500':
           $ref: '#/components/responses/Error'
@@ -748,7 +780,7 @@ paths:
     post:
       tags: [Auth]
       summary: Self-register new merchant and owner user (API-AUTH-REGISTER)
-      description: Creates a new merchant tenant and its initial owner user in a single transaction in pending-verification status. The 201 body is identical whether the identifier is new, pending or already registered (no account ids), so the response cannot be used to enumerate accounts; an existing owner is notified out of band instead.
+      description: Accepts a registration with email, phone, or both. Creates a pending owner and merchant in a single transaction only when all submitted contacts are available. For the same inputs, the response is 201 with the same body whether the contacts are new, pending, or already registered, with no account identifiers.
       operationId: register
       security: []
       requestBody:
@@ -759,7 +791,7 @@ paths:
               $ref: '#/components/schemas/RegisterRequest'
       responses:
         '201':
-          description: Registration initiated, pending verification
+          description: Registration accepted with generic instructions
           content:
             application/json:
               schema:
@@ -1663,6 +1695,7 @@ paths:
     get:
       tags: [Organization]
       summary: List user invitations for merchant (API-USR-INVITE-LIST, FEAT-USR-01)
+      description: Requires the live `iam:manage_users` grant (403 otherwise). Invitee `email` and `phone` are masked unless the caller holds `pii:unmask`.
       operationId: listInvitations
       parameters:
         - name: status
@@ -3032,6 +3065,58 @@ paths:
         '401': { $ref: '#/components/responses/SessionInvalid' }
         '403': { $ref: '#/components/responses/Error' }
         '503': { $ref: '#/components/responses/Error' }
+  /admin/shops/{merchant_id}/entitlements/carrier-performance:
+    parameters:
+      - { name: merchant_id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [Admin]
+      summary: Read effective shop access
+      operationId: getShopEntitlement
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Effective carrier performance access
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShopEntitlementResponse' }
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+    put:
+      tags: [Admin]
+      summary: Set shop access with an audited reason
+      operationId: setShopEntitlement
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ShopEntitlementCommand' }
+      responses:
+        '200':
+          description: Effective carrier performance access
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShopEntitlementResponse' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /admin/shops:
     get:
       tags: [Admin]
@@ -15224,7 +15309,10 @@ components:
           $ref: '#/components/schemas/Meta'
     RegisterRequest:
       type: object
-      description: Exactly one of `email` or `phone`. Sending both is 400 VALIDATION_ERROR (`phone`, `ONE_IDENTIFIER_ONLY`), so a registration cannot reveal whether the other identifier is taken.
+      description: At least one of email and phone is required. Both are accepted when valid.
+      anyOf:
+        - required: [email]
+        - required: [phone]
       required: [merchant_name, full_name, password, terms_accepted, terms_version]
       properties:
         merchant_name:
@@ -23389,6 +23477,10 @@ components:
     SupportAccessPurpose:
       type: string
       enum: [SUPPORT_REQUEST, ONBOARDING, DATA_CORRECTION, CARRIER_CONNECTION]
+    SupportAccessScope:
+      type: string
+      description: FEAT-SEC-02 C1. READ_ONLY admits only GET and HEAD support requests.
+      enum: [READ_ONLY, READ_WRITE]
     SupportAccessGrantInput:
       type: object
       additionalProperties: false
@@ -23400,17 +23492,21 @@ components:
           type: integer
           minimum: 1
           maximum: 72
+        scope:
+          $ref: '#/components/schemas/SupportAccessScope'
     SupportAccessGrant:
       type: object
       additionalProperties: false
       required:
-        [id, purpose, status, granted_by, granted_at, expires_at, revoked_by, revoked_at]
+        [id, purpose, scope, status, granted_by, granted_at, expires_at, revoked_by, revoked_at]
       properties:
         id:
           type: string
           format: uuid
         purpose:
           $ref: '#/components/schemas/SupportAccessPurpose'
+        scope:
+          $ref: '#/components/schemas/SupportAccessScope'
         status:
           type: string
           enum: [ACTIVE, EXPIRED, REVOKED]
@@ -23429,6 +23525,54 @@ components:
         revoked_at:
           type: [string, 'null']
           format: date-time
+    SupportAccessRequestEvent:
+      type: object
+      additionalProperties: false
+      required:
+        [id, support_grant_id, method, route_template, scope, outcome, actor_id, occurred_at]
+      properties:
+        id: { type: string, format: uuid }
+        support_grant_id: { type: [string, 'null'], format: uuid }
+        method:
+          type: [string, 'null']
+          enum: [GET, HEAD, POST, PUT, PATCH, DELETE, null]
+        route_template:
+          type: [string, 'null']
+          description: The declared route, such as /api/v1/admin/shops/:merchantId/audit-logs.
+        scope:
+          type: [string, 'null']
+          enum: [READ_ONLY, READ_WRITE, null]
+        outcome:
+          type: [string, 'null']
+          enum: [ADMITTED, DENIED_READ_ONLY, null]
+        actor_id: { type: [string, 'null'], format: uuid }
+        occurred_at: { type: string, format: date-time }
+    SupportAccessRequestPage:
+      type: object
+      additionalProperties: false
+      required: [items, page, page_size, has_more]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/SupportAccessRequestEvent'
+        page: { type: integer, minimum: 1 }
+        page_size: { type: integer, minimum: 1 }
+        has_more: { type: boolean }
+    SupportAccessRequestResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          $ref: '#/components/schemas/SupportAccessRequestPage'
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id]
+          properties:
+            correlation_id:
+              type: string
     SupportAccessGrantResponse:
       type: object
       additionalProperties: false
@@ -28037,6 +28181,33 @@ components:
           maxItems: 4
           items:
             $ref: '#/components/schemas/CarrierPerformanceRow'
+    ShopEntitlementCommand:
+      type: object
+      additionalProperties: false
+      required: [enabled, expected_version, reason]
+      properties:
+        enabled: { type: boolean }
+        expected_version: { type: integer, minimum: 0, maximum: 2147483647 }
+        reason: { type: string, enum: [SHOP_REQUEST, PLATFORM_REVIEW] }
+    ShopEntitlementResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          required: [merchant_id, shop_name, capability_id, enabled, source, version]
+          properties:
+            merchant_id: { type: string, format: uuid }
+            shop_name: { type: string }
+            capability_id: { type: string, enum: [CARRIER_PERFORMANCE_READ] }
+            enabled: { type: boolean }
+            source: { type: string, enum: [default, explicit] }
+            version: { type: integer, minimum: 0 }
+        meta:
+          type: object
+          required: [correlation_id]
+          properties:
+            correlation_id: { type: string }
     CarrierPerformanceResponse:
       type: object
       required: [data, meta]

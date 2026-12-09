@@ -242,7 +242,7 @@ async function runAuthSupertestSuite() {
     console.log('  PASS: AC-AUTH-02-04 Rejected unaccepted terms');
 
     // -------------------------------------------------------------------------
-    // AC-AUTH-02-05: Duplicate already-verified email -> 400 VALIDATION_ERROR
+    // AC-AUTH-02-05: Duplicate already-verified email -> same 201 as a new registration
     // -------------------------------------------------------------------------
     console.log('[TEST 5 / AC-AUTH-02-05] Duplicate verified email: generic reply, owner notified');
     const activeEmail5 = `active5.${testSuffix}@shipde.vn`;
@@ -654,7 +654,7 @@ async function runAuthSupertestSuite() {
     console.log('  PASS: Consumed OTP rejected with 410 OTP_ALREADY_CONSUMED');
 
     // -------------------------------------------------------------------------
-    // [TEST 16] Duplicate Verified Phone Rejection (BR-AUTH-03)
+    // [TEST 16] Duplicate Verified Phone Response (BR-AUTH-03)
     // -------------------------------------------------------------------------
     console.log(
       '[TEST 16 / BR-AUTH-03] Duplicate verified phone answered generically (no enumeration)'
@@ -672,10 +672,53 @@ async function runAuthSupertestSuite() {
       })
       .expect(201);
 
-    assert.strictEqual(res16.body.data.status, 'PENDING_VERIFICATION');
-    assert.strictEqual(res16.body.data.phone, phone2);
+    assert.deepStrictEqual(res16.body.data, res2.body.data);
     assert.strictEqual(JSON.stringify(res16.body).includes('DUPLICATE'), false);
     console.log('  PASS: Duplicate verified phone answered generically');
+
+    const mixedEmail = `mixed.${testSuffix}@shipde.vn`;
+    const mixedPhone = `09776${testSuffix.slice(-5)}`;
+    const mixedPayload = {
+      merchant_name: `Both Contact Shop ${testSuffix}`,
+      full_name: 'Both Contact Owner',
+      email: mixedEmail,
+      phone: mixedPhone,
+      password: 'SecurePassword123!',
+      terms_accepted: true,
+      terms_version: '2026.1',
+    };
+    const freshBoth = await request(app.getHttpServer())
+      .post('/auth/register')
+      .set('x-forwarded-for', '198.51.100.60')
+      .send(mixedPayload)
+      .expect(201);
+    const freshUser = await prisma.user.findUniqueOrThrow({ where: { email: mixedEmail } });
+    assert.strictEqual(freshUser.phone, mixedPhone);
+
+    const mixedCollision = `mixed-collision.${testSuffix}@shipde.vn`;
+    const beforeMixed = await Promise.all([
+      prisma.merchant.count(),
+      prisma.user.count(),
+      prisma.verificationToken.count(),
+    ]);
+    const existingBoth = await request(app.getHttpServer())
+      .post('/auth/register')
+      .set('x-forwarded-for', '198.51.100.61')
+      .send({ ...mixedPayload, email: mixedCollision, phone: phone2 })
+      .expect(201);
+    assert.deepStrictEqual(existingBoth.body.data, {
+      ...freshBoth.body.data,
+      email: mixedCollision,
+      phone: phone2,
+    });
+    assert.deepStrictEqual(
+      await Promise.all([
+        prisma.merchant.count(),
+        prisma.user.count(),
+        prisma.verificationToken.count(),
+      ]),
+      beforeMixed
+    );
 
     // -------------------------------------------------------------------------
     // [TEST 17] Resend Anti-Enumeration & Channel Mismatch (BR-AUTH-08)

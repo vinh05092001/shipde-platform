@@ -206,17 +206,6 @@ export class AuthService {
       });
     }
 
-    // Security review P1-b: one identifier per registration. With both, the attacker-owned channel
-    // would receive a verification only when the other identifier is free, which reveals whether
-    // it is taken; the users.email/phone unique columns cannot hold a decoy for the taken one.
-    if (email && phone) {
-      fields.push({
-        field: 'phone',
-        code: 'ONE_IDENTIFIER_ONLY',
-        message: 'Chỉ nhập email hoặc số điện thoại, không nhập cả hai',
-      });
-    }
-
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       fields.push({
         field: 'email',
@@ -289,8 +278,8 @@ export class AuthService {
       );
     }
 
-    // Record IP registration attempt upfront to bound enumeration probing (BR-AUTH-07)
-    await this.rateLimitService.recordRegistrationAttempt(clientIp, undefined, undefined);
+    // Charge the submitted contacts consistently, regardless of account state.
+    await this.rateLimitService.recordRegistrationAttempt(clientIp, email, phone);
 
     // Hash before the uniqueness check so new and existing identifiers cost the same time.
     const passwordHash = await hashPassword(dto.password);
@@ -299,9 +288,6 @@ export class AuthService {
     const existingUsers = await this.prisma.user.findMany({
       where: {
         OR: [...(email ? [{ email }] : []), ...(phone ? [{ phone }] : [])],
-      },
-      include: {
-        merchant: true,
       },
     });
 
@@ -399,9 +385,6 @@ export class AuthService {
       );
     }
 
-    // Record rate limit attempt for identifiers on successful creation
-    await this.rateLimitService.recordRegistrationAttempt(undefined, email, phone);
-
     // Issue tokens and dispatch
     await this.issueAndSendVerification(user, email, phone, correlationId, true);
 
@@ -438,7 +421,7 @@ export class AuthService {
         status: 'PENDING_VERIFICATION' as const,
         email,
         phone,
-        message: 'Đã gửi hướng dẫn xác thực. Vui lòng kiểm tra email hoặc tin nhắn để tiếp tục.',
+        message: 'Kiểm tra email hoặc tin nhắn để xem hướng dẫn tiếp theo.',
       },
       meta: {
         correlation_id: correlationId,
@@ -2057,42 +2040,17 @@ export class AuthService {
     clientIp: string,
     correlationId: string
   ): Promise<{ data: Record<string, unknown>; meta: Record<string, unknown> } | null> {
-    const activeConflict = existingUsers.find(
-      (u) => u.status === 'active' || u.email_verified_at !== null || u.phone_verified_at !== null
-    );
+    if (existingUsers.length === 0) return null;
 
-    if (activeConflict) {
-      // P1-2: no DUPLICATE error. Tell the real owner out of band, answer like a new registration.
-      await this.rateLimitService.recordRegistrationAttempt(undefined, email, phone);
-      await this.notifyExistingAccount(activeConflict, email, phone);
-      await this.logAudit({
-        merchantId: activeConflict.merchant_id,
-        userId: activeConflict.id,
-        actor: this.hashIp(clientIp),
-        action: 'AUTH_REGISTER_EXISTING_ACCOUNT',
-        resource: `user:${activeConflict.id}`,
-        correlationId,
-        ipAddress: this.hashIp(clientIp),
-      });
-      return this.registrationAccepted(email, phone, correlationId);
-    }
-
-    const pendingAccount = existingUsers.find((u) => u.status === 'pending_verification');
-
-    if (pendingAccount) {
-      await this.rateLimitService.recordRegistrationAttempt(
-        undefined,
-        pendingAccount.email || undefined,
-        pendingAccount.phone || undefined
-      );
-
-      await this.issueAndSendVerification(
-        pendingAccount,
-        pendingAccount.email || undefined,
-        pendingAccount.phone || undefined,
-        correlationId,
-        true
-      );
+    const pendingAccount = existingUsers.length === 1 ? existingUsers[0] : undefined;
+    if (
+      pendingAccount?.status === 'pending_verification' &&
+      pendingAccount.email_verified_at === null &&
+      pendingAccount.phone_verified_at === null &&
+      (!email || pendingAccount.email === email) &&
+      (!phone || pendingAccount.phone === phone)
+    ) {
+      await this.issueAndSendVerification(pendingAccount, email, phone, correlationId, true);
 
       await this.logAudit({
         merchantId: pendingAccount.merchant_id,
@@ -2103,11 +2061,24 @@ export class AuthService {
         correlationId,
         ipAddress: this.hashIp(clientIp),
       });
-
-      return this.registrationAccepted(email, phone, correlationId);
+    } else {
+      for (const account of existingUsers) {
+        if (account.status !== 'pending_verification') {
+          await this.notifyExistingAccount(account, email, phone);
+        }
+        await this.logAudit({
+          merchantId: account.merchant_id,
+          userId: account.id,
+          actor: this.hashIp(clientIp),
+          action: 'AUTH_REGISTER_EXISTING_ACCOUNT',
+          resource: `user:${account.id}`,
+          correlationId,
+          ipAddress: this.hashIp(clientIp),
+        });
+      }
     }
 
-    return null;
+    return this.registrationAccepted(email, phone, correlationId);
   }
 
   /** Sends "this identifier already has an account" to the owner's matching contact(s) only. */
