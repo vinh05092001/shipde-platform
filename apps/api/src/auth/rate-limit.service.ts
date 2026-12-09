@@ -989,9 +989,23 @@ export class RateLimitService {
     return { allowed: true };
   }
 
-  clear(): void {
+  /**
+   * Test helper: forgets every limiter state. Once this instance's Redis client is connected the
+   * counters live there, so its `ratelimit:*` keys are deleted too; otherwise one spec's failures
+   * leak into the next.
+   */
+  async clear(): Promise<void> {
     this.memoryStore.clear();
     this.cooldownStore.clear();
     this.quotaStore.clear();
+    const client = this.redisService?.getClient();
+    if (client?.status === 'ready') {
+      let cursor = '0';
+      do {
+        const [next, keys] = await client.scan(cursor, 'MATCH', 'ratelimit:*', 'COUNT', 500);
+        if (keys.length) await client.del(...keys);
+        cursor = next;
+      } while (cursor !== '0');
+    }
   }
 }

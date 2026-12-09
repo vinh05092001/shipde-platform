@@ -14,6 +14,8 @@ import { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 import { AppModule } from '../app.module';
 import { PrismaService } from '../prisma/prisma.service';
+import { AuthController } from './auth.controller';
+import { AuthService } from './auth.service';
 import { RateLimitService } from './rate-limit.service';
 import { VERIFICATION_ADAPTER } from './auth.tokens';
 import { APP_CONFIG } from '../config.token';
@@ -113,7 +115,12 @@ async function runAuthSupertestSuite() {
   await app.init();
 
   const prisma = app.get(PrismaService);
-  const rateLimitService = app.get(RateLimitService);
+  // Several modules provide their own RateLimitService (TASK-FOUND-03 added ExportsModule's), so
+  // clear the instance the auth routes actually use: the one inside AuthController's AuthService.
+  const authService = (app.get(AuthController) as unknown as { authService: AuthService })
+    .authService;
+  const rateLimitService = (authService as unknown as { rateLimitService: RateLimitService })
+    .rateLimitService;
 
   const dbStatus =
     process.env.TEST_FORCE_READINESS === 'down' ? 'down' : await prisma.checkReadiness();
@@ -428,7 +435,7 @@ async function runAuthSupertestSuite() {
       '[TEST 10 / AC-AUTH-02-10] Registration rate limit enforcement (5 attempts/hour/IP)'
     );
     const spammerIp = '203.0.113.99';
-    rateLimitService.clear();
+    await rateLimitService.clear();
 
     for (let i = 0; i < 5; i++) {
       await request(app.getHttpServer())
@@ -471,7 +478,7 @@ async function runAuthSupertestSuite() {
     console.log('[TEST 10.1] IP spoofing via X-Forwarded-For is ignored when TRUST_PROXY_HOPS=0');
     // Disable proxy trust
     app.set('trust proxy', 0);
-    rateLimitService.clear();
+    await rateLimitService.clear();
 
     for (let i = 0; i < 5; i++) {
       await request(app.getHttpServer())
@@ -512,7 +519,7 @@ async function runAuthSupertestSuite() {
     // AC-AUTH-02-11: Resend-verification rate limit exceeded
     // -------------------------------------------------------------------------
     console.log('[TEST 11 / AC-AUTH-02-11] Resend-verification rate limit (60s cooldown)');
-    rateLimitService.clear();
+    await rateLimitService.clear();
     const pendingEmail11 = `pending11.${testSuffix}@shipde.vn`;
     await prisma.user.create({
       data: {
@@ -692,7 +699,7 @@ async function runAuthSupertestSuite() {
     // [TEST 18] OTP Brute-Force Lockout (BR-AUTH-06)
     // -------------------------------------------------------------------------
     console.log('[TEST 18 / BR-AUTH-06] OTP brute-force lockout after 5 failed attempts');
-    rateLimitService.clear();
+    await rateLimitService.clear();
     for (let attempt = 1; attempt <= 4; attempt++) {
       const res = await request(app.getHttpServer())
         .post('/auth/verify-phone')
@@ -857,7 +864,7 @@ async function runAuthSupertestSuite() {
     console.log('  PASS: Suspended user returned generic SENT (anti-enumeration)');
 
     // 19d. Valid user gets token sent and stored in mock adapter
-    rateLimitService.clear();
+    await rateLimitService.clear();
     const res19d = await request(app.getHttpServer())
       .post('/auth/forgot-password')
       .set('x-real-ip', '203.0.113.13')
@@ -873,7 +880,7 @@ async function runAuthSupertestSuite() {
     console.log('  PASS: Valid user received reset token via delivery adapter');
 
     // 19d2. Valid phone user gets token sent
-    rateLimitService.clear();
+    await rateLimitService.clear();
     const res19d2 = await request(app.getHttpServer())
       .post('/auth/forgot-password')
       .set('x-real-ip', '203.0.113.13')
@@ -885,7 +892,7 @@ async function runAuthSupertestSuite() {
     console.log('  PASS: Valid phone user received reset token via delivery adapter (AC-04)');
 
     // 19e. IP rate limit: 5 requests/hour per IP
-    rateLimitService.clear();
+    await rateLimitService.clear();
     for (let i = 1; i <= 5; i++) {
       await request(app.getHttpServer())
         .post('/auth/forgot-password')
@@ -903,7 +910,7 @@ async function runAuthSupertestSuite() {
     console.log('  PASS: IP rate limit enforced at 5 requests/hour (429 RATE_LIMITED)');
 
     // 19f. Identifier rate limit: 3 requests/hour per identifier
-    rateLimitService.clear();
+    await rateLimitService.clear();
     const testId19f = `rateid.${testSuffix}@shipde.vn`;
     for (let i = 1; i <= 3; i++) {
       await request(app.getHttpServer())
@@ -1039,7 +1046,7 @@ async function runAuthSupertestSuite() {
     console.log('  PASS: Invalid token rejected with 400 INVALID_TOKEN');
 
     // 21d. Fresh token + weak password → 400 VALIDATION_ERROR with WEAK_PASSWORD
-    rateLimitService.clear();
+    await rateLimitService.clear();
     const res21dFP = await request(app.getHttpServer())
       .post('/auth/forgot-password')
       .set('x-real-ip', '203.0.113.13')
@@ -1073,7 +1080,7 @@ async function runAuthSupertestSuite() {
     console.log('  PASS: Password mismatch rejected with 400 VALIDATION_ERROR MISMATCH');
 
     // 21h. Expired token (AC-07)
-    rateLimitService.clear();
+    await rateLimitService.clear();
     await request(app.getHttpServer()).post('/auth/forgot-password').send({ identifier: email1 });
     const expiredMsg = mockDeliveryAdapter.getLastMessage();
     assert.ok(expiredMsg);
@@ -1104,7 +1111,7 @@ async function runAuthSupertestSuite() {
 
     if (!skipLocalDbTest('password reset atomic single use')) {
       // 21i. Atomic single-use test (concurrent requests)
-      rateLimitService.clear();
+      await rateLimitService.clear();
       await request(app.getHttpServer()).post('/auth/forgot-password').send({ identifier: email1 });
       const raceMsg = mockDeliveryAdapter.getLastMessage();
       assert.ok(raceMsg);
@@ -1143,7 +1150,7 @@ async function runAuthSupertestSuite() {
     }
 
     // 21j. Suspended account during reset returns 403 FORBIDDEN
-    rateLimitService.clear();
+    await rateLimitService.clear();
     await request(app.getHttpServer()).post('/auth/forgot-password').send({ identifier: email1 });
     const suspMsg = mockDeliveryAdapter.getLastMessage();
     const suspToken = new URL(suspMsg!.link!).searchParams.get('token')!;
@@ -1180,7 +1187,7 @@ async function runAuthSupertestSuite() {
     });
 
     // 21k. Verify session revocation and audit logging
-    rateLimitService.clear();
+    await rateLimitService.clear();
     await request(app.getHttpServer()).post('/auth/forgot-password').send({ identifier: email1 });
     const revokeMsg = mockDeliveryAdapter.getLastMessage();
     const revokeToken = new URL(revokeMsg!.link!).searchParams.get('token')!;
