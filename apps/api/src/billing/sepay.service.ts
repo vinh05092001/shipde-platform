@@ -27,8 +27,8 @@ export class SepayService {
   constructor(@Inject(PrismaService) private readonly db: PrismaService) {}
 
   async receive(body: Payload | null) {
-    if (!body || !['in', 'out'].includes(String(body.transferType))) return invalid();
-    if (body.transferType === 'out') return;
+    if (body?.transferType === 'out') return;
+    if (body?.transferType !== 'in') return invalid();
     if (
       !Number.isSafeInteger(body.id) ||
       Number(body.id) < 1 ||

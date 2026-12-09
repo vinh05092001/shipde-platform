@@ -76,6 +76,8 @@ test('an unknown code is stored unmatched and an outgoing transfer is ignored', 
   assert.equal(lookups.length, 1);
   await deliver({ transferType: 'out', content: 'SDZZZZZZZZ' }, tx);
   assert.equal(stored.length, 1);
+  await assert.rejects(deliver({ transferType: ['out'], content: '' }, tx), { status: 400 });
+  assert.equal(stored.length, 1);
 });
 
 test('expiry sweep moves ACTIVE to GRACE at period end and to EXPIRED after the grace days', async () => {
