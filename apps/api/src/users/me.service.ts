@@ -1,5 +1,6 @@
 import { Injectable, HttpStatus, Inject, Optional, Logger } from '@nestjs/common';
 import { createHash, randomBytes, randomInt } from 'node:crypto';
+import type { Prisma } from '@prisma/client';
 import type { IVerificationDeliveryAdapter } from '@shipde/contracts';
 import { PrismaService } from '../prisma/prisma.service';
 import { CanonicalApiException } from '../auth/auth.service';
@@ -333,6 +334,7 @@ export class MeService {
 
     const updatedUser = await this.prisma.$transaction(async (tx) => {
       if (phoneChanged) {
+        await this.lockPhoneState(tx, user, false);
         // Codes already issued for the old number must not verify or sign in anymore.
         await tx.verificationToken.updateMany({
           where: { user_id: userId, channel: 'phone', consumed_at: null },
@@ -506,6 +508,7 @@ export class MeService {
 
     const phone = user.phone;
     const issued = await this.prisma.$transaction(async (tx) => {
+      await this.lockPhoneState(tx, user, true);
       await tx.verificationToken.updateMany({
         where: {
           user_id: userId,
@@ -640,6 +643,7 @@ export class MeService {
 
     const verifiedAt = new Date();
     await this.prisma.$transaction(async (tx) => {
+      await this.lockPhoneState(tx, user, true);
       const consumed = await tx.verificationToken.updateMany({
         where: {
           id: tokenRecord.id,
@@ -740,7 +744,37 @@ export class MeService {
     await this.rateLimitService.resetOtpAttempts(limiterKey);
   }
 
-  private async createPhoneVerificationToken(tx: any, userId: string, phone: string) {
+  /** Serialize profile and registration verification against the owning user before token writes. */
+  private async lockPhoneState(
+    tx: Prisma.TransactionClient,
+    user: { id: string; merchant_id: string | null; phone: string | null },
+    requireUnverified: boolean
+  ) {
+    const [locked] = await tx.$queryRaw<{ phone: string | null; phone_verified_at: Date | null }[]>`
+      SELECT phone, phone_verified_at FROM users
+      WHERE id = ${user.id}::uuid AND merchant_id IS NOT DISTINCT FROM ${user.merchant_id}::uuid
+      FOR NO KEY UPDATE`;
+    if (!locked || locked.phone !== user.phone) {
+      throw new CanonicalApiException(
+        HttpStatus.CONFLICT,
+        'PHONE_CHANGED',
+        'Số điện thoại đã thay đổi. Vui lòng yêu cầu mã mới.'
+      );
+    }
+    if (requireUnverified && locked.phone_verified_at) {
+      throw new CanonicalApiException(
+        HttpStatus.CONFLICT,
+        'PHONE_ALREADY_VERIFIED',
+        'Số điện thoại đã được xác minh'
+      );
+    }
+  }
+
+  private async createPhoneVerificationToken(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    phone: string
+  ) {
     const otp = randomInt(100000, 1000000).toString();
     const token = randomBytes(16).toString('hex');
     await tx.verificationToken.create({

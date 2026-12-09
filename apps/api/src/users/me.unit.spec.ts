@@ -19,6 +19,7 @@ function createMockPrismaService() {
   const merchants: any[] = [];
   const sessions: any[] = [];
   const tokens: any[] = [];
+  const phoneMutationOrder: string[] = [];
 
   const matchesWhere = (row: any, where: any) =>
     Object.entries(where || {}).every(([key, cond]: [string, any]) => {
@@ -31,6 +32,10 @@ function createMockPrismaService() {
     });
 
   const mockTx = {
+    $queryRaw: async (_query: TemplateStringsArray, userId: string, merchantId: string | null) => {
+      phoneMutationOrder.push('user-lock');
+      return users.filter((user) => user.id === userId && user.merchant_id === merchantId);
+    },
     verificationToken: {
       create: async ({ data }: any) => {
         const row = {
@@ -43,6 +48,7 @@ function createMockPrismaService() {
         return row;
       },
       updateMany: async ({ where, data }: any) => {
+        phoneMutationOrder.push('token-update');
         const rows = tokens.filter((t) => matchesWhere(t, where));
         rows.forEach((t) => Object.assign(t, data));
         return { count: rows.length };
@@ -113,6 +119,7 @@ function createMockPrismaService() {
     },
     sessions,
     tokens,
+    phoneMutationOrder,
     verificationToken: {
       ...mockTx.verificationToken,
       findFirst: async ({ where }: any) =>
@@ -557,6 +564,25 @@ describe('MeService Unit Tests (FEAT-PRO-01)', () => {
       );
     });
 
+    it('locks the current user before changing, resending, or claiming phone codes', async () => {
+      await meService.updateMe(
+        TEST_USER_ID,
+        { phone: '0933445566', current_password: CURRENT_PASSWORD },
+        '127.0.0.1',
+        'c'
+      );
+      await meService.requestPhoneVerification(TEST_USER_ID, '127.0.0.1', 'c');
+      await meService.verifyMyPhone(TEST_USER_ID, { otp: sentMessages[1].otp }, '127.0.0.1', 'c');
+
+      assert.deepStrictEqual(mockPrisma.phoneMutationOrder, [
+        'user-lock',
+        'token-update',
+        'user-lock',
+        'token-update',
+        'user-lock',
+        'token-update',
+      ]);
+    });
     it('resends a code only for an unverified number and voids the previous one', async () => {
       await assert.rejects(
         meService.requestPhoneVerification(TEST_USER_ID, '127.0.0.1', 'c'),
