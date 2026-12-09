@@ -15,7 +15,7 @@ import {
   buildNotificationOutboxKey,
 } from '@shipde/contracts';
 import { OutboxStatusEnum } from '@prisma/client';
-import type { Merchant, Prisma, User } from '@prisma/client';
+import type { Merchant, Prisma } from '@prisma/client';
 import {
   Injectable,
   Inject,
@@ -34,6 +34,7 @@ import type { IVerificationDeliveryAdapter, VerificationMessage } from '@shipde/
 import { formatStructuredLog, type AppConfig } from '@shipde/config';
 import { APP_CONFIG } from '../config.token';
 import { RoleEnum } from '@prisma/client';
+import { enrollmentRequiredMessage, lockMfaEnrollmentPolicy } from './mfa-enrollment-policy';
 import { AdminCreateShopDto, AdminListShopsQuery, AdminCreatedShopResult } from './admin-shops.dto';
 
 export type { AdminCreateShopDto, AdminListShopsQuery, AdminCreatedShopResult };
@@ -119,6 +120,24 @@ export interface LoginOtpVerifyDto {
   identifier: string;
   otp: string;
 }
+
+type LoginSessionUser = {
+  id: string;
+  merchant_id: string | null;
+  full_name: string;
+  email: string | null;
+  phone: string | null;
+  role: RoleEnum;
+  status: string;
+  email_verified_at: Date | null;
+  phone_verified_at: Date | null;
+  created_at: Date;
+};
+
+/** The shop row comes only from the in-transaction lock, never from an unlocked user read. */
+type LockedLoginSessionUser = LoginSessionUser & { merchant: LoginMerchant | null };
+
+type LoginPrimary = { method: 'PASSWORD'; verifiedHash: string } | { method: 'OTP' };
 
 /** Max failed OTP verify attempts per identifier before the token is consumed (BR-AUTH-12). */
 const OTP_MAX_VERIFY_ATTEMPTS = 5;
@@ -1831,18 +1850,13 @@ export class AuthService {
 
     await this.rateLimitService.resetOtpAttempts(normalized.stored);
 
-    // FEAT-AUTH-05: Check MFA factor enrollment (AC-AUTH-05-06, AC-AUTH-05-12)
-    const otpUser = tokenRecord.user;
-    const activeFactor = await this.findActiveMfaFactor(otpUser);
-    if (activeFactor) {
-      return this.issueMfaLoginChallenge(otpUser, activeFactor.id, correlationId, {
-        method: 'OTP',
-      });
-    }
-    // OWNER and PLATFORM_ADMIN never get a session without MFA (AC-AUTH-05-12).
-    if (isMfaRequiredRole(otpUser.role)) this.throwMfaEnrollmentRequired(otpUser);
-
-    return this.createPrimaryLoginSession(otpUser, 'OTP', false, clientIp, correlationId);
+    return this.completePrimaryLogin(
+      tokenRecord.user,
+      { method: 'OTP' },
+      false,
+      clientIp,
+      correlationId
+    );
   }
 
   /**
@@ -1977,20 +1991,9 @@ export class AuthService {
     // Success resets the identifier failure counter only (the IP counter is not reset, CD-9)
     await this.rateLimitService.resetLoginIdentifierFailures(normalized.stored);
 
-    // FEAT-AUTH-05: Check MFA factor enrollment (AC-AUTH-05-05, AC-AUTH-05-12)
-    const activeFactor = await this.findActiveMfaFactor(user);
-    if (activeFactor) {
-      return this.issueMfaLoginChallenge(user, activeFactor.id, correlationId, {
-        method: 'PASSWORD',
-        verifiedHash: user.password_hash,
-      });
-    }
-    // OWNER and PLATFORM_ADMIN never get a session without MFA (AC-AUTH-05-12).
-    if (isMfaRequiredRole(user.role)) this.throwMfaEnrollmentRequired(user);
-
-    return this.createPrimaryLoginSession(
+    return this.completePrimaryLogin(
       user,
-      'PASSWORD',
+      { method: 'PASSWORD', verifiedHash: user.password_hash },
       dto.remember_device === true,
       clientIp,
       correlationId
@@ -2003,46 +2006,6 @@ export class AuthService {
       SELECT id, name, code, status, lifecycle_state, created_at FROM merchants
       WHERE id = ${merchantId}::uuid FOR SHARE`;
     return merchant ?? null;
-  }
-
-  private createPrimaryLoginSession(
-    user: User,
-    method: 'OTP' | 'PASSWORD',
-    rememberDevice: boolean,
-    clientIp: string,
-    correlationId: string
-  ) {
-    return this.prisma.$transaction(async (tx) => {
-      // Closure and credential changes serialize with session issuance in merchant → user order.
-      const merchant = await this.lockLoginMerchant(tx, user.merchant_id);
-      const [locked] = await tx.$queryRaw<{ password_hash: string | null; status: string }[]>`
-        SELECT password_hash, status FROM users WHERE id = ${user.id}::uuid
-        AND merchant_id IS NOT DISTINCT FROM ${user.merchant_id}::uuid AND role = ${user.role}::"RoleEnum" FOR UPDATE`;
-      if (
-        (user.merchant_id !== null && !merchant) ||
-        !locked ||
-        locked.status !== user.status ||
-        (method === 'PASSWORD' && locked.password_hash !== user.password_hash)
-      ) {
-        throw new CanonicalApiException(
-          HttpStatus.UNAUTHORIZED,
-          'INVALID_CREDENTIALS',
-          'Email/số điện thoại hoặc mật khẩu không chính xác',
-          false,
-          'Vui lòng thử lại hoặc đặt lại mật khẩu nếu bạn đã quên'
-        );
-      }
-      return this.createLoginSessionAndResponse(
-        { ...user, merchant },
-        rememberDevice,
-        clientIp,
-        correlationId,
-        method === 'OTP' ? 'AUTH_LOGIN_OTP_SUCCESS' : 'AUTH_LOGIN_SUCCESS',
-        'PASSWORD',
-        null,
-        tx
-      );
-    });
   }
 
   /**
@@ -2242,12 +2205,69 @@ export class AuthService {
     return { phone, stored: phone };
   }
 
+  private async completePrimaryLogin(
+    user: LoginSessionUser,
+    primary: LoginPrimary,
+    rememberDevice: boolean,
+    clientIp: string,
+    correlationId: string
+  ) {
+    const activeFactor = await this.findActiveMfaFactor(user);
+    if (activeFactor) {
+      return this.issueMfaLoginChallenge(user, activeFactor.id, correlationId, primary);
+    }
+    if (isMfaRequiredRole(user.role)) this.throwMfaEnrollmentRequired(user);
+
+    return this.prisma.$transaction(async (tx) => {
+      // Shop lifecycle (FEAT-ADM-05) and shop MFA policy (FEAT-ADM-07) writes serialize on the
+      // shop row, so it is locked FOR SHARE first; the policy read re-takes the same shop lock
+      // and then locks the user FOR UPDATE, which preserves the password-reset boundary until
+      // the session and its audit row commit. Order is always merchant -> user.
+      const merchant = await this.lockLoginMerchant(tx, user.merchant_id);
+      const policy = await lockMfaEnrollmentPolicy(tx, user);
+      if (
+        (user.merchant_id !== null && !merchant) ||
+        !policy ||
+        policy.status !== user.status ||
+        (primary.method === 'PASSWORD' && policy.password_hash !== primary.verifiedHash)
+      ) {
+        throw new CanonicalApiException(
+          HttpStatus.UNAUTHORIZED,
+          'INVALID_CREDENTIALS',
+          'Email/số điện thoại hoặc mật khẩu không chính xác',
+          false,
+          'Vui lòng thử lại hoặc đặt lại mật khẩu nếu bạn đã quên'
+        );
+      }
+
+      const newlyActiveFactor = await this.findActiveMfaFactor(user, tx);
+      if (newlyActiveFactor) {
+        return this.issueMfaLoginChallenge(user, newlyActiveFactor.id, correlationId, primary, tx);
+      }
+      if (policy.require_mfa_all_staff || policy.mfa_enrollment_required_at) {
+        this.throwMfaEnrollmentRequired(user);
+      }
+
+      return this.createLoginSessionAndResponse(
+        // The locked row carries lifecycle_state for the FEAT-ADM-05 CLOSED check.
+        { ...user, merchant },
+        rememberDevice,
+        clientIp,
+        correlationId,
+        primary.method === 'PASSWORD' ? 'AUTH_LOGIN_SUCCESS' : 'AUTH_LOGIN_OTP_SUCCESS',
+        'PASSWORD',
+        null,
+        tx
+      );
+    });
+  }
+
   /**
    * Creates the device session row, signs the access token, audits and returns the
    * canonical AUTHENTICATED response (CD-1..2).
    */
   private async createLoginSessionAndResponse(
-    user: User & { merchant: LoginMerchant | null },
+    user: LockedLoginSessionUser,
     rememberDevice: boolean,
     clientIp: string,
     correlationId: string,
@@ -2527,8 +2547,11 @@ export class AuthService {
   }
 
   /** A shop user's factor carries the shop; a shopless PLATFORM_ADMIN's factor carries none. */
-  private findActiveMfaFactor(user: { id: string; merchant_id: string | null }) {
-    return this.prisma.mfaFactor.findFirst({
+  private findActiveMfaFactor(
+    user: { id: string; merchant_id: string | null },
+    tx?: Prisma.TransactionClient
+  ) {
+    return (tx ?? this.prisma).mfaFactor.findFirst({
       where: { user_id: user.id, merchant_id: user.merchant_id ?? null, status: 'ACTIVE' },
       select: { id: true },
     });
@@ -2560,7 +2583,7 @@ export class AuthService {
       'MFA_ENROLLMENT_REQUIRED',
       user.role === RoleEnum.PLATFORM_ADMIN
         ? 'Tài khoản Quản trị viên nền tảng bắt buộc phải hoàn thành thiết lập xác thực hai yếu tố (MFA)'
-        : 'Tài khoản Chủ shop (Owner) bắt buộc phải hoàn thành thiết lập xác thực hai yếu tố (MFA)',
+        : enrollmentRequiredMessage(user.role),
       false,
       'Vui lòng hoàn thành thiết lập MFA bằng mã token được cấp',
       undefined,
@@ -2590,7 +2613,8 @@ export class AuthService {
     user: { id: string; merchant_id: string | null },
     factorId: string,
     correlationId: string,
-    primary: { method: 'PASSWORD'; verifiedHash: string } | { method: 'OTP' }
+    primary: LoginPrimary,
+    existingTx?: Prisma.TransactionClient
   ) {
     const rawChallenge = 'mfa_ch_' + randomBytes(32).toString('hex');
     const challengeTtlSeconds = 300;
@@ -2602,7 +2626,7 @@ export class AuthService {
     );
     const merchantId = user.merchant_id ?? null;
     const scope = { user_id: user.id, merchant_id: merchantId };
-    await this.prisma.$transaction(async (tx) => {
+    const issue = async (tx: Prisma.TransactionClient) => {
       // Serialize challenge creation with suspension and reset, which invalidate under this lock.
       if (!(await this.lockActiveMfaUser(tx, user.id, merchantId))) throw unavailable;
       if (primary.method === 'PASSWORD') {
@@ -2623,7 +2647,10 @@ export class AuthService {
           correlation_id: storedCorrelationId,
         },
       });
-    });
+    };
+    if (existingTx) await issue(existingTx);
+    else await this.prisma.$transaction(issue);
+
     return {
       data: {
         status: 'MFA_REQUIRED' as const,
