@@ -8,8 +8,8 @@ import {
 
 /** The admin adjustment route as Express matches it: case-insensitive, optional trailing slash. */
 const ADJUST_PATH = /^\/api\/v1\/admin\/shops\/[^/]+\/billing\/adjustments\/?$/i;
-/** Three short fields and a note of at most 500 characters (UTF-8, up to 3 bytes each) fit (D15). */
-export const ADJUSTMENT_BODY_LIMIT = 2048;
+/** Three short fields and a note of at most 500 code points (UTF-8, up to 4 bytes each) fit (D15). */
+export const ADJUSTMENT_BODY_LIMIT = 4096;
 
 /**
  * FEAT-BIL-02 D15, registered in `applyBodyParsers` before the global JSON parser: a caller that

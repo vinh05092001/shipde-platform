@@ -271,6 +271,8 @@ test('AC-BIL-02-09 closed body fields are named without echo; malformed or large
     'Support excerpt: api_key=fixture-value-0001',
     'Shop sent password: hunter2hunter2 by mistake',
     'Carrier link postgresql://u:p@db.internal:5432/x reviewed',
+    // Review cb1b P1: a quoted JSON field must also be caught.
+    'Pasted config {"password": "hunter2hunter2"} from the shop',
   ]) {
     assert.deepEqual(
       fields(() => adjustmentInput({ ...waive, note }, KEY)),
@@ -323,4 +325,14 @@ test('AC-BIL-02-09 closed body fields are named without echo; malformed or large
     413,
     'PAYLOAD_TOO_LARGE'
   );
+});
+
+test('Review cb1b P2: a 500-code-point note of four-byte characters fits the body limit', () => {
+  const body = JSON.stringify({
+    kind: 'WAIVE',
+    reason: 'DUPLICATE_CHARGE',
+    idempotency_key: '00000000-0000-4000-8000-000000000000',
+    note: '😀'.repeat(500),
+  });
+  assert.ok(Buffer.byteLength(body, 'utf8') <= ADJUSTMENT_BODY_LIMIT);
 });
