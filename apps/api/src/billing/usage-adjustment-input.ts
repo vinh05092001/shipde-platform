@@ -3,17 +3,26 @@ import { CanonicalApiException } from '../auth/auth.service';
 import { isUuid } from '../orders/order-input';
 import { ADJUSTMENT_UNITS } from './usage-ledger';
 
-/** D10: the reasons a shop may give; GOODWILL is a Ship Dễ concession, refused here. */
-export const SHOP_ADJUSTMENT_REASONS = ['AUDIT_REVERSED', 'DUPLICATE_WAYBILL', 'CORRECTION'];
+/**
+ * D10 (review-0912 P1-4): only a platform admin adjusts, so every reason is open to it, including
+ * GOODWILL, the Ship Dễ concession.
+ */
+export const ADJUSTMENT_REASONS = ['AUDIT_REVERSED', 'DUPLICATE_WAYBILL', 'CORRECTION', 'GOODWILL'];
 /** D12: 16–128 printable ASCII characters without space. */
 const KEY = /^[\x21-\x7e]{16,128}$/;
-const FIELDS = new Set(['billable_event_id', 'kind', 'reason_code']);
+const FIELDS = new Set(['billable_event_id', 'kind', 'reason_code', 'note']);
+/** P1-4: the operator's explanation, kept on the audit row: 10–500 characters, no control characters. */
+export const NOTE_MIN = 10;
+export const NOTE_MAX = 500;
+const hasControl = (text: string) =>
+  [...text].some((c) => c.charCodeAt(0) < 0x20 || c.charCodeAt(0) === 0x7f);
 
 export type AdjustmentKind = 'WAIVER' | 'REINSTATEMENT';
 export interface AdjustmentInput {
   billable_event_id: string;
   kind: AdjustmentKind;
   reason_code: string;
+  note: string;
   key: string;
 }
 
@@ -37,8 +46,8 @@ function check(record: Record<string, unknown>, field: string, ok: boolean, fiel
 }
 
 /**
- * D9/D10/D12: the closed body `{ billable_event_id, kind, reason_code }` and the Idempotency-Key
- * header, validated together after authorization so every bad field is named at once.
+ * D9/D10/D12: the closed body `{ billable_event_id, kind, reason_code, note }` and the
+ * Idempotency-Key header, validated together after authorization so every bad field is named at once.
  */
 export function adjustmentInput(body: unknown, key: unknown): AdjustmentInput {
   const fields: Field[] = [];
@@ -52,13 +61,20 @@ export function adjustmentInput(body: unknown, key: unknown): AdjustmentInput {
   const record = body as Record<string, unknown>;
   for (const name of Object.keys(record))
     if (!FIELDS.has(name)) fields.push({ field: 'body', code: 'UNKNOWN_FIELD' });
-  const { billable_event_id: id, kind, reason_code: reason } = record;
+  const { billable_event_id: id, kind, reason_code: reason, note } = record;
   check(record, 'billable_event_id', isUuid(id), fields);
   check(record, 'kind', typeof kind === 'string' && Object.hasOwn(ADJUSTMENT_UNITS, kind), fields);
   check(
     record,
     'reason_code',
-    typeof reason === 'string' && SHOP_ADJUSTMENT_REASONS.includes(reason),
+    typeof reason === 'string' && ADJUSTMENT_REASONS.includes(reason),
+    fields
+  );
+  const text = typeof note === 'string' ? note.trim() : '';
+  check(
+    record,
+    'note',
+    text.length >= NOTE_MIN && text.length <= NOTE_MAX && !hasControl(text),
     fields
   );
   if (fields.length) invalid(fields);
@@ -66,14 +82,17 @@ export function adjustmentInput(body: unknown, key: unknown): AdjustmentInput {
     billable_event_id: (id as string).toLowerCase(),
     kind: kind as AdjustmentKind,
     reason_code: reason as string,
+    note: text,
     key: key as string,
   };
 }
 
 /** D12: what the key is bound to; the same key for another request is IDEMPOTENCY_CONFLICT. */
 export function adjustmentRequestHash(input: Omit<AdjustmentInput, 'key'>): string {
+  // v2 binds the note too; the length prefix keeps the free text from forging another field.
+  const head = `${input.billable_event_id}:${input.kind}:${input.reason_code}`;
   return createHash('sha256')
-    .update(`billing-adjustment:v1:${input.billable_event_id}:${input.kind}:${input.reason_code}`)
+    .update(`billing-adjustment:v2:${head}:${input.note.length}:${input.note}`)
     .digest('hex');
 }
 

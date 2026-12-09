@@ -1,6 +1,5 @@
 import type {
   BillingAdjustment,
-  BillingAdjustmentRequest,
   UsagePriceVersion,
   UsageStatement,
   UsageStatementLine,
@@ -46,51 +45,6 @@ export function usageErrorMessage(kind: UsageStatementFailureKind): string {
   }
 }
 
-export type AdjustmentFailureKind =
-  | 'session'
-  | 'stale-session'
-  | 'forbidden'
-  | 'not-found'
-  | 'invalid-transition'
-  | 'idempotency-conflict'
-  | 'validation'
-  | 'unavailable'
-  | 'invalid';
-
-export class BillingAdjustmentError extends Error {
-  readonly kind: AdjustmentFailureKind;
-  readonly correlationId: string | null;
-
-  constructor(kind: AdjustmentFailureKind, correlationId: string | null) {
-    super(adjustmentErrorMessage(kind));
-    this.name = 'BillingAdjustmentError';
-    this.kind = kind;
-    this.correlationId = correlationId;
-  }
-}
-
-export function adjustmentErrorMessage(kind: AdjustmentFailureKind): string {
-  switch (kind) {
-    case 'session':
-    case 'stale-session':
-      return 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.';
-    case 'forbidden':
-      return 'Bạn không có quyền điều chỉnh phí sử dụng của toàn cửa hàng.';
-    case 'not-found':
-      return 'Không tìm thấy khoản tính phí tương ứng trong cửa hàng của bạn.';
-    case 'invalid-transition':
-      return 'Không thể thực hiện điều chỉnh này: khoản phí đã được miễn giảm hoặc chưa từng bị miễn giảm.';
-    case 'idempotency-conflict':
-      return 'Yêu cầu điều chỉnh bị xung đột khóa chống trùng lặp với nội dung khác.';
-    case 'validation':
-      return 'Thông tin điều chỉnh không hợp lệ. Vui lòng kiểm tra loại điều chỉnh và lý do.';
-    case 'unavailable':
-      return 'Máy chủ tạm thời bận. Giữ nguyên biểu mẫu và bấm thử lại.';
-    case 'invalid':
-      return 'Phản hồi điều chỉnh phí từ máy chủ không hợp lệ.';
-  }
-}
-
 const PERIOD_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
 
@@ -131,11 +85,6 @@ const asNullableInt = (v: unknown): number | null | undefined => {
 const readCorrelationId = (body: unknown): string | null =>
   isObject(body) && isObject(body.meta) && typeof body.meta.correlation_id === 'string'
     ? body.meta.correlation_id || null
-    : null;
-
-const readErrorCode = (body: unknown): string | null =>
-  isObject(body) && isObject(body.error) && typeof body.error.code === 'string'
-    ? body.error.code
     : null;
 
 const LINE_KINDS = new Set<UsageStatementLine['kind']>(['CHARGE', 'WAIVER', 'REINSTATEMENT']);
@@ -469,72 +418,6 @@ export async function fetchUsageStatement(
     page,
     pageSize,
     total,
-    correlationId,
-  };
-}
-
-export interface SubmitAdjustmentResult {
-  adjustment: BillingAdjustment;
-  replayed: boolean;
-  correlationId: string | null;
-}
-
-export async function submitBillingAdjustment(
-  token: string,
-  input: BillingAdjustmentRequest,
-  idempotencyKey: string,
-  signal: AbortSignal
-): Promise<SubmitAdjustmentResult> {
-  if (storedSessionToken() !== token) {
-    throw new BillingAdjustmentError('stale-session', null);
-  }
-  const reqId = clientRequestId();
-  let response: Response;
-  try {
-    response = await fetch(`${API_BASE}/api/v1/billing/adjustments`, {
-      method: 'POST',
-      cache: 'no-store',
-      signal,
-      headers: {
-        Authorization: `Bearer ${token}`,
-        Accept: 'application/json',
-        'Content-Type': 'application/json',
-        'Idempotency-Key': idempotencyKey,
-        'X-Correlation-Id': reqId,
-      },
-      body: JSON.stringify(input),
-    });
-  } catch {
-    throw new BillingAdjustmentError('unavailable', reqId);
-  }
-
-  const body = await readJsonSafe(response);
-  const correlationId =
-    readCorrelationId(body) ?? response.headers.get('x-correlation-id') ?? reqId;
-
-  if (response.status === 401) throw new BillingAdjustmentError('session', correlationId);
-  if (response.status === 403) throw new BillingAdjustmentError('forbidden', correlationId);
-  if (response.status === 404) throw new BillingAdjustmentError('not-found', correlationId);
-  if (response.status === 409) {
-    const code = readErrorCode(body);
-    if (code === 'IDEMPOTENCY_CONFLICT') {
-      throw new BillingAdjustmentError('idempotency-conflict', correlationId);
-    }
-    throw new BillingAdjustmentError('invalid-transition', correlationId);
-  }
-  if (response.status === 400 || response.status === 413) {
-    throw new BillingAdjustmentError('validation', correlationId);
-  }
-  if (response.status !== 200 && response.status !== 201) {
-    throw new BillingAdjustmentError('unavailable', correlationId);
-  }
-
-  const adjustment = isObject(body) ? decodeBillingAdjustment(body.data) : null;
-  if (!adjustment) throw new BillingAdjustmentError('invalid', correlationId);
-
-  return {
-    adjustment,
-    replayed: response.status === 200,
     correlationId,
   };
 }
