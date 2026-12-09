@@ -179,6 +179,7 @@ export function AdminNewShopView({
           </motion.section>
         ) : (
           <form
+            noValidate
             onSubmit={onSubmit}
             aria-busy={isSubmitting}
             className="modern-card space-y-4 rounded-xl p-5 sm:p-6"

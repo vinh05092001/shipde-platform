@@ -24,8 +24,12 @@ function statusName(status: string) {
       return 'Đang hoạt động';
     case 'inactive':
       return 'Ngừng hoạt động';
+    case 'restricted':
+      return 'Hạn chế';
     case 'suspended':
-      return 'Tạm ngưng';
+      return 'Tạm khóa';
+    case 'closed':
+      return 'Đã đóng';
     default:
       return status;
   }

@@ -110,10 +110,10 @@ export function validateShopForm(
   return errors;
 }
 
-export type ShopStatusFilter = 'all' | 'active' | 'suspended';
+export type ShopStatusFilter = 'all' | 'active' | 'restricted' | 'suspended' | 'closed';
 export type ShopPeriodFilter = 'all' | '7d' | '30d';
 
-const STATUS_FILTERS: ShopStatusFilter[] = ['all', 'active', 'suspended'];
+const STATUS_FILTERS: ShopStatusFilter[] = ['all', 'active', 'restricted', 'suspended', 'closed'];
 const PERIOD_FILTERS: Record<ShopPeriodFilter, string> = {
   all: 'Mọi lúc',
   '7d': '7 ngày',
@@ -123,7 +123,9 @@ const PERIOD_DAYS: Record<ShopPeriodFilter, number> = { all: 0, '7d': 7, '30d': 
 const STATUS_TILE: Record<ShopStatusFilter, string> = {
   all: 'Tổng',
   active: 'Hoạt động',
+  restricted: 'Hạn chế',
   suspended: 'Tạm khóa',
+  closed: 'Đã đóng',
 };
 
 function statusBadge(status: string): { label: string; tone: string } {
@@ -133,7 +135,7 @@ function statusBadge(status: string): { label: string; tone: string } {
 }
 
 export function parseStatusFilter(value: string | null): ShopStatusFilter {
-  return value === 'active' || value === 'suspended' ? value : 'all';
+  return STATUS_FILTERS.includes(value as ShopStatusFilter) ? (value as ShopStatusFilter) : 'all';
 }
 
 export function parsePeriodFilter(value: string | null): ShopPeriodFilter {
@@ -150,7 +152,8 @@ export function filterShops(
   const since = period === 'all' ? null : now - PERIOD_DAYS[period] * 86_400_000;
   return shops.filter(
     (s) =>
-      (status === 'all' || s.status === status) &&
+      (status === 'all' ||
+        (stateOf(s.lifecycle_state, s.status)?.toLowerCase() ?? s.status) === status) &&
       (since === null || new Date(s.created_at).getTime() >= since)
   );
 }
@@ -297,7 +300,11 @@ export function AdminShopsView({
         </Link>
       </header>
 
-      <div className="grid grid-cols-3 gap-3" role="group" aria-label="Lọc theo trạng thái">
+      <div
+        className="grid grid-cols-2 gap-3 sm:grid-cols-5"
+        role="group"
+        aria-label="Lọc theo trạng thái"
+      >
         {STATUS_FILTERS.map((s) => (
           <button
             key={s}

@@ -14,6 +14,7 @@ import {
   type ServiceabilityAvailability,
   ServiceabilityError,
   type ServiceabilityFailureKind,
+  type ServiceabilityFieldError,
   type ServiceabilityFormDraft,
   type ServiceabilityReasonCode,
   type ServiceabilityResultData,
@@ -92,9 +93,36 @@ interface Feedback {
   tone: 'warn' | 'error';
   message: string;
   correlationId: string | null;
+  /** Server-side field errors (400): shown as a validation error, not an access warning. */
+  fields?: ServiceabilityFieldError[];
 }
 
 type DraftField = keyof ServiceabilityFormDraft;
+
+const FIELD_LABELS: Record<DraftField, string> = {
+  originProvince: 'Mã tỉnh/TP điểm gửi',
+  originDistrict: 'Mã quận/huyện điểm gửi',
+  originWard: 'Mã phường/xã điểm gửi',
+  destProvince: 'Mã tỉnh/TP điểm nhận',
+  destDistrict: 'Mã quận/huyện điểm nhận',
+  destWard: 'Mã phường/xã điểm nhận',
+  weightG: 'Khối lượng',
+  lengthCm: 'Chiều dài',
+  widthCm: 'Chiều rộng',
+  heightCm: 'Chiều cao',
+  codVnd: 'Tiền thu hộ COD',
+  goods: 'Nhóm hàng hóa',
+};
+
+const FIELD_CODE_LABELS: Record<string, string> = {
+  NOT_FOUND: 'không có trong danh mục địa chính',
+  INVALID: 'không thuộc đơn vị hành chính cấp trên',
+  OUT_OF_RANGE: 'nằm ngoài giới hạn cho phép',
+  REQUIRED: 'là bắt buộc',
+};
+
+const fieldErrorText = (e: ServiceabilityFieldError) =>
+  `${FIELD_LABELS[e.field]} ${FIELD_CODE_LABELS[e.code] ?? 'không hợp lệ'}.`;
 
 const FIELD_IDS: Record<DraftField, string> = {
   originProvince: 'origin-province',
@@ -111,6 +139,7 @@ const FIELD_IDS: Record<DraftField, string> = {
   goods: `goods-${GOODS_CATEGORIES[0]}`,
 };
 const ERROR_ID = 'serviceability-form-error';
+const SERVER_ERROR_ID = 'serviceability-server-error';
 
 export function ServiceabilityPanel({
   token,
@@ -133,11 +162,21 @@ export function ServiceabilityPanel({
   const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => () => abortRef.current?.abort(), []);
+  // Inputs are disabled while submitting; focus the first server-rejected field once re-enabled.
+  const firstServerField = submitting ? undefined : feedback?.fields?.[0]?.field;
+  useEffect(() => {
+    if (firstServerField) document.getElementById(FIELD_IDS[firstServerField])?.focus();
+  }, [firstServerField]);
 
   const built = buildServiceabilityInput(draft);
   const invalid = attempted && !built.ok ? built.fields : [];
+  const serverInvalid = feedback?.fields?.map((f) => f.field) ?? [];
   const markProps = (key: DraftField) =>
-    invalid.includes(key) ? ({ 'aria-invalid': true, 'aria-describedby': ERROR_ID } as const) : {};
+    invalid.includes(key)
+      ? ({ 'aria-invalid': true, 'aria-describedby': ERROR_ID } as const)
+      : serverInvalid.includes(key)
+        ? ({ 'aria-invalid': true, 'aria-describedby': SERVER_ERROR_ID } as const)
+        : {};
 
   function toggleGoods(category: GoodsCategory) {
     setDraft((prev) => {
@@ -187,6 +226,15 @@ export function ServiceabilityPanel({
           : new ServiceabilityError('unavailable', null);
       const warnKinds: ServiceabilityFailureKind[] = ['forbidden', 'validation'];
       setOutput(null);
+      if (err.kind === 'validation' && err.fields.length > 0) {
+        setFeedback({
+          tone: 'error',
+          message: 'Thông tin kiểm tra chưa hợp lệ. Vui lòng sửa các trường được đánh dấu.',
+          correlationId: err.correlationId,
+          fields: err.fields,
+        });
+        return;
+      }
       setFeedback({
         tone: warnKinds.includes(err.kind) ? 'warn' : 'error',
         message: err.message,
@@ -214,6 +262,7 @@ export function ServiceabilityPanel({
     <div className="space-y-6">
       {feedback && (
         <section
+          id={feedback.fields ? SERVER_ERROR_ID : undefined}
           role="alert"
           data-testid={`serviceability-feedback-${feedback.tone}`}
           className={
@@ -235,6 +284,13 @@ export function ServiceabilityPanel({
           )}
           <div className="space-y-1">
             <p className="font-semibold">{feedback.message}</p>
+            {feedback.fields && (
+              <ul className="list-disc pl-4">
+                {feedback.fields.map((f) => (
+                  <li key={`${f.field}-${f.code}`}>{fieldErrorText(f)}</li>
+                ))}
+              </ul>
+            )}
             <CorrelationId value={feedback.correlationId} />
           </div>
         </section>

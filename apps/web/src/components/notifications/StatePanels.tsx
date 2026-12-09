@@ -41,7 +41,7 @@ export function SignInPanel({ onSignIn }: { onSignIn?: () => void }) {
       <Lock aria-hidden="true" className="mx-auto h-8 w-8 text-(--status-warn-text)" />
       <h2 className="font-semibold">Bạn cần đăng nhập lại</h2>
       <p className="text-sm text-(--text-secondary)">
-        Phiên đăng nhập không còn hiệu lực. Nội dung thông báo đã được ẩn.
+        Bạn chưa đăng nhập hoặc phiên đã hết hạn. Đăng nhập để tiếp tục.
       </p>
       <Link href="/" className="btn-primary" onClick={onSignIn}>
         Đăng nhập

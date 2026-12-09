@@ -48,8 +48,13 @@ export function ReturnScanPanel({
   const scannedAtRef = useRef<string | null>(null);
   const submittingRef = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => () => abortRef.current?.abort(), []);
+  // Handheld scanners type into the focused field: focus on load and after every scan.
+  useEffect(() => {
+    if (!submitting) inputRef.current?.focus();
+  }, [submitting]);
 
   const normalized = normalizeWaybillInput(waybillRaw);
   const canSubmit = !submitting && normalized !== null;
@@ -203,6 +208,7 @@ export function ReturnScanPanel({
               Mã vận đơn hoàn
             </label>
             <input
+              ref={inputRef}
               id="return-scan-waybill"
               type="text"
               value={waybillRaw}

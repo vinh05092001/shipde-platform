@@ -22,7 +22,10 @@ export type SourceOrderImportApiResult<T> =
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 const SHA256_RE = /^[a-f0-9]{64}$/;
 
-const TEMPLATE_FIELDS = new Set<string>([
+/** Template v1 columns the server refuses a file without (MISSING_COLUMN). */
+export const REQUIRED_SOURCE_ORDER_COLUMNS = ['source_order_id', 'expected_cod_vnd'] as const;
+
+export const TEMPLATE_FIELDS = new Set<string>([
   'source_order_id',
   'expected_cod_vnd',
   'carrier_code',
@@ -295,7 +298,18 @@ async function sendCsvRequest<T>(
       meta && typeof meta.correlation_id === 'string' && meta.correlation_id.length > 0
         ? meta.correlation_id
         : null;
-    const code = err && typeof err.code === 'string' ? err.code : null;
+    // A file-level 400 names its reason in the `content` field entry (e.g. MISSING_COLUMN).
+    const contentCode =
+      err && Array.isArray(err.fields)
+        ? err.fields.find((f) => isObject(f) && f.field === 'content' && typeof f.code === 'string')
+            ?.code
+        : undefined;
+    const code =
+      typeof contentCode === 'string'
+        ? contentCode
+        : err && typeof err.code === 'string'
+          ? err.code
+          : null;
     const retryable = Boolean(err && err.retryable === true);
 
     if (response.status === 401) return { ok: false, kind: 'unauthorized', correlationId };

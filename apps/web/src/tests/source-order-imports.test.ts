@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import {
   decodeSourceOrderProfile,
   decodeSourceOrderRevision,
+  profileSourceOrderImport,
   validateSourceOrderCsv,
   validateSourceOrderFileName,
 } from '@/features/source-order-imports/source-order-imports-api';
@@ -79,5 +80,30 @@ describe('source-order-imports-api', () => {
         status: 'BLOCKED',
       })
     );
+  });
+
+  it('surfaces the file-level reason of a 400 (e.g. MISSING_COLUMN) as the failure code', async () => {
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          error: {
+            code: 'VALIDATION_ERROR',
+            message: 'x',
+            retryable: false,
+            fields: [{ field: 'content', code: 'MISSING_COLUMN', message: 'x' }],
+          },
+          meta: { correlation_id: 'cid-1' },
+        }),
+        { status: 400, headers: { 'content-type': 'application/json' } }
+      )) as unknown as typeof fetch;
+    try {
+      const res = await profileSourceOrderImport('t', 'a,b');
+      assert.equal(res.ok, false);
+      if (!res.ok && res.kind === 'validation') assert.equal(res.code, 'MISSING_COLUMN');
+      else assert.fail('expected a validation failure');
+    } finally {
+      globalThis.fetch = realFetch;
+    }
   });
 });
