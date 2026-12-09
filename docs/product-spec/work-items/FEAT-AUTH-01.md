@@ -236,6 +236,10 @@ pnpm test:integration
 
 The sign-in screen gets the brand stage the owner approved on the 2026-12-08 integration preview. The left panel shows a parcel route over a static poster; on a desktop with WebGL2, no reduced motion, no Save-Data and at least four cores, a three.js scene replaces it after idle. three.js is a lazy chunk, so the form is interactive first. The scene pauses when the tab is hidden or off screen, caps pixel density at 1.5 and releases its context on unmount. The form side gains a dot grid, two drifting light blobs and a soft conic glow behind the card. All of it uses transform and opacity only and stays still under reduced motion. LoginView, routing and the sign-in copy from #1320 and #1321 are unchanged. Chromium passed 7 of 7 login form checks: typing before the scene loads, live scene, hidden-tab pause, reduced motion, no WebGL and narrow viewport. Reset-password and admin MFA reset checks (10 of 10), typecheck and targeted lint also passed.
 
+## Sign-in scene scheduling verification
+
+The Chromium login test holds the browser's idle callback until it verifies that the static stage is visible and the login form accepts input. It then releases the callback and verifies that the 3D scene loads. Login interaction checks passed 7 of 7.
+
 ## Registration privacy verification
 
 The registration endpoint accepts email, phone, or both. Accepted requests return the same status and generic body for the same inputs independent of existing account state. A mixed-contact collision creates no merchant, owner, or verification record. The sign-in link is always present. This change covers the public registration HTTP response. Private delivery remains account-dependent. The mixed-contact regression first failed on the previous head because it rejected both fields. API unit tests (7), web unit tests (4), both Chromium register tests and the auth Supertest on fresh PostgreSQL passed, including the concurrent-registration case. OpenAPI and strict Work Item validation passed.
