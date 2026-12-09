@@ -2664,3 +2664,10 @@ export type * from './openapi';
 
 export type ShopEntitlementResponse = components['schemas']['ShopEntitlementResponse'];
 export type ShopEntitlementCommand = components['schemas']['ShopEntitlementCommand'];
+
+// FEAT-ADM-07 platform admin security operations on a shop
+export type ShopSecurityResponse = components['schemas']['ShopSecurityResponse'];
+export type ShopSecurityUser = components['schemas']['ShopSecurityUser'];
+export type ShopSecuritySettingsCommand = components['schemas']['ShopSecuritySettingsCommand'];
+export type ShopSessionRevokeCommand = components['schemas']['ShopSessionRevokeCommand'];
+export type ShopChangeControl = components['schemas']['ShopChangeControl'];
