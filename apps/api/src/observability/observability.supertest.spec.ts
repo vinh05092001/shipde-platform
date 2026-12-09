@@ -1,205 +1,193 @@
 import 'reflect-metadata';
-import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
-import { Body, Controller, Get, Module, Param, Post } from '@nestjs/common';
+import assert from 'node:assert/strict';
+import { after, before, beforeEach, describe, it } from 'node:test';
+import { Controller, Get, HttpException, Post, Req, type INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import type { INestApplication } from '@nestjs/common';
+import type { Request } from 'express';
 import request from 'supertest';
+import { validateConfig } from '@shipde/config';
 import { CorrelationMiddleware } from '../correlation/correlation.middleware';
+import { GlobalExceptionFilter } from '../errors/global-exception.filter';
 import { PrismaService } from '../prisma/prisma.service';
-import { createAccessLogMiddleware, formatAccessLog, shouldLog } from './access-log.middleware';
-import { createApiMetrics } from './api-metrics';
-import {
-  MetricsServer,
-  ObservabilityModule,
-  resolveMetricsListen,
-  DEFAULT_METRICS_HOST,
-} from './observability.module';
-import type { MiddlewareConsumer, NestModule } from '@nestjs/common';
+import { createAccessLogMiddleware, shouldLog } from './access-log.middleware';
+import type { ApiMetrics } from './api-metrics';
+import { API_METRICS, MetricsServer, ObservabilityModule } from './observability.module';
+
+const merchantId = '99e9dc50-161d-4220-a68a-b2d688dd733f';
+const correlationId = '9828b32a-9505-4c95-9172-c380f155371e';
 
 @Controller()
 class ProbeController {
-  @Get('orders/:id')
-  getOrder(@Param('id') id: string) {
-    return { id };
-  }
-
-  @Post('contacts')
-  create(@Body() body: unknown) {
-    return { ok: Boolean(body) };
+  @Post('orders/:id')
+  order(@Req() req: Request & { merchantId?: string }) {
+    req.merchantId = merchantId; // Set by the session guard on merchant routes.
+    return {};
   }
 
   @Get('health/live')
   live() {
-    return { status: 'ok' };
+    return {};
   }
 
-  @Get('boom')
-  boom() {
-    throw new Error('kaboom');
+  @Get('boom/:id')
+  boom(@Req() req: Request & { merchantId?: string }) {
+    req.merchantId = merchantId;
+    throw new HttpException({ error: { code: 'UNAVAILABLE', message: 'Unavailable' } }, 503);
+  }
+
+  @Post('api/v1/carrier-webhooks/:accountId')
+  async webhook() {
+    return metrics.registry.render();
   }
 }
 
-@Module({ controllers: [ProbeController] })
-class ProbeModule implements NestModule {
-  configure(consumer: MiddlewareConsumer) {
-    consumer.apply(CorrelationMiddleware).forRoutes('*');
-  }
-}
-
-const lines: string[] = [];
-
-describe('access log (Risk 7)', () => {
+let metrics: ApiMetrics;
+describe('API observability', () => {
   let app: INestApplication;
-  const metrics = createApiMetrics();
-
-  beforeAll(async () => {
-    const moduleRef = await Test.createTestingModule({ imports: [ProbeModule] }).compile();
-    app = moduleRef.createNestApplication({ logger: false });
-    app.use(createAccessLogMiddleware(metrics, (line) => lines.push(line)));
-    await app.init();
-  });
-  afterAll(async () => app.close());
-
-  it('logs method, route template, status, duration and correlation id only', async () => {
-    lines.length = 0;
-    await request(app.getHttpServer())
-      .get('/orders/5f1c9a5e-0000-4000-8000-000000000001?phone=0901234567&email=a@b.vn')
-      .set('x-correlation-id', 'corr-risk7-0001')
-      .expect(200);
-    expect(lines).toHaveLength(1);
-    const entry = JSON.parse(lines[0]);
-    expect(entry.message).toBe('http_request');
-    expect(entry.correlationId).toBe('corr-risk7-0001');
-    expect(entry.metadata.method).toBe('GET');
-    expect(entry.metadata.route).toBe('/orders/:id');
-    expect(entry.metadata.status).toBe(200);
-    expect(typeof entry.metadata.duration_ms).toBe('number');
-    expect(Object.keys(entry.metadata).sort()).toEqual(['duration_ms', 'method', 'route', 'status']);
-    for (const leaked of ['5f1c9a5e', '0901234567', 'a@b.vn', 'phone', '127.0.0.1', '::']) {
-      expect(lines[0]).not.toContain(leaked);
-    }
-  });
-
-  it('never logs request bodies', async () => {
-    lines.length = 0;
-    await request(app.getHttpServer())
-      .post('/contacts')
-      .send({ full_name: 'Nguyen Van A', address: '12 Ly Thuong Kiet' })
-      .expect(201);
-    expect(lines).toHaveLength(1);
-    expect(lines[0]).not.toContain('Nguyen');
-    expect(lines[0]).not.toContain('Ly Thuong Kiet');
-    expect(JSON.parse(lines[0]).metadata.route).toBe('/contacts');
-  });
-
-  it('labels unmatched paths as unmatched and logs server errors at error level', async () => {
-    lines.length = 0;
-    await request(app.getHttpServer()).get('/no/such/0901234567').expect(404);
-    await request(app.getHttpServer()).get('/boom').expect(500);
-    const [miss, boom] = lines.map((line) => JSON.parse(line));
-    expect(miss.metadata.route).toBe('unmatched');
-    expect(miss.level).toBe('warn');
-    expect(lines[0]).not.toContain('0901234567');
-    expect(boom.metadata.status).toBe(500);
-    expect(boom.level).toBe('error');
-  });
-
-  it('counts successful health probes in metrics without logging them', async () => {
-    lines.length = 0;
-    await request(app.getHttpServer()).get('/health/live').expect(200);
-    expect(lines).toHaveLength(0);
-    expect(metrics.httpRequests.get({ method: 'GET', route: '/health/live', status: '200' })).toBe(
-      1
-    );
-    expect(shouldLog('/health/ready', 503)).toBe(true);
-    const text = await metrics.registry.render();
-    expect(text).toContain(
-      'shipde_http_requests_total{method="GET",route="/orders/:id",status="200"} 1'
-    );
-    expect(text).toContain(
-      'shipde_http_request_duration_seconds_count{method="GET",route="/orders/:id"} 1'
-    );
-  });
-
-  it('formats through the shared redacting formatter', () => {
-    const entry = JSON.parse(
-      formatAccessLog({ method: 'GET', route: '/x', status: 200, duration_ms: 1.5 })
-    );
-    expect(entry.service).toBe('api');
-    expect(entry.level).toBe('info');
-  });
-});
-
-describe('private metrics listener (Risk 7)', () => {
-  it('resolves the listener: production on by default, loopback, explicit opt-in elsewhere', () => {
-    expect(resolveMetricsListen({ NODE_ENV: 'production' })).toEqual({
-      enabled: true,
-      host: DEFAULT_METRICS_HOST,
-      port: 9464,
-    });
-    expect(resolveMetricsListen({ NODE_ENV: 'test' }).enabled).toBe(false);
-    expect(resolveMetricsListen({ NODE_ENV: 'production', METRICS_PORT: 'off' }).enabled).toBe(
-      false
-    );
-    expect(resolveMetricsListen({ METRICS_PORT: '9500' })).toEqual({
-      enabled: true,
-      host: '127.0.0.1',
-      port: 9500,
-    });
-    expect(() => resolveMetricsListen({ METRICS_PORT: '95x' })).toThrow();
-  });
-
-  it('serves /metrics on its own port and not on the public API port', async () => {
-    const previous = { port: process.env.METRICS_PORT, host: process.env.METRICS_HOST };
-    // Port 1 is invalid for the listener check below; use an ephemeral free port instead.
-    const net = await import('node:net');
-    const freePort = await new Promise<number>((resolve) => {
-      const probe = net.createServer().listen(0, '127.0.0.1', () => {
-        const address = probe.address();
-        probe.close(() => resolve(typeof address === 'object' && address ? address.port : 0));
-      });
-    });
-    process.env.METRICS_PORT = String(freePort);
-    process.env.METRICS_HOST = '127.0.0.1';
+  const lines: string[] = [];
+  before(async () => {
     const moduleRef = await Test.createTestingModule({
-      imports: [ProbeModule, ObservabilityModule],
+      controllers: [ProbeController],
+      imports: [ObservabilityModule],
     })
       .overrideProvider(PrismaService)
-      .useValue({
-        $queryRaw: async () => [],
-        onModuleInit: async () => undefined,
-        onModuleDestroy: async () => undefined,
-      })
+      .useValue({ $queryRaw: async () => [] })
       .compile();
-    const app = moduleRef.createNestApplication({ logger: false });
+    app = moduleRef.createNestApplication({ logger: false });
+    metrics = app.get(API_METRICS);
+    app.use(new CorrelationMiddleware().use);
+    app.use(
+      createAccessLogMiddleware(metrics, (line) => {
+        lines.push(line);
+      })
+    );
+    app.useGlobalFilters(new GlobalExceptionFilter());
+    await app.init();
+  });
+  beforeEach(() => {
+    lines.length = 0;
+  });
+  after(() => app.close());
+
+  it('records one redacted line and both HTTP series by matched template and status class', async () => {
+    await request(app.getHttpServer())
+      .post('/orders/path-canary?token=query-canary')
+      .set('x-correlation-id', correlationId)
+      .set('authorization', 'Bearer header-canary')
+      .send({ name: 'body-canary' })
+      .expect(201);
+    assert.equal(lines.length, 1);
+    const entry = JSON.parse(lines[0]);
+    assert.equal(entry.message, 'http_request');
+    assert.equal(entry.correlationId, correlationId);
+    assert.ok(entry.metadata.duration_ms >= 0);
+    assert.deepEqual(entry.metadata, {
+      method: 'POST',
+      route: '/orders/:id',
+      status: 201,
+      duration_ms: entry.metadata.duration_ms,
+      merchantId,
+    });
+    const text = await metrics.registry.render();
+    const series = '{method="POST",route="/orders/:id",status_class="2xx"} 1\n';
+    assert.ok(text.includes('shipde_http_requests_total' + series));
+    assert.ok(text.includes('shipde_http_request_duration_seconds_count' + series));
+    assert.doesNotMatch(lines[0] + text, /canary/);
+  });
+
+  it('records early parser rejections and unknown paths with a bounded label', async () => {
+    await request(app.getHttpServer())
+      .post('/orders/path-canary?token=query-canary')
+      .type('json')
+      .send('{"secret":')
+      .expect(400);
+    await request(app.getHttpServer()).get('/unknown/path-canary?token=query-canary').expect(404);
+    assert.deepEqual(
+      lines.map((line) => JSON.parse(line).metadata.route),
+      ['unmatched', 'unmatched']
+    );
+    assert.doesNotMatch(lines.join(''), /canary/);
+    assert.ok(lines.every((line) => JSON.parse(line).correlationId));
+  });
+
+  it('logs canonical 5xx with the same safe correlation and merchant as the access line', async () => {
+    const errors: string[] = [];
+    const previous = console.error;
     try {
-      await app.init();
-      const server = app.get(MetricsServer);
-      expect(server.address).toEqual({ host: '127.0.0.1', port: freePort });
-
-      await request(app.getHttpServer()).get('/orders/abc').expect(200);
-      await request(app.getHttpServer()).get('/metrics').expect(404);
-
-      const scrape = await fetch(`http://127.0.0.1:${freePort}/metrics`);
-      expect(scrape.status).toBe(200);
-      expect(scrape.headers.get('content-type')).toContain('text/plain; version=0.0.4');
-      const body = await scrape.text();
-      expect(body).toContain(
-        'shipde_http_requests_total{method="GET",route="/orders/:id",status="200"} 1'
-      );
-      expect(body).toContain('# TYPE shipde_outbox_backlog gauge');
-      expect(body).toContain('# TYPE shipde_tracking_poll_lag_seconds gauge');
-
-      const other = await fetch(`http://127.0.0.1:${freePort}/orders/abc`);
-      expect(other.status).toBe(404);
+      console.error = (line) => errors.push(String(line));
+      await request(app.getHttpServer())
+        .get('/boom/path-canary?token=query-canary')
+        .set('x-correlation-id', 'private-client-canary')
+        .expect(503);
     } finally {
-      await app.close();
-      if (previous.port === undefined) delete process.env.METRICS_PORT;
-      else process.env.METRICS_PORT = previous.port;
-      if (previous.host === undefined) delete process.env.METRICS_HOST;
-      else process.env.METRICS_HOST = previous.host;
+      console.error = previous;
     }
-    // Closed with the app: the port is free again.
-    await expect(fetch(`http://127.0.0.1:${freePort}/metrics`)).rejects.toThrow();
+    assert.equal(errors.length, 1);
+    const error = JSON.parse(errors[0]);
+    assert.equal(error.metadata.route, '/boom/:id');
+    assert.equal(error.metadata.merchantId, merchantId);
+    assert.equal(error.metadata.status, 503);
+    assert.match(error.correlationId, /^withheld:/);
+    assert.equal(error.correlationId, JSON.parse(lines[0]).correlationId);
+    assert.doesNotMatch(lines[0] + errors[0], /canary/);
+  });
+
+  it('counts health probes and suppresses successful probe logs', async () => {
+    await request(app.getHttpServer()).get('/health/live').expect(200);
+    assert.equal(lines.length, 0);
+    assert.equal(
+      metrics.httpRequests.get({ method: 'GET', route: '/health/live', status_class: '2xx' }),
+      1
+    );
+    assert.ok(shouldLog('/health/ready', 503));
+  });
+
+  it('samples the live webhook backlog while a delivery is open and after its response', async () => {
+    const res = await request(app.getHttpServer())
+      .post('/api/v1/carrier-webhooks/path-canary')
+      .expect(201);
+    assert.match(res.text, /^shipde_carrier_webhook_backlog 1$/m);
+    assert.match(await metrics.registry.render(), /^shipde_carrier_webhook_backlog 0$/m);
+  });
+
+  it('disables the listener even in production unless a distinct valid port is configured', async () => {
+    const env = {
+      NODE_ENV: 'production',
+      DATABASE_URL: 'postgresql://localhost/test',
+      REDIS_HOST: 'localhost',
+      REDIS_PORT: '6379',
+      S3_ENDPOINT: 'http://localhost',
+      S3_REGION: 'test',
+      S3_BUCKET: 'test',
+      S3_ACCESS_KEY: 'test',
+      S3_SECRET_KEY: 'test',
+      AUTH_TOKEN_SECRET: 't'.repeat(32),
+      MFA_ENCRYPTION_KEY: 'm'.repeat(32),
+      AUDIT_IDENTIFIER_HMAC_KEY: 'a'.repeat(32),
+    };
+    const port = validateConfig(env).METRICS_PORT;
+    assert.equal(port, undefined);
+    const listener = app.get(MetricsServer);
+    await listener.listen(port);
+    assert.equal(listener.address, undefined);
+    for (const invalid of ['9500x', '0', '65536', '3001']) {
+      assert.throws(() => validateConfig({ ...env, METRICS_PORT: invalid }), /METRICS_PORT/);
+    }
+    assert.equal(validateConfig({ ...env, METRICS_PORT: '9464' }).METRICS_PORT, 9464);
+  });
+
+  it('serves Prometheus only on a separate loopback socket and closes it on shutdown', async () => {
+    const listener = app.get(MetricsServer);
+    await listener.listen(0); // OS-assigned ephemeral port for this test.
+    assert.equal(listener.address?.host, '127.0.0.1');
+    const url = 'http://127.0.0.1:' + listener.address?.port;
+    await request(app.getHttpServer()).get('/metrics').expect(404);
+    const scrape = await request(url).get('/metrics').expect(200);
+    assert.match(scrape.headers['content-type'], /text\/plain; version=0\.0\.4/);
+    assert.match(scrape.text, /# TYPE shipde_outbox_backlog gauge/);
+    assert.match(scrape.text, /# TYPE shipde_tracking_poll_lag_seconds gauge/);
+    await request(url).get('/orders/abc').expect(404);
+    await listener.onApplicationShutdown();
+    await assert.rejects(request(url).get('/metrics'));
   });
 });

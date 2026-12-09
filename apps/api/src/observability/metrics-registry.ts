@@ -117,6 +117,8 @@ export type GaugeSample = { labels?: Labels; value: number };
  * and is reported through `onError`; it never fails the whole scrape.
  */
 export class Gauge implements Metric {
+  private collecting?: Promise<GaugeSample[]>;
+
   constructor(
     readonly name: string,
     private readonly help: string,
@@ -129,14 +131,22 @@ export class Gauge implements Metric {
     const lines = [`# HELP ${this.name} ${this.help}`, `# TYPE ${this.name} gauge`];
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
+      // A scrape timeout does not cancel PostgreSQL. Share unfinished work across scrapes.
+      this.collecting ??= Promise.resolve()
+        .then(() => this.collect())
+        .finally(() => {
+          this.collecting = undefined;
+        });
       const samples = await Promise.race([
-        Promise.resolve().then(() => this.collect()),
+        this.collecting,
         new Promise<never>((_, reject) => {
           timer = setTimeout(() => reject(new Error('collector timeout')), this.timeoutMs);
         }),
       ]);
       for (const sample of samples) {
-        lines.push(`${this.name}${renderLabels(sample.labels ?? {})} ${formatNumber(sample.value)}`);
+        lines.push(
+          `${this.name}${renderLabels(sample.labels ?? {})} ${formatNumber(sample.value)}`
+        );
       }
     } catch {
       this.onError?.(this.name);

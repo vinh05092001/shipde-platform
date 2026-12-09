@@ -6,6 +6,7 @@ export interface MetricsDb {
 }
 
 export interface ApiMetrics {
+  webhooksInFlight: number;
   registry: MetricsRegistry;
   httpRequests: Counter;
   httpDuration: Histogram;
@@ -26,12 +27,15 @@ export const OUTBOX_BACKLOG_STATUSES = ['PENDING', 'PROCESSING', 'FAILED'] as co
 export function createApiMetrics(db?: MetricsDb, collectorTimeoutMs = 2000): ApiMetrics {
   const registry = new MetricsRegistry();
   const httpRequests = registry.register(
-    new Counter('shipde_http_requests_total', 'HTTP requests by method, route template and status.')
+    new Counter(
+      'shipde_http_requests_total',
+      'HTTP requests by method, route template and status class.'
+    )
   );
   const httpDuration = registry.register(
     new Histogram(
       'shipde_http_request_duration_seconds',
-      'HTTP request latency by method and route template.'
+      'HTTP request latency by method, route template and status class.'
     )
   );
   const collectorErrors = registry.register(
@@ -83,5 +87,13 @@ export function createApiMetrics(db?: MetricsDb, collectorTimeoutMs = 2000): Api
     }
   );
 
-  return { registry, httpRequests, httpDuration, collectorErrors };
+  const metrics = { registry, httpRequests, httpDuration, collectorErrors, webhooksInFlight: 0 };
+  registry.register(
+    new Gauge(
+      'shipde_carrier_webhook_backlog',
+      'Carrier webhook deliveries awaiting an HTTP outcome on this API instance.',
+      () => [{ value: metrics.webhooksInFlight }]
+    )
+  );
+  return metrics;
 }

@@ -1,92 +1,58 @@
+import { METHODS } from 'node:http';
 import type { NextFunction, Request, Response } from 'express';
 import { CORRELATION_ID_HEADER, formatStructuredLog } from '@shipde/config';
+import { WEBHOOK_PATH } from '../carrier-webhooks/webhook-body-reader';
 import type { ApiMetrics } from './api-metrics';
+import { requestLogContext } from './request-log-context';
 
-/** Label used when no route matched (404s, rejected bodies): never the raw URL. */
-export const UNMATCHED_ROUTE = 'unmatched';
+const httpMethods = new Set(METHODS);
 
-/**
- * The route template that served the request (`/orders/:id`), never the concrete path, so ids,
- * tracking codes and query strings stay out of logs and metric labels.
- */
-export function routeTemplate(req: Request): string {
-  const routePath = (req as Request & { route?: { path?: unknown } }).route?.path;
-  // Nest registers every controller route on the application router with its full path, so the
-  // route path alone is the template; baseUrl is not read because it reflects middleware mounts.
-  if (typeof routePath !== 'string' || routePath.length === 0) return UNMATCHED_ROUTE;
-  return routePath;
-}
-
-export interface AccessLogEntry {
-  method: string;
-  route: string;
-  status: number;
-  duration_ms: number;
-  correlationId?: string;
-}
-
-/** One JSON access-log line through the shared redacting formatter. No body, query, IP or user. */
-export function formatAccessLog(entry: AccessLogEntry): string {
-  return formatStructuredLog({
-    level: entry.status >= 500 ? 'error' : entry.status >= 400 ? 'warn' : 'info',
-    service: 'api',
-    message: 'http_request',
-    correlationId: entry.correlationId,
-    metadata: {
-      method: entry.method,
-      route: entry.route,
-      status: entry.status,
-      duration_ms: entry.duration_ms,
-    },
-  });
-}
-
-/**
- * Health probes run every 2 s from Caddy; their successful answers are counted in metrics but not
- * logged. A failing probe (5xx) is still logged.
- */
 export function shouldLog(route: string, status: number): boolean {
-  if (status >= 500) return true;
-  return !route.startsWith('/health');
+  return status >= 500 || (route !== '/health/live' && route !== '/health/ready');
 }
 
-export type AccessLogSink = (line: string) => void;
-
-/**
- * Express middleware: on `finish` it records HTTP RED metrics and writes one access-log line.
- * The correlation id is read from the response header the correlation middleware sets, so the
- * order in which Nest applies the two middlewares does not matter.
- */
 export function createAccessLogMiddleware(
-  metrics: Pick<ApiMetrics, 'httpRequests' | 'httpDuration'>,
-  sink: AccessLogSink = (line) => console.log(line)
+  metrics: ApiMetrics,
+  sink = (line: string) => console.log(line)
 ) {
-  return function accessLog(req: Request, res: Response, next: NextFunction): void {
+  return (req: Request & { correlationId?: string }, res: Response, next: NextFunction): void => {
     const started = process.hrtime.bigint();
-    let done = false;
+    const method = httpMethods.has(req.method) ? req.method : 'OTHER';
+    const webhook = method === 'POST' && WEBHOOK_PATH.test(req.path);
+    if (webhook) metrics.webhooksInFlight++;
     const record = () => {
-      if (done) return;
-      done = true;
-      const seconds = Number(process.hrtime.bigint() - started) / 1e9;
-      const route = routeTemplate(req);
-      const method = req.method;
-      const status = res.statusCode;
-      metrics.httpRequests.inc({ method, route, status: String(status) });
-      metrics.httpDuration.observe({ method, route }, seconds);
-      if (!shouldLog(route, status)) return;
+      res.off('finish', record);
+      res.off('close', record);
+      if (webhook) metrics.webhooksInFlight--;
       const header = res.getHeader(CORRELATION_ID_HEADER);
-      sink(
-        formatAccessLog({
-          method,
-          route,
-          status,
-          duration_ms: Math.round(seconds * 1000 * 1000) / 1000,
-          correlationId: typeof header === 'string' ? header : undefined,
-        })
+      const { route, correlationId, merchantId } = requestLogContext(
+        req,
+        typeof header === 'string' ? header : (req.correlationId ?? '')
       );
+      const seconds = Number(process.hrtime.bigint() - started) / 1e9;
+      const status = res.writableFinished ? res.statusCode : 499;
+      const labels = { method, route, status_class: `${Math.floor(status / 100)}xx` };
+      metrics.httpRequests.inc(labels);
+      metrics.httpDuration.observe(labels, seconds);
+      if (shouldLog(route, status)) {
+        sink(
+          formatStructuredLog({
+            level: status >= 500 ? 'error' : status >= 400 ? 'warn' : 'info',
+            service: 'api',
+            message: 'http_request',
+            correlationId,
+            metadata: {
+              method,
+              route,
+              status,
+              duration_ms: Math.round(seconds * 1e6) / 1000,
+              merchantId,
+            },
+          })
+        );
+      }
     };
     res.once('finish', record);
-    // A client that disconnects before the response ends still produces one line.
     res.once('close', record);
     next();
   };
