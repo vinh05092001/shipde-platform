@@ -29,6 +29,18 @@ import {
   GhnUpdateGateway,
 } from './ghn-gateways';
 
+/**
+ * FEAT-CAR-10 D6: the live GHN label document stays off until FEAT-LBL-01 Slice C ships the screen
+ * that shows a CARRIER answer and its permission tests pass. While off, the label read binds the
+ * unconfirmed gateway, never asks GHN and serves the SHIPDE_NORMALIZED label the web decoder accepts.
+ */
+export const GHN_LABEL_DOCUMENT_ACTIVE: boolean = false;
+
+/** The label port for live mode: GHN only when the document switch is on, otherwise unconfirmed. */
+export function ghnLabelGateway(client: GhnClient | null, active = GHN_LABEL_DOCUMENT_ACTIVE) {
+  return client && active ? new GhnLabelGateway(client) : new UnconfirmedLabelGateway();
+}
+
 function binding(
   provide: symbol,
   Live: new (client: GhnClient) => object,
@@ -67,7 +79,11 @@ function binding(
     binding(CARRIER_CREATE_GATEWAY, GhnCreateGateway, UnconfirmedCarrierGateway),
     binding(CARRIER_CANCEL_GATEWAY, GhnCancelGateway, UnconfirmedCancelGateway),
     binding(CARRIER_UPDATE_GATEWAY, GhnUpdateGateway, UnconfirmedCarrierUpdateGateway),
-    binding(CARRIER_LABEL_GATEWAY, GhnLabelGateway, UnconfirmedLabelGateway),
+    {
+      provide: CARRIER_LABEL_GATEWAY,
+      inject: [GhnClient],
+      useFactory: (client: GhnClient | null) => ghnLabelGateway(client),
+    },
   ],
   exports: [
     CarrierVault,
