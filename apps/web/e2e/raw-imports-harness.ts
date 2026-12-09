@@ -54,8 +54,8 @@ export function registerRawImportsHarness() {
         import Page from './src/app/reconciliation/data-sources/page';
         import { AuthProvider } from './src/context/AuthContext';
         import { AppShell } from './src/components/shell/AppShell';
-        window.mountDataSources = () => {
-          window.history.replaceState(null, '', '/reconciliation/data-sources');
+        window.mountDataSources = (at = '/reconciliation/data-sources') => {
+          window.history.replaceState(null, '', at);
           createRoot(document.getElementById('root')).render(
             <AuthProvider><AppShell defaultOpen><Page /></AppShell></AuthProvider>);
         };`,
@@ -128,8 +128,11 @@ export function registerRawImportsHarness() {
   });
 }
 
-/** Routes the raw-imports endpoint and the shell's navigation reads, then mounts the page. */
-export async function serve(page: Page, answer: (url: URL, route: Route) => unknown) {
+/**
+ * Routes the raw-imports endpoint and the shell's navigation reads, then mounts the page (at `at`,
+ * path and query, when given).
+ */
+export async function serve(page: Page, answer: (url: URL, route: Route) => unknown, at?: string) {
   const seen: { url: URL; method: string; body: Buffer | null; type: string | undefined }[] = [];
   await page.route(`${ORIGIN}/api/v1/me`, (route) =>
     route.fulfill({ json: { data: { role: 'ACCOUNTANT' } } })
@@ -164,8 +167,10 @@ export async function serve(page: Page, answer: (url: URL, route: Route) => unkn
     if (reply) await route.fulfill(reply as Parameters<Route['fulfill']>[0]).catch(() => {});
   });
   await page.addScriptTag({ content: script });
-  await page.evaluate(() =>
-    (window as unknown as { mountDataSources: () => void }).mountDataSources()
+  await page.evaluate(
+    (path) =>
+      (window as unknown as { mountDataSources: (at?: string) => void }).mountDataSources(path),
+    at
   );
   return seen;
 }

@@ -178,22 +178,29 @@ export function isValidCalendarDate(raw: string): boolean {
 
 export function validateRateVersionDraft(
   draft: RateVersionDraft
-): { ok: true; payload: CreateRateVersionPayload } | { ok: false; errors: string[] } {
+):
+  | { ok: true; payload: CreateRateVersionPayload }
+  | { ok: false; errors: string[]; fields: string[] } {
   const errors: string[] = [];
+  /** DOM ids of the inputs that failed, so the form can mark and focus them. */
+  const fields: string[] = [];
 
   const carrierAccountId = draft.carrier_account_id.trim();
   if (!isUuid(carrierAccountId)) {
     errors.push('Mã tài khoản hãng vận chuyển phải là UUID hợp lệ.');
+    fields.push('rate-carrier-account');
   }
 
   const serviceCode = draft.service_code.trim();
   if (!SERVICE_CODE_RE.test(serviceCode)) {
     errors.push('Mã dịch vụ chỉ gồm chữ in hoa, số và dấu gạch dưới (1–64 ký tự).');
+    fields.push('rate-service-code');
   }
 
   const effectiveFrom = draft.effective_from.trim();
   if (!isValidCalendarDate(effectiveFrom)) {
     errors.push('Ngày bắt đầu hiệu lực phải có định dạng YYYY-MM-DD hợp lệ.');
+    fields.push('rate-effective-from');
   }
 
   const effectiveToRaw = draft.effective_to.trim();
@@ -201,8 +208,10 @@ export function validateRateVersionDraft(
   if (effectiveToRaw !== '') {
     if (!isValidCalendarDate(effectiveToRaw)) {
       errors.push('Ngày kết thúc hiệu lực phải có định dạng YYYY-MM-DD hợp lệ.');
+      fields.push('rate-effective-to');
     } else if (isValidCalendarDate(effectiveFrom) && effectiveToRaw < effectiveFrom) {
       errors.push('Ngày kết thúc hiệu lực không được nhỏ hơn ngày bắt đầu.');
+      fields.push('rate-effective-to');
     } else {
       effectiveTo = effectiveToRaw;
     }
@@ -213,11 +222,13 @@ export function validateRateVersionDraft(
     errors.push(
       'Nguồn hợp đồng / điều khoản bắt buộc (tối đa 512 ký tự, không chứa ký tự điều khiển).'
     );
+    fields.push('rate-source-ref');
   }
 
   const weightStep = parseStrictInt(draft.weight_rounding_step_g, 1, 10_000);
   if (weightStep === null) {
     errors.push('Bước làm tròn khối lượng phải là số nguyên từ 1 đến 10.000 g.');
+    fields.push('rate-weight-step');
   }
 
   const divisorRaw = draft.volumetric_divisor.trim();
@@ -226,6 +237,7 @@ export function validateRateVersionDraft(
     const parsedDivisor = parseStrictInt(divisorRaw, 1_000, 20_000);
     if (parsedDivisor === null) {
       errors.push('Hệ số quy đổi thể tích phải bỏ trống hoặc là số nguyên từ 1.000 đến 20.000.');
+      fields.push('rate-volumetric-divisor');
     } else {
       volumetricDivisor = parsedDivisor;
     }
@@ -234,6 +246,7 @@ export function validateRateVersionDraft(
   const vatRateBps = parseStrictInt(draft.vat_rate_bps, 0, 10_000);
   if (vatRateBps === null) {
     errors.push('Thuế suất VAT (bps) phải là số nguyên từ 0 đến 10.000 (ví dụ 800 = 8%).');
+    fields.push('rate-vat-bps');
   }
 
   if (draft.zones.length === 0 || draft.zones.length > RATE_ZONES.length) {
@@ -246,6 +259,7 @@ export function validateRateVersionDraft(
     const z = draft.zones[i];
     if (seenZones.has(z.zone)) {
       errors.push(`Vùng ${ZONE_LABELS[z.zone]} bị trùng lặp.`);
+      fields.push(`zone-select-${z.id}`);
     }
     seenZones.add(z.zone);
 
@@ -264,10 +278,12 @@ export function validateRateVersionDraft(
         errors.push(
           `Vùng ${ZONE_LABELS[z.zone]}, nấc ${j + 1}: khối lượng tối đa phải là số nguyên 1–1.000.000 g.`
         );
+        fields.push(`bracket-weight-${b.id}`);
       } else if (upToG <= prevWeight) {
         errors.push(
           `Vùng ${ZONE_LABELS[z.zone]}, nấc ${j + 1}: khối lượng tối đa phải tăng dần nghiêm ngặt.`
         );
+        fields.push(`bracket-weight-${b.id}`);
       } else {
         prevWeight = upToG;
       }
@@ -275,6 +291,7 @@ export function validateRateVersionDraft(
         errors.push(
           `Vùng ${ZONE_LABELS[z.zone]}, nấc ${j + 1}: tiền cước phải là số nguyên VND (0–1.000.000.000).`
         );
+        fields.push(`bracket-fee-${b.id}`);
       }
       if (upToG !== null && feeVnd !== null) {
         brackets.push({ up_to_g: upToG, fee_vnd: feeVnd });
@@ -289,6 +306,7 @@ export function validateRateVersionDraft(
         errors.push(
           `Vùng ${ZONE_LABELS[z.zone]}: nấc vượt cân phải có cả bước khối lượng (g) và phụ phí nguyên VND.`
         );
+        fields.push(stepG === null ? `extra-step-g-${z.id}` : `extra-fee-vnd-${z.id}`);
       } else {
         extraStep = { step_g: stepG, fee_vnd: feeVnd };
       }
@@ -298,7 +316,7 @@ export function validateRateVersionDraft(
   }
 
   if (errors.length > 0 || weightStep === null || vatRateBps === null) {
-    return { ok: false, errors };
+    return { ok: false, errors, fields };
   }
 
   return {

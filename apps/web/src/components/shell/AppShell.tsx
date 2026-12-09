@@ -58,6 +58,11 @@ export const ShellGrantsKnown = React.createContext<boolean>(true);
  * it so a role granted mid-session can be re-checked without a full page reload.
  */
 export const ShellRefreshGrants = React.createContext<() => void>(() => {});
+/**
+ * The role confirmed by this session's fresh /me, or null while unknown or failed. Unlike the
+ * cached user role it never survives a 503, so platform-only redirects can rely on it.
+ */
+export const ShellConfirmedRole = React.createContext<string | null>(null);
 
 export function ShellSkeleton() {
   return (
@@ -538,6 +543,7 @@ export function AppShell({
     token: string;
     permissions: string[];
     targets: NavTarget[];
+    role?: string;
     error?: 'forbidden' | 'error';
     setupOnly?: boolean;
     retrying?: boolean;
@@ -582,6 +588,8 @@ export function AppShell({
               token,
               permissions: [],
               targets: platformSession ? getNavigation([], profile.role) : [],
+              // Confirm the platform audience only for the same active, shopless session.
+              role: platformSession ? profile.role : undefined,
             });
           return;
         }
@@ -608,6 +616,7 @@ export function AppShell({
             token,
             permissions,
             targets: getNavigation(permissions, profile.role),
+            role: profile.role,
           });
       } catch {
         if (!abort.signal.aborted)
@@ -647,6 +656,8 @@ export function AppShell({
   // While navigation (re)loads the last known navigation stays rendered so the
   // current page and its unsaved state remain mounted.
   if (isHydrating || !navigation) return <ShellSkeleton />;
+  const confirmedRole =
+    navigation.token === token && !navigation.error ? (navigation.role ?? null) : null;
   return (
     <SidebarProvider defaultOpen={defaultOpen}>
       <ShellChrome
@@ -696,7 +707,9 @@ export function AppShell({
             value={navigation.token === token ? navigation.permissions : []}
           >
             <ShellTargets.Provider value={navigation.token === token ? navigation.targets : []}>
-              {children}
+              <ShellConfirmedRole.Provider value={confirmedRole}>
+                {children}
+              </ShellConfirmedRole.Provider>
             </ShellTargets.Provider>
           </ShellPermissions.Provider>
         </ShellGrantsKnown.Provider>

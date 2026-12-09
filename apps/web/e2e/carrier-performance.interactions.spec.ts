@@ -280,3 +280,99 @@ test('AC-DASH-02-10: 401 after another tab replaced shipde_token keeps the newer
   expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBe('newer-tab-token');
   expect(TOKEN).not.toBe('newer-tab-token');
 });
+
+test('AC-DASH-02-07: accepted date window survives reload, Back and Forward through the URL', async ({
+  page,
+}) => {
+  h.answers = [
+    reportOk([GHN_ROW], { from: '2026-11-06', to: '2026-12-05', cid: 'corr-init' }),
+    reportOk([GHTK_ROW], { from: '2026-11-01', to: '2026-11-15', cid: 'corr-custom' }),
+    reportOk([GHN_ROW], { from: '2026-11-06', to: '2026-12-05', cid: 'corr-back' }),
+    reportOk([GHTK_ROW], { from: '2026-11-01', to: '2026-11-15', cid: 'corr-forward' }),
+    reportOk([GHN_ROW], { from: '2026-11-06', to: '2026-12-05', cid: 'corr-clear' }),
+  ];
+  await openPage(page, script, h, { search: '?tab=x' });
+  await expect(page.getByTestId('carrier-row-GHN')).toBeVisible();
+  await expect(page.getByTestId('carrier-performance-clear')).toHaveCount(0);
+
+  await page.getByTestId('carrier-performance-from').fill('2026-11-01');
+  await page.getByTestId('carrier-performance-to').fill('2026-11-15');
+  await page.getByTestId('carrier-performance-apply').click();
+  await expect(page.getByTestId('carrier-row-GHTK')).toBeVisible();
+  await expect(page).toHaveURL(/\/reports\?tab=x&from=2026-11-01&to=2026-11-15$/);
+
+  await page.goBack();
+  await expect(page.getByTestId('carrier-row-GHN')).toBeVisible();
+  await expect(page.getByTestId('carrier-performance-from')).toHaveValue('2026-11-06');
+  await expect(page).toHaveURL(/\/reports\?tab=x$/);
+
+  await page.goForward();
+  await expect(page.getByTestId('carrier-row-GHTK')).toBeVisible();
+  await expect(page.getByTestId('carrier-performance-from')).toHaveValue('2026-11-01');
+  await expect(page.getByTestId('carrier-performance-to')).toHaveValue('2026-11-15');
+
+  await page.getByTestId('carrier-performance-clear').click();
+  await expect(page.getByTestId('carrier-row-GHN')).toBeVisible();
+  await expect(page).toHaveURL(/\/reports\?tab=x$/);
+  await expect(page.getByTestId('carrier-performance-clear')).toHaveCount(0);
+  expect(h.requests).toEqual([
+    { from: null, to: null },
+    { from: '2026-11-01', to: '2026-11-15' },
+    { from: null, to: null },
+    { from: '2026-11-01', to: '2026-11-15' },
+    { from: null, to: null },
+  ]);
+});
+
+test('AC-DASH-02-07: opening a filtered URL sends that window once', async ({ page }) => {
+  h.answers = [reportOk([GHTK_ROW], { from: '2026-11-01', to: '2026-11-15', cid: 'corr-url' })];
+  await openPage(page, script, h, { search: '?from=2026-11-01&to=2026-11-15' });
+  await expect(page.getByTestId('carrier-row-GHTK')).toBeVisible();
+  await expect(page.getByTestId('carrier-performance-from')).toHaveValue('2026-11-01');
+  await expect(page.getByTestId('carrier-performance-to')).toHaveValue('2026-11-15');
+  await expect(page.getByTestId('carrier-performance-clear')).toBeVisible();
+  expect(h.requests).toEqual([{ from: '2026-11-01', to: '2026-11-15' }]);
+});
+
+test('AC-DASH-02-07: an impossible date in the URL loads the default window', async ({ page }) => {
+  h.answers = [reportOk([GHN_ROW], { from: '2026-11-06', to: '2026-12-05', cid: 'corr-bad' })];
+  await openPage(page, script, h, { search: '?from=2026-02-30&to=2026-11-15' });
+  await expect(page.getByTestId('carrier-row-GHN')).toBeVisible();
+  await expect(page.getByTestId('carrier-performance-from')).toHaveValue('2026-11-06');
+  expect(h.requests).toEqual([{ from: null, to: null }]);
+});
+
+test('AC-DASH-02-07: a date window accepted after retry is restored on reload', async ({
+  page,
+}) => {
+  h.answers = [
+    reportOk([GHN_ROW], { from: '2026-11-01', to: '2026-11-10', cid: 'corr-before' }),
+    reportFailure(503, 'SERVICE_UNAVAILABLE'),
+    reportOk([GHTK_ROW], { from: '2026-11-11', to: '2026-11-20', cid: 'corr-after-retry' }),
+  ];
+  await openPage(page, script, h, { search: '?tab=x&from=2026-11-01&to=2026-11-10' });
+  await expect(page.getByTestId('carrier-row-GHN')).toBeVisible();
+
+  await page.getByTestId('carrier-performance-from').fill('2026-11-11');
+  await page.getByTestId('carrier-performance-to').fill('2026-11-20');
+  await page.getByTestId('carrier-performance-apply').click();
+  const busy = page.getByTestId('carrier-performance-error-busy');
+  await expect(busy).toBeVisible();
+  await expect(page).toHaveURL(/\/reports\?tab=x&from=2026-11-01&to=2026-11-10$/);
+
+  await busy.getByRole('button', { name: 'Thử lại' }).click();
+  await expect(page.getByTestId('carrier-row-GHTK')).toBeVisible();
+  await expect(page).toHaveURL(/\/reports\?tab=x&from=2026-11-11&to=2026-11-20$/);
+
+  await page.reload();
+  await page.addScriptTag({ content: script });
+  await expect(page.getByTestId('carrier-row-GHTK')).toBeVisible();
+  await expect(page.getByTestId('carrier-performance-from')).toHaveValue('2026-11-11');
+  await expect(page.getByTestId('carrier-performance-to')).toHaveValue('2026-11-20');
+  expect(h.requests).toEqual([
+    { from: '2026-11-01', to: '2026-11-10' },
+    { from: '2026-11-11', to: '2026-11-20' },
+    { from: '2026-11-11', to: '2026-11-20' },
+    { from: '2026-11-11', to: '2026-11-20' },
+  ]);
+});

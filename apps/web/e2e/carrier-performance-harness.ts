@@ -154,7 +154,7 @@ export async function buildBundle(): Promise<string> {
         import { createRoot } from 'react-dom/client';
         import { CarrierPerformancePage } from './src/features/carrier-performance/CarrierPerformancePage';
         import { AuthProvider } from './src/context/AuthContext';
-        window.history.replaceState(null, '', '/reports');
+        window.history.replaceState(null, '', '/reports' + window.location.search);
         createRoot(document.getElementById('root')).render(
           <AuthProvider><CarrierPerformancePage /></AuthProvider>);`,
       resolveDir: resolve(process.cwd()),
@@ -177,7 +177,7 @@ export async function openPage(
   page: Page,
   script: string,
   h: Harness,
-  opts: { signedIn?: boolean } = {}
+  opts: { signedIn?: boolean; search?: string } = {}
 ) {
   const signedIn = opts.signedIn ?? true;
   page.on('pageerror', (e) => h.problems.push(`pageerror: ${e.message}`));
@@ -224,7 +224,7 @@ export async function openPage(
     });
   });
 
-  await page.goto(`${ORIGIN}/`);
+  await page.goto(`${ORIGIN}/${opts.search ?? ''}`);
   if (signedIn) {
     await page.evaluate((token) => {
       localStorage.setItem('shipde_token', token);

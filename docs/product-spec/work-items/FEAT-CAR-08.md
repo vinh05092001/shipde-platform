@@ -148,3 +148,7 @@ git diff --check
 ## Residual limitations
 
 State is per API process (D1): each instance opens its own circuit. No adapter calls `run()` yet, so in production the read shows all accounts CLOSED until the first adapter adopts it (A2). Circuit state resets on restart, which is acceptable because it fails toward retrying the provider once.
+
+## Page size in the address
+
+The isolation screen keeps its page and "Mỗi trang" page size in the page address (`page`, `page_size`). Reload and a shared link reopen the same view with one scoped request, Back and Forward restore the previous size, and unknown values fall back to page 1 and 50 accounts while unrelated parameters stay. A visible "Xóa bộ lọc" returns to the default size. Chromium reproduced the lost size on the base (2 new cases failed) and passed all 7 isolation cases after the fix; typecheck, targeted lint and format passed.
