@@ -326,7 +326,9 @@ export class ShipmentCancelService {
     signal: AbortSignal
   ): Promise<CancelOutcome> {
     if (!request.environment || !this.gateway.supportsLookup(request.carrier_code))
-      return request.carrier_code === 'JT' ? { kind: 'LOOKUP_UNSUPPORTED' } : UNKNOWN;
+      // FEAT-CAR-11 review 2f46: for every carrier, a lookup that can no longer be made hands the
+      // cancel to a person instead of returning OUTCOME_UNKNOWN on every replay.
+      return { kind: 'LOOKUP_UNSUPPORTED' };
     const state = await settle(
       () => this.gateway.lookup(request, signal),
       normalizeState,

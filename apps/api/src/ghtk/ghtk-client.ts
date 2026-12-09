@@ -95,7 +95,7 @@ export class GhtkClient implements CarrierProbe {
       body?: unknown;
       signal?: AbortSignal;
       pdf?: boolean;
-      byReference?: boolean;
+      capability?: 'LOOKUP_BY_CLIENT_REF' | 'TRACKING_POLL';
     } = {}
   ) {
     if (this.configurationError) return { ...unavailable, reason: this.configurationError };
@@ -104,11 +104,7 @@ export class GhtkClient implements CarrierProbe {
     const timeout = AbortSignal.timeout(this.timeoutMs);
     const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
     try {
-      const account = await this.credentials(
-        target,
-        !!options.mutation,
-        options.byReference ? 'LOOKUP_BY_CLIENT_REF' : undefined
-      );
+      const account = await this.credentials(target, !!options.mutation, options.capability);
       if (!account) return unavailable;
       if ('kind' in account) return account;
       const res = await this.fetch(
@@ -120,7 +116,9 @@ export class GhtkClient implements CarrierProbe {
       );
       if (res.status === 401 || res.status === 403) {
         await res.body?.cancel();
-        return auth;
+        // Review 2f46: once a create or cancel is sent, a bare 401/403 proves nothing about its
+        // effect (J&T maps it the same way), so it reconciles instead of releasing the booking.
+        return options.mutation ? unknown : auth;
       }
       if (options.pdf && res.status === 200) {
         const bytes = await boundedBytes(res, MAX_LABEL_BYTES);
@@ -154,13 +152,14 @@ export class GhtkClient implements CarrierProbe {
     const error = record(envelope.error);
     const duplicate = envelope.success === false && error.code === 'ORDER_ID_EXIST';
     const order = record(envelope.order);
-    // FEAT-CAR-10 D8: an echoed reference that is not ours may name another order's label.
-    const echo = duplicate ? error : order;
-    if (Object.hasOwn(echo, 'partner_id')) {
-      const partnerId = echo.partner_id;
-      if (typeof partnerId !== 'string' || !partnerId || partnerId !== request.client_reference)
-        return unknown;
-    }
+    // FEAT-CAR-10 D8: an echoed reference that is not ours may name another order's label. Every
+    // echo must be ours; a duplicate also needs at least one, since the label is another reply's.
+    const echoes = [envelope, error, order]
+      .filter((part) => Object.hasOwn(part, 'partner_id'))
+      .map((part) => part.partner_id);
+    if (echoes.some((id) => typeof id !== 'string' || !id || id !== request.client_reference))
+      return unknown;
+    if (duplicate && !echoes.length) return unknown;
     const label = duplicate ? error.ghtk_label : order.label;
     if (duplicate || (status < 300 && envelope.success === true))
       return validLabel(label) ? { kind: 'SUCCEEDED', waybill_code: label } : unknown;
@@ -174,7 +173,6 @@ export class GhtkClient implements CarrierProbe {
       '/services/shipment/cancel/' + encodeURIComponent(request.tracking_code),
       { mutation: true, signal }
     );
-    if (reply.kind === 'REJECTED') return rejected;
     if (reply.kind !== 'JSON') return reply;
     // FEAT-CAR-10 D9 applied to cancel: only GHTK's documented 200 `success: true` is final.
     if (reply.status === 200 && reply.envelope.success === true) return { kind: 'SUCCEEDED' };
@@ -189,9 +187,10 @@ export class GhtkClient implements CarrierProbe {
   ) {
     if (!validLabel(key)) return null;
     const id = (byReference ? 'partner_id:' : '') + encodeURIComponent(key);
+    // Review 2f46: a waybill read is tracking, so it passes the account's TRACKING_POLL check.
     const reply = await this.request(target, '/services/shipment/v2/' + id, {
       signal,
-      byReference,
+      capability: byReference ? 'LOOKUP_BY_CLIENT_REF' : 'TRACKING_POLL',
     });
     // FEAT-CAR-10 D10: a read the account can never make (no lookup capability, other carrier or
     // environment) is UNSUPPORTED so the command goes to MANUAL instead of waiting.

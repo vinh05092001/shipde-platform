@@ -179,7 +179,14 @@ test('duplicate orders require an existing valid label, including on HTTP confli
   ] as const) {
     const f = fixture(async () =>
       Response.json(
-        { success: false, error: { code: 'ORDER_ID_EXIST', ghtk_label: label } },
+        {
+          success: false,
+          error: {
+            code: 'ORDER_ID_EXIST',
+            partner_id: request.client_reference,
+            ghtk_label: label,
+          },
+        },
         { status: 409 }
       )
     );
@@ -412,4 +419,81 @@ test('GHTK uses its tenant account’s current encrypted token and enforces ACTI
   );
   assert.deepEqual(await open(request, true), { shopId: '', token });
   assert.equal(await open({ ...request, carrier_code: 'GHN' }, true), null);
+});
+
+test('review 2f46: a bare 401/403 after a create or cancel was sent reconciles, never settles', async () => {
+  for (const status of [401, 403]) {
+    const f = fixture(async () => new Response(null, { status }));
+    assert.deepEqual(await f.client.create(request), { kind: 'OUTCOME_UNKNOWN' });
+    assert.deepEqual(normalizeCancel(await f.client.cancel(request, signal)), {
+      kind: 'OUTCOME_UNKNOWN',
+    });
+    assert.equal(f.calls.length, 2);
+    // Nothing was sent by a probe yet: a refused token there is still an auth rejection.
+    assert.equal(
+      (await f.client.probe({ token, environment: 'sandbox' }, signal)).kind,
+      'REJECTED'
+    );
+  }
+});
+
+test('review 2f46: a duplicate is ours only when every partner echo is our reference', async () => {
+  const label = request.tracking_code;
+  const ref = request.client_reference;
+  for (const [envelope, expected] of [
+    [{ error: { code: 'ORDER_ID_EXIST', partner_id: ref, ghtk_label: label } }, 'SUCCEEDED'],
+    [{ error: { code: 'ORDER_ID_EXIST', ghtk_label: label } }, 'OUTCOME_UNKNOWN'],
+    [
+      {
+        error: { code: 'ORDER_ID_EXIST', partner_id: ref, ghtk_label: label },
+        order: { partner_id: 'SD2' },
+      },
+      'OUTCOME_UNKNOWN',
+    ],
+    [
+      { error: { code: 'ORDER_ID_EXIST', ghtk_label: label }, order: { partner_id: ref } },
+      'SUCCEEDED',
+    ],
+    [
+      { error: { code: 'ORDER_ID_EXIST', partner_id: ref, ghtk_label: label }, partner_id: 'SD2' },
+      'OUTCOME_UNKNOWN',
+    ],
+    [{ error: { code: 'ORDER_ID_EXIST', partner_id: ref } }, 'OUTCOME_UNKNOWN'],
+  ] as const) {
+    const f = fixture(async () => Response.json({ success: false, ...envelope }, { status: 409 }));
+    assert.equal((await f.client.create(request)).kind, expected, JSON.stringify(envelope));
+  }
+});
+
+test('review 2f46: the cancel waybill read goes through TRACKING_POLL; denied means UNSUPPORTED', async () => {
+  const calls: string[] = [];
+  const checked: (string | undefined)[] = [];
+  const client = (allowed: 'yes' | 'no' | 'later') =>
+    new GhtkClient(
+      undefined,
+      partner,
+      async (_target, _mutation, capability) => {
+        checked.push(capability);
+        if (capability === 'TRACKING_POLL' && allowed !== 'yes')
+          return {
+            kind: 'NOT_SENT',
+            failure_code: allowed === 'no' ? 'CARRIER_UNSUPPORTED' : 'CARRIER_UNAVAILABLE',
+          };
+        return { token, shopId: '' };
+      },
+      async (url) => {
+        calls.push(new URL(url).pathname);
+        return Response.json({
+          success: true,
+          order: { status: -1, label_id: request.tracking_code },
+        });
+      },
+      30
+    );
+  assert.deepEqual(await client('no').lookupCancel(request, signal), { kind: 'UNSUPPORTED' });
+  assert.deepEqual(await client('later').lookupCancel(request, signal), { kind: 'UNKNOWN' });
+  assert.deepEqual(calls, []);
+  assert.deepEqual(await client('yes').lookupCancel(request, signal), { kind: 'CANCELLED' });
+  assert.deepEqual(checked, ['TRACKING_POLL', 'TRACKING_POLL', 'TRACKING_POLL']);
+  assert.equal(calls.length, 1);
 });
