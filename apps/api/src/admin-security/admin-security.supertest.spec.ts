@@ -153,16 +153,16 @@ test('security operations: access, versioning, audit and login enforcement', asy
   ).token;
   const ownerToken = (await session(ownerId, 'OWNER', shopId, true)).token;
 
-  const get = (token: string, id = shopId) =>
+  const get = (token: string, id: string = shopId) =>
     request(server)
       .get(`${base(id)}/security`)
       .set('Authorization', `Bearer ${token}`);
-  const put = (token: string, body: unknown, id = shopId) =>
+  const put = (token: string, body: unknown, id: string = shopId) =>
     request(server)
       .put(`${base(id)}/security`)
       .set('Authorization', `Bearer ${token}`)
       .send(body as object);
-  const revoke = (body: unknown, id = shopId) =>
+  const revoke = (body: unknown, id: string = shopId) =>
     request(server)
       .post(`${base(id)}/sessions/revoke`)
       .set('Authorization', `Bearer ${admin}`)

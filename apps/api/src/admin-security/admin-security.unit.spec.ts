@@ -1,16 +1,26 @@
-import { describe, expect, test } from 'bun:test';
+import assert from 'node:assert/strict';
+import { describe, test } from 'node:test';
 import { CanonicalApiException } from '../auth/auth.service';
 import { enrollmentRequiredMessage, mustEnrollMfa } from '../auth/mfa-enrollment-policy';
 import { mfaResetCommand, revokeCommand, settingsCommand } from './admin-security.input';
 import { assertOperator, type Operator } from './admin-security.service';
 
+/** Minimal matcher so the spec runs under node:test as well as bun test. */
+const expect = (actual: unknown) => ({
+  toBe: (expected: unknown) => assert.strictEqual(actual, expected),
+  toEqual: (expected: unknown) => assert.deepStrictEqual(actual, expected),
+  toContain: (part: string) => assert.ok(String(actual).includes(part)),
+  toHaveLength: (n: number) => assert.equal((actual as { length: number }).length, n),
+  not: { toContain: (part: string) => assert.ok(!String(actual).includes(part)) },
+});
+
 const fieldOf = (fn: () => unknown) => {
   try {
     fn();
   } catch (err) {
-    expect(err).toBeInstanceOf(CanonicalApiException);
+    assert.ok(err instanceof CanonicalApiException);
     const e = err as CanonicalApiException;
-    expect(e.getStatus()).toBe(400);
+    assert.equal(e.getStatus(), 400);
     return e.fields?.[0];
   }
   throw new Error('expected a validation error');
@@ -96,7 +106,7 @@ describe('FEAT-ADM-07 login enrollment policy', () => {
         },
       },
     };
-    await expect(mustEnrollMfa(broken as never, staff)).rejects.toThrow('db down');
+    await assert.rejects(mustEnrollMfa(broken as never, staff), /db down/);
   });
 
   test('the message says why', () => {
