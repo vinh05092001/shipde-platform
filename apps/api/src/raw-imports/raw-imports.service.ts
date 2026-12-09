@@ -109,10 +109,17 @@ export class RawImportsService {
     }
   }
 
-  async list(merchantId: string, query: Record<string, unknown>) {
+  /** P1-3: rows of a source type the caller may not read are left out, never masked. */
+  async list(
+    merchantId: string,
+    query: Record<string, unknown>,
+    readableTypes: readonly RawSourceType[]
+  ) {
     const { sourceType, limit, offset } = listInput(query);
+    const types = sourceType ? readableTypes.filter((t) => t === sourceType) : [...readableTypes];
+    if (types.length === 0) return { items: [], has_more: false };
     const rows = await this.prisma.rawSourceFile.findMany({
-      where: { merchant_id: merchantId, ...(sourceType && { source_type: sourceType }) },
+      where: { merchant_id: merchantId, source_type: { in: types } },
       orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
       skip: offset,
       take: limit + 1,
@@ -120,10 +127,10 @@ export class RawImportsService {
     return { items: rows.slice(0, limit).map(view), has_more: rows.length > limit };
   }
 
-  async get(merchantId: string, id: string) {
+  async get(merchantId: string, id: string, readableTypes: readonly RawSourceType[]) {
     assertRawImportId(id);
     const row = await this.prisma.rawSourceFile.findFirst({
-      where: { id, merchant_id: merchantId },
+      where: { id, merchant_id: merchantId, source_type: { in: [...readableTypes] } },
     });
     if (!row) throw notFound();
     return { raw_import: view(row) };
