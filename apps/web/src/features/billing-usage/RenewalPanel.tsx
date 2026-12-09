@@ -77,6 +77,10 @@ export function createSequence() {
       applied = ticket;
       return true;
     },
+    /** D21: a closure is applied now; every answer to a request started before it is dropped. */
+    close() {
+      applied = ++issued;
+    },
   };
 }
 
@@ -322,12 +326,12 @@ export function RenewalPanel({
     ])
       .then(([prices, summary]) => {
         if (ctrl.signal.aborted) return;
-        setClosed(prices === null);
         setOffers(prices ?? []);
         setError('');
-        // D20: an answer overtaken by a later poll or reload is dropped, and never reopens a
-        // checkout the page already showed as settled.
+        // D20/D21: an answer overtaken by a later poll, reload or closure is dropped, and never
+        // reopens a checkout the page already showed as settled or closed.
         if (!sequence.current.accept(ticket)) return;
+        setClosed(prices === null);
         setOverview(summary);
         setIntent((prev) => keepSettled(prev, summary.pending));
         setCopy('');
@@ -357,6 +361,7 @@ export function RenewalPanel({
         const outcome = qrFailure(err);
         if (outcome === 'closed') {
           // D12/D18: renewal was closed. Show the closed notice, never a manual-transfer prompt.
+          sequence.current.close();
           setClosed(true);
           setIntent(null);
           setQrFor({ id: '', src: '' });
@@ -414,6 +419,7 @@ export function RenewalPanel({
         if (ctrl.signal.aborted) return;
         if (pollFailure(err) === 'closed') {
           // D12: renewal was closed. Drop the QR and bank details now and stop polling.
+          sequence.current.close();
           setClosed(true);
           setIntent(null);
           setQrFor({ id: '', src: '' });
@@ -447,6 +453,7 @@ export function RenewalPanel({
       setError('');
     } catch (err) {
       if (err instanceof BillingRequestError && err.code === 'RENEWAL_NOT_ACTIVE') {
+        sequence.current.close();
         setClosed(true);
         setIntent(null);
         return;

@@ -22,6 +22,8 @@ import {
 } from './renewal.service';
 
 type Payload = Record<string, unknown>;
+/** D21: a closed checkout's deadline, 30 days back: beyond any settlement grace window (max 9999 min). */
+export const closedDeadline = (now: Date) => new Date(+now - 30 * 86400000);
 /** D20: intent statuses a platform admin may settle by manual match. */
 const MATCHABLE: readonly string[] = ['PENDING', 'EXPIRED', 'REVIEW', 'MISMATCH'];
 // SePay waits up to 30 s for its 200. A webhook burst queues behind one shop lock.
@@ -217,6 +219,25 @@ export class SepayService {
       where: target,
       data: { status: 'PAID', paid_at: now, ...period },
     });
+    // D21: a granted term closes every other open checkout of the shop in this transaction, under the
+    // same shop lock. Each becomes EXPIRED with its deadline moved before any grace window, so its
+    // bank details disappear at once and a later receipt for it is held for review (D20).
+    const closing = (
+      await tx.paymentIntent.findMany({
+        where: {
+          merchant_id: intent.merchant_id,
+          id: { not: intent.id },
+          status: { in: [...OPEN_STATUSES] },
+          expires_at: { gt: checkingSince(now) },
+        },
+        select: { id: true },
+      })
+    ).map((r) => r.id);
+    if (closing.length)
+      await tx.paymentIntent.updateMany({
+        where: { id: { in: closing }, status: { in: [...OPEN_STATUSES] } },
+        data: { status: 'EXPIRED', expires_at: closedDeadline(now) },
+      });
     const data = { ...period, plan_id: intent.price.plan_id, status: 'ACTIVE' };
     await tx.shopSubscription.upsert({
       where: { merchant_id },
@@ -234,6 +255,7 @@ export class SepayService {
           plan_id: data.plan_id,
           period_start: period.period_start.toISOString(),
           period_end: period.period_end.toISOString(),
+          ...(closing.length > 0 && { closed_intent_ids: closing }),
         },
       },
     });

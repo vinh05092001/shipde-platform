@@ -276,3 +276,16 @@ test('D20: a reload answer overtaken by a PAID poll never restores the bank deta
   assert.equal(keepSettled(checkout('PENDING'), checkout('PAID'))?.status, 'PAID');
   assert.equal(keepSettled(checkout('PAID'), null), null);
 });
+
+test('D21: a closure from the QR drops an earlier reload answer, so it cannot restore the checkout', () => {
+  const sequence = createSequence();
+  // The reload starts while the checkout is pending.
+  const reload = sequence.next();
+  // Its QR request then answers RENEWAL_NOT_ACTIVE: the page closes the checkout.
+  assert.equal(qrFailure(new BillingRequestError(409, 'RENEWAL_NOT_ACTIVE')), 'closed');
+  sequence.close();
+  // The stale overview (still PENDING with bank details) arrives afterwards and is dropped.
+  assert.equal(sequence.accept(reload), false);
+  // A reload the shop starts after the closure is applied normally.
+  assert.equal(sequence.accept(sequence.next()), true);
+});

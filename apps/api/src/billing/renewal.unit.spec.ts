@@ -177,7 +177,11 @@ describe('prepaid renewal', () => {
 });
 
 /** A transaction double for one webhook delivery that matches an intent. */
-function settlement(intent: { status: string; expires_at: Date; amount_vnd?: number }) {
+function settlement(
+  intent: { status: string; expires_at: Date; amount_vnd?: number },
+  others: string[] = []
+) {
+  const closed: { where: Record<string, unknown>; data: Record<string, unknown> }[] = [];
   const renewals: unknown[] = [];
   const stored: Record<string, unknown>[] = [];
   const writes: { model: string; data: Record<string, unknown> }[] = [];
@@ -205,6 +209,14 @@ function settlement(intent: { status: string; expires_at: Date; amount_vnd?: num
         price: { plan_id: 'basic', term_months: 1 },
       }),
       update: record('intent'),
+      findMany: async () => others.map((id) => ({ id })),
+      updateMany: async (args: {
+        where: Record<string, unknown>;
+        data: Record<string, unknown>;
+      }) => {
+        closed.push(args);
+        return { count: others.length };
+      },
     },
     auditLog: { create: record('audit') },
     shopSubscription: {
@@ -216,7 +228,7 @@ function settlement(intent: { status: string; expires_at: Date; amount_vnd?: num
     },
   };
   const statuses = () => writes.filter((w) => w.model === 'intent').map((w) => w.data.status);
-  return { tx, stored, statuses, writes, renewals };
+  return { tx, stored, statuses, writes, renewals, closed };
 }
 
 /** Vietnam wall-clock text for an instant, as SePay sends it. */
@@ -642,6 +654,40 @@ describe('D20 one open checkout per shop; anything else waits for review', () =>
     await deliver({ transferType: 'in', content: 'SDABCDEFGH' }, run.tx);
     assert.deepEqual(run.statuses(), ['PAID']);
     assert.equal(run.renewals.length, 1);
+    assert.equal(run.closed.length, 0);
+  });
+
+  test('D21: granting a term closes every other open checkout of the shop beyond the grace window', async () => {
+    const run = settlement({ status: 'EXPIRED', expires_at: new Date(Date.now() - 5 * 60000) }, [
+      'newer',
+    ]);
+    await deliver(
+      {
+        transferType: 'in',
+        content: 'SDABCDEFGH',
+        transactionDate: vnText(new Date(Date.now() - 6 * 60000)),
+      },
+      run.tx
+    );
+    assert.deepEqual(run.statuses(), ['PAID']);
+    assert.equal(run.closed.length, 1);
+    assert.deepEqual(run.closed[0]?.where.id, { in: ['newer'] });
+    assert.equal(run.closed[0]?.data.status, 'EXPIRED');
+    // Closed before any grace window (max 9999 minutes), so a later receipt for it never settles.
+    const deadline = run.closed[0]?.data.expires_at as Date;
+    assert.ok(+deadline < Date.now() - 10000 * 60000);
+    const renewed = run.writes.find(
+      (w) => w.model === 'audit' && w.data.action === 'SUBSCRIPTION_RENEWED'
+    );
+    assert.deepEqual(
+      (renewed?.data.new_value as { closed_intent_ids?: string[] }).closed_intent_ids,
+      ['newer']
+    );
+    // That closed checkout, with its new deadline, holds its own exact receipt for review.
+    const later = settlement({ status: 'EXPIRED', expires_at: deadline });
+    await deliver({ transferType: 'in', content: 'SDABCDEFGH' }, later.tx);
+    assert.deepEqual(later.statuses(), ['REVIEW']);
+    assert.equal(later.renewals.length, 0);
   });
 });
 

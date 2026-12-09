@@ -1,6 +1,8 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { createHash, randomInt, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { test } from 'node:test';
 import { Test } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
@@ -40,6 +42,7 @@ test('shop checkout, concurrent bank delivery, isolation, reconciliation and exp
   const db = app.get(PrismaService);
   const shop = randomUUID(),
     other = randomUUID(),
+    legacy = randomUUID(),
     first = randomInt(1000000000, 2000000000);
   const users: string[] = [];
   const http = request(app.getHttpServer());
@@ -354,7 +357,15 @@ test('shop checkout, concurrent bank delivery, isolation, reconciliation and exp
       await db.auditLog.count({ where: { merchant_id: shop, action: 'SUBSCRIPTION_RENEWED' } }),
       4
     );
-    await expire(second.id, 40);
+    // D21: granting that term closed the shop's other open checkout (the second request) in the
+    // same transaction: no bank details, no QR, nothing pending.
+    const closedSecond = (await get('payment-intents/' + second.id).expect(200)).body.data;
+    assert.equal(closedSecond.status, 'EXPIRED');
+    assert.equal(closedSecond.bank, null);
+    await get('payment-intents/' + second.id + '/qr').expect(409);
+    const afterGrant = (await get('subscription')).body.data;
+    assert.equal(afterGrant.pending, null);
+    assert.equal(JSON.stringify(afterGrant).includes(settings.BILLING_BANK_ACCOUNT_NO), false);
 
     const late = (await create(laterPlan.id)).body.data;
     const lateDeadline = await expire(late.id, 40);
@@ -449,6 +460,21 @@ test('shop checkout, concurrent bank delivery, isolation, reconciliation and exp
     assert.equal((await get('payment-intents/' + parked.id)).body.data.status, 'PAID');
     // The late transfer is still held, so it (never a checkout) is what the shop sees.
     assert.equal((await get('subscription')).body.data.pending.id, late.id);
+    // D21: the closed second request's own exact transfer is linked and held, never a second term.
+    const termsBefore = await db.auditLog.count({
+      where: { merchant_id: shop, action: 'SUBSCRIPTION_RENEWED' },
+    });
+    await receive(first + 17, second.payment_code, second.amount_vnd);
+    assert.equal((await get('payment-intents/' + second.id)).body.data.status, 'REVIEW');
+    const secondReceipt = await db.billingBankTransaction.findUniqueOrThrow({
+      where: { sepay_id: String(first + 17) },
+    });
+    assert.equal(secondReceipt.intent_id, second.id);
+    assert.equal(secondReceipt.settled, false);
+    assert.equal(
+      await db.auditLog.count({ where: { merchant_id: shop, action: 'SUBSCRIPTION_RENEWED' } }),
+      termsBefore
+    );
 
     // D20 (scenario 2): a manual match and a webhook for the same open intent race on the shop
     // lock. Hold the shop row, wait until both requests are blocked on it, then release.
@@ -468,12 +494,15 @@ test('shop checkout, concurrent bank delivery, isolation, reconciliation and exp
       release = resolve;
     });
     let held = () => {};
+    let holderPid = -1;
     const locked = new Promise<void>((resolve) => {
       held = resolve;
     });
     const holder = db.$transaction(
       async (tx) => {
         await tx.$queryRaw`SELECT id FROM merchants WHERE id = ${other}::uuid FOR UPDATE`;
+        const [me] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+        holderPid = me?.pid ?? -1;
         held();
         await gate;
       },
@@ -493,14 +522,19 @@ test('shop checkout, concurrent bank delivery, isolation, reconciliation and exp
     let waiting = 0;
     for (let i = 0; i < 200 && waiting < 2; i++) {
       await new Promise((resolve) => setTimeout(resolve, 50));
-      const [row] = await db.$queryRaw<
-        { n: number }[]
-      >`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND cardinality(pg_blocking_pids(pid)) > 0`;
+      // Both billing requests wait on the merchant row: the first holds the tuple lock and waits for
+      // the holder's transaction, the second waits for that tuple lock.
+      const [row] = await db.$queryRaw<{ n: number }[]>`
+        SELECT count(DISTINCT l.pid)::int AS n FROM pg_locks l
+        JOIN pg_stat_activity a ON a.pid = l.pid
+        WHERE l.locktype = 'tuple' AND l.relation = 'merchants'::regclass
+          AND a.datname = current_database() AND a.pid <> ${holderPid}
+          AND cardinality(pg_blocking_pids(a.pid)) > 0`;
       waiting = row?.n ?? 0;
     }
     release();
     await holder;
-    assert.ok(waiting >= 2, 'both requests waited on the shop lock');
+    assert.ok(waiting >= 2, 'both billing requests waited on the merchant row lock');
     const [manualStatus] = await Promise.all([manualRace, webhookRace]);
     assert.ok([200, 409].includes(manualStatus));
     assert.equal(
@@ -517,21 +551,90 @@ test('shop checkout, concurrent bank delivery, isolation, reconciliation and exp
       (await get('payment-intents/' + foreignIntent.id, foreign)).body.data.status,
       'PAID'
     );
+
+    // D21: replay the conversion of migration 20261209950000 on legacy rows with tied creation
+    // times (two PENDING and one SUPERSEDED). No converted row may settle on an exact receipt.
+    await db.merchant.create({ data: { id: legacy, name: 'Renewal fixture', code: legacy } });
+    await db.$executeRawUnsafe('DROP INDEX billing_payment_intents_one_pending_per_shop');
+    await db.$executeRawUnsafe(
+      'ALTER TABLE billing_payment_intents DROP CONSTRAINT billing_payment_intents_status_check'
+    );
+    await db.$executeRawUnsafe(
+      "ALTER TABLE billing_payment_intents ADD CONSTRAINT billing_payment_intents_status_check CHECK (status IN ('PENDING','PAID','EXPIRED','MISMATCH','REVIEW','SUPERSEDED'))"
+    );
+    const tiedAt = new Date();
+    for (const status of ['PENDING', 'PENDING', 'SUPERSEDED'])
+      await db.paymentIntent.create({
+        data: {
+          merchant_id: legacy,
+          price_id: plan.id,
+          amount_vnd: plan.amount_vnd,
+          payment_code: paymentCode(),
+          status,
+          created_at: tiedAt,
+          expires_at: new Date(+tiedAt + 20 * 60000),
+        },
+      });
+    const migration = readFileSync(
+      resolve(
+        __dirname,
+        '../../../../prisma/migrations/20261209950000_prepaid_renewal_one_open_intent/migration.sql'
+      ),
+      'utf8'
+    );
+    for (const statement of migration
+      .split('\n')
+      .filter((line) => !line.startsWith('--'))
+      .join('\n')
+      .split(';')
+      .map((part) => part.trim())
+      .filter(Boolean))
+      await db.$executeRawUnsafe(statement);
+    const converted = await db.paymentIntent.findMany({
+      where: { merchant_id: legacy, status: 'EXPIRED' },
+    });
+    assert.equal(converted.length, 2);
+    assert.equal(
+      await db.paymentIntent.count({ where: { merchant_id: legacy, status: 'PENDING' } }),
+      1
+    );
+    for (const [n, row] of converted.entries())
+      await receive(
+        first + 18 + n,
+        row.payment_code,
+        row.amount_vnd,
+        'in',
+        vn(new Date(Date.now() - 60000))
+      );
+    assert.equal(
+      await db.paymentIntent.count({ where: { merchant_id: legacy, status: 'REVIEW' } }),
+      2
+    );
+    assert.equal(
+      await db.billingBankTransaction.count({
+        where: { sepay_id: { in: [first + 18, first + 19].map(String) }, settled: true },
+      }),
+      0
+    );
+    assert.equal(
+      await db.auditLog.count({ where: { merchant_id: legacy, action: 'SUBSCRIPTION_RENEWED' } }),
+      0
+    );
   } finally {
     await db.billingBankTransaction.deleteMany({
       where: {
         sepay_id: {
-          in: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16].map((n) =>
+          in: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19].map((n) =>
             String(first + n)
           ),
         },
       },
     });
-    await db.paymentIntent.deleteMany({ where: { merchant_id: { in: [shop, other] } } });
-    await db.shopSubscription.deleteMany({ where: { merchant_id: { in: [shop, other] } } });
+    await db.paymentIntent.deleteMany({ where: { merchant_id: { in: [shop, other, legacy] } } });
+    await db.shopSubscription.deleteMany({ where: { merchant_id: { in: [shop, other, legacy] } } });
     await db.deviceSession.deleteMany({ where: { user_id: { in: users } } });
     await db.user.deleteMany({ where: { id: { in: users } } });
-    await db.merchant.deleteMany({ where: { id: { in: [shop, other] } } });
+    await db.merchant.deleteMany({ where: { id: { in: [shop, other, legacy] } } });
     await app.close();
     for (const [k, v] of Object.entries({ ...previous, BILLING_RENEWAL_ENABLED: renewalFlag })) {
       if (v === undefined) delete process.env[k];
