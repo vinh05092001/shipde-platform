@@ -91,7 +91,7 @@ All features below are in the target product. Build order is a dependency sequen
 
 | ID | Feature | Key behavior |
 |---|---|---|
-| FEAT-TRK-01 | Webhook ingestion | Signature, dedupe, raw preservation and replay safety |
+| FEAT-TRK-01 | Webhook ingestion | Signature, dedupe, raw preservation and replay safety. Signed callbacks update shipment status and completed payloads expire (AC-TRK-01-09..12). |
 | FEAT-TRK-02 | Polling/backfill | For missing webhooks and initial history |
 | FEAT-TRK-03 | Canonical tracking | Versioned mapping; unknown raw status preserved |
 | FEAT-TRK-04 | Timeline/current state | Event history plus derived current state and freshness |

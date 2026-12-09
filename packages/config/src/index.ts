@@ -110,6 +110,7 @@ export interface AppConfig extends Partial<TrackingPollConfig> {
   NOTIFICATION_EMAIL_BACKOFF_MS?: number[];
   NOTIFICATION_LIST_DEFAULT_LIMIT?: number;
   NOTIFICATION_LIST_MAX_LIMIT?: number;
+  CARRIER_WEBHOOK_RETENTION_DAYS?: number;
   NOTIFICATION_RETENTION_DAYS?: number;
   NOTIFICATION_DIGEST_HOUR_LOCAL?: number;
   NOTIFICATION_ESCALATION_HOURS?: number[];
@@ -599,6 +600,12 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
     1,
     200
   );
+  const CARRIER_WEBHOOK_RETENTION_DAYS = parsePositiveIntField(
+    'CARRIER_WEBHOOK_RETENTION_DAYS',
+    30,
+    1,
+    3650
+  );
   const NOTIFICATION_RETENTION_DAYS = parsePositiveIntField(
     'NOTIFICATION_RETENTION_DAYS',
     90,
@@ -679,6 +686,7 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
     NOTIFICATION_EMAIL_BACKOFF_MS,
     NOTIFICATION_LIST_DEFAULT_LIMIT,
     NOTIFICATION_LIST_MAX_LIMIT,
+    CARRIER_WEBHOOK_RETENTION_DAYS,
     NOTIFICATION_RETENTION_DAYS,
     NOTIFICATION_DIGEST_HOUR_LOCAL,
     NOTIFICATION_ESCALATION_HOURS,
