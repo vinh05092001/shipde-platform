@@ -8,17 +8,20 @@
 # - Builds a candidate file and checks it with `nft -c -f` (also with DRY_RUN=1) before anything
 #   is replaced. The active include and the last good copy are only replaced by a file that nft
 #   accepted; the last good copy only by one that was loaded AND verified live.
-# - Live check: every rule in the input chain that can accept a packet must be one of the shipped
-#   rules (exactly one rule each for Cloudflare v4/v6 on 443, no other 443 or jump/goto), the chain
-#   policy must be drop, and the live set elements must equal the validated list exactly. Drift is
+# - Live check: the table must be loaded and not dormant; the complete, ordered input chain must
+#   equal the shipped chain rendered with ADMIN_IFACE and WIREGUARD_PORT from the installed
+#   nftables.conf; and the live set elements must equal the validated list exactly. Drift is
 #   re-applied once; if it remains, the script exits 1.
 # - On any failure it restores the last good list and exits 1 so the systemd unit shows as failed
-#   and alerts; it never applies an empty set.
+#   and alerts; it never applies an empty set. The last good copy is checked with `nft -c` (and
+#   loaded) before it replaces the include. Every file is written to a temp file in the same
+#   directory, flushed and renamed, so an interrupted write never leaves a partial file.
 #
 # Usage: update-cloudflare-ips.sh            refresh, apply, verify live
 #        update-cloudflare-ips.sh --verify   only verify the live ruleset against the active include
 #
 # Environment (for testing): STATE_DIR, CF_IPS_V4_URL, CF_IPS_V6_URL, NFT (default nft),
+# NFTABLES_CONF (default /etc/nftables.conf, read for ADMIN_IFACE and WIREGUARD_PORT),
 # DRY_RUN=1 (check with nft -c and write the include, but do not load or verify live rules).
 set -euo pipefail
 
@@ -26,6 +29,7 @@ STATE_DIR="${STATE_DIR:-/var/lib/shipde-firewall}"
 CF_IPS_V4_URL="${CF_IPS_V4_URL:-https://www.cloudflare.com/ips-v4}"
 CF_IPS_V6_URL="${CF_IPS_V6_URL:-https://www.cloudflare.com/ips-v6}"
 NFT="${NFT:-nft}"
+NFTABLES_CONF="${NFTABLES_CONF:-/etc/nftables.conf}"
 DRY_RUN="${DRY_RUN:-0}"
 TABLE="inet shipde_edge"
 MIN_V4=5
@@ -127,43 +131,102 @@ live_elements() {
     tr ',' '\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//;/^$/d'
 }
 
-# Every rule of the live input chain that can let a packet through must be one of these shapes
-# (the shipped nftables.conf, as nft lists it). Anything else that accepts, jumps or queues fails.
-ALLOWED_ACCEPTS='^ct state (established,related|related,established) accept$
-^iif "lo" accept$
-^(ip protocol icmp )?icmp type \{ [a-z, -]+ \} limit rate 10/second( burst [0-9]+ packets)? accept$
-^((ip6 nexthdr|meta l4proto) (ipv6-icmp|icmpv6) )?icmpv6 type \{ [a-z, -]+ \} accept$
-^udp dport [0-9]+ accept$
-^iifname "[^"]+" tcp dport 22 accept$
-^tcp dport 443 ip saddr @cloudflare_v4 accept$
-^tcp dport 443 ip6 saddr @cloudflare_v6 accept$'
+# The shipped input chain of nftables.conf, in source form. ADMIN_IFACE and WIREGUARD_PORT are
+# read from the installed nftables.conf (the same defines nft used), so the expected chain cannot
+# drift from what the installer loaded. test-update-cloudflare-ips.sh checks this template against
+# the rules in the shipped nftables.conf.
+CHAIN_TEMPLATE='type filter hook input priority filter; policy drop;
+ct state established,related accept
+ct state invalid drop
+iif "lo" accept
+ip protocol icmp icmp type { destination-unreachable, time-exceeded, echo-request } limit rate 10/second accept
+ip6 nexthdr icmpv6 icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem, echo-request, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert } accept
+udp dport $WIREGUARD_PORT accept
+iifname $ADMIN_IFACE tcp dport 22 accept
+tcp dport 443 ip saddr @cloudflare_v4 accept
+tcp dport 443 ip6 saddr @cloudflare_v6 accept
+limit rate 5/second log prefix "shipde-drop " level info'
+
+# Prints the value of `define NAME = value` in the installed nftables.conf (quotes removed).
+conf_define() {
+  sed -n "s/^[[:space:]]*define[[:space:]]\{1,\}$1[[:space:]]*=[[:space:]]*\([^#[:space:]]*\).*/\1/p" \
+    "$NFTABLES_CONF" | tail -n 1 | tr -d '"'
+}
+
+# Prints the expected input chain, rendered from the installed defines. Fails on unusable values.
+# Without a WIREGUARD_PORT define (Tailscale) the WireGuard rule is not expected.
+expected_chain() {
+  local iface port
+  [ -r "$NFTABLES_CONF" ] || {
+    log "live check: cannot read $NFTABLES_CONF"
+    return 1
+  }
+  iface="$(conf_define ADMIN_IFACE)"
+  port="$(conf_define WIREGUARD_PORT)"
+  if ! [[ "$iface" =~ ^[A-Za-z0-9_.-]{1,15}$ ]]; then
+    log "live check: ADMIN_IFACE in $NFTABLES_CONF is missing or invalid"
+    return 1
+  fi
+  if [ -n "$port" ] && { ! [[ "$port" =~ ^[0-9]{1,5}$ ]] || [ "$port" -lt 1 ] ||
+    [ "$port" -gt 65535 ] || [ "$port" = 443 ]; }; then
+    log "live check: WIREGUARD_PORT in $NFTABLES_CONF is invalid"
+    return 1
+  fi
+  while IFS= read -r line; do
+    case "$line" in
+    *'$WIREGUARD_PORT'*)
+      [ -n "$port" ] && printf '%s\n' "${line//\$WIREGUARD_PORT/$port}"
+      ;;
+    *'$ADMIN_IFACE'*) printf '%s\n' "${line//\$ADMIN_IFACE/\"$iface\"}" ;;
+    *) printf '%s\n' "$line" ;;
+    esac
+  done <<<"$CHAIN_TEMPLATE"
+}
+
+# Normalizes chain rules (source or `nft list` form) to one comparable line each, in order:
+# whitespace collapsed, comments, handles and default bursts removed, protocol matches nft
+# implies dropped, and anonymous set elements sorted.
+normalize_rules() {
+  sed -e 's/#.*$//' -e 's/[[:space:]]\{1,\}/ /g' -e 's/^ //' -e 's/ $//' |
+    grep -Ev '^(table |chain |flags |\}|$)' |
+    sed -E -e 's/ burst [0-9]+ packets//' \
+      -e 's/priority 0;/priority filter;/' \
+      -e 's/^ip protocol icmp icmp type/icmp type/' \
+      -e 's/^(ip6 nexthdr|meta l4proto) (icmpv6|ipv6-icmp) icmpv6 type/icmpv6 type/' |
+    awk '{
+      if (match($0, /\{ [^}]* \}/)) {
+        inner = substr($0, RSTART + 2, RLENGTH - 4)
+        n = split(inner, e, ", ")
+        for (i = 2; i <= n; i++) { v = e[i]; j = i - 1; while (j > 0 && e[j] > v) { e[j + 1] = e[j]; j-- } e[j + 1] = v }
+        s = e[1]
+        for (i = 2; i <= n; i++) s = s ", " e[i]
+        $0 = substr($0, 1, RSTART - 1) "{ " s " }" substr($0, RSTART + RLENGTH)
+      }
+      print
+    }'
+}
 
 # Fails unless the live firewall enforces exactly the shipped policy with the sets from file $1.
 verify_live() {
-  local file="$1" chain rules bad set fam expected live
+  local file="$1" table chain expected_rules live_rules set fam expected live
+  table="$("$NFT" list table $TABLE 2>/dev/null)" || {
+    log "live check: table $TABLE is not loaded"
+    return 1
+  }
+  if grep -Eq '^[[:space:]]*flags[[:space:]].*dormant' <<<"$table"; then
+    log "live check: table $TABLE is dormant (its chains are not registered)"
+    return 1
+  fi
   chain="$("$NFT" list chain $TABLE input 2>/dev/null)" || {
     log "live check: chain $TABLE input is not loaded"
     return 1
   }
-  if ! grep -Eq 'hook input priority (filter|0); policy drop;' <<<"$chain"; then
-    log "live check: input chain does not have policy drop"
-    return 1
-  fi
-  # Rule lines only, whitespace collapsed, handles and counters' comments removed.
-  rules="$(sed -e 's/#.*$//' -e 's/[[:space:]]\{1,\}/ /g' -e 's/^ //' -e 's/ $//' <<<"$chain" |
-    grep -Ev '^(table |chain |type |\}|$)')" || true
-  bad="$(grep -E '(^| )(accept|jump|goto|queue)( |$)' <<<"$rules" | grep -Ev "$ALLOWED_ACCEPTS")" || true
-  if [ -n "$bad" ]; then
-    log "live check: unexpected rule(s) that can admit traffic: $(tr '\n' ';' <<<"$bad")"
-    return 1
-  fi
-  if grep -Eq '^udp dport 443 accept$' <<<"$rules"; then
-    log "live check: UDP 443 is open"
-    return 1
-  fi
-  if [ "$(grep -c '^tcp dport 443 ip saddr @cloudflare_v4 accept$' <<<"$rules")" != 1 ] ||
-    [ "$(grep -c '^tcp dport 443 ip6 saddr @cloudflare_v6 accept$' <<<"$rules")" != 1 ]; then
-    log "live check: expected exactly one Cloudflare-only 443 rule per family"
+  expected_rules="$(expected_chain | normalize_rules)" || return 1
+  [ -n "$expected_rules" ] || return 1
+  live_rules="$(normalize_rules <<<"$chain")" || true
+  if [ "$expected_rules" != "$live_rules" ]; then
+    log "live check: input chain differs from the shipped rules for $NFTABLES_CONF"
+    diff <(printf '%s\n' "$expected_rules") <(printf '%s\n' "$live_rules") | sed 's/^/  /' >&2 || true
     return 1
   fi
   for set in cloudflare_v4 cloudflare_v6; do
@@ -181,17 +244,45 @@ verify_live() {
       return 1
     fi
   done
-  log "live check: drop policy, shipped accept rules and Cloudflare sets match"
+  log "live check: table active, input chain and Cloudflare sets match exactly"
 }
 
-# Restores the last good list (on disk and, unless DRY_RUN, live) and exits 1.
+# Copies $1 to $2 atomically: a temp file in $2's directory, flushed to disk, then renamed.
+# An interruption leaves the previous $2 untouched.
+publish() {
+  local staged
+  staged="$(mktemp "$(dirname "$2")/.publish.XXXXXX")"
+  if ! cp "$1" "$staged" || ! sync_file "$staged" || ! chmod 0640 "$staged" ||
+    ! mv -f "$staged" "$2"; then
+    rm -f "$staged"
+    log "writing $2 failed; the previous copy is unchanged"
+    return 1
+  fi
+}
+
+sync_file() {
+  sync "$1" 2>/dev/null || sync
+}
+
+# Restores the last good list and exits 1. The last good copy is staged and checked with nft -c
+# first; the active include is replaced only after that copy also loads (unless DRY_RUN).
 keep_last_good() {
   log "$1; keeping the last good list"
+  local staged
   if [ -s "$GOOD" ]; then
-    cp "$GOOD" "$OUT"
-    if [ "$DRY_RUN" != "1" ]; then
-      "$NFT" -f "$OUT" || log "re-applying the last good list failed"
+    staged="$(mktemp "$STATE_DIR/.restore.XXXXXX")"
+    if ! cp "$GOOD" "$staged" || ! "$NFT" -c -f "$staged"; then
+      rm -f "$staged"
+      log "the last good copy is unreadable or rejected by nft -c: the include is left unchanged"
+      exit 1
     fi
+    if [ "$DRY_RUN" != "1" ] && ! "$NFT" -f "$staged"; then
+      rm -f "$staged"
+      log "re-applying the last good list failed: the include is left unchanged"
+      exit 1
+    fi
+    publish "$staged" "$OUT" || true
+    rm -f "$staged"
   elif [ -s "$OUT" ]; then
     log "no verified last good list yet: the current include is left unchanged"
   else
@@ -278,7 +369,7 @@ if [ -s "$OUT" ] && cmp -s <(tail -n +2 "$OUT") <(tail -n +2 "$tmp"); then
       exit 1
     fi
   fi
-  cp "$OUT" "$GOOD"
+  publish "$OUT" "$GOOD" || exit 1
   exit 0
 fi
 
@@ -287,7 +378,8 @@ fi
 
 if [ "$DRY_RUN" = "1" ]; then
   # Loadable but not loaded: update the include for the first nftables load, keep last good.
-  mv "$tmp" "$OUT"
+  sync_file "$tmp"
+  mv -f "$tmp" "$OUT"
   trap - EXIT
   log "dry run: wrote $OUT ($counts); live rules not touched"
   exit 0
@@ -295,7 +387,9 @@ fi
 
 "$NFT" -f "$tmp" || keep_last_good "nft failed to load the new list"
 verify_live "$tmp" || keep_last_good "the new list did not verify live"
-mv "$tmp" "$OUT"
+# Both replacements are renames within STATE_DIR, so an interruption leaves whole files only.
+sync_file "$tmp"
+mv -f "$tmp" "$OUT"
 trap - EXIT
-cp "$OUT" "$GOOD"
+publish "$OUT" "$GOOD" || exit 1
 log "applied $counts"

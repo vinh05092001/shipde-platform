@@ -130,3 +130,10 @@ Review fixes (Codex review of `5aebb4989`):
 - `LISTEN_HOST` is normalized before the wildcard check; every spelling of `0.0.0.0`, `::` and `::ffff:0.0.0.0` is refused in production, as are zone ids and non-literals.
 - The live check compares exactly: every accepting rule must be a shipped rule (one Cloudflare rule per family, no other 443, `jump`, `goto` or UDP 443), and live set elements must equal the validated list after normalization. Drift is re-applied once, then fails.
 - Every entry is parsed as an IPv4 or IPv6 prefix (no regex), host bits must be zero, and the candidate passes `nft -c` (also in `DRY_RUN`) before the include changes. The last good copy is only written after a live load and verify; failures restore it. Offline scenarios: `bash infra/prod/hardening/firewall/test-update-cloudflare-ips.sh`.
+
+Review fixes (Codex review of `289df8826`):
+
+- The live check fails when `inet shipde_edge` is missing or `dormant`.
+- The complete, ordered input chain must equal the shipped chain rendered from `ADMIN_IFACE` and `WIREGUARD_PORT` in the installed `nftables.conf` (no WireGuard rule when the define is absent). The loose allowlist is gone; the test checks the template against `nftables.conf`.
+- The include and last good copy are written through a same-directory temp file, flushed and renamed. Recovery stages the last good copy, checks it with `nft -c` and loads it before it replaces the include; a rejected copy or load leaves the include as it was.
+- The timeout budget uses Cloudflare's documented 125 s default proxy read timeout and keeps the 524 unknown-outcome note.
