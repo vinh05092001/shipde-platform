@@ -134,6 +134,31 @@ function resultCopy(item: SearchResultItem) {
   return { title, subtitle, label };
 }
 
+const SEARCH_TYPES = new Set<string>(FILTER_TABS.map((tab) => tab.id));
+
+/** Reads `?q` and `?type` from a page query string; an unknown type falls back to ALL. */
+export function readSearchUrl(search: string): { query: string; type: SearchEntityType } {
+  const params = new URLSearchParams(search);
+  const rawType = params.get('type')?.trim().toUpperCase() ?? '';
+  return {
+    query: params.get('q') ?? '',
+    type: SEARCH_TYPES.has(rawType) ? (rawType as SearchEntityType) : 'ALL',
+  };
+}
+
+/**
+ * Writes the category into a query string, keeping unrelated parameters. The keyword is never
+ * written and any `q` is dropped: searches may be customer phone numbers or emails, which must
+ * not end up in the address bar or browser history.
+ */
+export function searchUrlParams(type: SearchEntityType, search = ''): URLSearchParams {
+  const params = new URLSearchParams(search);
+  params.delete('q');
+  if (type !== 'ALL') params.set('type', type);
+  else params.delete('type');
+  return params;
+}
+
 export const GlobalSearchContent: React.FC<GlobalSearchProps> = ({
   onClose,
   onSelectResult,
@@ -342,6 +367,32 @@ export const GlobalSearchContent: React.FC<GlobalSearchProps> = ({
     return () => clearTimeout(timeout);
   }, [query, activeType, executeSearch, initialItems, initialError, initialForbidden]);
 
+  // Standalone /search page only: the category lives in the page URL, so reload, Back and Forward
+  // restore it; the keyword stays out of the address and history. On open the current entry is
+  // rewritten in place: a legacy `/search?q=…` link still runs its search (the initial query) but
+  // `q` is scrubbed with replaceState before any category change can push a new entry, and an
+  // unknown `type` is normalised without adding an entry. The header modal never touches the address.
+  const urlSynced = useRef(false);
+  useEffect(() => {
+    if (!standalone) return;
+    const url = new URL(window.location.href);
+    url.search = searchUrlParams(activeType, url.search).toString();
+    if (url.href === window.location.href) {
+      urlSynced.current = true;
+      return;
+    }
+    if (urlSynced.current) window.history.pushState(null, '', url);
+    else window.history.replaceState(window.history.state, '', url);
+    urlSynced.current = true;
+  }, [standalone, activeType]);
+
+  useEffect(() => {
+    if (!standalone) return;
+    const restore = () => setActiveType(readSearchUrl(window.location.search).type);
+    window.addEventListener('popstate', restore);
+    return () => window.removeEventListener('popstate', restore);
+  }, [standalone]);
+
   // Handle item click / enter activation
   const handleSelectItem = (item: SearchResultItem) => {
     if (onSelectResult) {
@@ -400,6 +451,12 @@ export const GlobalSearchContent: React.FC<GlobalSearchProps> = ({
     setIsForbidden(false);
     setForbiddenMsg(null);
     executeSearch(query, 'ALL');
+  };
+
+  // Clear both the keyword and the type filter (standalone page "Xóa bộ lọc")
+  const handleClearFilters = () => {
+    setActiveType('ALL');
+    handleClearQuery();
   };
 
   // Handle clear query
@@ -533,6 +590,16 @@ export const GlobalSearchContent: React.FC<GlobalSearchProps> = ({
               </button>
             );
           })}
+          {standalone && (query.trim() || activeType !== 'ALL') && (
+            <button
+              type="button"
+              data-testid="search-clear-filters"
+              onClick={handleClearFilters}
+              className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-100 underline underline-offset-2 transition cursor-pointer"
+            >
+              Xóa bộ lọc
+            </button>
+          )}
         </div>
       </div>
 

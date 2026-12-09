@@ -144,6 +144,63 @@ async function auditViewport(page: Page, info: TestInfo, name: string, focus?: L
   expect(axe.violations, `axe violations in ${name}`).toEqual([]);
 }
 
+for (const width of [320, 390]) {
+  test(`large KPI digits stay visible at ${width}px`, async ({ page, baseURL }, info) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const trace = await setupDashboardSession(page, new URL(baseURL!).origin, {
+      permissions: ['order:view', 'shipment:receive_return'],
+      dashboardReplies: [
+        () =>
+          dashboardOk({
+            orders: { created_today: 1_000_000, created_last_7_days: Number.MAX_SAFE_INTEGER },
+            exceptions: null,
+            returns: { expected: Number.MAX_SAFE_INTEGER, received_today: 0 },
+          }),
+      ],
+    });
+    await page.goto(DASHBOARD_ROUTE);
+    const orders = page.getByTestId('role-dashboard-tile-orders');
+    const returns = page.getByTestId('role-dashboard-tile-returns');
+    await expect(orders).toHaveAccessibleName(
+      'Đơn hôm nay: 1.000.000. 7 ngày: 9.007.199.254.740.991'
+    );
+    await expect(returns).toHaveAccessibleName(
+      'Hoàn chờ nhận 9.007.199.254.740.991. Nhận hôm nay: 0'
+    );
+    await expect(page.getByTestId('role-dashboard-orders-created_today')).toHaveText('1.000.000');
+    await expect(page.getByTestId('role-dashboard-returns-expected')).toHaveText(
+      '9.007.199.254.740.991'
+    );
+    for (const tile of [orders, returns]) {
+      const clipped = await tile.evaluate((card) => {
+        const bounds = card.getBoundingClientRect();
+        return Array.from(card.querySelectorAll(':scope > span:not(.sr-only)')).flatMap((span) => {
+          // Measure the painted text. The block itself still fits when overflow is hidden.
+          const range = document.createRange();
+          range.selectNodeContents(span);
+          const text = range.getBoundingClientRect();
+          return text.left < bounds.left ||
+            text.right > bounds.right ||
+            text.top < bounds.top ||
+            text.bottom > bounds.bottom
+            ? [{ text: span.textContent, textRight: text.right, tileRight: bounds.right }]
+            : [];
+        });
+      });
+      expect(clipped).toEqual([]);
+    }
+    for (const container of [page.locator('html'), page.locator('#shell-content')]) {
+      expect(await container.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+    }
+    await info.attach(`dashboard-kpis-${width}`, {
+      body: await page.screenshot(),
+      contentType: 'image/png',
+    });
+    expect(trace.problems).toEqual([]);
+  });
+}
+
 for (const viewport of VIEWPORTS) {
   const size = `${viewport.width}x${viewport.height}`;
 

@@ -28,6 +28,16 @@ const TONE: Record<StatTone, { border: string; dot: string; text: string }> = {
 
 const formatCount = (value: number) => String(value).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 
+/** A soft break after a thousands separator keeps each group of digits together. */
+function wrapThousands(text: string) {
+  return text.split(/(?<=\d\.)(?=\d)/).map((part, index) => (
+    <React.Fragment key={index}>
+      {index > 0 && <wbr />}
+      {part}
+    </React.Fragment>
+  ));
+}
+
 export interface StatTileProps {
   label: string;
   value: number;
@@ -57,7 +67,9 @@ export function StatTile({
 }: StatTileProps) {
   const reduce = useReducedMotion();
   const shown = useCountUp(value);
-  const name = `${label}: ${formatCount(value)}${footnote ? `. ${footnote}` : ''}`;
+  const formatted = formatCount(value);
+  const name = `${label}: ${formatted}${footnote ? `. ${footnote}` : ''}`;
+  const groupedValue = formatted.includes('.') ? ' console-kpi-grouped' : '';
   const toneClass = TONE[tone];
   const body = (
     <>
@@ -68,20 +80,22 @@ export function StatTile({
         )}
       </span>
       {/* Assistive tech reads the final figure; the counting one is visual only. */}
-      <span className="sr-only"> {formatCount(value)}. </span>
+      <span className="sr-only"> {formatted}. </span>
       <span
         aria-hidden="true"
-        className="mt-2 block console-kpi leading-none text-(--text-primary)"
+        className={`mt-2 block console-kpi leading-none text-(--text-primary)${groupedValue}`}
         data-testid={valueTestId}
       >
-        {formatCount(shown)}
+        {wrapThousands(formatCount(shown))}
       </span>
       {footnote && (
-        <span className={`mt-2 block text-meta ${TONE[footnoteTone].text}`}>{footnote}</span>
+        <span className={`mt-2 block text-meta ${TONE[footnoteTone].text}`}>
+          {wrapThousands(footnote)}
+        </span>
       )}
     </>
   );
-  const shell = `kpi-tile kpi-accent block h-full rounded-xl border bg-(--bg-card) console-card-pad ${toneClass.border}`;
+  const shell = `kpi-tile kpi-accent @container block h-full rounded-xl border bg-(--bg-card) console-card-pad ${toneClass.border}`;
   return (
     <motion.div
       initial={reduce ? false : { opacity: 0, y: 8 }}

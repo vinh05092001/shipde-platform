@@ -376,3 +376,12 @@ test('AC-DASH-02-07: a date window accepted after retry is restored on reload', 
     { from: '2026-11-11', to: '2026-11-20' },
   ]);
 });
+
+test('a refresh after shop revocation clears the visible carrier figures', async ({ page }) => {
+  h.answers = [reportOk([GHN_ROW]), reportFailure(403, 'FORBIDDEN')];
+  await openPage(page, script, h);
+  await expect(page.getByTestId('carrier-row-GHN')).toBeVisible();
+  await page.getByTestId('carrier-performance-reload').click();
+  await expect(page.getByTestId('state-forbidden')).toBeVisible();
+  await expect(page.getByTestId('carrier-row-GHN')).toHaveCount(0);
+});
