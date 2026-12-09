@@ -157,6 +157,11 @@ export function RoleDashboardBody({
   canCreateOrder = false,
 }: RoleDashboardBodyProps) {
   const ready = view.phase === 'ready' ? view.dashboard : null;
+  const [firstLoad, setFirstLoad] = React.useState(true);
+  const reload = () => {
+    setFirstLoad(false);
+    onReload();
+  };
   const loading = view.phase === 'loading';
   const quiet = ready !== null && isQuietDay(ready.data);
   const scope = ready ? SCOPE_TEXT[ready.data.scope] : null;
@@ -195,7 +200,7 @@ export function RoleDashboardBody({
             type="button"
             aria-label="Tải lại"
             title="Tải lại"
-            onClick={onReload}
+            onClick={reload}
             disabled={loading}
             data-testid="role-dashboard-reload"
             className="rounded-lg p-2 text-(--text-secondary) transition-colors duration-(--motion-fast) hover:bg-(--bg-subtle) hover:text-(--text-primary) disabled:cursor-wait"
@@ -242,7 +247,7 @@ export function RoleDashboardBody({
     <div className="space-y-4">
       {header}
       <section aria-label="Số liệu chính" className="space-y-4" data-testid="role-dashboard-ready">
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className={`grid grid-cols-2 gap-3 lg:grid-cols-4 ${firstLoad ? 'kpi-intro' : ''}`}>
           {tilesOf(view.dashboard, period).map(({ key, ...tile }, index) => (
             <StatTile key={key} {...tile} index={index} testId={`role-dashboard-tile-${key}`} />
           ))}

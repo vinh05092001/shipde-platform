@@ -56,6 +56,7 @@ Do not commit secret values or live credentials into this directory or into envi
 ### API and Worker runtime variables (`packages/config/src/index.ts`)
 
 - Non-secret runtime settings: `NODE_ENV=production`, `PORT`, `WORKER_HEALTH_PORT`, `FRONTEND_URL` (exact Web origin for CORS), `TRUST_PROXY_HOPS=1`, `TRUSTED_PROXY_CIDRS` (comma-separated CIDRs of the Caddy edge as seen by Nest; default `127.0.0.1/32,::1/128`), `CARRIER_MODE` (`disabled` or `live`; `mock` is rejected in production), `REDIS_HOST`, `REDIS_PORT`, `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_FORCE_PATH_STYLE`.
+- `VERIFICATION_DELIVERY_PROVIDER` (API): email/SMS provider for account verification and OTP. Only `stub` (default) is implemented and it delivers nothing. With `NODE_ENV=production` (or an unknown value) the API still starts, logs one error, reports `checks.verification_delivery: "down"` on the private `/health/ready` (readiness is not affected), and answers every flow that must send a code or link (registration, resend, forgot password, OTP login) with `503 VERIFICATION_UNAVAILABLE` and invitation dispatch with its existing `502 DELIVERY_FAILED`; it never reports a delivery that did not happen. Those flows stay unavailable until a real provider is added and selected here.
 - Name-only secrets (required in production by `validateConfig`; inject via secret manager):
   - `DATABASE_URL`
   - `REDIS_PASSWORD` (when Redis authentication is enabled)

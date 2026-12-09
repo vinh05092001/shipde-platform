@@ -6,6 +6,13 @@ import { randomUUID } from 'node:crypto';
 import { attachmentDefaults, attachmentLimits } from './attachments.js';
 export { ATTACHMENT_DISALLOWED_EXTENSIONS } from './attachments.js';
 import { draftLimits } from './drafts.js';
+import { serverLimits, type ServerLimits } from './server-limits.js';
+export {
+  serverLimitDefaults,
+  serverLimits,
+  withPostgresSessionTimeouts,
+  type ServerLimits,
+} from './server-limits.js';
 export { DEFAULT_FORM_DRAFT_TTL_DAYS, resolveFormDraftTtlMs } from './drafts.js';
 
 export const WORKSPACE_ENV = {
@@ -80,6 +87,8 @@ export interface AppConfig {
   EXPORT_JOB_TTL_SECONDS?: number;
   /** Current business/data rule version embedded in export metadata (FEAT-COM-05). Default 'RULES_V1_2026'. */
   EXPORT_RULE_VERSION?: string;
+  /** HTTP server, body and database session limits (TASK-FOUND-03 hardening); always set by validateConfig. */
+  SERVER_LIMITS?: ServerLimits;
   /** Maximum allowed size in bytes for attachment uploads (FEAT-COM-06). Default 10MB (10485760). */
   MAX_ATTACHMENT_SIZE_BYTES: number;
   /** Default retention period in days for evidence attachments (FEAT-COM-06). Default 90 days. */
@@ -472,6 +481,7 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
   }
   const attachmentConfig = attachmentLimits(rawEnv, invalidFields);
   const draftConfig = draftLimits(rawEnv, invalidFields);
+  const SERVER_LIMITS = serverLimits(rawEnv, invalidFields);
   // --- FEAT-COM-03: Bulk action max items ---
   const bulkActionMaxItemsRaw = rawEnv.BULK_ACTION_MAX_ITEMS;
   let bulkActionMaxItemsParsed: number | null = 100;
@@ -648,6 +658,7 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
     MALWARE_SCANNER_ENABLED,
     ...attachmentConfig,
     ...draftConfig,
+    SERVER_LIMITS,
     BULK_ACTION_MAX_ITEMS,
     NOTIFICATION_EMAIL_PROVIDER_MODE,
     NOTIFICATION_EMAIL_LOOKUP_SUPPORTED,

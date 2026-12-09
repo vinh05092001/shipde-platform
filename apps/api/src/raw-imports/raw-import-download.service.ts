@@ -10,6 +10,7 @@ import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
 import { StorageService } from '../storage/storage.service';
 import { assertRawImportId, notFound } from './raw-import-input';
+import { canReadSourceType } from './raw-import-source-access';
 import {
   auditUnavailable,
   integrityFailed,
@@ -83,7 +84,9 @@ export class RawImportDownloadService {
         const row = await tx.rawSourceFile.findFirst({
           where: { id, merchant_id: actor.merchantId },
         });
-        if (!row) throw notFound();
+        // P1-3: an order file's bytes hold recipient contacts; without order:view + pii:unmask
+        // it does not exist for this caller.
+        if (!row || !canReadSourceType(permissions, row.source_type)) throw notFound();
         return row;
       },
       { isolationLevel: 'RepeatableRead' }
