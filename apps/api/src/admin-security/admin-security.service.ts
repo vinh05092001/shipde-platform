@@ -108,8 +108,10 @@ export class AdminSecurityService {
   private async lockShop(tx: Tx, merchantId: string, actor: Operator, expected: number) {
     await assertOperator(tx, actor);
     if (!isUuid(merchantId)) throw shopMissing();
+    // Security writes change non-key columns. Let MFA challenge/session foreign keys take
+    // KEY SHARE even when their user row is already locked; policy reads still take SHARE.
     const rows = await tx.$queryRaw<{ security_version: number }[]>`
-      SELECT security_version FROM merchants WHERE id = ${merchantId}::uuid FOR UPDATE`;
+      SELECT security_version FROM merchants WHERE id = ${merchantId}::uuid FOR NO KEY UPDATE`;
     if (rows.length === 0) throw shopMissing();
     // Keep the existing user-before-session order. Share locks allow concurrent authorized
     // reads and serialize the action with a role/status change or session revocation.

@@ -18,6 +18,7 @@ import { PrismaService } from '../prisma/prisma.service';
 /** FEAT-ADM-07: platform admin security operations on a shop, against PostgreSQL. */
 let app: NestExpressApplication;
 let db: PrismaService;
+const otpDelivery = new MockVerificationDeliveryAdapter();
 const shopIds: string[] = [];
 const PASSWORD = 'TestPassword123!';
 const suffix = randomUUID().slice(0, 8);
@@ -95,7 +96,7 @@ before(async () => {
     CARRIER_MODE: 'disabled',
     LOG_LEVEL: 'info',
     AUTH_TOKEN_TTL_SECONDS: 43200,
-    AUTH_LOGIN_OTP_ENABLED: false,
+    AUTH_LOGIN_OTP_ENABLED: true,
     PASSWORD_RESET_TTL_SECONDS: 3600,
     FRONTEND_URL: 'http://localhost:3000',
     AUDIT_IDENTIFIER_HMAC_KEY: 'test-key-32-chars',
@@ -105,7 +106,7 @@ before(async () => {
     .overrideProvider(APP_CONFIG)
     .useValue(config)
     .overrideProvider(VERIFICATION_ADAPTER)
-    .useValue(new MockVerificationDeliveryAdapter())
+    .useValue(otpDelivery)
     .compile();
   app = fixture.createNestApplication<NestExpressApplication>();
   app.set('trust proxy', 1);
@@ -133,6 +134,22 @@ const login = (email: string) =>
     .post('/auth/login')
     .set('x-forwarded-for', `203.0.113.${ip++}`)
     .send({ identifier: email, password: PASSWORD });
+
+const loginOtp = async (identifier: string, status: number) => {
+  const server = app.getHttpServer();
+  await request(server)
+    .post('/auth/login/otp/request')
+    .set('x-forwarded-for', `203.0.113.${ip++}`)
+    .send({ identifier })
+    .expect(200);
+  const otp = otpDelivery.findMessagesByRecipient(identifier).at(-1)?.otp;
+  assert.ok(otp);
+  return request(server)
+    .post('/auth/login/otp/verify')
+    .set('x-forwarded-for', `203.0.113.${ip++}`)
+    .send({ identifier, otp })
+    .expect(status);
+};
 
 test('security operations: access, versioning, audit and login enforcement', async () => {
   const server = app.getHttpServer();
@@ -249,6 +266,10 @@ test('security operations: access, versioning, audit and login enforcement', asy
   assert.ok(forced.body.error.setup_token, 'the existing MFA setup flow gets its token');
   // The flag of one shop does not reach another.
   assert.equal((await login(controlEmail).expect(200)).body.data.status, 'AUTHENTICATED');
+  const forcedOtp = await loginOtp(staffEmail, 403);
+  assert.equal(forcedOtp.body.error.code, 'MFA_ENROLLMENT_REQUIRED');
+  assert.ok(forcedOtp.body.error.setup_token);
+  assert.equal((await loginOtp(controlEmail, 200)).body.data.status, 'AUTHENTICATED');
 
   // AC4: force sign-out of one user, then of the whole shop.
   const ownerSession = await session(ownerId, 'OWNER', shopId);

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { CanonicalApiException } from '../auth/auth.service';
-import { enrollmentRequiredMessage, mustEnrollMfa } from '../auth/mfa-enrollment-policy';
+import { enrollmentRequiredMessage, lockMfaEnrollmentPolicy } from '../auth/mfa-enrollment-policy';
 import { mfaResetCommand, revokeCommand, settingsCommand } from './admin-security.input';
 import { AdminSecurityService, assertOperator, type Operator } from './admin-security.service';
 
@@ -79,34 +79,38 @@ describe('FEAT-ADM-07 command input', () => {
 });
 
 describe('FEAT-ADM-07 login enrollment policy', () => {
-  const reader = (row: unknown) => ({ user: { findFirst: async () => row as never } });
-  const staff = { id: 'u', role: 'OPS_CSKH', merchant_id: 'm' };
+  const staff = { id: 'u', role: 'OPS_CSKH', merchant_id: 'm' } as const;
 
-  test('owners always enroll; shopless users never', async () => {
-    expect(await mustEnrollMfa(reader(null), { ...staff, role: 'OWNER' })).toBe(true);
-    expect(await mustEnrollMfa(reader(null), { ...staff, merchant_id: null })).toBe(false);
-  });
-
-  test('staff enroll when the shop requires it or after a platform reset', async () => {
-    const row = (flag: boolean, at: Date | null) => ({
-      mfa_enrollment_required_at: at,
-      merchant: { require_mfa_all_staff: flag },
-    });
-    expect(await mustEnrollMfa(reader(row(false, null)), staff)).toBe(false);
-    expect(await mustEnrollMfa(reader(row(true, null)), staff)).toBe(true);
-    expect(await mustEnrollMfa(reader(row(false, new Date())), staff)).toBe(true);
-    expect(await mustEnrollMfa(reader(null), staff)).toBe(true);
-  });
-
-  test('a failed read fails closed', async () => {
-    const broken = {
-      user: {
-        findFirst: async () => {
-          throw new Error('db down');
-        },
+  test('locks the current shop policy before the scoped user with compatible reader locks', async () => {
+    const current = {
+      password_hash: 'fixture',
+      status: 'active',
+      require_mfa_all_staff: true,
+      mfa_enrollment_required_at: null,
+    };
+    const tx = {
+      $queryRaw: async <T>(query: TemplateStringsArray, ...values: unknown[]) => {
+        assert.match(
+          query.join('?'),
+          /WITH locked_shop AS MATERIALIZED[\s\S]*FROM merchants[\s\S]*FOR SHARE[\s\S]*FROM users[\s\S]*JOIN locked_shop[\s\S]*FOR UPDATE OF u/
+        );
+        assert.deepEqual(values, [staff.merchant_id, staff.id, staff.merchant_id, staff.role]);
+        return [current] as T;
       },
     };
-    await assert.rejects(mustEnrollMfa(broken as never, staff), /db down/);
+    expect(await lockMfaEnrollmentPolicy(tx, staff)).toBe(current);
+  });
+
+  test('a missing scoped user or a failed policy read cannot authorize a session', async () => {
+    expect(await lockMfaEnrollmentPolicy({ $queryRaw: async <T>() => [] as T }, staff)).toBe(
+      undefined
+    );
+    const broken = {
+      $queryRaw: async () => {
+        throw new Error('db down');
+      },
+    };
+    await assert.rejects(lockMfaEnrollmentPolicy(broken, staff), /db down/);
   });
 
   test('the message says why', () => {
