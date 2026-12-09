@@ -108,6 +108,8 @@ export const FAILURE_TEXT: Record<Failure['kind'], string> = {
   invalid: 'Một số trường chưa hợp lệ. Sửa các trường được đánh dấu rồi gửi lại.',
   alias_conflict: 'Tên gợi nhớ đã được dùng cho tài khoản khác của cửa hàng. Chưa có gì được lưu.',
   key_conflict: 'Yêu cầu trước đó có nội dung khác. Chưa có gì được lưu; hãy gửi lại.',
+  limit_reached:
+    'Cửa hàng đã đạt hạn mức tài khoản hãng. Chưa có gì được lưu; liên hệ quản trị nền tảng để nâng hạn mức.',
   forbidden: 'Bạn không có quyền kết nối tài khoản hãng trong phạm vi này. Chưa có gì được lưu.',
   expired: 'Phiên đăng nhập đã hết hạn. Chưa có gì được lưu; vui lòng đăng nhập lại.',
   mfa_required:

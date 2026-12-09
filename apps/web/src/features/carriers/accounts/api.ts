@@ -22,6 +22,8 @@ export interface CarrierAccountSummary {
 export type Failure =
   | { kind: 'invalid'; fields: FieldErrors; other: boolean; correlationId: string | null }
   | { kind: 'alias_conflict' | 'key_conflict'; correlationId: string | null }
+  // FEAT-ADM-06: the shop's carrier-account limit is reached; nothing was written.
+  | { kind: 'limit_reached'; correlationId: string | null }
   | { kind: 'forbidden' | 'expired' | 'mfa_required'; correlationId: string | null }
   // B4: any other 4xx is a definite rejection of this request.
   | { kind: 'rejected'; correlationId: string | null }
@@ -55,6 +57,8 @@ function failure(res: Response, body: unknown): Failure {
     };
   if (res.status === 400)
     return { kind: 'invalid', ...serverFieldErrors(error?.fields), correlationId };
+  if (res.status === 409 && code === 'SHOP_LIMIT_REACHED')
+    return { kind: 'limit_reached', correlationId };
   if (res.status === 409)
     return {
       kind: code === 'CARRIER_ACCOUNT_ALIAS_CONFLICT' ? 'alias_conflict' : 'key_conflict',
