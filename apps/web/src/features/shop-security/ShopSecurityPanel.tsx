@@ -167,7 +167,8 @@ export function ShopSecurityPanel({
   const confirmed = !pending?.confirmWord || typed.trim() === pending.confirmWord;
   const canSubmit =
     !!state && !!pending && !!reason && noteLength <= NOTE_MAX && confirmed && !busy;
-  const terminal = failure === 'forbidden' || failure === 'not_found' || failure === 'mfa_required';
+  const needsSignIn = failure === 'mfa_required';
+  const terminal = failure === 'forbidden' || failure === 'not_found' || needsSignIn;
 
   return (
     <main className="mx-auto max-w-4xl space-y-5 p-4 sm:p-8">
@@ -184,7 +185,7 @@ export function ShopSecurityPanel({
           type="button"
           title="Tải lại"
           aria-label="Tải lại"
-          disabled={busy}
+          disabled={busy || needsSignIn}
           onClick={() => void run()}
           className="btn-secondary inline-flex h-10 w-10 items-center justify-center rounded-lg p-0 disabled:cursor-not-allowed disabled:opacity-50"
         >
@@ -204,6 +205,11 @@ export function ShopSecurityPanel({
       {failure && (
         <div role="alert" data-testid="security-failure" className="space-y-3">
           <p className="text-sm font-medium text-(--status-risk-text)">{FAILURE_TEXT[failure]}</p>
+          {needsSignIn && (
+            <Link href="/" className="btn-secondary" onClick={logout}>
+              Đăng nhập lại với xác thực hai yếu tố
+            </Link>
+          )}
           {!terminal && (
             <button
               type="button"

@@ -100,7 +100,11 @@ function body(s: State, outcome?: Record<string, number | boolean>) {
 
 type Call = { method: string; path: string; body: unknown };
 
-async function open(page: Page, answer: (route: Route, call: Call) => Promise<void> | void) {
+async function open(
+  page: Page,
+  answer: (route: Route, call: Call) => Promise<void> | void,
+  role: 'PLATFORM_ADMIN' | 'OWNER' = 'PLATFORM_ADMIN'
+) {
   const problems: string[] = [];
   page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
   const calls: Call[] = [];
@@ -124,14 +128,20 @@ async function open(page: Page, answer: (route: Route, call: Call) => Promise<vo
     return route.fulfill({ status: 404, json: {} });
   });
   await page.goto(`${ORIGIN}/`);
-  await page.evaluate(() => {
-    localStorage.setItem('shipde_token', 'platform-token');
-    localStorage.setItem('shipde_merchant', JSON.stringify({ id: 'platform' }));
-    localStorage.setItem(
-      'shipde_user',
-      JSON.stringify({ id: 'pa-1', full_name: 'Admin', role: 'PLATFORM_ADMIN' })
-    );
-  });
+  await page.evaluate(
+    ({ role, shop }) => {
+      localStorage.setItem('shipde_token', 'session-token');
+      localStorage.setItem(
+        'shipde_merchant',
+        JSON.stringify({ id: role === 'OWNER' ? shop : 'platform' })
+      );
+      localStorage.setItem(
+        'shipde_user',
+        JSON.stringify({ id: 'operator', full_name: 'Operator', role })
+      );
+    },
+    { role, shop: SHOP }
+  );
   await page.addScriptTag({ content: script });
   await page.evaluate(
     (id) => (window as unknown as { mountSecurity: (id: string) => void }).mountSecurity(id),
@@ -293,13 +303,33 @@ test('a 200 without the next version is not reported as done', async ({ page }) 
   await expect(page.getByRole('status')).toHaveCount(0);
 });
 
-test('an admin session without MFA is told to sign in again with MFA', async ({ page }) => {
-  await open(page, (route) =>
-    route.fulfill({ status: 403, json: { error: { code: 'MFA_FRESH_AUTH_REQUIRED' } } })
-  );
-  await expect(page.getByTestId('security-failure')).toContainText('xác thực hai yếu tố');
-  await expect(page.getByRole('button', { name: 'Đăng xuất tất cả' })).toHaveCount(0);
-});
+for (const [method, code] of [
+  ['GET', 'MFA_REQUIRED'],
+  ['PUT', 'MFA_FRESH_AUTH_REQUIRED'],
+] as const) {
+  test(`${code} on ${method} offers sign-in and does not repeat the request`, async ({ page }) => {
+    const { calls } = await open(page, (route, call) =>
+      call.method === method
+        ? route.fulfill({ status: 403, json: { error: { code } } })
+        : route.fulfill({ json: body({ flag: false, version: 0, sessions: 1, mfa: true }) })
+    );
+    if (method === 'PUT') {
+      await page.getByRole('button', { name: 'Bật bắt buộc' }).click();
+      await dialog(page).getByLabel('Lý do').selectOption('SHOP_REQUEST');
+      await dialog(page).getByRole('button', { name: 'Xác nhận' }).click();
+    }
+    const alert = page.getByRole('alert');
+    await expect(alert).toContainText('xác thực hai yếu tố');
+    await expect(page.getByRole('button', { name: 'Đăng xuất tất cả' })).toHaveCount(0);
+    const signIn = alert.getByRole('link', { name: 'Đăng nhập lại với xác thực hai yếu tố' });
+    await expect(signIn).toBeVisible();
+    expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBe('session-token');
+    await signIn.click();
+    await expect(page).toHaveURL(`${ORIGIN}/`);
+    expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
+    expect(calls.map((call) => call.method)).toEqual(method === 'GET' ? ['GET'] : ['GET', 'PUT']);
+  });
+}
 
 test('Escape and Cancel close the dialog without a write', async ({ page }) => {
   const { calls } = await open(page, server({ flag: false, version: 0, sessions: 1, mfa: true }));
@@ -312,7 +342,18 @@ test('Escape and Cancel close the dialog without a write', async ({ page }) => {
   expect(writes(calls)).toEqual([]);
 });
 
-test('a non-admin sees no controls and an expired session signs out', async ({ page }) => {
+test('a shop owner is refused access before any shop security request', async ({ page }) => {
+  const { calls } = await open(
+    page,
+    server({ flag: false, version: 0, sessions: 1, mfa: true }),
+    'OWNER'
+  );
+  await expect(page.getByRole('alert')).toHaveText('Không có quyền thao tác bảo mật.');
+  await expect(page.getByRole('button')).toHaveCount(0);
+  expect(calls).toEqual([]);
+});
+
+test('an expired admin session signs out', async ({ page }) => {
   await open(page, (route) => route.fulfill({ status: 401, json: {} }));
   await expect.poll(() => page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
   await expect(page.getByRole('alert')).toHaveText('Không có quyền thao tác bảo mật.');
