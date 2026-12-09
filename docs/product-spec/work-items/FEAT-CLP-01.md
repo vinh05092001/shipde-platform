@@ -257,3 +257,7 @@ Drafts cannot be edited or deleted. A3 resolves the effective version but FEAT-C
 Merge note (2026-12-03, A2 merged with main after B1 #740): the B1 decoder and screen now read the A2 `ClaimPolicy` shape (D21); review actions on the screen are a later slice.
 
 Cross-module follow-up: `RbacService.lockAndAuthorizeActor` throws 401 SESSION_INVALID without `next_action: "LOGIN"`; this module's filter adds it (D7), but the shared RBAC exception should carry it for every caller.
+
+## Form error verification
+
+When the effective claim policy lookup rejects an impossible date before sending, the date field now carries `aria-invalid="true"` and `aria-describedby` pointing at the error, which keeps `role="alert"`, and keyboard focus moves to that field. Editing the field clears the mark. The carrier and claim category selects follow the same rule if the validator ever rejects them. The server 422 `RULE_NOT_APPROVED` answer is a lookup result, not a field error, so it does not mark a field. The interactions spec asserts the mark, the description link and the focus; typecheck, targeted lint and format passed locally.

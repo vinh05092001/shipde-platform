@@ -40,6 +40,15 @@ type ActionFeedback =
   | { kind: 'success'; message: string; correlationId: string }
   | { kind: 'error'; message: string; correlationId: string | null };
 
+type FieldId =
+  | 'alloc-line-id'
+  | 'alloc-account-id'
+  | 'alloc-batch-ref'
+  | 'alloc-amount-vnd'
+  | 'query-line-id'
+  | 'query-account-id'
+  | 'query-batch-ref';
+
 function BankAllocationsContent({
   token,
   onSessionInvalid,
@@ -60,7 +69,6 @@ function BankAllocationsContent({
   const [allocBatchRef, setAllocBatchRef] = useState('');
   const [allocAmountVnd, setAllocAmountVnd] = useState('');
   const [allocFormError, setAllocFormError] = useState<string | null>(null);
-
   const [reversingId, setReversingId] = useState<string | null>(null);
   const [revReasonCode, setRevReasonCode] =
     useState<BankAllocationReversalInput['reason_code']>('WRONG_AMOUNT');
@@ -70,6 +78,23 @@ function BankAllocationsContent({
   const [busyAction, setBusyAction] = useState(false);
   const [feedback, setFeedback] = useState<ActionFeedback>({ kind: 'none' });
   const abortRef = useRef<AbortController | null>(null);
+  // Input id of the field a rejected submit is about (aria-invalid + focus target).
+  const [invalidField, setInvalidField] = useState<FieldId | null>(null);
+  const fieldRefs: Record<FieldId, React.RefObject<HTMLInputElement | null>> = {
+    'alloc-line-id': useRef<HTMLInputElement>(null),
+    'alloc-account-id': useRef<HTMLInputElement>(null),
+    'alloc-batch-ref': useRef<HTMLInputElement>(null),
+    'alloc-amount-vnd': useRef<HTMLInputElement>(null),
+    'query-line-id': useRef<HTMLInputElement>(null),
+    'query-account-id': useRef<HTMLInputElement>(null),
+    'query-batch-ref': useRef<HTMLInputElement>(null),
+  };
+  const fieldProps = (id: FieldId, errorId: string) => ({
+    id,
+    ref: fieldRefs[id],
+    'aria-invalid': invalidField === id ? (true as const) : undefined,
+    'aria-describedby': invalidField === id ? errorId : undefined,
+  });
 
   const runListQuery = useCallback(
     async (selector: BankAllocationSelector) => {
@@ -113,10 +138,13 @@ function BankAllocationsContent({
     (e: React.FormEvent) => {
       e.preventDefault();
       setQueryError(null);
+      setInvalidField(null);
       if (selectorMode === 'line') {
         const clean = queryLineId.trim();
         if (!isUuid(clean)) {
           setQueryError('Mã dòng sao kê ngân hàng phải là UUID hợp lệ.');
+          setInvalidField('query-line-id');
+          fieldRefs['query-line-id'].current?.focus();
           return;
         }
         void runListQuery({ mode: 'line', bankLineId: clean });
@@ -125,10 +153,14 @@ function BankAllocationsContent({
         const cleanRef = queryBatchRef.trim();
         if (!isUuid(cleanAcct)) {
           setQueryError('Mã tài khoản hãng vận chuyển phải là UUID hợp lệ.');
+          setInvalidField('query-account-id');
+          fieldRefs['query-account-id'].current?.focus();
           return;
         }
         if (!BATCH_REF_RE.test(cleanRef)) {
           setQueryError('Mã đợt đối soát (batch_ref) không hợp lệ.');
+          setInvalidField('query-batch-ref');
+          fieldRefs['query-batch-ref'].current?.focus();
           return;
         }
         void runListQuery({ mode: 'batch', carrierAccountId: cleanAcct, batchRef: cleanRef });
@@ -141,6 +173,7 @@ function BankAllocationsContent({
     async (e: React.FormEvent) => {
       e.preventDefault();
       setAllocFormError(null);
+      setInvalidField(null);
       setFeedback({ kind: 'none' });
 
       const built = buildBankAllocationInput({
@@ -151,6 +184,16 @@ function BankAllocationsContent({
       });
       if ('error' in built) {
         setAllocFormError(built.error);
+        // Same order as buildBankAllocationInput checks the fields.
+        const field: FieldId = !isUuid(allocLineId.trim())
+          ? 'alloc-line-id'
+          : !isUuid(allocAccountId.trim())
+            ? 'alloc-account-id'
+            : !BATCH_REF_RE.test(allocBatchRef.trim())
+              ? 'alloc-batch-ref'
+              : 'alloc-amount-vnd';
+        setInvalidField(field);
+        fieldRefs[field].current?.focus();
         return;
       }
 
@@ -299,10 +342,13 @@ function BankAllocationsContent({
                 Mã dòng sao kê ngân hàng (Bank Line UUID)
               </label>
               <input
-                id="alloc-line-id"
+                {...fieldProps('alloc-line-id', 'bank-alloc-form-error')}
                 type="text"
                 value={allocLineId}
-                onChange={(e) => setAllocLineId(e.target.value)}
+                onChange={(e) => {
+                  setAllocLineId(e.target.value);
+                  if (invalidField === 'alloc-line-id') setInvalidField(null);
+                }}
                 placeholder="11111111-1111-4111-8111-111111111111"
                 className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-900"
               />
@@ -315,10 +361,13 @@ function BankAllocationsContent({
                 Mã tài khoản hãng vận chuyển (UUID)
               </label>
               <input
-                id="alloc-account-id"
+                {...fieldProps('alloc-account-id', 'bank-alloc-form-error')}
                 type="text"
                 value={allocAccountId}
-                onChange={(e) => setAllocAccountId(e.target.value)}
+                onChange={(e) => {
+                  setAllocAccountId(e.target.value);
+                  if (invalidField === 'alloc-account-id') setInvalidField(null);
+                }}
                 placeholder="22222222-2222-4222-8222-222222222222"
                 className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-900"
               />
@@ -332,10 +381,13 @@ function BankAllocationsContent({
                   Mã đợt đối soát (batch_ref)
                 </label>
                 <input
-                  id="alloc-batch-ref"
+                  {...fieldProps('alloc-batch-ref', 'bank-alloc-form-error')}
                   type="text"
                   value={allocBatchRef}
-                  onChange={(e) => setAllocBatchRef(e.target.value)}
+                  onChange={(e) => {
+                    setAllocBatchRef(e.target.value);
+                    if (invalidField === 'alloc-batch-ref') setInvalidField(null);
+                  }}
                   placeholder="BATCH-2026-12"
                   className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-900"
                 />
@@ -348,18 +400,25 @@ function BankAllocationsContent({
                   Số tiền phân bổ (VND nguyên)
                 </label>
                 <input
-                  id="alloc-amount-vnd"
+                  {...fieldProps('alloc-amount-vnd', 'bank-alloc-form-error')}
                   type="text"
                   inputMode="numeric"
                   value={allocAmountVnd}
-                  onChange={(e) => setAllocAmountVnd(e.target.value)}
+                  onChange={(e) => {
+                    setAllocAmountVnd(e.target.value);
+                    if (invalidField === 'alloc-amount-vnd') setInvalidField(null);
+                  }}
                   placeholder="600000"
                   className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-900"
                 />
               </div>
             </div>
             {allocFormError ? (
-              <p role="alert" className="text-xs font-medium text-rose-700">
+              <p
+                id="bank-alloc-form-error"
+                role="alert"
+                className="text-xs font-medium text-rose-700"
+              >
                 {allocFormError}
               </p>
             ) : null}
@@ -416,10 +475,13 @@ function BankAllocationsContent({
                   Mã dòng sao kê cần xem (UUID)
                 </label>
                 <input
-                  id="query-line-id"
+                  {...fieldProps('query-line-id', 'bank-alloc-query-error')}
                   type="text"
                   value={queryLineId}
-                  onChange={(e) => setQueryLineId(e.target.value)}
+                  onChange={(e) => {
+                    setQueryLineId(e.target.value);
+                    if (invalidField === 'query-line-id') setInvalidField(null);
+                  }}
                   className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-900"
                 />
               </div>
@@ -433,10 +495,13 @@ function BankAllocationsContent({
                     Mã tài khoản hãng cần xem (UUID)
                   </label>
                   <input
-                    id="query-account-id"
+                    {...fieldProps('query-account-id', 'bank-alloc-query-error')}
                     type="text"
                     value={queryAccountId}
-                    onChange={(e) => setQueryAccountId(e.target.value)}
+                    onChange={(e) => {
+                      setQueryAccountId(e.target.value);
+                      if (invalidField === 'query-account-id') setInvalidField(null);
+                    }}
                     className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-900"
                   />
                 </div>
@@ -448,17 +513,24 @@ function BankAllocationsContent({
                     Mã đợt đối soát cần xem
                   </label>
                   <input
-                    id="query-batch-ref"
+                    {...fieldProps('query-batch-ref', 'bank-alloc-query-error')}
                     type="text"
                     value={queryBatchRef}
-                    onChange={(e) => setQueryBatchRef(e.target.value)}
+                    onChange={(e) => {
+                      setQueryBatchRef(e.target.value);
+                      if (invalidField === 'query-batch-ref') setInvalidField(null);
+                    }}
                     className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-900"
                   />
                 </div>
               </>
             )}
             {queryError ? (
-              <p role="alert" className="text-xs font-medium text-rose-700">
+              <p
+                id="bank-alloc-query-error"
+                role="alert"
+                className="text-xs font-medium text-rose-700"
+              >
                 {queryError}
               </p>
             ) : null}

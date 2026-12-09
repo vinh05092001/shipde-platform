@@ -68,6 +68,11 @@ function EffectiveClaimPolicyContent({
   const [claimCategory, setClaimCategory] = useState<ClaimPolicyCategory>('LOST');
   const [onDate, setOnDate] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
+  const [errorField, setErrorField] = useState<string | null>(null);
+  const invalidProps = (field: string) =>
+    errorField === field
+      ? { 'aria-invalid': true as const, 'aria-describedby': 'eff-claim-form-error' }
+      : {};
   const [view, setView] = useState<ViewState>({ kind: 'idle' });
 
   const lastQueryRef = useRef<EffectiveClaimPolicyQuery | null>(null);
@@ -128,6 +133,7 @@ function EffectiveClaimPolicyContent({
     (event: React.FormEvent) => {
       event.preventDefault();
       setFormError(null);
+      setErrorField(null);
       const built = buildEffectiveClaimPolicyQuery({
         carrierCode,
         claimCategory,
@@ -135,6 +141,14 @@ function EffectiveClaimPolicyContent({
       });
       if ('error' in built) {
         setFormError(built.error);
+        // The validator checks carrier, then claim category, then the optional date.
+        const field = built.error.startsWith('Hãng')
+          ? 'eff-claim-carrier'
+          : built.error.startsWith('Loại')
+            ? 'eff-claim-category'
+            : 'eff-claim-on';
+        setErrorField(field);
+        document.getElementById(field)?.focus();
         return;
       }
       void runLookup(built.query);
@@ -180,8 +194,12 @@ function EffectiveClaimPolicyContent({
               </label>
               <select
                 id="eff-claim-carrier"
+                {...invalidProps('eff-claim-carrier')}
                 value={carrierCode}
-                onChange={(e) => setCarrierCode(e.target.value as ClaimPolicyCarrier)}
+                onChange={(e) => {
+                  setCarrierCode(e.target.value as ClaimPolicyCarrier);
+                  if (errorField === 'eff-claim-carrier') setErrorField(null);
+                }}
                 className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
               >
                 {CARRIERS.map((code) => (
@@ -201,8 +219,12 @@ function EffectiveClaimPolicyContent({
               </label>
               <select
                 id="eff-claim-category"
+                {...invalidProps('eff-claim-category')}
                 value={claimCategory}
-                onChange={(e) => setClaimCategory(e.target.value as ClaimPolicyCategory)}
+                onChange={(e) => {
+                  setClaimCategory(e.target.value as ClaimPolicyCategory);
+                  if (errorField === 'eff-claim-category') setErrorField(null);
+                }}
                 className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
               >
                 {CATEGORIES.map((category) => (
@@ -219,9 +241,13 @@ function EffectiveClaimPolicyContent({
               </label>
               <input
                 id="eff-claim-on"
+                {...invalidProps('eff-claim-on')}
                 type="text"
                 value={onDate}
-                onChange={(e) => setOnDate(e.target.value)}
+                onChange={(e) => {
+                  setOnDate(e.target.value);
+                  if (errorField === 'eff-claim-on') setErrorField(null);
+                }}
                 placeholder="Mặc định: hôm nay (VN)"
                 autoComplete="off"
                 spellCheck={false}
@@ -231,7 +257,7 @@ function EffectiveClaimPolicyContent({
           </div>
 
           {formError ? (
-            <p role="alert" className="text-sm font-medium text-rose-700">
+            <p id="eff-claim-form-error" role="alert" className="text-sm font-medium text-rose-700">
               {formError}
             </p>
           ) : null}

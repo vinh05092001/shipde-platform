@@ -200,3 +200,7 @@ From `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/rate-version
 - B1 opens a version by id only: there is no version list until FEAT-RATE-02 A2, and zones are shown as a count until the FEAT-RATE-02 B1 structured rules view; carrier accounts and people are shown by id. Owner: FEAT-RATE-02 A2/B1.
 - The B1 interaction spec was not executed locally (no Playwright by rule); CI runs it.
 - The HTTP + PostgreSQL suite was not executed locally; the isolated gate runs it. The migration CHECKs were executed locally in PGlite.
+
+## Form error verification
+
+On `/reconciliation/rates/versions`, opening a version with an empty or malformed id keeps the error in a `role="alert"` message, marks the id field `aria-invalid="true"` with `aria-describedby` pointing at that message, and moves keyboard focus to the field. Editing the field clears the mark. No request is sent for a rejected id. The AC-RATE-03-07 interactions test asserts the mark and focus; typecheck, targeted lint and format passed locally, Playwright runs in hosted CI.

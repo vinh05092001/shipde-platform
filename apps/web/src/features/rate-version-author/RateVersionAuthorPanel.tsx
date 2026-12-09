@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import Link from 'next/link';
 import { AlertTriangle, CheckCircle2, FilePlus2, Plus, Search, Trash2 } from 'lucide-react';
 import { CorrelationId, ForbiddenPanel } from '@/components/notifications/StatePanels';
@@ -201,6 +201,21 @@ function RateVersionAuthorContent({
   const [draft, setDraft] = useState<RateVersionDraft>(makeInitialDraft);
   const [nextSeq, setNextSeq] = useState(2);
   const [validationErrors, setValidationErrors] = useState<string[]>([]);
+  const [invalidFields, setInvalidFields] = useState<ReadonlySet<string>>(() => new Set());
+  const [lookupInvalid, setLookupInvalid] = useState(false);
+  const lookupRef = useRef<HTMLInputElement>(null);
+  const markIf = (fieldId: string) =>
+    invalidFields.has(fieldId)
+      ? { 'aria-invalid': true as const, 'aria-describedby': 'rate-validation-errors' }
+      : {};
+  const clearMark = (fieldId: string) => {
+    if (!invalidFields.has(fieldId)) return;
+    setInvalidFields((prev) => {
+      const next = new Set(prev);
+      next.delete(fieldId);
+      return next;
+    });
+  };
   const [submitting, setSubmitting] = useState(false);
   const [lookupId, setLookupId] = useState('');
   const [lookingUp, setLookingUp] = useState(false);
@@ -257,17 +272,24 @@ function RateVersionAuthorContent({
     }));
   };
 
-  const handleSubmit = (event: React.FormEvent) => {
+  const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (submitting) return;
+    setLookupInvalid(false);
     const check = validateRateVersionDraft(draft);
     if (!check.ok) {
       setValidationErrors(check.errors);
+      setInvalidFields(new Set(check.fields));
       setErrorBanner(null);
+      const first = Array.from(event.currentTarget.elements).find((el) =>
+        check.fields.includes(el.id)
+      );
+      if (first instanceof HTMLElement) first.focus();
       return;
     }
 
     setValidationErrors([]);
+    setInvalidFields(new Set());
     setErrorBanner(null);
     setSubmitting(true);
     const session = beginLedgerSession(token);
@@ -338,6 +360,7 @@ function RateVersionAuthorContent({
     event.preventDefault();
     if (lookingUp) return;
     setErrorBanner(null);
+    setLookupInvalid(false);
     setLookingUp(true);
     const session = beginLedgerSession(token);
 
@@ -364,6 +387,10 @@ function RateVersionAuthorContent({
             correlationId: res.correlationId,
           });
           return;
+        }
+        if (res.kind === 'validation') {
+          setLookupInvalid(true);
+          lookupRef.current?.focus();
         }
         setErrorBanner({
           message: 'Mã phiên bản không hợp lệ hoặc máy chủ chưa trả lời được.',
@@ -399,10 +426,16 @@ function RateVersionAuthorContent({
               Xem nhanh bảng nấc cước của phiên bản đã tạo (UUID)
             </label>
             <input
+              ref={lookupRef}
               id="rate-lookup-id"
               type="text"
               value={lookupId}
-              onChange={(e) => setLookupId(e.target.value)}
+              aria-invalid={lookupInvalid || undefined}
+              aria-describedby={lookupInvalid ? 'rate-author-error' : undefined}
+              onChange={(e) => {
+                setLookupId(e.target.value);
+                setLookupInvalid(false);
+              }}
               placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
               className="w-full rounded-md border border-(--border-subtle) bg-(--bg-surface) px-3 py-2 font-mono text-sm"
             />
@@ -421,6 +454,7 @@ function RateVersionAuthorContent({
 
       {errorBanner && (
         <section
+          id="rate-author-error"
           role="alert"
           data-testid="rate-author-error"
           className="modern-card space-y-2 border-(--status-risk-text) p-4 text-sm"
@@ -449,13 +483,21 @@ function RateVersionAuthorContent({
           </p>
         </header>
 
-        <form onSubmit={handleSubmit} aria-label="Biểu mẫu tạo biểu giá nháp" className="space-y-5">
+        <form
+          onSubmit={handleSubmit}
+          onChange={(e) => {
+            if (e.target instanceof HTMLElement) clearMark(e.target.id);
+          }}
+          aria-label="Biểu mẫu tạo biểu giá nháp"
+          className="space-y-5"
+        >
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
             <div className="space-y-1">
               <label htmlFor="rate-carrier-account" className="block text-xs font-medium">
                 Mã tài khoản hãng (UUID)
               </label>
               <input
+                {...markIf('rate-carrier-account')}
                 id="rate-carrier-account"
                 type="text"
                 value={draft.carrier_account_id}
@@ -472,6 +514,7 @@ function RateVersionAuthorContent({
                 Mã dịch vụ
               </label>
               <input
+                {...markIf('rate-service-code')}
                 id="rate-service-code"
                 type="text"
                 value={draft.service_code}
@@ -486,6 +529,7 @@ function RateVersionAuthorContent({
                 Hiệu lực từ ngày (YYYY-MM-DD)
               </label>
               <input
+                {...markIf('rate-effective-from')}
                 id="rate-effective-from"
                 type="text"
                 value={draft.effective_from}
@@ -500,6 +544,7 @@ function RateVersionAuthorContent({
                 Hiệu lực đến ngày (tùy chọn)
               </label>
               <input
+                {...markIf('rate-effective-to')}
                 id="rate-effective-to"
                 type="text"
                 value={draft.effective_to}
@@ -514,6 +559,7 @@ function RateVersionAuthorContent({
                 Bước làm tròn khối lượng (g)
               </label>
               <input
+                {...markIf('rate-weight-step')}
                 id="rate-weight-step"
                 type="text"
                 inputMode="numeric"
@@ -530,6 +576,7 @@ function RateVersionAuthorContent({
                 Hệ số quy đổi thể tích (cm³/kg, tùy chọn)
               </label>
               <input
+                {...markIf('rate-volumetric-divisor')}
                 id="rate-volumetric-divisor"
                 type="text"
                 inputMode="numeric"
@@ -547,6 +594,7 @@ function RateVersionAuthorContent({
                 Thuế suất VAT (bps, 800 = 8%)
               </label>
               <input
+                {...markIf('rate-vat-bps')}
                 id="rate-vat-bps"
                 type="text"
                 inputMode="numeric"
@@ -598,6 +646,7 @@ function RateVersionAuthorContent({
               Nguồn hợp đồng / phụ lục (bắt buộc)
             </label>
             <input
+              {...markIf('rate-source-ref')}
               id="rate-source-ref"
               type="text"
               value={draft.source_reference}
@@ -637,6 +686,7 @@ function RateVersionAuthorContent({
                       Chọn vùng tuyến
                     </label>
                     <select
+                      {...markIf(`zone-select-${zone.id}`)}
                       id={`zone-select-${zone.id}`}
                       value={zone.zone}
                       onChange={(e) =>
@@ -690,6 +740,7 @@ function RateVersionAuthorContent({
                           Nấc {bracketIndex + 1} — Đến tối đa (g)
                         </label>
                         <input
+                          {...markIf(`bracket-weight-${bracket.id}`)}
                           id={`bracket-weight-${bracket.id}`}
                           type="text"
                           inputMode="numeric"
@@ -713,6 +764,7 @@ function RateVersionAuthorContent({
                           Nấc {bracketIndex + 1} — Tiền cước (VND)
                         </label>
                         <input
+                          {...markIf(`bracket-fee-${bracket.id}`)}
                           id={`bracket-fee-${bracket.id}`}
                           type="text"
                           inputMode="numeric"
@@ -762,6 +814,7 @@ function RateVersionAuthorContent({
                           Mỗi bước vượt (g)
                         </label>
                         <input
+                          {...markIf(`extra-step-g-${zone.id}`)}
                           id={`extra-step-g-${zone.id}`}
                           type="text"
                           inputMode="numeric"
@@ -780,6 +833,7 @@ function RateVersionAuthorContent({
                           Phụ phí mỗi bước (VND)
                         </label>
                         <input
+                          {...markIf(`extra-fee-vnd-${zone.id}`)}
                           id={`extra-fee-vnd-${zone.id}`}
                           type="text"
                           inputMode="numeric"
@@ -799,6 +853,7 @@ function RateVersionAuthorContent({
 
           {validationErrors.length > 0 && (
             <div
+              id="rate-validation-errors"
               role="alert"
               data-testid="rate-validation-errors"
               className="space-y-1 rounded-md border border-(--status-risk-text) p-3 text-sm text-(--status-risk-text)"

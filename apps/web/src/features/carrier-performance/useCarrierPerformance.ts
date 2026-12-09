@@ -44,6 +44,33 @@ export function canApplyResponse(
   return !aborted && responseSeq === currentSeq;
 }
 
+/**
+ * Reads the report window from a page query string (`?from=YYYY-MM-DD&to=YYYY-MM-DD`).
+ * Any value the client check would reject falls back to the default window (null).
+ */
+export function readReportWindow(search: string): RequestedWindow | null {
+  const params = new URLSearchParams(search);
+  const check = validateWindowInput(params.get('from') ?? '', params.get('to') ?? '');
+  return check.ok ? check.window : null;
+}
+
+/** Writes the report window into a query string, keeping every unrelated parameter. */
+export function reportWindowParams(asked: RequestedWindow | null, search = ''): URLSearchParams {
+  const params = new URLSearchParams(search);
+  for (const key of ['from', 'to'] as const) {
+    const value = asked?.[key];
+    if (value) params.set(key, value);
+    else params.delete(key);
+  }
+  return params;
+}
+
+/** A window missing either end is completed by the server, so the inputs sync to its answer. */
+const isOpenWindow = (asked: RequestedWindow | null) => asked === null || !asked.from || !asked.to;
+
+const initialWindow = () =>
+  typeof window === 'undefined' ? null : readReportWindow(window.location.search);
+
 const asError = (caught: unknown) =>
   caught instanceof CarrierPerformanceError
     ? caught
@@ -56,24 +83,29 @@ const asError = (caught: unknown) =>
  * preventing an older response from ever overwriting a newer window.
  */
 export function useCarrierPerformance(token: string, onExpired: () => void) {
+  // The URL is the source of the opening window, so reload, Back and Forward restore it.
+  const [openingWindow] = useState(initialWindow);
   const [view, setView] = useState<ReportView>({ phase: 'loading' });
-  const [draftFrom, setDraftFrom] = useState('');
-  const [draftTo, setDraftTo] = useState('');
+  const [draftFrom, setDraftFrom] = useState(openingWindow?.from ?? '');
+  const [draftTo, setDraftTo] = useState(openingWindow?.to ?? '');
   const [clientIssues, setClientIssues] = useState<WindowFieldIssue[]>([]);
-  const [requestedWindow, setRequestedWindow] = useState<RequestedWindow | null>(null);
+  const [requestedWindow, setRequestedWindow] = useState<RequestedWindow | null>(openingWindow);
 
   const inFlight = useRef<AbortController | null>(null);
   const requestSeq = useRef(0);
-  const activeWindowRef = useRef<RequestedWindow | null>(null);
+  const activeRequest = useRef<{ window: RequestedWindow | null; recordInUrl: boolean }>({
+    window: null,
+    recordInUrl: false,
+  });
 
   const startFetch = useCallback(
-    (asked: RequestedWindow | null, syncInputsOnSuccess: boolean) => {
+    (asked: RequestedWindow | null, syncInputsOnSuccess: boolean, recordInUrl = false) => {
       inFlight.current?.abort();
       const controller = new AbortController();
       inFlight.current = controller;
       requestSeq.current += 1;
       const seq = requestSeq.current;
-      activeWindowRef.current = asked;
+      activeRequest.current = { window: asked, recordInUrl };
 
       const onStatus = (status: number) => {
         if (status === 401) onExpired();
@@ -93,6 +125,13 @@ export function useCarrierPerformance(token: string, onExpired: () => void) {
             return;
           }
           setView({ phase: 'ready', report });
+          if (recordInUrl && typeof window !== 'undefined') {
+            // Only an accepted window becomes a history entry; rejected drafts stay local.
+            const url = new URL(window.location.href);
+            url.search = reportWindowParams(asked, url.search).toString();
+            if (url.href !== window.location.href) window.history.pushState(null, '', url);
+            activeRequest.current.recordInUrl = false;
+          }
           if (syncInputsOnSuccess) {
             setDraftFrom(report.data.from);
             setDraftTo(report.data.to);
@@ -107,12 +146,27 @@ export function useCarrierPerformance(token: string, onExpired: () => void) {
     [token, onExpired]
   );
 
-  // Initial default-window load; state updates happen only when the fetch settles.
+  // Initial load of the URL window (or the default); state updates happen only when it settles.
   useEffect(() => {
-    startFetch(null, true);
+    startFetch(openingWindow, isOpenWindow(openingWindow));
     return () => {
       inFlight.current?.abort();
     };
+  }, [startFetch, openingWindow]);
+
+  // Back/Forward: restore the window recorded in the URL without adding a new entry.
+  useEffect(() => {
+    const restore = () => {
+      const asked = readReportWindow(window.location.search);
+      setClientIssues([]);
+      setDraftFrom(asked?.from ?? '');
+      setDraftTo(asked?.to ?? '');
+      setRequestedWindow(asked);
+      setView({ phase: 'loading' });
+      startFetch(asked, isOpenWindow(asked));
+    };
+    window.addEventListener('popstate', restore);
+    return () => window.removeEventListener('popstate', restore);
   }, [startFetch]);
 
   const updateFrom = useCallback((value: string) => {
@@ -134,7 +188,7 @@ export function useCarrierPerformance(token: string, onExpired: () => void) {
     setClientIssues([]);
     setRequestedWindow(check.window);
     setView({ phase: 'loading' });
-    startFetch(check.window, check.window === null || !check.window.from || !check.window.to);
+    startFetch(check.window, isOpenWindow(check.window), true);
     return true;
   }, [draftFrom, draftTo, startFetch]);
 
@@ -144,14 +198,14 @@ export function useCarrierPerformance(token: string, onExpired: () => void) {
     setDraftTo('');
     setRequestedWindow(null);
     setView({ phase: 'loading' });
-    startFetch(null, true);
+    startFetch(null, true, true);
   }, [startFetch]);
 
   const retry = useCallback(() => {
     setClientIssues([]);
-    const asked = activeWindowRef.current;
+    const { window: asked, recordInUrl } = activeRequest.current;
     setView({ phase: 'loading' });
-    startFetch(asked, asked === null || !asked.from || !asked.to);
+    startFetch(asked, isOpenWindow(asked), recordInUrl);
   }, [startFetch]);
 
   const staleDraft = isDraftWindowStale(view, draftFrom, draftTo);

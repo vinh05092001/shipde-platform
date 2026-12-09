@@ -223,6 +223,16 @@ export function CarrierPerformanceBody({
             >
               Mặc định 30 ngày
             </button>
+            {requestedWindow && (
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={onResetDefault}
+                data-testid="carrier-performance-clear"
+              >
+                Xóa bộ lọc
+              </button>
+            )}
             <button
               type="button"
               className="btn-secondary"

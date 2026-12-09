@@ -360,6 +360,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
   });
   const [searchInput, setSearchInput] = useState<string>('');
   const [searchError, setSearchError] = useState<string | null>(null);
+  const [showSearchHint, setShowSearchHint] = useState(false);
 
   // Modal edit user state
   const [editingUser, setEditingUser] = useState<any | null>(props.initialEditingUser ?? null);
@@ -480,12 +481,17 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (isFixtureMode || isUsersForbidden) return;
+    setShowSearchHint(false);
     if (isSearchTooLong(searchInput)) {
       setSearchError(`Từ khóa tìm kiếm tối đa ${MAX_SEARCH_LENGTH} ký tự.`);
       return;
     }
     setSearchError(null);
     const trimmed = searchInput.trim();
+    if (!trimmed && !usersList.query.search) {
+      setShowSearchHint(true);
+      return;
+    }
     if (trimmed !== usersList.query.search) {
       usersList.setQuery({ search: trimmed });
     }
@@ -494,6 +500,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
   const handleClearSearch = () => {
     setSearchInput('');
     setSearchError(null);
+    setShowSearchHint(false);
     if (!isFixtureMode && usersList.query.search !== '') {
       usersList.setQuery({ search: '' });
     }
@@ -502,6 +509,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
   const handleResetFilters = () => {
     setSearchInput('');
     setSearchError(null);
+    setShowSearchHint(false);
     if (!isFixtureMode) {
       usersList.setQuery({
         role: DEFAULT_QUERY.role,
@@ -824,6 +832,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                 changeColumns(view.columns);
                 setSearchInput(view.query.search);
                 setSearchError(null);
+                setShowSearchHint(false);
                 usersList.setQuery(view.query);
               }}
               onSessionExpired={logout}
@@ -844,9 +853,18 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                         aria-label="Tìm kiếm người dùng theo tên, email hoặc số điện thoại"
                         placeholder="Tìm kiếm theo tên, email, sđt..."
                         value={searchInput}
+                        aria-invalid={searchError ? true : undefined}
+                        aria-describedby={
+                          searchError
+                            ? 'user-search-error'
+                            : showSearchHint
+                              ? 'user-search-hint'
+                              : undefined
+                        }
                         onChange={(e) => {
                           const next = e.target.value;
                           setSearchInput(next);
+                          setShowSearchHint(false);
                           if (searchError && !isSearchTooLong(next)) {
                             setSearchError(null);
                           }
@@ -931,8 +949,17 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                   nhân sự trong hệ thống
                 </div>
               </div>
+              <p
+                id="user-search-hint"
+                role="status"
+                data-testid="user-search-hint"
+                className={showSearchHint ? 'text-xs text-(--text-secondary)' : 'sr-only'}
+              >
+                {showSearchHint ? 'Nhập tên, email hoặc số điện thoại để tìm.' : null}
+              </p>
               {searchError && (
                 <p
+                  id="user-search-error"
                   role="alert"
                   data-testid="user-search-error"
                   className="text-xs text-rose-600 font-medium"
