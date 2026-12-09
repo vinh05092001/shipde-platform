@@ -65,6 +65,23 @@ Do not commit secret values or live credentials into this directory or into envi
   - `MFA_ENCRYPTION_KEY` (minimum 32 characters)
   - `AUDIT_IDENTIFIER_HMAC_KEY` (minimum 32 characters)
 
+### Worker queue and outbox retention
+
+Both BullMQ queues prune completed and failed jobs as jobs finish. The worker accepts the following optional integer overrides. Omit a key to use its default. An empty or out-of-range value fails worker startup.
+
+| Variable                               | Default | Accepted range                                |
+| -------------------------------------- | ------: | --------------------------------------------- |
+| `BULLMQ_COMPLETED_JOB_MAX_AGE_SECONDS` |  604800 | 60–7776000 seconds                            |
+| `BULLMQ_COMPLETED_JOB_MAX_COUNT`       |   10000 | 1–1000000 jobs per queue                      |
+| `BULLMQ_FAILED_JOB_MAX_AGE_SECONDS`    | 2592000 | 60–31536000 seconds                           |
+| `BULLMQ_FAILED_JOB_MAX_COUNT`          |   50000 | 1–1000000 jobs per queue                      |
+| `OUTBOX_RETENTION_DAYS`                |      30 | 7–3650 days                                   |
+| `OUTBOX_CLEANUP_INTERVAL_MS`           | 3600000 | 0 to disable the purge, or 60000–604800000 ms |
+| `OUTBOX_CLEANUP_BATCH_SIZE`            |    1000 | 1–10000 rows per statement                    |
+| `OUTBOX_CLEANUP_MAX_BATCHES`           |      50 | 1–50 statements per run per replica           |
+
+The database purge deletes only `PUBLISHED` outbox rows older than the retention window. Each replica skips rows another transaction has locked.
+
 ## Deferred work items (out of scope for this slice)
 
 1. **Pending OCI Packaging Work Item (separate):** Multi-stage Docker/OCI build recipe (`api`, `worker`, `web`, and static-only `assets` targets using `bun@1.4.5`, `--frozen-lockfile`, and Prisma generation) cannot be built or started on this Windows host without Docker/WSL. Deliver and verify it in a dedicated pending OCI Work Item on an approved isolated Linux builder with disposable PostgreSQL, Redis, and S3 dependencies, recording source SHA, base image digest, output digests, `bun run db:migrate`, and dependency-backed readiness.

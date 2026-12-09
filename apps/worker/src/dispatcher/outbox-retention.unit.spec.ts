@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, mock, test } from 'bun:test';
 import { createRequire } from 'node:module';
 import type { PGlite as PGliteType } from '@electric-sql/pglite';
 import type { Prisma } from '@prisma/client';
+import { NOTIFICATION_QUEUE_NAME, SMOKE_QUEUE_NAME } from '@shipde/contracts';
 import {
   RETENTION_DEFAULTS,
   RetentionConfigError,
@@ -40,23 +41,28 @@ describe('retention config', () => {
       OUTBOX_RETENTION_DAYS: '14',
       OUTBOX_CLEANUP_INTERVAL_MS: '0',
       OUTBOX_CLEANUP_BATCH_SIZE: '250',
+      OUTBOX_CLEANUP_MAX_BATCHES: '2',
     });
     assert.deepEqual(config.completedJobs, { age: 3600, count: 500 });
     assert.deepEqual(config.failedJobs, { age: 86400, count: 900 });
     assert.equal(config.outboxRetentionDays, 14);
     assert.equal(config.outboxCleanupIntervalMs, 0);
     assert.equal(config.outboxCleanupBatchSize, 250);
+    assert.equal(config.outboxCleanupMaxBatches, 2);
   });
 
   test('malformed or unbounded values fail closed', () => {
     for (const env of [
       { BULLMQ_COMPLETED_JOB_MAX_COUNT: '0' },
+      { BULLMQ_FAILED_JOB_MAX_COUNT: '' },
       { BULLMQ_FAILED_JOB_MAX_AGE_SECONDS: 'forever' },
       { BULLMQ_FAILED_JOB_MAX_COUNT: '-1' },
       { OUTBOX_RETENTION_DAYS: '3' },
       { OUTBOX_RETENTION_DAYS: '30 ' },
       { OUTBOX_CLEANUP_INTERVAL_MS: '1000' },
       { OUTBOX_CLEANUP_BATCH_SIZE: '100000' },
+      { OUTBOX_CLEANUP_MAX_BATCHES: '51' },
+      { OUTBOX_CLEANUP_MAX_BATCHES: '0' },
     ]) {
       assert.throws(() => resolveRetentionConfig(env), RetentionConfigError, JSON.stringify(env));
     }
@@ -93,6 +99,7 @@ describe('purgeDeliveredOutbox on PostgreSQL (PGlite)', () => {
       ['old-published', 'PUBLISHED', ago(40), ago(39)],
       ['old-published-no-stamp', 'PUBLISHED', ago(45), null],
       ['recent-published', 'PUBLISHED', ago(40), ago(5)],
+      ['at-cutoff', 'PUBLISHED', ago(40), ago(30)],
       ['old-failed', 'FAILED', ago(90), null],
       ['old-pending', 'PENDING', ago(90), null],
       ['old-processing', 'PROCESSING', ago(90), null],
@@ -117,7 +124,14 @@ describe('purgeDeliveredOutbox on PostgreSQL (PGlite)', () => {
     const left = await pg.query<{ id: string }>(`SELECT id FROM outbox_events ORDER BY id`);
     assert.deepEqual(
       left.rows.map((r) => r.id),
-      ['old-discarded', 'old-failed', 'old-pending', 'old-processing', 'recent-published']
+      [
+        'at-cutoff',
+        'old-discarded',
+        'old-failed',
+        'old-pending',
+        'old-processing',
+        'recent-published',
+      ]
     );
   });
 
@@ -139,6 +153,18 @@ describe('purgeDeliveredOutbox on PostgreSQL (PGlite)', () => {
 });
 
 describe('OutboxDispatcher queues', () => {
+  test('rejects an empty override during worker initialization', async () => {
+    const { OutboxDispatcher } = await import('./outbox.dispatcher');
+    const previous = process.env.OUTBOX_CLEANUP_BATCH_SIZE;
+    process.env.OUTBOX_CLEANUP_BATCH_SIZE = '';
+    try {
+      assert.throws(() => new OutboxDispatcher({} as never, {} as never), RetentionConfigError);
+    } finally {
+      if (previous === undefined) delete process.env.OUTBOX_CLEANUP_BATCH_SIZE;
+      else process.env.OUTBOX_CLEANUP_BATCH_SIZE = previous;
+    }
+  });
+
   test('every BullMQ queue it creates removes finished jobs by bounded age and count', async () => {
     const created: { name: string; opts: { defaultJobOptions?: Record<string, unknown> } }[] = [];
     mock.module('bullmq', () => ({
@@ -156,7 +182,10 @@ describe('OutboxDispatcher queues', () => {
     );
     await dispatcher.onModuleInit();
     try {
-      assert.ok(created.length >= 2, 'smoke and notification queues');
+      assert.deepEqual(
+        new Set(created.map(({ name }) => name)),
+        new Set([SMOKE_QUEUE_NAME, NOTIFICATION_QUEUE_NAME])
+      );
       for (const { name, opts } of created) {
         const job = opts.defaultJobOptions ?? {};
         for (const key of ['removeOnComplete', 'removeOnFail'] as const) {

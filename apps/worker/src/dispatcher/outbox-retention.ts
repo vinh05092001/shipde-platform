@@ -53,7 +53,7 @@ function readInt(
   invalid: string[]
 ): number {
   const raw = env[name];
-  if (raw === undefined || raw === '') return fallback;
+  if (raw === undefined) return fallback;
   if (!/^\d+$/.test(raw)) {
     invalid.push(`${name} (must be an integer between ${min} and ${max})`);
     return fallback;
@@ -125,7 +125,14 @@ export function resolveRetentionConfig(env: NodeJS.ProcessEnv = process.env): Re
       10_000,
       invalid
     ),
-    outboxCleanupMaxBatches: d.outboxCleanupMaxBatches,
+    outboxCleanupMaxBatches: readInt(
+      env,
+      'OUTBOX_CLEANUP_MAX_BATCHES',
+      d.outboxCleanupMaxBatches,
+      1,
+      50,
+      invalid
+    ),
   };
   if (config.outboxCleanupIntervalMs > 0 && config.outboxCleanupIntervalMs < 60_000) {
     invalid.push('OUTBOX_CLEANUP_INTERVAL_MS (0 to turn off, otherwise at least 60000)');
@@ -168,14 +175,15 @@ export async function purgeDeliveredOutbox(
   let batches = 0;
   while (batches < config.outboxCleanupMaxBatches) {
     const count = await db.$executeRaw(Prisma.sql`
-      DELETE FROM outbox_events
-      WHERE id IN (
+      WITH victims AS MATERIALIZED (
         SELECT id FROM outbox_events
         WHERE status = 'PUBLISHED'
           AND COALESCE(published_at, created_at) < ${cutoff.toISOString()}::timestamptz
         LIMIT ${config.outboxCleanupBatchSize}
         FOR UPDATE SKIP LOCKED
-      ) AND status = 'PUBLISHED'`);
+      )
+      DELETE FROM outbox_events AS e USING victims
+      WHERE e.id = victims.id AND e.status = 'PUBLISHED'`);
     batches++;
     deleted += count;
     if (count < config.outboxCleanupBatchSize) break;
