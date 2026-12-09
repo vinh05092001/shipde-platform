@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { CorrelationId, ForbiddenPanel } from '@/components/notifications/StatePanels';
 import { SessionScreen, type SessionInvalid } from '@/features/cod-ledger/SessionScreen';
+import { isUuid } from '@/features/cod-ledger/cod-ledger-api';
 import { beginLedgerSession, isCurrentSession } from '@/features/cod-ledger/session-end';
 import {
   type CarrierCatalogDraft,
@@ -12,6 +13,7 @@ import {
   type CarrierCatalogRowValues,
   createCatalogDraft,
   editCatalogDraftRow,
+  isValidCatalogRevision,
   ROW_KINDS,
   validateCreateDraftInput,
   validateRowEditInput,
@@ -24,6 +26,34 @@ const KIND_LABELS: Record<CarrierCatalogRowKind, string> = {
   'fee-components': 'Thành phần phí (fee-components)',
   mappings: 'Ánh xạ tương thích (mappings)',
 };
+
+const CREATE_ERROR_ID = 'adm01-create-error';
+const EDIT_ERROR_ID = 'adm01-edit-error';
+
+type FormError = {
+  message: string;
+  correlationId: string | null;
+  /** The input a rejected local check points at; null for server answers. */
+  field?: string;
+};
+
+/** aria-invalid and aria-describedby for the input the current error points at. */
+function fieldMarks(error: FormError | null, id: string, errorId: string) {
+  return error?.field === id ? { 'aria-invalid': true as const, 'aria-describedby': errorId } : {};
+}
+
+/** The input to mark for a rejected row edit, checked in validateRowEditInput's order. */
+function invalidEditField(revision: string, rowId: string, kind: CarrierCatalogRowKind): string {
+  if (!isValidCatalogRevision(revision.trim())) return 'adm01-edit-revision';
+  if (!isUuid(rowId.trim())) return 'adm01-edit-id';
+  if (kind === 'mappings') return 'adm01-val-canon';
+  return kind === 'statuses' ? 'adm01-val-label' : 'adm01-val-name';
+}
+
+/** Focus the first invalid input once the error is rendered. */
+function focusField(id: string) {
+  requestAnimationFrame(() => document.getElementById(id)?.focus());
+}
 
 function AdminCatalogDraftsWorkspace({
   token,
@@ -41,10 +71,7 @@ function AdminCatalogDraftsWorkspace({
     data: CarrierCatalogDraft;
     correlationId: string | null;
   } | null>(null);
-  const [createError, setCreateError] = useState<{
-    message: string;
-    correlationId: string | null;
-  } | null>(null);
+  const [createError, setCreateError] = useState<FormError | null>(null);
 
   // Edit draft row state
   const [editRevision, setEditRevision] = useState('');
@@ -67,10 +94,7 @@ function AdminCatalogDraftsWorkspace({
     data: CarrierCatalogRow;
     correlationId: string | null;
   } | null>(null);
-  const [editError, setEditError] = useState<{
-    message: string;
-    correlationId: string | null;
-  } | null>(null);
+  const [editError, setEditError] = useState<FormError | null>(null);
 
   const navLinks = [
     { href: '/admin/catalog', label: 'Danh sách phiên bản danh mục' },
@@ -83,7 +107,8 @@ function AdminCatalogDraftsWorkspace({
     const trimmed = newRevision.trim();
     const err = validateCreateDraftInput(trimmed);
     if (err) {
-      setCreateError({ message: err, correlationId: null });
+      setCreateError({ message: err, correlationId: null, field: 'adm01-new-revision' });
+      focusField('adm01-new-revision');
       return;
     }
 
@@ -159,7 +184,9 @@ function AdminCatalogDraftsWorkspace({
       values,
     });
     if (err) {
-      setEditError({ message: err, correlationId: null });
+      const field = invalidEditField(editRevision, editRowId, editKind);
+      setEditError({ message: err, correlationId: null, field });
+      focusField(field);
       return;
     }
 
@@ -258,8 +285,12 @@ function AdminCatalogDraftsWorkspace({
               id="adm01-new-revision"
               type="text"
               value={newRevision}
-              onChange={(e) => setNewRevision(e.target.value)}
+              onChange={(e) => {
+                setNewRevision(e.target.value);
+                if (createError?.field) setCreateError(null);
+              }}
               placeholder="CATALOG-2026-12-15"
+              {...fieldMarks(createError, 'adm01-new-revision', CREATE_ERROR_ID)}
               className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs text-slate-900"
             />
           </div>
@@ -274,6 +305,7 @@ function AdminCatalogDraftsWorkspace({
 
         {createError ? (
           <div
+            id={CREATE_ERROR_ID}
             role="alert"
             className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900 space-y-1"
           >
@@ -313,7 +345,13 @@ function AdminCatalogDraftsWorkspace({
         <h2 id="adm01-edit-heading" className="text-base font-semibold text-slate-900">
           Chỉnh sửa một dòng trong phiên bản nháp
         </h2>
-        <form onSubmit={(e) => void handleEditRow(e)} className="space-y-4">
+        <form
+          onSubmit={(e) => void handleEditRow(e)}
+          onChange={() => {
+            if (editError?.field) setEditError(null);
+          }}
+          className="space-y-4"
+        >
           <div className="grid gap-3 sm:grid-cols-3">
             <div>
               <label
@@ -324,6 +362,7 @@ function AdminCatalogDraftsWorkspace({
               </label>
               <input
                 id="adm01-edit-revision"
+                {...fieldMarks(editError, 'adm01-edit-revision', EDIT_ERROR_ID)}
                 type="text"
                 value={editRevision}
                 onChange={(e) => setEditRevision(e.target.value)}
@@ -354,6 +393,7 @@ function AdminCatalogDraftsWorkspace({
               </label>
               <input
                 id="adm01-edit-id"
+                {...fieldMarks(editError, 'adm01-edit-id', EDIT_ERROR_ID)}
                 type="text"
                 value={editRowId}
                 onChange={(e) => setEditRowId(e.target.value)}
@@ -374,6 +414,7 @@ function AdminCatalogDraftsWorkspace({
                 </label>
                 <input
                   id="adm01-val-name"
+                  {...fieldMarks(editError, 'adm01-val-name', EDIT_ERROR_ID)}
                   type="text"
                   value={fieldName}
                   onChange={(e) => setFieldName(e.target.value)}
@@ -392,6 +433,7 @@ function AdminCatalogDraftsWorkspace({
                 </label>
                 <input
                   id="adm01-val-label"
+                  {...fieldMarks(editError, 'adm01-val-label', EDIT_ERROR_ID)}
                   type="text"
                   value={fieldLabel}
                   onChange={(e) => setFieldLabel(e.target.value)}
@@ -514,6 +556,7 @@ function AdminCatalogDraftsWorkspace({
                   </label>
                   <input
                     id="adm01-val-canon"
+                    {...fieldMarks(editError, 'adm01-val-canon', EDIT_ERROR_ID)}
                     type="text"
                     value={fieldCanonicalCode}
                     disabled={fieldDisposition === 'UNMAPPED'}
@@ -537,6 +580,7 @@ function AdminCatalogDraftsWorkspace({
 
         {editError ? (
           <div
+            id={EDIT_ERROR_ID}
             role="alert"
             className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900 space-y-1"
           >
