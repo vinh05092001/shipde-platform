@@ -2,6 +2,11 @@ import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Test } from '@nestjs/testing';
+import { GHN_PRODUCTION } from '@shipde/config';
+import { accountOutcome } from '../carrier-switch/carrier-switch-plan';
+import { createRefusal } from '../shipment-create/shipment-create-account';
+import { normalizeLookup } from '../shipment-create/carrier-create-gateway';
+import { reconcileStep } from '../shipment-create/shipment-create-policy';
 import { APP_CONFIG } from '../config.token';
 import { GhnModule } from '../ghn/ghn.module';
 import { PrismaService } from '../prisma/prisma.service';
@@ -18,6 +23,73 @@ import type { GhnClient } from '../ghn/ghn-client';
 import { CARRIER_LABEL_DOCUMENT_ACTIVE, carrierLabelGateway } from '../ghn/ghn.module';
 import { fixture, SHIPMENT } from '../labels/label.unit-support';
 import { JtClient } from './jt-client';
+
+test('D10: J&T cannot look up a create by reference and hands the command to manual reconciliation', async () => {
+  const jt = printingJt();
+  const module = await Test.createTestingModule({ imports: [GhnModule] })
+    .overrideProvider(APP_CONFIG)
+    .useValue({ CARRIER_MODE: 'live' })
+    .overrideProvider(PrismaService)
+    .useValue({})
+    .overrideProvider(JtClient)
+    .useValue(jt.client)
+    .compile();
+  try {
+    const gateway = module.get(CARRIER_CREATE_GATEWAY);
+    assert.equal(gateway.supportsLookup('JT'), false);
+    const lookup = normalizeLookup(
+      await gateway.lookup({ carrier_code: 'JT', client_reference: 'SD42' })
+    );
+    assert.equal(lookup.kind, 'UNSUPPORTED');
+    assert.equal(reconcileStep(lookup, 1, new Date(), Date.now()).step, 'MANUAL');
+    assert.equal(jt.paths.length, 0);
+  } finally {
+    await module.close();
+  }
+});
+
+test('D11: create eligibility uses the configured environment of the selected live carrier', async () => {
+  const module = await Test.createTestingModule({ imports: [GhnModule] })
+    .overrideProvider(APP_CONFIG)
+    .useValue({
+      CARRIER_MODE: 'live',
+      GHN_API_BASE_URL: GHN_PRODUCTION,
+      JT_API_ACCOUNT: 'fixture',
+      JT_PRIVATE_KEY: 'fixture',
+    })
+    .overrideProvider(PrismaService)
+    .useValue({})
+    .compile();
+  try {
+    const gateway = module.get(CARRIER_CREATE_GATEWAY);
+    for (const [carrier_code, environment, expected] of [
+      ['JT', 'production', 'ENVIRONMENT_MISMATCH'],
+      ['GHN', 'sandbox', 'ENVIRONMENT_MISMATCH'],
+      ['JT', 'sandbox', null],
+      ['GHN', 'production', null],
+    ] as const) {
+      const registry = {
+        check: async () => {
+          assert.equal(expected, null);
+          return { allowed: true };
+        },
+      };
+      const account = {
+        carrier_code,
+        environment,
+        id: 'a',
+        status: 'ACTIVE',
+        permission_profile: 'ACTION',
+        warehouse_id: null,
+      };
+      const refusal = await createRefusal({} as never, registry as never, gateway, 'm', account);
+      assert.equal(refusal, expected);
+      assert.equal(accountOutcome(true, refusal), expected ? 'ACCOUNT_NOT_USABLE' : 'READY');
+    }
+  } finally {
+    await module.close();
+  }
+});
 
 for (const mode of ['live', 'disabled']) {
   test(`${mode} carrier dispatch with platform credentials`, async () => {
@@ -66,7 +138,7 @@ function printingJt() {
     }
   );
   const printOrders = () => paths.filter((p) => p.endsWith('/order/printOrder')).length;
-  return { client, printOrders };
+  return { client, printOrders, paths };
 }
 
 const ghn = {} as GhnClient;

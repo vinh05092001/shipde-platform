@@ -192,7 +192,15 @@ export class ShipmentCancelService {
     });
     if (prior) return this.replay(tx, actor, shipment, prior, request_hash, cid);
     const open = await tx.shipmentCancelRequest.findFirst({
-      where: { merchant_id, shipment_id: shipment.id, status: { in: OPEN_STATUSES } },
+      where: {
+        merchant_id,
+        shipment_id: shipment.id,
+        OR: [
+          { status: { in: OPEN_STATUSES } },
+          // A manual handoff after a read-back still has an unresolved earlier cancel.
+          { status: 'MANUAL_REQUIRED', attempt: { gt: 1 } },
+        ],
+      },
       select: { id: true },
     });
     if (open) throw inProgress('RELOAD_SHIPMENT');
@@ -310,19 +318,21 @@ export class ShipmentCancelService {
    * D6: reconciliation never sends the cancel again. A cancel of this request may have reached the
    * carrier, and CARRIER-ADAPTER permits a new attempt only after a known-safe rejection or a
    * verified not-found; a waybill still live now does not prove the earlier command failed (it may
-   * yet apply). Cancelled at the carrier confirms the cancel; anything else stays OUTCOME_UNKNOWN
-   * (retry the same key later, or cancel on the carrier portal and retry to record it).
+   * yet apply). A permanent lookup refusal needs manual reconciliation. An inconclusive read
+   * stays OUTCOME_UNKNOWN until the carrier confirms the cancel.
    */
   private async reconcile(
     request: CarrierCancelRequest,
     signal: AbortSignal
   ): Promise<CancelOutcome> {
-    if (!request.environment || !this.gateway.supportsLookup(request.carrier_code)) return UNKNOWN;
+    if (!request.environment || !this.gateway.supportsLookup(request.carrier_code))
+      return request.carrier_code === 'JT' ? { kind: 'LOOKUP_UNSUPPORTED' } : UNKNOWN;
     const state = await settle(
       () => this.gateway.lookup(request, signal),
       normalizeState,
       normalizeState(null)
     );
+    if (state.kind === 'UNSUPPORTED') return { kind: 'LOOKUP_UNSUPPORTED' };
     return state.kind === 'CANCELLED' ? { kind: 'SUCCEEDED' } : UNKNOWN;
   }
 }

@@ -51,7 +51,7 @@ export function withJtTracking(
     if (target.carrier_code !== 'JT') return prepareCall(ghn, target);
     if (!WAYBILL.test(target.tracking_code)) return null;
     const shop = await jt.shop({ ...target, environment: jt.environment }, false, true);
-    if (!shop) return null;
+    if (!shop || shop === 'UNSUPPORTED') return null;
     return async (signal: AbortSignal): Promise<PollResult> => {
       const result = await jt.request(
         shop,

@@ -68,10 +68,16 @@ export class JtGateways {
       items: to.items.map((item) => ({ itemName: item.name, number: item.quantity })),
     });
     if (result.kind !== 'OK') return result;
-    const { billCode, txlogisticId } = object(result.data);
-    return (txlogisticId === undefined || txlogisticId === r.client_reference) &&
-      typeof billCode === 'string' &&
-      WAYBILL.test(billCode)
+    const data = object(result.data);
+    const { billCode, txlogisticId } = data;
+    if (
+      Object.hasOwn(data, 'txlogisticId') &&
+      (typeof txlogisticId !== 'string' ||
+        !txlogisticId.trim() ||
+        txlogisticId !== r.client_reference)
+    )
+      return unknown;
+    return typeof billCode === 'string' && WAYBILL.test(billCode)
       ? { kind: 'SUCCEEDED', waybill_code: billCode }
       : unknown;
   }
@@ -95,12 +101,15 @@ export class JtGateways {
   }
 
   async cancelState(r: CarrierCancelRequest, signal: AbortSignal) {
+    if (!this.client.configured) return { kind: 'UNSUPPORTED' };
     const result = await this.client.call(
       r,
       '/logistics/trace',
       { billCodes: r.tracking_code },
       signal
     );
+    if (result.kind === 'NOT_SENT' && result.failure_code === 'CARRIER_UNSUPPORTED')
+      return { kind: 'UNSUPPORTED' };
     const trace = result.kind === 'OK' ? jtTrace(result.data, r.tracking_code) : null;
     if (trace?.kind !== 'EVENTS' || !trace.events.length) return { kind: 'UNKNOWN' };
     const latest = Math.max(...trace.events.map((event) => event.occurred_at.getTime()));

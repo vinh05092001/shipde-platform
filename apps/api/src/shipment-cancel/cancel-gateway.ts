@@ -29,10 +29,15 @@ export type FailureCode = (typeof FAILURE_CODES)[number];
 export type CancelOutcome =
   | { kind: 'SUCCEEDED' }
   | { kind: 'REJECTED' | 'NOT_SENT'; failure_code: FailureCode }
+  | { kind: 'LOOKUP_UNSUPPORTED' }
   | { kind: 'OUTCOME_UNKNOWN' };
 
 /** The carrier's own state of the waybill: cancelled there, still live there, or not known. */
-export type CarrierState = { kind: 'CANCELLED' } | { kind: 'ACTIVE' } | { kind: 'UNKNOWN' };
+export type CarrierState =
+  | { kind: 'CANCELLED' }
+  | { kind: 'ACTIVE' }
+  | { kind: 'UNSUPPORTED' }
+  | { kind: 'UNKNOWN' };
 
 export interface CarrierCancelGateway {
   /** True only when a cancel adapter is wired for the carrier. */
@@ -100,7 +105,8 @@ export function normalizeCancel(raw: unknown): CancelOutcome {
 
 export function normalizeState(raw: unknown): CarrierState {
   const kind = field(raw, 'kind');
-  if (kind === 'CANCELLED' || kind === 'ACTIVE') return Object.freeze({ kind });
+  if (kind === 'CANCELLED' || kind === 'ACTIVE' || kind === 'UNSUPPORTED')
+    return Object.freeze({ kind });
   return Object.freeze({ kind: 'UNKNOWN' });
 }
 

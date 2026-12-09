@@ -29,6 +29,7 @@ type Answer =
   | { kind: 'OK'; data: unknown };
 type Config = Pick<AppConfig, 'JT_API_ACCOUNT' | 'JT_PRIVATE_KEY' | 'JT_API_BASE_URL'>;
 type Fetch = (url: string, init: RequestInit) => Promise<Response>;
+const isMutation = (path: Path) => path === '/order/addOrder' || path === '/order/cancelOrder';
 const md5 = (text: string) => createHash('md5').update(text, 'utf8');
 export const object = (v: unknown): Record<string, unknown> =>
   v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
@@ -66,11 +67,8 @@ export class JtClient {
     if (target.carrier_code !== 'JT' || target.environment !== this.environment) return unsupported;
     const timeout = AbortSignal.timeout(this.timeoutMs);
     const signal = parent ? AbortSignal.any([parent, timeout]) : timeout;
-    const shop = await this.shop(
-      target,
-      path === '/order/addOrder' || path === '/order/cancelOrder',
-      path === '/logistics/trace'
-    );
+    const shop = await this.shop(target, isMutation(path), path === '/logistics/trace');
+    if (shop === 'UNSUPPORTED') return unsupported;
     if (signal.aborted) return unknown;
     return shop ? this.request(shop, path, body, signal) : unavailable;
   }
@@ -104,16 +102,21 @@ export class JtClient {
         },
         body: new URLSearchParams({ bizContent: json }).toString(),
       });
-      if (!response.ok && response.status !== 400 && response.status !== 422) {
+      const httpAuth = response.status === 401 || response.status === 403;
+      if (httpAuth && !isMutation(path)) {
         await response.body?.cancel();
-        return response.status === 401 || response.status === 403 ? auth : unknown;
+        return auth;
+      }
+      if (!response.ok && !httpAuth && response.status !== 400 && response.status !== 422) {
+        await response.body?.cancel();
+        return unknown;
       }
       const limit =
         path === '/order/printOrder' ? Math.ceil(MAX_LABEL_BYTES / 3) * 4 + 8192 : undefined;
       const text = await boundedText(response, limit);
       if (!text || signal.aborted) return unknown;
       const envelope = object(JSON.parse(text));
-      if (String(envelope.code) === '145003031') return auth;
+      if (envelope.code === 145003031 || envelope.code === '145003031') return auth;
       // A duplicate txlogisticId may describe an existing shipment. Unknown codes also require reconciliation.
       if (
         !response.ok ||

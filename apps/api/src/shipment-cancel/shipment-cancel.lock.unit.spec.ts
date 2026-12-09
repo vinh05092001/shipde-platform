@@ -147,6 +147,35 @@ test('D4: another key whose request committed while this one waited on the lock 
   assert.deepEqual(options, [RR, RC]);
 });
 
+test('AC-CAR-13-10: a new key cannot resend a cancel handed off after an unsupported lookup', async () => {
+  const log: string[] = [];
+  const db = fakeDb(
+    log,
+    answers({
+      lock: () => [{ ...shipmentRow(), carrier_code: 'JT' }],
+      'shipmentCancelRequest.findFirst': ({
+        where,
+      }: {
+        where: { idempotency_key?: string; OR?: object[] };
+      }) => {
+        if (where.idempotency_key) return null;
+        assert.deepEqual(where.OR, [
+          { status: { in: ['PENDING', 'OUTCOME_UNKNOWN'] } },
+          { status: 'MANUAL_REQUIRED', attempt: { gt: 1 } },
+        ]);
+        return { id: R };
+      },
+    })
+  );
+  const cancel = mock.fn(async () => ({ kind: 'SUCCEEDED' }));
+  await assert.rejects(
+    service(db, { cancel }).cancel(actor, S, body, key, R),
+    (error: unknown) => code(error) === 'CANCEL_IN_PROGRESS'
+  );
+  assert.equal(cancel.mock.callCount(), 0);
+  assert.ok(!log.includes('shipmentCancelRequest.create'));
+});
+
 test('D4: another key whose cancel was confirmed while this one waited on the lock is refused', async () => {
   const log: string[] = [];
   const options: unknown[] = [];

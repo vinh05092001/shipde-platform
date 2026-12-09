@@ -134,6 +134,7 @@ function binding<T>(
       (client, jt) => {
         const ghn = new GhnCreateGateway(client);
         return {
+          environmentFor: (code) => (code === 'JT' ? jt.client.environment : ghn.environment),
           supportsCreate: (code) =>
             code === 'JT' ? jt.client.configured : ghn.supportsCreate(code),
           configurationIssue: (code) =>
@@ -141,7 +142,7 @@ function binding<T>(
           create: (r) => (r.carrier_code === 'JT' ? jt.create(r) : ghn.create(r)),
           supportsLookup: ghn.supportsLookup,
           lookup: (r) =>
-            r.carrier_code === 'JT' ? Promise.resolve({ kind: 'UNKNOWN' }) : ghn.lookup(r),
+            r.carrier_code === 'JT' ? Promise.resolve({ kind: 'UNSUPPORTED' }) : ghn.lookup(r),
         };
       },
       UnconfirmedCarrierGateway

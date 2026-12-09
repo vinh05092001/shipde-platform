@@ -72,6 +72,8 @@ export type LookupOutcome =
 export interface CarrierCreateGateway {
   /** Set by adapters bound to one environment. Checked before claiming the draft. */
   readonly environment?: string;
+  /** A live gateway serving multiple carriers resolves each connector's configured origin. */
+  environmentFor?(carrier_code: string): string;
   /** True only when a create adapter with confirmed capability evidence exists for the carrier. */
   supportsCreate(carrier_code: string): boolean;
   configurationIssue?(carrier_code: string): string | undefined;

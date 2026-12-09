@@ -108,7 +108,8 @@ export async function createRefusal(
 ): Promise<CreateRefusal | null> {
   if (gateway.configurationIssue?.(account.carrier_code)) return 'CARRIER_UNAVAILABLE';
   if (!gateway.supportsCreate(account.carrier_code)) return 'CARRIER_UNSUPPORTED';
-  if (gateway.environment !== undefined && gateway.environment !== account.environment)
+  const environment = gateway.environmentFor?.(account.carrier_code) ?? gateway.environment;
+  if (environment !== undefined && environment !== account.environment)
     return 'ENVIRONMENT_MISMATCH';
   const decision = await registry.check(tx, {
     merchant_id,

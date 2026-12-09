@@ -8,7 +8,7 @@ export type OpenJtShop = (
   target: AccountTarget,
   mutation: boolean,
   tracking?: boolean
-) => Promise<JtShop | null>;
+) => Promise<JtShop | 'UNSUPPORTED' | null>;
 
 export function parseJtShop(plaintext: string, reference?: string | null): JtShop | null {
   try {
@@ -51,13 +51,16 @@ export function openJtShop(
           },
           select: { external_account_ref: true, encrypted_credentials: true },
         });
-        if (!account) return null;
-        if (
-          tracking &&
-          !(await registry.check(tx, { merchant_id, account_id, capability: 'TRACKING_POLL' }))
-            .allowed
-        )
-          return null;
+        if (!account) return tracking ? 'UNSUPPORTED' : null;
+        if (tracking) {
+          const decision = await registry.check(tx, {
+            merchant_id,
+            account_id,
+            capability: 'TRACKING_POLL',
+          });
+          if (!decision.allowed)
+            return decision.outcome === 'TEMPORARILY_UNAVAILABLE' ? null : 'UNSUPPORTED';
+        }
         const version = await tx.carrierCredentialVersion.findFirst({
           where: {
             merchant_id,

@@ -6,6 +6,10 @@ import { CarrierVault } from '../carrier-accounts/carrier-vault';
 import { MAX_LABEL_BYTES, normalizeCarrierLabel } from '../labels/label-carrier-gateway';
 import { NoTrackingSource } from '../tracking-poll/tracking-source';
 import { JtClient } from './jt-client';
+import { normalizeCreate } from '../shipment-create/carrier-create-gateway';
+import { createResult } from '../shipment-create/shipment-create-policy';
+import { normalizeCancel, normalizeState } from '../shipment-cancel/cancel-gateway';
+import { outcomeStatus } from '../shipment-cancel/cancel-store';
 import { openJtShop, parseJtShop } from './jt-credentials';
 import { JtGateways } from './jt-gateways';
 import { withJtTracking } from './jt-trace';
@@ -158,6 +162,87 @@ test('duplicate references, unfamiliar codes, mismatched receipts, 5xx and timeo
   assert.equal(timeout.calls.length, 1);
 });
 
+test('D8: only the recognized scalar J&T rejection settles create and cancel', async () => {
+  const cancel = { ...r, create_reference: r.client_reference, reason_code: 'OTHER' };
+  for (const [code, status, rejected] of [
+    [145003031, 422, true],
+    ['145003031', 401, true],
+    [[145003031], 400, false],
+    ['processing', 403, false],
+    [145002002, 400, false],
+    [145003031, 503, false],
+  ] as const) {
+    const f = fixture(() => Response.json({ code, msg: shop.password }, { status }));
+    const create = createResult(normalizeCreate(await f.gateway.create(r)));
+    const stopped = outcomeStatus(normalizeCancel(await f.gateway.cancel(cancel, signal)));
+    assert.equal(create.status, rejected ? 'CREATE_FAILED' : 'CREATE_OUTCOME_UNKNOWN');
+    assert.equal(stopped.status, rejected ? 'REJECTED' : 'OUTCOME_UNKNOWN');
+    assert.equal(f.calls.length, 2);
+  }
+  for (const reply of [
+    () => new Response('malformed', { status: 401 }),
+    () => Promise.reject(new DOMException('deadline', 'TimeoutError')),
+  ]) {
+    const f = fixture(reply);
+    assert.deepEqual(await f.gateway.create(r), unknown);
+    assert.deepEqual(await f.gateway.cancel(cancel, signal), unknown);
+    assert.equal(f.calls.length, 2);
+  }
+});
+
+test('D9: an echoed create reference must be a nonempty matching string to attach a waybill', async () => {
+  for (const [sent, echo, accepted] of [
+    [r.client_reference, {}, true],
+    [r.client_reference, { txlogisticId: r.client_reference }, true],
+    [r.client_reference, { txlogisticId: 'other' }, false],
+    [r.client_reference, { txlogisticId: null }, false],
+    [r.client_reference, { txlogisticId: 1 }, false],
+    [r.client_reference, { txlogisticId: '' }, false],
+    ['', { txlogisticId: '' }, false],
+  ] as const) {
+    const f = fixture(() => ok({ billCode: r.tracking_code, ...echo }));
+    const result = createResult(
+      normalizeCreate(await f.gateway.create({ ...r, client_reference: sent }))
+    );
+    assert.equal(result.status, accepted ? 'CREATED' : 'CREATE_OUTCOME_UNKNOWN');
+    assert.equal(result.waybill_code, accepted ? r.tracking_code : null);
+    assert.equal(f.calls.length, 1);
+  }
+});
+
+test('D10: a permanently refused cancel trace goes to manual while a temporary refusal can be retried', async () => {
+  const vault = new CarrierVault(Buffer.alloc(32, 7));
+  for (const [config, refusal, expected] of [
+    [{}, 'UNSUPPORTED', 'UNSUPPORTED'],
+    [{ ...platform, JT_API_BASE_URL: JT_PRODUCTION }, 'UNSUPPORTED', 'UNSUPPORTED'],
+    [platform, 'UNSUPPORTED', 'UNSUPPORTED'],
+    [platform, 'PARTNER_CONFIRMATION_REQUIRED', 'UNSUPPORTED'],
+    [platform, 'TEMPORARILY_UNAVAILABLE', 'UNKNOWN'],
+  ] as const) {
+    let checks = 0;
+    let sent = 0;
+    const tx = { carrierAccount: { findFirst: async () => ({}) } };
+    const open = openJtShop(
+      { $transaction: (work: (t: typeof tx) => unknown) => work(tx) } as never,
+      vault,
+      {
+        check: async () => {
+          checks++;
+          return { allowed: false, outcome: refusal };
+        },
+      } as never
+    );
+    const jt = new JtClient(config, open, async () => {
+      sent++;
+      return ok({});
+    });
+    const state = await new JtGateways(jt).cancelState(r, signal);
+    assert.equal(normalizeState(state).kind, expected);
+    assert.equal(checks, config === platform ? 1 : 0);
+    assert.equal(sent, 0);
+  }
+});
+
 test('authentication failures suppress provider messages and never become a successful probe', async () => {
   for (const [code, status] of [
     [145003031, 200],
@@ -166,10 +251,15 @@ test('authentication failures suppress provider messages and never become a succ
     [0, 403],
   ]) {
     const f = fixture(() => Response.json({ code, msg: shop.password }, { status }));
-    assert.deepEqual(await f.gateway.create(r), {
-      kind: 'REJECTED',
-      failure_code: 'CARRIER_AUTH_REQUIRED',
-    });
+    assert.deepEqual(
+      await f.gateway.create(r),
+      code === 0
+        ? unknown
+        : {
+            kind: 'REJECTED',
+            failure_code: 'CARRIER_AUTH_REQUIRED',
+          }
+    );
     assert.deepEqual(
       await f.client.probe({ environment: 'sandbox', token: JSON.stringify(shop) }, signal),
       { kind: 'REJECTED' }
@@ -333,7 +423,7 @@ test('opens the active tenant account and its current credential and gates track
         account_id: r.carrier_account_id,
         capability: 'TRACKING_POLL',
       });
-      return { allowed: false };
+      return { allowed: false, outcome: 'UNSUPPORTED' };
     },
   };
   const open = openJtShop(
@@ -342,5 +432,5 @@ test('opens the active tenant account and its current credential and gates track
     registry as never
   );
   assert.deepEqual(await open(r, true), shop);
-  assert.equal(await open(r, true, true), null);
+  assert.equal(await open(r, true, true), 'UNSUPPORTED');
 });
