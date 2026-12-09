@@ -1,13 +1,10 @@
 import { ArgumentsHost, Catch, HttpException, HttpStatus } from '@nestjs/common';
 import type { ExceptionFilter } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import { CORRELATION_ID_HEADER, formatStructuredLog, normalizeCorrelationId } from '@shipde/config';
+import { CORRELATION_ID_HEADER, normalizeCorrelationId } from '@shipde/config';
+import { logServerError } from '../observability/request-log-context';
 import { CanonicalApiException } from '../auth/auth.service';
-import {
-  bodyParserRejection,
-  logCorrelation,
-  OrderErrorFilter,
-} from '../orders/order-error.filter';
+import { bodyParserRejection, OrderErrorFilter } from '../orders/order-error.filter';
 
 /** Express routes case-insensitively, so /api/v1/Orders and /api/v1/orders/?x=1 both match. */
 const ORDERS_PATH = /^\/api\/v1\/orders(?:[/?#]|$)/i;
@@ -41,8 +38,7 @@ function isCanonicalPayload(payload: unknown): payload is { error: Record<string
  * precedence. Canonical `{error:{code,...}}` payloads pass through unchanged; every other error is
  * rebuilt from its status, so parser or framework text ("JSON Parse error…", "Cannot GET /x") never
  * reaches the client. Malformed JSON (the body parser's 400) and DTO validation errors stay a
- * canonical 400; anything else, including a runtime TypeError, is a generic 500 that carries only the correlation id, with the error
- * class and stack frames (not its message, which can echo request data) in the log.
+ * canonical 400; anything else, including a runtime TypeError, is a generic 500 that carries only the correlation id.
  */
 @Catch()
 export class GlobalExceptionFilter implements ExceptionFilter {
@@ -63,12 +59,16 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       correlationId = normalizeCorrelationId();
       res.setHeader(CORRELATION_ID_HEADER, correlationId);
     }
-    const send = (status: number, body: unknown) =>
-      res
+    const send = (status: number, body: unknown) => {
+      if (status >= 500) {
+        logServerError(req, correlationId, status, 'Unhandled request error', exception);
+      }
+      return res
         .status(status)
         .setHeader('Content-Type', 'application/json; charset=utf-8')
         .setHeader('Cache-Control', 'no-store')
         .end(JSON.stringify(body));
+    };
     const generic = (status: number, retryable = false) => {
       const known = GENERIC[status] ?? { code: 'HTTP_ERROR', message: 'Yêu cầu không được xử lý' };
       return send(status, {
@@ -85,41 +85,9 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       const status = known.getStatus();
       const payload = known.getResponse();
       if (isCanonicalPayload(payload)) return send(status, payload);
-      if (status >= 500) return this.internal(exception, correlationId, generic);
+      if (status >= 500) return generic(HttpStatus.INTERNAL_SERVER_ERROR, true);
       return generic(status, status === 429);
     }
-    return this.internal(exception, correlationId, generic);
-  }
-
-  private internal(
-    exception: unknown,
-    correlationId: string,
-    generic: (status: number, retryable?: boolean) => unknown
-  ) {
-    this.log('error', 'Unhandled request error', exception, correlationId);
     return generic(HttpStatus.INTERNAL_SERVER_ERROR, true);
-  }
-
-  private log(level: 'warn' | 'error', message: string, exception: unknown, correlationId: string) {
-    const frames =
-      exception instanceof Error && typeof exception.stack === 'string'
-        ? exception.stack
-            .split('\n')
-            .filter((line) => line.trimStart().startsWith('at '))
-            .slice(0, 10)
-            .map((line) => line.trim())
-        : undefined;
-    const line = formatStructuredLog({
-      level,
-      service: 'api',
-      message,
-      correlationId: logCorrelation(correlationId),
-      metadata: {
-        error: exception instanceof Error ? exception.constructor.name : typeof exception,
-        ...(frames && { stack: frames }),
-      },
-    });
-    if (level === 'error') console.error(line);
-    else console.warn(line);
   }
 }

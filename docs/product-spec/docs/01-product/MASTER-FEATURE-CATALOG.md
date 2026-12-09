@@ -35,6 +35,7 @@ All features below are in the target product. Build order is a dependency sequen
 | FEAT-COM-07 | Activity timeline | Actor, time, before/after and correlation ID |
 | FEAT-COM-08 | Draft recovery | Preserve user input after timeout/session expiry |
 | FEAT-COM-09 | Notification center | In-app/email, unread, severity, dedupe and deep link |
+| FEAT-COM-11 | Console visual consistency | One type and spacing scale, single-row tab bar and useful empty states |
 | FEAT-SUP-01 | Support requests | Context links, attachments, status and consented support access |
 
 ## 3. Carrier accounts and configuration
@@ -92,7 +93,7 @@ All features below are in the target product. Build order is a dependency sequen
 
 | ID | Feature | Key behavior |
 |---|---|---|
-| FEAT-TRK-01 | Webhook ingestion | Signature, dedupe, raw preservation and replay safety |
+| FEAT-TRK-01 | Webhook ingestion | Signature, dedupe, raw preservation and replay safety. Signed callbacks update shipment status and completed payloads expire (AC-TRK-01-09..12). |
 | FEAT-TRK-02 | Polling/backfill | For missing webhooks and initial history |
 | FEAT-TRK-03 | Canonical tracking | Versioned mapping; unknown raw status preserved |
 | FEAT-TRK-04 | Timeline/current state | Event history plus derived current state and freshness |
@@ -187,6 +188,7 @@ All features below are in the target product. Build order is a dependency sequen
 | FEAT-ADM-02 | Job/queue operations | Inspect, retry safely and dead-letter recovery |
 | FEAT-ADM-03 | Audit log | Immutable actor/action/resource/change history |
 | FEAT-ADM-04 | Shop report availability | Grant or revoke a shop's carrier performance report with version and audit |
+| FEAT-ADM-07 | Shop security operations | Force sign-out, owner MFA reset and require MFA for all staff |
 | FEAT-SEC-01 | Privacy controls | Minimize, mask, export, retain and delete |
 | FEAT-SEC-02 | Support access | Tenant-approved, time-bound and audited |
 

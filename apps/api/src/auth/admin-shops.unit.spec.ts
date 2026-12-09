@@ -338,8 +338,8 @@ describe('FEAT-AUTH-02: Admin-Created Shop Account Unit Tests', () => {
       is_revoked: false,
       last_active_at: new Date(),
       expires_at: new Date(Date.now() + 3600 * 1000),
-      auth_assurance: 'PASSWORD',
-      mfa_verified_at: null,
+      auth_assurance: 'MFA',
+      mfa_verified_at: new Date(),
     });
 
     const { context, req } = createMockContext({ authorization: `Bearer ${token}` });
@@ -350,6 +350,60 @@ describe('FEAT-AUTH-02: Admin-Created Shop Account Unit Tests', () => {
     assert.strictEqual(req.adminActor, operatorId);
     assert.strictEqual(req.sessionId, sessionId);
     assert.strictEqual(req.merchantId, null);
+  });
+
+  it('Review 09/12 P1-1: password-only PLATFORM_ADMIN session is refused with 403 MFA_REQUIRED', async () => {
+    const mockPrisma = createMockPrismaService();
+    const sessionService = new SessionService(mockPrisma as any);
+    let validateCalls = 0;
+    const origValidate = sessionService.validateSession.bind(sessionService);
+    sessionService.validateSession = async (tokenHash, scope) => {
+      validateCalls++;
+      return origValidate(tokenHash, scope);
+    };
+    const guard = new AdminAuthGuard(mockPrisma as any, sessionService);
+    const operatorId = 'u-operator-admin-uuid';
+    const sessionId = randomUUID();
+    const { token } = signAccessToken(
+      {
+        sub: operatorId,
+        sid: sessionId,
+        role: RoleEnum.PLATFORM_ADMIN,
+        st: 'active',
+      },
+      TEST_SECRET,
+      3600
+    );
+    mockPrisma.users.push({
+      id: operatorId,
+      role: RoleEnum.PLATFORM_ADMIN,
+      status: 'active',
+      merchant_id: null,
+    });
+    mockPrisma.deviceSessions.push({
+      id: sessionId,
+      user_id: operatorId,
+      merchant_id: null,
+      session_token_hash: hashToken(token),
+      status: SessionStatusEnum.ACTIVE,
+      is_revoked: false,
+      last_active_at: new Date(),
+      expires_at: new Date(Date.now() + 3600 * 1000),
+      auth_assurance: 'PASSWORD',
+      mfa_verified_at: null,
+    });
+
+    const { context, req } = createMockContext({ authorization: `Bearer ${token}` });
+    await assert.rejects(
+      async () => guard.canActivate(context),
+      (err: any) => {
+        assert.ok(err instanceof CanonicalApiException);
+        assert.strictEqual(err.getStatus(), 403);
+        assert.strictEqual(err.code, 'MFA_REQUIRED');
+        return true;
+      }
+    );
+    assert.strictEqual(req.userId, undefined);
   });
 
   // Finding 2 (Proving Test): Guard validates DB session; revoked session in DB returns 401 SESSION_INVALID

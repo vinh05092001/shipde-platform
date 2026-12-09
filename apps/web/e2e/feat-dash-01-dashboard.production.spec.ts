@@ -331,7 +331,12 @@ for (const viewport of VIEWPORTS) {
 
       await page.goto(DASHBOARD_ROUTE);
       await expect(page.getByTestId('role-dashboard-scope')).toContainText('Chi nhánh được cấp');
-      await expect(page.getByTestId('role-dashboard-empty')).toHaveText('Chưa có việc cần xử lý');
+      const emptyNotice = page.getByTestId('role-dashboard-empty');
+      await expect(emptyNotice.getByRole('heading')).toHaveText('Chưa có việc cần xử lý');
+      const noticeHeight = await emptyNotice.evaluate(
+        (node) => node.getBoundingClientRect().height
+      );
+      expect(noticeHeight).toBeLessThan(300);
       await expect(page.getByTestId('role-dashboard-tile-orders')).toBeVisible();
       await expect(page.getByTestId('role-dashboard-tile-returns')).toBeVisible();
       await expect(page.getByTestId('role-dashboard-tile-exceptions-open')).toHaveCount(0);

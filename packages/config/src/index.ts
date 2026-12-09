@@ -39,6 +39,7 @@ export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 export interface AppConfig {
   NODE_ENV: EnvironmentMode;
   PORT: number;
+  METRICS_PORT?: number;
   WORKER_HEALTH_PORT: number;
   DATABASE_URL: string;
   REDIS_HOST: string;
@@ -107,6 +108,7 @@ export interface AppConfig {
   NOTIFICATION_EMAIL_BACKOFF_MS?: number[];
   NOTIFICATION_LIST_DEFAULT_LIMIT?: number;
   NOTIFICATION_LIST_MAX_LIMIT?: number;
+  CARRIER_WEBHOOK_RETENTION_DAYS?: number;
   NOTIFICATION_RETENTION_DAYS?: number;
   NOTIFICATION_DIGEST_HOUR_LOCAL?: number;
   NOTIFICATION_ESCALATION_HOURS?: number[];
@@ -181,6 +183,11 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
     );
   }
   const PORT = portParsed ?? 3001;
+
+  const metricsPort = parseStrictPort(rawEnv.METRICS_PORT, 0);
+  if (metricsPort === null || metricsPort === PORT) {
+    invalidFields.push('METRICS_PORT (must be blank or a valid port distinct from PORT)');
+  }
 
   const workerHealthPortParsed = parseStrictPort(rawEnv.WORKER_HEALTH_PORT, 3002);
   if (workerHealthPortParsed === null) {
@@ -581,6 +588,12 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
     1,
     200
   );
+  const CARRIER_WEBHOOK_RETENTION_DAYS = parsePositiveIntField(
+    'CARRIER_WEBHOOK_RETENTION_DAYS',
+    30,
+    1,
+    3650
+  );
   const NOTIFICATION_RETENTION_DAYS = parsePositiveIntField(
     'NOTIFICATION_RETENTION_DAYS',
     90,
@@ -622,6 +635,7 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
   return {
     NODE_ENV,
     PORT,
+    METRICS_PORT: metricsPort || undefined,
     WORKER_HEALTH_PORT,
     DATABASE_URL,
     REDIS_HOST,
@@ -663,6 +677,7 @@ export function validateConfig(rawEnv: NodeJS.ProcessEnv = process.env): AppConf
     NOTIFICATION_EMAIL_BACKOFF_MS,
     NOTIFICATION_LIST_DEFAULT_LIMIT,
     NOTIFICATION_LIST_MAX_LIMIT,
+    CARRIER_WEBHOOK_RETENTION_DAYS,
     NOTIFICATION_RETENTION_DAYS,
     NOTIFICATION_DIGEST_HOUR_LOCAL,
     NOTIFICATION_ESCALATION_HOURS,
