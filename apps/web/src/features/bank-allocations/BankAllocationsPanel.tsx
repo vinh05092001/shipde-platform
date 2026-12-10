@@ -278,54 +278,51 @@ function BankAllocationsContent({
     }
   }
 
-  const handleReverseSubmit = useCallback(
-    async (e: React.FormEvent, allocationId: string) => {
-      e.preventDefault();
-      setRevError(null);
-      setFeedback({ kind: 'none' });
+  async function handleReverseSubmit(e: React.FormEvent, allocationId: string) {
+    e.preventDefault();
+    setRevError(null);
+    setFeedback({ kind: 'none' });
 
-      const built = buildReversalInput(revReasonCode, revNote);
-      if ('error' in built) {
-        setRevError(built.error);
-        return;
+    const built = buildReversalInput(revReasonCode, revNote);
+    if ('error' in built) {
+      setRevError(built.error);
+      return;
+    }
+
+    const session = beginLedgerSession(token);
+    setBusyAction(true);
+    try {
+      const res = await reverseBankAllocation(allocationId, built.input);
+      if (!isCurrentSession(session)) return;
+      setFeedback({
+        kind: 'success',
+        message: `Đã hoàn tác phân bổ ${formatVnd(res.reversal.amount_vnd)} (${REASONS[res.reversal.reason_code]}) và giải phóng số dư cho cả hai phía.`,
+        correlationId: res.correlationId,
+      });
+      setReversingId(null);
+      setRevNote('');
+      if (lastSelectorRef.current) {
+        void runListQuery(lastSelectorRef.current);
       }
-
-      const session = beginLedgerSession(token);
-      setBusyAction(true);
-      try {
-        const res = await reverseBankAllocation(allocationId, built.input);
-        if (!isCurrentSession(session)) return;
-        setFeedback({
-          kind: 'success',
-          message: `Đã hoàn tác phân bổ ${formatVnd(res.reversal.amount_vnd)} (${REASONS[res.reversal.reason_code]}) và giải phóng số dư cho cả hai phía.`,
-          correlationId: res.correlationId,
-        });
-        setReversingId(null);
-        setRevNote('');
-        if (lastSelectorRef.current) {
-          void runListQuery(lastSelectorRef.current);
-        }
-      } catch (err) {
-        if (!isCurrentSession(session)) return;
-        if (err instanceof BankAllocationError) {
-          if (err.kind === 'session' || err.kind === 'stale-session') {
-            onSessionInvalid(session, err.correlationId);
-            return;
-          }
-          setFeedback({ kind: 'error', message: err.message, correlationId: err.correlationId });
+    } catch (err) {
+      if (!isCurrentSession(session)) return;
+      if (err instanceof BankAllocationError) {
+        if (err.kind === 'session' || err.kind === 'stale-session') {
+          onSessionInvalid(session, err.correlationId);
           return;
         }
-        setFeedback({
-          kind: 'error',
-          message: 'Không thể hoàn tác phân bổ.',
-          correlationId: null,
-        });
-      } finally {
-        setBusyAction(false);
+        setFeedback({ kind: 'error', message: err.message, correlationId: err.correlationId });
+        return;
       }
-    },
-    [onSessionInvalid, revNote, revReasonCode, runListQuery, token]
-  );
+      setFeedback({
+        kind: 'error',
+        message: 'Không thể hoàn tác phân bổ.',
+        correlationId: null,
+      });
+    } finally {
+      setBusyAction(false);
+    }
+  }
 
   function field(id: FieldId, label: string, value: string, update: (value: string) => void) {
     const query = id.startsWith('query-');
