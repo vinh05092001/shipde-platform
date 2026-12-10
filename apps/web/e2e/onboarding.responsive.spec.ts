@@ -257,7 +257,8 @@ for (const viewport of [
         if (path === '/api/v1/me') {
           return route.fulfill({
             headers,
-            json: { data: { id: 'onb-owner-1', role: 'OWNER', custom_role_id: 'onb-role' } },
+            // A system OWNER has no custom role: the shell reads its grants from the OWNER role.
+            json: { data: { id: 'onb-owner-1', role: 'OWNER', custom_role_id: null } },
           });
         }
         if (path === '/api/v1/roles') {
@@ -519,7 +520,10 @@ for (const viewport of [
     returnForbiddenOnGet = false;
     currentState = makeInProgressState(true);
     await page.getByRole('button', { name: 'Thử lại tải dữ liệu' }).click();
-    await expect(page.getByText('Hồ sơ shop', { exact: true })).toBeVisible();
+    // With the owner's grants the shell menu also lists "Hồ sơ shop"; the step card is the target.
+    await expect(
+      page.getByTestId('onboarding-container').getByText('Hồ sơ shop', { exact: true })
+    ).toBeVisible();
 
     expect(mutations).toEqual(['complete:WAREHOUSE', 'skip:INVITE_USERS', 'reset', 'dismiss']);
     expect(problems).toEqual([]);

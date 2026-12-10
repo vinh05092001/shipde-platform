@@ -173,6 +173,23 @@ test('AC-COM-09-07 and AC-COM-09-15: fixture notices keep the worker wording and
     'GET /notifications/unread-count': (route) => ok(route, { unread_count: items.length }),
     'GET /notifications': (route) => ok(route, { items, next_cursor: null }),
     'GET /carrier-accounts': (route) => ok(route, []),
+    // The owner's real grants include the carrier reads, so /settings/carriers mounts and the
+    // carrier-accounts API (not the page gate) is what refuses once access is removed below.
+    'GET /roles': (route) =>
+      ok(route, {
+        roles: [
+          {
+            id: 'r',
+            code: 'OWNER',
+            is_system: true,
+            permissions: [
+              { code: 'claim:verify_submit' },
+              { code: 'iam:connect_observe_token' },
+              { code: 'iam:carrier_catalog:read' },
+            ],
+          },
+        ],
+      }),
   };
   const calls = await installApi(page, routes);
   await page.goto('/settings/notifications');
