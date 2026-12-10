@@ -6,6 +6,23 @@ const STATUSES = Object.values(ExceptionCaseStatusEnum);
 /** D3: cases in these states are finished and leave the default workbox. */
 export const CLOSED: readonly ExceptionCaseStatusEnum[] = ['RESCUED', 'RETURNED', 'UNRESOLVED'];
 
+/**
+ * D20: the workbox tabs. NEEDS_ACTION is the D3 default (every state but CLOSED); ALL is every state.
+ * Groups other than these two list their states exactly.
+ */
+export const STATUS_GROUPS = {
+  NEEDS_ACTION: null,
+  WAITING_REATTEMPT: ['REATTEMPT_REQUESTED', 'WAITING_REATTEMPT'],
+  RESCUED: ['RESCUED'],
+  RETURNS: ['RETURNING', 'RETURNED'],
+  ALL: STATUSES,
+} as const satisfies Record<string, readonly ExceptionCaseStatusEnum[] | null>;
+export type StatusGroup = keyof typeof STATUS_GROUPS;
+const GROUPS = Object.keys(STATUS_GROUPS) as StatusGroup[];
+/** D21: a waybill search is 3..64 characters of a stored code, matched literally (no wildcards). */
+const LIKE_SPECIAL = /[%_\\]/;
+const WAYBILL_PART = /^[A-Z0-9.-]{3,64}$/;
+
 const CARRIERS = Object.values(CarrierCodeEnum);
 const DUE_STATES = ['OVERDUE', 'DUE_SOON', 'ON_TRACK'] as const;
 /** D12: the A2 filters, each optional and present on the query only when sent. */
@@ -28,6 +45,8 @@ const FIELDS = [
   'page_size',
   'type',
   'status',
+  'status_group',
+  'q',
   'carrier_code',
   'warehouse_id',
   'assigned_to',
@@ -44,12 +63,16 @@ export type WorkboxFilters = Partial<Record<RangeKey, number>> & {
   /** A lowercase user id, or `UNASSIGNED`. */
   assigned_to?: string;
   due_state?: DueStateFilter;
+  /** D21: part of a waybill code in the stored form (NFC, no whitespace, upper case). */
+  q?: string;
 };
-export type WorkboxQuery = WorkboxFilters & {
+/** D22: what the summary counts over; the list adds paging and the state choice. */
+export type SummaryQuery = WorkboxFilters & { type?: ExceptionTypeEnum };
+export type WorkboxQuery = SummaryQuery & {
   page: number;
   page_size: number;
-  type?: ExceptionTypeEnum;
   status?: ExceptionCaseStatusEnum;
+  status_group?: StatusGroup;
 };
 
 // Field names only: submitted values never enter an error body.
@@ -94,6 +117,14 @@ function reference(raw: unknown, field: string, extra?: string) {
   return id;
 }
 
+/** D21: normalised like a typed waybill (tracking lookup D8); anything else is refused. */
+function waybillPart(raw: unknown) {
+  if (typeof raw !== 'string') invalid('q');
+  const code = raw.normalize('NFC').replace(/\s+/gu, '').toUpperCase();
+  if (LIKE_SPECIAL.test(code) || !WAYBILL_PART.test(code)) invalid('q');
+  return code;
+}
+
 /** D12: the A2 filters; a min above its max names the max field. */
 function filters(query: Record<string, unknown>): WorkboxFilters {
   const out: WorkboxFilters = {};
@@ -105,6 +136,7 @@ function filters(query: Record<string, unknown>): WorkboxFilters {
     out.assigned_to = reference(query.assigned_to, 'assigned_to', 'UNASSIGNED');
   if (query.due_state !== undefined)
     out.due_state = oneOf(query.due_state, DUE_STATES, 'due_state');
+  if (query.q !== undefined) out.q = waybillPart(query.q);
   for (const key of Object.keys(RANGES) as RangeKey[])
     if (query[key] !== undefined) out[key] = count(query[key], RANGES[key], key);
   for (const [min, max] of PAIRS) {
@@ -127,6 +159,23 @@ export function workboxQuery(query: Record<string, unknown>): WorkboxQuery {
     page_size: bounded(query.page_size, 50, 200, 'page_size'),
     type: oneOf(query.type, TYPES, 'type'),
     status: oneOf(query.status, STATUSES, 'status'),
+    ...stateChoice(query),
     ...filters(query),
   };
+}
+
+/** D20: a tab group replaces the single state; sending both is ambiguous and refused. */
+function stateChoice(query: Record<string, unknown>): Pick<WorkboxQuery, 'status_group'> {
+  if (query.status_group === undefined) return {};
+  if (query.status !== undefined) invalid('status_group');
+  return { status_group: oneOf(query.status_group, GROUPS, 'status_group') };
+}
+
+/** D22: the summary takes the list filters but no paging and no state choice (it counts each). */
+export function summaryQuery(query: Record<string, unknown>): SummaryQuery {
+  const listOnly = ['page', 'page_size', 'status', 'status_group'];
+  const unknown = Object.keys(query).find((key) => !FIELDS.includes(key) || listOnly.includes(key));
+  if (unknown !== undefined) invalid('query');
+  const type = oneOf(query.type, TYPES, 'type');
+  return { ...(type ? { type } : {}), ...filters(query) };
 }

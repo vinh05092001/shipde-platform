@@ -10,13 +10,17 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import type { ExceptionDetailResponse, ExceptionWorkboxResponse } from '@shipde/contracts';
+import type {
+  ExceptionDetailResponse,
+  ExceptionSummaryResponse,
+  ExceptionWorkboxResponse,
+} from '@shipde/contracts';
 import { CanonicalApiException } from '../auth/auth.service';
 import { PermissionsGuard, RbacSeedGuard, RequirePermissions } from '../rbac/rbac.guard';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { SessionGuard } from '../session/session.guard';
 import { correlationOf, sendJson } from '../shipment-drafts/shipment-draft-http';
-import { workboxQuery } from './exceptions-input';
+import { summaryQuery, workboxQuery } from './exceptions-input';
 import { ExceptionsErrorFilter } from './exceptions.filter';
 import { ExceptionsService, TRACK_PERMISSION } from './exceptions.service';
 
@@ -55,6 +59,25 @@ export class ExceptionsController {
       data: items,
       meta: { correlation_id, page: q.page, page_size: q.page_size, evaluated_at, case_versions },
     };
+    sendJson(res, 200, body);
+  }
+
+  /** D22: tab, due-state, unassigned and open-COD counts; declared before :id so it is not an id. */
+  @Get('summary')
+  @RequirePermissions(TRACK_PERMISSION)
+  async summary(
+    @Req() req: ShopRequest,
+    @Res() res: Response,
+    @Query() query: Record<string, unknown>
+  ): Promise<void> {
+    const actor = shopActor(req);
+    const correlation_id = correlationOf(req, res);
+    const { evaluated_at, ...data } = await this.exceptions.summary(
+      actor,
+      summaryQuery(query),
+      correlation_id
+    );
+    const body: ExceptionSummaryResponse = { data, meta: { correlation_id, evaluated_at } };
     sendJson(res, 200, body);
   }
 
