@@ -287,3 +287,7 @@ The console now uses one brand scale (`--brand-50` to `--brand-900`), warmer ink
 - Follow-ups. Use the exceptions summary when FEAT-EXC-02 A3 merges. Add an unprinted-labels item once a read lists them, and pre-filter the order list once `/orders` reads filters from the address.
 
 - **Merge with the navy theme and the workbox redesign (2026-12-10).** With Be Vietnam Pro the 7-day chart value label could overflow its column at 320 px: labels now stay inside the column (truncated, full value in the tooltip and the screen-reader table). The sticky 56 px top bar could hide part of a control after keyboard focus scrolled the page: `html` gets `scroll-padding-top` (WCAG 2.4.11). The page-gate spec answers the overview side reads (`/cod-ledger/dashboard`, `/shipments`). Additional allowed paths: `apps/web/e2e/page-gates-merchant-only.interactions.spec.ts`; `apps/web/src/app/globals.css` (scroll padding only).
+
+### Tremor chart trial (draft, needs owner approval)
+- Orders-by-day bar chart rebuilt with Tremor Raw on top of the existing Recharts 3; adds about 100KB gzip.
+- Kept as a draft until the owner approves the dependency.
