@@ -9,14 +9,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { StatCard } from '@/components/ui/StatCard';
 import { StatusBadge } from '@/components/ui/StatusBadge';
-import {
-  CheckCircle2,
-  RefreshCw,
-  RotateCcw,
-  TriangleAlert,
-  Store,
-  X,
-} from 'lucide-react';
+import { CheckCircle2, RefreshCw, RotateCcw, TriangleAlert, Store, X } from 'lucide-react';
 import {
   OnboardingStepId,
   OnboardingStepStatus,
@@ -243,7 +236,9 @@ export function OnboardingFlow({
 
   const handleComplete = async (stepId: OnboardingStepId, data?: Record<string, any>) => {
     if (!canEdit) {
-      setErrorMessage('Bạn không có quyền thực hiện thao tác này (cần quyền chỉnh sửa thiết lập cửa hàng).');
+      setErrorMessage(
+        'Bạn không có quyền thực hiện thao tác này (cần quyền chỉnh sửa thiết lập cửa hàng).'
+      );
       return;
     }
     const stepTitle = getStepTitle(stepId);
@@ -290,7 +285,9 @@ export function OnboardingFlow({
 
   const handleSkip = async (stepId: OnboardingStepId) => {
     if (!canEdit) {
-      setErrorMessage('Bạn không có quyền bỏ qua bước này (cần quyền chỉnh sửa thiết lập cửa hàng).');
+      setErrorMessage(
+        'Bạn không có quyền bỏ qua bước này (cần quyền chỉnh sửa thiết lập cửa hàng).'
+      );
       return;
     }
     const stepTitle = getStepTitle(stepId);
@@ -336,7 +333,9 @@ export function OnboardingFlow({
 
   const handleDismiss = async () => {
     if (!canEdit) {
-      setErrorMessage('Bạn không có quyền đóng hướng dẫn (cần quyền chỉnh sửa thiết lập cửa hàng).');
+      setErrorMessage(
+        'Bạn không có quyền đóng hướng dẫn (cần quyền chỉnh sửa thiết lập cửa hàng).'
+      );
       return;
     }
     setActionLoading(true);
@@ -384,7 +383,12 @@ export function OnboardingFlow({
           title="Chưa thiết lập"
           testId="onboarding-empty"
           action={
-            <button type="button" onClick={handleRefresh} className="btn-primary" aria-label="Tải thiết lập">
+            <button
+              type="button"
+              onClick={handleRefresh}
+              className="btn-primary"
+              aria-label="Tải thiết lập"
+            >
               <RefreshCw size={16} aria-hidden="true" />
               Tải thiết lập
             </button>
@@ -418,43 +422,45 @@ export function OnboardingFlow({
       <PageHeader
         title="Thiết lập shop"
         icon={Store}
-        secondaryActions={state ? (
-          <div className="flex flex-wrap items-center gap-2">
-            {state?.updated_at && (
-              <time
-                dateTime={state.updated_at}
-                className="text-xs tabular-nums text-(--text-secondary)"
-              >
-                {formatTime(state.updated_at)}
-              </time>
-            )}
-            <button
-              type="button"
-              onClick={handleRefresh}
-              disabled={loading}
-              className="btn-secondary text-xs px-3 py-2 rounded-lg inline-flex items-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--border-focus)"
-              aria-label="Làm mới tiến trình thiết lập"
-              title="Cập nhật lại trạng thái thực tế từ hệ thống"
-            >
-              <RefreshCw
-                className={`w-4 h-4 ${loading ? 'motion-safe:animate-spin' : ''}`}
-                aria-hidden="true"
-              />
-            </button>
-            {canEdit && (
+        secondaryActions={
+          state ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {state?.updated_at && (
+                <time
+                  dateTime={state.updated_at}
+                  className="text-xs tabular-nums text-(--text-secondary)"
+                >
+                  {formatTime(state.updated_at)}
+                </time>
+              )}
               <button
-                ref={resetTriggerRef}
                 type="button"
-                onClick={() => setShowResetConfirm(true)}
-                className="px-3 py-2 text-xs font-semibold text-(--text-secondary) hover:text-(--status-risk-text) border border-(--border-strong) hover:border-(--status-risk-border) rounded-lg transition inline-flex items-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--border-focus)"
-                aria-label="Đặt lại tiến độ"
+                onClick={handleRefresh}
+                disabled={loading}
+                className="btn-secondary text-xs px-3 py-2 rounded-lg inline-flex items-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--border-focus)"
+                aria-label="Làm mới tiến trình thiết lập"
+                title="Cập nhật lại trạng thái thực tế từ hệ thống"
               >
-                <RotateCcw className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
-                <span>Đặt lại</span>
+                <RefreshCw
+                  className={`w-4 h-4 ${loading ? 'motion-safe:animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
               </button>
-            )}
-          </div>
-        ) : undefined}
+              {canEdit && (
+                <button
+                  ref={resetTriggerRef}
+                  type="button"
+                  onClick={() => setShowResetConfirm(true)}
+                  className="px-3 py-2 text-xs font-semibold text-(--text-secondary) hover:text-(--status-risk-text) border border-(--border-strong) hover:border-(--status-risk-border) rounded-lg transition inline-flex items-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--border-focus)"
+                  aria-label="Đặt lại tiến độ"
+                >
+                  <RotateCcw className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
+                  <span>Đặt lại</span>
+                </button>
+              )}
+            </div>
+          ) : undefined
+        }
       />
       {state && !canEdit && (
         <div role="alert" aria-live="polite" data-testid="onboarding-forbidden-banner">
@@ -478,10 +484,20 @@ export function OnboardingFlow({
             description={errorMessage}
             action={
               <div className="flex flex-wrap items-center gap-2">
-                <button type="button" onClick={handleRefresh} className="btn-secondary" aria-label="Thử lại tải dữ liệu">
+                <button
+                  type="button"
+                  onClick={handleRefresh}
+                  className="btn-secondary"
+                  aria-label="Thử lại tải dữ liệu"
+                >
                   Thử lại
                 </button>
-                <button type="button" onClick={dismissErrorMessage} className="btn-secondary" aria-label="Đóng thông báo lỗi">
+                <button
+                  type="button"
+                  onClick={dismissErrorMessage}
+                  className="btn-secondary"
+                  aria-label="Đóng thông báo lỗi"
+                >
                   <X size={16} aria-hidden="true" />
                 </button>
               </div>
@@ -627,13 +643,21 @@ export function OnboardingFlow({
                     <div className="min-w-0 flex-1">
                       <h2 className="font-semibold">{title}</h2>
                       <StatusBadge
-                        tone={done ? 'ok' : blocked || (firstOrder && !orderReady) ? 'warn' : 'info'}
-                        title={firstOrder ? 'Cần xác nhận vùng phục vụ, báo giá và đơn thử đã duyệt.' : undefined}
+                        tone={
+                          done ? 'ok' : blocked || (firstOrder && !orderReady) ? 'warn' : 'info'
+                        }
+                        title={
+                          firstOrder
+                            ? 'Cần xác nhận vùng phục vụ, báo giá và đơn thử đã duyệt.'
+                            : undefined
+                        }
                         label={
                           done
                             ? 'Hoàn tất'
                             : firstOrder
-                              ? orderReady ? 'Chờ xác nhận' : 'Chờ điều kiện'
+                              ? orderReady
+                                ? 'Chờ xác nhận'
+                                : 'Chờ điều kiện'
                               : blocked
                                 ? 'Chờ điều kiện'
                                 : step.id === state.current_step

@@ -509,7 +509,9 @@ for (const viewport of [
     await expect(page.getByTestId('onboarding-forbidden-banner')).toContainText(
       'Cần quyền chỉnh sửa thiết lập cửa hàng'
     );
-    await expect(page.getByTestId('onboarding-forbidden-banner')).not.toContainText('iam:shop_config');
+    await expect(page.getByTestId('onboarding-forbidden-banner')).not.toContainText(
+      'iam:shop_config'
+    );
     await expect(page.getByTestId('skip-step-INVITE_USERS')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Đặt lại tiến độ' })).toHaveCount(0);
     await runAxeAndAttach(page, info, 'onboarding-view-only', viewport.width);
