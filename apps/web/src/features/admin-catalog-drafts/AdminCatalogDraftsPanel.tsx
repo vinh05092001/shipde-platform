@@ -20,11 +20,11 @@ import {
 } from './admin-catalog-drafts-api';
 
 const KIND_LABELS: Record<CarrierCatalogRowKind, string> = {
-  carriers: 'Hãng vận chuyển (carriers)',
-  services: 'Dịch vụ hãng (services)',
-  statuses: 'Trạng thái chuẩn (statuses)',
-  'fee-components': 'Thành phần phí (fee-components)',
-  mappings: 'Ánh xạ tương thích (mappings)',
+  carriers: 'Hãng vận chuyển',
+  services: 'Dịch vụ hãng',
+  statuses: 'Trạng thái chuẩn',
+  'fee-components': 'Thành phần phí',
+  mappings: 'Ánh xạ tương thích',
 };
 
 const CREATE_ERROR_ID = 'adm01-create-error';
@@ -131,7 +131,7 @@ function AdminCatalogDraftsWorkspace({
         setCreateError({
           message:
             res.kind === 'conflict'
-              ? 'Phiên bản danh mục này đã tồn tại (CATALOG_REVISION_EXISTS).'
+              ? 'Phiên bản danh mục này đã tồn tại.'
               : res.kind === 'validation'
                 ? 'Tên phiên bản nháp không hợp lệ hoặc không lớn hơn phiên bản đang chạy (live).'
                 : 'Không thể khởi tạo phiên bản nháp danh mục hãng lúc này.',
@@ -215,7 +215,7 @@ function AdminCatalogDraftsWorkspace({
         setEditError({
           message:
             res.kind === 'conflict'
-              ? 'Phiên bản này không phải bản nháp nên không thể chỉnh sửa (CATALOG_REVISION_NOT_EDITABLE).'
+              ? 'Phiên bản này không phải bản nháp nên không thể chỉnh sửa.'
               : res.kind === 'not_found'
                 ? 'Không tìm thấy dòng danh mục trong phiên bản nháp đã chọn.'
                 : res.kind === 'validation'
@@ -234,7 +234,7 @@ function AdminCatalogDraftsWorkspace({
   if (forbiddenCid !== undefined) {
     return (
       <ForbiddenPanel
-        message="Quản trị bản nháp danh mục hãng vận chuyển chỉ dành cho quản trị viên nền tảng (PLATFORM_ADMIN)."
+        message="Quản trị bản nháp danh mục hãng vận chuyển chỉ dành cho quản trị viên nền tảng."
         correlationId={forbiddenCid}
         links={navLinks}
       />
@@ -247,7 +247,7 @@ function AdminCatalogDraftsWorkspace({
         <p className="text-sm text-slate-600">
           Sao chép phiên bản đang phục vụ thành bản nháp (<span className="font-mono">DRAFT</span>)
           và chỉnh sửa từng dòng có ghi nhật ký kiểm toán nền tảng mà không ảnh hưởng tới cửa hàng
-          đang vận hành (BR-CAR-01, D7–D12).
+          đang vận hành.
         </p>
         <div className="flex flex-wrap gap-3 text-sm">
           {navLinks.map((link) => (
@@ -389,7 +389,7 @@ function AdminCatalogDraftsWorkspace({
             </div>
             <div>
               <label htmlFor="adm01-edit-id" className="block text-xs font-medium text-slate-700">
-                Mã dòng cần sửa (UUID)
+                Mã dòng cần sửa
               </label>
               <input
                 id="adm01-edit-id"
@@ -466,7 +466,7 @@ function AdminCatalogDraftsWorkspace({
                   htmlFor="adm01-val-active"
                   className="block text-xs font-medium text-slate-700"
                 >
-                  Trạng thái hoạt động (is_active)
+                  Trạng thái hoạt động
                 </label>
                 <select
                   id="adm01-val-active"
@@ -490,7 +490,7 @@ function AdminCatalogDraftsWorkspace({
                     htmlFor="adm01-val-refundable"
                     className="block text-xs font-medium text-slate-700"
                   >
-                    Có thể hoàn phí (is_refundable)
+                    Có thể hoàn phí
                   </label>
                   <select
                     id="adm01-val-refundable"
@@ -510,7 +510,7 @@ function AdminCatalogDraftsWorkspace({
                     htmlFor="adm01-val-vat"
                     className="block text-xs font-medium text-slate-700"
                   >
-                    Áp dụng VAT (vat_applicable)
+                    Áp dụng VAT
                   </label>
                   <select
                     id="adm01-val-vat"
@@ -595,7 +595,7 @@ function AdminCatalogDraftsWorkspace({
             className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-950 space-y-1"
           >
             <p className="font-semibold">
-              Đã cập nhật dòng {editedRow.data.kind} ({editedRow.data.id}) trong{' '}
+              Đã cập nhật dòng thuộc nhóm {KIND_LABELS[editedRow.data.kind]} trong phiên bản{' '}
               {editedRow.data.catalog_revision}.
             </p>
             {editedRow.correlationId ? <CorrelationId value={editedRow.correlationId} /> : null}

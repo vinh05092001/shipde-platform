@@ -230,7 +230,7 @@ function AuditRunsContent({
       setLookupError(null);
       const cleanId = rawId.trim();
       if (!isUuid(cleanId)) {
-        setLookupError('Mã lần chạy kiểm toán (Run ID) phải là UUID hợp lệ.');
+        setLookupError('Mã lần chạy kiểm toán không đúng định dạng.');
         setLookupInvalid(true);
         lookupInputRef.current?.focus();
         return;
@@ -317,7 +317,7 @@ function AuditRunsContent({
                 htmlFor="audit-shipment-id"
                 className="block text-sm font-medium text-(--text-primary)"
               >
-                Mã vận đơn (UUID)
+                Mã vận đơn cần kiểm toán
               </label>
               <input
                 ref={shipmentInputRef}

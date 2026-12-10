@@ -61,7 +61,7 @@ export function useCarrierAccountOptions(
 }
 
 const BASE = 'modern-input block min-w-0 w-full rounded-lg px-3 py-2';
-const FALLBACK_HINT = 'Nhập mã tài khoản hãng (UUID) bên dưới.';
+const FALLBACK_HINT = 'Nhập mã tài khoản hãng bên dưới.';
 
 function failureText(
   state: Extract<AccountOptionsState, { correlationId: string | null }>,
@@ -72,7 +72,7 @@ function failureText(
   if (state.kind === 'forbidden')
     return `Bạn không có quyền xem danh sách tài khoản hãng${ref}. ${FALLBACK_HINT}`;
   if (state.kind === 'expired')
-    return `Phiên đăng nhập đã hết hạn nên không tải được danh sách tài khoản hãng${ref}. Đăng nhập lại, hoặc nhập mã tài khoản hãng (UUID) bên dưới.`;
+    return `Phiên đăng nhập đã hết hạn nên không tải được danh sách tài khoản hãng${ref}. Đăng nhập lại, hoặc nhập mã tài khoản hãng bên dưới.`;
   return `Không tải được danh sách tài khoản hãng${ref}. ${FALLBACK_HINT}`;
 }
 
@@ -115,7 +115,7 @@ export function CarrierAccountField({
   invalid,
   describedBy,
   className = BASE,
-  placeholder = 'Mã tài khoản hãng (UUID)',
+  placeholder = 'Mã tài khoản hãng',
   emptyLabel = 'Chọn tài khoản',
   required,
   testId,

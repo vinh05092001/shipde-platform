@@ -78,12 +78,14 @@ test('resolves MAPPED and NOT_MAPPED carrier address identifiers cleanly and pas
   await page.getByLabel('Mã phường/xã (tùy chọn)').fill('26734');
   await page.getByRole('button', { name: 'Tra cứu định danh hãng' }).click();
 
-  await expect(page.getByText('MAPPED — Đầy đủ định danh')).toBeVisible();
+  await expect(page.getByText('Đã ánh xạ đầy đủ')).toBeVisible();
+  await expect(page.getByText(/\bMAPPED\b/)).toHaveCount(0);
   await expect(page.getByText('20101')).toBeVisible();
 
   await page.getByLabel('Mã phường/xã (tùy chọn)').fill('99999');
   await page.getByRole('button', { name: 'Tra cứu định danh hãng' }).click();
-  await expect(page.getByText(/NOT_MAPPED — CODE_NOT_MAPPED/)).toBeVisible();
+  await expect(page.getByText(/Chưa ánh xạ: Mã địa chỉ chưa được ánh xạ/)).toBeVisible();
+  await expect(page.getByText(/NOT_MAPPED|CODE_NOT_MAPPED/)).toHaveCount(0);
 
   const axe = await new AxeBuilder({ page }).analyze();
   expect(axe.violations).toEqual([]);

@@ -346,16 +346,13 @@ export function ValidationIssuesView({
                                   <span className="font-medium text-(--text-primary)">
                                     {issueFieldText(issue.field)}
                                   </span>
-                                  <code className="font-mono text-xs text-(--text-secondary)">
-                                    {issue.field}
-                                  </code>
                                   <span className="text-(--text-secondary)">—</span>
                                   <span className="text-(--text-primary)">
                                     {issueCodeText(issue.code)}
                                   </span>
-                                  <code className="font-mono text-xs text-(--text-secondary)">
-                                    {issue.code}
-                                  </code>
+                                  <span className="basis-full font-mono text-xs text-(--text-muted)">
+                                    <code>{issue.field}</code> · <code>{issue.code}</code>
+                                  </span>
                                 </li>
                               );
                             })}

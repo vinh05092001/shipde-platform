@@ -563,7 +563,7 @@ async function runCarrierCatalogTests() {
   );
   assert.ok(statusModalHtml.includes('CREATING'), 'CREATING status rendered');
   assert.ok(statusModalHtml.includes('DELIVERED'), 'DELIVERED status rendered');
-  assert.ok(statusModalHtml.includes('Không bao giờ mặc định'), 'Mapping rules rendered');
+  assert.ok(statusModalHtml.includes('Không tự gán trạng thái'), 'Mapping rules rendered');
   console.log('✅ CanonicalStatusReferenceModal verified');
 
   // 11. FeeTaxonomyReferenceModal tests
@@ -587,7 +587,7 @@ async function runCarrierCatalogTests() {
   assert.ok(feeModalHtml.includes('Không hoàn'), 'Non-refundable badge rendered');
   assert.ok(feeModalHtml.includes('Cơ sở VAT'), 'VAT applicable badge rendered');
   assert.ok(feeModalHtml.includes('Không tính VAT'), 'VAT not applicable badge rendered');
-  assert.ok(feeModalHtml.includes('Raw fee không khớp'), 'Mapping rules rendered');
+  assert.ok(feeModalHtml.includes('Phí chưa ánh xạ'), 'Mapping rules rendered');
   console.log('✅ FeeTaxonomyReferenceModal verified');
 
   // 12. Filter constants verification

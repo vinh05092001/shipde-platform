@@ -8,6 +8,7 @@ import {
   failure,
   grant,
   list,
+  openTechnicalReference,
   policy,
   registerSettlementHarness,
   serve,
@@ -83,7 +84,7 @@ test('AC-SET-01-20: an author creates a draft with one POST and the list reloads
   expect(results.violations).toEqual([]);
   await page.getByTestId('create-form').getByRole('button', { name: 'Tạo bản nháp' }).dblclick();
   await expect(page.getByTestId('create-created')).toContainText('v3');
-  await expect(page.getByTestId('create-created')).toContainText('corr-created');
+  await openTechnicalReference(page.getByTestId('create-created'), 'corr-created');
   await expect(page.getByTestId('create-form')).toHaveCount(0);
   expect(seen.posts).toEqual([SENT]);
   await expect.poll(seen.reads).toBe(2);
@@ -97,11 +98,14 @@ test('AC-SET-01-21: invalid values are stopped in the browser with no request', 
   await serveNames(page, [], failure(503, 'SERVICE_UNAVAILABLE'));
   const seen = await serveAll(page, () => undefined);
   await expect(page.getByTestId(`policy-row-${policy(1).id}`)).toBeVisible();
-  await expect(page.getByTestId('account-names-failed')).toContainText('corr-503');
+  await openTechnicalReference(page.getByTestId('account-names-failed'), 'corr-503');
   await page.getByRole('button', { name: 'Tạo bản nháp' }).click();
   const form = page.getByTestId('create-form');
-  // Names did not load: the account is a UUID field with its reason (D18).
-  await expect(form.getByTestId('account-picker-failed')).toContainText('UUID');
+  // Names did not load: manual account entry remains available with a clear reason.
+  const pickerNote = form.getByTestId('account-picker-failed');
+  await expect(pickerNote).toContainText('Nhập mã tài khoản hãng bên dưới.');
+  await expect(pickerNote).not.toContainText('UUID');
+  await openTechnicalReference(pickerNote, 'corr-503');
   await form.getByLabel('Tài khoản hãng').fill('GHN-1');
   await form.getByLabel('Đủ điều kiện sau giao (ngày)').fill('91');
   await form.getByRole('button', { name: 'Tạo bản nháp' }).click();
@@ -139,15 +143,15 @@ test('AC-SET-01-21: 400 marks the field, an unknown outcome keeps values, 403 lo
     'aria-invalid',
     'true'
   );
-  await expect(page.getByTestId('create-problems')).toContainText('corr-400');
+  await openTechnicalReference(page.getByTestId('create-problems'), 'corr-400');
   await send.click();
-  await expect(page.getByTestId('create-unknown')).toContainText('corr-503');
+  await openTechnicalReference(page.getByTestId('create-unknown'), 'corr-503');
   await expect(form.getByLabel('Nguồn hợp đồng (tối đa 512 ký tự)')).toHaveValue(
     '  Hợp đồng GHN 2026, Phụ lục 4 '
   );
   await expect.poll(seen.reads).toBe(2);
   await send.click();
-  await expect(page.getByTestId('create-forbidden')).toContainText('corr-403');
+  await openTechnicalReference(page.getByTestId('create-forbidden'), 'corr-403');
   await expect(page.getByTestId('create-form')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Tạo bản nháp' })).toHaveCount(0);
   await expect(page.getByText(SECRET)).toHaveCount(0);
@@ -183,11 +187,15 @@ test('AC-SET-01-22: names caption the groups and the filter reads one account', 
   expect(seen.at(-1)?.searchParams.has('carrier_account_id')).toBe(false);
 });
 
-test('AC-SET-01-22: forbidden names keep ids and never block the list', async ({ page }) => {
+test('AC-SET-01-22: forbidden names keep masked references and never block the list', async ({
+  page,
+}) => {
   allow(page, 403);
   await serveNames(page, [], failure(403, 'FORBIDDEN'));
   await serve(page, () => list([policy(1)]));
-  await expect(page.getByTestId(`account-${ACCOUNT_A}`)).toContainText(ACCOUNT_A);
+  const unnamed = page.getByTestId(`account-${ACCOUNT_A}`);
+  await expect(unnamed).toContainText('Chưa có tên · …aaaaaa');
+  await expect(unnamed).not.toContainText(ACCOUNT_A);
   await expect(page.getByTestId('account-name')).toHaveCount(0);
   await expect(page.getByTestId('account-names-failed')).toContainText('không có quyền');
   await expect(page.getByText(SECRET)).toHaveCount(0);
@@ -201,6 +209,9 @@ test('AC-SET-01-20: the mobile schedule table is reachable by keyboard', async (
 
   const tableRegion = page.getByRole('region', { name: /Tài khoản hãng .*Kho Hà Nội/ });
   await expect(tableRegion.getByRole('table')).toBeVisible();
+  const row = tableRegion.getByTestId(`policy-row-${policy(1).id}`);
+  await expect(row).toHaveClass(/\bgrid\b/);
+  await expect(row.getByRole('button', { name: 'Xem chi tiết v1' })).toBeVisible();
   await page.getByRole('combobox', { name: 'Tài khoản hãng', exact: true }).focus();
   await page.keyboard.press('Tab');
   await expect(tableRegion).toBeFocused();

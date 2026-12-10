@@ -384,6 +384,7 @@ for (const viewport of [
     await page.goto('/onboarding');
     const shell = page.locator('#shell-content');
     await expect(page.getByRole('heading', { level: 1, name: 'Thiết lập shop' })).toBeVisible();
+    await expect(shell.getByRole('heading', { level: 1 })).toHaveCount(1);
     await expect(page.getByTestId('onboarding-container')).toBeVisible();
 
     // Vietnamese copy check: no leaked screen/AC codes or English parentheticals
@@ -505,6 +506,12 @@ for (const viewport of [
     await page.getByRole('button', { name: 'Làm mới tiến trình thiết lập' }).click();
     await expect(page.getByTestId('onboarding-forbidden-banner')).toContainText('Chỉ xem tiến độ');
     await expect(page.getByTestId('onboarding-forbidden-banner')).not.toContainText('View-Only');
+    await expect(page.getByTestId('onboarding-forbidden-banner')).toContainText(
+      'Cần quyền chỉnh sửa thiết lập cửa hàng'
+    );
+    await expect(page.getByTestId('onboarding-forbidden-banner')).not.toContainText(
+      'iam:shop_config'
+    );
     await expect(page.getByTestId('skip-step-INVITE_USERS')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Đặt lại tiến độ' })).toHaveCount(0);
     await runAxeAndAttach(page, info, 'onboarding-view-only', viewport.width);

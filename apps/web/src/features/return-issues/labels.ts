@@ -32,7 +32,7 @@ export const CONFLICT_TEXT: Record<ConflictCode, string> = {
   RETURN_NOT_RECEIVED: 'Hàng hoàn chưa được xác nhận nhận về kho. Xác nhận nhận hàng trước.',
   WAYBILL_MISSING: 'Hồ sơ hàng hoàn chưa có mã vận đơn. Bổ sung mã vận đơn trước.',
   EVIDENCE_REQUIRED:
-    'Chưa có ảnh bằng chứng nào trong phạm vi của bạn. Tải ảnh bằng chứng ở mục trên trước.',
+    'Chưa có ảnh bằng chứng nào trong phạm vi của bạn. Chọn mục thêm bằng chứng để tải ảnh của kiện hoàn.',
   ISSUE_CASE_CONFLICT: 'Một yêu cầu khác vừa mở trường hợp này. Gửi lại để xem trường hợp đã lưu.',
 };
 

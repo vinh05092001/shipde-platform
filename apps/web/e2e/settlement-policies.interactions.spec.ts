@@ -8,6 +8,7 @@ import {
   failure,
   isList,
   list,
+  openTechnicalReference,
   policy,
   problems,
   registerSettlementHarness,
@@ -33,7 +34,9 @@ test('AC-SET-01-16: versions grouped by carrier account with values, range and d
     list([policy(2, { effective_to: '2027-06-30', holidays: [] }), policy(1), rejected])
   );
   const groupA = page.getByTestId(`account-${ACCOUNT_A}`);
-  await expect(groupA).toContainText(ACCOUNT_A);
+  await expect(groupA).toContainText('Chưa có tên · …aaaaaa');
+  await expect(groupA).not.toContainText(ACCOUNT_A);
+  await expect(page.getByRole('heading', { level: 1, name: 'Chính sách đối soát' })).toHaveCount(1);
   const row = page.getByTestId(`policy-row-${policy(2).id}`);
   await expect(row).toContainText('v2');
   await expect(row).toContainText('Bản nháp');
@@ -57,14 +60,16 @@ test('AC-SET-01-16: versions grouped by carrier account with values, range and d
     .click();
   await expect(detail).toContainText('Hợp đồng GHN 2026, Phụ lục 4, điều 2.1');
   await expect(detail).toContainText('25/12/2026');
-  await expect(detail).toContainText(policy(1).created_by);
+  await expect(detail).toContainText('Người dùng · …111111');
+  await expect(detail).not.toContainText(policy(1).created_by);
   await expect(detail).toContainText('Bản nháp không dùng để dự tính');
 
   const rejectedRow = page.getByTestId(`policy-row-${rejected.id}`);
   await rejectedRow.getByRole('button', { name: /Xem chi tiết/ }).click();
   const rejectedDetail = page.getByTestId(`policy-detail-${rejected.id}`);
   await expect(rejectedDetail).toContainText('Sai phụ lục');
-  await expect(rejectedDetail).toContainText('33333333-3333-4333-8333-333333333333');
+  await expect(rejectedDetail).toContainText('Người dùng · …333333');
+  await expect(rejectedDetail).not.toContainText('33333333-3333-4333-8333-333333333333');
   await expect(page.getByRole('link', { name: 'Chính sách đối soát' })).toHaveAttribute(
     'aria-current',
     'page'
@@ -107,7 +112,7 @@ test('AC-SET-01-17: 403 shows the forbidden state without server text', async ({
   await serve(page, () => failure(403, 'FORBIDDEN'));
   const panel = page.getByTestId('state-forbidden');
   await expect(panel).toContainText('chưa được cấp quyền');
-  await expect(panel).toContainText('corr-403');
+  await openTechnicalReference(panel, 'corr-403');
   await expect(page.getByText(SECRET)).toHaveCount(0);
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 });
@@ -119,7 +124,7 @@ test('AC-SET-01-17: 401 signs out and keeps the correlation id', async ({ page }
   await serve(page, () => failure(401, 'SESSION_INVALID'));
   const signedOut = page.getByTestId('signed-out');
   await expect(signedOut).toContainText('Bạn cần đăng nhập lại');
-  await expect(signedOut).toContainText('corr-401');
+  await openTechnicalReference(signedOut, 'corr-401');
   expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
 });
 
@@ -133,10 +138,10 @@ test('AC-SET-01-17: a 5xx and a malformed body show an error with retry', async 
     return list([policy(1)]);
   });
   const error = page.getByTestId('state-error');
-  await expect(error).toContainText('corr-503');
+  await openTechnicalReference(error, 'corr-503');
   await expect(page.getByText(SECRET)).toHaveCount(0);
   await error.getByRole('button', { name: 'Thử lại' }).click();
-  await expect(error).toContainText('corr-list');
+  await openTechnicalReference(error, 'corr-list');
   await expect(page.getByTestId(`policy-row-${policy(1).id}`)).toHaveCount(0);
   await error.getByRole('button', { name: 'Thử lại' }).click();
   await expect(page.getByTestId(`policy-row-${policy(1).id}`)).toBeVisible();
