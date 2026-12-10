@@ -221,9 +221,7 @@ export function OrdersChart({ days, className }: { days: ChartDay[]; className?:
                   )}
                 </span>
                 {/* Below 360px seven dates no longer fit; the weekday stays and the table keeps the date. */}
-                <span className="block truncate tabular-nums max-[359px]:hidden">
-                  {d.dayMonth}
-                </span>
+                <span className="block truncate tabular-nums max-[359px]:hidden">{d.dayMonth}</span>
               </span>
             ))}
           </div>
