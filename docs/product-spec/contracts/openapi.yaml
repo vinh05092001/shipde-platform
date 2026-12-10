@@ -796,7 +796,10 @@ paths:
     get:
       tags: [Health]
       summary: Operational readiness probe (API-FOUND-HEALTH-READY)
-      description: Returns 200 when all required infrastructure dependencies (PostgreSQL, Redis, S3) are healthy, or 503 if any dependency is unavailable.
+      description: >-
+        Returns 200 when PostgreSQL, Redis, S3 and RBAC are ready. In production a configured
+        verification delivery provider is also required. Returns 503 when a required check fails.
+        Verification delivery readiness checks configuration, not end-to-end message delivery.
       operationId: getHealthReady
       security: []
       responses:
@@ -30054,6 +30057,10 @@ components:
             storage:
               type: string
               enum: [up, down]
+            verification_delivery:
+              type: string
+              enum: [up, down]
+              description: Verification provider configuration; a blocking check only for the production API.
           additionalProperties:
             type: string
             enum: [up, down]

@@ -2,13 +2,16 @@ import assert from 'node:assert/strict';
 import { EventEmitter, once } from 'node:events';
 import { it } from 'node:test';
 import { setImmediate as nextTurn } from 'node:timers/promises';
+import { Test } from '@nestjs/testing';
 import type { AppConfig } from '@shipde/config';
-import type { VerificationMessage } from '@shipde/contracts';
+import type { IVerificationDeliveryAdapter, VerificationMessage } from '@shipde/contracts';
+import request from 'supertest';
+import { HealthController } from '../health/health.controller';
 import { HealthService } from '../health/health.service';
-import type { PrismaService } from '../prisma/prisma.service';
-import type { RbacService } from '../rbac/rbac.service';
-import type { RedisService } from '../redis/redis.service';
-import type { StorageService } from '../storage/storage.service';
+import { PrismaService } from '../prisma/prisma.service';
+import { RbacService } from '../rbac/rbac.service';
+import { RedisService } from '../redis/redis.service';
+import { StorageService } from '../storage/storage.service';
 import { AuthModule } from './auth.module';
 import { AuthService, CanonicalApiException } from './auth.service';
 import { VERIFICATION_ADAPTER } from './auth.tokens';
@@ -30,13 +33,24 @@ const unavailable = (e: unknown) =>
   e.getStatus() === 503 &&
   e.code === 'VERIFICATION_UNAVAILABLE';
 
-it('starts in production with the stub, logging one clear error instead of refusing', () => {
-  const logged: string[] = [];
-  const adapter = createVerificationAdapter(config('production'), {}, (l) => logged.push(l));
-  assert.ok(adapter instanceof UnavailableVerificationAdapter);
-  assert.equal(logged.length, 1);
-  assert.match(logged[0], /"level":"error"/);
-  assert.match(logged[0], /VERIFICATION_DELIVERY_PROVIDER=stub/);
+it('logs actionable startup field names in production with a missing or stub selector', () => {
+  for (const provider of [undefined, ' ', 'stub']) {
+    const logged: string[] = [];
+    const adapter = createVerificationAdapter(
+      config('production'),
+      { VERIFICATION_DELIVERY_PROVIDER: provider },
+      (l) => logged.push(l)
+    );
+    assert.ok(adapter instanceof UnavailableVerificationAdapter);
+    assert.equal(logged.length, 1);
+    const entry = JSON.parse(logged[0]);
+    assert.equal(entry.level, 'error');
+    assert.match(entry.message, /VERIFICATION_DELIVERY_PROVIDER/);
+    assert.match(entry.message, provider === 'stub' ? /stub/ : /missing/);
+    assert.match(entry.message, /NOTIFICATION_EMAIL_PROVIDER_MODE/);
+    assert.match(entry.message, /SMTP_HOST/);
+    assert.match(entry.message, /verification_delivery down/);
+  }
 });
 
 it('treats an unknown provider value the same way in any environment', () => {
@@ -118,18 +132,41 @@ it('verification flows fail before any account lookup, so existence is not revea
   assert.deepEqual(lookups, []);
 });
 
-it('readiness flags verification delivery as down without withdrawing the API', async () => {
-  const up = { checkReadiness: async () => 'up' as const };
-  const health = new HealthService(
-    up as unknown as PrismaService,
-    up as unknown as RedisService,
-    up as unknown as StorageService,
-    { isReady: () => true } as unknown as RbacService,
-    new UnavailableVerificationAdapter()
-  );
-  const { isReady, checks } = await health.checkReadiness();
-  assert.equal(isReady, true);
-  assert.equal(checks.verification_delivery, 'down');
+const up = { checkReadiness: async () => 'up' as const };
+const rbac = { isReady: () => true };
+
+async function withMode(mode: AppConfig['NODE_ENV'], run: () => Promise<void>) {
+  const previous = process.env.NODE_ENV;
+  process.env.NODE_ENV = mode;
+  try {
+    await run();
+  } finally {
+    if (previous === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previous;
+  }
+}
+
+it('development and test keep the stub ready and unavailable delivery advisory', async () => {
+  for (const mode of ['development', 'test'] as const) {
+    await withMode(mode, async () => {
+      for (const [adapter, expected] of [
+        [new DefaultVerificationAdapter(), 'up'],
+        [new UnavailableVerificationAdapter(), 'down'],
+        [undefined, 'up'],
+      ] as const) {
+        const health = new HealthService(
+          up as unknown as PrismaService,
+          up as unknown as RedisService,
+          up as unknown as StorageService,
+          rbac as unknown as RbacService,
+          adapter
+        );
+        const { isReady, checks } = await health.checkReadiness();
+        assert.equal(isReady, true);
+        assert.equal(checks.verification_delivery, expected);
+      }
+    });
+  }
 });
 
 it('AuthModule builds the adapter through the provider check', () => {
@@ -202,6 +239,58 @@ it('smtp with incomplete settings fails closed at startup without echoing values
       unavailable
     );
   }
+});
+
+it('production returns HTTP 503 for unconfigured verification while liveness stays HTTP 200', async () => {
+  const log = () => {};
+  const smtp = { VERIFICATION_DELIVERY_PROVIDER: 'smtp' };
+  const readyConfig = { NODE_ENV: 'production', ...smtpSettings } as const;
+  const make = (adapter: IVerificationDeliveryAdapter | undefined) =>
+    adapter ? [{ provide: VERIFICATION_ADAPTER, useValue: adapter }] : [];
+  await withMode('production', async () => {
+    for (const [adapter, expected] of [
+      [createVerificationAdapter(config('production'), {}, log), 503],
+      [
+        createVerificationAdapter(readyConfig, { VERIFICATION_DELIVERY_PROVIDER: 'disabled' }, log),
+        503,
+      ],
+      [createVerificationAdapter({ ...readyConfig, SMTP_PASS: undefined }, smtp, log), 503],
+      [new DefaultVerificationAdapter(), 503],
+      [undefined, 503],
+      [createVerificationAdapter(readyConfig, smtp, log), 200],
+    ] as const) {
+      const module = await Test.createTestingModule({
+        controllers: [HealthController],
+        providers: [
+          HealthService,
+          { provide: PrismaService, useValue: up },
+          { provide: RedisService, useValue: up },
+          { provide: StorageService, useValue: up },
+          { provide: RbacService, useValue: rbac },
+          ...make(adapter),
+        ],
+      }).compile();
+      const app = module.createNestApplication({ logger: false });
+      try {
+        await app.init();
+        const http = request(app.getHttpServer());
+        const live = await http.get('/health/live').expect(200);
+        assert.equal(live.body.status, 'ok');
+        const ready = await http.get('/health/ready').expect(expected);
+        assert.equal(ready.body.status, expected === 200 ? 'ok' : 'error');
+        assert.deepEqual(ready.body.checks, {
+          database: 'up',
+          redis: 'up',
+          storage: 'up',
+          rbac: 'up',
+          verification_delivery: expected === 200 ? 'up' : 'down',
+        });
+        assert.doesNotMatch(JSON.stringify(ready.body), /SMTP_PASS|fixture-secret-value/);
+      } finally {
+        await app.close();
+      }
+    }
+  });
 });
 
 it('the provider adapter reports success only for an acknowledged submission', async () => {

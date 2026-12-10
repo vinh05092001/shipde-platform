@@ -66,6 +66,8 @@ export interface VerificationMessage {
 }
 
 export interface IVerificationDeliveryAdapter {
+  /** Explicitly true for a configured production provider, not a test stub or a liveness check. */
+  readonly available?: boolean;
   sendVerification(
     message: Omit<VerificationMessage, 'sentAt'>,
     verifiedAlternateRecipient?: string
