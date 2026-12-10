@@ -10,11 +10,7 @@
         "width": 1280,
         "height": 800
       },
-      "requiredVisualTokens": [
-        "PageHeader",
-        "<StatTile",
-        "<TodoCard"
-      ],
+      "requiredVisualTokens": ["PageHeader", "<StatTile", "<TodoCard"],
       "layoutType": "dashboard-grid"
     },
     {
@@ -41,12 +37,7 @@
         "width": 640,
         "height": 720
       },
-      "requiredVisualTokens": [
-        "<ItemsFieldset",
-        "<TextField",
-        "recipient",
-        "type=\"submit\""
-      ],
+      "requiredVisualTokens": ["<ItemsFieldset", "<TextField", "recipient", "type=\"submit\""],
       "layoutType": "modal-dialog"
     },
     {
