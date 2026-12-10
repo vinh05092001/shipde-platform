@@ -1,10 +1,36 @@
 'use client';
 
 import React, { useId, useState } from 'react';
+import { Check, ChevronDown, ChevronUp, Send, X } from 'lucide-react';
 import type { SettlementPolicy } from '@shipde/contracts';
+import { StatusBadge, type StatusTone } from '@/components/ui/StatusBadge';
 import { STATUS_BADGE, formatDate, formatTimestamp } from '@/features/claim-policies/labels';
 import { actionsFor, reasonProblem, type ReviewAccess } from './review-rules';
 import type { ReviewAction } from './settlement-policies-api';
+
+const TONES: Record<SettlementPolicy['status'], StatusTone> = {
+  DRAFT: 'neutral',
+  PENDING_REVIEW: 'warn',
+  APPROVED: 'ok',
+  REJECTED: 'risk',
+};
+const ICON_BUTTON = 'btn-secondary inline-flex size-11 items-center justify-center p-0 md:size-9';
+
+function ScheduleCell({ label, value }: { label: string; value: string }) {
+  return (
+    <td
+      role="cell"
+      className="grid grid-cols-2 items-start gap-2 px-0 py-1 tabular-nums md:table-cell md:px-2 md:py-2"
+    >
+      <span aria-hidden="true" className="font-medium text-(--text-secondary) md:hidden">
+        {label}
+      </span>
+      <span className="line-clamp-2 min-w-0 break-words" title={value}>
+        {value}
+      </span>
+    </td>
+  );
+}
 
 const WEEKDAY = ['', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
 const NO_REVIEWER: Record<SettlementPolicy['status'], string> = {
@@ -54,65 +80,96 @@ export function SettlementPolicyRow({
 
   return (
     <>
-      <tr data-testid={`policy-row-${policy.id}`}>
-        <td className="tabular-nums">v{policy.version}</td>
-        <td>
-          <span className={status.className}>{status.label}</span>
+      <tr
+        role="row"
+        data-testid={`policy-row-${policy.id}`}
+        className="grid min-w-0 gap-1 rounded-lg border border-(--border-subtle) p-3 md:table-row md:rounded-none md:border-x-0 md:border-t-0 md:p-0"
+      >
+        <ScheduleCell label="Phiên bản" value={`v${policy.version}`} />
+        <td
+          role="cell"
+          className="grid grid-cols-2 items-start gap-2 px-0 py-1 md:table-cell md:px-2 md:py-2"
+        >
+          <span aria-hidden="true" className="font-medium text-(--text-secondary) md:hidden">
+            Trạng thái
+          </span>
+          <div>
+            <StatusBadge label={status.label} tone={TONES[policy.status]} status={policy.status} />
+          </div>
         </td>
-        <td className="tabular-nums">{policy.eligibility_days_after_delivery} ngày sau giao</td>
-        <td className="tabular-nums">
-          {policy.batch_weekdays.map((day) => WEEKDAY[day]).join(', ')} lúc{' '}
-          {policy.batch_cutoff_time}
-        </td>
-        <td className="tabular-nums">{policy.transfer_lag_business_days} ngày làm việc</td>
-        <td className="tabular-nums">{range}</td>
-        <td className="space-x-2 whitespace-nowrap">
-          <button
-            type="button"
-            className="btn-secondary"
-            aria-expanded={open}
-            aria-controls={detailId}
-            onClick={() => setOpen((value) => !value)}
-          >
-            {open ? 'Ẩn chi tiết' : 'Xem chi tiết'}
-            <span className="sr-only">{label}</span>
-          </button>
-          {actions.submit && (
+        <ScheduleCell
+          label="Đủ điều kiện"
+          value={`${policy.eligibility_days_after_delivery} ngày sau giao`}
+        />
+        <ScheduleCell
+          label="Chốt phiên"
+          value={`${policy.batch_weekdays.map((day) => WEEKDAY[day]).join(', ')} lúc ${policy.batch_cutoff_time}`}
+        />
+        <ScheduleCell
+          label="Chuyển tiền"
+          value={`${policy.transfer_lag_business_days} ngày làm việc`}
+        />
+        <ScheduleCell label="Hiệu lực" value={range} />
+        <td role="cell" className="block px-0 py-1 md:table-cell md:px-2 md:py-2">
+          <div className="flex flex-wrap gap-1">
             <button
               type="button"
-              className="btn-primary"
-              disabled={busy}
-              onClick={() => void onReview(policy.id, 'submit', null)}
+              className={ICON_BUTTON}
+              title={open ? 'Ẩn chi tiết' : 'Xem chi tiết'}
+              aria-label={`${open ? 'Ẩn chi tiết' : 'Xem chi tiết'}${label}`}
+              aria-expanded={open}
+              aria-controls={detailId}
+              onClick={() => setOpen((value) => !value)}
             >
-              Gửi duyệt<span className="sr-only">{label}</span>
+              {open ? (
+                <ChevronUp aria-hidden="true" size={16} />
+              ) : (
+                <ChevronDown aria-hidden="true" size={16} />
+              )}
             </button>
-          )}
-          {actions.review && (
-            <>
+            {actions.submit && (
               <button
                 type="button"
-                className="btn-primary"
+                className={ICON_BUTTON}
+                title="Gửi duyệt"
+                aria-label={`Gửi duyệt${label}`}
                 disabled={busy}
-                onClick={() => void onReview(policy.id, 'approve', null)}
+                onClick={() => void onReview(policy.id, 'submit', null)}
               >
-                Duyệt<span className="sr-only">{label}</span>
+                <Send aria-hidden="true" size={16} />
               </button>
-              <button
-                type="button"
-                className="btn-secondary"
-                disabled={busy}
-                aria-expanded={rejecting}
-                onClick={() => setRejecting((value) => !value)}
-              >
-                Từ chối<span className="sr-only">{label}</span>
-              </button>
-            </>
-          )}
+            )}
+            {actions.review && (
+              <>
+                <button
+                  type="button"
+                  className={ICON_BUTTON}
+                  title="Duyệt"
+                  aria-label={`Duyệt${label}`}
+                  disabled={busy}
+                  onClick={() => void onReview(policy.id, 'approve', null)}
+                >
+                  <Check aria-hidden="true" size={16} />
+                </button>
+                <button
+                  type="button"
+                  className={ICON_BUTTON}
+                  title="Từ chối"
+                  aria-label={`Từ chối${label}`}
+                  disabled={busy}
+                  aria-expanded={rejecting}
+                  onClick={() => setRejecting((value) => !value)}
+                >
+                  <X aria-hidden="true" size={16} />
+                </button>
+              </>
+            )}
+          </div>
         </td>
       </tr>
       {(rejecting && actions.review) || actions.selfNote ? (
-        <tr data-testid={`policy-actions-${policy.id}`}>
-          <td colSpan={7}>
+        <tr role="row" className="block md:table-row" data-testid={`policy-actions-${policy.id}`}>
+          <td role="cell" colSpan={7} className="block md:table-cell">
             {actions.selfNote && (
               <p className="text-sm text-(--text-secondary)">{actions.selfNote}</p>
             )}
@@ -131,7 +188,7 @@ export function SettlementPolicyRow({
                     onChange={(event) => setReason(event.target.value)}
                   />
                 </div>
-                <button type="submit" className="btn-primary" disabled={busy}>
+                <button type="submit" className="btn-secondary" disabled={busy}>
                   Xác nhận từ chối
                 </button>
                 {problem && (
@@ -144,8 +201,14 @@ export function SettlementPolicyRow({
           </td>
         </tr>
       ) : null}
-      <tr id={detailId} hidden={!open} data-testid={`policy-detail-${policy.id}`}>
-        <td colSpan={7} className="bg-(--bg-subtle)">
+      <tr
+        id={detailId}
+        role="row"
+        hidden={!open}
+        className={open ? 'block md:table-row' : 'hidden'}
+        data-testid={`policy-detail-${policy.id}`}
+      >
+        <td role="cell" colSpan={7} className="block bg-(--bg-subtle) md:table-cell">
           <dl className="grid gap-3 text-sm sm:grid-cols-2">
             <div className="sm:col-span-2">
               <dt className="font-semibold">Nguồn hợp đồng / điều khoản</dt>
@@ -189,7 +252,7 @@ export function SettlementPolicyRow({
 function Actor({ id, at }: { id: string; at: string | null }) {
   return (
     <dd>
-      <code className="font-mono break-all">{id}</code>
+      <span className="text-(--text-muted)">Người dùng · …{id.slice(-6)}</span>
       {at && <span className="block text-(--text-secondary)">{formatTimestamp(at)}</span>}
     </dd>
   );
