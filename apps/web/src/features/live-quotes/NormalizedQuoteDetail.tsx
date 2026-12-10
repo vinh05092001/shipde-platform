@@ -170,7 +170,7 @@ export function LiveQuoteOptionRow({
             <AlertTriangle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
             <span>
               Báo giá đã hết hiệu lực lúc {formatTimestamp(normalized.expires_at)} — cần làm mới
-              trước khi tạo vận đơn (BR-QTE-03).
+              trước khi tạo vận đơn.
             </span>
           </p>
           <button

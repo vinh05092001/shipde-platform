@@ -165,7 +165,7 @@ test('assigns exception case, recovers from 409 VERSION_CONFLICT using current_v
   await expect(page.getByText(CASE_ID, { exact: true })).toHaveCount(0);
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 
-  await page.getByLabel(/Mã nhân sự phụ trách/).fill(USER_A);
+  await page.getByLabel('Mã nhân sự phụ trách *', { exact: true }).fill(USER_A);
   expect(seen.map(String)).toEqual([caseUrl]);
   await page.getByRole('button', { name: 'Xác nhận phân công' }).click();
 
@@ -212,7 +212,7 @@ test('shows safe warning on 403 SCOPE_FORBIDDEN and 401 ends session cleanly', a
     options
   );
 
-  await page.getByLabel(/Mã nhân sự phụ trách/).fill(USER_A);
+  await page.getByLabel('Mã nhân sự phụ trách *', { exact: true }).fill(USER_A);
   await page.getByRole('button', { name: 'Xác nhận phân công' }).click();
   const warn = page.getByTestId('exception-assign-feedback-warn');
   await expect(warn).toContainText('ngoài phạm vi chi nhánh/kho');
@@ -226,7 +226,7 @@ test('401 on assign ends session cleanly', async ({ page }) => {
   allow(page, 401);
   await serve(page, () => failure(401, 'SESSION_INVALID'), options);
 
-  await page.getByLabel(/Mã nhân sự phụ trách/).fill(USER_A);
+  await page.getByLabel('Mã nhân sự phụ trách *', { exact: true }).fill(USER_A);
   await page.getByRole('button', { name: 'Xác nhận phân công' }).click();
   await expect(page.getByTestId('signed-out')).toBeVisible();
   const recovery = page.getByTestId('signed-out');

@@ -141,15 +141,26 @@ test('renders authoritative approved-version BASE_FREIGHT and VAT breakdown, the
 
   await expect(page.getByText('Có hiệu lực pháp lý đối soát (Biểu phí đã duyệt)')).toBeVisible();
   await expect(page.getByText(/27\.500\s*[₫đ]/)).toBeVisible();
-  await expect(page.getByRole('cell', { name: 'BASE_FREIGHT', exact: true })).toBeVisible();
-  await expect(page.getByRole('cell', { name: 'VAT', exact: true })).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'Cước cơ bản', exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('cell', { name: 'Thuế giá trị gia tăng', exact: true })
+  ).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'BASE_FREIGHT', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('cell', { name: 'VAT', exact: true })).toHaveCount(0);
 
   const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
   expect(axe.violations).toEqual([]);
 
   await page.getByRole('button', { name: 'Tính lại' }).click();
-  await expect(page.getByText('ZONE_UNRESOLVED')).toBeVisible();
-  await expect(page.getByText(/Chỉ mang tính tham khảo/)).toBeVisible();
+  await expect(
+    page.getByText('Chưa có bảng ánh xạ vùng liên tỉnh cho phiên bản biểu phí đã duyệt.', {
+      exact: true,
+    })
+  ).toBeVisible();
+  await expect(
+    page.getByText('Chỉ mang tính tham khảo: chưa đủ căn cứ kết luận sai phí')
+  ).toBeVisible();
+  await expect(page.locator('body')).not.toContainText('ZONE_UNRESOLVED');
 });
 
 test('shows 404 out-of-scope alert with recovery links and passes axe', async ({ page }) => {
@@ -269,14 +280,20 @@ test('fails closed on synthetic authoritative payload and recovers on retry to f
   await page.getByRole('button', { name: 'Thử lại' }).click();
   await expect(page.getByText('Bảng giá nền v2')).toBeVisible();
   await expect(page.getByRole('cell', { name: /^32\.000\s*[₫đ]$/ })).toBeVisible();
-  await expect(page.getByText(/Chỉ mang tính tham khảo/)).toBeVisible();
+  await expect(
+    page.getByText('Chỉ mang tính tham khảo: chưa đủ căn cứ kết luận sai phí')
+  ).toBeVisible();
+  await expect(page.locator('body')).not.toContainText('ZONE_UNRESOLVED');
 });
 
 test('shows safe 403 panel without echoing raw server text', async ({ page }) => {
   allow(page, 403);
   await serve(page, () => failure(403, 'FORBIDDEN'), { match: API_MATCH });
 
-  await expect(page.getByText(/reconciliation:view_contract_rates/)).toBeVisible();
+  await expect(
+    page.getByText('Cần quyền kiểm toán đối soát và quyền xem biểu phí hợp đồng.', { exact: true })
+  ).toBeVisible();
+  await expect(page.locator('body')).not.toContainText('reconciliation:view_contract_rates');
   await expect(page.getByText(SECRET)).toHaveCount(0);
 });
 

@@ -113,7 +113,7 @@ export function buildLinkInput(
 ): { input: CarrierStatementLineLinkInput } | { error: string } {
   const cleanShipment = shipmentId.trim();
   if (!isUuid(cleanShipment)) {
-    return { error: 'Mã vận đơn (Shipment ID) phải là UUID hợp lệ.' };
+    return { error: 'Nhập đúng mã định danh của vận đơn cần liên kết.' };
   }
   const checked = validateMatchReason(reason);
   if ('error' in checked) return checked;
