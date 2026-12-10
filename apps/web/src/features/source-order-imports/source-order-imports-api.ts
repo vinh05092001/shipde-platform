@@ -79,8 +79,8 @@ export function validateSourceOrderFileName(name: string): string | null {
 }
 
 export function validateSourceOrderCsv(csvText: string): string | null {
-  if (!csvText.trim()) return 'Nội dung CSV không được để trống.';
-  if (csvText.includes('\0')) return 'Tệp CSV chứa ký tự NUL (U+0000) không hợp lệ.';
+  if (!csvText.trim()) return 'Chọn tệp hoặc dán nội dung CSV để xem trước.';
+  if (csvText.includes('\0')) return 'Tệp chứa ký tự không đọc được. Hãy xuất lại tệp CSV.';
   return null;
 }
 
