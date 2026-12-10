@@ -68,7 +68,7 @@ async function warehouse(merchant: string, code: string) {
 }
 
 /** One shipment and one case per key; `ref` is the warehouse reference stored on both. */
-async function exceptionCase(
+export async function exceptionCase(
   merchant: string,
   key: string,
   ref: string | null,

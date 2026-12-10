@@ -5,16 +5,29 @@ import React, { useContext } from 'react';
 import { landingPathForRole } from '@/components/auth/landing';
 import { ForbiddenPanel } from '@/components/notifications/StatePanels';
 import { useOptionalAuth } from '@/context/AuthContext';
-import { ShellGrantsKnown, ShellPermissions, ShellRefreshGrants, ShellTargets } from './AppShell';
+import {
+  ShellConfirmedRole,
+  ShellGrantsKnown,
+  ShellPermissions,
+  ShellRefreshGrants,
+  ShellTargets,
+} from './AppShell';
 
 export const PLATFORM_ADMIN_NOT_APPLICABLE = 'Không áp dụng cho quản trị nền tảng';
 export const GRANTS_PENDING = 'Đang kiểm tra quyền…';
+
+/** Prefer this session's /me role once the shell has loaded it. */
+export function useIsPlatformAdmin() {
+  const cachedRole = useOptionalAuth()?.user?.role;
+  const confirmedRole = useContext(ShellConfirmedRole);
+  return (confirmedRole ?? String(cachedRole)) === 'PLATFORM_ADMIN';
+}
 
 /**
  * Event audit 08/12 (P2): a shop screen opened by a role the API will refuse renders a clear
  * state instead of mounting the screen, so no request is sent only to come back 403.
  * - Platform Admin has no shop: shop-only screens say they do not apply and link to /admin.
- * - `permission`: a shop role without it gets the forbidden state. Outside the shell
+ * - `permission`: a shop role without any of the accepted grants gets the forbidden state. Outside the shell
  *   (`ShellPermissions` is null) the screen renders and the API decides.
  * - While the shell could not load /me or /roles (`ShellGrantsKnown` is false) its `[]` is a
  *   placeholder, not a denial: the gate shows a neutral pending state, mounts nothing and sends
@@ -29,19 +42,22 @@ export function PermissionGate({
   children,
 }: {
   title: string;
-  permission?: string;
+  permission?: string | readonly string[];
   message?: string;
   children: React.ReactNode;
 }) {
-  const auth = useOptionalAuth();
+  const platformAdmin = useIsPlatformAdmin();
   const permissions = useContext(ShellPermissions);
   const grantsKnown = useContext(ShellGrantsKnown);
   const refreshGrants = useContext(ShellRefreshGrants);
   const home = useContext(ShellTargets)[0]?.href ?? '/dashboard';
-  const platformAdmin = String(auth?.user?.role ?? '') === 'PLATFORM_ADMIN';
+  const required = typeof permission === 'string' ? [permission] : permission;
   const pending = !platformAdmin && !!permission && permissions !== null && !grantsKnown;
   const missing =
-    !!permission && permissions !== null && grantsKnown && !permissions.includes(permission);
+    required &&
+    permissions !== null &&
+    grantsKnown &&
+    !required.some((code) => permissions.includes(code));
   if (!platformAdmin && !pending && !missing) return <>{children}</>;
   return (
     <main className="mx-auto max-w-3xl space-y-4 px-4 py-8 sm:px-6">
