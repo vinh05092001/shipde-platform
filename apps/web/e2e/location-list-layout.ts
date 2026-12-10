@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 
-export async function checkLocationLayout(page: Page, rowId: string) {
+export async function addLocationStyles(page: Page) {
   const require = createRequire(resolve('package.json'));
   const tailwind = require('@tailwindcss/postcss');
   const postcss = createRequire(require.resolve('@tailwindcss/postcss'))('postcss');
@@ -12,6 +12,10 @@ export async function checkLocationLayout(page: Page, rowId: string) {
   const source = readFileSync(from, 'utf8').replace(/^@import url\([^)]*\);/m, '');
   const css = await postcss([tailwind({ base: process.cwd() })]).process(source, { from });
   await page.addStyleTag({ content: css.css });
+}
+
+export async function checkLocationLayout(page: Page, rowId: string) {
+  await addLocationStyles(page);
   await page.evaluate(() => {
     document.documentElement.lang = 'vi';
     document.title = 'Cài đặt cửa hàng';
