@@ -267,7 +267,7 @@ for (const viewport of VIEWPORTS) {
     });
     ctx.allow(409);
 
-    await expect(page.locator('.shell-user-menu summary')).toContainText('Menu tài khoản');
+    await expect(page.getByTestId('account-menu-trigger')).toContainText('Menu tài khoản');
     await expect(page.getByRole('heading', { name: 'Chi tiết vận đơn' })).toBeVisible();
     await expect(page.getByTestId('draft-version')).toHaveText('Phiên bản 3');
     await expect(page.getByTestId('draft-versions')).toContainText('3 (hiện tại)');
