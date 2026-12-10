@@ -1,4 +1,5 @@
 import type { FindingCase } from '@shipde/contracts';
+import type { StatusTone } from '@/components/ui/StatusBadge';
 
 export const CASE_STATE_LABEL: Record<FindingCase['status'], string> = {
   SUSPECTED: 'Nghi ngờ',
@@ -16,6 +17,24 @@ export const CASE_STATE_LABEL: Record<FindingCase['status'], string> = {
   RECOVERED_FULL: 'Đã thu hồi toàn bộ',
   CLOSED_RECOVERED: 'Đóng, đã thu hồi',
   CLOSED_UNRECOVERED: 'Đóng, không thu hồi',
+};
+
+export const CASE_STATE_TONE: Record<FindingCase['status'], StatusTone> = {
+  SUSPECTED: 'warn',
+  NEEDS_DATA: 'warn',
+  INTERNALLY_VERIFIED: 'info',
+  DISMISSED: 'neutral',
+  READY_TO_SUBMIT: 'brand',
+  SUBMITTED: 'info',
+  CARRIER_ACCEPTED_FULL: 'ok',
+  CARRIER_ACCEPTED_PARTIAL: 'info',
+  CARRIER_REJECTED: 'risk',
+  SUPPLEMENTING: 'warn',
+  ACCEPTED_UNPAID: 'warn',
+  PARTIALLY_RECOVERED: 'info',
+  RECOVERED_FULL: 'ok',
+  CLOSED_RECOVERED: 'ok',
+  CLOSED_UNRECOVERED: 'neutral',
 };
 
 export const FINDING_TYPE_LABEL: Record<FindingCase['finding']['type'], string> = {
