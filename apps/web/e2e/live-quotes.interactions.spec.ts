@@ -444,6 +444,7 @@ test('AC-QTE-02-16: renders normalized fee components, truthful SEPARATE/INCLUDE
   const expiredNotice = page.getByTestId('quote-expired-notice-VTP_ECO');
   await expect(expiredNotice).toBeVisible();
   await expect(expiredNotice).toContainText('trước khi tạo vận đơn.');
+  await expect(expiredNotice).not.toContainText('BR-QTE-03');
   await expect(page.getByTestId('quote-breakdown-VTP_ECO')).toContainText('Chưa gồm VAT');
 
   // Unavailable & Unsupported states stay distinct

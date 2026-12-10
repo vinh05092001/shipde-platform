@@ -145,6 +145,8 @@ test('renders authoritative approved-version BASE_FREIGHT and VAT breakdown, the
   await expect(
     page.getByRole('cell', { name: 'Thuế giá trị gia tăng', exact: true })
   ).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'BASE_FREIGHT', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('cell', { name: 'VAT', exact: true })).toHaveCount(0);
 
   const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
   expect(axe.violations).toEqual([]);
@@ -155,7 +157,10 @@ test('renders authoritative approved-version BASE_FREIGHT and VAT breakdown, the
       exact: true,
     })
   ).toBeVisible();
-  await expect(page.getByText(/Chỉ mang tính tham khảo/)).toBeVisible();
+  await expect(
+    page.getByText('Chỉ mang tính tham khảo: chưa đủ căn cứ kết luận sai phí')
+  ).toBeVisible();
+  await expect(page.locator('body')).not.toContainText('ZONE_UNRESOLVED');
 });
 
 test('shows 404 out-of-scope alert with recovery links and passes axe', async ({ page }) => {
@@ -275,7 +280,10 @@ test('fails closed on synthetic authoritative payload and recovers on retry to f
   await page.getByRole('button', { name: 'Thử lại' }).click();
   await expect(page.getByText('Bảng giá nền v2')).toBeVisible();
   await expect(page.getByRole('cell', { name: /^32\.000\s*[₫đ]$/ })).toBeVisible();
-  await expect(page.getByText(/Chỉ mang tính tham khảo/)).toBeVisible();
+  await expect(
+    page.getByText('Chỉ mang tính tham khảo: chưa đủ căn cứ kết luận sai phí')
+  ).toBeVisible();
+  await expect(page.locator('body')).not.toContainText('ZONE_UNRESOLVED');
 });
 
 test('shows safe 403 panel without echoing raw server text', async ({ page }) => {
@@ -285,6 +293,7 @@ test('shows safe 403 panel without echoing raw server text', async ({ page }) =>
   await expect(
     page.getByText('Cần quyền kiểm toán đối soát và quyền xem biểu phí hợp đồng.', { exact: true })
   ).toBeVisible();
+  await expect(page.locator('body')).not.toContainText('reconciliation:view_contract_rates');
   await expect(page.getByText(SECRET)).toHaveCount(0);
 });
 

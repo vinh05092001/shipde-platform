@@ -85,6 +85,7 @@ test('resolves COVERED version by date, resolves UNCOVERED gap by Vietnam instan
   await expect(
     page.getByText(/Chưa có phiên bản bảng giá đã được phê duyệt áp dụng cho ngày/)
   ).toBeVisible();
+  await expect(page.locator('body')).not.toContainText(/\b(?:COVERED|UNCOVERED)\b|BR-RATE-02/);
 
   const a11y = await new AxeBuilder({ page }).analyze();
   expect(a11y.violations).toEqual([]);
@@ -106,7 +107,9 @@ test('an empty account marks and focuses the field, and editing clears the mark'
   await page.getByRole('button', { name: 'Kiểm tra bảng giá hiệu lực' }).click();
 
   const account = page.getByLabel('Tài khoản hãng', { exact: true });
-  await expect(page.getByRole('alert')).toContainText('Nhập đúng mã tài khoản hãng vận chuyển.');
+  const error = page.getByRole('alert');
+  await expect(error).toContainText('Nhập đúng mã tài khoản hãng vận chuyển.');
+  await expect(error).not.toContainText('UUID');
   await expect(account).toHaveAttribute('aria-invalid', 'true');
   await expect(account).toHaveAttribute('aria-describedby', 'eff-rate-form-error');
   await expect(account).toBeFocused();

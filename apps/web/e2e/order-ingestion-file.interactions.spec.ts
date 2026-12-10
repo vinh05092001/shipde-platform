@@ -136,9 +136,16 @@ test('submits stored file rows, shows source_row lineage & SOURCE_ROW_CONFLICT, 
   await expect(page.getByTestId('file-ingest-row-2')).toContainText(
     'Số dòng trong tệp nguồn: Thông tin bị trùng'
   );
-  await expect(page.locator('body')).not.toContainText(
-    /SOURCE_ORDER|SOURCE_ROW_CONFLICT|source_row|raw_import_id/
-  );
+  // Exclude only the editable JSON fixture, not the surrounding UI copy or the result.
+  await expect
+    .poll(() =>
+      page.locator('body').evaluate((body) => {
+        const copy = body.cloneNode(true) as HTMLElement;
+        for (const node of copy.querySelectorAll('#file-ingest-json, script, style')) node.remove();
+        return copy.textContent ?? '';
+      })
+    )
+    .not.toMatch(/SOURCE_ORDER|SOURCE_ROW_CONFLICT|source_row|raw_import_id/);
   await expect(page.locator('body')).not.toContainText(SECRET);
   expect(sent).toEqual([{ source_system: 'SAPO', raw_import_id: RAW_ID, orders: SAMPLE_ROWS }]);
 
