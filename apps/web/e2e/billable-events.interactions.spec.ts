@@ -60,7 +60,7 @@ test('records billable events body-free, shows idempotent replay on repeat, and 
     { match: API_MATCH }
   );
 
-  await page.getByLabel(/Mã bảng kê HVC/).fill(STATEMENT_ID);
+  await page.getByLabel('Mã bảng kê HVC').fill(STATEMENT_ID);
   await page.getByRole('button', { name: 'Ghi nhận sự kiện tính phí' }).click();
   await expect(page.getByText('Đã ghi nhận 10 sự kiện tính phí mới')).toBeVisible();
   expect(sawBodyOrCt).toBe(false);
@@ -94,7 +94,7 @@ test('shows a safe 409 draft conflict without echoing server text or enum names'
   allow(page, 409);
   await serve(page, () => failure(409, 'CONFLICT'), { match: API_MATCH });
 
-  await page.getByLabel(/Mã bảng kê HVC/).fill(STATEMENT_ID);
+  await page.getByLabel('Mã bảng kê HVC').fill(STATEMENT_ID);
   await page.getByRole('button', { name: 'Ghi nhận sự kiện tính phí' }).click();
   await expect(page.getByText(/Bảng kê vẫn là bản nháp/)).toBeVisible();
   await expect(page.getByText(/\b(?:DRAFT|RECONCILED|CLOSED)\b/)).toHaveCount(0);
@@ -128,7 +128,7 @@ test('401 ends the session cleanly without echoing raw server text', async ({ pa
   allow(page, 401);
   await serve(page, () => failure(401, 'SESSION_INVALID'), { match: API_MATCH });
 
-  await page.getByLabel(/Mã bảng kê HVC/).fill(STATEMENT_ID);
+  await page.getByLabel('Mã bảng kê HVC').fill(STATEMENT_ID);
   await page.getByRole('button', { name: 'Ghi nhận sự kiện tính phí' }).click();
   const signedOut = page.getByTestId('signed-out');
   await expect(signedOut).toBeVisible();
@@ -153,7 +153,7 @@ test('empty submit marks and focuses the statement field without calling the API
     { match: API_MATCH }
   );
 
-  const field = page.getByLabel(/Mã bảng kê HVC/);
+  const field = page.getByLabel('Mã bảng kê HVC');
   await page.getByRole('button', { name: 'Ghi nhận sự kiện tính phí' }).click();
   await expect(page.locator('#billable-statement-id-error')).toHaveText(
     'Vui lòng nhập mã bảng kê HVC.'

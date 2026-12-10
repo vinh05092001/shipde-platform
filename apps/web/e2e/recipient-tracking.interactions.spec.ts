@@ -86,7 +86,11 @@ test('leads with the current status, highlights the newest event and shows only 
 }) => {
   const { requests, errors } = await mount(page, [{ json: { data: DATA } }]);
   await expect(page.getByRole('heading', { level: 2, name: 'Đang giao hàng' })).toBeVisible();
-  const events = page.getByTestId('tracking-events').locator('li');
+  await expect(page.getByRole('heading', { level: 1, name: 'Theo dõi đơn' })).toHaveCount(1);
+  await expect(page.getByText('Mốc vận chuyển hiển thị', { exact: true })).toBeVisible();
+  const history = page.getByRole('list', { name: 'Hành trình' });
+  await expect(history).toHaveAttribute('data-testid', 'tracking-events');
+  const events = history.locator('li');
   await expect(events).toHaveCount(2);
   await expect(events.nth(0)).toHaveAttribute('aria-current', 'step');
   await expect(events.nth(0)).toContainText('Mới nhất');
@@ -94,6 +98,8 @@ test('leads with the current status, highlights the newest event and shows only 
   // Masking stays exactly as the API returned it; nothing outside the projection is shown.
   await expect(page.getByLabel('Mã vận đơn')).toHaveText('******1234');
   await expect(page.locator('body')).not.toContainText('PRIVATE_FIXTURE');
+  await expect(page.locator('body')).not.toContainText(TOKEN);
+  await expect(page.getByText('OUT_FOR_DELIVERY', { exact: true })).toHaveCount(0);
   expect(requests).toEqual([ENDPOINT]);
 
   for (const width of [390, 1440]) {
@@ -141,7 +147,7 @@ test('refresh re-reads the link, keeps the last status on failure and updates on
 
 test('a failed first load offers a retry that loads the status', async ({ page }) => {
   const { requests } = await mount(page, [{ status: 503, json: {} }, { json: { data: DATA } }]);
-  await expect(page.getByText('Chưa thể tải hành trình')).toBeVisible();
+  await expect(page.getByRole('alert').getByText('Chưa thể tải hành trình')).toBeVisible();
   await page.getByRole('button', { name: 'Thử lại' }).click();
   await expect(page.getByRole('heading', { level: 2, name: 'Đang giao hàng' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Thử lại' })).toHaveCount(0);

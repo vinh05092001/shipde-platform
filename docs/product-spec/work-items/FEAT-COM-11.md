@@ -101,6 +101,10 @@ Polish P2s from the second review (10/12):
 - The staff and invitation sub-tabs on `/settings/users` are now WAI-ARIA tabs: tablist, tab with `aria-selected` and `aria-controls`, and tabpanel. They support Arrow, Home and End keys with a roving tabindex.
 - A disabled primary button keeps a faint brand cue: brand-800 on brand-100, 5.9:1 contrast.
 
+### Raw identifier copy sweep: features a–c (2026-12-10)
+
+User-visible labels, hints and messages in features a–c no longer show the word UUID, snake_case field names, raw enum values or spec ids (BR-*, AC-*); they use Vietnamese wording or the existing label maps. Input names, API requests and validation rules are unchanged; the specs that asserted the old text assert the new text. Drafted by a ChatGPT Dot from origin/main, applied and verified by Claude.
+
 ## Follow-up: shipment and order creation-date filters (2026-12-10)
 
 - Decision: use one “Ngày tạo” calendar under “Thêm bộ lọc” on both lists. Keep the two independently removable date chips, including their labels and test IDs. A one-sided shipment link shows “Từ” or “Đến” on the picker.
@@ -113,3 +117,6 @@ Static design-review P1 fixes drafted by a ChatGPT Dot (layout at 390px, raw ide
 ### Dashboard production spec follow-up (2026-12-10)
 
 - The dashboard error and forbidden states now use the shared empty state, so the `alert` role sits on its message block. The forbidden state names who to ask instead of the raw `order:view` permission code. `e2e/feat-dash-01-dashboard.production.spec.ts` asserts both, and its 10 tests pass against a production build.
+- Presets and the calendar highlight resolve the current Vietnam civil day each time the picker opens; manually picked dates keep their original calendar values.
+- Either open-ended action applies one bound and clears the other in one request (and one shipment history entry); dismissing an unfinished choice still changes nothing.
+- The first click announces “Đã chọn … · chọn ngày thứ hai” because the selected day can become either bound. `e2e/shadcn-primitives.interactions.spec.ts` checks the exact announcement, zero callbacks after the first click and one callback with both dates after the second.

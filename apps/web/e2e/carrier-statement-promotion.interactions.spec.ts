@@ -826,8 +826,12 @@ test('AC-IMP-04-28/29: 403 on period list enables manual UUID fallback; 403 on p
   await hist.getByRole('button', { name: 'Mở bản 3' }).click();
   await hist.getByTestId('promotion-open-dialog').click();
   const dialog = page.getByTestId('statement-promotion-dialog');
-  await expect(dialog.getByTestId('promotion-periods-forbidden')).toContainText(
-    'reconciliation:run_review_audit'
+  const deniedPeriods = dialog.getByTestId('promotion-periods-forbidden');
+  await expect(deniedPeriods).toContainText(
+    'Bạn cần quyền xem danh sách kỳ đối soát. Nếu có quyền nhập bảng kê đối soát, bạn vẫn có thể nhập mã kỳ đang mở của tài khoản hãng này.'
+  );
+  await expect(deniedPeriods).not.toContainText(
+    /reconciliation:(?:run_review_audit|import_settlement_bank)/
   );
   await dialog.getByTestId('promotion-manual-period-input').fill(PERIOD_OPEN_1);
   await dialog.getByTestId('promotion-confirm-checkbox').check();

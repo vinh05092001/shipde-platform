@@ -206,7 +206,9 @@ test('date range: two months on desktop, first click waits, second click commits
   await expect(popover.getByRole('grid')).toHaveCount(2);
   await expect(popover.getByRole('grid').first()).toHaveAccessibleName('Tháng 11/2026');
   await day(page, '4/12/2026').click();
-  await expect(popover).toContainText('Từ 04/12/2026 · chọn ngày kết thúc');
+  await expect(popover.locator('p[aria-live="polite"]')).toHaveText(
+    'Đã chọn 04/12/2026 · chọn ngày thứ hai'
+  );
   expect(await calls(page)).toEqual([]);
   await day(page, '10/12/2026').click();
   await expect(popover).toBeHidden();

@@ -4,6 +4,15 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, Loader2, LogOut, RefreshCw, ShieldCheck, ShieldAlert } from 'lucide-react';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { Button } from '@/components/ui/button';
+import {
+  DecisionDialog,
+  DialogBody,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { storedToken } from '@/features/admin-jobs/outbox-api';
 import {
   NOTE_MAX,
@@ -100,7 +109,6 @@ export function ShopSecurityPanel({
   const [reason, setReason] = useState<Reason | ''>('');
   const [note, setNote] = useState('');
   const [typed, setTyped] = useState('');
-  const dialog = useRef<HTMLDialogElement>(null);
   const flight = useRef<AbortController | null>(null);
   const expire = useRef(logout);
   useEffect(() => {
@@ -135,7 +143,6 @@ export function ShopSecurityPanel({
         if (!controller.signal.aborted) {
           flight.current = null;
           setBusy(false);
-          dialog.current?.close();
           setPending(null);
         }
       }
@@ -161,7 +168,6 @@ export function ShopSecurityPanel({
     setReason('');
     setNote('');
     setTyped('');
-    dialog.current?.showModal();
   }
 
   const noteLength = [...note.trim()].length;
@@ -363,102 +369,96 @@ export function ShopSecurityPanel({
         </>
       )}
 
-      <dialog
-        ref={dialog}
-        aria-labelledby="security-dialog-title"
-        onCancel={(e) => {
-          if (busy) e.preventDefault();
-        }}
-        onClose={() => {
-          if (!busy) setPending(null);
-        }}
-        className="m-auto w-11/12 max-w-md rounded-xl border border-(--border-subtle) bg-(--bg-card) p-6 text-(--text-primary) shadow-lg backdrop:bg-black/40"
-      >
-        {pending && (
+      {pending && (
+        <DecisionDialog busy={busy} onCancel={() => setPending(null)}>
           <form
-            className="space-y-4"
             onSubmit={(e) => {
               e.preventDefault();
               if (canSubmit && state && reason)
                 void run({ command: pending.command, version: state.version, reason, note });
             }}
           >
-            <h2 id="security-dialog-title" className="text-xl font-bold">
-              {pending.title}
-            </h2>
-            <p className="break-words text-(--text-secondary)">{pending.target}</p>
-            <div className="flex flex-col gap-1">
-              <label htmlFor="security-reason" className="text-sm font-medium">
-                Lý do
-              </label>
-              <select
-                id="security-reason"
-                required
-                disabled={busy}
-                value={reason}
-                onChange={(e) => setReason(e.target.value as Reason)}
-                className="input h-10 w-full rounded-lg px-3"
-              >
-                <option value="">Chọn lý do</option>
-                {REASONS.map((r) => (
-                  <option key={r.value} value={r.value}>
-                    {r.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="flex flex-col gap-1">
-              <label htmlFor="security-note" className="text-sm font-medium">
-                Ghi chú (không bắt buộc)
-              </label>
-              <textarea
-                id="security-note"
-                rows={3}
-                disabled={busy}
-                value={note}
-                aria-invalid={noteLength > NOTE_MAX || undefined}
-                aria-describedby="security-note-count"
-                onChange={(e) => setNote(e.target.value)}
-                className="input w-full rounded-lg px-3 py-2"
-              />
-              <span
-                id="security-note-count"
-                className={`text-xs ${noteLength > NOTE_MAX ? 'text-(--status-risk-text)' : 'text-(--text-secondary)'}`}
-              >
-                {noteLength}/{NOTE_MAX}
-              </span>
-            </div>
-            {pending.confirmWord && (
+            <DialogHeader>
+              <DialogTitle>{pending.title}</DialogTitle>
+              <DialogDescription className="break-words">{pending.target}</DialogDescription>
+            </DialogHeader>
+            <DialogBody className="space-y-4">
               <div className="flex flex-col gap-1">
-                <label htmlFor="security-confirm" className="text-sm font-medium">
-                  Gõ <strong>{pending.confirmWord}</strong> để xác nhận
+                <label htmlFor="security-reason" className="text-sm font-medium">
+                  Lý do
                 </label>
-                <input
-                  id="security-confirm"
-                  autoComplete="off"
+                <select
+                  id="security-reason"
+                  required
                   disabled={busy}
-                  value={typed}
-                  onChange={(e) => setTyped(e.target.value)}
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value as Reason)}
                   className="input h-10 w-full rounded-lg px-3"
-                />
+                >
+                  <option value="">Chọn lý do</option>
+                  {REASONS.map((r) => (
+                    <option key={r.value} value={r.value}>
+                      {r.label}
+                    </option>
+                  ))}
+                </select>
               </div>
-            )}
-            <div className="flex justify-end gap-2">
-              <button
+              <div className="flex flex-col gap-1">
+                <label htmlFor="security-note" className="text-sm font-medium">
+                  Ghi chú (không bắt buộc)
+                </label>
+                <textarea
+                  id="security-note"
+                  rows={3}
+                  disabled={busy}
+                  value={note}
+                  aria-invalid={noteLength > NOTE_MAX || undefined}
+                  aria-describedby="security-note-count"
+                  onChange={(e) => setNote(e.target.value)}
+                  className="input w-full rounded-lg px-3 py-2"
+                />
+                <span
+                  id="security-note-count"
+                  className={`text-xs ${noteLength > NOTE_MAX ? 'text-(--status-risk-text)' : 'text-(--text-secondary)'}`}
+                >
+                  {noteLength}/{NOTE_MAX}
+                </span>
+              </div>
+              {pending.confirmWord && (
+                <div className="flex flex-col gap-1">
+                  <label htmlFor="security-confirm" className="text-sm font-medium">
+                    Gõ <strong>{pending.confirmWord}</strong> để xác nhận
+                  </label>
+                  <input
+                    id="security-confirm"
+                    autoComplete="off"
+                    disabled={busy}
+                    value={typed}
+                    onChange={(e) => setTyped(e.target.value)}
+                    className="input h-10 w-full rounded-lg px-3"
+                  />
+                </div>
+              )}
+            </DialogBody>
+            <DialogFooter>
+              <Button
                 type="button"
                 disabled={busy}
-                onClick={() => dialog.current?.close()}
-                className="btn-secondary inline-flex h-10 items-center rounded-lg px-4 disabled:cursor-not-allowed disabled:opacity-50"
+                onClick={() => setPending(null)}
+                variant="secondary"
               >
                 Hủy
-              </button>
-              <button
+              </Button>
+              <Button
                 type="submit"
                 disabled={!canSubmit}
                 aria-busy={busy || undefined}
-                className={`${pending.confirmWord ? 'btn-danger' : 'btn-primary'} relative inline-flex h-10 items-center rounded-lg px-4 disabled:cursor-not-allowed disabled:opacity-50`}
+                variant={pending.confirmWord ? 'destructive-solid' : 'default'}
+                className="relative"
               >
-                <span className={busy ? 'opacity-0' : undefined}>Xác nhận</span>
+                <span className={busy ? 'opacity-0' : undefined}>
+                  Xác nhận {pending.title.charAt(0).toLowerCase() + pending.title.slice(1)}
+                </span>
                 {busy && (
                   <span
                     aria-hidden="true"
@@ -467,11 +467,11 @@ export function ShopSecurityPanel({
                     <Loader2 className="h-4 w-4 motion-safe:animate-spin" />
                   </span>
                 )}
-              </button>
-            </div>
+              </Button>
+            </DialogFooter>
           </form>
-        )}
-      </dialog>
+        </DecisionDialog>
+      )}
     </main>
   );
 }

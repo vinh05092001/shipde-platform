@@ -78,7 +78,7 @@ const FIELD_CODES: Record<string, string> = {
   'body:INVALID_JSON': 'Yêu cầu tải lên bị hỏng khi gửi. Tải lại trang rồi thử lại.',
   'carrier_account_id:NOT_FOUND':
     'Không tìm thấy tài khoản hãng này trong phạm vi của bạn (hoặc tài khoản chưa kết nối).',
-  'carrier_account_id:INVALID_FORMAT': 'Mã tài khoản hãng phải là UUID.',
+  'carrier_account_id:INVALID_FORMAT': 'Mã tài khoản hãng không đúng định dạng.',
   'file_name:INVALID_FORMAT': 'Tên tệp phải kết thúc bằng .csv, tối đa 255 ký tự.',
   'content:REQUIRED': 'Tệp không có nội dung.',
   'content:INVALID_CONTENT': 'Nội dung tệp có ký tự không hợp lệ.',
