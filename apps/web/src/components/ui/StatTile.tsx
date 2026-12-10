@@ -8,30 +8,26 @@ import { EASE_OUT, MOTION, useCountUp } from './motion';
 
 export type StatTone = 'neutral' | 'ok' | 'warn' | 'risk' | 'info' | 'brand';
 
-const TONE: Record<StatTone, { border: string; dot: string; text: string }> = {
-  neutral: { border: 'border-(--border-subtle)', dot: '', text: 'text-(--text-secondary)' },
+// The tile border stays neutral; the tone shows as the left stripe (`.kpi-tile[data-tone]`).
+const TONE: Record<StatTone, { dot: string; text: string }> = {
+  neutral: { dot: '', text: 'text-(--text-secondary)' },
   ok: {
-    border: 'border-(--status-ok-border)',
     dot: 'bg-(--status-ok-text)',
     text: 'font-medium text-(--status-ok-text)',
   },
   warn: {
-    border: 'border-(--status-warn-border)',
     dot: 'bg-(--status-warn-text)',
     text: 'font-medium text-(--status-warn-text)',
   },
   risk: {
-    border: 'border-(--status-risk-border)',
     dot: 'bg-(--status-risk-text)',
     text: 'font-medium text-(--status-risk-text)',
   },
   info: {
-    border: 'border-(--border-card)',
     dot: 'bg-(--status-info-text)',
     text: 'font-medium text-(--status-info-text)',
   },
   brand: {
-    border: 'border-(--surface-brand-border)',
     dot: 'bg-(--primary)',
     text: 'font-medium text-(--surface-brand-text)',
   },
@@ -113,13 +109,17 @@ export function StatTile({
         {wrapThousands(formatCount(shown))}
       </span>
       {footnote && (
-        <span className={`mt-2 block text-meta ${TONE[footnoteTone].text}`}>
+        <span
+          className={`clamp-2 mt-2 block text-meta ${TONE[footnoteTone].text}`}
+          title={footnote}
+        >
           {wrapThousands(footnote)}
         </span>
       )}
     </>
   );
-  const shell = `kpi-tile kpi-accent @container block h-full rounded-xl border bg-(--bg-card) shadow-(--shadow-card) console-card-pad ${toneClass.border}`;
+  const shell =
+    'kpi-tile @container block h-full rounded-xl border border-(--border-card) bg-(--bg-card) shadow-(--shadow-card) console-card-pad';
   return (
     <motion.div
       initial={reduce ? false : { opacity: 0, y: 8 }}
@@ -131,12 +131,13 @@ export function StatTile({
         <Link
           href={href}
           data-testid={testId}
+          data-tone={tone}
           className={`${shell} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--border-focus)`}
         >
           {body}
         </Link>
       ) : (
-        <div role="group" aria-label={name} data-testid={testId} className={shell}>
+        <div role="group" aria-label={name} data-testid={testId} data-tone={tone} className={shell}>
           {body}
         </div>
       )}

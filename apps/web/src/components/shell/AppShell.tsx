@@ -76,10 +76,10 @@ export const ShellConfirmedRole = React.createContext<string | null>(null);
 export function ShellSkeleton() {
   return (
     <div role="status" aria-label="Đang tải ứng dụng" aria-busy="true" className="shell-skeleton">
-      <div className="hidden md:block space-y-4 p-4">
-        <div className="h-10 rounded bg-(--bg-subtle)" />
+      <div className="shell-skeleton-rail hidden md:block space-y-4 p-4">
+        <div className="h-10 rounded" />
         {Array.from({ length: 6 }, (_, i) => (
-          <div key={i} className="h-8 rounded bg-(--bg-subtle)" />
+          <div key={i} className="h-8 rounded" />
         ))}
       </div>
       <div className="p-4 space-y-6">
@@ -364,7 +364,7 @@ export function ShellSectionTabs({
 }
 export function ShellBreadcrumbs({ crumbs }: { crumbs: Crumb[] }) {
   return (
-    <nav aria-label="Đường dẫn trang" className="min-w-0">
+    <nav aria-label="Đường dẫn trang" className="shell-breadcrumbs min-w-0">
       <ol className="flex min-w-0 items-center gap-2 text-sm">
         {crumbs.map((crumb, index) => (
           <li
@@ -386,7 +386,7 @@ export function ShellBreadcrumbs({ crumbs }: { crumbs: Crumb[] }) {
                 {crumb.label}
               </Link>
             ) : (
-              <span className="truncate text-(--text-secondary)">{crumb.label}</span>
+              <span className="truncate">{crumb.label}</span>
             )}
           </li>
         ))}
@@ -455,6 +455,7 @@ function ShellChrome({
               className="shell-icon-button"
               aria-label="Chuyển đến trang (Ctrl hoặc Command K) ⌘K"
               aria-keyshortcuts="Control+K Meta+K"
+              title="Tìm nhanh (Ctrl K)"
               onClick={() => setPaletteOpen(true)}
             >
               <Search size={18} aria-hidden="true" />
@@ -471,7 +472,7 @@ function ShellChrome({
                 }
               }}
             >
-              <summary className="shell-icon-button">
+              <summary className="shell-icon-button" title="Menu tài khoản">
                 <span className="sr-only">Menu tài khoản</span>
                 <span className="shell-avatar">{user?.full_name?.charAt(0) || 'U'}</span>
                 <span className="hidden lg:inline max-w-32 truncate">{user?.full_name}</span>

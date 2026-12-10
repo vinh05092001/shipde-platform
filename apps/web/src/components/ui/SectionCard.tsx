@@ -51,7 +51,14 @@ export function SectionCard({
                 <Heading id={headingId} className="console-card-title">
                   {title}
                 </Heading>
-                {description && <p className="section-card-description text-meta">{description}</p>}
+                {description && (
+                  <p
+                    className="section-card-description text-meta clamp-2"
+                    title={typeof description === 'string' ? description : undefined}
+                  >
+                    {description}
+                  </p>
+                )}
               </div>
             </div>
           ) : (

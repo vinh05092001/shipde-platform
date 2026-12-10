@@ -83,6 +83,7 @@ export function SidebarTrigger() {
       type="button"
       className="shell-icon-button"
       aria-label={isMobile ? 'Mở điều hướng' : 'Thu gọn hoặc mở rộng điều hướng'}
+      title={isMobile ? 'Mở điều hướng' : 'Thu gọn hoặc mở rộng điều hướng'}
       aria-expanded={isMobile ? openMobile : open}
       onClick={toggleSidebar}
     >
