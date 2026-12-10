@@ -143,7 +143,9 @@ for (const viewport of [
         if (viewport.width === 390) await text.scrollIntoViewIfNeeded();
         await expect(text).toBeInViewport({ ratio: 1 });
       }
-      await expect(row.getByText(openPeriod.carrier_account_id, { exact: true }).filter({ visible: true })).toHaveCount(0);
+      await expect(
+        row.getByText(openPeriod.carrier_account_id, { exact: true }).filter({ visible: true })
+      ).toHaveCount(0);
     }
     for (const label of ['Tài khoản hãng', 'Trạng thái', 'Đóng lúc']) {
       if (viewport.width === 390) {

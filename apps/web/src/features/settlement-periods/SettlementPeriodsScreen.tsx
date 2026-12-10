@@ -89,8 +89,16 @@ export function SettlementPeriodsScreen({
         <>
           {periods.length > 0 && (
             <div className="grid grid-cols-2 gap-3" role="group" aria-label="Kỳ trên trang này">
-              <StatCard label="Đang mở trên trang" value={openCount} tone={openCount > 0 ? 'ok' : 'neutral'} />
-              <StatCard label="Đã đóng trên trang" value={closedCount} tone={closedCount > 0 ? 'info' : 'neutral'} />
+              <StatCard
+                label="Đang mở trên trang"
+                value={openCount}
+                tone={openCount > 0 ? 'ok' : 'neutral'}
+              />
+              <StatCard
+                label="Đã đóng trên trang"
+                value={closedCount}
+                tone={closedCount > 0 ? 'info' : 'neutral'}
+              />
             </div>
           )}
           <PeriodTable

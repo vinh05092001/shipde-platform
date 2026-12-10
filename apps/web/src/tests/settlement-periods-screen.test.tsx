@@ -49,7 +49,10 @@ const body = (period: SettlementPeriod, extra: Partial<Parameters<typeof DialogB
 test('AC-BAT-03-08: rows show status, close time and the action each status allows', () => {
   const out = html(<PeriodTable periods={[open, closed]} onAction={noop} />);
   assert.match(out, new RegExp(`data-testid="status-${open.id}"[^>]*>(?:(?!</td>)[^])*?Đang mở<`));
-  assert.match(out, new RegExp(`data-testid="status-${closed.id}"[^>]*>(?:(?!</td>)[^])*?Đã đóng<`));
+  assert.match(
+    out,
+    new RegExp(`data-testid="status-${closed.id}"[^>]*>(?:(?!</td>)[^])*?Đã đóng<`)
+  );
   assert.match(out, /01\/11\/2026 – 30\/11\/2026/);
   assert.match(out, /aria-label="Đóng kỳ"/);
   assert.match(out, /aria-label="Mở lại kỳ"/);
