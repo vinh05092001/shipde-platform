@@ -3,11 +3,11 @@
 import React from 'react';
 import Link from 'next/link';
 import { CheckCircle2, Lock, RefreshCw } from 'lucide-react';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { TechnicalDetails } from '@/app/settings/users/TechnicalDetails';
 import { CorrelationId } from '@/components/notifications/StatePanels';
 
-const PANEL = 'rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5 space-y-3';
-const ACTION =
-  'inline-flex min-h-10 items-center gap-2 rounded-lg bg-[var(--primary)] px-4 text-sm font-semibold text-white hover:bg-[var(--primary-hover)] focus:outline-none focus:ring-2 focus:ring-[var(--primary)] focus:ring-offset-2';
+const ACTION = 'btn-secondary';
 
 function SavedNote({ saved }: { saved: boolean }) {
   if (!saved) return null;
@@ -33,20 +33,26 @@ export function UserListForbiddenPanel({
   saved: boolean;
 }) {
   return (
-    <section data-testid="users-forbidden-callout" role="alert" className={PANEL}>
+    <section data-testid="users-forbidden-callout" role="alert">
       <div data-testid="users-forbidden-state" className="space-y-2">
         <div data-testid="users-list-forbidden" className="space-y-2">
-          <h3 className="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
-            <Lock aria-hidden="true" className="h-4 w-4 shrink-0" />
-            <span>{heading}</span>
-          </h3>
-          <SavedNote saved={saved} />
-          <p className="text-sm text-[var(--text-secondary)]">
-            {saved
-              ? 'Tài khoản của bạn không có quyền xem danh sách người dùng (yêu cầu quyền iam:manage_users). Liên hệ chủ cửa hàng để được cấp quyền.'
-              : 'Tài khoản của bạn không có quyền xem danh sách người dùng (yêu cầu quyền iam:manage_users). Không có dữ liệu nào bị thay đổi.'}
-          </p>
-          <CorrelationId value={correlationId} />
+          <EmptyState
+            icon={Lock}
+            title={heading}
+            description="Liên hệ chủ cửa hàng để được cấp quyền xem danh sách nhân viên."
+            action={
+              <Link className={ACTION} href="/">
+                Về tổng quan
+              </Link>
+            }
+          >
+            <SavedNote saved={saved} />
+            {correlationId && (
+              <TechnicalDetails>
+                <CorrelationId value={correlationId} />
+              </TechnicalDetails>
+            )}
+          </EmptyState>
         </div>
       </div>
     </section>
@@ -86,26 +92,35 @@ export function UserListErrorPanel({
         : 'Danh sách người dùng không bị thay đổi. Kiểm tra kết nối rồi thử lại.';
 
   return (
-    <section data-testid="users-error-banner" role="alert" className={PANEL}>
-      <h3 className="text-sm font-semibold text-[var(--text-primary)]">{title}</h3>
-      <SavedNote saved={saved} />
-      <p className="text-sm text-[var(--text-secondary)]">{detail}</p>
-      <CorrelationId value={correlationId} />
-      {session ? (
-        <Link href="/" data-testid="users-list-sign-in" onClick={onSignOut} className={ACTION}>
-          Đăng nhập lại
-        </Link>
-      ) : switched ? (
-        <a href="" data-testid="users-list-reload-page" className={ACTION}>
-          <RefreshCw aria-hidden="true" className="h-4 w-4" />
-          Tải lại trang
-        </a>
-      ) : (
-        <button type="button" data-testid="users-retry-button" onClick={onRetry} className={ACTION}>
-          <RefreshCw aria-hidden="true" className="h-4 w-4" />
-          {saved ? 'Tải lại danh sách' : 'Thử lại'}
-        </button>
-      )}
+    <section data-testid="users-error-banner" role="alert">
+      <EmptyState icon={RefreshCw} title={title} description={detail}>
+        <SavedNote saved={saved} />
+        {correlationId && (
+          <TechnicalDetails>
+            <CorrelationId value={correlationId} />
+          </TechnicalDetails>
+        )}
+        {session ? (
+          <Link href="/" data-testid="users-list-sign-in" onClick={onSignOut} className={ACTION}>
+            Đăng nhập lại
+          </Link>
+        ) : switched ? (
+          <a href="" data-testid="users-list-reload-page" className={ACTION}>
+            <RefreshCw aria-hidden="true" className="h-4 w-4" />
+            Tải lại trang
+          </a>
+        ) : (
+          <button
+            type="button"
+            data-testid="users-retry-button"
+            onClick={onRetry}
+            className={ACTION}
+          >
+            <RefreshCw aria-hidden="true" className="h-4 w-4" />
+            {saved ? 'Tải lại danh sách' : 'Thử lại'}
+          </button>
+        )}
+      </EmptyState>
     </section>
   );
 }

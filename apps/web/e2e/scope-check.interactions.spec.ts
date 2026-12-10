@@ -108,7 +108,14 @@ test('validates empty form, checks authorized scope with wildcard & explicit val
   await page.getByTestId('scope-check-submit').click();
 
   await expect(page.getByTestId('scope-check-result')).toContainText('Hợp lệ');
-  await expect(page.getByTestId('scope-check-result')).toContainText('OWNER');
+  await expect(page.getByTestId('scope-check-result')).toContainText('Chủ cửa hàng');
+  await expect(page.getByText(USER_ID)).toBeHidden();
+  await page.getByRole('button', { name: 'Chi tiết kỹ thuật' }).click();
+  await expect(page.getByTestId('scope-check-user-id')).toBeVisible();
+  await expect(page.getByTestId('scope-check-user-id')).toHaveText(USER_ID);
+  await expect(
+    page.getByTestId('scope-check-result').getByText('OWNER', { exact: true })
+  ).toBeVisible();
   await expect(page.getByTestId('scope-check-stores')).toContainText('Toàn bộ (*)');
   await expect(page.getByTestId('scope-check-warehouses')).toContainText('wh_hn_01');
   await expect(page.getByTestId('scope-check-carriers')).toContainText('ca_ghn_01');
@@ -157,6 +164,8 @@ test('renders closed 403 and 401 states with correlation id and hides server mes
 
   await page.getByLabel('Mã chi nhánh / cửa hàng').fill('store_hcm_02');
   await page.getByTestId('scope-check-submit').click();
+  await expect(page.getByText('corr-scope-403')).toBeHidden();
+  await page.getByRole('button', { name: 'Chi tiết kỹ thuật' }).click();
   await expect(page.getByTestId('scope-check-error-forbidden')).toContainText('corr-scope-403');
   await expect(page.locator('body')).not.toContainText(SECRET);
 

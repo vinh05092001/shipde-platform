@@ -9,7 +9,7 @@ import { UserExportLauncher } from '@/features/exports';
 export default function UsersSettingsPage(props?: UserManagementTabProps) {
   return (
     <PermissionGate title="Nhân viên & tài khoản">
-      <div className="console-page">
+      <div className="console-page px-4! md:px-6!">
         <UserManagementTab
           {...props}
           headerActions={props?.initialForbidden ? undefined : <UserExportLauncher />}

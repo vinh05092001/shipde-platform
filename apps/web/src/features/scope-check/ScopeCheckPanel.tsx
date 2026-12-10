@@ -1,6 +1,11 @@
 'use client';
 
-import Link from 'next/link';
+import { ShieldAlert } from 'lucide-react';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { SectionCard } from '@/components/ui/SectionCard';
+import { TechnicalDetails } from '@/app/settings/users/TechnicalDetails';
+import { userRoleLabel } from '@/features/user-list/user-list-query';
+import type { User } from '@/types/domain';
 import React, { useRef, useState } from 'react';
 import { CorrelationId } from '@/components/notifications/StatePanels';
 import {
@@ -15,16 +20,16 @@ import {
 const FAILURE_COPY: Record<ScopeCheckFailure, [string, string]> = {
   expired: ['Phiên đăng nhập đã hết hạn', 'Vui lòng đăng nhập lại trước khi kiểm tra phạm vi.'],
   forbidden: [
-    'Không được phép truy cập phạm vi này (403)',
+    'Không được phép truy cập phạm vi này',
     'Tài khoản hiện tại không có quyền trên tài nguyên đã chọn hoặc tài khoản đang bị khóa.',
   ],
   validation: [
-    'Thông tin kiểm tra chưa hợp lệ (400)',
+    'Thông tin kiểm tra chưa hợp lệ',
     'Cần chỉ định ít nhất một mã chi nhánh, kho hàng hoặc tài khoản vận chuyển hợp lệ.',
   ],
   unavailable: [
     'Không thể kiểm tra phạm vi lúc này',
-    'Máy chủ không phản hồi đúng hợp đồng dữ liệu. Vui lòng thử lại.',
+    'Chưa nhận được kết quả kiểm tra. Vui lòng thử lại.',
   ],
 };
 
@@ -35,10 +40,7 @@ function renderScopes(scopes: string[], emptyText: string) {
   return (
     <ul className="flex flex-wrap gap-1.5">
       {scopes.map((scope) => (
-        <li
-          key={scope}
-          className="rounded border border-(--border-subtle) px-2 py-0.5 font-mono text-xs"
-        >
+        <li key={scope} className="break-all font-mono text-xs text-(--text-secondary)">
           {scope === '*' ? 'Toàn bộ (*)' : scope}
         </li>
       ))}
@@ -53,8 +55,10 @@ function renderScopes(scopes: string[], emptyText: string) {
 export function ScopeCheckPanel({
   token,
   onSignedOut,
+  user,
 }: {
   token: string;
+  user: User | null;
   onSignedOut: () => void;
 }) {
   const [storeId, setStoreId] = useState('');
@@ -137,170 +141,225 @@ export function ScopeCheckPanel({
 
   return (
     <section aria-label="Kiểm tra phạm vi quyền hạn" className="space-y-4">
-      <form
-        onSubmit={handleSubmit}
-        noValidate
-        data-testid="scope-check-form"
-        className="modern-card space-y-4 p-5"
+      <SectionCard
+        title="Phạm vi cần kiểm tra"
+        description="Chọn hoặc nhập ít nhất một mã để kiểm tra quyền truy cập."
       >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-lg font-semibold">Thông tin tài nguyên cần kiểm tra</h2>
-            <p className="text-xs text-(--text-secondary)">
-              Nhập ít nhất một mã chi nhánh, kho hàng hoặc tài khoản vận chuyển để kiểm tra quyền
-              truy cập trực tiếp từ máy chủ.
+        <form
+          id="check-scope"
+          onSubmit={handleSubmit}
+          noValidate
+          data-testid="scope-check-form"
+          className="space-y-4"
+        >
+          <div className="grid gap-4 sm:grid-cols-3">
+            <div className="space-y-1">
+              <label htmlFor="scope-store-id" className="block text-sm font-medium">
+                Mã chi nhánh / cửa hàng
+              </label>
+              <input
+                ref={fieldRefs.storeId}
+                {...invalidProps('storeId')}
+                id="scope-store-id"
+                name="store_id"
+                type="text"
+                value={storeId}
+                onChange={(e) => setStoreId(e.target.value)}
+                list="scope-stores"
+                placeholder="Chọn hoặc nhập mã chi nhánh"
+                className="modern-input w-full"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label htmlFor="scope-warehouse-id" className="block text-sm font-medium">
+                Mã kho hàng
+              </label>
+              <input
+                ref={fieldRefs.warehouseId}
+                {...invalidProps('warehouseId')}
+                id="scope-warehouse-id"
+                name="warehouse_id"
+                type="text"
+                value={warehouseId}
+                onChange={(e) => setWarehouseId(e.target.value)}
+                list="scope-warehouses"
+                placeholder="Chọn hoặc nhập mã kho"
+                className="modern-input w-full"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label htmlFor="scope-carrier-account-id" className="block text-sm font-medium">
+                Mã tài khoản vận chuyển
+              </label>
+              <input
+                ref={fieldRefs.carrierAccountId}
+                {...invalidProps('carrierAccountId')}
+                id="scope-carrier-account-id"
+                name="carrier_account_id"
+                type="text"
+                value={carrierAccountId}
+                onChange={(e) => setCarrierAccountId(e.target.value)}
+                placeholder="Nhập mã tài khoản vận chuyển"
+                className="modern-input w-full"
+              />
+            </div>
+          </div>
+
+          <datalist id="scope-stores">
+            {user?.store_scopes
+              ?.filter((s) => s !== '*')
+              .map((s) => (
+                <option key={s} value={s} />
+              ))}
+          </datalist>
+          <datalist id="scope-warehouses">
+            {user?.warehouse_scopes
+              ?.filter((s) => s !== '*')
+              .map((s) => (
+                <option key={s} value={s} />
+              ))}
+          </datalist>
+          {formError && (
+            <p
+              id="scope-check-form-error"
+              role="alert"
+              data-testid="scope-check-form-error"
+              className="rounded border border-(--status-warn-border) bg-(--status-warn-bg) p-3 text-sm text-(--status-warn-text)"
+            >
+              {formError}
             </p>
+          )}
+
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="submit"
+              disabled={submitting}
+              data-testid="scope-check-submit"
+              className="btn-primary text-sm"
+            >
+              {submitting ? 'Đang kiểm tra...' : 'Kiểm tra phạm vi'}
+            </button>
+            <button
+              type="button"
+              onClick={handleReset}
+              data-testid="scope-check-reset"
+              className="btn-secondary text-sm"
+            >
+              Xóa nội dung
+            </button>
           </div>
-          <Link href="/settings/users" className="btn-secondary text-xs">
-            Quay lại quản lý người dùng
-          </Link>
-        </div>
-
-        <div className="grid gap-4 sm:grid-cols-3">
-          <div className="space-y-1">
-            <label htmlFor="scope-store-id" className="block text-sm font-medium">
-              Mã chi nhánh / cửa hàng
-            </label>
-            <input
-              ref={fieldRefs.storeId}
-              {...invalidProps('storeId')}
-              id="scope-store-id"
-              name="store_id"
-              type="text"
-              value={storeId}
-              onChange={(e) => setStoreId(e.target.value)}
-              placeholder="Ví dụ: store_hcm_01"
-              className="w-full rounded border border-(--border-subtle) bg-transparent px-3 py-2 text-sm"
-            />
-          </div>
-
-          <div className="space-y-1">
-            <label htmlFor="scope-warehouse-id" className="block text-sm font-medium">
-              Mã kho hàng
-            </label>
-            <input
-              ref={fieldRefs.warehouseId}
-              {...invalidProps('warehouseId')}
-              id="scope-warehouse-id"
-              name="warehouse_id"
-              type="text"
-              value={warehouseId}
-              onChange={(e) => setWarehouseId(e.target.value)}
-              placeholder="Ví dụ: wh_hn_01"
-              className="w-full rounded border border-(--border-subtle) bg-transparent px-3 py-2 text-sm"
-            />
-          </div>
-
-          <div className="space-y-1">
-            <label htmlFor="scope-carrier-account-id" className="block text-sm font-medium">
-              Mã tài khoản vận chuyển
-            </label>
-            <input
-              ref={fieldRefs.carrierAccountId}
-              {...invalidProps('carrierAccountId')}
-              id="scope-carrier-account-id"
-              name="carrier_account_id"
-              type="text"
-              value={carrierAccountId}
-              onChange={(e) => setCarrierAccountId(e.target.value)}
-              placeholder="Ví dụ: ca_ghn_01"
-              className="w-full rounded border border-(--border-subtle) bg-transparent px-3 py-2 text-sm"
-            />
-          </div>
-        </div>
-
-        {formError && (
-          <p
-            id="scope-check-form-error"
-            role="alert"
-            data-testid="scope-check-form-error"
-            className="rounded border border-(--status-warn-border) bg-(--status-warn-bg) p-3 text-sm text-(--status-warn-text)"
-          >
-            {formError}
-          </p>
-        )}
-
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="submit"
-            disabled={submitting}
-            data-testid="scope-check-submit"
-            className="btn-primary text-sm"
-          >
-            {submitting ? 'Đang kiểm tra...' : 'Kiểm tra phạm vi'}
-          </button>
-          <button
-            type="button"
-            onClick={handleReset}
-            data-testid="scope-check-reset"
-            className="btn-secondary text-sm"
-          >
-            Xóa bộ lọc
-          </button>
-        </div>
-      </form>
+        </form>
+      </SectionCard>
 
       {failure && (
-        <div
-          role="alert"
-          data-testid={`scope-check-error-${failure.kind}`}
-          className="space-y-2 rounded border border-(--status-risk-border) bg-(--status-risk-bg) p-4 text-sm text-(--status-risk-text)"
-        >
-          <p className="font-semibold">{FAILURE_COPY[failure.kind][0]}</p>
-          <p>{FAILURE_COPY[failure.kind][1]}</p>
-          {failure.correlationId && <CorrelationId value={failure.correlationId} />}
+        <div role="alert" data-testid={`scope-check-error-${failure.kind}`}>
+          <EmptyState
+            icon={ShieldAlert}
+            title={FAILURE_COPY[failure.kind][0]}
+            description={FAILURE_COPY[failure.kind][1]}
+            action={
+              failure.kind === 'unavailable' ? (
+                <button type="submit" form="check-scope" className="btn-secondary">
+                  Kiểm tra lại
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => fieldRefs.storeId.current?.focus()}
+                >
+                  Chọn lại phạm vi
+                </button>
+              )
+            }
+          >
+            {failure.correlationId && (
+              <TechnicalDetails>
+                <CorrelationId value={failure.correlationId} />
+              </TechnicalDetails>
+            )}
+          </EmptyState>
         </div>
       )}
 
       {result && (
-        <div
-          role="status"
-          data-testid="scope-check-result"
-          className="modern-card space-y-4 border border-(--status-ok-border) p-5"
+        <SectionCard
+          testId="scope-check-result"
+          title="Kết quả kiểm tra"
+          description={userRoleLabel(result.data.role)}
         >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-base font-semibold text-(--status-ok-text)">
-              {result.data.authorized
-                ? 'Hợp lệ — Tài khoản được phép truy cập phạm vi đã chọn'
-                : 'Không hợp lệ — Phạm vi bị từ chối'}
-            </h3>
-            <span className="rounded border border-(--status-ok-border) bg-(--status-ok-bg) px-2 py-0.5 text-xs font-medium text-(--status-ok-text)">
-              Vai trò: {result.data.role}
-            </span>
-          </div>
-
-          <p className="text-xs text-(--text-secondary)">
-            Mã người dùng:{' '}
-            <code className="font-mono break-all" data-testid="scope-check-user-id">
-              {result.data.user_id}
-            </code>
+          <p
+            role="status"
+            className={
+              result.data.authorized
+                ? 'mb-3 font-semibold text-(--status-ok-text)'
+                : 'mb-3 font-semibold text-(--status-risk-text)'
+            }
+          >
+            {result.data.authorized
+              ? 'Hợp lệ — Tài khoản được phép truy cập phạm vi đã chọn'
+              : 'Không hợp lệ — Phạm vi bị từ chối'}
           </p>
-
-          {result.correlationId && <CorrelationId value={result.correlationId} />}
-
-          <dl className="grid gap-3 text-sm sm:grid-cols-3">
-            <div className="space-y-1">
-              <dt className="text-xs font-medium text-(--text-secondary)">Phạm vi chi nhánh</dt>
-              <dd data-testid="scope-check-stores">
-                {renderScopes(result.data.store_scopes, 'Chưa cấp chi nhánh')}
-              </dd>
-            </div>
-            <div className="space-y-1">
-              <dt className="text-xs font-medium text-(--text-secondary)">Phạm vi kho hàng</dt>
-              <dd data-testid="scope-check-warehouses">
-                {renderScopes(result.data.warehouse_scopes, 'Chưa cấp kho hàng')}
-              </dd>
-            </div>
-            <div className="space-y-1">
-              <dt className="text-xs font-medium text-(--text-secondary)">
-                Phạm vi tài khoản vận chuyển
-              </dt>
-              <dd data-testid="scope-check-carriers">
-                {renderScopes(result.data.carrier_account_scopes, 'Chưa cấp tài khoản vận chuyển')}
-              </dd>
-            </div>
+          <dl className="mb-4 grid gap-3 text-sm sm:grid-cols-3">
+            {(
+              [
+                ['Chi nhánh', result.data.store_scopes],
+                ['Kho hàng', result.data.warehouse_scopes],
+                ['Tài khoản vận chuyển', result.data.carrier_account_scopes],
+              ] as const
+            ).map(([label, scopes]) => (
+              <div key={label}>
+                <dt className="text-(--text-secondary)">{label}</dt>
+                <dd className="font-semibold">
+                  {scopes.includes('*')
+                    ? 'Toàn bộ'
+                    : scopes.length
+                      ? `${scopes.length} được cấp`
+                      : 'Chưa cấp'}
+                </dd>
+              </div>
+            ))}
           </dl>
-        </div>
+          <TechnicalDetails>
+            <p>
+              Vai trò hệ thống <code className="font-mono">{result.data.role}</code>
+            </p>
+            <p>
+              Mã người dùng{' '}
+              <code className="font-mono break-all" data-testid="scope-check-user-id">
+                {result.data.user_id}
+              </code>
+            </p>
+            <CorrelationId value={result.correlationId} />
+            <dl className="grid gap-3 text-sm sm:grid-cols-3">
+              <div className="space-y-1">
+                <dt className="text-xs font-medium text-(--text-secondary)">Phạm vi chi nhánh</dt>
+                <dd data-testid="scope-check-stores">
+                  {renderScopes(result.data.store_scopes, 'Chưa cấp chi nhánh')}
+                </dd>
+              </div>
+              <div className="space-y-1">
+                <dt className="text-xs font-medium text-(--text-secondary)">Phạm vi kho hàng</dt>
+                <dd data-testid="scope-check-warehouses">
+                  {renderScopes(result.data.warehouse_scopes, 'Chưa cấp kho hàng')}
+                </dd>
+              </div>
+              <div className="space-y-1">
+                <dt className="text-xs font-medium text-(--text-secondary)">
+                  Phạm vi tài khoản vận chuyển
+                </dt>
+                <dd data-testid="scope-check-carriers">
+                  {renderScopes(
+                    result.data.carrier_account_scopes,
+                    'Chưa cấp tài khoản vận chuyển'
+                  )}
+                </dd>
+              </div>
+            </dl>
+          </TechnicalDetails>
+        </SectionCard>
       )}
     </section>
   );

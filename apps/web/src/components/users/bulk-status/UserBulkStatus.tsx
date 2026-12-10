@@ -87,6 +87,18 @@ export function UserBulkStatusBar({ bulk, users }: { bulk: UserBulkStatus; users
   const count = chosen.length;
   const blocked = count === 0 || count > BULK_MAX_ITEMS || bulk.frozen;
   const pending = bulk.command;
+  if (!count && !pending && !bulk.csvOutcome && !bulk.csvError && !bulk.csvCommand) {
+    return (
+      <span
+        ref={anchor}
+        tabIndex={-1}
+        data-testid="bulk-count"
+        className="sr-only focus:not-sr-only"
+      >
+        Đã chọn 0 người dùng
+      </span>
+    );
+  }
   return (
     <div
       role="toolbar"
