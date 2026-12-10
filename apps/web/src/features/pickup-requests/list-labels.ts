@@ -17,7 +17,7 @@ export const LIST_FAILURE_TEXT: Record<ListFailure, [string, string]> = {
   expired: ['Phiên đăng nhập đã hết hạn', 'Hãy đăng nhập lại. Không có gì bị hủy.'],
   forbidden: [
     'Bạn không có quyền với yêu cầu lấy hàng (403)',
-    'Cần quyền in/bàn giao vận đơn (shipment:print_handover) trên kho và tài khoản hãng của yêu cầu. Liên hệ chủ cửa hàng để được cấp quyền.',
+    'Cần quyền in/bàn giao vận đơn trên kho và tài khoản hãng của yêu cầu. Liên hệ chủ cửa hàng để được cấp quyền.',
   ],
   not_found: [
     'Không tìm thấy yêu cầu lấy hàng',

@@ -312,7 +312,11 @@ test('AC-14: a lost cancel answer is asked again and the same request comes back
   await confirmCancel(page);
   const state = page.getByTestId('pickup-unavailable');
   await expect(state).toContainText('Chưa nhận được kết quả');
-  await expect(state).toContainText('corr-500');
+  const reference = state.getByText('corr-500', { exact: true });
+  await expect(reference).toBeAttached();
+  await expect(reference).toBeHidden();
+  await state.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(reference).toBeVisible();
   await expect(state).not.toContainText(SECRET);
   await expect(page.getByTestId('pickup-status')).toHaveText('Đã yêu cầu');
   await page.getByTestId('pickup-cancel-retry').click();
@@ -326,7 +330,11 @@ test('AC-14: a request the courier already took cannot be cancelled', async ({ p
   await confirmCancel(page);
   const state = page.getByTestId('pickup-cancel-not-allowed');
   await expect(state).toContainText('tài xế đã nhận hàng');
-  await expect(state).toContainText('corr-409');
+  const reference = state.getByText('corr-409', { exact: true });
+  await expect(reference).toBeAttached();
+  await expect(reference).toBeHidden();
+  await state.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(reference).toBeVisible();
   await expect(state).not.toContainText(SECRET);
   await expect(page.getByTestId('pickup-list-reload')).toBeVisible();
 });
@@ -334,8 +342,13 @@ test('AC-14: a request the courier already took cannot be cancelled', async ({ p
 test('AC-13: a role without shipment:print_handover gets the forbidden state', async ({ page }) => {
   await serve(page, { list: () => error(403, 'PERMISSION_DENIED') });
   const state = page.getByTestId('state-forbidden');
-  await expect(state).toContainText('shipment:print_handover');
-  await expect(state).toContainText('corr-403');
+  await expect(state).toContainText('Cần quyền in/bàn giao vận đơn');
+  await expect(state).not.toContainText('shipment:print_handover');
+  const reference = state.getByText('corr-403', { exact: true });
+  await expect(reference).toBeAttached();
+  await expect(reference).toBeHidden();
+  await state.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(reference).toBeVisible();
   await expect(state).not.toContainText(SECRET);
 });
 
@@ -345,7 +358,11 @@ test('AC-13: an undecodable page is a fixed error with its lookup code, never pa
   await serve(page, { list: () => listOk([request(R1), request(R2, { status: 'SUBMITTED' })]) });
   const state = page.getByTestId('state-error');
   await expect(state).toContainText('Chưa tải được danh sách');
-  await expect(state).toContainText('corr-list');
+  const reference = state.getByText('corr-list', { exact: true });
+  await expect(reference).toBeAttached();
+  await expect(reference).toBeHidden();
+  await state.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(reference).toBeVisible();
   await expect(page.getByTestId('pickup-row')).toHaveCount(0);
 });
 
