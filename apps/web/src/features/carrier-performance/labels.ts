@@ -32,7 +32,7 @@ export const FAILURE_TEXT: Record<ReportFailureKind, string> = {
   expired:
     'Phiên đăng nhập này đã hết hạn hoặc được thay thế ở thẻ khác. Tải lại trang để tiếp tục.',
   forbidden:
-    'Tài khoản của bạn chưa có quyền theo dõi và xem báo cáo hiệu suất hãng (shipment:track_exceptions). Dữ liệu không thay đổi.',
+     'Tài khoản của bạn chưa có quyền theo dõi và xem báo cáo hiệu suất hãng. Dữ liệu không thay đổi.',
   capability_off: capabilityOffMessage('CARRIER_PERFORMANCE_READ'),
   validation:
     'Khoảng ngày yêu cầu không hợp lệ theo quy tắc báo cáo. Kiểm tra lại ngày bắt đầu và ngày kết thúc rồi thử lại.',

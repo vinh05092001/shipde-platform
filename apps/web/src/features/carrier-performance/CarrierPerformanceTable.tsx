@@ -2,6 +2,8 @@
 
 import React from 'react';
 import type { CarrierPerformanceRow } from '@shipde/contracts';
+import { SectionCard } from '@/components/ui/SectionCard';
+import { StatusBadge } from '@/components/ui/StatusBadge';
 import { CARRIER_LABEL, formatBps, formatCount, formatVariance, formatVnd } from './labels';
 
 interface CarrierPerformanceTableProps {
@@ -19,7 +21,7 @@ function OutcomeList({
     <dl
       className={
         stacked
-          ? 'space-y-0.5 text-xs whitespace-nowrap'
+           ? 'grid grid-cols-3 gap-x-3 gap-y-1 text-xs whitespace-nowrap'
           : 'grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs'
       }
     >
@@ -42,7 +44,7 @@ function OutcomeList({
       <div
         className={
           stacked
-            ? 'flex items-baseline justify-between gap-3 border-t border-(--border-subtle) pt-0.5'
+             ? 'flex items-baseline justify-between gap-3'
             : 'col-span-2 flex items-baseline justify-between gap-3 border-t border-(--border-subtle) pt-0.5'
         }
       >
@@ -60,7 +62,7 @@ function OutcomeList({
  */
 export function CarrierPerformanceTable({ rows }: CarrierPerformanceTableProps) {
   return (
-    <div className="modern-card overflow-hidden" data-testid="carrier-performance-table-wrap">
+     <SectionCard flush className="min-w-0 overflow-hidden" testId="carrier-performance-table-wrap">
       <div
         role="region"
         aria-label="Bảng so sánh hiệu suất hãng vận chuyển"
@@ -93,7 +95,10 @@ export function CarrierPerformanceTable({ rows }: CarrierPerformanceTableProps) 
                 Ngoại lệ
               </th>
               <th scope="col" className="sticky top-0 z-10 px-2.5 text-right">
-                Báo giá / Thực tính
+                 Báo giá / Thực tính
+               </th>
+               <th scope="col" className="sticky top-0 z-10 px-2.5 text-right">
+                 Trung bình / Số đơn
               </th>
               <th scope="col" className="sticky top-0 z-10 px-2.5 last:pr-4 text-right">
                 Chênh lệch cước
@@ -106,13 +111,11 @@ export function CarrierPerformanceTable({ rows }: CarrierPerformanceTableProps) 
               const label = CARRIER_LABEL[row.carrier_code];
               return (
                 <tr key={row.carrier_code} data-testid={`carrier-row-${row.carrier_code}`}>
-                  <td className="px-2.5 first:pl-4 align-top whitespace-nowrap">
-                    <div className="font-semibold text-(--text-primary)">{label}</div>
-                    {label !== row.carrier_code && (
-                      <div className="font-mono text-xs text-(--text-secondary)">
-                        {row.carrier_code}
-                      </div>
-                    )}
+                   <th scope="row" className="px-2.5 first:pl-4 align-top whitespace-nowrap text-left">
+                     <div className="truncate font-semibold text-(--text-primary)" title={label}>
+                       {label}
+                     </div>
+                   </th>
                   </td>
                   <td className="px-2.5 text-right align-top whitespace-nowrap tabular-nums">
                     <div className="font-semibold text-(--text-primary)">
@@ -158,10 +161,7 @@ export function CarrierPerformanceTable({ rows }: CarrierPerformanceTableProps) 
                   </td>
                   <td className="px-2.5 text-right align-top whitespace-nowrap tabular-nums">
                     {row.cost.charged_shipments === 0 ? (
-                      <div className="text-xs text-(--text-secondary)">
-                        <div>Chưa có cước hãng</div>
-                        <div>0 đơn tính cước</div>
-                      </div>
+                       <div className="text-xs text-(--text-secondary)">Chưa có cước hãng</div>
                     ) : (
                       <div className="space-y-0.5 text-xs">
                         <div className="text-sm font-semibold text-(--text-primary)">
@@ -171,24 +171,23 @@ export function CarrierPerformanceTable({ rows }: CarrierPerformanceTableProps) 
                         <div className="text-(--text-secondary)">
                           Báo giá: {formatVnd(row.cost.quoted_fee_of_charged)}
                         </div>
-                        <div className="text-(--text-secondary)">
-                          TB:{' '}
-                          {row.cost.average_charged_fee === null
-                            ? '—'
-                            : formatVnd(row.cost.average_charged_fee)}{' '}
-                          · {formatCount(row.cost.charged_shipments)} đơn
-                        </div>
                       </div>
                     )}
                   </td>
+                   <td className="px-2.5 text-right align-top whitespace-nowrap tabular-nums text-xs">
+                     <div>TB: {row.cost.average_charged_fee === null ? '—' : formatVnd(row.cost.average_charged_fee)}</div>
+                     <div>{row.cost.charged_shipments === 0 ? '0 đơn tính cước' : `${formatCount(row.cost.charged_shipments)} đơn`}</div>
+                   </td>
                   <td
                     className="px-2.5 last:pr-4 text-right align-top whitespace-nowrap tabular-nums"
                     data-testid={`carrier-variance-${row.carrier_code}`}
                   >
                     <div className="font-semibold text-(--text-primary)">{variance.amountText}</div>
-                    <span className={`${variance.badgeClass} mt-1 whitespace-nowrap`}>
-                      {variance.directionLabel}
-                    </span>
+                     <StatusBadge
+                       className="mt-1 whitespace-nowrap"
+                       label={variance.directionLabel}
+                       tone={row.cost.charged_shipments === 0 || row.cost.fee_variance_total === 0 ? 'neutral' : row.cost.fee_variance_total > 0 ? 'risk' : 'ok'}
+                     />
                   </td>
                 </tr>
               );
@@ -214,9 +213,6 @@ export function CarrierPerformanceTable({ rows }: CarrierPerformanceTableProps) 
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <div>
                   <h3 className="text-base font-semibold text-(--text-primary)">{label}</h3>
-                  {label !== row.carrier_code && (
-                    <p className="font-mono text-xs text-(--text-secondary)">{row.carrier_code}</p>
-                  )}
                 </div>
                 <div className="text-right text-sm tabular-nums">
                   <span className="font-semibold">{formatCount(row.shipments)} vận đơn</span>
@@ -283,11 +279,14 @@ export function CarrierPerformanceTable({ rows }: CarrierPerformanceTableProps) 
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                   <dt className="text-(--text-secondary)">Chênh lệch cước</dt>
-                  <dd className="flex items-center gap-2">
+                   <dd className="flex flex-wrap items-center justify-end gap-2 text-right tabular-nums">
                     <span className="text-sm font-semibold text-(--text-primary)">
                       {variance.amountText}
                     </span>
-                    <span className={variance.badgeClass}>{variance.directionLabel}</span>
+                     <StatusBadge
+                       label={variance.directionLabel}
+                       tone={row.cost.charged_shipments === 0 || row.cost.fee_variance_total === 0 ? 'neutral' : row.cost.fee_variance_total > 0 ? 'risk' : 'ok'}
+                     />
                   </dd>
                 </div>
               </dl>
@@ -295,6 +294,6 @@ export function CarrierPerformanceTable({ rows }: CarrierPerformanceTableProps) 
           );
         })}
       </ul>
-    </div>
+     </SectionCard>
   );
 }
