@@ -1,3 +1,4 @@
+import { capabilityOffOf } from '@/features/shop-entitlements/capability-off';
 import type { ClaimSubmission } from '@shipde/contracts';
 import { clientRequestId } from '../claim-policies/claim-policies-api';
 import {
@@ -23,6 +24,7 @@ export type SubmitKind =
   | 'evidence'
   | 'rejected'
   | 'forbidden'
+  | 'capability-off'
   | 'not-found'
   | 'session'
   | 'replaced'
@@ -112,7 +114,10 @@ export function outcomeOf(answer: SessionAnswer, claimId: string, fallback: stri
       ? { kind: 'submitted', correlationId, ...decoded }
       : { kind: 'unknown', correlationId };
   }
-  if (status === 403) return { kind: 'forbidden', correlationId };
+  if (status === 403) {
+    // FEAT-ADM-06 (QA 10/12 N1): CLAIMS switched off by the platform is not a role refusal.
+    return { kind: capabilityOffOf(body) ? 'capability-off' : 'forbidden', correlationId };
+  }
   if (status === 404) return { kind: 'not-found', correlationId };
   if (status === 400 || status === 413) return { kind: 'rejected', correlationId };
   if (status === 409) {

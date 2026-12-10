@@ -1,3 +1,4 @@
+import { capabilityOffMessage } from '@/features/shop-entitlements/capability-off';
 import type { SubmitKind, SubmitOutcome } from './submit-claim-api';
 
 /** What the claim screen holds: the key kept until a settled answer (D11) and the last outcome. */
@@ -68,6 +69,7 @@ const MESSAGES: Record<Exclude<SubmitKind, 'session'>, [SubmitView['tone'], stri
     'Bạn không có quyền gửi khiếu nại này (403)',
     'Cần quyền xác minh và gửi khiếu nại cho kho hoặc chi nhánh của vận đơn.',
   ],
+  'capability-off': ['warn', 'Tính năng gửi khiếu nại đang tắt', capabilityOffMessage('CLAIMS')],
   'not-found': [
     'risk',
     'Không tìm thấy khiếu nại (404)',
@@ -85,7 +87,12 @@ const MESSAGES: Record<Exclude<SubmitKind, 'session'>, [SubmitView['tone'], stri
   ],
 };
 
-const LOCKED: ReadonlySet<SubmitKind> = new Set(['forbidden', 'not-found', 'replaced']);
+const LOCKED: ReadonlySet<SubmitKind> = new Set([
+  'forbidden',
+  'capability-off',
+  'not-found',
+  'replaced',
+]);
 const SETTLED: ReadonlySet<SubmitKind> = new Set([
   'submitted',
   'already',

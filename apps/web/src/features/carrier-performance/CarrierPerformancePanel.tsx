@@ -14,6 +14,8 @@ import {
   type RequestedWindow,
   type WindowFieldIssue,
 } from './api';
+import { CapabilityOffPanel } from '../shop-entitlements/capability-off';
+import { useCapability } from '../shop-entitlements/shop-entitlements';
 import { CarrierPerformanceTable } from './CarrierPerformanceTable';
 import { describeWindowIssue, FAILURE_TEXT, formatDate, SCOPE_META } from './labels';
 import { type ReportView, useCarrierPerformance } from './useCarrierPerformance';
@@ -69,6 +71,18 @@ function FailurePanel({
   onRetry: () => void;
   onResetDefault: () => void;
 }) {
+  // FEAT-ADM-06 (QA 10/12 N1): the report answers FORBIDDEN for both causes (ADM-06 L1); /me says
+  // whether the platform switched the capability off, which is not a missing role permission.
+  const reportOn = useCapability('CARRIER_PERFORMANCE_READ');
+  if (error.kind === 'capability_off' || (error.kind === 'forbidden' && !reportOn)) {
+    return (
+      <CapabilityOffPanel
+        capability="CARRIER_PERFORMANCE_READ"
+        correlationId={error.correlationId}
+        links={[{ href: '/', label: 'Về trang tổng quan' }]}
+      />
+    );
+  }
   if (error.kind === 'forbidden') {
     return (
       <ForbiddenPanel

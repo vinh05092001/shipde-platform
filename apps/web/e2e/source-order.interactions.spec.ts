@@ -293,6 +293,22 @@ test('scope, permission, session and key conflicts each say what to do', async (
   expect(posts[4].key).not.toBe(posts[3].key);
 });
 
+test('the sender warehouse starts at the profile default, else the shop default', async ({
+  page,
+}) => {
+  await page.route('**/api/v1/me/preferences', (route) =>
+    route.fulfill({ json: { data: { default_warehouse_id: WAREHOUSES[1].id } } })
+  );
+  await mount(page);
+  await expect(page.getByLabel('Kho gửi', { exact: true })).toHaveValue(WAREHOUSES[1].id);
+  allowHttp(page, 500);
+  await page.route('**/api/v1/me/preferences', (route) =>
+    route.fulfill({ status: 500, json: { error: { code: 'INTERNAL_ERROR' } } })
+  );
+  await mount(page);
+  await expect(page.getByLabel('Kho gửi', { exact: true })).toHaveValue(WAREHOUSES[0].id);
+});
+
 test('warehouse loading: forbidden, failure with retry, and empty scope', async ({ page }) => {
   allowHttp(page, 403, 500);
   const replies = [

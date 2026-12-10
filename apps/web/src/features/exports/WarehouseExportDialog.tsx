@@ -3,6 +3,7 @@
 import React, { useId, useState } from 'react';
 import { FileDown, ShieldAlert } from 'lucide-react';
 import { Sheet } from '@/components/ui/sheet';
+import { CapabilityOffPanel } from '@/features/shop-entitlements/capability-off';
 import {
   forbiddenMessageFor,
   warehouseExportBody,
@@ -29,8 +30,17 @@ export function WarehouseExportDialog({
   const domId = useId();
   const [filters, setFilters] = useState<WarehouseExportFilters>({ status: '', clamp: false });
   const dialog = useExportDialog('warehouses', onExported);
-  const { phase, problem, forbidden, loading, locked, refreshing, checkFailed, downloading } =
-    dialog;
+  const {
+    phase,
+    problem,
+    forbidden,
+    capabilityOff,
+    loading,
+    locked,
+    refreshing,
+    checkFailed,
+    downloading,
+  } = dialog;
 
   return (
     <Sheet
@@ -87,7 +97,13 @@ export function WarehouseExportDialog({
             quyền xem đầy đủ.
           </p>
           <div aria-live="polite" data-testid="warehouse-export-outcome" className="space-y-3">
-            {forbidden && (
+            {forbidden && capabilityOff && (
+              <CapabilityOffPanel
+                capability={capabilityOff}
+                correlationId={phase.kind === 'problem' ? (phase.correlationId ?? null) : null}
+              />
+            )}
+            {forbidden && !capabilityOff && (
               <div
                 role="alert"
                 data-testid="export-forbidden"

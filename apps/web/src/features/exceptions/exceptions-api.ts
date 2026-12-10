@@ -1,6 +1,6 @@
 import type { ExceptionAssignmentInput, ExceptionWorkItem } from '@shipde/contracts';
 import { CARRIERS, DUE_STATES, FINISHED, SHIPMENT_STATUSES, STATUSES, TYPES } from './labels';
-import { type RangeKey, matchesFilters, workboxParams } from './filter-query';
+import { MAX_WORKBOX_PAGE, type RangeKey, matchesFilters, workboxParams } from './filter-query';
 import { isTimestamp } from './timestamp';
 
 export { isTimestamp };
@@ -43,7 +43,8 @@ export class WorkboxError extends Error {
   constructor(
     readonly kind: FailureKind,
     readonly correlationId: string,
-    readonly source: LookupSource = 'client'
+    readonly source: LookupSource = 'client',
+    readonly status?: number
   ) {
     super(MESSAGES[kind]);
     this.name = 'WorkboxError';
@@ -262,9 +263,34 @@ export async function fetchWorkbox(
   const lookup = correlationOf(body, response, fallback);
   if (response.status !== 200) {
     const kind = response.ok ? 'unavailable' : kindForStatus(response.status);
-    throw new WorkboxError(kind, lookup.id, lookup.source);
+    throw new WorkboxError(kind, lookup.id, lookup.source, response.status);
   }
   const decoded = decodeWorkbox(body, page, filters);
   if (!decoded) throw new WorkboxError('unavailable', lookup.id, lookup.source);
   return { ...decoded, page };
+}
+
+/** The collection has no id filter. Its default query omits the three finished states. */
+export async function findWorkboxCase(
+  token: string,
+  caseId: string,
+  signal: AbortSignal,
+  onStatus: OnStatus
+): Promise<WorkboxPage['items'][number] | null> {
+  const id = caseId.toLowerCase();
+  const statuses: WorkboxFilters['status'][] = [
+    '',
+    ...STATUSES.filter((s) => FINISHED.includes(s)),
+  ];
+  for (const status of statuses) {
+    for (let page = 1; ; page++) {
+      signal.throwIfAborted();
+      const result = await fetchWorkbox(token, { type: '', status }, page, signal, onStatus);
+      const match = result.items.find((item) => item.id.toLowerCase() === id);
+      if (match) return match;
+      if (result.items.length < PAGE_SIZE) break;
+      if (page === MAX_WORKBOX_PAGE) throw new WorkboxError('unavailable', result.correlationId);
+    }
+  }
+  return null;
 }

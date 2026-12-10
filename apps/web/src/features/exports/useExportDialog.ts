@@ -122,10 +122,13 @@ export function useExportDialog(
     }
   };
 
+  const problem = phase.kind === 'problem' ? phase.problem : null;
   return {
     phase,
-    problem: phase.kind === 'problem' ? phase.problem : null,
+    problem,
     forbidden,
+    /** The 403 body named a capability Ship Dễ switched off: show that instead of the role text. */
+    capabilityOff: problem?.kind === 'capability_off' ? (problem.capability ?? null) : null,
     loading,
     locked,
     refreshing,

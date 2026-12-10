@@ -343,17 +343,17 @@ async function runTest() {
   const mapped = mapCanonicalFieldErrors(realApiErrorBody);
   assert.strictEqual(
     mapped.carrier_account_scopes,
-    'Tài khoản ca-invalid-999 không hợp lệ',
+    'Hãy chọn tài khoản vận chuyển thuộc cửa hàng.',
     'mapCanonicalFieldErrors must map carrier_account_scopes'
   );
   assert.strictEqual(
     mapped.store_scopes,
-    'Chứa ký tự không hợp lệ trong chi nhánh',
+    'Mã phạm vi chứa ký tự không hợp lệ. Hãy kiểm tra lại.',
     'mapCanonicalFieldErrors must strip array index and map store_scopes'
   );
   assert.strictEqual(
     mapped['store_scopes[0]'],
-    'Chứa ký tự không hợp lệ trong chi nhánh',
+    'Mã phạm vi chứa ký tự không hợp lệ. Hãy kiểm tra lại.',
     'mapCanonicalFieldErrors must keep exact field path'
   );
 
@@ -372,8 +372,12 @@ async function runTest() {
     'Modal must keep alert banner when live API error is returned'
   );
   assert.ok(
-    modalRealErrorHtml.includes('Tài khoản vận chuyển không tồn tại'),
-    'Modal alert banner must display server error message'
+    modalRealErrorHtml.includes('Thông tin người dùng chưa hợp lệ'),
+    'Modal alert banner must explain the validation refusal'
+  );
+  assert.ok(
+    !modalRealErrorHtml.includes('ca-invalid-999'),
+    'Server details stay out of the dialog'
   );
 
   // Must render field errors mapped onto field-error-*
@@ -382,16 +386,16 @@ async function runTest() {
     'Modal must render field error for carrier_account_scopes from canonical fields array'
   );
   assert.ok(
-    modalRealErrorHtml.includes('Tài khoản ca-invalid-999 không hợp lệ'),
-    'Modal carrier scope field error must display exact message from fields array'
+    modalRealErrorHtml.includes('Hãy chọn tài khoản vận chuyển thuộc cửa hàng.'),
+    'Modal carrier scope field must explain INVALID_CARRIER_ACCOUNT'
   );
   assert.ok(
     modalRealErrorHtml.includes('data-testid="field-error-store-scopes"'),
     'Modal must render field error for store_scopes from canonical fields array'
   );
   assert.ok(
-    modalRealErrorHtml.includes('Chứa ký tự không hợp lệ trong chi nhánh'),
-    'Modal store scope field error must display exact message from fields array'
+    modalRealErrorHtml.includes('Mã phạm vi chứa ký tự không hợp lệ. Hãy kiểm tra lại.'),
+    'Modal store scope field must explain INVALID_CHARACTERS'
   );
 
   console.log(

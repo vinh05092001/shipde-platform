@@ -4,6 +4,7 @@ import {
   type RoleConfiguration,
   type ShellProfile,
 } from '@/components/shell/navigation';
+import { capabilityOffOf, type CapabilityOff } from '@/features/shop-entitlements/capability-off';
 import { decodeExportHistory, type ExportHistoryPage } from './export-history';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
@@ -15,6 +16,8 @@ export interface ExportRequestError {
   code?: string;
   correlationId?: string;
   fields: { field: string; code: string }[];
+  /** FEAT-ADM-06: set only when the body is a CAPABILITY_DISABLED refusal (DATA_EXPORT off). */
+  capability?: CapabilityOff;
 }
 
 /** One submitted export: the body and its Idempotency-Key travel together on every retry. */
@@ -40,11 +43,13 @@ function toRequestError(status: number | undefined, body: unknown): ExportReques
   }
   const code = envelope.error?.code;
   const correlationId = envelope.meta?.correlation_id;
+  const capability = status === 403 ? capabilityOffOf(body) : null;
   return {
     status,
     code: typeof code === 'string' ? code : undefined,
     correlationId: typeof correlationId === 'string' ? correlationId : undefined,
     fields,
+    ...(capability ? { capability } : {}),
   };
 }
 

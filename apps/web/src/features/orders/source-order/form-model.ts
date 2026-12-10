@@ -23,6 +23,27 @@ export const emptyItem = (): ItemDraft => ({ name: '', sku: '', quantity: '1' })
 export type DraftValues = Record<string, string>;
 export type FieldErrors = Record<string, string>;
 
+/** The sender warehouse options the form needs to choose a preselection. */
+interface SenderWarehouse {
+  id: string;
+  is_default: boolean;
+}
+
+/**
+ * The preselected sender warehouse: the user's profile default when it is listed (FEAT-PRO-01
+ * operational default), else the shop default, else the first one.
+ */
+export function pickSenderWarehouse<T extends SenderWarehouse>(
+  warehouses: readonly T[],
+  preferredId?: string | null
+): T | undefined {
+  return (
+    (preferredId ? warehouses.find((w) => w.id === preferredId) : undefined) ??
+    warehouses.find((w) => w.is_default) ??
+    warehouses[0]
+  );
+}
+
 export const initialValues = (warehouseId: string): DraftValues => ({
   warehouse_id: warehouseId,
   'parcels[0].declared_value_vnd': '0',

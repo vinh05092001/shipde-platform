@@ -14,6 +14,15 @@ const UUID_1 = '11111111-1111-4111-8111-111111111111';
 const UUID_2 = '22222222-2222-4222-8222-222222222222';
 
 describe('bank-statements-api', () => {
+  it('rejects a missing or whitespace-only statement file name', () => {
+    for (const name of ['', '   ']) {
+      assert.equal(
+        validateBankFileName(name),
+        'Tên tệp sao kê phải có đuôi .csv và dài tối thiểu 5 ký tự.'
+      );
+    }
+  });
+
   it('validates file names, issue code filter, and UTF-8 base64 encoding', () => {
     assert.equal(validateBankFileName('vcb-2026-12.csv'), null);
     assert.notEqual(validateBankFileName('.csv'), null);

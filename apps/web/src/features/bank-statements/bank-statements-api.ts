@@ -1,5 +1,6 @@
 import type { components } from '@shipde/contracts';
 import { closed, isObject, isUuid } from '@/features/cod-ledger/cod-ledger-api';
+import { capabilityOffOf, type CapabilityOff } from '@/features/shop-entitlements/capability-off';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 const apiBase = () => `${API_BASE}/api/v1`;
@@ -50,6 +51,8 @@ export type BankApiResult<T> =
   | { ok: true; status: number; data: T; correlationId: string | null }
   | { ok: false; kind: 'unauthorized'; correlationId: string | null }
   | { ok: false; kind: 'forbidden'; correlationId: string | null }
+  /** FEAT-ADM-06: 403 CAPABILITY_DISABLED, the platform switched the capability off (not a role 403). */
+  | { ok: false; kind: 'capability_off'; capability: CapabilityOff; correlationId: string | null }
   | { ok: false; kind: 'not_found'; correlationId: string | null }
   | {
       ok: false;
@@ -400,8 +403,12 @@ async function handleResponse<T>(
   if (response.status === 401) {
     return { ok: false, kind: 'unauthorized', correlationId: err.correlationId };
   }
-  if (response.status === 403)
-    return { ok: false, kind: 'forbidden', correlationId: err.correlationId };
+  if (response.status === 403) {
+    const capability = capabilityOffOf(body);
+    return capability
+      ? { ok: false, kind: 'capability_off', capability, correlationId: err.correlationId }
+      : { ok: false, kind: 'forbidden', correlationId: err.correlationId };
+  }
   if (response.status === 404)
     return { ok: false, kind: 'not_found', correlationId: err.correlationId };
   if (response.status === 413) {

@@ -8,7 +8,12 @@ const WEIGHTS_ID_1 = '11111111-2222-4333-8444-555555555555';
 const WEIGHTS_ID_2 = '22222222-3333-4444-8555-666666666666';
 const ACTOR_ID = '66666666-7777-4888-8999-000000000000';
 
-const options = { list: RECOMMENDATION_WEIGHTS_PATH, at: '/settings/recommendation-weights' };
+// The shell role holds the edit permission (iam:shop_config); the read-only test below drops it.
+const options = {
+  list: RECOMMENDATION_WEIGHTS_PATH,
+  at: '/settings/recommendation-weights',
+  permissions: ['shipment:quote_carrier', 'iam:shop_config'],
+};
 
 registerLedgerHarness(`
   import React from 'react';
@@ -217,4 +222,27 @@ test('drops malformed weights summing != 100 and recovers on retry', async ({ pa
   await expect(page.getByTestId('state-error')).toBeVisible();
   await page.getByRole('button', { name: 'Thử lại' }).click();
   await expect(page.getByTestId('weights-version')).toHaveText('Phiên bản 0');
+});
+
+test('a role without iam:shop_config reads the weights with no edit controls and no POST', async ({
+  page,
+}) => {
+  const methods: string[] = [];
+  await serve(
+    page,
+    (_url, route) => {
+      methods.push(route.request().method());
+      return okGet(savedWeights());
+    },
+    { ...options, permissions: ['shipment:quote_carrier'] }
+  );
+
+  await expect(page.getByTestId('weights-version')).toHaveText('Phiên bản 1');
+  await expect(page.getByTestId('weights-read-only')).toContainText('Chỉ xem');
+  await expect(page.getByLabel('Cước phí (%)')).toBeDisabled();
+  await expect(page.getByLabel('Tốc độ giao (%)')).toBeDisabled();
+  await expect(page.getByLabel('Độ tin cậy (%)')).toBeDisabled();
+  await expect(page.getByRole('button', { name: /Mặc định \(50/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Lưu trọng số' })).toHaveCount(0);
+  expect(methods.every((method) => method === 'GET')).toBe(true);
 });
