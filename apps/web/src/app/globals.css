@@ -192,6 +192,12 @@ body {
 }
 
 /* Unified B2B SaaS typography hierarchy (clean 1.2 modular rhythm) */
+/* The sticky top bar is 56px: keyboard focus and in-page scrolling stop below it, so a focused
+   control is never hidden under the bar (WCAG 2.4.11, FEAT-DASH-01 overview redesign). */
+html {
+  scroll-padding-top: 4.5rem;
+}
+
 #shell-content h1 {
   font-size: var(--console-heading);
   font-weight: var(--console-bold);

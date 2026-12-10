@@ -16,7 +16,11 @@ function validBody(overrides: Record<string, unknown> = {}) {
       business_date: '2026-12-05',
       time_zone: 'Asia/Ho_Chi_Minh',
       scope: 'SHOP',
-      orders: { created_today: 12, created_last_7_days: 84 },
+      orders: {
+        created_today: 12,
+        created_last_7_days: 84,
+        created_by_day: [10, 12, 9, 14, 11, 16, 12],
+      },
       exceptions: { open: 7, overdue: 2, due_soon: 1, opened_today: 3 },
       returns: { expected: 5, received_today: 1 },
       ...overrides,
@@ -61,7 +65,16 @@ test('AC-DASH-01-10: decodeRoleDashboard fails closed on off-contract shapes and
   assert.equal(decodeRoleDashboard(validBody({ extra: 1 })), null);
   assert.equal(decodeRoleDashboard({ ...base, meta: { ...base.meta, extra: 'x' } }), null);
   assert.equal(
-    decodeRoleDashboard(validBody({ orders: { created_today: 1, created_last_7_days: 2, x: 0 } })),
+    decodeRoleDashboard(
+      validBody({
+        orders: {
+          created_today: 1,
+          created_last_7_days: 1,
+          created_by_day: [0, 0, 0, 0, 0, 0, 1],
+          x: 0,
+        },
+      })
+    ),
     null
   );
 
@@ -86,15 +99,39 @@ test('AC-DASH-01-10: decodeRoleDashboard fails closed on off-contract shapes and
 
   // Numeric & subset invariants (D2, D8)
   assert.equal(
-    decodeRoleDashboard(validBody({ orders: { created_today: 10, created_last_7_days: 9 } })),
+    decodeRoleDashboard(
+      validBody({
+        orders: {
+          created_today: 10,
+          created_last_7_days: 9,
+          created_by_day: [0, 0, 0, 0, 0, 0, 10],
+        },
+      })
+    ),
     null
   );
   assert.equal(
-    decodeRoleDashboard(validBody({ orders: { created_today: -1, created_last_7_days: 5 } })),
+    decodeRoleDashboard(
+      validBody({
+        orders: {
+          created_today: -1,
+          created_last_7_days: 5,
+          created_by_day: [6, 0, 0, 0, 0, 0, -1],
+        },
+      })
+    ),
     null
   );
   assert.equal(
-    decodeRoleDashboard(validBody({ orders: { created_today: 1.5, created_last_7_days: 5 } })),
+    decodeRoleDashboard(
+      validBody({
+        orders: {
+          created_today: 1.5,
+          created_last_7_days: 5,
+          created_by_day: [3.5, 0, 0, 0, 0, 0, 1.5],
+        },
+      })
+    ),
     null
   );
   assert.equal(
@@ -107,6 +144,20 @@ test('AC-DASH-01-10: decodeRoleDashboard fails closed on off-contract shapes and
     decodeRoleDashboard(validBody({ returns: { expected: -1, received_today: 0 } })),
     null
   );
+  // D21: seven daily counts ending with today and adding up to the seven-day count
+  const orders = (created_by_day: unknown) =>
+    validBody({ orders: { created_today: 12, created_last_7_days: 84, created_by_day } });
+  assert.ok(decodeRoleDashboard(orders([10, 12, 9, 14, 11, 16, 12])));
+  assert.equal(decodeRoleDashboard(orders([10, 12, 9, 14, 11, 12])), null);
+  assert.equal(decodeRoleDashboard(orders([0, 10, 12, 9, 14, 11, 16, 12])), null);
+  assert.equal(decodeRoleDashboard(orders([10, 12, 9, 14, 11, 12, 16])), null);
+  assert.equal(decodeRoleDashboard(orders([10, 12, 9, 14, 11, 15, 12])), null);
+  assert.equal(decodeRoleDashboard(orders([10, 12, 9, 14, 11, 16, '12'])), null);
+  assert.equal(decodeRoleDashboard(orders(null)), null);
+  assert.equal(
+    decodeRoleDashboard(validBody({ orders: { created_today: 12, created_last_7_days: 84 } })),
+    null
+  );
   // Missing optional sections must be null, never undefined
   assert.equal(decodeRoleDashboard(validBody({ exceptions: undefined })), null);
 });
@@ -114,7 +165,7 @@ test('AC-DASH-01-10: decodeRoleDashboard fails closed on off-contract shapes and
 test('AC-DASH-01-09: isQuietDay checks only authorized non-null sections', () => {
   const quietAll = decodeRoleDashboard(
     validBody({
-      orders: { created_today: 0, created_last_7_days: 0 },
+      orders: { created_today: 0, created_last_7_days: 0, created_by_day: [0, 0, 0, 0, 0, 0, 0] },
       exceptions: { open: 0, overdue: 0, due_soon: 0, opened_today: 0 },
       returns: { expected: 0, received_today: 0 },
     })
@@ -123,7 +174,7 @@ test('AC-DASH-01-09: isQuietDay checks only authorized non-null sections', () =>
 
   const quietOrdersOnly = decodeRoleDashboard(
     validBody({
-      orders: { created_today: 0, created_last_7_days: 0 },
+      orders: { created_today: 0, created_last_7_days: 0, created_by_day: [0, 0, 0, 0, 0, 0, 0] },
       exceptions: null,
       returns: null,
     })
@@ -132,7 +183,7 @@ test('AC-DASH-01-09: isQuietDay checks only authorized non-null sections', () =>
 
   const activeException = decodeRoleDashboard(
     validBody({
-      orders: { created_today: 0, created_last_7_days: 0 },
+      orders: { created_today: 0, created_last_7_days: 0, created_by_day: [0, 0, 0, 0, 0, 0, 0] },
       exceptions: { open: 0, overdue: 0, due_soon: 0, opened_today: 1 },
       returns: null,
     })
@@ -141,7 +192,7 @@ test('AC-DASH-01-09: isQuietDay checks only authorized non-null sections', () =>
 
   const activeReturn = decodeRoleDashboard(
     validBody({
-      orders: { created_today: 0, created_last_7_days: 0 },
+      orders: { created_today: 0, created_last_7_days: 0, created_by_day: [0, 0, 0, 0, 0, 0, 0] },
       exceptions: null,
       returns: { expected: 1, received_today: 0 },
     })

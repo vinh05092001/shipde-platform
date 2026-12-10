@@ -9,6 +9,7 @@ import {
   SERVER_TEXT,
   type Harness,
 } from './role-dashboard-harness';
+import { ALL_EXTRA_PERMISSIONS, codOk, pickupsOk, shipmentsOk } from './role-dashboard-extras';
 
 // FEAT-DASH-01 Slice B (AC-DASH-01-07…11, D11–D16). Stubbed browser interactions over the real
 // RoleDashboardPage + AuthProvider with OpenAPI response schema validation and axe-core checks.
@@ -26,20 +27,27 @@ test.afterEach(async ({ page }) => {
   await expect(page.getByText(SERVER_TEXT)).toHaveCount(0);
 });
 
-test('AC-DASH-01-07: owner view shows one header row, four KPI tiles (three linked), no lookup id and zero axe violations', async ({
+test('AC-DASH-01-07: owner view shows one header row, four linked KPI tiles, the to-do list, the 7-day chart and the newest shipments with zero axe violations', async ({
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   h.answers = [
     dashboardOk({
       scope: 'SHOP',
-      orders: { created_today: 14, created_last_7_days: 120 },
+      orders: {
+        created_today: 14,
+        created_last_7_days: 120,
+        created_by_day: [18, 20, 15, 22, 13, 18, 14],
+      },
       exceptions: { open: 6, overdue: 2, due_soon: 1, opened_today: 3 },
       returns: { expected: 4, received_today: 1 },
       cid: 'corr-owner-1',
     }),
   ];
-  await openPage(page, script, h, { permissions: ['order:view', 'order:view_create'] });
+  await openPage(page, script, h, {
+    permissions: ['order:view', 'order:view_create', ...ALL_EXTRA_PERMISSIONS],
+    extras: { shipments: shipmentsOk(), pickups: pickupsOk('2026-12-05'), cod: codOk() },
+  });
 
   const ready = page.getByTestId('role-dashboard-ready');
   await expect(ready).toBeVisible();
@@ -55,31 +63,103 @@ test('AC-DASH-01-07: owner view shows one header row, four KPI tiles (three link
   await expect(page.getByText('Mã tra cứu')).toHaveCount(0);
 
   await expect(page.getByTestId('role-dashboard-orders-created_today')).toHaveText('14');
-  await expect(page.getByTestId('role-dashboard-exceptions-open')).toHaveText('6');
   await expect(page.getByTestId('role-dashboard-exceptions-overdue')).toHaveText('2');
+  await expect(page.getByTestId('role-dashboard-exceptions-due-soon')).toHaveText('1');
   await expect(page.getByTestId('role-dashboard-returns-expected')).toHaveText('4');
-  await expect(page.getByRole('group', { name: 'Đơn hôm nay: 14. 7 ngày: 120' })).toBeVisible();
+  // D25: every tile opens its list, pre-filtered where the list reads the address
   await expect(ready.getByRole('link')).toHaveText([
-    /^Ngoại lệ mở.*Mới hôm nay: 3$/,
-    /^Quá hạn.*Hạn < 4 giờ: 1$/,
+    /^Đơn hôm nay.*7 ngày: 120$/,
+    /^Ngoại lệ quá hạn.*Đang mở: 6$/,
+    /^Sắp đến hạn \(< 4 giờ\).*Mới hôm nay: 3$/,
     /^Hoàn chờ nhận.*Nhận hôm nay: 1$/,
-    'Xử lý ngoại lệ',
   ]);
-  await expect(page.getByRole('link', { name: /^Quá hạn 2\. Hạn < 4 giờ: 1$/ })).toHaveAttribute(
+  await expect(page.getByTestId('role-dashboard-tile-exceptions-overdue')).toHaveAttribute(
     'href',
-    '/exceptions'
+    '/exceptions?due_state=OVERDUE'
+  );
+
+  // D23: most urgent first, each with one action
+  const todo = page.getByTestId('role-dashboard-todo');
+  await expect(todo.getByRole('listitem')).toHaveCount(5);
+  const keys = await todo
+    .locator('li[data-testid^="role-dashboard-todo-"]')
+    .evaluateAll((els) => els.map((el) => el.getAttribute('data-testid')));
+  expect(keys).toEqual([
+    'role-dashboard-todo-overdue',
+    'role-dashboard-todo-due-soon',
+    'role-dashboard-todo-pickups',
+    'role-dashboard-todo-cod',
+    'role-dashboard-todo-returns',
+  ]);
+  await expect(page.getByTestId('role-dashboard-todo-pickups')).toContainText(
+    'Sớm nhất 08:00–12:00 · 18 vận đơn'
   );
   await expect(
-    page.getByRole('link', { name: /^Hoàn chờ nhận 4\. Nhận hôm nay: 1$/ })
-  ).toHaveAttribute('href', '/returns/expected');
-  await expect(page.getByTestId('role-dashboard-exceptions-drill-down')).toHaveAttribute(
-    'href',
-    '/exceptions'
+    page.getByTestId('role-dashboard-todo-overdue').getByRole('link', { name: /^Xử lý/ })
+  ).toHaveAttribute('href', '/exceptions?due_state=OVERDUE');
+
+  // D24: seven bars, today in brand orange, the figures in a table for assistive tech
+  await expect(page.getByTestId('role-dashboard-chart-total')).toHaveText('Tổng 120');
+  await expect(page.locator('[data-testid^="role-dashboard-bar-"]')).toHaveCount(7);
+  await expect(page.getByTestId('role-dashboard-bar-2026-12-05')).toHaveAttribute(
+    'data-today',
+    'true'
   );
+  await expect(
+    page.getByRole('table', { name: 'Số đơn tạo mỗi ngày trong 7 ngày qua' })
+  ).toHaveCount(1);
+
+  // D22: the five newest shipments, recipients as initials
+  const shipments = page.getByTestId('role-dashboard-shipments');
+  await expect(shipments.locator('tbody tr')).toHaveCount(5);
+  await expect(shipments).toContainText('N*** T*** H***');
+  await expect(shipments).not.toContainText('Nguyễn Thị Hoa');
+  await expect(page.getByTestId('role-dashboard-shipments-all')).toHaveAttribute(
+    'href',
+    '/shipments'
+  );
+  await expect(page.getByTestId('role-dashboard-exceptions-drill-down')).toHaveCount(0);
   const axe = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
     .analyze();
   expect(axe.violations).toEqual([]);
+});
+
+test('D22: a refused companion read hides its card silently; a failed one offers a retry', async ({
+  page,
+}) => {
+  let pickupCalls = 0;
+  h.answers = [dashboardOk()];
+  page.on('request', (r) => {
+    if (r.url().includes('/pickup-requests')) pickupCalls += 1;
+  });
+  await openPage(page, script, h, {
+    permissions: ['order:view', ...ALL_EXTRA_PERMISSIONS],
+    extras: {
+      shipments: {
+        status: 403,
+        json: {
+          error: { code: 'FORBIDDEN', message: 'x', retryable: false },
+          meta: { correlation_id: 'c-403' },
+        },
+      },
+      pickups: {
+        status: 503,
+        json: {
+          error: { code: 'SERVICE_UNAVAILABLE', message: 'x', retryable: true },
+          meta: { correlation_id: 'c-503' },
+        },
+      },
+      cod: codOk(),
+    },
+  });
+  await expect(page.getByTestId('role-dashboard-todo-cod')).toBeVisible();
+  await expect(page.getByTestId('role-dashboard-shipments')).toHaveCount(0);
+  await expect(page.getByTestId('state-forbidden')).toHaveCount(0);
+  const failed = page.getByTestId('role-dashboard-todo-failed');
+  await expect(failed).toContainText('Chưa tải được lịch lấy hàng');
+  await failed.getByRole('button', { name: 'Thử lại' }).click();
+  await expect.poll(() => pickupCalls).toBe(2);
 });
 
 test('AC-DASH-01-07: period chips live in the URL: deep link, clear to default and Back, without refetching', async ({
@@ -172,9 +252,12 @@ test('AC-DASH-01-08: partial permissions omit null sections without zeroes or 40
   await expect(page.getByTestId('role-dashboard-scope')).toContainText('Chi nhánh được cấp');
   await expect(page.getByTestId('role-dashboard-tile-orders')).toBeVisible();
   await expect(page.getByTestId('role-dashboard-tile-returns')).toBeVisible();
-  await expect(page.getByTestId('role-dashboard-tile-exceptions-open')).toHaveCount(0);
   await expect(page.getByTestId('role-dashboard-tile-exceptions-overdue')).toHaveCount(0);
-  await expect(page.getByTestId('role-dashboard-exceptions-drill-down')).toHaveCount(0);
+  await expect(page.getByTestId('role-dashboard-tile-exceptions-due-soon')).toHaveCount(0);
+  await expect(page.getByTestId('role-dashboard-todo-overdue')).toHaveCount(0);
+  // No permission for the companion reads: no card, no request, no error
+  await expect(page.getByTestId('role-dashboard-shipments')).toHaveCount(0);
+  await expect(page.getByTestId('role-dashboard-todo-failed')).toHaveCount(0);
   await expect(page.getByTestId('role-dashboard-create-order')).toHaveCount(0);
   await expect(page.getByTestId('state-forbidden')).toHaveCount(0);
 });
@@ -216,7 +299,7 @@ test('AC-DASH-01-09: quiet day renders empty notice and reload supersedes slow i
       cid: 'corr-fresh-2',
     }),
   ];
-  await openPage(page, script, h);
+  await openPage(page, script, h, { permissions: ['order:view', 'order:view_create'] });
 
   await expect(page.getByTestId('role-dashboard-empty').getByRole('heading')).toHaveText(
     'Chưa có việc cần xử lý'

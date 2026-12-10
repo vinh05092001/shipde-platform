@@ -29,9 +29,10 @@ test('AC-DASH-01-01 the business day is the Ho Chi Minh calendar day, ending at 
 });
 
 type Group = { branch_id: string | null; warehouse_id: string | null; n: number };
-type Where = { merchant_id: string; created_at: { gte: Date; lte: Date } };
+type Where = { merchant_id: string; created_at: { gte: Date; lte?: Date; lt?: Date } };
+const DAY_MS = 24 * 3600 * 1000;
 
-/** Week groups; the today groups are the first `todayGroups` of them. */
+/** Week groups: the first five were created today, the last one yesterday. */
 const GROUPS: Group[] = [
   { branch_id: null, warehouse_id: WH_A, n: 3 },
   { branch_id: null, warehouse_id: 'HN-01', n: 2 },
@@ -72,8 +73,12 @@ function fixture(
     );
   const inWindow = (where: Where) => {
     orderWheres.push(where);
-    const today = where.created_at.gte.getTime() === businessWindows(NOW).today.gte.getTime();
-    return where.merchant_id === SHOP ? GROUPS.slice(0, today ? 5 : 6) : [];
+    if (where.merchant_id !== SHOP) return [];
+    const start = where.created_at.gte.getTime();
+    const todayStart = businessWindows(NOW).today.gte.getTime();
+    // D21: a closed earlier day (`lt`) holds the yesterday group only on yesterday.
+    if (where.created_at.lt) return start === todayStart - DAY_MS ? GROUPS.slice(5) : [];
+    return GROUPS.slice(0, start === todayStart ? 5 : 6);
   };
   const tx = {
     deviceSession: {
@@ -139,7 +144,7 @@ test('AC-DASH-01-01 the Owner counts every order of the shop for today and the l
     business_date: '2026-12-03',
     time_zone: 'Asia/Ho_Chi_Minh',
     scope: 'SHOP',
-    orders: { created_today: 15, created_last_7_days: 22 },
+    orders: { created_today: 15, created_last_7_days: 22, created_by_day: [0, 0, 0, 0, 0, 7, 15] },
     // A2 (D7): this fixture's role holds order:view only, so neither section is read.
     exceptions: null,
     returns: null,
@@ -153,7 +158,11 @@ test('AC-DASH-01-02 a warehouse grant counts only orders the order read rule let
   const { view } = await f.service.read(f.actor);
   // WH_A by id (3) and by its code HN-01 (2); WH_B, no origin and an unknown code are not counted.
   assert.equal(view.scope, 'GRANTED');
-  assert.deepEqual(view.orders, { created_today: 5, created_last_7_days: 12 });
+  assert.deepEqual(view.orders, {
+    created_today: 5,
+    created_last_7_days: 12,
+    created_by_day: [0, 0, 0, 0, 0, 7, 5],
+  });
   for (const where of f.orderWheres) assert.equal(where.merchant_id, SHOP);
   // Review round 1: every user read, including the permission re-read, is pinned to the shop.
   assert.ok(f.userWheres.length >= 2);
@@ -166,7 +175,11 @@ test('AC-DASH-01-02 a wildcard grant counts exactly what a single order read wou
   // D5 parity with getOrder: '*' grants every stored warehouse reference, resolved or not; only
   // the order with no origin at all stays tenant-wide only.
   assert.equal(view.scope, 'GRANTED');
-  assert.deepEqual(view.orders, { created_today: 10, created_last_7_days: 17 });
+  assert.deepEqual(view.orders, {
+    created_today: 10,
+    created_last_7_days: 17,
+    created_by_day: [0, 0, 0, 0, 0, 7, 10],
+  });
 });
 
 test('AC-DASH-01-03 no order:view is refused before any order is read', async () => {
@@ -208,6 +221,7 @@ test('D5 review round 2: the route reads the user and session only inside the se
   assert.deepEqual(JSON.parse(sent.body ?? '{}').data.orders, {
     created_today: 5,
     created_last_7_days: 12,
+    created_by_day: [0, 0, 0, 0, 0, 7, 5],
   });
   assert.ok(f.userWheres.length >= 2 && f.sessionWheres.length === 1);
   for (const where of [...f.userWheres, ...f.sessionWheres]) assert.equal(where.merchant_id, SHOP);

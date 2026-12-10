@@ -184,7 +184,11 @@ test('AC-DASH-01-05 a warehouse grant counts only cases and returns the scope ru
 test('AC-DASH-01-06 without shipment:receive_return the returns section is null and unread', async () => {
   const f = fixture({ permissions: ['order:view', 'shipment:track_exceptions'] });
   const { view } = await f.read();
-  assert.deepEqual(view.orders, { created_today: 0, created_last_7_days: 0 });
+  assert.deepEqual(view.orders, {
+    created_today: 0,
+    created_last_7_days: 0,
+    created_by_day: [0, 0, 0, 0, 0, 0, 0],
+  });
   assert.deepEqual(view.exceptions, { open: 4, overdue: 1, due_soon: 2, opened_today: 3 });
   assert.equal(view.returns, null);
   assert.equal(f.reads.shipment.length + f.reads.returnRecord.length, 0);

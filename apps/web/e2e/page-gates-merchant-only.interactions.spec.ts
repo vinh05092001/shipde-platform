@@ -2,6 +2,7 @@ import { ok as trackingOk, tracking } from './shipment-tracking-harness';
 import { ME_BODY, rolesBody } from '../src/tests/exception-access-fixtures';
 import { assignees, detail, item, list, summary } from './exception-workbox-fixtures';
 import { dashboardOk } from './role-dashboard-harness';
+import { codOk, shipmentsOk } from './role-dashboard-extras';
 import { reportOk } from './carrier-performance-harness';
 import { pageFor } from './user-list-fixtures';
 import { expect, test } from '@playwright/test';
@@ -263,6 +264,11 @@ for (const { at, ready, role } of merchantScreens) {
             return detail(item(1, { id: recordId }), 1);
           case '/api/v1/reports/dashboard':
             return dashboardOk();
+          // The overview redesign (FEAT-DASH-01, 2026-12-10) reads the permitted side sections.
+          case '/api/v1/cod-ledger/dashboard':
+            return codOk();
+          case '/api/v1/shipments':
+            return shipmentsOk();
           case '/api/v1/reports/carrier-performance':
             return reportOk([]);
           case '/api/v1/users':
