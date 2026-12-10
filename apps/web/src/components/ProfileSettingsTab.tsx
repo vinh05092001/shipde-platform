@@ -807,7 +807,11 @@ export const ProfileSettingsTab: React.FC<{
         <SectionCard
           icon={Globe}
           title="Khu vực và vận hành"
-          description="Chọn ngôn ngữ, múi giờ và kho lấy hàng mặc định."
+          description={
+            platformAdmin
+              ? 'Chọn ngôn ngữ và múi giờ.'
+              : 'Chọn ngôn ngữ, múi giờ và kho lấy hàng mặc định.'
+          }
         >
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             {/* Ngôn ngữ */}
