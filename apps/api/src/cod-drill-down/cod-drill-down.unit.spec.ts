@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { Prisma } from '@prisma/client';
 import { CanonicalApiException } from '../auth/auth.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
@@ -94,10 +95,10 @@ test('AC-REP-01-04 an undecodable shipment id becomes the fixed unknown id', () 
   assert.equal(rewriteDrillDownPath('/api/v1/cod-ledger?page=%FF'), '/api/v1/cod-ledger?page=%FF');
 });
 
-type Calls = { shipment: unknown[]; rows: unknown[] };
+type Calls = { shipment: unknown[]; rows: unknown[]; promoted: unknown[][] };
 
 function service(opts: { role?: string; perms?: string[]; shipment?: object | null }) {
-  const calls: Calls = { shipment: [], rows: [] };
+  const calls: Calls = { shipment: [], rows: [], promoted: [] };
   const future = new Date(Date.now() + 3_600_000);
   const tx = {
     deviceSession: {
@@ -126,6 +127,10 @@ function service(opts: { role?: string; perms?: string[]; shipment?: object | nu
             }
           : opts.shipment;
       },
+    },
+    $queryRaw: async (_strings: TemplateStringsArray, source: Prisma.Sql) => {
+      calls.promoted.push(source.values);
+      return []; // No promoted report; exercise the legacy exact/fuzzy evidence path.
     },
     statementRow: {
       groupBy: async (args: { by: string[] }) =>
@@ -178,6 +183,7 @@ test('AC-REP-01-01 the drill-down summary is the ledger line of the counted rows
   );
   assert.equal(out.rule.excluded_row_count, 1);
   assert.equal(out.source_rows_truncated, false);
+  assert.deepEqual(calls.promoted, [['m', [SHIPMENT]]]);
   // Tenant and ledger filters on the shipment; statement rows only from this shop's statements.
   assert.deepEqual((calls.shipment[0] as { where: { AND: unknown[] } }).where.AND[0], {
     id: SHIPMENT,
