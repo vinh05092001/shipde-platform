@@ -23,6 +23,7 @@ import { StatusBadge, shipmentStatusTone } from '@/components/ui/StatusBadge';
 import { CARRIER_LABEL, STATUS_LABEL } from '@/features/tracking/labels';
 import { formatVietnamTime } from '@/features/tracking/timestamp';
 import { formatCount } from './labels';
+import { OrdersTremorBarChart } from './OrdersTremorBarChart';
 import { type ChartDay, maskRecipient, type TodoItem, type TodoKey, type TodoTone } from './todo';
 import type { Extra } from './useDashboardExtras';
 
@@ -178,7 +179,6 @@ function AllClear() {
  */
 export function OrdersChart({ days, className }: { days: ChartDay[]; className?: string }) {
   const total = days.reduce((sum, d) => sum + d.count, 0);
-  const max = Math.max(...days.map((d) => d.count), 1);
   return (
     <SectionCard
       title="Đơn 7 ngày qua"
@@ -200,37 +200,17 @@ export function OrdersChart({ days, className }: { days: ChartDay[]; className?:
         </p>
       ) : (
         <figure className="m-0">
-          <div
-            aria-hidden="true"
-            className="flex h-56 items-end gap-1.5 border-b border-(--border-strong) sm:gap-2.5"
-          >
+          <OrdersTremorBarChart days={days} />
+          <div aria-hidden="true" className="mt-1.5 grid grid-cols-7">
             {days.map((d) => (
-              <div
+              <span
                 key={d.date}
-                className="group relative flex h-full min-w-0 flex-1 flex-col items-center justify-end"
+                className={`min-w-0 text-center text-meta leading-tight ${d.today ? 'font-semibold text-(--primary)' : 'text-(--text-muted)'}`}
                 title={`${d.label} ${d.dayMonth}: ${formatCount(d.count)} đơn`}
                 data-testid={`role-dashboard-bar-${d.date}`}
                 data-today={d.today ? 'true' : undefined}
               >
-                <span
-                  className={`mb-1 max-w-full truncate text-meta font-semibold tabular-nums ${d.today ? 'text-(--text-primary)' : 'text-(--text-secondary) opacity-0 transition-opacity duration-(--motion-fast) group-hover:opacity-100'}`}
-                >
-                  {formatCount(d.count)}
-                </span>
-                <span
-                  className={`w-full max-w-12 rounded-t ${d.today ? 'bg-(--brand-500)' : 'bg-teal-600 group-hover:bg-teal-700'} ${d.count === 0 ? 'opacity-40' : ''}`}
-                  style={{ height: d.count === 0 ? 2 : `${Math.max((d.count / max) * 100, 3)}%` }}
-                />
-              </div>
-            ))}
-          </div>
-          <div aria-hidden="true" className="mt-1.5 flex gap-1.5 sm:gap-2.5">
-            {days.map((d) => (
-              <span
-                key={d.date}
-                className={`flex-1 text-center text-meta leading-tight ${d.today ? 'font-semibold text-(--primary)' : 'text-(--text-muted)'}`}
-              >
-                <span className="block whitespace-nowrap">
+                <span className="block truncate">
                   {d.today ? (
                     <>
                       <span className="hidden sm:inline">Hôm nay</span>
@@ -241,7 +221,7 @@ export function OrdersChart({ days, className }: { days: ChartDay[]; className?:
                   )}
                 </span>
                 {/* Below 360px seven dates no longer fit; the weekday stays and the table keeps the date. */}
-                <span className="block whitespace-nowrap tabular-nums max-[359px]:hidden">
+                <span className="block truncate tabular-nums max-[359px]:hidden">
                   {d.dayMonth}
                 </span>
               </span>

@@ -105,9 +105,18 @@ test('AC-DASH-01-07: owner view shows one header row, four linked KPI tiles, the
     'data-today',
     'true'
   );
-  await expect(
-    page.getByRole('table', { name: 'Số đơn tạo mỗi ngày trong 7 ngày qua' })
-  ).toHaveCount(1);
+  const chart = page.getByTestId('role-dashboard-chart');
+  await expect(chart.locator('g[data-order-bar]')).toHaveCount(7);
+  const today = chart.locator('g[data-order-bar="2026-12-05"]');
+  await expect(today.locator('rect')).toHaveAttribute('fill', 'var(--primary)');
+  await expect(today.locator('text')).toHaveText('14');
+  await expect(chart.locator('g[data-order-bar="2026-12-04"] rect')).toHaveAttribute(
+    'fill',
+    'var(--status-info-text)'
+  );
+  const values = page.getByRole('table', { name: 'Số đơn tạo mỗi ngày trong 7 ngày qua' });
+  await expect(values).toHaveCount(1);
+  await expect(values.getByRole('row')).toHaveCount(8);
 
   // D22: the five newest shipments, recipients as initials
   const shipments = page.getByTestId('role-dashboard-shipments');

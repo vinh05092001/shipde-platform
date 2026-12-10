@@ -306,6 +306,16 @@ for (const viewport of VIEWPORTS) {
       await expect(page.getByTestId('role-dashboard-todo-overdue')).toBeVisible();
       await expect(page.getByTestId('role-dashboard-todo-cod')).toBeVisible();
       await expect(page.locator('[data-testid^="role-dashboard-bar-"]')).toHaveCount(7);
+      const plot = page.getByTestId('role-dashboard-chart');
+      await expect(plot.locator('g[data-order-bar]')).toHaveCount(7);
+      await expect(plot.locator('g[data-order-bar="2026-12-05"] rect')).toHaveCSS(
+        'fill',
+        'rgb(194, 56, 7)'
+      );
+      await expect(plot.locator('g[data-order-bar="2026-12-04"] rect')).toHaveCSS(
+        'fill',
+        'rgb(15, 118, 110)'
+      );
       await expect(page.getByTestId('role-dashboard-shipments')).toContainText('GHN8823410VN');
       await expect(page.getByTestId('role-dashboard-exceptions-drill-down')).toHaveCount(0);
       const overview = info.outputPath(`dashboard-overview-${size}.png`);
