@@ -127,6 +127,7 @@ async function runTest() {
     forbiddenHtml.includes('Liên hệ chủ cửa hàng để được cấp quyền quản lý nhân viên.'),
     'Forbidden state must explain iam:manage_users requirement'
   );
+  assert.ok(!forbiddenHtml.includes('iam:manage_users'), 'Do not expose the internal permission');
   assert.ok(
     !forbiddenHtml.includes('data-testid="users-table"'),
     'Forbidden state must NOT render users data table'
@@ -194,6 +195,10 @@ async function runTest() {
       readyHtml.includes('Tất cả tài khoản'),
     'Ready state table must render wildcard indicators for Owner'
   );
+  const restrictedRow = readyHtml.match(
+    /<tr\b[^>]*data-testid="user-row-usr_02"[^>]*>.*?<\/tr>/s
+  )?.[0];
+  assert.ok(restrictedRow, 'Ready state table must render the restricted user');
   assert.ok(
     readyHtml.includes('2 chi nhánh') &&
       readyHtml.includes('1 kho') &&

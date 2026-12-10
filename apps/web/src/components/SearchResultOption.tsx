@@ -50,6 +50,14 @@ function lookup(labels: Record<string, string>, value: unknown) {
   return typeof value === 'string' && Object.hasOwn(labels, value) ? labels[value] : undefined;
 }
 
+function businessCode(value: unknown, internalId: string): string {
+  return typeof value === 'string' &&
+    value !== internalId &&
+    !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(value)
+    ? value
+    : '';
+}
+
 function isClaim(item: SearchResultItem) {
   return (
     item.type === 'CASE' &&
@@ -78,8 +86,10 @@ function displayResult(item: SearchResultItem) {
       return {
         icon: Truck,
         title: 'Vận đơn',
-        detail: `Đơn gốc: ${meta?.order_code ?? 'Chưa có'}`,
-        carrier: lookup(CARRIER_LABEL, meta?.carrier_code) ?? String(meta?.carrier_code ?? ''),
+        detail: `Đơn gốc: ${businessCode(meta?.order_code, item.id) || 'Chưa có'}`,
+        carrier:
+          lookup(CARRIER_LABEL, meta?.carrier_code) ??
+          (meta?.carrier_code ? 'Hãng vận chuyển khác' : ''),
         label: lookup(SHIPMENT_STATUS_LABEL, item.status),
       };
     case 'BATCH': {
@@ -227,7 +237,7 @@ export function SearchResultOption({
             className={`rounded-full! ${tone === 'info' ? 'bg-teal-50! text-teal-800! border-teal-200!' : ''}`}
           />
         ) : (
-          <span className="font-mono text-xs text-(--text-muted)">{item.status}</span>
+          <span className="text-xs text-(--text-muted)">Chưa rõ trạng thái</span>
         )}
       </span>
       <span

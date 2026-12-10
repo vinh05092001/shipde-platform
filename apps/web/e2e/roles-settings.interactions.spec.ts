@@ -176,7 +176,9 @@ test('loads roles and permissions catalog, filters roles, and passes axe WCAG 2.
   const matrix = page.getByTestId('role-permission-matrix');
   await expect(matrix.getByRole('columnheader', { name: 'Chủ Shop' })).toBeVisible();
   await expect(matrix.getByRole('columnheader', { name: 'Nhân viên kiểm hàng' })).toBeVisible();
-  await expect(matrix.getByRole('columnheader', { name: 'SHIPMENTS · 1' })).toBeVisible();
+  await expect(matrix.getByRole('columnheader', { name: 'Vận đơn · 1' })).toBeVisible();
+  await expect(matrix.getByRole('columnheader', { name: 'Đơn hàng · 1' })).toBeVisible();
+  await expect(matrix).not.toContainText(/SHIPMENTS|ORDERS/);
   await expect(
     matrix.getByRole('checkbox', { name: 'Chủ Shop: Tạo đơn vận chuyển' })
   ).toBeChecked();

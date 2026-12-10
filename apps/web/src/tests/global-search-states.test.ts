@@ -278,6 +278,7 @@ async function runGlobalSearchTestSuite() {
   for (const [status, label] of [
     ['UNDER_REVIEW', 'Đang xem xét'],
     ['PENDING_REVIEW', 'Chờ duyệt'],
+    ['UNKNOWN_BATCH_STATUS', 'Chưa rõ trạng thái'],
   ]) {
     const batch = mockItems[2];
     const markup = renderToStaticMarkup(

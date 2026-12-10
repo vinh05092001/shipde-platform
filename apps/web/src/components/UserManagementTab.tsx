@@ -40,9 +40,9 @@ import {
   MAX_SEARCH_LENGTH,
   ROLE_FILTER_OPTIONS,
   STATUS_FILTER_OPTIONS,
+  USER_ROLE_LABELS,
   hasActiveUserFilters,
   isSearchTooLong,
-  userRoleLabel,
   type UserRoleFilter,
 } from '@/features/user-list/user-list-query';
 import { SavedViews } from '@/features/saved-list-views/SavedViews';
@@ -181,12 +181,20 @@ export function shouldDisplayInvitationsEmptyState(params: {
   return !params.error && !params.loading && params.itemCount === 0;
 }
 
-// User with Store Scoping & Custom Overrides
+function displayUserRole(role?: string | null, customRoleName?: string | null): string {
+  if (customRoleName?.trim()) return customRoleName.trim();
+  if (role === 'PLATFORM_ADMIN') return 'Quản trị viên nền tảng';
+  if (role === 'OWNER') return 'Chủ cửa hàng';
+  return role && Object.hasOwn(USER_ROLE_LABELS, role) ? USER_ROLE_LABELS[role] : 'Người dùng';
+}
+
+function scopeCount(scopes: string[], noun: string): string {
+  if (scopes.includes('*')) return `Tất cả ${noun}`;
+  return scopes.length ? `${new Set(scopes).size} ${noun}` : 'Không gán phạm vi';
+}
+
 export function formatStoreScopeLabel(storeScopes?: string[] | null): string {
-  if (storeScopes && storeScopes.length > 0) {
-    return storeScopes.join(', ');
-  }
-  return 'không gán phạm vi';
+  return scopeCount(storeScopes ?? [], 'chi nhánh');
 }
 
 export function isInvitationResendable(status: string, consumedAt?: string | null): boolean {
@@ -1327,7 +1335,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                         activeOwnersCount <= 1;
 
                       const normalizedStatus = (u.status || 'ACTIVE').toUpperCase();
-                      const roleLabel = userRoleLabel(String(u.role), u.custom_role?.name);
+                      const roleLabel = displayUserRole(u.role, u.custom_role?.name);
 
                       const cells = {
                         identity: (
@@ -1779,7 +1787,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                                 Ngày tạo {USER_COLUMN_DATE.format(new Date(inv.created_at))}
                               </div>
                             </td>
-                            <td className="px-3 py-3">{userRoleLabel(inv.role)}</td>
+                            <td className="px-3 py-3">{displayUserRole(inv.role)}</td>
                             <td className="px-3 py-3">
                               <div>Chi nhánh · {scopeSummary(inv.store_scopes, 'chi nhánh')}</div>
                               <div>Kho · {scopeSummary(inv.warehouse_scopes, 'kho')}</div>
@@ -1963,7 +1971,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                       id="staff-edit-role"
                       type="text"
                       readOnly
-                      value={userRoleLabel(String(editingUser.role ?? ''))}
+                      value={displayUserRole(editingUser.role)}
                       className="modern-input w-full text-xs font-semibold bg-slate-50 text-slate-600"
                       data-testid="edit-role-readonly"
                     />

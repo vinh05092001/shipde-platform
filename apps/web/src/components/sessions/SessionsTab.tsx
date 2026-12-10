@@ -144,7 +144,7 @@ export async function executeFetchSessions(options: {
     if (!res.ok) {
       const errJson = await res.json().catch(() => null);
       if (errJson?.error?.code === 'VALIDATION_ERROR') {
-        options.setValidationMessage('Không thể đọc danh sách phiên. Vui lòng tải lại.');
+        options.setValidationMessage('Thông tin lọc phiên không hợp lệ. Hãy kiểm tra và thử lại.');
         options.setFetchState('validation');
         return { executed: true, success: false, error: 'VALIDATION_ERROR' };
       }

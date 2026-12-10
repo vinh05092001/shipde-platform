@@ -1,6 +1,15 @@
 import React from 'react';
 import type { PermissionItem, RoleItem } from '@shipde/contracts';
 
+const categoryLabels = new Map([
+  ['IAM', 'Tài khoản và phân quyền'],
+  ['ORDERS', 'Đơn hàng'],
+  ['SHIPMENTS', 'Vận đơn'],
+  ['RECONCILIATION', 'Đối soát'],
+  ['CLAIMS', 'Khiếu nại'],
+  ['AUDIT', 'Nhật ký kiểm toán'],
+]);
+
 interface Props {
   roles: RoleItem[];
   permissions: PermissionItem[];
@@ -62,16 +71,16 @@ export function RolePermissionMatrix({ roles, permissions, categories }: Props) 
                 <th
                   scope="colgroup"
                   colSpan={roles.length + 1}
-                  className="sticky top-11 z-10 border-b border-slate-200 bg-white px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-orange-800"
+                  className="sticky top-11 z-10 border-b border-slate-200 bg-white px-3 py-2 text-left text-xs font-semibold text-(--text-secondary)"
                 >
-                  {category} · {items.length}
+                  {categoryLabels.get(category) ?? 'Nhóm quyền khác'} · {items.length}
                 </th>
               </tr>
               {items.map((perm) => (
                 <tr key={perm.code} className="hover:bg-slate-50">
                   <th
                     scope="row"
-                    title={perm.description ?? perm.code}
+                    title={perm.description || undefined}
                     className="sticky left-0 z-0 border-b border-slate-100 bg-white px-3 py-2 text-left font-medium text-slate-800"
                   >
                     {perm.name}
