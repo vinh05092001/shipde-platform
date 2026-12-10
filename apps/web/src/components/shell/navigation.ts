@@ -28,6 +28,7 @@ import {
   ClipboardList,
 } from 'lucide-react';
 import type { ShopCapabilityId } from '@shipde/contracts';
+import { legacyDestination } from './legacy-destination';
 
 /**
  * QA 09/12 (P2): some APIs need more than the permission. `NavigationContext` carries the /me
@@ -733,26 +734,175 @@ export interface Crumb {
   label: string;
   href?: string;
 }
+
+// Menu entries supply both the wording and the only candidates for clickable parent crumbs.
+const breadcrumbTrails = new Map<string, Crumb[]>();
+for (const { href, label } of getAccountTargets('OWNER')) {
+  breadcrumbTrails.set(href, [{ label: 'Tài khoản' }, { label }]);
+}
+for (const { href, group, label } of targets) {
+  breadcrumbTrails.set(href, [...(group === label ? [] : [{ label: group }]), { label, href }]);
+}
+
+function addBreadcrumbPages(parent: string, pages: Record<string, string>) {
+  const trail = parent.startsWith('/') ? breadcrumbTrails.get(parent) : [{ label: parent }];
+  if (!trail) throw new Error(`Missing breadcrumb parent: ${parent}`);
+  for (const [path, label] of Object.entries(pages)) {
+    breadcrumbTrails.set(path, [...trail, { label }]);
+  }
+}
+
+// Canonical pages that also have a legacy console destination.
+for (const [path, menuHref] of [
+  ['/settings/carriers', '/?view=settings&section=integrations'],
+  ['/returns', '/?view=returns'],
+  ['/reconciliation', '/?view=reconciliation'],
+]) {
+  const trail = breadcrumbTrails.get(menuHref);
+  if (trail) breadcrumbTrails.set(path, trail);
+}
+
+addBreadcrumbPages('Tài khoản', {
+  '/forgot-password': 'Quên mật khẩu',
+  '/reset-password': 'Đặt lại mật khẩu',
+  '/register': 'Đăng ký cửa hàng',
+  '/invite/accept': 'Nhận lời mời',
+});
+addBreadcrumbPages('Hệ thống', { '/paseo': 'Trạng thái bộ điều phối Paseo' });
+addBreadcrumbPages('Quản trị Ship Dễ', {
+  '/admin/tracking-reconciliation': 'Đối soát vận trình theo cửa hàng',
+  '/admin/tracking-status-mappings': 'Quản trị ánh xạ trạng thái hãng vận chuyển',
+});
+addBreadcrumbPages('/admin/catalog', { '/admin/catalog/drafts': 'Bản nháp danh mục hãng' });
+addBreadcrumbPages('/admin/shops', {
+  '/admin/shops/new': 'Tạo cửa hàng',
+  '/admin/shops/*/audit-logs': 'Nhật ký kiểm toán hỗ trợ theo cửa hàng',
+  '/admin/shops/*/entitlements': 'Quyền dùng',
+  '/admin/shops/*/lifecycle': 'Trạng thái hoạt động',
+  '/admin/shops/*/security': 'Bảo mật cửa hàng',
+});
+addBreadcrumbPages('Khiếu nại', {
+  '/claims/cases/*': 'Hồ sơ khiếu nại',
+  '/claims/deadline': 'Tính hạn nộp khiếu nại & chứng từ bắt buộc',
+});
+addBreadcrumbPages('/exceptions', {
+  '/exceptions/*/assignment': 'Phân công xử lý sự cố giao hàng',
+  '/exceptions/*/redelivery': 'Yêu cầu giao lại đơn ngoại lệ',
+});
+addBreadcrumbPages('/pickups', {
+  '/pickups/new': 'Tạo yêu cầu lấy hàng',
+  '/pickups/*/handover': 'Bàn giao lấy hàng',
+});
+addBreadcrumbPages('Đối soát', {
+  '/reconciliation/audit-runs': 'Lần chạy kiểm toán bất biến',
+  '/reconciliation/bank-allocations': 'Phân bổ sao kê ngân hàng',
+  '/reconciliation/bank-reference-matches': 'Ghép tham chiếu ngân hàng',
+  '/reconciliation/findings/*': 'Hồ sơ phát hiện đối soát',
+  '/reconciliation/findings/*/recoveries': 'Các đợt thu hồi bồi thường từ hãng vận chuyển',
+  '/reconciliation/imports/*/cod-findings': 'Sai lệch COD của bảng kê hãng',
+  '/reconciliation/imports/*/duplicate-deductions': 'Khấu trừ trùng của bảng kê hãng',
+  '/reconciliation/imports/*/late-delivery': 'Kiểm tra giao trễ của bảng kê hãng',
+  '/reconciliation/imports/*/match-queue': 'Hàng đợi khớp thủ công',
+  '/reconciliation/imports/*/processing-statuses': 'Trạng thái xử lý của bảng kê hãng',
+  '/reconciliation/imports/*/waybill-matches': 'Khớp vận đơn của bảng kê hãng',
+  '/reconciliation/imports/*/weight-findings': 'Nghi vấn cân nặng của bảng kê hãng',
+  '/reconciliation/statements/*': 'Tệp đính kèm bảng kê',
+});
+addBreadcrumbPages('/reconciliation/bank-statements', {
+  '/reconciliation/bank-statements/*/match-suggestions':
+    'Gợi ý ghép tiền ngân hàng với bảng kê đối soát',
+});
+addBreadcrumbPages('/reconciliation/cod-ledger', {
+  '/reconciliation/cod-ledger/*/drill-down': 'Chi tiết COD theo vận đơn',
+});
+addBreadcrumbPages('/reconciliation/rates', {
+  '/reconciliation/rates/claims': 'Chính sách khiếu nại',
+  '/reconciliation/rates/documents': 'Tài liệu hợp đồng cước vận chuyển',
+  '/reconciliation/rates/effective': 'Tra cứu phiên bản bảng giá hiệu lực',
+  '/reconciliation/rates/settlement': 'Chính sách đối soát',
+  '/reconciliation/rates/simulator': 'Mô phỏng cước',
+  '/reconciliation/rates/versions': 'Biểu giá',
+});
+addBreadcrumbPages('/reconciliation/rates/claims', {
+  '/reconciliation/rates/claims/*/review': 'Xét duyệt phiên bản chính sách khiếu nại',
+  '/reconciliation/rates/claims/effective': 'Tra cứu chính sách khiếu nại hiệu lực',
+});
+addBreadcrumbPages('/reconciliation/rates/documents', {
+  '/reconciliation/rates/documents/*': 'Chi tiết',
+});
+addBreadcrumbPages('/reconciliation/rates/versions', {
+  '/reconciliation/rates/versions/new': 'Soạn biểu giá hợp đồng có cấu trúc',
+  '/reconciliation/rates/versions/*/examples': 'Ví dụ kiểm thử biểu giá hợp đồng',
+});
+addBreadcrumbPages('/returns', {
+  '/returns/*/custody': 'Chuỗi lưu giữ hàng hoàn',
+  '/returns/*/direct-evidence': 'Bằng chứng trực tiếp khi nhận hàng hoàn',
+  '/returns/scans/*/condition': 'Biên bản kiểm tra tình trạng kiện hoàn',
+});
+addBreadcrumbPages('/settings/carriers', {
+  '/settings/carriers/capabilities': 'Năng lực và bằng chứng theo tài khoản hãng',
+});
+addBreadcrumbPages('Đơn hàng', {
+  '/shipments': 'Vận đơn',
+  '/shipment-drafts/bulk-create': 'Gửi tạo vận đơn hàng loạt',
+  '/shipment-drafts/*': 'Bản nháp vận đơn',
+  '/shipment-drafts/*/waybill-link': 'Liên kết vận đơn đã tạo',
+  '/shipping-options/compare': 'So sánh báo giá vận chuyển trực tiếp',
+  '/shipping-options/quote-snapshots/*': 'Chi tiết báo giá',
+  '/shipping-options/serviceability': 'Kiểm tra khả năng phục vụ hãng vận chuyển',
+  '/recipient-tracking/*': 'Theo dõi đơn',
+});
+addBreadcrumbPages('/shipments', {
+  '/shipments/*/cancel': 'Hủy vận đơn',
+  '/shipments/*/carrier-switch': 'Đổi hãng vận chuyển',
+  '/shipments/*/exception-detection': 'Rà soát ngoại lệ vận đơn',
+  '/shipments/*/expected-fee': 'Cước dự kiến',
+  '/shipments/*/fee-discrepancies': 'Sai lệch cước',
+  '/shipments/*/findings': 'Phát hiện đối soát của vận đơn',
+  '/shipments/*/label': 'In nhãn vận đơn',
+  '/shipments/*/tracking': 'Hành trình vận đơn',
+  '/shipments/drafts/*/recovery': 'Khôi phục bản nháp vận đơn',
+});
+
+// A wildcard matches one identifier segment. Its value never becomes display text.
+const detailTrails = [...breadcrumbTrails]
+  .filter(([path]) => path.includes('*'))
+  .map(([path, trail]) => ({
+    pattern: new RegExp('^' + path.replaceAll('*', '[^/]+') + '$'),
+    trail,
+  }));
+
+function breadcrumbHref(pathname: string, query: string) {
+  const href = currentHref(pathname, query);
+  if (pathname !== '/' || breadcrumbTrails.has(href)) return href;
+  const params = new URLSearchParams(query);
+  const view = params.get('view') || 'dashboard';
+  return legacyDestination(view, params)?.split('?')[0] ?? '/?view=' + view;
+}
+
 export function deriveBreadcrumbs(
   pathname: string,
   query: string,
   permitted: NavTarget[]
 ): Crumb[] {
-  const href = currentHref(pathname, query);
-  const target =
-    permitted.find((t) => t.href === href) ??
-    permitted
-      .filter((t) => !t.href.includes('?') && pathname.startsWith(t.href + '/'))
+  const href = breadcrumbHref(pathname, query);
+  let trail =
+    breadcrumbTrails.get(href) ?? detailTrails.find(({ pattern }) => pattern.test(pathname))?.trail;
+  if (!trail) {
+    const parent = targets
+      .filter((target) => pathname.startsWith(target.href + '/'))
       .sort((a, b) => b.href.length - a.href.length)[0];
-  const personal = personalTargets.find((t) => t.href === pathname);
-  if (!target)
-    return [{ label: 'Ship Dễ', href: '/' }, { label: personal?.label ?? 'Trang hiện tại' }];
+    trail = parent
+      ? [...(breadcrumbTrails.get(parent.href) ?? []), { label: 'Chi tiết' }]
+      : [{ label: 'Không tìm thấy trang' }];
+  }
   return [
     { label: 'Ship Dễ', href: '/' },
-    // A target named like its group ("Tổng quan" › "Tổng quan") shows one crumb, not two.
-    ...(target.group !== target.label ? [{ label: target.group }] : []),
-    { label: target.label, ...(target.href !== href ? { href: target.href } : {}) },
-    ...(target.href !== href ? [{ label: 'Chi tiết' }] : []),
+    ...trail.map((crumb, index) =>
+      index < trail.length - 1 && permitted.some((target) => target.href === crumb.href)
+        ? crumb
+        : { label: crumb.label }
+    ),
   ];
 }
 

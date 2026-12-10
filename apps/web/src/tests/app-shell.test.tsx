@@ -62,7 +62,7 @@ assert.deepEqual(
 assert.equal(deriveBreadcrumbs('/', 'view=returns', targets).at(-1)?.label, 'Quản lý nhập hoàn');
 assert.equal(
   deriveBreadcrumbs('/settings/branches-old', '', targets).at(-1)?.label,
-  'Trang hiện tại'
+  'Không tìm thấy trang'
 );
 assert(renderToStaticMarkup(<ShellBreadcrumbs crumbs={crumbs} />).includes('aria-current="page"'));
 const importsHref = '/settings/imports';

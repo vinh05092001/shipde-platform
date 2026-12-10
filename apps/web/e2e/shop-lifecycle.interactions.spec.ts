@@ -286,7 +286,7 @@ for (const [state, title] of [
     const banner = page.getByRole('status', { name: 'Trạng thái cửa hàng' });
     await expect(banner).toContainText(title);
     await expect(banner).toContainText('Liên hệ CSKH Ship Dễ');
-    await expect(page.getByText('Vận đơn')).toBeVisible();
+    await expect(page.locator('#shell-content').getByText('Vận đơn')).toBeVisible();
     expect(problems).toEqual([]);
   });
 }
@@ -295,7 +295,7 @@ test('AC-ADM-05-07 an ACTIVE shop has no banner; a closed-shop refusal shows the
   page,
 }) => {
   await openConsole(page, (route) => route.fulfill(profile('ACTIVE')));
-  await expect(page.getByText('Vận đơn')).toBeVisible();
+  await expect(page.locator('#shell-content').getByText('Vận đơn')).toBeVisible();
   await expect(page.getByRole('status', { name: 'Trạng thái cửa hàng' })).toHaveCount(0);
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 

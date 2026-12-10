@@ -327,3 +327,8 @@ UI QA round 2 as OPS_CSKH (finding N-2, P1) found that `/shipments`, `/?view=shi
 - Order to shipment from the order screen is FEAT-SHP-01 Slice C (D14), a separate pull request.
 
 Evidence: `navigation-routes.test.ts` (order:view alone has no shipment destination; track_exceptions opens `/tracking`; labels without it), `legacy-destination.test.ts` (`/?view=shipments&period=7d` opens `/shipments?period=7d`), `app-shell.test.tsx` (command palette finds "Danh sách đơn hàng" by unaccented "don"), preservation smoke SMOKE-SHP-01 now checks the shipments tab redirects to `/shipments`. `e2e/app-shell.spec.ts` (server suite, run by CI) expects `/?view=shipments` to open `/tracking` for a session with `shipment:track_exceptions` and the order sub-tab named "Danh sách đơn hàng". Web typecheck, 251 unit files, preservation smoke, lint, the carrier-switch, shipment-cancel and shop-lifecycle interaction specs (17 passed) and the style guard passed.
+
+## Follow-up: Vietnamese breadcrumb labels on direct visits (10/12)
+
+- Decision. Use the menu label or Vietnamese page title for every app route, including deep links opened with an empty menu. Only permitted menu destinations become parent links. For example, `/settings/carriers` reads “Ship Dễ › Cấu hình › Tài khoản hãng”.
+- Evidence. `navigation-routes.test.ts` enumerates all 134 `page.tsx` routes (92 static, 42 dynamic), rejects fallback labels and checks that record identifiers stay out of the trail. The carrier and pickup-create assertions failed before the fix and pass afterward.
