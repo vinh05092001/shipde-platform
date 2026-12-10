@@ -9349,10 +9349,9 @@ paths:
       tags: [Reconciliation]
       operationId: recordSettlementBatchBankMatch
       description: >-
-        FEAT-BAT-02. Bank dimension only: records the bank total for the batch. 0 is UNMATCHED;
-        otherwise MATCHED_FULL, RECEIVED_SHORT or RECEIVED_OVER against carrier_reported_amount_vnd,
-        whatever the carrier transfer status. The carrier status is not changed. Requires
-        reconciliation:allocate_bank_receipt.
+        FEAT-BAT-02. Records a manual observation only, not a verified receipt or allocation.
+        A stale expected_version returns 409 VERSION_CONFLICT even if the amount is unchanged.
+        Requires reconciliation:allocate_bank_receipt.
       parameters:
         - name: id
           in: path
@@ -9374,7 +9373,7 @@ paths:
               $ref: '#/components/schemas/SettlementBatchBankMatchInput'
       responses:
         '200':
-          description: Bank match recorded
+          description: Manual observation recorded
           content:
             application/json:
               schema:
@@ -21666,18 +21665,28 @@ components:
     SettlementBatchBankMatchInput:
       type: object
       additionalProperties: false
-      required: [received_amount_vnd]
+      required: [received_amount_vnd, reason, expected_version]
       properties:
         received_amount_vnd:
-          description: Integer VND the bank shows received for the batch; 0 means nothing matched.
+          description: Số nhập tay, chưa đối chiếu (integer VND).
           type: integer
           minimum: 0
           maximum: 9007199254740991
+        reason:
+          description: Reason for entering or changing the manual observation.
+          type: string
+          minLength: 1
+          maxLength: 500
+        expected_version:
+          description: Current bank_observation_version from the batch.
+          type: integer
+          minimum: 0
+          maximum: 2147483647
     SettlementBatch:
       type: object
       additionalProperties: false
       # prettier-ignore
-      required: [id, period_id, carrier_account_id, external_batch_ref, carrier_reported_amount_vnd, carrier_reported_waybill_count, carrier_transfer_status, carrier_reported_on, bank_status, bank_received_amount_vnd, created_at, updated_at]
+      required: [id, period_id, carrier_account_id, external_batch_ref, carrier_reported_amount_vnd, carrier_reported_waybill_count, carrier_transfer_status, carrier_reported_on, bank_status, bank_received_amount_vnd, bank_observed_amount_vnd, bank_observation_version, created_at, updated_at]
       properties:
         id:
           type: string
@@ -21709,9 +21718,20 @@ components:
           type: string
           enum: [NO_DATA, UNMATCHED, MATCHED_FULL, RECEIVED_SHORT, RECEIVED_OVER]
         bank_received_amount_vnd:
+          description: Sum of live bank allocations in integer VND; null when there are no links.
           type: [integer, 'null']
           minimum: 0
           maximum: 9007199254740991
+        bank_observed_amount_vnd:
+          description: Số nhập tay, chưa đối chiếu; excluded from the official bank total.
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 9007199254740991
+        bank_observation_version:
+          description: Version of the manual observation, starting at zero.
+          type: integer
+          minimum: 0
+          maximum: 2147483647
         created_at:
           type: string
           format: date-time
@@ -21761,7 +21781,7 @@ components:
     SettlementBatchPeriodTotals:
       description: >-
         FEAT-BAT-01 A2. Control totals over every batch of the period, whatever the page. A missing
-        waybill count or bank observation is counted separately, never added as 0.
+        waybill count or absence of bank allocations is counted separately.
       type: object
       additionalProperties: false
       # prettier-ignore
@@ -21784,7 +21804,7 @@ components:
           type: integer
           minimum: 0
         bank_received_amount_vnd:
-          description: Sum of the bank totals recorded for the batches, integer VND.
+          description: Sum of the batches' live bank allocations, integer VND.
           type: integer
           minimum: 0
           maximum: 9007199254740991

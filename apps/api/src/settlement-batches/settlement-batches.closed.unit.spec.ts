@@ -18,6 +18,7 @@ function serviceWith(status: string) {
   const timestamp = new Date('2026-11-07T00:00:00Z');
   const batch = {
     id: BATCH,
+    merchant_id: SHOP,
     period_id: PERIOD,
     carrier_account_id: ACC,
     external_batch_ref: 'B-7',
@@ -27,6 +28,7 @@ function serviceWith(status: string) {
     carrier_reported_on: null,
     bank_status: 'NO_DATA',
     bank_received_amount_vnd: null,
+    bank_observation_version: 0,
     created_at: timestamp,
     updated_at: timestamp,
   };
@@ -43,6 +45,7 @@ function serviceWith(status: string) {
         locks.push(sql.includes('FOR SHARE') ? 'period:share' : 'period');
         return [{ carrier_account_id: ACC, status }];
       }
+      if (sql.includes('JOIN bank_allocations')) return [];
       return [{ id: BATCH }];
     },
     settlementBatch: {
@@ -82,7 +85,13 @@ test('AC-BAT-03-07 every batch writer refuses a CLOSED period with 409 PERIOD_CL
     reportTransfer: (s: SettlementBatchesService) =>
       s.reportTransfer(actor, PERIOD, BATCH, day, 'c'),
     recordBankMatch: (s: SettlementBatchesService) =>
-      s.recordBankMatch(actor, PERIOD, BATCH, 5, 'c'),
+      s.recordBankMatch(
+        actor,
+        PERIOD,
+        BATCH,
+        { received_amount_vnd: 5, reason: 'fixture', expected_version: 0 },
+        'c'
+      ),
   };
   for (const [name, write] of Object.entries(writers)) {
     const { service, writes, locks } = serviceWith('CLOSED');

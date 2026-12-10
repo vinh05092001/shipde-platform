@@ -182,3 +182,12 @@ Review record:
 ## Residual limitations
 
 Slice A1b leaves the batch list's read scope to FEAT-BAT-01 Slice A2 (D13, `feat/feat-bat-01-a2`); until it merges, a scoped accountant can still list batches of an ungranted account's period. FEAT-BAT-01 A1 is merged. No CLOSED period exists yet (FEAT-BAT-03), so the 409 PERIOD_CLOSED branch is not exercised. The bank total is entered per batch until bank allocations (FEAT-BNK-03) supply it. Batches cannot be edited or deleted. Slice B is stacked on `feat/feat-bat-01-b` and cannot merge before it; the screen does not read the actor's permissions, so an action the role lacks is offered and answered with the fixed 403 text. The HTTP + PostgreSQL suite and the migration were not executed locally.
+
+### 2026-12-10 · Nguồn tiền ngân hàng chính thức
+
+Tổng nhận của lô/kỳ và trạng thái ngân hàng lấy từ phân bổ còn hiệu lực theo cửa hàng,
+tài khoản hãng và mã lô; đảo phân bổ loại khoản đó khỏi tổng. Số đã nhập trước đây
+và số mới đều là **Số nhập tay, chưa đối chiếu**, không ảnh hưởng tổng hay trạng thái.
+Endpoint ghi ngân hàng giữ đường dẫn và tên trường số tiền; bắt buộc gửi lý do và
+`expected_version` lấy từ `bank_observation_version`. Sai phiên bản trả 409;
+thay đổi số tiền và nhật ký chứa số cũ/mới cùng lý do được ghi trong một giao dịch.
