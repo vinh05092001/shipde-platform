@@ -167,3 +167,7 @@ Until A2 merges no version is seeded, so production resolves every status `UNMAP
 ## Field error verification
 
 On `/admin/tracking-status-mappings`, a rejected publish now marks the field it names `aria-invalid`, ties it to the message through `aria-describedby` (the message keeps `role="alert"`) and moves focus there. A missing canonical status marks that row's select. Other client checks mark the version, source, evidence, effective time or raw status field. The lookup form does the same for an empty raw status. Editing the field clears the mark. Nothing is sent. `apps/web/e2e/tracking-status-mappings.interactions.spec.ts` covers an empty publish, a missing version and an empty lookup. Validation rules and messages are unchanged. Typecheck and targeted lint and format passed.
+
+### Theo dõi thiết kế màn hình ánh xạ
+- Đồng bộ hàng đợi, bộ lọc và trạng thái; dùng thẻ xếp dọc trên điện thoại.
+- Giữ nguyên mã gốc làm dữ liệu đối chiếu, quyền phát hành và thao tác tra cứu chỉ đọc.
