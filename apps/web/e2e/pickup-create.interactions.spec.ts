@@ -192,11 +192,11 @@ test('AC-15: a lost answer and the remount after a 401 resend the same key; a ne
   await expect(page.getByTestId('pickup-create-date')).toHaveValue('2026-12-05');
   await page.getByTestId('pickup-create-submit').click();
   const replay = page.getByTestId('pickup-created');
-  const reference = replay.getByText('corr-replay', { exact: true });
-  await expect(reference).toBeAttached();
-  await expect(reference).toBeHidden();
+  const replayReference = replay.getByText('corr-replay', { exact: true });
+  await expect(replayReference).toBeAttached();
+  await expect(replayReference).toBeHidden();
   await replay.getByText('Chi tiết kỹ thuật', { exact: true }).click();
-  await expect(reference).toBeVisible();
+  await expect(replayReference).toBeVisible();
   expect(posts).toHaveLength(3);
   expect(posts[1]).toEqual(posts[0]);
   expect(posts[2]).toEqual(posts[0]);
