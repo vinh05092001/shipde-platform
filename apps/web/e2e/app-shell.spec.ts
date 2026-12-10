@@ -155,7 +155,7 @@ test('explicit logout revokes only the current session and clears browser authen
     await route.fulfill({ json: { session_id: currentSessionId, status: 'REVOKED' } });
   });
   await page.goto('/');
-  await page.locator('summary').click();
+  await page.locator('summary[title="Menu tài khoản"]').click();
   await page.getByRole('button', { name: 'Đăng xuất', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Đang đăng xuất' })).toBeDisabled();
   await expect.poll(() => revoked).toEqual([currentSessionId]);
@@ -173,7 +173,7 @@ test('explicit logout clears browser authentication when server revocation canno
   await page.route('**/api/v1/sessions', (route) => route.fulfill({ json: sessionList }));
   await page.route('**/api/v1/sessions/*', (route) => route.abort('failed'));
   await page.goto('/');
-  await page.locator('summary').click();
+  await page.locator('summary[title="Menu tài khoản"]').click();
   await page.getByRole('button', { name: 'Đăng xuất', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Đăng nhập', exact: true })).toBeVisible();
   const notice = page.getByRole('alert').filter({
@@ -205,7 +205,7 @@ test('explicit logout cannot revoke or clear a replacement login while session l
     return route.abort();
   });
   await page.goto('/');
-  await page.locator('summary').click();
+  await page.locator('summary[title="Menu tài khoản"]').click();
   const lookup = page.waitForRequest('**/api/v1/sessions');
   await page.getByRole('button', { name: 'Đăng xuất', exact: true }).click();
   await lookup;
@@ -599,7 +599,7 @@ test('desktop navigation, palette keyboard controls, focus return and persisted 
   await expect(palette).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(trigger).toBeFocused();
-  await page.locator('summary').click();
+  await page.locator('summary[title="Menu tài khoản"]').click();
   await expect(page.getByRole('link', { name: 'Hồ sơ cá nhân', exact: true })).toBeVisible();
   await screenshot(page, info, 'user-menu');
   await page.keyboard.press('Escape');
@@ -680,7 +680,7 @@ test('loading, zero-permission and forbidden shells retain recovery', async ({ p
   );
   await screenshot(page, info, 'shell-empty');
   // Empty roles still retain the personal menu, logout and existing page content.
-  await page.locator('summary').click();
+  await page.locator('summary[title="Menu tài khoản"]').click();
   await expect(page.getByRole('button', { name: 'Đăng xuất', exact: true })).toBeVisible();
 });
 
@@ -713,6 +713,8 @@ for (const status of [403, 503]) {
     );
     await alert.getByRole('button', { name: 'Thử lại', exact: true }).click();
     await expect(alert).toHaveCount(0);
+    // The returns desk keeps the console actions behind its header's "Thao tác khác" menu.
+    await page.getByRole('button', { name: 'Thao tác khác' }).click();
     await expect(page.getByRole('region', { name: 'Thao tác vận hành' })).toBeVisible();
     await expect(page.getByRole('combobox', { name: 'Chuyển Vai Trò Vận Hành' })).toHaveCount(0);
     await expect(
