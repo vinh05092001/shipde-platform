@@ -3,9 +3,11 @@
 import React, { Suspense, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { motion, useReducedMotion } from 'framer-motion';
+
 import {
-  AlertTriangle,
+  LayoutDashboard,
+  Ellipsis,
+  Store,
   History,
   KeyRound,
   Plus,
@@ -13,10 +15,21 @@ import {
   RefreshCw,
   Search,
   Shield,
-  ShieldAlert,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
-import { LifecycleBadge, stateOf } from '@/features/shop-lifecycle/lifecycle';
+import { LIFECYCLE_LABEL, stateOf } from '@/features/shop-lifecycle/lifecycle';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { PageHeader } from '@/components/ui/PageHeader';
+import { SectionCard } from '@/components/ui/SectionCard';
+import { StatCard } from '@/components/ui/StatCard';
+import { FilterBar } from '@/components/ui/FilterBar';
+import { StatusBadge } from '@/components/ui/StatusBadge';
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+} from '@/components/ui/dropdown-menu';
 import { setShopSearch, shopSearchFromUrl } from './search-params';
 
 export interface ShopRecord {
@@ -130,10 +143,53 @@ const STATUS_TILE: Record<ShopStatusFilter, string> = {
   closed: 'Đã đóng',
 };
 
-function statusBadge(status: string): { label: string; tone: string } {
-  if (status === 'active') return { label: 'Hoạt động', tone: 'badge-ok' };
-  if (status === 'suspended') return { label: 'Tạm khóa', tone: 'badge-warn' };
-  return { label: status, tone: 'badge-info' };
+const SHOP_TONE = { ACTIVE: 'ok', RESTRICTED: 'warn', SUSPENDED: 'risk', CLOSED: 'risk' } as const;
+
+export function ShopBadge({ lifecycle, status }: { lifecycle?: string; status: string }) {
+  const state = stateOf(lifecycle, status);
+  if (state) return <StatusBadge tone={SHOP_TONE[state]} label={LIFECYCLE_LABEL[state]} />;
+  const code = lifecycle ?? status;
+  return (
+    <div className="min-w-0">
+      <StatusBadge tone="neutral" label="Chưa xác định" />
+      {/^[a-z][a-z_0-9]{0,39}$/i.test(code) && (
+        <small className="block truncate font-mono text-(--text-muted)">{code}</small>
+      )}
+    </div>
+  );
+}
+
+const SHOP_ACTIONS = [
+  { path: 'lifecycle', label: 'Trạng thái hoạt động', icon: Power },
+  { path: 'entitlements', label: 'Quyền dùng', icon: KeyRound },
+  { path: 'security', label: 'Bảo mật', icon: Shield },
+  { path: 'audit-logs', label: 'Xem nhật ký', icon: History },
+] as const;
+
+function ShopActions({ shop }: { shop: ShopRecord }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          className="btn-secondary inline-flex size-10 items-center justify-center p-0"
+          aria-label={`Thao tác với ${shop.name}`}
+        >
+          <Ellipsis aria-hidden="true" size={18} />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        {SHOP_ACTIONS.map(({ path, label, icon: Icon }) => (
+          <DropdownMenuItem key={path} asChild>
+            <Link href={`/admin/shops/${encodeURIComponent(shop.id)}/${path}`}>
+              <Icon aria-hidden="true" />
+              {label}
+            </Link>
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
 }
 
 export function parseStatusFilter(value: string | null): ShopStatusFilter {
@@ -171,6 +227,7 @@ export interface AdminShopsViewProps {
   isLoading: boolean;
   listError: string | null;
   searchQuery: string;
+  appliedSearch?: string;
   setSearchQuery?: (q: string) => void;
   statusFilter?: ShopStatusFilter;
   setStatusFilter?: (s: ShopStatusFilter) => void;
@@ -181,25 +238,34 @@ export interface AdminShopsViewProps {
   onRefresh?: () => void;
 }
 
-export function AdminShopsForbidden() {
+export function AdminShopsForbidden({ refreshSession = false }: { refreshSession?: boolean }) {
   return (
-    <main className="flex min-h-96 items-center justify-center p-4">
-      <div
-        data-testid="state-forbidden"
-        className="modern-card w-full max-w-sm rounded-xl p-6 text-center"
-      >
-        <ShieldAlert
-          aria-hidden="true"
-          className="mx-auto mb-3 h-10 w-10 text-(--status-risk-text)"
-        />
-        <h1 className="mb-4 text-xl font-bold">Không có quyền truy cập</h1>
-        <Link
-          href="/"
-          className="btn-primary inline-flex h-10 w-full items-center justify-center rounded-lg px-4"
-        >
-          Đăng nhập
-        </Link>
-      </div>
+    <main className="console-page console-stack sm:px-6!">
+      <PageHeader
+        icon={Store}
+        title="Cửa hàng"
+        description="Quản lý cửa hàng trên nền tảng Ship Dễ."
+      />
+      <EmptyState
+        kind="forbidden"
+        testId="state-forbidden"
+        title="Không có quyền truy cập"
+        description="Đăng nhập bằng tài khoản quản trị nền tảng để quản lý cửa hàng."
+        action={
+          <Link
+            href="/"
+            className="btn-secondary"
+            onNavigate={(event) => {
+              if (refreshSession) {
+                event.preventDefault();
+                window.location.assign('/');
+              }
+            }}
+          >
+            Đăng nhập
+          </Link>
+        }
+      />
     </main>
   );
 }
@@ -213,6 +279,7 @@ export function AdminShopsView({
   isLoading,
   listError,
   searchQuery,
+  appliedSearch = searchQuery,
   setSearchQuery,
   statusFilter = 'all',
   setStatusFilter,
@@ -222,7 +289,6 @@ export function AdminShopsView({
   updatedAt = null,
   onRefresh,
 }: AdminShopsViewProps) {
-  const reduceMotion = useReducedMotion();
   const searchRef = useRef<HTMLInputElement>(null);
   // AC-ADMIN-15: signed-out or non-admin users see the forbidden state on first paint, before any skeleton.
   if (!isAuthenticated || !user || !isPlatformAdmin) return <AdminShopsForbidden />;
@@ -245,270 +311,275 @@ export function AdminShopsView({
   };
 
   return (
-    <main className="mx-auto max-w-7xl space-y-5 px-4 py-6 sm:px-6">
-      <header className="flex flex-wrap items-center gap-3">
-        <h1 className="mr-auto text-2xl font-bold tracking-tight">Cửa hàng</h1>
-        <Link href="/admin" className="btn-secondary">
-          Tổng quan nền tảng
-        </Link>
-        <label className="relative w-full sm:w-64">
-          <span className="sr-only">Tìm cửa hàng</span>
-          <Search
-            aria-hidden="true"
-            className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-(--text-muted)"
-          />
-          <input
-            ref={searchRef}
-            type="search"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery?.(e.target.value)}
-            placeholder="Tên hoặc mã"
-            className="input h-10 w-full rounded-lg pl-9 pr-3"
-          />
-        </label>
-        <select
-          aria-label="Kỳ tạo"
-          value={periodFilter}
-          onChange={(e) => setPeriodFilter?.(parsePeriodFilter(e.target.value))}
-          className="input h-10 w-auto rounded-lg px-3"
-        >
-          {Object.entries(PERIOD_FILTERS).map(([value, label]) => (
-            <option key={value} value={value}>
-              {label}
-            </option>
-          ))}
-        </select>
-        {updatedAt && (
-          <span className="text-xs text-(--text-muted)">
-            {updatedAt.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
-          </span>
-        )}
-        <button
-          type="button"
-          onClick={() => onRefresh?.()}
-          disabled={isLoading}
-          aria-label="Làm mới"
-          title="Làm mới"
-          className="btn-secondary inline-flex h-10 w-10 items-center justify-center rounded-lg p-0"
-        >
-          <RefreshCw aria-hidden="true" className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`} />
-        </button>
-        <Link
-          href="/admin/shops/new"
-          className="btn-primary inline-flex h-10 items-center gap-2 rounded-lg px-4"
-        >
-          <Plus aria-hidden="true" className="h-4 w-4" />
-          Tạo cửa hàng
-        </Link>
-      </header>
+    <main className="console-page console-stack sm:px-6!">
+      <PageHeader
+        title="Cửa hàng"
+        icon={Store}
+        description="Tra cứu cửa hàng, chủ tài khoản và trạng thái hoạt động."
+        secondaryActions={
+          <Link href="/admin" className="btn-secondary" title="Tổng quan nền tảng">
+            <LayoutDashboard aria-hidden="true" size={16} />
+            <span className="max-sm:sr-only">Tổng quan nền tảng</span>
+          </Link>
+        }
+        primaryAction={
+          <Link href="/admin/shops/new" className="btn-primary">
+            <Plus aria-hidden="true" size={16} />
+            Tạo cửa hàng
+          </Link>
+        }
+      />
 
       <div
-        className="grid grid-cols-2 gap-3 sm:grid-cols-5"
         role="group"
         aria-label="Lọc theo trạng thái"
+        className="grid snap-x auto-cols-36 grid-flow-col gap-3 overflow-x-auto p-1 *:snap-start md:auto-cols-auto md:grid-cols-5"
       >
-        {STATUS_FILTERS.map((s) => (
-          <button
-            key={s}
-            type="button"
-            aria-pressed={statusFilter === s}
-            onClick={() => setStatusFilter?.(s)}
-            className={`modern-card rounded-xl p-4 text-left ${statusFilter === s ? 'outline-2 outline-(--primary)' : ''}`}
-          >
-            <span className="block text-xs font-medium text-(--text-secondary)">
-              {tileLabel(s)}
-            </span>
-            <span className="block text-3xl font-bold tabular-nums">
-              {isLoading ? '–' : tileValue(s)}
-            </span>
-          </button>
-        ))}
+        {STATUS_FILTERS.map((s) => {
+          const value = tileValue(s);
+          const state = stateOf(s.toUpperCase());
+          const ready = !isLoading && !listError;
+          return (
+            <StatCard
+              key={s}
+              label={tileLabel(s)}
+              value={ready ? value.toLocaleString('vi-VN') : '—'}
+              tone={!ready || value === 0 ? 'neutral' : state ? SHOP_TONE[state] : 'brand'}
+              pressed={statusFilter === s}
+              onClick={() => setStatusFilter?.(s)}
+            />
+          );
+        })}
       </div>
 
-      {partial && !isLoading && !listError && (
-        <p
-          data-testid="shops-partial-notice"
-          role="note"
-          className="rounded-lg border border-(--status-warn-border) bg-(--status-warn-bg) px-3 py-2 text-sm text-(--status-warn-text)"
-        >
-          Đang hiển thị {shops.length}/{total} cửa hàng mới nhất · trạng thái và kỳ chỉ lọc các dòng
-          này
-        </p>
-      )}
+      <FilterBar
+        idPrefix="shops"
+        className="[&_.filter-bar-row]:flex-nowrap [&_.filter-bar-field:last-child]:max-w-36"
+        label="Lọc cửa hàng"
+        onClear={clearFilters}
+        showClear={filtered || Boolean(appliedSearch)}
+        fields={[
+          {
+            id: 'status',
+            kind: 'segments',
+            label: 'Trạng thái',
+            value: statusFilter === 'all' ? '' : statusFilter,
+            options: STATUS_FILTERS.map((s) => ({
+              value: s === 'all' ? '' : s,
+              label: s === 'all' ? 'Tất cả' : tileLabel(s),
+              count: !isLoading && !listError ? tileValue(s) : undefined,
+            })),
+          },
+          {
+            id: 'search',
+            kind: 'search',
+            label: 'Tìm cửa hàng',
+            value: searchQuery,
+            appliedValue: appliedSearch,
+            renderControl: (id) => (
+              <div className="filter-bar-search-box">
+                <Search aria-hidden="true" size={16} />
+                <input
+                  id={id}
+                  ref={searchRef}
+                  type="search"
+                  className="modern-input h-10 w-full rounded-md px-3"
+                  placeholder="Tên hoặc mã cửa hàng"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery?.(e.target.value)}
+                />
+              </div>
+            ),
+          },
+          {
+            id: 'period',
+            kind: 'select',
+            label: 'Kỳ tạo',
+            value: periodFilter === 'all' ? '' : periodFilter,
+            allLabel: PERIOD_FILTERS.all,
+            options: [
+              { value: '7d', label: PERIOD_FILTERS['7d'] },
+              { value: '30d', label: PERIOD_FILTERS['30d'] },
+            ],
+          },
+        ]}
+        onChange={(id, value) => {
+          if (id === 'status') setStatusFilter?.(parseStatusFilter(value));
+          if (id === 'period') setPeriodFilter?.(parsePeriodFilter(value));
+          if (id === 'search') setSearchQuery?.(value);
+        }}
+      />
 
-      {listError ? (
-        <div
-          data-testid="state-error"
-          role="alert"
-          className="flex items-center gap-3 rounded-xl border border-(--status-risk-border) bg-(--status-risk-bg) p-4 text-sm text-(--status-risk-text)"
-        >
-          <AlertTriangle aria-hidden="true" className="h-5 w-5 shrink-0" />
-          <span className="mr-auto">{listError}</span>
-          <button type="button" onClick={onRefresh} className="btn-secondary h-9 rounded-lg px-3">
-            Thử lại
+      <SectionCard
+        title="Danh sách cửa hàng"
+        flush
+        description={
+          updatedAt
+            ? `Cập nhật lúc ${updatedAt.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}`
+            : 'Thông tin đăng ký và liên hệ của chủ cửa hàng.'
+        }
+        actions={
+          <button
+            type="button"
+            onClick={onRefresh}
+            disabled={isLoading}
+            aria-label="Làm mới"
+            title="Làm mới"
+            className="btn-secondary inline-flex size-10 items-center justify-center p-0"
+          >
+            <RefreshCw aria-hidden="true" size={16} className={isLoading ? 'animate-spin' : ''} />
           </button>
-        </div>
-      ) : isLoading ? (
-        <div
-          data-testid="state-loading"
-          role="status"
-          className="modern-card space-y-3 rounded-xl p-4"
-        >
-          <span className="sr-only">Đang tải danh sách cửa hàng</span>
-          {[1, 2, 3].map((i) => (
-            <div key={i} className="h-12 animate-pulse rounded-lg bg-slate-100" />
-          ))}
-        </div>
-      ) : visible.length === 0 ? (
-        <div data-testid="state-empty" className="modern-card rounded-xl p-10 text-center">
-          <p className="mb-4 font-semibold">
-            {!filtered
-              ? 'Chưa có cửa hàng'
-              : partial
-                ? `Không có cửa hàng khớp bộ lọc trong ${shops.length} dòng đã tải`
-                : 'Không có cửa hàng khớp bộ lọc'}
+        }
+      >
+        {partial && !isLoading && !listError && (
+          <p
+            data-testid="shops-partial-notice"
+            role="note"
+            className="bg-(--status-warn-bg) px-4 py-2 text-sm text-(--status-warn-text)"
+          >
+            Đang hiển thị {shops.length}/{total} cửa hàng mới nhất · trạng thái và kỳ chỉ lọc các
+            dòng này
           </p>
-          {filtered ? (
-            <button
-              type="button"
-              onClick={clearFilters}
-              className="btn-secondary h-10 rounded-lg px-4"
-            >
-              Xóa bộ lọc
-            </button>
-          ) : (
-            <Link
-              href="/admin/shops/new"
-              className="btn-primary inline-flex h-10 items-center rounded-lg px-4"
-            >
-              Tạo cửa hàng
-            </Link>
-          )}
-        </div>
-      ) : (
-        <div data-testid="state-success" className="modern-card overflow-hidden rounded-xl">
-          <div className="overflow-x-auto">
-            <table role="table" className="w-full text-sm max-md:block md:min-w-160">
-              <thead
-                role="rowgroup"
-                className="bg-slate-50 text-left text-xs font-semibold text-(--text-secondary) max-md:sr-only"
-              >
-                <tr role="row">
-                  <th scope="col" className="px-4 py-3">
-                    Cửa hàng
-                  </th>
-                  <th scope="col" className="px-4 py-3">
-                    Chủ shop
-                  </th>
-                  <th scope="col" className="px-4 py-3">
-                    Trạng thái
-                  </th>
-                  <th scope="col" className="px-4 py-3">
-                    Ngày tạo
-                  </th>
-                  <th scope="col" className="px-4 py-3 text-right">
-                    Thao tác
-                  </th>
-                </tr>
-              </thead>
-              <tbody role="rowgroup" className="divide-y divide-(--border-subtle) max-md:block">
-                {visible.map((s, i) => {
-                  const owner = s.owner || s.users?.find((u) => u.role === 'OWNER') || s.users?.[0];
-                  const badge = statusBadge(s.status);
-                  const lifecycle = stateOf(s.lifecycle_state, s.status);
-                  return (
-                    <motion.tr
-                      key={s.id}
-                      initial={reduceMotion ? false : { opacity: 0, y: 4 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ duration: 0.2, ease: 'easeOut', delay: Math.min(i, 10) * 0.02 }}
-                      role="row"
-                      className="hover:bg-slate-50 max-md:grid max-md:grid-cols-2 max-md:gap-3 max-md:p-4"
-                    >
-                      <td role="cell" className="min-w-0 wrap-anywhere md:px-4 md:py-3">
-                        <div className="font-semibold">{s.name}</div>
-                        <div className="font-mono text-xs text-(--text-muted)">{s.code}</div>
-                      </td>
-                      <td role="cell" className="min-w-0 wrap-anywhere md:px-4 md:py-3">
-                        <span
-                          aria-hidden="true"
-                          className="block text-xs text-(--text-muted) md:hidden"
-                        >
-                          Chủ shop
-                        </span>
-                        {owner ? (
-                          <>
-                            <div>{owner.full_name}</div>
-                            <div className="text-xs text-(--text-muted)">
-                              {owner.email || owner.phone}
-                            </div>
-                          </>
-                        ) : (
-                          <span className="text-(--text-muted)">Chưa gán</span>
-                        )}
-                      </td>
-                      <td role="cell" className="md:px-4 md:py-3">
-                        {lifecycle ? (
-                          <LifecycleBadge state={lifecycle} />
-                        ) : (
-                          <span className={`${badge.tone} inline-flex rounded-full px-2 py-0.5`}>
-                            {badge.label}
-                          </span>
-                        )}
-                      </td>
-                      <td
-                        role="cell"
-                        className="tabular-nums text-(--text-secondary) md:px-4 md:py-3"
-                      >
-                        <span
-                          aria-hidden="true"
-                          className="block text-xs text-(--text-muted) md:hidden"
-                        >
-                          Ngày tạo
-                        </span>
-                        {new Date(s.created_at).toLocaleDateString('vi-VN')}
-                      </td>
-                      <td role="cell" className="max-md:col-span-2 md:px-4 md:py-3">
-                        <div className="flex flex-wrap gap-2 md:justify-end">
-                          <Link
-                            href={`/admin/shops/${encodeURIComponent(s.id)}/lifecycle`}
-                            aria-label={`Trạng thái hoạt động của ${s.name}`}
-                            className="btn-secondary inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs"
-                          >
-                            <Power aria-hidden="true" className="h-3.5 w-3.5" />
-                            Trạng thái
-                          </Link>
-                          <Link
-                            href={`/admin/shops/${encodeURIComponent(s.id)}/entitlements`}
-                            className="btn-secondary inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs"
-                          >
-                            <KeyRound aria-hidden="true" className="h-3.5 w-3.5" />
-                            Quyền dùng
-                          </Link>
-                          <Link
-                            href={`/admin/shops/${encodeURIComponent(s.id)}/security`}
-                            className="btn-secondary inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs"
-                          >
-                            <Shield aria-hidden="true" className="h-3.5 w-3.5" />
-                            Bảo mật
-                          </Link>
-                          <Link
-                            href={`/admin/shops/${encodeURIComponent(s.id)}/audit-logs`}
-                            className="btn-secondary inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs"
-                          >
-                            <History aria-hidden="true" className="h-3.5 w-3.5" />
-                            Xem nhật ký
-                          </Link>
-                        </div>
-                      </td>
-                    </motion.tr>
-                  );
-                })}
-              </tbody>
-            </table>
+        )}
+        {listError ? (
+          <EmptyState
+            kind="error"
+            variant="plain"
+            testId="state-error"
+            title="Không tải được danh sách cửa hàng."
+            description="Thông tin cửa hàng vẫn được giữ nguyên."
+            action={
+              <button type="button" onClick={onRefresh} className="btn-secondary">
+                Thử lại
+              </button>
+            }
+          />
+        ) : isLoading ? (
+          <div data-testid="state-loading" role="status" className="space-y-3 p-4">
+            <span className="sr-only">Đang tải danh sách cửa hàng</span>
+            {[1, 2, 3].map((i) => (
+              <div key={i} className="h-12 animate-pulse rounded-lg bg-(--bg-stripe)" />
+            ))}
           </div>
-        </div>
-      )}
+        ) : visible.length === 0 ? (
+          <EmptyState
+            testId="state-empty"
+            variant="plain"
+            kind={filtered ? 'filtered' : 'first-use'}
+            title={
+              !filtered
+                ? 'Chưa có cửa hàng'
+                : partial
+                  ? `Không có cửa hàng khớp bộ lọc trong ${shops.length} dòng đã tải`
+                  : 'Không có cửa hàng khớp bộ lọc'
+            }
+            description={
+              filtered
+                ? 'Thay đổi từ khóa hoặc xóa bộ lọc để xem lại danh sách.'
+                : 'Tạo cửa hàng đầu tiên để cấp tài khoản cho chủ cửa hàng.'
+            }
+            action={
+              filtered ? (
+                <button type="button" className="btn-secondary" onClick={clearFilters}>
+                  Xóa bộ lọc
+                </button>
+              ) : (
+                <Link href="/admin/shops/new" className="btn-secondary">
+                  Tạo cửa hàng
+                </Link>
+              )
+            }
+          />
+        ) : (
+          <table
+            data-testid="state-success"
+            role="table"
+            className="w-full table-fixed max-md:block"
+          >
+            <thead role="rowgroup" className="max-md:sr-only">
+              <tr role="row">
+                <th scope="col" className="px-4 py-3">
+                  Cửa hàng
+                </th>
+                <th scope="col" className="px-4 py-3">
+                  Chủ cửa hàng
+                </th>
+                <th scope="col" className="w-32 px-4 py-3">
+                  Trạng thái
+                </th>
+                <th scope="col" className="w-32 px-4 py-3">
+                  Ngày tạo
+                </th>
+                <th scope="col" className="w-20 px-2 py-3 text-right">
+                  Thao tác
+                </th>
+              </tr>
+            </thead>
+            <tbody
+              role="rowgroup"
+              className="max-md:block max-md:divide-y max-md:divide-(--border-subtle)"
+            >
+              {visible.map((shop) => {
+                const owner =
+                  shop.owner ?? shop.users?.find((u) => u.role === 'OWNER') ?? shop.users?.[0];
+                const contact = owner?.email || owner?.phone || '';
+                return (
+                  <tr
+                    key={shop.id}
+                    role="row"
+                    className="max-md:grid max-md:grid-cols-2 max-md:items-center max-md:gap-2 max-md:p-4 max-md:*:border-0!"
+                  >
+                    <td role="cell" className="min-w-0 md:px-4 md:py-3">
+                      <div className="truncate font-semibold" title={shop.name}>
+                        {shop.name}
+                      </div>
+                      <div
+                        className="truncate font-mono text-xs text-(--text-muted)"
+                        title={shop.code}
+                      >
+                        {shop.code}
+                      </div>
+                    </td>
+                    <td role="cell" className="min-w-0 max-md:row-start-2 md:px-4 md:py-3">
+                      <div className="truncate" title={owner?.full_name}>
+                        {owner?.full_name ?? 'Chưa gán'}
+                      </div>
+                      {contact && (
+                        <div className="truncate text-xs text-(--text-muted)" title={contact}>
+                          {contact}
+                        </div>
+                      )}
+                    </td>
+                    <td
+                      role="cell"
+                      className="max-md:col-start-2 max-md:row-start-1 max-md:justify-self-end md:px-4 md:py-3"
+                    >
+                      <ShopBadge lifecycle={shop.lifecycle_state} status={shop.status} />
+                    </td>
+                    <td
+                      role="cell"
+                      className="whitespace-nowrap tabular-nums text-(--text-secondary) max-md:row-start-3 md:px-4 md:py-3"
+                    >
+                      <span className="text-xs text-(--text-muted) md:hidden">Ngày tạo · </span>
+                      {new Date(shop.created_at).toLocaleDateString('vi-VN', {
+                        day: '2-digit',
+                        month: '2-digit',
+                        year: 'numeric',
+                      })}
+                    </td>
+                    <td
+                      role="cell"
+                      className="text-right max-md:col-start-2 max-md:row-span-2 max-md:row-start-2 md:px-3 md:py-2"
+                    >
+                      <ShopActions shop={shop} />
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+      </SectionCard>
     </main>
   );
 }
@@ -665,6 +736,7 @@ function AdminShopsPageContent() {
         currentListResult?.status === 'error' ? 'Không tải được danh sách cửa hàng.' : null
       }
       searchQuery={draft}
+      appliedSearch={urlQuery}
       setSearchQuery={updateSearch}
       statusFilter={statusFilter}
       setStatusFilter={(s) => setParam('status', s)}

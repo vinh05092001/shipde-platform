@@ -200,7 +200,8 @@ test('a shared shop search opens with a security link for the matching shop', as
   await page.evaluate(() => (window as unknown as { mountList(): void }).mountList());
   await expect(page.getByRole('searchbox', { name: 'Tìm cửa hàng' })).toHaveValue(query);
   const row = page.getByRole('row').filter({ hasText: 'Cửa hàng An Nhiên' });
-  await expect(row.getByRole('link', { name: 'Bảo mật' })).toHaveAttribute(
+  await row.getByRole('button', { name: 'Thao tác với Cửa hàng An Nhiên' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Bảo mật' })).toHaveAttribute(
     'href',
     `/admin/shops/${SHOP}/security`
   );

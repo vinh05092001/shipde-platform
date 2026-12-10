@@ -492,8 +492,8 @@ async function runAdminShopsFrontendSuite() {
   );
   assert.ok(errorHtml.includes('data-testid="state-error"'), 'Must render state-error');
   assert.ok(
-    errorHtml.includes('Không thể kết nối đến máy chủ quản trị (HTTP 502)'),
-    'Error state must display upstream error message'
+    errorHtml.includes('Không tải được danh sách cửa hàng.') && !errorHtml.includes('HTTP 502'),
+    'Error state must explain the failure without displaying upstream details'
   );
   // Finding 8: Error state must not also render state-empty
   assert.ok(
@@ -550,15 +550,9 @@ async function runAdminShopsFrontendSuite() {
     !successListHtml.includes('Chưa gán'),
     'Must not render Chưa gán when owner is provided by API payload'
   );
-  assert.ok(
-    successListHtml.includes('href="/admin/shops/m-shop-1/audit-logs"'),
-    'Each row must link to the shop audit log'
-  );
-  assert.ok(
-    successListHtml.includes('href="/admin/shops/m-shop-1/entitlements"') &&
-      successListHtml.includes('Quyền dùng'),
-    'Each row must link to the shop access control'
-  );
+  // The responsive browser test opens the menu and verifies all four shop-specific hrefs.
+  assert.ok(successListHtml.includes('aria-label="Thao tác với GUMAC Flagship Store"'));
+  assert.ok(successListHtml.includes('aria-haspopup="menu"'));
   assert.ok(successListHtml.includes('Hoạt động'), 'Status badge must be Vietnamese');
 
   // Scope and period filters run over the API rows and drive the filtered-empty state.
@@ -651,10 +645,13 @@ async function runAdminShopsFrontendSuite() {
   );
   assert.ok(partialHtml.includes('Đang hiển thị 20/25 cửa hàng mới nhất'));
   assert.ok(
-    /Tổng<\/span><span[^>]*>25<\/span>/.test(partialHtml),
+    /Tổng<\/span><\/span><span[^>]*>25<\/span>/.test(partialHtml),
     'Tổng tile must show the server total 25'
   );
-  assert.ok(!/Tổng<\/span><span[^>]*>20<\/span>/.test(partialHtml), 'Tổng must not show 20');
+  assert.ok(
+    !/Tổng<\/span><\/span><span[^>]*>20<\/span>/.test(partialHtml),
+    'Tổng must not show 20'
+  );
   assert.ok(
     partialHtml.includes('Tạm khóa (đã tải)'),
     'Status tiles must say they count loaded rows'

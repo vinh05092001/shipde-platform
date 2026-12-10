@@ -176,3 +176,9 @@ The shop list is a read surface for the existing authenticated platform operator
 - AC-ADMIN-14: A shared `?search=` link prefills the search field and supplies the first list request. Older `?q=` links remain readable. Editing the search replaces the URL after 300 ms and preserves the selected status and period.
 - Each shop links to its “Bảo mật” page alongside its other actions. At 390 px the row stacks and all four links fit without horizontal scrolling.
 - Additional allowed paths: `apps/web/e2e/admin-shops-list.responsive.spec.ts` and `apps/web/e2e/admin-shop-security.interactions.spec.ts`. Unit coverage in `admin-shops.test.ts` checks URL mapping, including legacy links, Vietnamese text and clearing the search.
+
+## Shop list and creation visual follow-up — 2026-12-10
+
+- AC-ADMIN-14: The list keeps its 300 ms search and loaded-row filter scope. Status tiles and tabs select the same filter. Each shop has one keyboard-accessible menu for its four existing destinations, including on mobile. The list and creation form use shared headers, cards and recovery states. Field errors use Vietnamese copy selected by field and error code.
+- Confirmation retains the merchant code for the operator. An unfamiliar status shows “Chưa xác định” first and a secondary short code when available.
+- Additional allowed path: `apps/web/e2e/admin-shop-create.responsive.spec.ts`. Browser coverage includes the menu destinations, chip removal, filter history, duplicate-contact recovery, keyboard submission and axe checks at 1440 and 390 px.
