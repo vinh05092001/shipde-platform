@@ -8,6 +8,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
 import { readWorkboxActor } from './exceptions-actor';
+import { assignableUsers, assigneeNames } from './exceptions-people';
 import { attemptsWhere, failedAttemptCounts, shipmentsWithAttempts } from './exceptions-attempts';
 import { dueWhere, filterWhere } from './exceptions-filters';
 import {
@@ -130,6 +131,18 @@ export class ExceptionsService {
     }
   }
 
+  /** D27: the shop's people who may own a case, for the owner filter; same live actor check. */
+  async assignees(actor: ActorContext, correlationId: string) {
+    try {
+      return await inScopeSnapshot(this.db, async (tx) => {
+        const { merchant_id } = await this.readContext(tx, actor);
+        return assignableUsers(tx, this.rbac, merchant_id, TRACK_PERMISSION);
+      });
+    } catch (err) {
+      throw workboxFailure(correlationId, err);
+    }
+  }
+
   private async readContext(tx: Prisma.TransactionClient, sessionActor: ActorContext) {
     const { actor, permissions } = await readWorkboxActor(
       tx,
@@ -220,6 +233,11 @@ export class ExceptionsService {
       rows.map((row) => row.shipment_id)
     );
     return {
+      assignee_names: await assigneeNames(
+        tx,
+        merchant_id,
+        rows.map((row) => row.assigned_to)
+      ),
       items: rows.map((row) => toItem(row, now, counts)),
       case_versions: Object.fromEntries(rows.map((row) => [row.id, row.version])),
       evaluated_at: now.toISOString(),

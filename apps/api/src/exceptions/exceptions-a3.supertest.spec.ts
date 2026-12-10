@@ -140,3 +140,44 @@ test('AC-EXC-02-18 the summary refuses paging, state, a body and callers without
   denied(withBody, 400, 'VALIDATION_ERROR');
   assert.equal(withBody.body.error.fields[0].code, 'NOT_ALLOWED');
 });
+
+test('AC-EXC-02-22 the list names owners from this shop only; the picker lists who may own', async () => {
+  const users = await db.user.findMany({
+    where: { merchant_id: shop },
+    select: { id: true, role: true },
+  });
+  const idOf = (role: string) => users.find((user) => user.role === role)!.id;
+  const foreign = await db.user.findFirstOrThrow({
+    where: { merchant_id: { not: shop }, role: 'OWNER', full_name: 'Exception workbox fixture' },
+    orderBy: { created_at: 'desc' },
+  });
+  await db.user.update({ where: { id: idOf('WAREHOUSE') }, data: { full_name: '  Lan Kho  ' } });
+  await db.exceptionCase.update({
+    where: { id: cases.overdue },
+    data: { assigned_to: idOf('WAREHOUSE') },
+  });
+  await db.exceptionCase.update({ where: { id: cases.later }, data: { assigned_to: foreign.id } });
+  try {
+    const res = await get(owner, '?status_group=ALL');
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.body.meta.assignee_names, { [idOf('WAREHOUSE')]: 'Lan Kho' });
+    const picker = await get(owner, '/assignees');
+    assert.equal(picker.status, 200);
+    assert.equal(picker.headers['cache-control'], 'private, no-store');
+    const listed = (picker.body.data as { id: string; display_name: string }[]).map((u) => u.id);
+    // OWNER and WAREHOUSE hold shipment:track_exceptions; ACCOUNTANT and other shops never appear.
+    assert.deepEqual([...listed].sort(), [idOf('OWNER'), idOf('WAREHOUSE')].sort());
+    assert.ok(!listed.includes(foreign.id));
+    assert.deepEqual(Object.keys(picker.body.data[0]).sort(), ['display_name', 'id']);
+    const theirs = await get(otherOwner, '/assignees');
+    assert.ok(!(theirs.body.data as { id: string }[]).some((u) => listed.includes(u.id)));
+    denied(await get(owner, '/assignees?q=abc'), 400, 'VALIDATION_ERROR');
+    denied(await get(null, '/assignees'), 401, 'UNAUTHENTICATED');
+    denied(await get(accountant, '/assignees'), 403, 'FORBIDDEN');
+  } finally {
+    await db.exceptionCase.updateMany({
+      where: { id: { in: [cases.overdue, cases.later] } },
+      data: { assigned_to: null },
+    });
+  }
+});

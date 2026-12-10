@@ -1611,6 +1611,7 @@ export type ExceptionWorkboxResponse = components['schemas']['ExceptionWorkboxRe
 export type ExceptionDetailResponse = components['schemas']['ExceptionDetailResponse'];
 export type ExceptionSummaryResponse = components['schemas']['ExceptionSummaryResponse'];
 export type ExceptionStatusGroup = components['schemas']['ExceptionStatusGroup'];
+export type ExceptionAssigneesResponse = components['schemas']['ExceptionAssigneesResponse'];
 export type CarrierStatementDeductionEntry =
   components['schemas']['CarrierStatementDeductionEntry'];
 export type CarrierStatementDeductionFinding =
