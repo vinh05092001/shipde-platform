@@ -332,3 +332,9 @@ Evidence: `navigation-routes.test.ts` (order:view alone has no shipment destinat
 
 - Decision. Use the menu label or Vietnamese page title for every app route, including deep links opened with an empty menu. Only permitted menu destinations become parent links. For example, `/settings/carriers` reads “Ship Dễ › Cấu hình › Tài khoản hãng”.
 - Evidence. `navigation-routes.test.ts` enumerates all 134 `page.tsx` routes (92 static, 42 dynamic), rejects fallback labels and checks that record identifiers stay out of the trail. The carrier and pickup-create assertions failed before the fix and pass afterward.
+
+## Follow-up: shop search and claim lookup (10/12)
+
+- Decision. Keep AC-COM-01-32. The claims shortcut opens `/search?type=CASE` with the claim grant. A dedicated claims queue needs its own Work Item.
+- AC. On `/search`, Enter submits the keyword and type changes apply immediately. Show the API total for the submitted search. The response has no per-type counts. Keep carrier claim codes visible in the secondary line, preserve masked contact data, and put permission codes and error references under “Chi tiết kỹ thuật”. The shell breadcrumb provides the dashboard link.
+- Evidence. Before the change, typing a keyword sent a request before Enter. Afterward all 257 web unit files, six search interaction cases and eight route cases passed, including claim activation and Axe at 1440 and 390 px. Web typecheck, targeted lint and the style guard passed. Added allowed path: `apps/web/src/components/SearchResultOption.tsx`.

@@ -1,9 +1,8 @@
 import * as assert from 'node:assert';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { SearchParamsContext } from 'next/dist/shared/lib/hooks-client-context.shared-runtime';
 import { GlobalSearchModal, GlobalSearchContent } from '@/components/GlobalSearchModal';
-import SearchPage, { SearchPageContent } from '@/app/search/page';
+import { SearchPageContent } from '@/app/search/page';
 import { consoleResultDestination } from '@/components/shell/legacy-destination';
 import { SAMPLE_ITEMS as mockItems } from './search-results-fixture';
 
@@ -71,10 +70,7 @@ async function runGlobalSearchTestSuite() {
     emptyHtml.includes('data-testid="search-empty-state"'),
     'Empty initial state must render search-empty-state'
   );
-  assert.ok(
-    emptyHtml.includes('Tra Cứu Nhanh Toàn Hệ Thống'),
-    'Empty state must render welcome title'
-  );
+  assert.ok(emptyHtml.includes('Bắt đầu tra cứu'), 'Empty state must render welcome title');
   assert.ok(
     emptyHtml.includes('Nhập ít nhất 2 ký tự'),
     'Empty state must explain minimum 2 characters requirement'
@@ -125,7 +121,7 @@ async function runGlobalSearchTestSuite() {
     React.createElement(GlobalSearchModal, {
       isOpen: true,
       initialQuery: 'a',
-      initialValidationMessage: 'Vui lòng nhập ít nhất 2 ký tự để bắt đầu tìm kiếm',
+      initialValidationMessage: 'Tối thiểu 2 ký tự để tìm kiếm.',
     })
   );
   assert.ok(
@@ -152,16 +148,17 @@ async function runGlobalSearchTestSuite() {
     React.createElement(GlobalSearchModal, {
       isOpen: true,
       initialQuery: 'ORD',
-      initialError: 'Không thể tải kết quả tìm kiếm từ máy chủ. Vui lòng thử lại.',
+      initialError: 'Internal search failure',
     })
   );
   assert.ok(
     errorHtml.includes('data-testid="search-error-state"'),
     'Error state must render search-error-state'
   );
-  assert.ok(errorHtml.includes('Lỗi Truy Vấn Dữ Liệu'), 'Error state must render error headline');
+  assert.ok(errorHtml.includes('Chưa tải được kết quả'), 'Error state must render error headline');
   assert.ok(
-    errorHtml.includes('Không thể tải kết quả tìm kiếm từ máy chủ'),
+    errorHtml.includes('Kiểm tra kết nối rồi thử tìm lại.') &&
+      !errorHtml.includes('Internal search failure'),
     'Error state must render actionable Vietnamese error text'
   );
   assert.ok(
@@ -187,7 +184,7 @@ async function runGlobalSearchTestSuite() {
     'Forbidden state must render search-forbidden-state container'
   );
   assert.ok(
-    forbiddenHtml.includes('Quyền Truy Cập Bị Từ Chối (403)'),
+    forbiddenHtml.includes('Bạn chưa có quyền tra cứu'),
     'Forbidden state must display 403 authorization header'
   );
   assert.ok(
@@ -199,7 +196,7 @@ async function runGlobalSearchTestSuite() {
     'Forbidden state must provide recovery button to switch back to ALL'
   );
   assert.ok(
-    forbiddenHtml.includes('Quay lại danh mục Tất Cả'),
+    forbiddenHtml.includes('Quay lại tất cả danh mục'),
     'Forbidden recovery button must offer fallback to permitted category'
   );
   console.log('   ✅ Forbidden state verified');
@@ -277,7 +274,7 @@ async function runGlobalSearchTestSuite() {
   // Proving entity codes and status badges
   assert.ok(successHtml.includes('ORD-2026-001'), 'Must display order code badge');
   assert.ok(successHtml.includes('GHN88291042'), 'Must display waybill tracking code');
-  assert.ok(successHtml.includes('Giao Thành Công'), 'Must display translated status label');
+  assert.ok(successHtml.includes('Đã giao'), 'Must display translated status label');
   for (const [status, label] of [
     ['UNDER_REVIEW', 'Đang xem xét'],
     ['PENDING_REVIEW', 'Chờ duyệt'],
@@ -359,12 +356,12 @@ async function runGlobalSearchTestSuite() {
     })
   );
   assert.ok(
-    pageHtml.includes('Tìm Kiếm Toàn Hệ Thống') && !pageHtml.includes('FEAT-COM-01'),
+    pageHtml.includes('Tìm kiếm') && !pageHtml.includes('FEAT-COM-01'),
     'Standalone page must render clean user-facing page title without internal work-item ID'
   );
   assert.ok(
-    pageHtml.includes('Trở về Bảng Điều Khiển'),
-    'Standalone page must render back navigation button'
+    pageHtml.includes('page-header-icon') && !pageHtml.includes('Trở về Bảng Điều Khiển'),
+    'Standalone page uses the standard icon header and the shell dashboard breadcrumb'
   );
   assert.ok(
     pageHtml.includes('data-testid="search-dialog"') && pageHtml.includes('role="region"'),
@@ -374,6 +371,14 @@ async function runGlobalSearchTestSuite() {
     pageHtml.includes(`data-testid="search-item-${mockItems[0].id}"`),
     'Standalone page must render matched items'
   );
+  const batch = mockItems[2];
+  const fallback = renderToStaticMarkup(
+    React.createElement(SearchPageContent, {
+      initialItems: [{ ...batch, code: batch.id }],
+    })
+  );
+  assert.ok(fallback.includes('01/10/2026') && fallback.includes('15/10/2026'));
+  assert.ok(!fallback.includes('55555555...') && !fallback.includes('>' + batch.id + '<'));
   console.log('   ✅ Standalone search page verified');
 
   // 12. CATEGORY FILTER TABS

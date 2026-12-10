@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
+import { applyAuditStyles } from './audit-log-fixtures';
 import { allow, failure, registerLedgerHarness, SECRET, serve } from './cod-ledger-harness';
 
 test.describe.configure({ mode: 'serial' });
@@ -106,6 +107,11 @@ test('lists shop audit events under support consent, filters, paginates with key
     'Người dùng 44444444…'
   );
   await expect(page.getByTestId(`support-audit-row-${EVENT_1}`)).not.toContainText(ACTOR_ID);
+  await expect(page.getByTestId(`audit-changes-${EVENT_1}`)).toBeHidden();
+  await page
+    .getByTestId(`support-audit-row-${EVENT_1}`)
+    .getByRole('button', { name: 'Xem thay đổi' })
+    .click();
   await expect(page.getByTestId(`audit-changes-${EVENT_1}`)).toContainText('ACTIVE');
   await expect(page.getByTestId(`audit-changes-${EVENT_1}`)).toContainText('INACTIVE');
 
@@ -114,12 +120,16 @@ test('lists shop audit events under support consent, filters, paginates with key
   await expect(page.getByTestId(`support-audit-row-${EVENT_2}`)).toContainText(
     'Đọc nhật ký cửa hàng qua quyền hỗ trợ'
   );
+  await page
+    .getByTestId(`support-audit-row-${EVENT_2}`)
+    .getByRole('button', { name: 'Xem thay đổi' })
+    .click();
   await expect(page.getByTestId(`audit-protected-${EVENT_2}`)).toBeVisible();
   await expect(page.getByTestId('support-audit-count')).toContainText('2 sự kiện');
 
   await page.getByLabel('Loại đối tượng').fill('Branch');
-  const from = page.getByLabel('Từ thời điểm (giờ Việt Nam)');
-  const to = page.getByLabel('Đến trước thời điểm (giờ Việt Nam)');
+  const from = page.getByLabel('Từ thời điểm');
+  const to = page.getByLabel('Đến trước thời điểm');
   await expect(from).toHaveAttribute('type', 'datetime-local');
   await expect(to).toHaveAttribute('type', 'datetime-local');
   await from.fill('2026-12-01T00:00');
@@ -140,6 +150,13 @@ test('lists shop audit events under support consent, filters, paginates with key
     },
   ]);
 
+  await applyAuditStyles(page);
+  await expect(page.locator('main').last()).toHaveCSS('padding-left', '24px');
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator('main').last()).toHaveCSS('padding-left', '16px');
+  await expect(page.getByTestId(`support-audit-row-${EVENT_1}`)).toHaveCSS('display', 'grid');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   const axe = await new AxeBuilder({ page }).analyze();
   expect(axe.violations).toEqual([]);
 });
@@ -180,6 +197,8 @@ test('a refused cursor restarts once and a deliberate refresh reads once', async
   await page.getByTestId('support-audit-load-more').click();
   await expect(page.getByTestId('support-audit-restarted')).toBeVisible();
   await page.getByTestId('support-audit-refresh').click();
+  await expect(page.getByText('restart-3')).toBeHidden();
+  await page.getByText('Chi tiết kỹ thuật').click();
   await expect(page.getByText('restart-3')).toBeVisible();
   await expect(page.getByTestId('support-audit-restarted')).toHaveCount(0);
   expect(seen.map((url) => url.searchParams.get('cursor'))).toEqual([

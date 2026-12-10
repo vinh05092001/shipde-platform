@@ -199,7 +199,7 @@ test('AC-DASH-01-01 the owner counts every order of the shop created today and t
     business_date: vnDate,
     time_zone: 'Asia/Ho_Chi_Minh',
     scope: 'SHOP',
-    orders: { created_today: 4, created_last_7_days: 5 },
+    orders: { created_today: 4, created_last_7_days: 5, created_by_day: [0, 0, 0, 1, 0, 0, 4] },
     // A2 (D7): the Owner holds both section reads; this shop has no case or return.
     exceptions: { open: 0, overdue: 0, due_soon: 0, opened_today: 0 },
     returns: { expected: 0, received_today: 0 },
@@ -209,9 +209,17 @@ test('AC-DASH-01-01 the owner counts every order of the shop created today and t
 test('AC-DASH-01-02 a warehouse grant counts only orders it may read; shops never mix', async () => {
   const view = data(await read(scoped));
   assert.equal(view.scope, 'GRANTED');
-  assert.deepEqual(view.orders, { created_today: 2, created_last_7_days: 3 });
+  assert.deepEqual(view.orders, {
+    created_today: 2,
+    created_last_7_days: 3,
+    created_by_day: [0, 0, 0, 1, 0, 0, 2],
+  });
   const foreign = data(await read(otherOwner));
-  assert.deepEqual(foreign.orders, { created_today: 1, created_last_7_days: 1 });
+  assert.deepEqual(foreign.orders, {
+    created_today: 1,
+    created_last_7_days: 1,
+    created_by_day: [0, 0, 0, 0, 0, 0, 1],
+  });
 });
 
 test('AC-DASH-01-03 no session, no order:view, a body or a revoked session are refused', async () => {

@@ -3,6 +3,7 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, type Page, type Route } from '@playwright/test';
 import { contractErrors } from './openapi-response';
+import { type ExtraStubs, extraFor } from './role-dashboard-extras';
 
 // FEAT-DASH-01 Slice B harness for role-dashboard.interactions.spec.ts: renders the real
 // RoleDashboardPage inside AuthProvider with GET /api/v1/reports/dashboard served via page.route
@@ -32,7 +33,7 @@ export interface Harness {
 export function dashboardOk(
   opts: {
     scope?: 'SHOP' | 'GRANTED';
-    orders?: { created_today: number; created_last_7_days: number };
+    orders?: { created_today: number; created_last_7_days: number; created_by_day?: number[] };
     exceptions?: { open: number; overdue: number; due_soon: number; opened_today: number } | null;
     returns?: { expected: number; received_today: number } | null;
     cid?: string;
@@ -47,7 +48,7 @@ export function dashboardOk(
         business_date: opts.business_date ?? '2026-12-05',
         time_zone: 'Asia/Ho_Chi_Minh',
         scope: opts.scope ?? 'SHOP',
-        orders: opts.orders ?? { created_today: 14, created_last_7_days: 120 },
+        orders: withDays(opts.orders ?? { created_today: 14, created_last_7_days: 120 }),
         exceptions:
           opts.exceptions === undefined
             ? { open: 6, overdue: 2, due_soon: 1, opened_today: 3 }
@@ -60,6 +61,26 @@ export function dashboardOk(
       },
     },
   };
+}
+
+/**
+ * D21: a daily series consistent with the two totals (today last, the rest spread over the six
+ * earlier days) unless the stub names its own.
+ */
+export function withDays(orders: {
+  created_today: number;
+  created_last_7_days: number;
+  created_by_day?: number[];
+}) {
+  if (orders.created_by_day) return orders;
+  const rest = orders.created_last_7_days - orders.created_today;
+  const base = Math.floor(rest / 6);
+  const days = Array.from({ length: 6 }, (_, i) => base + (i < rest - base * 6 ? 1 : 0));
+  // A gentle shape so the chart is not flat: move a little from the first day to the fourth.
+  const shift = Math.min(days[0], Math.floor(base / 3));
+  days[0] -= shift;
+  days[3] += shift;
+  return { ...orders, created_by_day: [...days, orders.created_today] };
 }
 
 export function dashboardFailure(
@@ -128,7 +149,13 @@ export async function openPage(
   page: Page,
   script: string,
   h: Harness,
-  opts: { signedIn?: boolean; permissions?: string[]; startUrl?: string } = {}
+  opts: {
+    signedIn?: boolean;
+    permissions?: string[];
+    startUrl?: string;
+    extras?: ExtraStubs;
+    businessDate?: string;
+  } = {}
 ) {
   const signedIn = opts.signedIn ?? true;
   page.on('pageerror', (e) => h.problems.push(`pageerror: ${e.message}`));
@@ -148,6 +175,22 @@ export async function openPage(
   await page.route(`${ORIGIN}/api/v1/**`, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
+    const extra = extraFor(
+      opts.extras ?? {},
+      url.pathname,
+      url.search,
+      opts.businessDate ?? '2026-12-05'
+    );
+    if (extra === 'unexpected') {
+      h.problems.push(`unexpected request: ${request.method()} ${url.pathname}${url.search}`);
+      return route.fulfill({ status: 404, body: '{}' });
+    }
+    if (extra)
+      return route.fulfill({
+        status: extra.status,
+        contentType: 'application/json',
+        body: JSON.stringify(extra.json),
+      });
     if (url.pathname !== PATH || request.method() !== 'GET' || url.search !== '') {
       h.problems.push(`unexpected request: ${request.method()} ${url.pathname}${url.search}`);
       return route.fulfill({ status: 404, body: '{}' });
@@ -190,5 +233,12 @@ export async function openPage(
     },
     { permissions: opts.permissions, startUrl: opts.startUrl }
   );
-  await page.addScriptTag({ content: script });
+  // A function scope keeps the bundle's top-level names off `window` (the COD reads define a
+  // top-level `closed`, which as a global `var` would hit the read-only `window.closed`). It still
+  // runs synchronously, as the session-race checks expect.
+  await page.addScriptTag({
+    content: `(() => {
+${script}
+})();`,
+  });
 }

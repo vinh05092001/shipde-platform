@@ -11,7 +11,7 @@ export default function CodDashboardPage() {
     <SessionScreen
       title="Bảng điều khiển COD theo bảng kê"
       intro="So sánh COD dự kiến, số hãng báo và tiền về theo chứng từ ngân hàng."
-      icon={WalletCards}
+      headerIcon={WalletCards}
       discloseReference
     >
       {(token, onSessionInvalid) => (

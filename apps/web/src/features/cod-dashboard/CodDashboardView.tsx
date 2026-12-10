@@ -34,7 +34,7 @@ export function CodDashboardView({
   );
   const dashboard = data?.dashboard;
   const error = failure?.error;
-  const reference = <CorrelationId value={failure?.correlationId ?? null} disclose />;
+  const reference = <CorrelationId value={failure?.correlationId ?? null} disclosure />;
   const resetWindow = () => {
     clearDraft();
     reset();

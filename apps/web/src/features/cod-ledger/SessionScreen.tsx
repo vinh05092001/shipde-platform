@@ -1,8 +1,8 @@
 'use client';
 
 import React, { useCallback, useEffect } from 'react';
-import { AlertTriangle, type LucideIcon } from 'lucide-react';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { AlertTriangle, type LucideIcon } from 'lucide-react';
 import { CorrelationId, SignInPanel } from '@/components/notifications/StatePanels';
 import { useAuth } from '@/context/AuthContext';
 import { type LedgerSession, noteAuthToken, reportSessionEnd, useSessionEnd } from './session-end';
@@ -17,17 +17,17 @@ export type SessionInvalid = (session: LedgerSession, correlationId: string | nu
 export function SessionScreen({
   title,
   intro,
-  icon,
-  discloseReference,
   compact,
   navigation,
+  headerIcon,
+  discloseReference,
   children,
 }: {
   title: string;
   intro?: string;
-  icon?: LucideIcon;
-  discloseReference?: boolean;
   compact?: boolean;
+  headerIcon?: LucideIcon;
+  discloseReference?: boolean;
   navigation?: React.ReactNode;
   children: (token: string, onSessionInvalid: SessionInvalid) => React.ReactNode;
 }) {
@@ -44,10 +44,10 @@ export function SessionScreen({
   if (isHydrating) return null;
   return (
     <main
-      className={`console-page console-stack${compact ? ' console-page-compact' : ''}${icon ? ' md:px-6!' : ''}`}
+      className={`console-page console-stack${headerIcon ? ' md:px-6!' : ''}${compact ? ' console-page-compact' : ''}`}
     >
-      {icon ? (
-        <PageHeader title={title} description={intro} icon={icon} />
+      {headerIcon ? (
+        <PageHeader title={title} description={intro} icon={headerIcon} />
       ) : (
         <header>
           <h1>{title}</h1>
@@ -68,7 +68,7 @@ export function SessionScreen({
           <p className="text-sm text-(--text-secondary)">
             Tab này đang dùng phiên cũ; một tab khác đã đăng nhập lại.
           </p>
-          <CorrelationId value={ended.correlationId} disclose={discloseReference} />
+          <CorrelationId disclosure={discloseReference} value={ended.correlationId} />
           <button type="button" className="btn-secondary" onClick={() => window.location.reload()}>
             Tải lại trang
           </button>
@@ -80,7 +80,7 @@ export function SessionScreen({
           {/* logout() already ran at the 401 status line; calling it again here could sign out a
               newer session another tab stored since. */}
           <SignInPanel />
-          <CorrelationId value={ended?.correlationId ?? null} disclose={discloseReference} />
+          <CorrelationId disclosure={discloseReference} value={ended?.correlationId ?? null} />
         </div>
       )}
     </main>

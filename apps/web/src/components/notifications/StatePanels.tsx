@@ -7,15 +7,21 @@ import type { NotificationApiError } from './notifications-api';
 
 export const CENTER_PATH = '/settings/notifications';
 
-export function CorrelationId({ value, disclose }: { value: string | null; disclose?: boolean }) {
+export function CorrelationId({
+  value,
+  disclosure = false,
+}: {
+  value: string | null;
+  disclosure?: boolean;
+}) {
   if (!value) return null;
   const reference = (
     <p className="text-xs text-(--text-secondary)">
       Mã tra cứu: <code className="font-mono break-all">{value}</code>
     </p>
   );
-  return disclose ? (
-    <details className="text-meta text-(--text-secondary)">
+  return disclosure ? (
+    <details className="text-xs text-(--text-secondary)">
       <summary className="cursor-pointer">Chi tiết kỹ thuật</summary>
       {reference}
     </details>
