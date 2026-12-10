@@ -5,6 +5,7 @@ import { CanonicalApiException } from '../auth/auth.service';
 import { billableCandidates, billingSummary } from './billable-plan';
 import { registerBillingRequestGuard } from './billing-request-guard';
 import { BILLING_PERMISSION, BillingService, type BillingActor } from './billing.service';
+import { usageQuery } from './usage-ledger';
 
 const SHOP = '0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a';
 const USER = '0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b';
@@ -16,7 +17,15 @@ const CORRELATION = '1a1a1a1a-1a1a-4a1a-8a1a-1a1a1a1a1a1a';
 const WH = '2a2a2a2a-2a2a-4a2a-8a2a-2a2a2a2a2a2a';
 
 type Row = { id: string; line_number: number; matched_shipment_id: string | null; match: string };
-type Event = Record<string, string>;
+type Event = {
+  merchant_id: string;
+  carrier_account_id: string;
+  waybill: string;
+  shipment_id: string;
+  statement_id: string;
+  statement_row_id: string;
+  recorded_at: Date;
+};
 
 const shipments = [
   { id: 's1', tracking_code: 'W1', merchant_id: SHOP, carrier_account_id: ACCOUNT },
@@ -37,7 +46,14 @@ const statementRows: Record<string, Row[]> = {
   [REVISION]: [{ id: 'v1', line_number: 1, matched_shipment_id: 's1', match: 'MATCHED_EXACT' }],
 };
 
-function fixture(opts: { status?: string; role?: string; perms?: string[]; scopes?: string[] }) {
+function fixture(opts: {
+  status?: string;
+  role?: string;
+  perms?: string[];
+  scopes?: string[];
+  transactionAt?: Date;
+  statementLock?: () => Promise<Date>;
+}) {
   const events: Event[] = [];
   const audits: unknown[] = [];
   const statement = (id: string) => ({
@@ -47,8 +63,19 @@ function fixture(opts: { status?: string; role?: string; perms?: string[]; scope
     branch_id: null,
     warehouse_id: WH,
   });
+  let clock = opts.transactionAt ?? new Date('2026-12-01T00:00:00Z');
   const tx = {
-    $queryRaw: async () => [],
+    $queryRaw: async (parts: TemplateStringsArray) => {
+      const sql = parts.join('');
+      if (/FOR UPDATE/i.test(sql)) {
+        if (opts.statementLock) clock = await opts.statementLock();
+        return [];
+      }
+      if (/clock_timestamp\(\)/i.test(sql)) return [{ recorded_at: clock }];
+      if (/current_timestamp|now\(\)/i.test(sql))
+        return [{ recorded_at: opts.transactionAt ?? clock }];
+      return [];
+    },
     deviceSession: { findFirst: async () => ({ id: 'session' }) },
     carrierStatement: {
       findFirst: async ({ where }: any) =>
@@ -144,6 +171,43 @@ test('AC-BIL-01-01 one event per waybill from the first exact line; other rows a
     billed_waybills: 2,
     correlation_id: CORRELATION,
   });
+});
+
+test('a statement lock held across local midnight books the post-lock month and price', async () => {
+  const before = new Date('2026-11-30T16:59:59.000Z');
+  const after = new Date('2026-11-30T17:00:01.000Z');
+  let entered!: () => void;
+  let release!: (when: Date) => void;
+  const atLock = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  const held = new Promise<Date>((resolve) => {
+    release = resolve;
+  });
+  const { service, actor, events } = fixture({
+    transactionAt: before,
+    statementLock: async () => {
+      entered();
+      return held;
+    },
+  });
+  const recording = service.record(actor, STATEMENT, CORRELATION);
+  await Promise.race([atLock, recording]);
+  assert.equal(events.length, 0);
+  release(after);
+  assert.equal((await recording).recorded, 2);
+  assert.deepEqual(
+    events.map((event) => event.recorded_at),
+    [after, after]
+  );
+
+  const november = usageQuery({ period: '2026-11' });
+  const december = usageQuery({ period: '2026-12' });
+  assert.ok(before >= november.from && before < november.to);
+  assert.equal(november.to.getTime(), december.from.getTime());
+  for (const event of events) {
+    assert.ok(event.recorded_at >= december.from && event.recorded_at < december.to);
+  }
 });
 
 test('AC-BIL-01-02 repeating the command records nothing and returns the same state', async () => {
