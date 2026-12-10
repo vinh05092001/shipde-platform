@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Activity, Clock3, Ellipsis, SearchX, Truck } from 'lucide-react';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { FilterBar } from '@/components/ui/FilterBar';
@@ -87,7 +87,6 @@ function AccountRow({
         </td>
         <td className={cellClass}>
           <StatusBadge tone={tones[acc.status] ?? 'neutral'} label={statusLabel(acc.status)} />
-          <span className={secondary}>Chưa xác minh</span>
         </td>
         <td className={cellClass} data-testid="account-health">
           <span className="sr-only">Sức khỏe kết nối</span>
@@ -157,13 +156,15 @@ export function AccountTable({
 }) {
   const [status, setStatus] = useState('');
   const [query, setQuery] = useState('');
+  const [queryDraft, setQueryDraft] = useState('');
   const [environment, setEnvironment] = useState('');
-  const [resetCount, setResetCount] = useState(0);
+  const searchInput = useRef<HTMLInputElement>(null);
   const clear = () => {
     setStatus('');
     setQuery('');
+    setQueryDraft('');
     setEnvironment('');
-    setResetCount((count) => count + 1);
+    searchInput.current?.focus();
   };
   const matches = (acc: CarrierAccountSummary) =>
     (!status || acc.status === status) &&
@@ -199,7 +200,6 @@ export function AccountTable({
       </div>
       <div className="px-4 py-2">
         <FilterBar
-          key={resetCount}
           idPrefix="carrier-accounts"
           label="Lọc tài khoản trên trang này"
           fields={[
@@ -211,7 +211,29 @@ export function AccountTable({
               chipOnly: true,
               options: Object.entries(STATUS_LABEL).map(([value, label]) => ({ value, label })),
             },
-            { id: 'alias', kind: 'search', label: 'Tên tài khoản', value: query, enterOnly: true },
+            {
+              id: 'alias',
+              kind: 'search',
+              label: 'Tên tài khoản',
+              value: query,
+              renderControl: (inputId) => (
+                <input
+                  ref={searchInput}
+                  id={inputId}
+                  name="alias"
+                  type="text"
+                  autoComplete="off"
+                  className="modern-input h-10 w-full rounded-md px-3"
+                  value={queryDraft}
+                  onChange={(event) => setQueryDraft(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+                    event.preventDefault();
+                    setQuery(queryDraft);
+                  }}
+                />
+              ),
+            },
             {
               id: 'environment',
               kind: 'select',
@@ -225,8 +247,10 @@ export function AccountTable({
           ]}
           onChange={(id, value) => {
             if (id === 'status') setStatus(value);
-            else if (id === 'alias') setQuery(value);
-            else setEnvironment(value);
+            else if (id === 'alias') {
+              setQuery(value);
+              setQueryDraft(value);
+            } else setEnvironment(value);
           }}
           onClear={clear}
         />
