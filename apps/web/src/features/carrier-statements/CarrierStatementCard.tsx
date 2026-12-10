@@ -2,7 +2,9 @@
 
 import React, { useEffect, useId, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Upload } from 'lucide-react';
+import { Paperclip, Upload } from 'lucide-react';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { SectionCard } from '@/components/ui/SectionCard';
 import { CorrelationId } from '@/components/notifications/StatePanels';
 import { CarrierAccountPicker } from '@/features/carriers/accounts/CarrierAccountPicker';
 import { FAILURE_TEXT, FAILURE_TITLE, FILE_PROBLEM_TEXT, fieldMessages } from './labels';
@@ -26,29 +28,29 @@ export function UploadFailurePanel({
   const lines =
     failure.kind === 'invalid' ? fieldMessages(failure.fields) : [FAILURE_TEXT[failure.kind]];
   return (
-    <section
-      role="alert"
-      data-testid={`upload-${failure.kind}`}
-      className="modern-card space-y-2 p-5"
+    <EmptyState
+      kind={failure.kind === 'forbidden' ? 'forbidden' : 'error'}
+      testId={`upload-${failure.kind}`}
+      title={FAILURE_TITLE[failure.kind]}
+      description={lines.join(' ')}
+      details={failure.correlationId && <CorrelationId value={failure.correlationId} />}
     >
-      <h2 className="font-semibold">{FAILURE_TITLE[failure.kind]}</h2>
-      {lines.map((line) => (
-        <p key={line} className="text-sm">
-          {line}
-        </p>
-      ))}
-      <CorrelationId value={failure.correlationId} />
+      {failure.kind === 'forbidden' && (
+        <code className="break-all font-mono text-xs text-(--text-secondary)">
+          reconciliation:import_settlement_bank
+        </code>
+      )}
       {failure.kind === 'unknown' && onRetry && (
         <button type="button" className="btn-secondary" onClick={onRetry}>
           Thử lại cùng tệp
         </button>
       )}
       {failure.kind === 'session' && (
-        <Link href="/" className="btn-primary" onClick={onSignIn}>
+        <Link href="/" className="btn-secondary" onClick={onSignIn}>
           Đăng nhập lại
         </Link>
       )}
-    </section>
+    </EmptyState>
   );
 }
 
@@ -69,6 +71,7 @@ export function CarrierStatementCard({ token, onSignIn }: { token: string; onSig
     };
   }, [token]);
   const [accountId, setAccountId] = useState('');
+  const [chosenName, setChosenName] = useState('');
   const [file, setFile] = useState<ReadFile | null>(null);
   const [sent, setSent] = useState<StatementUploadBody | null>(null);
   const [busy, setBusy] = useState(false);
@@ -96,6 +99,8 @@ export function CarrierStatementCard({ token, onSignIn }: { token: string; onSig
   const onFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const chosen = event.target.files?.[0];
     const mine = ++readSeq.current;
+    setChosenName(chosen?.name ?? '');
+    setFile(null);
     setResult(null);
     const read = chosen ? await readStatementFile(chosen).catch(() => null) : null;
     if (mine === readSeq.current) setFile(read);
@@ -115,20 +120,18 @@ export function CarrierStatementCard({ token, onSignIn }: { token: string; onSig
   };
 
   return (
-    <div className="space-y-4">
-      <section aria-labelledby="statement-upload-heading" className="modern-card space-y-3 p-5">
-        <h2 id="statement-upload-heading" className="text-base font-semibold">
-          Tải lên bảng kê hãng (CSV mẫu v1)
-        </h2>
-        <p className="text-sm text-(--text-secondary)">
-          Tải lên chỉ kiểm tra và lưu bảng kê kèm từng dòng; chưa đưa vào dữ liệu đối soát.
-        </p>
+    <div id="statement-upload" className="space-y-4">
+      <SectionCard
+        title="Tải lên bảng kê hãng (CSV mẫu v1)"
+        description="Chọn tài khoản hãng và tệp CSV để kiểm tra trước khi chuyển sang đối soát."
+      >
         <form onSubmit={onSubmit} className="flex flex-col gap-3 sm:flex-row sm:items-end">
-          <div className="space-y-1 sm:flex-1">
+          <div className="min-w-0 space-y-1 sm:flex-1">
             <label htmlFor={accountInputId} className="block text-sm font-medium">
               Tài khoản hãng
             </label>
             <CarrierAccountPicker
+              discloseReference
               token={token}
               id={accountInputId}
               value={accountId}
@@ -137,18 +140,28 @@ export function CarrierStatementCard({ token, onSignIn }: { token: string; onSig
               className="modern-input w-full"
             />
           </div>
-          <div className="space-y-1 sm:flex-1">
-            <label htmlFor={fileInputId} className="block text-sm font-medium">
-              Tệp bảng kê
-            </label>
-            <input
-              id={fileInputId}
-              type="file"
-              accept=".csv,text/csv"
-              disabled={busy}
-              onChange={(event) => void onFile(event)}
-              className="modern-input w-full"
-            />
+          <div className="min-w-0 space-y-1 sm:flex-1">
+            <span className="block text-sm font-medium">Tệp bảng kê</span>
+            <div className="flex min-w-0 items-center gap-2">
+              <input
+                id={fileInputId}
+                type="file"
+                accept=".csv,text/csv"
+                aria-label="Tệp bảng kê"
+                disabled={busy}
+                onChange={(event) => void onFile(event)}
+                className="peer sr-only"
+              />
+              <label
+                htmlFor={fileInputId}
+                className="btn-secondary shrink-0 cursor-pointer peer-focus-visible:outline-2 peer-disabled:opacity-60"
+              >
+                <Paperclip aria-hidden="true" size={16} /> Chọn tệp CSV
+              </label>
+              <span className="truncate text-sm text-(--text-secondary)" title={chosenName}>
+                {chosenName || 'Chưa chọn tệp'}
+              </span>
+            </div>
           </div>
           <button type="submit" className="btn-primary" disabled={!ready}>
             <Upload aria-hidden="true" className="h-4 w-4" />
@@ -168,7 +181,7 @@ export function CarrierStatementCard({ token, onSignIn }: { token: string; onSig
             </p>
           )}
         </div>
-      </section>
+      </SectionCard>
       {result?.ok === true && (
         <StatementResult
           data={result.data}

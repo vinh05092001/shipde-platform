@@ -26,7 +26,7 @@ export function HandoverDialog(props: {
       aria-describedby="handover-dialog-detail"
       data-testid="handover-dialog"
       onClose={onClose}
-      className="modern-card m-auto max-w-md space-y-4 p-6 backdrop:bg-black/40"
+      className="modern-card m-auto w-11/12 max-w-md space-y-4 p-6 backdrop:bg-(--text-primary)/40"
     >
       <h2 id="handover-dialog-title" className="text-base font-semibold text-(--text-primary)">
         Xác nhận bàn giao cho tài xế

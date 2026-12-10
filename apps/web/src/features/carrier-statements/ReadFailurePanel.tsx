@@ -1,5 +1,6 @@
 import React from 'react';
 import Link from 'next/link';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { CorrelationId } from '@/components/notifications/StatePanels';
 import {
   READ_FAILURE_TEXT,
@@ -29,18 +30,19 @@ export function ReadFailurePanel({
       ? readFieldMessages(failure.fields)
       : [READ_FAILURE_TEXT[failure.kind]];
   return (
-    <section
-      role="alert"
-      data-testid={`read-${failure.kind}`}
-      className="modern-card space-y-2 p-4"
+    <EmptyState
+      variant="plain"
+      kind={failure.kind === 'forbidden' ? 'forbidden' : 'error'}
+      testId={`read-${failure.kind}`}
+      title={READ_FAILURE_TITLE[failure.kind]}
+      description={lines.join(' ')}
+      details={failure.correlationId && <CorrelationId value={failure.correlationId} />}
     >
-      <h3 className="font-semibold">{READ_FAILURE_TITLE[failure.kind]}</h3>
-      {lines.map((line) => (
-        <p key={line} className="text-sm">
-          {line}
-        </p>
-      ))}
-      <CorrelationId value={failure.correlationId} />
+      {failure.kind === 'forbidden' && (
+        <code className="break-all font-mono text-xs text-(--text-secondary)">
+          reconciliation:import_settlement_bank
+        </code>
+      )}
       {failure.kind === 'unknown' && onRetry && (
         <button type="button" className="btn-secondary" onClick={onRetry}>
           Đọc lại
@@ -52,10 +54,10 @@ export function ReadFailurePanel({
         </button>
       )}
       {failure.kind === 'session' && (
-        <Link href="/" className="btn-primary" onClick={onSignIn}>
+        <Link href="/" className="btn-secondary" onClick={onSignIn}>
           Đăng nhập lại
         </Link>
       )}
-    </section>
+    </EmptyState>
   );
 }

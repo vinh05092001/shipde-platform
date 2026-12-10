@@ -340,3 +340,8 @@ Evidence: `navigation-routes.test.ts` (order:view alone has no shipment destinat
 - Evidence. Before the change, typing a keyword sent a request before Enter. Afterward all 257 web unit files, six search interaction cases and eight route cases passed, including claim activation and Axe at 1440 and 390 px. Web typecheck, targeted lint and the style guard passed. Added allowed path: `apps/web/src/components/SearchResultOption.tsx`.
 
 - Follow-up for #1493: show the explicitly returned carrier claim ticket even when it looks like a UUID. Without a carrier ticket, show “Chưa có” and keep the internal claim ID out of the result label. The search route regression covers both cases at 1440 and 390 px.
+
+## Reconciliation section landing follow-up (2026-12-10)
+- Restyle only the reconciliation entry’s opening, denied and signed-out states with its own console heading and white recovery panel.
+- Keep the permitted destination, replace navigation and query forwarding rules unchanged; other section indexes retain their existing presentation.
+- Cover the permitted redirect, the 390 px no-grant state, and the signed-out sign-in link in the shell interaction suite.
