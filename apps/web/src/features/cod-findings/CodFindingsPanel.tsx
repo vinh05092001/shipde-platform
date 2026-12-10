@@ -130,7 +130,11 @@ function FindingRows({ items }: { items: CodResultPage['items'] }) {
           </tbody>
         </table>
       ) : (
-        <ul role="list" aria-label="Kết quả theo từng dòng" className="divide-y divide-(--border-card)">
+        <ul
+          role="list"
+          aria-label="Kết quả theo từng dòng"
+          className="divide-y divide-(--border-card)"
+        >
           {items.map((item) => (
             <li key={item.row_number} className="space-y-2 py-3 first:pt-0 last:pb-0">
               <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
@@ -171,15 +175,11 @@ function FindingRows({ items }: { items: CodResultPage['items'] }) {
 }
 
 function ShipmentStatus({ status }: { status: string | null }) {
-  const label =
-    status && Object.hasOwn(SHIPMENT_STATUS, status) ? SHIPMENT_STATUS[status] : null;
+  const label = status && Object.hasOwn(SHIPMENT_STATUS, status) ? SHIPMENT_STATUS[status] : null;
   const fallback = status && /^[A-Z][A-Z_]{0,39}$/.test(status) ? status : '—';
   const text = label ?? fallback;
   return (
-    <span
-      className={`block truncate ${label ? '' : 'text-(--text-muted)'}`}
-      title={text}
-    >
+    <span className={`block truncate ${label ? '' : 'text-(--text-muted)'}`} title={text}>
       {text}
     </span>
   );

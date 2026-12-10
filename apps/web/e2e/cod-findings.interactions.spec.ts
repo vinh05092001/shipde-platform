@@ -175,11 +175,15 @@ async function runAndFilter(page: Page, mobile: boolean) {
   expect(a11y.violations).toEqual([]);
 }
 
-test('runs initial body-free COD check after 409, filters outcome, and passes axe on desktop', async ({ page }) => {
+test('runs initial body-free COD check after 409, filters outcome, and passes axe on desktop', async ({
+  page,
+}) => {
   await runAndFilter(page, false);
 });
 
-test('shows stacked findings at 390px with the same first-run, filter and keyboard flow', async ({ page }) => {
+test('shows stacked findings at 390px with the same first-run, filter and keyboard flow', async ({
+  page,
+}) => {
   await runAndFilter(page, true);
 });
 
@@ -201,7 +205,9 @@ test('shows safe 403 panel without echoing raw server text', async ({ page }) =>
   await serve(page, () => failure(403, 'FORBIDDEN'), { match: API_MATCH });
 
   const forbidden = page.getByTestId('state-forbidden');
-  await expect(forbidden.getByRole('heading', { name: 'Bạn chưa có quyền xem mục này' })).toBeVisible();
+  await expect(
+    forbidden.getByRole('heading', { name: 'Bạn chưa có quyền xem mục này' })
+  ).toBeVisible();
   await expect(forbidden.getByRole('status')).toContainText(
     /Tài khoản không có đủ quyền hoặc có vận đơn trong bảng kê nằm ngoài phạm vi/
   );
