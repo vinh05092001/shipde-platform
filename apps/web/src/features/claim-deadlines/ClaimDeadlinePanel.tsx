@@ -108,8 +108,8 @@ function DeadlineSummaryCard({
                 Hạn nộp khiếu nại theo chính sách đã phê duyệt
               </h2>
               <p className="mt-0.5 text-sm text-(--text-secondary)">
-                {CARRIER_LABELS[deadline.carrier_code]} · {CATEGORY_LABELS[deadline.claim_category]} ·{' '}
-                {TRIGGER_LABELS[deadline.trigger_event]}
+                {CARRIER_LABELS[deadline.carrier_code]} · {CATEGORY_LABELS[deadline.claim_category]}{' '}
+                · {TRIGGER_LABELS[deadline.trigger_event]}
               </p>
             </div>
             {recordMeta && (
@@ -370,7 +370,10 @@ export function ClaimDeadlinePanel({
             description={feedback.message}
             action={
               feedback.kind === 'rule-not-approved' ? (
-                <Link href="/reconciliation/rates/claims" className="btn-secondary shrink-0 text-xs">
+                <Link
+                  href="/reconciliation/rates/claims"
+                  className="btn-secondary shrink-0 text-xs"
+                >
                   Mở chính sách khiếu nại
                 </Link>
               ) : undefined
@@ -497,8 +500,8 @@ export function ClaimDeadlinePanel({
                   Ghi nhận hạn vào hồ sơ nháp
                 </h2>
                 <p className="mt-0.5 text-sm text-(--text-secondary)">
-                  Tự lấy mốc thời gian từ hành trình vận đơn, phiếu hoàn hoặc bảng kê và gắn phiên bản
-                  chính sách vào hồ sơ khiếu nại.
+                  Tự lấy mốc thời gian từ hành trình vận đơn, phiếu hoàn hoặc bảng kê và gắn phiên
+                  bản chính sách vào hồ sơ khiếu nại.
                 </p>
               </div>
 
