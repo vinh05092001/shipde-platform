@@ -181,6 +181,13 @@ test('owner resets another user once; Enter is ignored while the request is pend
   page,
 }) => {
   await expect(page.getByTestId(`mfa-reset-btn-${SELF}`)).toHaveCount(0);
+  // The owner's own row menu, when present, must not offer a self-reset either.
+  const selfActions = page.getByTestId(`row-actions-${SELF}`);
+  if ((await selfActions.count()) > 0) {
+    await selfActions.click();
+    await expect(page.getByTestId(`mfa-reset-btn-${SELF}`)).toHaveCount(0);
+    await page.keyboard.press('Escape');
+  }
   await page.getByTestId(`row-actions-${OTHER}`).click();
   await page.getByTestId(`mfa-reset-btn-${OTHER}`).click();
   const axe = await new AxeBuilder({ page }).include('dialog[open], [role="dialog"]').analyze();
