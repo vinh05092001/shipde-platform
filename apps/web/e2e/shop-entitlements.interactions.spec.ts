@@ -167,7 +167,7 @@ async function open(
   return { calls, problems, s };
 }
 
-const alert = (page: Page) => page.locator('main > p[role="alert"]');
+const alert = (page: Page) => page.locator('main > [role="alert"]');
 const dialog = (page: Page) => page.getByRole('dialog');
 const row = (page: Page, cap: Cap) => page.getByTestId(`capability-${cap}`);
 
@@ -370,6 +370,65 @@ for (const [state, label] of [
     ]);
   });
 }
+
+const stepUp = (code: string) => ({ status: 403, json: { error: { code, message: 'x' } } });
+
+for (const [label, path, code] of [
+  ['capability change', '/entitlements/DATA_EXPORT', 'MFA_FRESH_AUTH_REQUIRED'],
+  ['limits change', '/limits', 'MFA_FRESH_AUTH_REQUIRED'],
+  ['capability change', '/entitlements/DATA_EXPORT', 'MFA_REQUIRED'],
+] as const) {
+  test(`L7 ${code} on a ${label} offers the shop-security sign-in and is not applied`, async ({
+    page,
+  }) => {
+    const { calls, problems } = await open(page, shop(), (route, at, method) => {
+      if (method !== 'PUT' || at !== path) return false;
+      void route.fulfill(stepUp(code));
+      return true;
+    });
+    if (path === '/limits') {
+      await page.getByLabel('Kho', { exact: true }).fill('2');
+      await page.locator('#limits-reason').selectOption('PLATFORM_REVIEW');
+      await page.locator('#limits-note').fill('Gói cơ bản');
+      await page.getByRole('button', { name: 'Lưu hạn mức' }).click();
+    } else await decide(page, 'DATA_EXPORT', 'Khóa');
+    await expect(alert(page)).toContainText(
+      'Cần đăng nhập lại với xác thực hai yếu tố trước khi đổi quyền dùng hoặc hạn mức.'
+    );
+    // Refused, not applied: no success notice, no stale controls to act on, no reload loop.
+    await expect(alert(page)).toContainText('Chưa có thay đổi nào được lưu.');
+    await expect(page.getByRole('status')).toHaveCount(0);
+    await expect(page.getByText('Đã lưu hạn mức', { exact: true })).toHaveCount(0);
+    await expect(row(page, 'DATA_EXPORT')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Lưu hạn mức' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Tải lại quyền' })).toBeDisabled();
+    const signIn = alert(page).getByRole('link', {
+      name: 'Đăng nhập lại với xác thực hai yếu tố',
+    });
+    await expect(signIn).toBeVisible();
+    expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBe('platform-token');
+    await signIn.click();
+    await expect(page).toHaveURL(`${ORIGIN}/`);
+    expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
+    expect(calls.filter((c) => c.method === 'PUT').map((c) => c.path)).toEqual([path]);
+    expect(problems).toEqual([]);
+  });
+}
+
+test('L7 MFA_REQUIRED on the first read offers sign-in and shows no control', async ({ page }) => {
+  const { calls } = await open(page, shop(), (route) => {
+    void route.fulfill(stepUp('MFA_REQUIRED'));
+    return true;
+  });
+  await expect(alert(page)).toContainText(
+    'Cần đăng nhập lại với xác thực hai yếu tố trước khi xem quyền dùng.'
+  );
+  await expect(
+    alert(page).getByRole('link', { name: 'Đăng nhập lại với xác thực hai yếu tố' })
+  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Lưu hạn mức' })).toHaveCount(0);
+  expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(['GET /entitlements']);
+});
 
 test('a forbidden read shows no control', async ({ page }) => {
   await open(page, shop(), (route) => {
