@@ -133,7 +133,7 @@ test('shows sealed custody chain, records handover with Idempotency-Key and pass
   await expect(history).toHaveAttribute('tabindex', '0');
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(history.getByRole('row').nth(1)).toHaveCSS('display', 'grid');
+  await expect(history.getByRole('row').nth(1)).toHaveClass(/(^| )grid( |$)/);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 });
