@@ -477,8 +477,8 @@ test('failures keep a lookup id: header on a non-JSON reply, request id without 
   await expect(feedback.getByText('hdr-502', { exact: true })).toBeVisible();
   await form.getByRole('button', { name: 'Lưu đơn' }).click();
   await expect(feedback).toContainText('Chưa nhận được phản hồi');
-  await expect(feedback.getByText(posts[1].key, { exact: true })).toBeHidden();
+  await expect(feedback.getByText(posts[1].key ?? '', { exact: true })).toBeHidden();
   await feedback.getByText('Chi tiết kỹ thuật', { exact: true }).click();
   await expect(feedback).toContainText(`Mã yêu cầu: ${posts[1].key}`);
-  await expect(feedback.getByText(posts[1].key, { exact: true })).toBeVisible();
+  await expect(feedback.getByText(posts[1].key ?? '', { exact: true })).toBeVisible();
 });
