@@ -1,6 +1,6 @@
 import { ACTION_LABELS as branchActions } from '@/features/branch-activity/format';
 
-const actionLabels = new Map<string, string>([
+export const actionLabels = new Map<string, string>([
   ...Object.entries(branchActions),
   ['BRANCH_DELETED', 'Xóa chi nhánh'],
   ['support_access.request', 'Truy cập cửa hàng qua quyền hỗ trợ'],
@@ -30,3 +30,17 @@ const actionLabels = new Map<string, string>([
 ]);
 
 export const auditActionLabel = (action: string) => actionLabels.get(action);
+
+export const auditEntityLabels = new Map<string, string>([
+  ['Branch', 'Chi nhánh'],
+  ['branch', 'Chi nhánh'],
+  ['User', 'Người dùng'],
+  ['users', 'Người dùng'],
+  ['Role', 'Vai trò'],
+  ['support_access_grant', 'Quyền truy cập hỗ trợ'],
+  ['auth/login', 'Phiên đăng nhập'],
+  ['carrier_account', 'Tài khoản vận chuyển'],
+  ['order', 'Đơn hàng'],
+  ['shop_profile', 'Hồ sơ cửa hàng'],
+  ['claim_policy', 'Chính sách khiếu nại'],
+]);

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { test, expect, type Page, type Route } from '@playwright/test';
@@ -140,4 +141,14 @@ export function hold() {
   let release: () => void = () => {};
   const gate = new Promise<void>((done) => (release = done));
   return { gate, release };
+}
+
+export async function applyAuditStyles(page: Page) {
+  const require = createRequire(resolve('package.json'));
+  const tailwind = require('@tailwindcss/postcss');
+  const postcss = createRequire(require.resolve('@tailwindcss/postcss'))('postcss');
+  const from = resolve('src/app/globals.css');
+  const source = readFileSync(from, 'utf8').replace(/^@import url\([^)]*\);/m, '');
+  const { css } = await postcss([tailwind({ base: process.cwd() })]).process(source, { from });
+  await page.addStyleTag({ content: css });
 }
