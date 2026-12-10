@@ -1,6 +1,15 @@
 import React, { useId } from 'react';
 import type { LucideIcon } from 'lucide-react';
 
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
+
 export interface SectionCardProps {
   /** Heading in the card's header strip; omit for a plain white card. */
   title?: string;
@@ -19,7 +28,10 @@ export interface SectionCardProps {
   children: React.ReactNode;
 }
 
-/** White card on the tinted canvas: optional header strip (title, description, actions), body. */
+/**
+ * White card on the tinted canvas, composed from the shadcn Card parts: optional header strip
+ * (title, description, actions) and a body. The section is named by its title.
+ */
 export function SectionCard({
   title,
   description,
@@ -28,39 +40,45 @@ export function SectionCard({
   headingLevel = 2,
   flush = false,
   ariaLabel,
-  className = '',
+  className,
   testId,
   children,
 }: SectionCardProps) {
   const headingId = useId();
-  const Heading = headingLevel === 3 ? 'h3' : 'h2';
   const hasHeader = Boolean(title || actions);
   return (
-    <section
-      className={`section-card ${className}`.trim()}
-      aria-labelledby={title ? headingId : undefined}
-      aria-label={title ? undefined : ariaLabel}
-      data-testid={testId}
-    >
-      {hasHeader && (
-        <div className="section-card-header">
-          {title ? (
-            <div className="flex min-w-0 items-center gap-2">
-              {Icon && <Icon aria-hidden="true" size={18} className="shrink-0 text-(--primary)" />}
-              <div className="min-w-0">
-                <Heading id={headingId} className="console-card-title">
-                  {title}
-                </Heading>
-                {description && <p className="section-card-description text-meta">{description}</p>}
+    <Card asChild className={className}>
+      <section
+        aria-labelledby={title ? headingId : undefined}
+        aria-label={title ? undefined : ariaLabel}
+        data-testid={testId}
+      >
+        {hasHeader && (
+          <CardHeader>
+            {title ? (
+              <div className="flex min-w-0 items-center gap-2">
+                {Icon && (
+                  <Icon aria-hidden="true" size={18} className="shrink-0 text-(--primary)" />
+                )}
+                <div className="min-w-0">
+                  <CardTitle as={headingLevel === 3 ? 'h3' : 'h2'} id={headingId}>
+                    {title}
+                  </CardTitle>
+                  {description && <CardDescription>{description}</CardDescription>}
+                </div>
               </div>
-            </div>
-          ) : (
-            <span />
-          )}
-          {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
-        </div>
-      )}
-      <div className={flush ? 'min-w-0' : 'section-card-body min-w-0'}>{children}</div>
-    </section>
+            ) : (
+              <span />
+            )}
+            {actions && <CardAction>{actions}</CardAction>}
+          </CardHeader>
+        )}
+        {flush ? (
+          <div className="min-w-0">{children}</div>
+        ) : (
+          <CardContent className="min-w-0">{children}</CardContent>
+        )}
+      </section>
+    </Card>
   );
 }

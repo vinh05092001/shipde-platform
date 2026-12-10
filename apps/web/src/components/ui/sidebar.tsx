@@ -70,7 +70,12 @@ export function Sidebar({ children }: { children: React.ReactNode }) {
       <aside className="shell-sidebar" aria-label="Điều hướng ứng dụng">
         {children}
       </aside>
-      <Sheet open={openMobile} onOpenChange={setOpenMobile} title="Điều hướng ứng dụng">
+      <Sheet
+        open={openMobile}
+        onOpenChange={setOpenMobile}
+        title="Điều hướng ứng dụng"
+        variant="drawer"
+      >
         <div className="shell-mobile-nav">{children}</div>
       </Sheet>
     </>

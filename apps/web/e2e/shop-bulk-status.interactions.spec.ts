@@ -183,9 +183,10 @@ for (const entity of ['branches', 'warehouses'] as const) {
         entity === 'branches' ? 'chi-nhanh-da-chon.csv' : 'kho-hang-da-chon.csv'
       );
       expect(await readFile((await download.path())!, 'utf8')).toBe(csv([two]));
-      expect((await new AxeBuilder({ page }).include('dialog[open]').analyze()).violations).toEqual(
-        []
-      );
+      expect(
+        (await new AxeBuilder({ page }).include('dialog[open], [role="dialog"]').analyze())
+          .violations
+      ).toEqual([]);
       write = (r) => fixture.reply(r, 200, exported([], [one]));
       await dialog.getByRole('button', { name: 'Thử lại 1 mục thất bại' }).click();
       await expect(dialog).toContainText('SCOPE_FORBIDDEN');
@@ -251,7 +252,9 @@ for (const entity of ['branches', 'warehouses'] as const) {
         .click();
       const dialog = page.getByRole('dialog');
       await expect(dialog).toContainText('2 ' + noun);
-      const audit = await new AxeBuilder({ page }).include('dialog[open]').analyze();
+      const audit = await new AxeBuilder({ page })
+        .include('dialog[open], [role="dialog"]')
+        .analyze();
       expect(audit.violations).toEqual([]);
       await dialog.getByRole('button', { name: 'Quay lại' }).click();
       expect(requests).toHaveLength(0);

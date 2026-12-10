@@ -179,7 +179,7 @@ test('owner resets another user once; Enter is ignored while the request is pend
 }) => {
   await expect(page.getByTestId(`mfa-reset-btn-${SELF}`)).toHaveCount(0);
   await page.getByTestId(`mfa-reset-btn-${OTHER}`).click();
-  const axe = await new AxeBuilder({ page }).include('dialog').analyze();
+  const axe = await new AxeBuilder({ page }).include('dialog[open], [role="dialog"]').analyze();
   expect(axe.violations).toEqual([]);
   await page.getByTestId('mfa-reset-submit').click();
   await expect(page.getByText('Hãy nhập lý do đặt lại.')).toBeVisible();
@@ -203,7 +203,7 @@ test('owner resets another user once; Enter is ignored while the request is pend
   await expect(done).toContainText('Trần Thị Hoa');
   await expect(done).toContainText('Đã đăng xuất 2 phiên');
   await expect(done).toContainText('corr-ok-1');
-  await expect(page.locator('dialog[open]')).toHaveCount(0);
+  await expect(page.locator('dialog[open], [role="dialog"]')).toHaveCount(0);
   await done.getByRole('button', { name: 'Đã hiểu' }).click();
   await expect(done).toHaveCount(0);
   expect(sent).toHaveLength(1);
@@ -247,7 +247,7 @@ test('a 403 that arrives after the dialog closed still locks every reset button'
   const release = hold();
   await fillAndSubmit(page);
   await page.getByRole('button', { name: 'Đóng', exact: true }).click();
-  await expect(page.locator('dialog[open]')).toHaveCount(0);
+  await expect(page.locator('dialog[open], [role="dialog"]')).toHaveCount(0);
   release((route) => reply(route, 403, 'not json', { 'x-correlation-id': 'corr-late-403' }));
   const locked = page.getByTestId('mfa-reset-locked');
   await expect(locked).toContainText('Bạn không có quyền đặt lại MFA');
@@ -297,7 +297,7 @@ test('a 401 signs the admin out before offering sign-in, whatever its body', asy
   await expect(page.getByTestId('mfa-reset-signed-out')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Đăng nhập' })).toHaveAttribute('href', '/');
   expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
-  await expect(page.locator('dialog[open]')).toHaveCount(0);
+  await expect(page.locator('dialog[open], [role="dialog"]')).toHaveCount(0);
 });
 
 test('ending the session aborts the pending reset and drops its late answer', async ({ page }) => {
@@ -307,7 +307,7 @@ test('ending the session aborts the pending reset and drops its late answer', as
   const aborted = page.waitForEvent('requestfailed', (r) => r.url().endsWith(RESET_PATH));
   await page.evaluate(() => (window as unknown as { endSession: () => void }).endSession());
   await aborted;
-  await expect(page.locator('dialog[open]')).toHaveCount(0);
+  await expect(page.locator('dialog[open], [role="dialog"]')).toHaveCount(0);
   release((route) => reply(route, 200, success()).catch(() => undefined));
   await expect(page.getByTestId('mfa-reset-done')).toHaveCount(0);
   await expect(page.getByTestId('mfa-reset-locked')).toHaveCount(0);

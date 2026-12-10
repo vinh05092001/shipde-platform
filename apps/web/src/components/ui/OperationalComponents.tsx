@@ -1,8 +1,20 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
 import { Copy, Check, Info, ShieldAlert, AlertTriangle, ExternalLink } from 'lucide-react';
 import { ShipmentStatus, CarrierCapabilityTier } from '@/types/domain';
+import { Badge, type BadgeTone } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { EmptyState as SharedEmptyState } from '@/components/ui/EmptyState';
 
 // ============================================================================
 // 1. Money Component (Tabular Figures, Precise Formatting)
@@ -115,9 +127,8 @@ interface StatusBadgeProps {
 export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, className = '' }) => {
   const s = String(status).toUpperCase();
 
-  let badgeClass = 'badge-info';
+  let tone: BadgeTone = 'info';
   let label = status;
-  let dotColor = 'bg-slate-400';
 
   if (
     s === 'DELIVERED' ||
@@ -126,43 +137,34 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, className = ''
     s === 'ACCEPTED' ||
     s === 'ACTIVE'
   ) {
-    badgeClass = 'badge-ok';
-    dotColor = 'bg-emerald-600';
+    tone = 'ok';
     if (s === 'DELIVERED') label = 'Giao Thành Công';
     else if (s === 'RESOLVED') label = 'Đã Đối Soát';
     else if (s === 'MATCHED') label = 'Đã Khớp Mã';
     else if (s === 'ACCEPTED') label = 'Hãng Đã Chấp Thuận';
   } else if (s === 'OUT_FOR_DELIVERY') {
-    badgeClass = 'badge-warn';
-    dotColor = 'bg-amber-600';
+    tone = 'warn';
     label = 'Đang Giao Hàng';
   } else if (s === 'IN_TRANSIT') {
-    badgeClass = 'badge-info';
-    dotColor = 'bg-slate-500';
+    tone = 'info';
     label = 'Đang Trung Chuyển';
   } else if (s === 'PICKING' || s === 'PICKED' || s === 'READY_TO_PICK' || s === 'CREATED') {
-    badgeClass = 'badge-info';
-    dotColor = 'bg-slate-500';
+    tone = 'info';
     label = s === 'PICKED' ? 'Đã Lấy Hàng' : 'Chờ Lấy Hàng';
   } else if (s === 'RETURNING') {
-    badgeClass = 'badge-warn';
-    dotColor = 'bg-amber-600';
+    tone = 'warn';
     label = 'Đang chuyển hoàn';
   } else if (s === 'STUCK_IN_TRANSIT') {
-    badgeClass = 'badge-warn';
-    dotColor = 'bg-amber-600';
+    tone = 'warn';
     label = 'Đọng trung chuyển';
   } else if (s === 'RETURNED') {
-    badgeClass = 'badge-info';
-    dotColor = 'bg-slate-600';
+    tone = 'info';
     label = 'Đã Nhập Hoàn Kho';
   } else if (s === 'DRAFT') {
-    badgeClass = 'badge-info';
-    dotColor = 'bg-slate-400';
+    tone = 'neutral';
     label = 'Bản Nháp';
   } else if (s === 'CANCELLED') {
-    badgeClass = 'badge-info';
-    dotColor = 'bg-slate-400';
+    tone = 'neutral';
     label = 'Đã Hủy';
   } else if (
     s.includes('FAIL') ||
@@ -172,8 +174,7 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, className = ''
     s.includes('LOST') ||
     s.startsWith('D')
   ) {
-    badgeClass = 'badge-risk';
-    dotColor = 'bg-rose-600';
+    tone = 'risk';
     if (s === 'DELIVERY_FAIL') label = 'Giao Thất Bại';
     else if (s === 'DISPUTED') label = 'Đang Khiếu Nại';
     else if (s === 'DAMAGED') label = 'Hàng Hư Hỏng';
@@ -191,24 +192,22 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, className = ''
     s.includes('ASSIGNED') ||
     s.includes('SUBMITTED')
   ) {
-    badgeClass = 'badge-warn';
-    dotColor = 'bg-amber-600';
+    tone = 'warn';
     if (s === 'PICKUP_DELAY') label = 'Chậm Lấy Hàng';
     else if (s === 'OPEN') label = 'Chờ Xử Lý';
     else if (s === 'ASSIGNED') label = 'Đã Phân Công';
     else if (s === 'SUBMITTED') label = 'Đã Gửi Hãng';
     else if (s === 'PENDING') label = 'Chờ Duyệt';
   } else if (s.includes('REATTEMPT')) {
-    badgeClass = 'badge-info';
-    dotColor = 'bg-emerald-600';
+    tone = 'info';
     label = 'Đã Gửi Lệnh Giao Lại';
   }
 
   return (
-    <span className={`${badgeClass} ${className}`}>
-      <span className={`w-1.5 h-1.5 rounded-full ${dotColor}`} />
+    <Badge tone={tone} className={className} data-tone={tone}>
+      <span aria-hidden="true" className="status-dot" />
       <span>{label}</span>
-    </span>
+    </Badge>
   );
 };
 
@@ -281,26 +280,22 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
   actionLabel,
   onAction,
   icon,
-}) => {
-  return (
-    <div className="modern-card p-12 text-center flex flex-col items-center justify-center space-y-3">
-      <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-500 flex items-center justify-center text-xl">
-        {icon || <Info className="w-6 h-6 text-slate-400" />}
-      </div>
-      <div className="space-y-1 max-w-md">
-        <h4 className="font-bold text-slate-900 text-sm">{title}</h4>
-        {(description || reason) && (
-          <p className="text-xs text-slate-500">{description || reason}</p>
-        )}
-      </div>
-      {actionLabel && onAction && (
-        <button type="button" onClick={onAction} className="btn-primary mt-2">
+}) => (
+  // The shared EmptyState primitive; a custom icon node keeps its own rendering.
+  <SharedEmptyState
+    icon={Info}
+    iconNode={icon}
+    title={title}
+    description={description || reason}
+    action={
+      actionLabel && onAction ? (
+        <Button type="button" onClick={onAction}>
           {actionLabel}
-        </button>
-      )}
-    </div>
-  );
-};
+        </Button>
+      ) : undefined
+    }
+  />
+);
 
 // ============================================================================
 // 6. ConfirmDialog Modal (Focus Trapped, Accessible)
@@ -338,8 +333,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   };
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string | null>(null);
-
-  if (!isOpen) return null;
+  const reasonId = useId();
 
   const handleConfirm = () => {
     if (requireReason && !reason.trim()) {
@@ -352,49 +346,63 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 bg-slate-950/60 z-50 flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4 animate-in fade-in zoom-in-95 duration-150">
-        <div className="flex items-center gap-3">
-          <div
-            className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${isDanger ? 'bg-rose-50 text-rose-600' : 'bg-[#FFF5F0] text-[#c23807]'}`}
+    <Dialog open={isOpen} onOpenChange={(open) => !open && handleClose()}>
+      <DialogContent size="sm" closeLabel={cancelLabel}>
+        <DialogHeader className="flex-row items-start gap-3">
+          <span
+            aria-hidden="true"
+            className={
+              isDanger
+                ? 'grid size-10 shrink-0 place-items-center rounded-xl bg-(--status-risk-bg) text-(--status-risk-text)'
+                : 'grid size-10 shrink-0 place-items-center rounded-xl bg-(--surface-brand) text-(--primary)'
+            }
           >
-            {isDanger ? <ShieldAlert className="w-5 h-5" /> : <AlertTriangle className="w-5 h-5" />}
+            {isDanger ? <ShieldAlert className="size-5" /> : <AlertTriangle className="size-5" />}
+          </span>
+          <div className="min-w-0">
+            <DialogTitle>{title}</DialogTitle>
+            {(message || description) && (
+              <DialogDescription className="mt-0.5">{message || description}</DialogDescription>
+            )}
           </div>
-          <div>
-            <h3 className="font-bold text-slate-900 text-base">{title}</h3>
-            <p className="text-xs text-slate-500 mt-0.5">{message}</p>
-          </div>
-        </div>
+        </DialogHeader>
 
         {requireReason && (
-          <div className="space-y-1.5 pt-2">
-            <label className="text-xs font-bold text-slate-700 block">
-              Lý do giải trình (Bắt buộc theo quy tắc tài chính):
+          <DialogBody className="space-y-1.5">
+            <label htmlFor={reasonId} className="block text-sm font-semibold">
+              Lý do giải trình (bắt buộc theo quy tắc tài chính)
             </label>
             <textarea
+              id={reasonId}
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               placeholder="Nhập chi tiết căn cứ giải trình..."
-              className="modern-input text-xs h-20 resize-none"
+              className="modern-input h-20 resize-none"
+              aria-invalid={error ? true : undefined}
+              aria-describedby={error ? `${reasonId}-error` : undefined}
               autoFocus
             />
-            {error && <p className="text-xs text-rose-600 font-semibold">{error}</p>}
-          </div>
+            {error && (
+              <p
+                id={`${reasonId}-error`}
+                role="alert"
+                className="text-meta font-semibold text-(--status-risk-text)"
+              >
+                {error}
+              </p>
+            )}
+          </DialogBody>
         )}
 
-        <div className="flex justify-end items-center gap-2 pt-3 border-t border-slate-100">
-          <button type="button" onClick={onCancel} className="btn-secondary text-xs">
+        <DialogFooter>
+          <Button variant="secondary" onClick={onCancel ?? handleClose}>
             {cancelLabel}
-          </button>
-          <button
-            type="button"
-            onClick={handleConfirm}
-            className={isDanger ? 'btn-danger text-xs' : 'btn-primary text-xs'}
-          >
+          </Button>
+          <Button variant={isDanger ? 'destructive-solid' : 'default'} onClick={handleConfirm}>
             {confirmLabel}
-          </button>
-        </div>
-      </div>
-    </div>
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 };

@@ -149,7 +149,7 @@ test('the plan separates unsupported from unavailable and opens a keyboard check
   await dialog(page).getByRole('button', { name: 'Xem các bước Đối soát' }).click();
   await expect(steps).toContainText('Tải file đối soát');
   await expect(steps).toContainText('Chưa có bằng chứng hãng cung cấp API');
-  const axe = new AxeBuilder({ page }).include('dialog');
+  const axe = new AxeBuilder({ page }).include('dialog[open], [role="dialog"]');
   expect((await axe.analyze()).violations).toEqual([]);
   await page.keyboard.press('Escape');
   await expect(dialog(page)).toHaveCount(0);

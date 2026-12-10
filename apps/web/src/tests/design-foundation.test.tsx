@@ -107,9 +107,13 @@ test('SectionCard names its region by the header title, or by ariaLabel without 
   );
   const labelledBy = /aria-labelledby="([^"]+)"/.exec(titled)?.[1];
   assert.ok(labelledBy);
+  // Built from the shadcn Card parts: the title is the card's h2 and names the section.
+  assert.match(titled, /^<section aria-labelledby="[^"]+" data-slot="card" class="section-card">/);
   assert.match(
     titled,
-    new RegExp(`<h2 id="${labelledBy}" class="console-card-title">Vận đơn</h2>`)
+    new RegExp(
+      `<h2 data-slot="card-title" class="console-card-title" id="${labelledBy}">Vận đơn</h2>`
+    )
   );
   assert.match(titled, /class="section-card-header"/);
   assert.match(titled, /class="section-card-body min-w-0"><p>body<\/p>/);
@@ -243,9 +247,10 @@ test('StatusBadge maps tones onto the status token badges and always shows the l
   const html = renderToStaticMarkup(
     <StatusBadge tone="risk" label="Thất lạc" status="LOST" testId="b" />
   );
+  // Built on the shadcn Badge primitive: the tone picks the status class, the label stays nowrap.
   assert.match(
     html,
-    /class="badge-risk whitespace-nowrap" data-tone="risk" data-status="LOST" data-testid="b"/
+    /^<span data-slot="badge" class="whitespace-nowrap [^"]* badge-risk" data-tone="risk" data-status="LOST" data-testid="b">/
   );
   assert.match(html, /class="status-dot"><\/span>Thất lạc/);
   assert.match(renderToStaticMarkup(<StatusBadge tone="brand" label="Đang giao" />), /badge-brand/);

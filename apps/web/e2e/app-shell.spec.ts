@@ -399,7 +399,7 @@ for (const width of [1440, 390]) {
     await expect(
       (width === 390 ? sheet : sidebar).getByRole('link', { name: importsLabel, exact: true })
     ).toHaveAttribute('aria-current', 'page');
-    const scope = width === 390 ? 'dialog[open]' : '.shell-sidebar';
+    const scope = width === 390 ? 'dialog[open], [role="dialog"]' : '.shell-sidebar';
     expect((await new AxeBuilder({ page }).include(scope).analyze()).violations).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     await screenshot(page, info, `viewport-${width}`);
@@ -486,7 +486,7 @@ for (const width of [1440, 390]) {
         exact: true,
       })
     ).toHaveAttribute('aria-current', 'page');
-    const scope = width === 390 ? 'dialog[open]' : '.shell-sidebar';
+    const scope = width === 390 ? 'dialog[open], [role="dialog"]' : '.shell-sidebar';
     expect((await new AxeBuilder({ page }).include(scope).analyze()).violations).toEqual([]);
     if (width === 390) {
       await page.keyboard.press('Escape');
