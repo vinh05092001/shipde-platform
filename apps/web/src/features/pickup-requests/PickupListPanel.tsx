@@ -1,14 +1,14 @@
 'use client';
 
 import type { PickupRequest } from '@shipde/contracts';
+import { Handshake, PackageCheck, Truck, X } from 'lucide-react';
 import Link from 'next/link';
 import React from 'react';
-import {
-  CorrelationId,
-  ErrorPanel,
-  ForbiddenPanel,
-  LoadingPanel,
-} from '@/components/notifications/StatePanels';
+import { CorrelationId, LoadingPanel } from '@/components/notifications/StatePanels';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { SectionCard } from '@/components/ui/SectionCard';
+import { StatCard } from '@/components/ui/StatCard';
+import { StatusBadge } from '@/components/ui/StatusBadge';
 import { formatVietnamTime } from '../tracking/timestamp';
 import { CARRIER_LABEL, SHIFT_LABEL, TONE_CLASS } from '../pickup-handover/labels';
 import { CancelPickupDialog } from './CancelPickupDialog';
@@ -42,68 +42,119 @@ export function PickupListPanel(props: {
   if (view.phase === 'loading') return <LoadingPanel label="Đang tải yêu cầu lấy hàng…" />;
   if (view.phase === 'failed') {
     const { kind, correlationId } = view.error;
-    if (kind === 'forbidden')
-      return (
-        <ForbiddenPanel
-          message={LIST_FAILURE_TEXT.forbidden[1]}
-          correlationId={correlationId}
-          links={[{ href: '/', label: 'Về trang chủ' }]}
-          onRetry={reload}
-        />
-      );
     if (kind === 'expired') return <Notice error={view.error} />;
-    const title = kind === 'invalid' ? LIST_FAILURE_TEXT.invalid[0] : 'Chưa tải được danh sách';
+    const forbidden = kind === 'forbidden';
+    const title = forbidden
+      ? 'Bạn không có quyền xem nội dung này (403)'
+      : kind === 'invalid'
+        ? LIST_FAILURE_TEXT.invalid[0]
+        : 'Chưa tải được danh sách';
     return (
-      <ErrorPanel title={title} error={{ message: LOAD_FAILED, correlationId }} onRetry={reload} />
+      <SectionCard ariaLabel="Danh sách yêu cầu lấy hàng">
+        <div
+          role={forbidden ? 'alert' : undefined}
+          data-testid={forbidden ? 'state-forbidden' : 'state-error'}
+        >
+          <EmptyState
+            variant="plain"
+            kind={forbidden ? 'forbidden' : 'error'}
+            title={title}
+            description={forbidden ? LIST_FAILURE_TEXT.forbidden[1] : LOAD_FAILED}
+            action={
+              <div className="flex flex-wrap justify-center gap-2">
+                {forbidden && (
+                  <Link className="btn-secondary" href="/">
+                    Về trang chủ
+                  </Link>
+                )}
+                <button type="button" className="btn-secondary" onClick={reload}>
+                  {forbidden ? 'Kiểm tra lại quyền' : 'Thử lại'}
+                </button>
+              </div>
+            }
+          >
+            <CorrelationId value={correlationId} disclosure />
+          </EmptyState>
+        </div>
+      </SectionCard>
     );
   }
   const pending = cancel.state;
   const target = pending && view.items.find((i) => i.id === pending.id);
   return (
-    <section
-      aria-label="Yêu cầu lấy hàng trong ngày"
-      className="space-y-3"
-      data-testid="pickup-list"
-    >
-      <CorrelationId value={view.correlationId} />
-      {view.items.length === 0 ? (
-        <p className="modern-card p-5 text-sm" data-testid="pickup-list-empty">
-          Chưa có yêu cầu lấy hàng nào cho ngày {date} trong phạm vi bạn được xem.
-        </p>
-      ) : (
-        <ul className="space-y-2">
-          {view.items.map((item) => (
-            <Row
-              key={item.id}
-              item={item}
-              cancel={pending?.id === item.id ? pending : null}
-              onAsk={() => cancel.ask(item.id)}
-              onRetry={() => cancel.send(item.id)}
-              onReload={reload}
+    <div className="space-y-4">
+      <div className="space-y-2">
+        <h2 className="text-sm font-medium">Tổng hợp các yêu cầu đã tải</h2>
+        <div className="grid gap-3 sm:grid-cols-3">
+          {(
+            [
+              ['REQUESTED', Truck],
+              ['HANDED_OVER', PackageCheck],
+              ['CANCELLED', X],
+            ] as const
+          ).map(([state, Icon]) => {
+            const count = view.items.filter((item) => item.status === state).length;
+            return (
+              <StatCard
+                key={state}
+                label={STATUS_LABEL[state]}
+                value={count}
+                tone={count ? STATUS_TONE[state] : 'neutral'}
+                icon={Icon}
+              />
+            );
+          })}
+        </div>
+      </div>
+      <SectionCard ariaLabel="Yêu cầu lấy hàng trong ngày" testId="pickup-list">
+        <div className="space-y-3">
+          <CorrelationId value={view.correlationId} disclosure />
+          {view.items.length === 0 ? (
+            <EmptyState
+              variant="plain"
+              kind="filtered"
+              title="Chưa có yêu cầu lấy hàng"
+              description={
+                'Chưa có yêu cầu lấy hàng nào cho ngày ' + date + ' trong phạm vi bạn được xem.'
+              }
+              testId="pickup-list-empty"
             />
-          ))}
-        </ul>
-      )}
-      {view.more !== 'idle' && view.more !== 'loading' && <Notice error={view.more} />}
-      {view.nextCursor && (
-        <button
-          type="button"
-          className="btn-secondary"
-          disabled={view.more === 'loading'}
-          onClick={loadMore}
-          data-testid="pickup-list-more"
-        >
-          {view.more === 'loading' ? 'Đang tải…' : 'Tải thêm'}
-        </button>
-      )}
-      {pending?.phase === 'confirm' && target && (
-        <CancelPickupDialog
-          request={target}
-          onConfirm={() => cancel.send(target.id)}
-          onClose={cancel.dismiss}
-        />
-      )}
-    </section>
+          ) : (
+            <ul className="divide-y divide-(--border-subtle)">
+              {view.items.map((item) => (
+                <Row
+                  key={item.id}
+                  item={item}
+                  cancel={pending?.id === item.id ? pending : null}
+                  onAsk={() => cancel.ask(item.id)}
+                  onRetry={() => cancel.send(item.id)}
+                  onReload={reload}
+                />
+              ))}
+            </ul>
+          )}
+          {view.more !== 'idle' && view.more !== 'loading' && <Notice error={view.more} />}
+          {view.nextCursor && (
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={view.more === 'loading'}
+              onClick={loadMore}
+              data-testid="pickup-list-more"
+            >
+              {view.more === 'loading' ? 'Đang tải…' : 'Tải thêm'}
+            </button>
+          )}
+          {pending?.phase === 'confirm' && target && (
+            <CancelPickupDialog
+              request={target}
+              onConfirm={() => cancel.send(target.id)}
+              onClose={cancel.dismiss}
+            />
+          )}
+        </div>
+      </SectionCard>
+    </div>
   );
 }
 
@@ -117,27 +168,41 @@ function Row(props: {
   const { item, cancel, onAsk, onRetry, onReload } = props;
   const sending = cancel?.phase === 'sending';
   const failed = cancel?.phase === 'failed' ? cancel.error : null;
+  const label = CARRIER_LABEL[item.carrier_code] + ' · ' + SHIFT_LABEL[item.shift];
+  const windowLabel =
+    'Từ ' +
+    formatVietnamTime(item.window_start) +
+    ' đến ' +
+    formatVietnamTime(item.window_end) +
+    ' · ' +
+    item.shipment_ids.length +
+    ' kiện';
   return (
-    <li className="modern-card space-y-2 p-4 text-sm" data-testid="pickup-row">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="font-medium text-(--text-primary)">
-          {CARRIER_LABEL[item.carrier_code]} · {SHIFT_LABEL[item.shift]}
-        </p>
-        <span
-          data-testid="pickup-status"
-          className={`rounded-full border px-2 py-0.5 text-xs ${TONE_CLASS[STATUS_TONE[item.status]]}`}
-        >
-          {STATUS_LABEL[item.status]}
-        </span>
-      </div>
-      <p className="text-(--text-secondary)">
-        Từ {formatVietnamTime(item.window_start)} đến {formatVietnamTime(item.window_end)} ·{' '}
-        {item.shipment_ids.length} kiện
+    <li
+      className="grid min-w-0 gap-2 py-3 text-sm md:grid-cols-4 md:items-center"
+      data-testid="pickup-row"
+    >
+      <p className="clamp-2 min-w-0 font-medium text-(--text-primary)" title={label}>
+        {label}
       </p>
-      {failed && <Notice error={failed} />}
-      <div className="flex flex-wrap gap-2">
-        <Link className="btn-secondary" href={`/pickups/${encodeURIComponent(item.id)}/handover`}>
-          Bàn giao
+      <p className="clamp-2 min-w-0 text-(--text-secondary) tabular-nums" title={windowLabel}>
+        {windowLabel}
+      </p>
+      <div>
+        <StatusBadge
+          tone={STATUS_TONE[item.status]}
+          label={STATUS_LABEL[item.status]}
+          testId="pickup-status"
+        />
+      </div>
+      <div className="flex flex-wrap gap-2 md:justify-end">
+        <Link
+          className="btn-secondary"
+          href={'/pickups/' + encodeURIComponent(item.id) + '/handover'}
+          aria-label="Bàn giao"
+          title="Bàn giao"
+        >
+          <Handshake aria-hidden="true" size={16} />
         </Link>
         {item.status === 'REQUESTED' &&
           (failed?.kind === 'unavailable' ? (
@@ -156,8 +221,10 @@ function Row(props: {
               disabled={sending}
               onClick={onAsk}
               data-testid="pickup-cancel"
+              aria-label={sending ? 'Đang hủy…' : 'Hủy yêu cầu'}
+              title={sending ? 'Đang hủy…' : 'Hủy yêu cầu'}
             >
-              {sending ? 'Đang hủy…' : 'Hủy yêu cầu'}
+              <X aria-hidden="true" size={16} />
             </button>
           ))}
         {(failed?.kind === 'cancel_not_allowed' || failed?.kind === 'not_found') && (
@@ -171,6 +238,11 @@ function Row(props: {
           </button>
         )}
       </div>
+      {failed && (
+        <div className="md:col-span-4">
+          <Notice error={failed} />
+        </div>
+      )}
     </li>
   );
 }
@@ -186,7 +258,7 @@ function Notice({ error }: { error: PickupListError }) {
     >
       <p className="font-semibold">{title}</p>
       <p>{detail}</p>
-      {error.kind !== 'expired' && <CorrelationId value={error.correlationId} />}
+      {error.kind !== 'expired' && <CorrelationId value={error.correlationId} disclosure />}
     </div>
   );
 }
