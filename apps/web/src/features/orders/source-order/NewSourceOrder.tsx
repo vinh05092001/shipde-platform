@@ -5,6 +5,7 @@ import React, { useCallback, useContext, useEffect, useState } from 'react';
 import type { SourceOrder } from '@shipde/contracts';
 import { ShellPermissions } from '@/components/shell/AppShell';
 import {
+  fetchPreferredWarehouseId,
   fetchSenderWarehouses,
   requestError,
   type OrderRequestError,
@@ -15,11 +16,12 @@ import { SourceOrderDetail } from './SourceOrderDetail';
 import { SourceOrderForm } from './SourceOrderForm';
 
 /**
- * `/orders/new`: loads sender warehouses, then the form. A saved order opens in place and the
+ * `/orders/new`: loads sender warehouses and the user's profile default warehouse, then the form. A saved order opens in place and the
  * address bar moves to `/orders/{id}` so a reload reads it back from the API.
  */
 export function NewSourceOrder() {
   const [warehouses, setWarehouses] = useState<WarehouseOption[] | null>(null);
+  const [preferredId, setPreferredId] = useState<string | null>(null);
   const [failure, setFailure] = useState<OrderRequestError | null>(null);
   const [saved, setSaved] = useState<SourceOrder | null>(null);
   const [formKey, setFormKey] = useState(0);
@@ -28,7 +30,13 @@ export function NewSourceOrder() {
     setWarehouses(null);
     setFailure(null);
     try {
-      setWarehouses(await fetchSenderWarehouses());
+      // The profile default is optional: its failure never blocks the form (FEAT-PRO-01).
+      const [list, preferred] = await Promise.all([
+        fetchSenderWarehouses(),
+        fetchPreferredWarehouseId(),
+      ]);
+      setPreferredId(preferred);
+      setWarehouses(list);
     } catch (caught) {
       setFailure(requestError(caught));
     }
@@ -82,7 +90,12 @@ export function NewSourceOrder() {
       ) : warehouses.length === 0 ? (
         <NoSenderWarehouse />
       ) : (
-        <SourceOrderForm key={formKey} warehouses={warehouses} onCreated={opened} />
+        <SourceOrderForm
+          key={formKey}
+          warehouses={warehouses}
+          preferredWarehouseId={preferredId}
+          onCreated={opened}
+        />
       )}
     </div>
   );
