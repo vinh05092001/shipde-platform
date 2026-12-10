@@ -79,6 +79,9 @@ test('the category survives reload, Back and Forward; the keyword stays out of t
   await expect(page.getByTestId('search-clear-filters')).toHaveCount(0);
 
   await input.fill('GHN');
+  await page.waitForTimeout(350);
+  expect(seen).toEqual([]);
+  await input.press('Enter');
   await expect.poll(() => seen).toContain('?q=GHN');
   await expect(page).toHaveURL(/\/search\?tab=x$/);
   await page.getByTestId('type-filter-ORDER').click();
@@ -115,6 +118,7 @@ test('a customer phone or email search shows results but never reaches the URL o
   const before = await historyLength(page);
   for (const keyword of ['0901234567', 'khach.hang@example.com']) {
     await input.fill(keyword);
+    await input.press('Enter');
     await expect.poll(() => seen).toContain(`?${new URLSearchParams({ q: keyword }).toString()}`);
     await expect(page.getByTestId('search-results-list')).toBeVisible();
     await page.waitForTimeout(400);
