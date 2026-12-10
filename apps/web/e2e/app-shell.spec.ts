@@ -242,6 +242,9 @@ for (const width of [1440, 390]) {
     await page.route('**/api/v1/warehouses?**', (route) =>
       route.fulfill({ json: { data: [{ id: 'shell-warehouse', code: 'HCM', name: 'Kho HCM' }] } })
     );
+    await page.route('**/api/v1/me/preferences', (route) =>
+      route.fulfill({ json: { data: { default_warehouse_id: null } } })
+    );
     await page.goto('/orders');
     await expect(page.getByTestId('source-order-list-empty')).toContainText('Chưa có đơn hàng');
     const action = page.getByRole('main').getByRole('link', { name: 'Tạo đơn thủ công' }).first();

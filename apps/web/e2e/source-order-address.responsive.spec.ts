@@ -39,6 +39,8 @@ for (const viewport of [
       const profile = { role: 'OPS_CSKH', custom_role_id: 'order-role' };
       if (req.method() === 'GET') {
         if (path === '/api/v1/me') return route.fulfill({ headers, json: { data: profile } });
+        if (path === '/api/v1/me/preferences')
+          return route.fulfill({ headers, json: { data: { default_warehouse_id: null } } });
         if (path === '/api/v1/roles')
           return route.fulfill({
             headers,
