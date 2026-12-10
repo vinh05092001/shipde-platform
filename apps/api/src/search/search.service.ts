@@ -2,6 +2,7 @@ import { Injectable, HttpStatus, Inject } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { createHash } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
+import { runWithTenant } from '../prisma/tenant-context';
 import { RbacService } from '../rbac/rbac.service';
 import { CanonicalApiException } from '../auth/auth.service';
 import type { ActorContext } from '../rbac/rbac.dto';
@@ -172,10 +173,14 @@ export class SearchService {
         whereOrder.AND = [scopePredicate];
       }
 
-      const orders = await this.prisma.order.findMany({
-        where: whereOrder,
-        take: limit,
-        orderBy: { created_at: 'desc' },
+      const orders = await runWithTenant(actor.merchantId, async () => {
+        // Await the lazy Prisma operation before leaving the tenant context.
+        const matches = await this.prisma.extended.order.findMany({
+          where: whereOrder,
+          take: limit,
+          orderBy: { created_at: 'desc' },
+        });
+        return matches;
       });
 
       for (const ord of orders) {

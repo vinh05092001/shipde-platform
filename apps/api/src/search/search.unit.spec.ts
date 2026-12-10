@@ -5,6 +5,7 @@ import { SearchService, formatVnd } from './search.service';
 import { SearchEntityType } from '@shipde/contracts';
 import { CanonicalApiException } from '../auth/auth.service';
 import type { ActorContext } from '../rbac/rbac.dto';
+import { getTenantId } from '../prisma/tenant-context';
 
 describe('FEAT-COM-01: Global Search Unit Test Suite', () => {
   describe('DTO Validation: validateSearchQueryDto', () => {
@@ -149,18 +150,23 @@ describe('FEAT-COM-01: Global Search Unit Test Suite', () => {
               };
             },
           },
-          order: {
-            findMany: async (args: any) => {
-              queriesRecorded.order.push(args);
-              return (fixtures.orders || []).filter(
-                (order) =>
-                  visible(order, args.where) &&
-                  args.where.OR.some((predicate: Record<string, { contains: string }>) =>
-                    Object.entries(predicate).every(([field, filter]) =>
-                      order[field]?.toLowerCase().includes(filter.contains.toLowerCase())
+          extended: {
+            order: {
+              findMany: async (args: any) => {
+                await Promise.resolve();
+                assert.equal(getTenantId(), args.where.merchant_id);
+                assert.ok(getTenantId(), 'order search needs an active tenant context');
+                queriesRecorded.order.push(args);
+                return (fixtures.orders || []).filter(
+                  (order) =>
+                    visible(order, args.where) &&
+                    args.where.OR.some((predicate: Record<string, { contains: string }>) =>
+                      Object.entries(predicate).every(([field, filter]) =>
+                        order[field]?.toLowerCase().includes(filter.contains.toLowerCase())
+                      )
                     )
-                  )
-              );
+                );
+              },
             },
           },
           shipment: {

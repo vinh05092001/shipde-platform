@@ -345,3 +345,9 @@ Evidence: `navigation-routes.test.ts` (order:view alone has no shipment destinat
 - Restyle only the reconciliation entry’s opening, denied and signed-out states with its own console heading and white recovery panel.
 - Keep the permitted destination, replace navigation and query forwarding rules unchanged; other section indexes retain their existing presentation.
 - Cover the permitted redirect, the 390 px no-grant state, and the signed-out sign-in link in the shell interaction suite.
+
+## Tenant isolation follow-up (2026-12-10)
+
+- AC-COM-01-09: run ORDER searches through the tenant RLS client while retaining explicit shop and branch/warehouse filters.
+- The same P2 audit pass binds case-money writes and unlink/reversal deletes to the shop, and scopes billing row reads and counts through the parent statement. Existing errors, locks, and API contracts are unchanged.
+- Regression specs assert the active search tenant, final query predicates, and the existing not-found responses without audit on a missed write.
