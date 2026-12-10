@@ -81,7 +81,7 @@ test('select, confirm and suspend once; a partial failure retries only the faile
   await expect(count).toContainText('2');
   await page.getByTestId('bulk-deactivate').click();
   await expect(page.getByTestId('bulk-warning')).toContainText('đăng xuất khỏi mọi phiên');
-  const axe = await new AxeBuilder({ page }).include('dialog').analyze();
+  const axe = await new AxeBuilder({ page }).include('dialog[open], [role="dialog"]').analyze();
   expect(axe.violations).toEqual([]);
   await page.getByTestId('bulk-submit').click();
   await expect(page.getByText('Hãy nhập lý do tạm dừng.')).toBeVisible();
@@ -129,7 +129,7 @@ test('select, confirm and suspend once; a partial failure retries only the faile
   expect(h.sent[1].key).not.toBe(h.sent[0].key);
   expect((h.sent[1].body as { ids: string[] }).ids).toEqual([minh]);
   await page.getByRole('button', { name: 'Đóng', exact: true }).click();
-  await expect(page.locator('dialog[open]')).toHaveCount(0);
+  await expect(page.locator('dialog[open], [role="dialog"]')).toHaveCount(0);
   await expect(count).toContainText('0');
 });
 
@@ -222,5 +222,5 @@ test('a 401 signs the admin out, whatever its body', async ({ page }) => {
   await suspendHoaAndMinh(page);
   await expect(page.getByTestId('bulk-bar')).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
-  await expect(page.locator('dialog[open]')).toHaveCount(0);
+  await expect(page.locator('dialog[open], [role="dialog"]')).toHaveCount(0);
 });

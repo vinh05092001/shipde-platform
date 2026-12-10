@@ -3,6 +3,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Search, SlidersHorizontal, X } from 'lucide-react';
 
+import { DateRangePicker, formatDayRange } from '@/components/ui/date-range-picker';
+
 export interface FilterOption {
   value: string;
   label: string;
@@ -12,8 +14,11 @@ export interface FilterField {
   /** Stable key, also the DOM id suffix (`${idPrefix}-${id}`). */
   id: string;
   label: string;
-  /** `search` is the wide first field with a search icon; it behaves like `text`. */
-  kind: 'search' | 'select' | 'date' | 'text';
+  /**
+   * `search` is the wide first field with a search icon; it behaves like `text`. `date-range` is one
+   * DateRangePicker for two keys: `id`/`value` hold the start day, `toId`/`toValue` the end day.
+   */
+  kind: 'search' | 'select' | 'date' | 'text' | 'date-range';
   /** The value shown in the control (may be a refused draft that carries an `error`). */
   value: string;
   /** The value in force, for its chip; defaults to `value`. Empty means no chip. */
@@ -30,6 +35,10 @@ export interface FilterField {
   mono?: boolean;
   /** A screen with explicitly submitted dates can own its draft and native date input. */
   renderControl?: (inputId: string) => React.ReactNode;
+  /** `date-range` only: key and value of the end day (yyyy-MM-dd). */
+  toId?: string;
+  toValue?: string;
+  appliedToValue?: string;
 }
 
 export interface FilterBarProps {
@@ -44,6 +53,11 @@ export interface FilterBarProps {
    * applies the new filters at once or shows the field's `error`; there is no separate "Lọc" step.
    */
   onChange: (id: string, value: string) => void;
+  /**
+   * `date-range` fields: both ends change together, once per finished choice, so the owner can apply
+   * them in one request. Required when a `date-range` field is present.
+   */
+  onRangeChange?: (fromId: string, from: string, toId: string, to: string) => void;
   /** Clears every filter ("Xóa lọc"). */
   onClear: () => void;
   /** Extra controls at the end of the main row (refresh, saved views). */
@@ -55,6 +69,21 @@ export interface FilterBarProps {
 
 const optionLabel = (field: FilterField, value: string) =>
   field.options?.find((option) => option.value === value)?.label ?? value;
+
+/** A field's value in force; a date range counts its end day too. */
+const appliedOf = (field: FilterField) =>
+  field.kind === 'date-range'
+    ? [field.appliedValue ?? field.value, field.appliedToValue ?? field.toValue ?? '']
+        .filter(Boolean)
+        .join('|')
+    : (field.appliedValue ?? field.value);
+
+const chipText = (field: FilterField) => {
+  if (field.kind !== 'date-range') return optionLabel(field, field.appliedValue ?? field.value);
+  const from = field.appliedValue ?? field.value;
+  const to = field.appliedToValue ?? field.toValue ?? '';
+  return formatDayRange({ from: from || to, to: to || from });
+};
 
 /** Text input that keeps keystrokes local and commits on Enter or blur. */
 function CommitInput({
@@ -189,6 +218,7 @@ export function FilterBar({
   idPrefix,
   fields,
   onChange,
+  onRangeChange,
   onClear,
   trailing,
   onSubmit,
@@ -196,12 +226,15 @@ export function FilterBar({
   className = '',
 }: FilterBarProps) {
   const advanced = fields.filter((field) => field.advanced);
-  const advancedActive = advanced.filter((field) => (field.appliedValue ?? field.value) !== '');
+  const advancedActive = advanced.filter((field) => appliedOf(field) !== '');
   const advancedError = advanced.some((field) => field.error);
   const [open, setOpen] = useState(advancedActive.length > 0);
   const showAdvanced = open || advancedError;
-  const active = fields.filter((field) => (field.appliedValue ?? field.value) !== '');
-  const anyValue = active.length > 0 || fields.some((field) => field.value !== '');
+  const active = fields.filter((field) => appliedOf(field) !== '');
+  const anyValue =
+    active.length > 0 || fields.some((field) => field.value !== '' || Boolean(field.toValue));
+  const changeRange = (field: FilterField, from: string, to: string) =>
+    onRangeChange?.(field.id, from, field.toId ?? `${field.id}_to`, to);
 
   const control = (field: FilterField) => {
     const inputId = `${idPrefix}-${field.id}`;
@@ -230,6 +263,17 @@ export function FilterBar({
             </option>
           ))}
         </select>
+      );
+    } else if (field.kind === 'date-range') {
+      input = (
+        <DateRangePicker
+          id={inputId}
+          testId={inputId}
+          label={field.label}
+          value={{ from: field.value, to: field.toValue ?? '' }}
+          onChange={(range) => changeRange(field, range?.from ?? '', range?.to ?? '')}
+          className="h-10 w-full"
+        />
       );
     } else if (field.kind === 'date') {
       input = (
@@ -318,8 +362,7 @@ export function FilterBar({
           {active.length > 0 && (
             <ul aria-label="Bộ lọc đang áp dụng" className="filter-bar-chips">
               {active.map((field) => {
-                const value = field.appliedValue ?? field.value;
-                const text = `${field.label}: ${optionLabel(field, value)}`;
+                const text = `${field.label}: ${chipText(field)}`;
                 return (
                   <li
                     key={field.id}
@@ -331,7 +374,11 @@ export function FilterBar({
                       type="button"
                       aria-label={`Bỏ lọc ${text}`}
                       title={`Bỏ lọc ${text}`}
-                      onClick={() => onChange(field.id, '')}
+                      onClick={() =>
+                        field.kind === 'date-range'
+                          ? changeRange(field, '', '')
+                          : onChange(field.id, '')
+                      }
                     >
                       <X aria-hidden="true" size={14} />
                     </button>

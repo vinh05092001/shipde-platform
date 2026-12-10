@@ -86,6 +86,17 @@ const DELIVERY_FAIL_PAGE_2: ExceptionWorkItem[] = [
   }),
 ];
 
+/** On-contract ExceptionSummaryResponse (FEAT-EXC-02 Slice A3) for the cards and tab counts. */
+const SUMMARY = {
+  data: {
+    status_groups: { NEEDS_ACTION: 3, WAITING_REATTEMPT: 1, RESCUED: 4, RETURNS: 2, ALL: 10 },
+    due_states: { OVERDUE: 1, DUE_SOON: 1, ON_TRACK: 1 },
+    unassigned: 1,
+    open_cod_total: 1_770_000,
+  },
+  meta: { correlation_id: 'corr-exc02-summary', evaluated_at: EVALUATED_AT },
+};
+
 interface SetupOptions {
   permissions?: string[];
   listStatus?: 401 | 403;
@@ -164,6 +175,27 @@ async function openExceptions(page: Page, baseURL: string, opts: SetupOptions = 
       }
       if (path === '/api/v1/roles') {
         return route.fulfill({ headers, json: rolesBody(permissions) });
+      }
+      if (path === '/api/v1/exceptions/summary') {
+        return route.fulfill({ headers, json: SUMMARY });
+      }
+      if (path === '/api/v1/exceptions/assignees') {
+        return route.fulfill({
+          headers,
+          json: {
+            data: [
+              { id: ME_BODY.data.id, display_name: ME_BODY.data.full_name },
+              { id: OTHER_OWNER_ID, display_name: 'Nguyễn Thị Lan' },
+            ],
+            meta: { correlation_id: 'corr-exc02-assignees' },
+          },
+        });
+      }
+      if (path === '/api/v1/warehouses') {
+        return route.fulfill({
+          headers,
+          json: { data: [{ id: WAREHOUSE_ID, name: 'Kho Hà Nội' }] },
+        });
       }
       if (path === '/api/v1/exceptions') {
         listQueries.push(url);
@@ -271,7 +303,7 @@ for (const viewport of [
   test.describe(`FEAT-EXC-02 /exceptions production ${viewport.width}x${viewport.height}`, () => {
     test.use({ viewport });
 
-    test('populated workbox, keyboard scroll region, filters, paging and empty state', async ({
+    test('populated workbox, cards or table, filters, paging and empty state', async ({
       page,
       baseURL,
     }, info) => {
@@ -281,99 +313,105 @@ for (const viewport of [
       await expect(
         page.getByRole('heading', { name: 'Hộp việc ngoại lệ giao hàng' })
       ).toBeVisible();
-      const firstRow = page.getByTestId(`exception-row-${DEFAULT_ITEMS[0].id}`);
+      // FEAT-EXC-02 B4: cases are table rows from 768px and cards below.
+      const narrow = viewport.width < 768;
+      const rowOf = (id: string) =>
+        page.getByTestId(narrow ? `exception-card-${id}` : `exception-row-${id}`);
+      const rows = () =>
+        narrow
+          ? page.getByTestId('exception-cards').locator(':scope > li')
+          : page.getByTestId('exception-table').locator('tbody tr');
+      const more = page.getByRole('button', { name: /^Thêm bộ lọc/ });
+      const firstRow = rowOf(DEFAULT_ITEMS[0].id);
       await expect(firstRow).toContainText('Quá hạn');
       await expect(firstRow).toContainText('GHN882300001');
       await expect(firstRow).toContainText('1.450.000 ₫');
-      await expect(page.getByTestId(`exception-row-${DEFAULT_ITEMS[1].id}`)).toContainText(
-        'VTP994102318'
+      await expect(rowOf(DEFAULT_ITEMS[1].id)).toContainText('VTP994102318');
+      await expect(page.getByTestId('summary-value-cod')).toHaveText('1.770.000 ₫');
+      await expect(page.getByRole('tab', { name: /^Cần xử lý/ })).toHaveAttribute(
+        'aria-selected',
+        'true'
       );
-      await expect(page.getByTestId('exception-table')).toBeVisible();
-
-      const scrollRegion = page.getByTestId('exception-table-scroll');
-      await expect(scrollRegion).toHaveAttribute('role', 'region');
-      await expect(scrollRegion).toHaveAttribute('aria-label', 'Bảng hộp việc ngoại lệ giao hàng');
-      await expect(scrollRegion).toHaveAttribute('tabindex', '0');
+      await expect(page.getByRole('navigation', { name: 'Phân trang' })).toHaveCount(0);
+      if (narrow) {
+        await expect(page.getByTestId('exception-table-scroll')).toHaveCount(0);
+      } else {
+        const scrollRegion = page.getByTestId('exception-table-scroll');
+        await expect(scrollRegion).toHaveAttribute('role', 'region');
+        await expect(scrollRegion).toHaveAttribute(
+          'aria-label',
+          'Bảng hộp việc ngoại lệ giao hàng'
+        );
+        await expect(scrollRegion).toHaveAttribute('tabindex', '0');
+      }
       await capture(page, info, 'workbox-populated');
 
-      if (viewport.width === 390) {
-        const dimensions = await scrollRegion.evaluate((el) => ({
-          scrollWidth: el.scrollWidth,
-          clientWidth: el.clientWidth,
-        }));
-        expect(dimensions.scrollWidth).toBeGreaterThan(dimensions.clientWidth);
-
-        await scrollRegion.scrollIntoViewIfNeeded();
-        await scrollRegion.focus();
-        await capture(page, info, 'workbox-scroll-focused', scrollRegion);
-
-        const initialLeft = await scrollRegion.evaluate((el) => el.scrollLeft);
-        expect(initialLeft).toBe(0);
-        for (let i = 0; i < 6; i++) {
-          await page.keyboard.press('ArrowRight');
-        }
-        await expect.poll(() => scrollRegion.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
-        const scrolledLeft = await scrollRegion.evaluate((el) => el.scrollLeft);
-        for (let i = 0; i < 6; i++) {
-          await page.keyboard.press('ArrowLeft');
-        }
-        await expect
-          .poll(() => scrollRegion.evaluate((el) => el.scrollLeft))
-          .toBeLessThan(scrolledLeft);
-      }
-
       // Filter by type -> 50 rows on page 1 -> paginate to page 2 -> back to page 1.
-      await page.getByLabel('Loại ngoại lệ').selectOption('DELIVERY_FAIL');
-      await expect(page.getByTestId('exception-table').locator('tbody tr')).toHaveCount(50);
+      await page.getByLabel('Loại ngoại lệ', { exact: true }).selectOption('DELIVERY_FAIL');
+      await expect(rows()).toHaveCount(50);
       expect(listQueries.at(-1)?.searchParams.get('type')).toBe('DELIVERY_FAIL');
       await page.getByRole('button', { name: 'Trang sau' }).click();
-      await expect(page.getByTestId(`exception-row-${DELIVERY_FAIL_PAGE_2[0].id}`)).toBeVisible();
+      await expect(rowOf(DELIVERY_FAIL_PAGE_2[0].id)).toBeVisible();
       await expect(page.getByText('Trang 2', { exact: true })).toBeVisible();
       await page.getByRole('button', { name: 'Trang trước' }).click();
-      await expect(page.getByTestId('exception-table').locator('tbody tr')).toHaveCount(50);
+      await expect(rows()).toHaveCount(50);
 
-      // Apply COD range filter and verify inverted range stays client-blocked.
-      await page.getByLabel('COD từ (₫)').fill('1000000');
-      await page.getByLabel('COD đến (₫)').fill('2000000');
-      await page.getByRole('button', { name: 'Áp dụng' }).click();
-      await expect(page.getByTestId('exception-table').locator('tbody tr')).toHaveCount(1);
+      // Each COD bound applies on Enter; an inverted range stays client-blocked.
+      await more.click();
+      await page.getByLabel('COD từ (₫)', { exact: true }).fill('1000000');
+      await page.getByLabel('COD từ (₫)', { exact: true }).press('Enter');
+      await page.getByLabel('COD đến (₫)', { exact: true }).fill('2000000');
+      await page.getByLabel('COD đến (₫)', { exact: true }).press('Enter');
+      await expect(rows()).toHaveCount(1);
       expect(listQueries.at(-1)?.searchParams.get('cod_min')).toBe('1000000');
       expect(listQueries.at(-1)?.searchParams.get('cod_max')).toBe('2000000');
       await expect(page).toHaveURL(
         /\/exceptions\?type=DELIVERY_FAIL&cod_min=1000000&cod_max=2000000$/
       );
+      // One history entry per applied bound: two steps back is the unfiltered COD.
       await page.goBack();
-      await expect(page.getByTestId('exception-table').locator('tbody tr')).toHaveCount(50);
-      await expect(page.getByLabel('COD từ (₫)')).toHaveValue('');
+      await expect(page).toHaveURL(/\/exceptions\?type=DELIVERY_FAIL&cod_min=1000000$/);
+      await page.goBack();
+      await expect(rows()).toHaveCount(50);
+      await more.click();
+      await expect(page.getByLabel('COD từ (₫)', { exact: true })).toHaveValue('');
       await page.goForward();
-      await expect(page.getByTestId('exception-table').locator('tbody tr')).toHaveCount(1);
-      await expect(page.getByLabel('COD từ (₫)')).toHaveValue('1000000');
+      await page.goForward();
+      await expect(rows()).toHaveCount(1);
+      await expect(page.getByLabel('COD từ (₫)', { exact: true })).toHaveValue('1000000');
       const beforeReload = listQueries.length;
       await page.reload();
-      await expect(page.getByTestId('exception-table').locator('tbody tr')).toHaveCount(1);
-      await expect(page.getByLabel('COD từ (₫)')).toHaveValue('1000000');
-      const cod = page.getByRole('group', { name: 'COD (₫)', exact: true });
-      await expect(cod.getByText('Từ', { exact: true })).toBeVisible();
-      await expect(cod.getByText('Đến', { exact: true })).toBeVisible();
+      await expect(rows()).toHaveCount(1);
+      await expect(page.getByLabel('COD từ (₫)', { exact: true })).toHaveValue('1000000');
       expect(listQueries.slice(beforeReload).map((query) => query.search)).toEqual([
         '?page=1&page_size=50&type=DELIVERY_FAIL&cod_min=1000000&cod_max=2000000',
       ]);
+      await expect(page.getByTestId('exception-filter-chip-cod_min')).toHaveText(
+        'COD từ (₫): 1.000.000'
+      );
+      await expect(page.getByTestId('exception-filter-chip-cod_max')).toHaveText(
+        'COD đến (₫): 2.000.000'
+      );
       await capture(page, info, 'workbox-filtered');
 
       const queryCountBeforeInvalid = listQueries.length;
-      await page.getByLabel('COD từ (₫)').fill('2500000');
-      await page.getByRole('button', { name: 'Áp dụng' }).click();
-      await expect(page.getByLabel('COD đến (₫)')).toHaveAttribute('aria-invalid', 'true');
+      await page.getByLabel('COD từ (₫)', { exact: true }).fill('2500000');
+      await page.getByLabel('COD từ (₫)', { exact: true }).press('Enter');
+      await expect(page.getByLabel('COD đến (₫)', { exact: true })).toHaveAttribute(
+        'aria-invalid',
+        'true'
+      );
       expect(listQueries).toHaveLength(queryCountBeforeInvalid);
 
-      // Clear filters and trigger empty filtered state (no scroll region rendered).
-      await page.getByRole('button', { name: 'Xoá bộ lọc' }).click();
+      // Clear filters and trigger the empty filtered state (no list, no paging).
+      await page.getByRole('button', { name: 'Xóa lọc', exact: true }).click();
       await expect(firstRow).toBeVisible();
       await page.getByRole('combobox', { name: 'Hãng vận chuyển', exact: true }).selectOption('JT');
       await expect(page.getByTestId('state-empty')).toContainText(
         'Không có ngoại lệ nào khớp bộ lọc'
       );
       await expect(page.getByTestId('exception-table-scroll')).toHaveCount(0);
+      await expect(page.getByRole('navigation', { name: 'Phân trang' })).toHaveCount(0);
       await capture(page, info, 'workbox-empty');
       expect(problems).toEqual([]);
     });

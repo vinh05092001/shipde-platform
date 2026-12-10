@@ -26,6 +26,9 @@ import {
   fetchBankAllocations,
   reverseBankAllocation,
 } from './bank-allocations-api';
+import { tabsTriggerVariants } from '@/components/ui/tabs';
+
+const SEGMENT_TAB = tabsTriggerVariants({ variant: 'segmented' });
 
 const FORBIDDEN_LINKS = [
   { href: '/reconciliation/settlement-batches', label: 'Về đợt đối soát' },
@@ -452,17 +455,18 @@ function BankAllocationsContent({
           <h2 id="lookup-bank-alloc-heading" className="text-base font-semibold text-slate-900">
             Tra cứu các liên kết phân bổ hiện có
           </h2>
-          <div className="mt-3 flex gap-2" role="tablist" aria-label="Chế độ tra cứu">
+          <div
+            className="mt-3 inline-flex w-fit max-w-full items-center gap-1 overflow-x-auto rounded-lg border border-border bg-(--bg-subtle) p-1"
+            role="tablist"
+            aria-label="Chế độ tra cứu"
+          >
             <button
               type="button"
               role="tab"
               aria-selected={selectorMode === 'line'}
               onClick={() => setSelectorMode('line')}
-              className={`rounded-lg px-3 py-1 text-xs font-medium ${
-                selectorMode === 'line'
-                  ? 'bg-slate-900 text-white'
-                  : 'border border-slate-300 bg-white text-slate-800'
-              }`}
+              data-state={selectorMode === 'line' ? 'active' : 'inactive'}
+              className={SEGMENT_TAB}
             >
               Theo dòng sao kê
             </button>
@@ -471,11 +475,8 @@ function BankAllocationsContent({
               role="tab"
               aria-selected={selectorMode === 'batch'}
               onClick={() => setSelectorMode('batch')}
-              className={`rounded-lg px-3 py-1 text-xs font-medium ${
-                selectorMode === 'batch'
-                  ? 'bg-slate-900 text-white'
-                  : 'border border-slate-300 bg-white text-slate-800'
-              }`}
+              data-state={selectorMode === 'batch' ? 'active' : 'inactive'}
+              className={SEGMENT_TAB}
             >
               Theo đợt đối soát
             </button>

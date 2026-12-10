@@ -726,7 +726,9 @@ test('AC-COM-06-47 gates quarantine separately, confirms one file and retains sc
   const dialog = page.getByRole('dialog', { name: 'Cách ly tệp bằng chứng hàng hoàn' });
   await expect(dialog).toContainText(item.file_name);
   await expect(dialog).toContainText(item.entity_id);
-  expect((await new AxeBuilder({ page }).include('dialog').analyze()).violations).toEqual([]);
+  expect(
+    (await new AxeBuilder({ page }).include('dialog[open], [role="dialog"]').analyze()).violations
+  ).toEqual([]);
   await page.keyboard.press('Escape');
   await expect(quarantine).toBeFocused();
   expect(calls).toBe(0);
