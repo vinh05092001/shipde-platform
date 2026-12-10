@@ -1,6 +1,11 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { decodeWorkbox, type WorkboxFilters } from '@/features/exceptions/exceptions-api';
+import {
+  API_BASE,
+  decodeWorkbox,
+  findWorkboxCase,
+  type WorkboxFilters,
+} from '@/features/exceptions/exceptions-api';
 
 // FEAT-EXC-02 Slice B (D11), review round 4: the decoder accepts exactly what OpenAPI's
 // ExceptionWorkboxResponse allows and rejects only what it forbids.
@@ -40,6 +45,51 @@ const body = (items: unknown[], meta: Record<string, unknown> = {}, extra = {}) 
 
 const accepts = (b: unknown) => assert.notEqual(decodeWorkbox(b, 1, NONE), null);
 const rejects = (b: unknown) => assert.equal(decodeWorkbox(b, 1, NONE), null);
+
+test('the gate reads a finished case once by id with the current token and cancellation signal', async (t) => {
+  const row = item({ id: 'abcdef12-1111-4111-8111-111111111111', status: 'RETURNED' });
+  const meta = { correlation_id: 'case-read', evaluated_at: row.created_at, version: 7 };
+  const controller = new AbortController();
+  const urls: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    urls.push(url);
+    assert.equal(init.signal, controller.signal);
+    assert.equal(init.method ?? 'GET', 'GET');
+    assert.equal(new Headers(init.headers).get('authorization'), 'Bearer current-token');
+    return Response.json({ data: row, meta });
+  });
+  const id = row.id.toUpperCase();
+  const read = await findWorkboxCase('current-token', id, controller.signal, () => {});
+  assert.deepEqual(urls, [`${API_BASE}/api/v1/exceptions/${id}`]);
+  assert.deepEqual(read, { ...row, version: 7 });
+});
+
+test('the gate rejects off-contract detail rows and metadata', async (t) => {
+  const row = item();
+  const meta = { correlation_id: 'case-read', evaluated_at: row.created_at, version: 1 };
+  for (const response of [
+    { data: [row], meta },
+    { data: { ...row, extra: true }, meta },
+    { data: { ...row, id: row.shipment_id }, meta },
+    { data: row, meta: { ...meta, version: undefined } },
+    { data: row, meta: { ...meta, version: 0 } },
+    { data: row, meta: { ...meta, version: 2147483648 } },
+    { data: row, meta: { ...meta, version: 1.5 } },
+    { data: row, meta: { ...meta, evaluated_at: 'invalid' } },
+    { data: row, meta: { ...meta, correlation_id: null } },
+  ]) {
+    const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json(response));
+    await assert.rejects(
+      findWorkboxCase('token', row.id, new AbortController().signal, () => {}),
+      {
+        name: 'WorkboxError',
+        kind: 'unavailable',
+      }
+    );
+    assert.equal(fetch.mock.callCount(), 1);
+    fetch.mock.restore();
+  }
+});
 
 test('workbox versions follow case ids and legacy rows remain readable', () => {
   const first = item();

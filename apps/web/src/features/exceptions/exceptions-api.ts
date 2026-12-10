@@ -1,6 +1,6 @@
 import type { ExceptionAssignmentInput, ExceptionWorkItem } from '@shipde/contracts';
 import { CARRIERS, DUE_STATES, FINISHED, SHIPMENT_STATUSES, STATUSES, TYPES } from './labels';
-import { MAX_WORKBOX_PAGE, type RangeKey, matchesFilters, workboxParams } from './filter-query';
+import { type RangeKey, matchesFilters, workboxParams } from './filter-query';
 import { isTimestamp } from './timestamp';
 
 export { isTimestamp };
@@ -100,11 +100,9 @@ const ITEM_KEYS = (
  * (Slice A2, D15) minimum 0 are enforced;
  * plain strings (`tracking_code`, `warehouse_id`, `branch_id`) have no length or pattern rule, so
  * '' is valid. `cod_amount` must also be a safe integer: a larger JSON integer cannot be read back
- * exactly, and money is never shown rounded. The filter checks only test that the answer belongs
- * to the query that was sent (the API leaves finished cases out of the unfiltered list, D3) and
- * matches the applied B2 filters (D19).
+ * exactly, and money is never shown rounded.
  */
-export function isWorkItem(v: unknown, filters: WorkboxFilters): v is ExceptionWorkItem {
+export function isWorkItem(v: unknown): v is ExceptionWorkItem {
   if (!hasExactly(v, ITEM_KEYS)) return false;
   return (
     isUuid(v.id) &&
@@ -113,11 +111,7 @@ export function isWorkItem(v: unknown, filters: WorkboxFilters): v is ExceptionW
     oneOf(CARRIERS, v.carrier_code) &&
     oneOf(SHIPMENT_STATUSES, v.shipment_status) &&
     oneOf(TYPES, v.exception_type) &&
-    (filters.type === '' || v.exception_type === filters.type) &&
     oneOf(STATUSES, v.status) &&
-    (filters.status === ''
-      ? !FINISHED.includes(v.status as string)
-      : v.status === filters.status) &&
     Number.isSafeInteger(v.cod_amount) &&
     (v.cod_amount as number) >= 0 &&
     (v.assigned_to === null || isUuid(v.assigned_to)) &&
@@ -128,10 +122,12 @@ export function isWorkItem(v: unknown, filters: WorkboxFilters): v is ExceptionW
     oneOf(DUE_STATES, v.due_state) &&
     Number.isSafeInteger(v.failed_attempts) &&
     (v.failed_attempts as number) >= 0 &&
-    isTimestamp(v.created_at) &&
-    matchesFilters(v as unknown as ExceptionWorkItem, filters)
+    isTimestamp(v.created_at)
   );
 }
+
+const isCaseVersion = (v: unknown): v is number =>
+  typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 2147483647;
 
 /**
  * Decode of ExceptionWorkboxResponse for the page and filters that were asked for. The envelope and
@@ -149,7 +145,18 @@ export function decodeWorkbox(
   if (typeof meta.correlation_id !== 'string') return null;
   if (meta.page !== page || meta.page_size !== PAGE_SIZE || !isTimestamp(meta.evaluated_at))
     return null;
-  if (data.length > PAGE_SIZE || !data.every((item) => isWorkItem(item, filters))) return null;
+  if (data.length > PAGE_SIZE || !data.every(isWorkItem)) return null;
+  if (
+    !data.every(
+      (item) =>
+        (filters.type === '' || item.exception_type === filters.type) &&
+        (filters.status === ''
+          ? !FINISHED.includes(item.status)
+          : item.status === filters.status) &&
+        matchesFilters(item, filters)
+    )
+  )
+    return null;
   let items: WorkboxPage['items'] = data;
   if (Object.hasOwn(meta, 'case_versions')) {
     const versions = meta.case_versions;
@@ -159,14 +166,7 @@ export function decodeWorkbox(
     items = [];
     for (const row of data) {
       const version = versions[row.id];
-      if (
-        !remaining.delete(row.id) ||
-        typeof version !== 'number' ||
-        !Number.isInteger(version) ||
-        version < 1 ||
-        version > 2147483647
-      )
-        return null;
+      if (!remaining.delete(row.id) || !isCaseVersion(version)) return null;
       items.push({ ...row, version });
     }
   }
@@ -248,49 +248,60 @@ export async function fetchWorkbox(
   fallback: string = clientRequestId()
 ): Promise<WorkboxPage> {
   const query = workboxParams(filters, page, PAGE_SIZE);
+  const { body, lookup } = await readWorkboxResponse(
+    fetchStatusFirst(`${API_BASE}/api/v1/exceptions?${query}`, token, stale, onStatus),
+    fallback
+  );
+  const decoded = decodeWorkbox(body, page, filters);
+  if (!decoded) throw new WorkboxError('unavailable', lookup.id, lookup.source);
+  return { ...decoded, page };
+}
+
+async function readWorkboxResponse(
+  request: Promise<Response>,
+  fallback: string,
+  onStatus?: OnStatus
+) {
   let response: Response;
   try {
-    response = await fetchStatusFirst(
-      `${API_BASE}/api/v1/exceptions?${query}`,
-      token,
-      stale,
-      onStatus
-    );
+    response = await request;
   } catch {
     throw new WorkboxError('unavailable', fallback);
   }
+  onStatus?.(response.status, headerCorrelation(response));
   const body: unknown = await response.json().catch(() => null);
   const lookup = correlationOf(body, response, fallback);
   if (response.status !== 200) {
     const kind = response.ok ? 'unavailable' : kindForStatus(response.status);
     throw new WorkboxError(kind, lookup.id, lookup.source, response.status);
   }
-  const decoded = decodeWorkbox(body, page, filters);
-  if (!decoded) throw new WorkboxError('unavailable', lookup.id, lookup.source);
-  return { ...decoded, page };
+  return { body, lookup };
 }
 
-/** The collection has no id filter. Its default query omits the three finished states. */
 export async function findWorkboxCase(
   token: string,
   caseId: string,
   signal: AbortSignal,
   onStatus: OnStatus
-): Promise<WorkboxPage['items'][number] | null> {
-  const id = caseId.toLowerCase();
-  const statuses: WorkboxFilters['status'][] = [
-    '',
-    ...STATUSES.filter((s) => FINISHED.includes(s)),
-  ];
-  for (const status of statuses) {
-    for (let page = 1; ; page++) {
-      signal.throwIfAborted();
-      const result = await fetchWorkbox(token, { type: '', status }, page, signal, onStatus);
-      const match = result.items.find((item) => item.id.toLowerCase() === id);
-      if (match) return match;
-      if (result.items.length < PAGE_SIZE) break;
-      if (page === MAX_WORKBOX_PAGE) throw new WorkboxError('unavailable', result.correlationId);
-    }
-  }
-  return null;
+): Promise<ExceptionWorkItem & { version: number }> {
+  const { body, lookup } = await readWorkboxResponse(
+    fetch(`${API_BASE}/api/v1/exceptions/${encodeURIComponent(caseId)}`, {
+      cache: 'no-store',
+      signal,
+      headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+    }),
+    clientRequestId(),
+    onStatus
+  );
+  if (
+    !isRecord(body) ||
+    !isWorkItem(body.data) ||
+    body.data.id.toLowerCase() !== caseId.toLowerCase() ||
+    !isRecord(body.meta) ||
+    typeof body.meta.correlation_id !== 'string' ||
+    !isTimestamp(body.meta.evaluated_at) ||
+    !isCaseVersion(body.meta.version)
+  )
+    throw new WorkboxError('unavailable', lookup.id, lookup.source);
+  return { ...body.data, version: body.meta.version };
 }

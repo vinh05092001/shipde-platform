@@ -7,7 +7,6 @@ import {
   LoadingPanel,
   NotFoundPanel,
 } from '@/components/notifications/StatePanels';
-import { isUuid } from '@/features/cod-ledger/cod-ledger-api';
 import type { SessionInvalid } from '@/features/cod-ledger/SessionScreen';
 import { beginLedgerSession } from '@/features/cod-ledger/session-end';
 import { findWorkboxCase, WorkboxError } from './exceptions-api';
@@ -15,7 +14,7 @@ import { findWorkboxCase, WorkboxError } from './exceptions-api';
 const back = { href: '/exceptions', label: 'Về hộp công việc ngoại lệ' };
 type ReadState =
   | { kind: 'loading' }
-  | { kind: 'found'; version?: number }
+  | { kind: 'found'; version: number }
   | { kind: 'missing' | 'forbidden' | 'error'; correlationId: string | null };
 
 export function ExceptionActionGate({
@@ -27,38 +26,48 @@ export function ExceptionActionGate({
   token: string;
   caseId: string;
   onSessionInvalid: SessionInvalid;
-  children: (version?: number) => ReactNode;
+  children: (version: number) => ReactNode;
 }) {
-  const [state, setState] = useState<ReadState>(() =>
-    isUuid(caseId) ? { kind: 'loading' } : { kind: 'missing', correlationId: null }
-  );
+  const [state, setState] = useState<ReadState>({ kind: 'loading' });
   const [attempt, setAttempt] = useState(0);
+  // A new case id must not keep the previous case's form or version while its read is pending.
+  const [readFor, setReadFor] = useState(caseId);
+  if (readFor !== caseId) {
+    setReadFor(caseId);
+    setState({ kind: 'loading' });
+  }
   useEffect(() => {
-    if (!isUuid(caseId)) return;
     const controller = new AbortController();
     const { signal } = controller;
     const session = beginLedgerSession(token);
+    let endingSession = false;
     findWorkboxCase(token, caseId, signal, (status, correlationId) => {
-      if (status === 401) onSessionInvalid(session, correlationId);
-      if (status === 403 && !signal.aborted) setState({ kind: 'forbidden', correlationId });
+      if (signal.aborted) return;
+      if (status === 401) {
+        endingSession = true;
+        onSessionInvalid(session, correlationId);
+      }
+      if (status === 403) setState({ kind: 'forbidden', correlationId });
     }).then(
       (item) => {
         if (signal.aborted) return;
-        setState(
-          item ? { kind: 'found', version: item.version } : { kind: 'missing', correlationId: null }
-        );
+        setState({ kind: 'found', version: item.version });
       },
       (error: unknown) => {
+        if (signal.aborted) return;
         const failure = error instanceof WorkboxError ? error : null;
         const correlationId = failure?.correlationId ?? null;
         if (failure?.kind === 'session') return onSessionInvalid(session, correlationId);
-        if (signal.aborted) return;
-        if (failure?.status === 404) setState({ kind: 'missing', correlationId });
+        if (failure?.status === 400 || failure?.status === 404)
+          setState({ kind: 'missing', correlationId });
         else if (failure?.kind === 'forbidden') setState({ kind: 'forbidden', correlationId });
         else setState({ kind: 'error', correlationId });
       }
     );
-    return () => controller.abort();
+    return () => {
+      // Login recovery unmounts the gate at the 401 headers; its body carries the support code.
+      if (!endingSession) controller.abort();
+    };
   }, [token, caseId, attempt, onSessionInvalid]);
 
   if (state.kind === 'missing') {
