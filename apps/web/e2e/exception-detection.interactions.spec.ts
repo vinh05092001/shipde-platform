@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { resolve } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page, test } from '@playwright/test';
 import { allow, failure, ORIGIN, registerLedgerHarness, SECRET, serve } from './cod-ledger-harness';
@@ -57,6 +60,19 @@ window.mountLedger = () => {
 
 registerLedgerHarness(APP);
 
+let appCss: string;
+test.beforeAll(async () => {
+  const require = createRequire(resolve('package.json'));
+  const tailwind = require('@tailwindcss/postcss');
+  const postcss = createRequire(require.resolve('@tailwindcss/postcss'))('postcss');
+  const from = resolve('src/app/globals.css');
+  const source = readFileSync(from, 'utf8').replace(/^@import url.*;$/gm, '');
+  appCss = (await postcss([tailwind({ base: process.cwd() })]).process(source, { from })).css;
+});
+test.beforeEach(async ({ page }) => {
+  await page.addStyleTag({ content: appCss });
+});
+
 test('runs body-free exception detection, renders opened and idempotent case states, and passes axe', async ({
   page,
 }) => {
@@ -102,14 +118,48 @@ test('runs body-free exception detection, renders opened and idempotent case sta
   await page.getByRole('button', { name: 'Chạy kiểm tra ngoại lệ' }).click();
   expect(reads).toEqual(['GET']);
 
-  await expect(page.getByText('Vừa mở hồ sơ ngoại lệ mới')).toBeVisible();
-  await expect(page.getByText(CASE_ID)).toBeVisible();
-  await expect(page.getByText('2026-12-05T14:00:00.000Z')).toBeVisible();
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Rà soát ngoại lệ vận đơn' })
+  ).toBeVisible();
+  const main = page.locator('main');
+  await expect(main.locator('.page-header-icon')).toBeVisible();
+  await expect(main.locator('.btn-primary')).toHaveCount(1);
+  const outcome = page.getByRole('group', { name: 'Hồ sơ ngoại lệ: 1' });
+  await expect(outcome).toHaveAttribute('data-tone', 'warn');
+  await expect(outcome.getByText('Vừa mở hồ sơ ngoại lệ mới')).toBeVisible();
+  const result = page.getByRole('region', { name: 'Kết quả rà soát ngoại lệ' });
+  await expect(result.getByText('Đang lấy hàng', { exact: true })).toHaveAttribute(
+    'data-tone',
+    'info'
+  );
+  await expect(result.getByText('Đang mở', { exact: true })).toHaveAttribute('data-tone', 'warn');
+  await expect(result.getByText('15:00 04/12/2026', { exact: true })).toHaveAttribute(
+    'datetime',
+    '2026-12-04T08:00:00.000Z'
+  );
+  await expect(result.getByText('21:00 05/12/2026', { exact: true })).toHaveAttribute(
+    'datetime',
+    '2026-12-05T14:00:00.000Z'
+  );
+  await expect(main.getByText(SHIPMENT_ID, { exact: true })).toHaveCount(0);
+  await expect(main).not.toContainText(/PICKING|PICKUP_DELAY|occurred_at|idempotent/);
+  await expect(result.getByText(CASE_ID, { exact: true })).toBeHidden();
+  await expect(result.getByText('corr-exc-1', { exact: true })).toBeHidden();
+  await result.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(result.getByText(CASE_ID, { exact: true })).toBeVisible();
+  await expect(result.getByText('corr-exc-1', { exact: true })).toBeVisible();
   expect(receivedBody).toBeNull();
   expect(receivedContentType).toBeUndefined();
 
   await page.getByRole('button', { name: 'Chạy kiểm tra ngoại lệ' }).click();
-  await expect(page.getByText('Đã có hồ sơ ngoại lệ trước đó (idempotent)')).toBeVisible();
+  await expect(outcome.getByText('Đã có hồ sơ ngoại lệ trước đó')).toBeVisible();
+  expect(runCount).toBe(2);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(result).toBeVisible();
+  const [tileBox, resultBox] = await Promise.all([outcome.boundingBox(), result.boundingBox()]);
+  expect(tileBox!.y + tileBox!.height).toBeLessThanOrEqual(resultBox!.y);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 
   const axe = await new AxeBuilder({ page }).analyze();
   expect(axe.violations).toEqual([]);
@@ -121,7 +171,20 @@ test('shows safe 403 panel without echoing raw server text', async ({ page }) =>
   await serve(page, () => failure(403, 'FORBIDDEN'), { match: API_MATCH });
   await page.getByRole('button', { name: 'Chạy kiểm tra ngoại lệ' }).click();
 
-  await expect(page.getByText(/shipment:track_exceptions/i)).toBeVisible();
+  const forbidden = page.getByTestId('state-forbidden');
+  await expect(forbidden.getByRole('status').getByRole('heading')).toHaveText(
+    'Bạn không có quyền rà soát ngoại lệ'
+  );
+  await expect(forbidden).toContainText(
+    'Tài khoản cần quyền theo dõi ngoại lệ và phải thuộc một cửa hàng.'
+  );
+  await expect(
+    forbidden.getByRole('link', { name: 'Hộp công việc xử lý ngoại lệ' })
+  ).toHaveAttribute('href', '/exceptions');
+  await expect(forbidden.getByText('corr-403', { exact: true })).toBeHidden();
+  await forbidden.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(forbidden.getByText('corr-403', { exact: true })).toBeVisible();
+  await expect(page.locator('main').getByText(/shipment:track_exceptions/i)).toHaveCount(0);
   await expect(page.getByText(SECRET)).toHaveCount(0);
 });
 
@@ -131,7 +194,11 @@ test('401 ends the session cleanly without echoing raw server text', async ({ pa
   await serve(page, () => failure(401, 'SESSION_INVALID'), { match: API_MATCH });
   await page.getByRole('button', { name: 'Chạy kiểm tra ngoại lệ' }).click();
 
-  await expect(page.getByTestId('signed-out')).toBeVisible();
+  const signedOut = page.getByTestId('signed-out');
+  await expect(signedOut).toBeVisible();
+  await expect(signedOut.getByText('corr-401', { exact: true })).toBeHidden();
+  await signedOut.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(signedOut.getByText('corr-401', { exact: true })).toBeVisible();
   await expect(page.getByText(SECRET)).toHaveCount(0);
 });
 
@@ -158,4 +225,67 @@ test('an unknown shipment shows the not-found state and never offers the run', a
   await expect(page.getByText(SECRET)).toHaveCount(0);
   expect(reads).toEqual(['GET']);
   expect(runs).toBe(0);
+});
+
+test('a failed run keeps retry available and recovery shows a neutral zero result', async ({
+  page,
+}) => {
+  allow(page, 500);
+  await serveTracking(page);
+  let attempts = 0;
+  await serve(
+    page,
+    () =>
+      ++attempts === 1
+        ? failure(500, 'INTERNAL')
+        : {
+            json: {
+              data: {
+                shipment_id: SHIPMENT_ID,
+                basis_status: null,
+                basis_occurred_at: null,
+                case: null,
+                opened: false,
+              },
+              meta: { correlation_id: 'corr-no-case', evaluated_at: '2026-12-06T01:40:00.000Z' },
+            },
+          },
+    { match: API_MATCH }
+  );
+
+  await page.getByRole('button', { name: 'Chạy kiểm tra ngoại lệ' }).click();
+  const error = page.getByTestId('state-error');
+  await expect(error.getByRole('alert')).toContainText('Không thể chạy rà soát ngoại lệ');
+  await expect(error.getByText('corr-500', { exact: true })).toBeHidden();
+  await error.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(error.getByText('corr-500', { exact: true })).toBeVisible();
+  await expect(page.getByText(SECRET)).toHaveCount(0);
+
+  await error.getByRole('button', { name: 'Thử lại', exact: true }).click();
+  const zero = page.getByRole('group', { name: 'Hồ sơ ngoại lệ: 0' });
+  await expect(zero).toHaveAttribute('data-tone', 'neutral');
+  await expect(zero).toContainText('Không phát sinh ngoại lệ');
+  await expect(page.getByRole('status').filter({ hasText: 'Chưa cần mở hồ sơ' })).toBeVisible();
+  await expect(error).toHaveCount(0);
+  expect(attempts).toBe(2);
+});
+
+test('a 404 from detection remains distinct from the tracking gate', async ({ page }) => {
+  allow(page, 404);
+  const reads = await serveTracking(page);
+  await serve(page, () => failure(404, 'RESOURCE_NOT_FOUND'), { match: API_MATCH });
+
+  const run = page.getByRole('button', { name: 'Chạy kiểm tra ngoại lệ' });
+  await run.click();
+  const notice = page.getByRole('alert').filter({ hasText: 'Không tìm thấy vận đơn' });
+  await expect(notice).toContainText(
+    'Vận đơn không có trong phạm vi kho hoặc chi nhánh bạn được truy cập.'
+  );
+  await expect(page.getByTestId('state-record-not-found')).toHaveCount(0);
+  await expect(run).toBeEnabled();
+  await expect(page.getByText('corr-404', { exact: true })).toBeHidden();
+  await page.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(page.getByText('corr-404', { exact: true })).toBeVisible();
+  await expect(page.getByText(SECRET)).toHaveCount(0);
+  expect(reads).toEqual(['GET']);
 });
