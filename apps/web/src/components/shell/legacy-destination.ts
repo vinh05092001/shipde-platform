@@ -1,8 +1,8 @@
 /**
  * Legacy `/?view=` bookmarks that have a live screen. The prototype Control Tower,
  * shipment list and three-ledger report showed sample figures as if they were the
- * shop's own; their views now open the live overview, order list and COD
- * reconciliation dashboard. Signed-in `/` is handled by overview-entry. Query
+ * shop's own; their views now open the live overview, the shipment section
+ * (waybill lookup) and COD reconciliation dashboard. Signed-in `/` is handled by overview-entry. Query
  * filters survive the move.
  */
 export function legacyDestination(view: string, query: URLSearchParams) {
@@ -13,7 +13,8 @@ export function legacyDestination(view: string, query: URLSearchParams) {
       path = '/dashboard';
       break;
     case 'shipments':
-      path = '/orders';
+      // The shipment section index decides from the session's grants (waybill lookup first).
+      path = '/shipments';
       break;
     case 'three_ledgers':
       path = '/reconciliation/cod-dashboard';

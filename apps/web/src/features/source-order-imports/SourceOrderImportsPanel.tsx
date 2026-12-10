@@ -8,6 +8,10 @@ import { SessionScreen, type SessionInvalid } from '@/features/cod-ledger/Sessio
 import { beginLedgerSession, isCurrentSession } from '@/features/cod-ledger/session-end';
 import { formatVnd } from '@/features/finding-cases/case-labels';
 import {
+  CapabilityOffPanel,
+  type CapabilityOff,
+} from '@/features/shop-entitlements/capability-off';
+import {
   profileSourceOrderImport,
   REQUIRED_SOURCE_ORDER_COLUMNS,
   type SourceOrderImportIssue,
@@ -96,6 +100,10 @@ function SourceOrderImportsWorkspace({
   const [busyMode, setBusyMode] = useState<'idle' | 'file' | 'profile' | 'stage'>('idle');
   const [clientError, setClientError] = useState<string | null>(null);
   const [forbiddenCid, setForbiddenCid] = useState<string | null | undefined>(undefined);
+  const [capabilityOff, setCapabilityOff] = useState<{
+    capability: CapabilityOff;
+    correlationId: string | null;
+  } | null>(null);
   const [serverError, setServerError] = useState<{
     message: string;
     correlationId: string | null;
@@ -140,6 +148,10 @@ function SourceOrderImportsWorkspace({
       if (!res.ok) {
         if (res.kind === 'unauthorized') {
           onSessionInvalid(session, res.correlationId);
+          return;
+        }
+        if (res.kind === 'capability_off') {
+          setCapabilityOff({ capability: res.capability, correlationId: res.correlationId });
           return;
         }
         if (res.kind === 'forbidden') {
@@ -187,6 +199,10 @@ function SourceOrderImportsWorkspace({
           onSessionInvalid(session, res.correlationId);
           return;
         }
+        if (res.kind === 'capability_off') {
+          setCapabilityOff({ capability: res.capability, correlationId: res.correlationId });
+          return;
+        }
         if (res.kind === 'forbidden') {
           setForbiddenCid(res.correlationId);
           return;
@@ -206,6 +222,16 @@ function SourceOrderImportsWorkspace({
     } finally {
       if (isCurrentSession(session)) setBusyMode('idle');
     }
+  }
+
+  if (capabilityOff) {
+    return (
+      <CapabilityOffPanel
+        capability={capabilityOff.capability}
+        correlationId={capabilityOff.correlationId}
+        links={NAV_LINKS}
+      />
+    );
   }
 
   if (forbiddenCid !== undefined) {

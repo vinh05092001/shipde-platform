@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useContext, useEffect, useRef, useState } from 'react';
 import type { RoutingPolicy } from '@shipde/contracts';
 import { AlertTriangle, CheckCircle2, Lock, RefreshCw, ShieldCheck } from 'lucide-react';
 import {
@@ -9,6 +9,7 @@ import {
   ForbiddenPanel,
   LoadingPanel,
 } from '@/components/notifications/StatePanels';
+import { ShellPermissions } from '@/components/shell/AppShell';
 import type { SessionInvalid } from '@/features/cod-ledger/SessionScreen';
 import { beginLedgerSession, isCurrentSession } from '@/features/cod-ledger/session-end';
 import { useSessionRequest } from '@/features/cod-ledger/useSessionRequest';
@@ -21,6 +22,9 @@ import {
   type RoutingStrategy,
   type SaveFailureKind,
 } from './routing-policy-api';
+
+/** POST /shipping-options/routing-policy needs iam:shop_config (POLICY_EDIT_PERMISSION). */
+export const ROUTING_POLICY_EDIT_PERMISSION = 'iam:shop_config';
 
 const updatedFormat = new Intl.DateTimeFormat('vi-VN', {
   dateStyle: 'short',
@@ -57,6 +61,9 @@ function PolicyEditor({
   const [feedback, setFeedback] = useState<SaveFeedback | null>(null);
   const savingRef = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
+  // QA 10/12 N-4: a role without the edit permission reads the policy; outside the shell the API decides.
+  const canEdit = useContext(ShellPermissions)?.includes(ROUTING_POLICY_EDIT_PERMISSION) ?? true;
+  const locked = saving || !canEdit;
 
   useEffect(() => {
     return () => {
@@ -68,7 +75,7 @@ function PolicyEditor({
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (savingRef.current || !isDirty) return;
+    if (savingRef.current || !isDirty || !canEdit) return;
 
     savingRef.current = true;
     setSaving(true);
@@ -265,13 +272,13 @@ function PolicyEditor({
               id="routing-policy-enabled"
               type="checkbox"
               checked={enabled}
-              disabled={saving}
+              disabled={locked}
               onChange={(event) => setEnabled(event.target.checked)}
               className="mt-1 h-5 w-5 shrink-0 accent-(--border-focus)"
             />
           </div>
 
-          <fieldset className="space-y-3" disabled={saving}>
+          <fieldset className="space-y-3" disabled={locked}>
             <legend className="text-sm font-semibold">Chiến lược ưu tiên</legend>
             <div className="space-y-2.5">
               {STRATEGY_OPTIONS.map((option) => {
@@ -309,30 +316,44 @@ function PolicyEditor({
           </fieldset>
 
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-(--border-subtle) pt-4">
-            <p className="text-xs text-(--text-secondary)">
-              {isDirty ? 'Có thay đổi chưa lưu.' : 'Đang khớp với phiên bản hiện hành.'}
-            </p>
+            {canEdit ? (
+              <p className="text-xs text-(--text-secondary)">
+                {isDirty ? 'Có thay đổi chưa lưu.' : 'Đang khớp với phiên bản hiện hành.'}
+              </p>
+            ) : (
+              <p
+                data-testid="policy-read-only"
+                className="flex items-center gap-1.5 text-xs text-(--text-secondary)"
+              >
+                <Lock aria-hidden="true" className="h-3.5 w-3.5" />
+                Chỉ xem. Cần quyền cấu hình cửa hàng để đổi chính sách.
+              </p>
+            )}
             <div className="flex flex-wrap items-center gap-2">
               <button type="button" className="btn-secondary" disabled={saving} onClick={onReload}>
                 <RefreshCw aria-hidden="true" className="mr-1.5 inline h-4 w-4" />
                 Tải lại
               </button>
-              <button
-                type="button"
-                className="btn-secondary"
-                disabled={saving || !isDirty}
-                onClick={handleReset}
-              >
-                Đặt lại
-              </button>
-              <button
-                type="submit"
-                className="btn-primary"
-                disabled={saving || !isDirty}
-                aria-busy={saving}
-              >
-                {saving ? 'Đang lưu…' : 'Lưu chính sách'}
-              </button>
+              {canEdit && (
+                <>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    disabled={saving || !isDirty}
+                    onClick={handleReset}
+                  >
+                    Đặt lại
+                  </button>
+                  <button
+                    type="submit"
+                    className="btn-primary"
+                    disabled={saving || !isDirty}
+                    aria-busy={saving}
+                  >
+                    {saving ? 'Đang lưu…' : 'Lưu chính sách'}
+                  </button>
+                </>
+              )}
             </div>
           </div>
         </form>

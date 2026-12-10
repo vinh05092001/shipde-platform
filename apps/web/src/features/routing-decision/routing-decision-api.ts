@@ -1,4 +1,5 @@
 import { closed, isObject, isUuid } from '@/features/cod-ledger/cod-ledger-api';
+import { type CapabilityOff, capabilityOffOf } from '@/features/shop-entitlements/capability-off';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 const SAFE_ID = /^[A-Za-z0-9._:-]{1,128}$/;
@@ -126,6 +127,7 @@ export type RoutingDecisionResult =
   | { kind: 'ok'; data: RoutingDecisionData; correlationId: string | null }
   | { kind: 'unauthorized'; correlationId: string | null }
   | { kind: 'forbidden'; correlationId: string | null }
+  | { kind: 'capability_off'; capability: CapabilityOff; correlationId: string | null }
   | { kind: 'auto_routing_disabled'; correlationId: string | null }
   | { kind: 'validation'; correlationId: string | null }
   | { kind: 'unavailable'; correlationId: string | null };
@@ -472,7 +474,12 @@ export async function runRoutingDecision(
   const correlationId = readCorrelation(response, body);
 
   if (response.status === 401) return { kind: 'unauthorized', correlationId };
-  if (response.status === 403) return { kind: 'forbidden', correlationId };
+  if (response.status === 403) {
+    // FEAT-ADM-06 (QA 10/12 N1): AUTO_ROUTING switched off by the platform is not a role refusal.
+    const capability = capabilityOffOf(body);
+    if (capability) return { kind: 'capability_off', capability, correlationId };
+    return { kind: 'forbidden', correlationId };
+  }
   if (response.status === 409) {
     if (isObject(body) && isObject(body.error) && body.error.code === 'AUTO_ROUTING_DISABLED') {
       return { kind: 'auto_routing_disabled', correlationId };

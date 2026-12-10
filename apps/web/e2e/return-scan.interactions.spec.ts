@@ -9,7 +9,12 @@ const SHIP_ID = '22222222-3333-4444-8555-666666666666';
 const ORDER_ID = '33333333-4444-4555-8666-777777777777';
 const USER_ID = '44444444-5555-4666-8777-888888888888';
 
-const options = { list: RETURN_SCANS_PATH, at: '/returns/scan' };
+// The shell role holds the return-scan permission; the page is gated on it (UI QA 10/12).
+const options = {
+  list: RETURN_SCANS_PATH,
+  at: '/returns/scan',
+  permissions: ['shipment:receive_return'],
+};
 
 registerLedgerHarness(`
   import React from 'react';

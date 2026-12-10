@@ -168,6 +168,24 @@ test('shows safe 403 panel without echoing raw server text', async ({ page }) =>
   await expect(page.getByText(SECRET)).toHaveCount(0);
 });
 
+test('a capability Ship Dễ switched off shows its own state, not the role 403', async ({
+  page,
+}) => {
+  allow(page, 403);
+  const off = failure(403, 'CAPABILITY_DISABLED');
+  (off.json.error as Record<string, unknown>).capability = 'COD_BANK_RECONCILIATION';
+  await serve(page, () => off, { match: API_MATCH });
+
+  await page.getByLabel(/Mã bản nhập sao kê ngân hàng/).fill(IMPORT_ID);
+  await page.getByRole('button', { name: 'Chạy ghép tham chiếu chính xác' }).click();
+  await expect(page.getByTestId('state-capability-off')).toContainText(
+    'Ship Dễ đã tắt tính năng “Đối soát ngân hàng COD” cho cửa hàng'
+  );
+  await expect(page.getByText(/reconciliation:allocate_bank_receipt/)).toHaveCount(0);
+  await expect(page.getByText(SECRET)).toHaveCount(0);
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+});
+
 test('401 ends the session cleanly without echoing raw server text', async ({ page }) => {
   allow(page, 401);
   await serve(page, () => failure(401, 'SESSION_INVALID'), { match: API_MATCH });

@@ -3,6 +3,7 @@
 import React, { useId, useState } from 'react';
 import { FileDown, ShieldAlert } from 'lucide-react';
 import { Sheet } from '@/components/ui/sheet';
+import { CapabilityOffPanel } from '@/features/shop-entitlements/capability-off';
 import {
   USER_EXPORT_ROLE_OPTIONS,
   USER_EXPORT_STATUS_OPTIONS,
@@ -36,8 +37,17 @@ export function UserExportDialog({
     clamp: false,
   });
   const dialog = useExportDialog('users', onExported);
-  const { phase, problem, forbidden, loading, locked, refreshing, checkFailed, downloading } =
-    dialog;
+  const {
+    phase,
+    problem,
+    forbidden,
+    capabilityOff,
+    loading,
+    locked,
+    refreshing,
+    checkFailed,
+    downloading,
+  } = dialog;
 
   return (
     <Sheet
@@ -119,7 +129,13 @@ export function UserExportDialog({
             nếu bạn không có quyền xem đầy đủ (pii:unmask).
           </p>
           <div aria-live="polite" data-testid="user-export-outcome" className="space-y-3">
-            {forbidden && (
+            {forbidden && capabilityOff && (
+              <CapabilityOffPanel
+                capability={capabilityOff}
+                correlationId={phase.kind === 'problem' ? (phase.correlationId ?? null) : null}
+              />
+            )}
+            {forbidden && !capabilityOff && (
               <div
                 role="alert"
                 data-testid="export-forbidden"

@@ -20,7 +20,7 @@ assert.equal(go('view=admin_unmapped'), '/admin/tracking-status-mappings');
 
 // The prototype views that showed sample figures open the live screens instead.
 assert.equal(go('view=dashboard'), '/dashboard');
-assert.equal(go('view=shipments&period=7d'), '/orders?period=7d');
+assert.equal(go('view=shipments&period=7d'), '/shipments?period=7d');
 assert.equal(go('view=three_ledgers'), '/reconciliation/cod-dashboard');
 
 // The live returns workspace stays on the console; unknown views have no destination.

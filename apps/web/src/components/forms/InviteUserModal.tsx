@@ -9,17 +9,26 @@ import {
   Mail,
   Phone,
   ShieldCheck,
-  MapPin,
-  Warehouse,
   RefreshCw,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
+import { StaffScopePicker } from '@/app/settings/users/StaffScopePicker';
+
+/** Scopes the actor may grant, as the users page resolved them from /me (owner: `*`). */
+export interface InviteScopeGrants {
+  store_scopes: readonly string[];
+  warehouse_scopes: readonly string[];
+}
 
 interface Props {
   isOpen: boolean;
   onClose: () => void;
   onUserInvited: (user: any) => void;
+  /** Same grants as the edit-user scope pickers; empty until /me has loaded. */
+  scopeGrants?: InviteScopeGrants;
 }
+
+const NO_GRANTS: InviteScopeGrants = { store_scopes: [], warehouse_scopes: [] };
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 
@@ -76,8 +85,8 @@ export function initialInviteForm(grantableRoles: readonly GrantableRoleOption[]
     email: '',
     phone: '',
     role: (grantableRoles[0]?.value || 'OPS_CSKH') as GrantableRoleOption['value'],
-    storeScopeInput: '',
-    whScopeInput: '',
+    storeScopes: [] as string[],
+    warehouseScopes: [] as string[],
   };
 }
 
@@ -103,7 +112,12 @@ export function validateInviteForm(params: {
   return { isValid: Object.keys(errors).length === 0, errors };
 }
 
-export const InviteUserModal: React.FC<Props> = ({ isOpen, onClose, onUserInvited }) => {
+export const InviteUserModal: React.FC<Props> = ({
+  isOpen,
+  onClose,
+  onUserInvited,
+  scopeGrants = NO_GRANTS,
+}) => {
   const { token, user } = useAuth();
 
   const grantableRoles = getGrantableRoles(user?.role);
@@ -115,8 +129,9 @@ export const InviteUserModal: React.FC<Props> = ({ isOpen, onClose, onUserInvite
   const [role, setRole] = useState<'OPS_CSKH' | 'WAREHOUSE' | 'ACCOUNTANT' | 'OWNER'>(
     grantableRoles[0]?.value || 'OPS_CSKH'
   );
-  const [storeScopeInput, setStoreScopeInput] = useState('');
-  const [whScopeInput, setWhScopeInput] = useState('');
+  // Scopes are picked from the shop's live branch and warehouse lists, as in the edit-user dialog.
+  const [storeScopes, setStoreScopes] = useState<string[]>([]);
+  const [warehouseScopes, setWarehouseScopes] = useState<string[]>([]);
 
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -134,8 +149,8 @@ export const InviteUserModal: React.FC<Props> = ({ isOpen, onClose, onUserInvite
     setEmail(initial.email);
     setPhone(initial.phone);
     setRole(initial.role);
-    setStoreScopeInput(initial.storeScopeInput);
-    setWhScopeInput(initial.whScopeInput);
+    setStoreScopes(initial.storeScopes);
+    setWarehouseScopes(initial.warehouseScopes);
     setErrorMsg(null);
     setFieldErrors({});
   };
@@ -161,8 +176,8 @@ export const InviteUserModal: React.FC<Props> = ({ isOpen, onClose, onUserInvite
         email: channel === 'email' ? email.trim() : undefined,
         phone: channel === 'phone' ? phone.trim().replace(/[\s-]/g, '') : undefined,
         role: effectiveRole,
-        store_scopes: parseScopeInput(storeScopeInput),
-        warehouse_scopes: parseScopeInput(whScopeInput),
+        store_scopes: storeScopes,
+        warehouse_scopes: warehouseScopes,
       };
 
       const res = await fetch(`${API_BASE}/api/v1/invitations`, {
@@ -370,77 +385,36 @@ export const InviteUserModal: React.FC<Props> = ({ isOpen, onClose, onUserInvite
             )}
           </div>
 
-          <div>
-            <label
-              htmlFor="invite-store-scopes"
-              className="font-bold text-slate-700 mb-1 flex items-center gap-1.5"
-            >
-              <MapPin className="w-3.5 h-3.5 text-slate-500" /> Phạm Vi Chi Nhánh / Cửa Hàng:
-            </label>
-            <p className="text-[11px] text-slate-500 mb-1.5">
-              Nhập mã chi nhánh ngăn cách bởi dấu phẩy (VD: store-01, store-02) hoặc để trống nếu
-              không gán phạm vi.
-            </p>
-            <input
-              id="invite-store-scopes"
-              type="text"
-              placeholder="VD: store-01, store-02 (để trống: không gán phạm vi)"
-              value={storeScopeInput}
-              onChange={(e) => setStoreScopeInput(e.target.value)}
-              className={`w-full px-3 py-2 border rounded-lg text-xs outline-none focus:border-blue-500 bg-white ${
-                fieldErrors.store_scopes
-                  ? 'border-red-400 focus:ring-1 focus:ring-red-500'
-                  : 'border-slate-200'
-              }`}
+          <div data-testid="invite-store-scopes">
+            <StaffScopePicker
+              key={token}
+              kind="branch"
+              token={token}
+              selected={storeScopes}
+              actorScopes={scopeGrants.store_scopes}
+              onChange={setStoreScopes}
             />
+            <p className="text-[11px] text-slate-500 mt-1">
+              Để trống nếu không gán phạm vi chi nhánh.
+            </p>
             {fieldErrors.store_scopes && (
               <p className="text-red-700 text-[11px] mt-1">{fieldErrors.store_scopes}</p>
             )}
-            {!isOwner &&
-              user?.store_scopes &&
-              user.store_scopes.length > 0 &&
-              !user.store_scopes.includes('*') && (
-                <p className="text-[11px] text-slate-500 mt-1 italic">
-                  * Phạm vi chi nhánh tối đa bạn có thể phân quyền: {user.store_scopes.join(', ')}
-                </p>
-              )}
           </div>
 
-          <div>
-            <label
-              htmlFor="invite-warehouse-scopes"
-              className="font-bold text-slate-700 mb-1 flex items-center gap-1.5"
-            >
-              <Warehouse className="w-3.5 h-3.5 text-slate-500" /> Phạm Vi Kho Hàng:
-            </label>
-            <p className="text-[11px] text-slate-500 mb-1.5">
-              Nhập mã kho hàng ngăn cách bởi dấu phẩy (VD: wh-north, wh-south) hoặc để trống nếu
-              không gán phạm vi.
-            </p>
-            <input
-              id="invite-warehouse-scopes"
-              type="text"
-              placeholder="VD: wh-north, wh-south (để trống: không gán phạm vi)"
-              value={whScopeInput}
-              onChange={(e) => setWhScopeInput(e.target.value)}
-              className={`w-full px-3 py-2 border rounded-lg text-xs outline-none focus:border-blue-500 bg-white ${
-                fieldErrors.warehouse_scopes
-                  ? 'border-red-400 focus:ring-1 focus:ring-red-500'
-                  : 'border-slate-200'
-              }`}
+          <div data-testid="invite-warehouse-scopes">
+            <StaffScopePicker
+              key={token}
+              kind="warehouse"
+              token={token}
+              selected={warehouseScopes}
+              actorScopes={scopeGrants.warehouse_scopes}
+              onChange={setWarehouseScopes}
             />
+            <p className="text-[11px] text-slate-500 mt-1">Để trống nếu không gán phạm vi kho.</p>
             {fieldErrors.warehouse_scopes && (
               <p className="text-red-700 text-[11px] mt-1">{fieldErrors.warehouse_scopes}</p>
             )}
-            {!isOwner &&
-              user?.warehouse_scopes &&
-              user.warehouse_scopes.length > 0 &&
-              !user.warehouse_scopes.includes('*') && (
-                <p className="text-xs text-slate-500 mt-1 italic">
-                  * Phạm vi kho hàng tối đa bạn có thể phân quyền:{' '}
-                  {user.warehouse_scopes.join(', ')}
-                </p>
-              )}
           </div>
 
           <div className="pt-3 border-t border-slate-100 flex justify-end gap-2.5">

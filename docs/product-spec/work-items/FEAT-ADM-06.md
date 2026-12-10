@@ -138,3 +138,14 @@ The admin page `/admin/shops/[id]/entitlements` lists every capability and resou
 L2 and FEAT-ADM-05 L1 apply to every inactive shop. After `SHOP_INACTIVE`, the page reads the selected shop's lifecycle and shows its shared label (Đã đóng, Tạm khóa or Hạn chế). Capabilities and limits remain unavailable. A confirmed limits save is announced beside “Lưu hạn mức”.
 
 AC7 evidence: `shop-entitlements.test.tsx` covers the three labels and the fallback for an unverified state. `shop-entitlements.interactions.spec.ts` reproduced all three incorrect labels and the misplaced notice before the fix, then passed all 13 cases. All changes use existing allowed paths.
+
+### Web follow-up: switched-off capability state (UI QA 10/12 N1)
+
+UI QA round 2 found a capability the platform locked shown with role-permission text ("Tài khoản của bạn chưa có quyền…"), so the shop could not tell a missing role permission from a feature Ship Dễ switched off. The web now shows one distinct state for D4 refusals:
+
+- Shared helper `apps/web/src/features/shop-entitlements/capability-off.tsx`: `capabilityOffOf(body)` reads only 403 `CAPABILITY_DISABLED` and its `capability` (D9; an unknown id reads as `UNKNOWN`), `capabilityOffMessage` ("Ship Dễ đã tắt tính năng “…” cho cửa hàng. Liên hệ Ship Dễ nếu cần mở lại."), `CapabilityOffPanel` (`data-testid="state-capability-off"`, info tone, keeps the lookup code) and `CapabilityGate`. Any other 403 keeps its role or scope text.
+- Wired into every web client of a gated module: COD bank reconciliation (bank statements, allocations and reversal, match suggestions, reference matches and unlink), DATA_EXPORT (warehouse and user export dialogs; the D-B1-2 early lock on the 403 status line is unchanged and the panel replaces the role text once the body is read), BULK_IMPORT (imports upload and promotion, source-order imports), AUTO_ROUTING (routing-policy save when enabling, routing decision without a strategy) and CLAIMS (claim submit outcome `capability-off`, locked like forbidden). Reads that D1 keeps open are unchanged.
+- CARRIER_PERFORMANCE_READ: the report keeps FEAT-ADM-04's 403 `FORBIDDEN` (L1), so `/reports` is wrapped in `CapabilityGate` and a 403 while `/me` says the capability is off shows the switched-off state; a `CAPABILITY_DISABLED` body would also map to it. With the capability on or unknown, the role text stays.
+- Not changed here: shipment bulk create (its entry point is already hidden by `SelectForBulk`; the bulk-create screen is owned by a concurrent shipment-draft fix).
+
+Evidence: `apps/web/src/tests/capability-off-state.test.tsx` (helper, carrier performance body and gate, claim submit, routing decision, routing-policy save), `bank-capability-off.test.ts`, `import-export-capability-off.test.ts`, one case in `import-upload-store.test.ts`; Playwright cases in `bank-reference-matches`, `source-order-imports` and `warehouse-export` interaction specs.

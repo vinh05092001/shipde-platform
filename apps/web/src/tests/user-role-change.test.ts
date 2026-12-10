@@ -48,8 +48,8 @@ test('the invite form resets to blank values after a sent invitation', () => {
     email: '',
     phone: '',
     role: 'OPS_CSKH',
-    storeScopeInput: '',
-    whScopeInput: '',
+    storeScopes: [],
+    warehouseScopes: [],
   });
   assert.equal(initialInviteForm(getGrantableRoles('WAREHOUSE')).role, 'WAREHOUSE');
 });

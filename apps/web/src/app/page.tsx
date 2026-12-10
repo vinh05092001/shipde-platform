@@ -11,6 +11,7 @@ import {
 } from '@/components/shell/AppShell';
 import { overviewEntryRedirect } from '@/components/overview-entry';
 import { consoleResultDestination, legacyDestination } from '@/components/shell/legacy-destination';
+import { sectionDestination } from '@/components/shell/navigation';
 import { LoginView } from '@/components/auth/LoginView';
 import { RegisterView } from '@/components/auth/RegisterView';
 import { landingPathForRole, takeSignIn } from '@/components/auth/landing';
@@ -164,7 +165,8 @@ export default function ShipDeConsoleApp() {
     !hasServerPerms || required.some((perm) => shellPermissions.includes(perm));
   const isPlatformAdmin = String(currentRole) === 'PLATFORM_ADMIN';
   const forbiddenNoticeFor = (tab: string) => {
-    if (tab === 'shipments' && !targets.some((target) => target.id === 'shipments')) {
+    // The shipments view opens the shipment section index, so it follows the same grants.
+    if (tab === 'shipments' && !sectionDestination('shipments', targets)) {
       return { title: 'Không có quyền xem vận đơn', body: 'Liên hệ chủ shop để được cấp quyền.' };
     }
     if (tab === 'reconciliation' && !canViewTab(['reconciliation:run_review_audit'])) {

@@ -2411,6 +2411,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
       <InviteUserModal
         isOpen={isInviteOpen}
         onClose={() => setIsInviteOpen(false)}
+        scopeGrants={bulk.scopeGrants}
         onUserInvited={(_invited: any) => {
           setIsInviteOpen(false);
           setToastMessage(INVITE_SUCCESS_TOAST);

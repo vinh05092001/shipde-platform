@@ -109,7 +109,7 @@ assert(!palette.includes('Cài đặt'));
 assert(
   renderToStaticMarkup(
     <CommandTargets targets={getNavigation(['order:view'])} query="don" onSelect={() => {}} />
-  ).includes('Quản lý vận đơn'),
+  ).includes('Danh sách đơn hàng'),
   'Vietnamese navigation search also matches unaccented đ'
 );
 assert.deepEqual(

@@ -101,7 +101,7 @@ for (const width of [1440, 390]) {
     );
     await page.goto('/orders');
     const tabs = page.getByRole('navigation', { name: 'Danh mục con Đơn hàng' });
-    const current = tabs.getByRole('link', { name: 'Quản lý vận đơn' });
+    const current = tabs.getByRole('link', { name: 'Danh sách đơn hàng' });
     const more = tabs.locator('summary');
     await expect(current).toBeVisible();
     await expect(more).toBeInViewport();
@@ -271,7 +271,7 @@ test('order list hides manual order creation when the signed-in owner lacks the 
 test('legacy Control Tower and shipment links open the live screens, never sample data', async ({
   page,
 }) => {
-  await session(page, ['order:view']);
+  await session(page, ['order:view', 'shipment:track_exceptions']);
   await emptyOrderList(page);
   const report = dashboardOk({ scope: 'SHOP', exceptions: null, returns: null });
   await page.route('**/api/v1/reports/dashboard', (route) => route.fulfill({ json: report.json }));
@@ -280,8 +280,8 @@ test('legacy Control Tower and shipment links open the live screens, never sampl
   await expect(page.getByTestId('role-dashboard-ready')).toBeVisible();
   await expect(page.getByText('Điều hành thời gian thực')).toHaveCount(0);
   await page.goto('/?view=shipments');
-  await expect(page).toHaveURL(/\/orders$/);
-  await expect(page.getByTestId('source-order-list-empty')).toBeVisible();
+  await expect(page).toHaveURL(/\/tracking$/);
+  await expect(page.getByLabel('Mã vận đơn')).toBeVisible();
   await expect(page.getByText('Dữ liệu mẫu')).toHaveCount(0);
 });
 

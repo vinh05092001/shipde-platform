@@ -8,6 +8,7 @@ import type { SubmitOutcome } from './submit-claim-api';
 import { submitView } from './submit-view';
 import { useClaimSubmit } from './useClaimSubmit';
 import { useCapability } from '../shop-entitlements/shop-entitlements';
+import { capabilityOffMessage } from '../shop-entitlements/capability-off';
 
 const TITLE = 'Xác nhận gửi khiếu nại';
 const CLOSED = Symbol('closed');
@@ -84,7 +85,7 @@ export function ClaimSubmitPanel({
       )}
       {!claimsOn && view.canConfirm && (
         <p data-testid="claim-submit-disabled" className="text-(--text-secondary)">
-          Gửi khiếu nại chưa được mở cho cửa hàng. Liên hệ quản trị nền tảng để mở tính năng.
+          {capabilityOffMessage('CLAIMS')}
         </p>
       )}
       <div className="flex flex-wrap gap-2">

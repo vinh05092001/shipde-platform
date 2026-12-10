@@ -1,4 +1,5 @@
 import { ImportStatus } from '@shipde/contracts';
+import { capabilityOffOf, type CapabilityOff } from '@/features/shop-entitlements/capability-off';
 import type { FrozenUploadCommand, ImportRequestError, ImportResult } from './import-state';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
@@ -42,6 +43,7 @@ export function toImportRequestError(
   const code = (value: unknown) =>
     typeof value === 'string' && ERROR_CODE.test(value) ? value : undefined;
   const corr = meta.correlation_id;
+  const capability = status === 403 ? capabilityOffOf(body) : null;
   return Object.freeze({
     isImportRequestError: true as const,
     status,
@@ -49,6 +51,7 @@ export function toImportRequestError(
     fieldCodes: fields.flatMap((f) => (isRecord(f) && code(f.code) ? [f.code as string] : [])),
     correlationId: typeof corr === 'string' && CORRELATION_ID_RE.test(corr) ? corr : undefined,
     malformed: malformed || undefined,
+    ...(capability ? { capability } : {}),
   });
 }
 

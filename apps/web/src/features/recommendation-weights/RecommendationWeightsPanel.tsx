@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useContext, useEffect, useRef, useState } from 'react';
 import type { RecommendationWeights } from '@shipde/contracts';
 import { AlertTriangle, CheckCircle2, Lock, RefreshCw, Scale } from 'lucide-react';
 import {
@@ -9,6 +9,7 @@ import {
   ForbiddenPanel,
   LoadingPanel,
 } from '@/components/notifications/StatePanels';
+import { ShellPermissions } from '@/components/shell/AppShell';
 import type { SessionInvalid } from '@/features/cod-ledger/SessionScreen';
 import { beginLedgerSession, isCurrentSession } from '@/features/cod-ledger/session-end';
 import { useSessionRequest } from '@/features/cod-ledger/useSessionRequest';
@@ -19,6 +20,9 @@ import {
   saveRecommendationWeights,
   type WeightsSaveFailureKind,
 } from './recommendation-weights-api';
+
+/** POST /shipping-options/recommendation-weights needs iam:shop_config (EDIT_PERMISSION). */
+export const WEIGHTS_EDIT_PERMISSION = 'iam:shop_config';
 
 const updatedFormat = new Intl.DateTimeFormat('vi-VN', {
   dateStyle: 'short',
@@ -69,6 +73,9 @@ function WeightsEditor({
   const [feedback, setFeedback] = useState<SaveFeedback | null>(null);
   const savingRef = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
+  // QA 10/12 N-4: a role without the edit permission reads the weights; outside the shell the API decides.
+  const canEdit = useContext(ShellPermissions)?.includes(WEIGHTS_EDIT_PERMISSION) ?? true;
+  const locked = saving || !canEdit;
 
   useEffect(() => {
     return () => {
@@ -87,7 +94,7 @@ function WeightsEditor({
     speed !== weights.speed_weight ||
     reliability !== weights.reliability_weight;
 
-  const canSubmit = !saving && allValidInts && sumValid && isDirty;
+  const canSubmit = canEdit && !saving && allValidInts && sumValid && isDirty;
 
   // BR-SEL-03 preview: while carrier performance sample is absent, cost & speed renormalize.
   const activeCostSpeed = (cost ?? 0) + (speed ?? 0);
@@ -308,17 +315,18 @@ function WeightsEditor({
               </p>
             </div>
             <div className="flex flex-wrap gap-1.5">
-              {PRESETS.map((preset) => (
-                <button
-                  key={preset.label}
-                  type="button"
-                  disabled={saving}
-                  onClick={() => applyPreset(preset)}
-                  className="btn-secondary px-2.5 py-1 text-xs"
-                >
-                  {preset.label}
-                </button>
-              ))}
+              {canEdit &&
+                PRESETS.map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    disabled={locked}
+                    onClick={() => applyPreset(preset)}
+                    className="btn-secondary px-2.5 py-1 text-xs"
+                  >
+                    {preset.label}
+                  </button>
+                ))}
             </div>
           </div>
 
@@ -334,7 +342,7 @@ function WeightsEditor({
                 min={0}
                 max={100}
                 step={1}
-                disabled={saving}
+                disabled={locked}
                 value={costRaw}
                 onChange={(event) => setCostRaw(event.target.value)}
                 className="w-full rounded-lg border border-(--border-subtle) px-3 py-2 text-sm tabular-nums focus:border-(--border-focus) focus:outline-none"
@@ -355,7 +363,7 @@ function WeightsEditor({
                 min={0}
                 max={100}
                 step={1}
-                disabled={saving}
+                disabled={locked}
                 value={speedRaw}
                 onChange={(event) => setSpeedRaw(event.target.value)}
                 className="w-full rounded-lg border border-(--border-subtle) px-3 py-2 text-sm tabular-nums focus:border-(--border-focus) focus:outline-none"
@@ -376,7 +384,7 @@ function WeightsEditor({
                 min={0}
                 max={100}
                 step={1}
-                disabled={saving}
+                disabled={locked}
                 value={reliabilityRaw}
                 onChange={(event) => setReliabilityRaw(event.target.value)}
                 className="w-full rounded-lg border border-(--border-subtle) px-3 py-2 text-sm tabular-nums focus:border-(--border-focus) focus:outline-none"
@@ -413,30 +421,44 @@ function WeightsEditor({
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-(--border-subtle) pt-4">
-            <p className="text-xs text-(--text-secondary)">
-              {isDirty ? 'Có thay đổi chưa lưu.' : 'Đang khớp với phiên bản hiện hành.'}
-            </p>
+            {canEdit ? (
+              <p className="text-xs text-(--text-secondary)">
+                {isDirty ? 'Có thay đổi chưa lưu.' : 'Đang khớp với phiên bản hiện hành.'}
+              </p>
+            ) : (
+              <p
+                data-testid="weights-read-only"
+                className="flex items-center gap-1.5 text-xs text-(--text-secondary)"
+              >
+                <Lock aria-hidden="true" className="h-3.5 w-3.5" />
+                Chỉ xem. Cần quyền cấu hình cửa hàng để đổi trọng số.
+              </p>
+            )}
             <div className="flex flex-wrap items-center gap-2">
               <button type="button" className="btn-secondary" disabled={saving} onClick={onReload}>
                 <RefreshCw aria-hidden="true" className="mr-1.5 inline h-4 w-4" />
                 Tải lại
               </button>
-              <button
-                type="button"
-                className="btn-secondary"
-                disabled={saving || !isDirty}
-                onClick={handleReset}
-              >
-                Đặt lại
-              </button>
-              <button
-                type="submit"
-                className="btn-primary"
-                disabled={!canSubmit}
-                aria-busy={saving}
-              >
-                {saving ? 'Đang lưu…' : 'Lưu trọng số'}
-              </button>
+              {canEdit && (
+                <>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    disabled={saving || !isDirty}
+                    onClick={handleReset}
+                  >
+                    Đặt lại
+                  </button>
+                  <button
+                    type="submit"
+                    className="btn-primary"
+                    disabled={!canSubmit}
+                    aria-busy={saving}
+                  >
+                    {saving ? 'Đang lưu…' : 'Lưu trọng số'}
+                  </button>
+                </>
+              )}
             </div>
           </div>
         </form>
