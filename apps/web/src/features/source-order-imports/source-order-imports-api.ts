@@ -1,4 +1,5 @@
 import type { components } from '@shipde/contracts';
+import { capabilityOffOf, type CapabilityOff } from '@/features/shop-entitlements/capability-off';
 import { closed, isObject, isUuid } from '@/features/cod-ledger/cod-ledger-api';
 
 export type SourceOrderImportField = components['schemas']['SourceOrderImportField'];
@@ -11,6 +12,8 @@ export type SourceOrderImportApiResult<T> =
   | { ok: true; status: number; data: T; correlationId: string | null }
   | { ok: false; kind: 'unauthorized'; correlationId: string | null }
   | { ok: false; kind: 'forbidden'; correlationId: string | null }
+  /** FEAT-ADM-06: 403 CAPABILITY_DISABLED, Ship Dễ switched BULK_IMPORT off for the shop. */
+  | { ok: false; kind: 'capability_off'; capability: CapabilityOff; correlationId: string | null }
   | {
       ok: false;
       kind: 'validation' | 'conflict' | 'too_large' | 'unsupported_media' | 'server' | 'network';
@@ -313,7 +316,12 @@ async function sendCsvRequest<T>(
     const retryable = Boolean(err && err.retryable === true);
 
     if (response.status === 401) return { ok: false, kind: 'unauthorized', correlationId };
-    if (response.status === 403) return { ok: false, kind: 'forbidden', correlationId };
+    if (response.status === 403) {
+      const capability = capabilityOffOf(body);
+      return capability
+        ? { ok: false, kind: 'capability_off', capability, correlationId }
+        : { ok: false, kind: 'forbidden', correlationId };
+    }
     if (response.status === 409) {
       return { ok: false, kind: 'conflict', code, correlationId, retryable };
     }

@@ -1,4 +1,8 @@
 import type { CreateExportJobRequest, ExportJobItem } from '@shipde/contracts';
+import {
+  capabilityOffMessage,
+  type CapabilityOff,
+} from '@/features/shop-entitlements/capability-off';
 import type { ExportRequestError } from './api';
 
 export type ExportDialogResource = 'warehouses' | 'users';
@@ -108,8 +112,10 @@ export function jobOutcome(job: ExportJobItem): JobOutcome {
 }
 
 export interface RequestProblem {
-  kind: 'forbidden' | 'validation' | 'session' | 'error';
+  kind: 'forbidden' | 'capability_off' | 'validation' | 'session' | 'error';
   message: string;
+  /** FEAT-ADM-06: the capability Ship Dễ switched off for the shop (kind 'capability_off'). */
+  capability?: CapabilityOff;
   /** The same frozen command may be sent again (the job may exist under that key). */
   retry: boolean;
   limitExceeded?: boolean;
@@ -160,6 +166,13 @@ export function requestProblem(
   resource: ExportDialogResource = 'warehouses'
 ): RequestProblem {
   const copy = RESOURCE_COPY[resource];
+  if (error.status === 403 && error.capability)
+    return {
+      kind: 'capability_off',
+      message: capabilityOffMessage(error.capability),
+      retry: false,
+      capability: error.capability,
+    };
   if (error.status === 403)
     return { kind: 'forbidden', message: copy.forbiddenMessage, retry: false };
   if (error.status === 401)

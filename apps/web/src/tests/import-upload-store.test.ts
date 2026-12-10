@@ -198,3 +198,26 @@ test('only the latest read of the same owner lands', () => {
   assert.equal(getUploadSnapshot().command?.idempotencyKey, 'key-new');
   assert.equal(getUploadSnapshot().reading, false);
 });
+
+test('FEAT-ADM-06: a CAPABILITY_DISABLED 403 locks as capability_off, not forbidden', async () => {
+  const { answer } = queueFetch();
+  chooseFile();
+  const pending = submitUpload();
+  await tick();
+  answer(
+    new Response(
+      JSON.stringify({
+        error: { code: 'CAPABILITY_DISABLED', capability: 'BULK_IMPORT' },
+        meta: { correlation_id: 'corr-cap' },
+      }),
+      { status: 403 }
+    )
+  );
+  await pending;
+  const lock = getUploadSnapshot().lock;
+  assert.equal(lock?.kind, 'capability_off');
+  assert.equal(lock?.capability, 'BULK_IMPORT');
+  assert.equal(lock?.correlationId, 'corr-cap');
+  await submitUpload();
+  assert.equal(getUploadSnapshot().lock?.kind, 'capability_off');
+});

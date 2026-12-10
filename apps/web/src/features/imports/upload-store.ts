@@ -9,7 +9,27 @@ import {
   type UploadOwner,
 } from './import-state';
 
-export type ScreenLock = { kind: 'forbidden' | 'session'; correlationId?: string };
+import type { CapabilityOff } from '@/features/shop-entitlements/capability-off';
+
+/** 'capability_off': FEAT-ADM-06, Ship Dễ switched BULK_IMPORT off for the shop (not a role 403). */
+export type ScreenLock = {
+  kind: 'forbidden' | 'capability_off' | 'session';
+  correlationId?: string;
+  capability?: CapabilityOff;
+};
+
+const denies = (lock: ScreenLock) => lock.kind === 'forbidden' || lock.kind === 'capability_off';
+
+/** A 403 problem's lock: the switched-off capability when the body named one, else forbidden. */
+function deniedLock(problem: ImportRequestError): ScreenLock {
+  return problem.capability
+    ? {
+        kind: 'capability_off',
+        capability: problem.capability,
+        correlationId: problem.correlationId,
+      }
+    : { kind: 'forbidden', correlationId: problem.correlationId };
+}
 
 export interface UploadSnapshot {
   readonly owner: UploadOwner | null;
@@ -150,12 +170,14 @@ export function finishFileRead(
   return true;
 }
 
-// A 403 is about the user, not the request: once forbidden, nothing unlocks this owner.
+// A 403 is about the user, not the request: once denied, nothing unlocks this owner. The bare
+// status-line lock (no body yet) is refined by its body: a correlation id or a switched-off capability.
 function settleLock(next: ScreenLock): void {
   const prev = state.lock;
-  if (prev?.kind !== 'forbidden' || (next.kind === 'forbidden' && !prev.correlationId)) {
-    set({ lock: next });
-  }
+  if (!prev || !denies(prev)) return set({ lock: next });
+  if (!denies(next) || prev.correlationId) return;
+  if (prev.kind === 'capability_off' && next.kind === 'forbidden') return;
+  set({ lock: next });
 }
 
 /**
@@ -170,8 +192,12 @@ export function lockForOwner(owner: UploadOwner | null, lock: ScreenLock): void 
 /** A 401 or 403 from a detail or rows read locks the screen like lockForOwner (D-B1c-5). */
 export function lockIfDenied(owner: UploadOwner, error: ImportRequestError): boolean {
   if (error.status !== 401 && error.status !== 403) return false;
-  const kind = error.status === 401 ? 'session' : 'forbidden';
-  lockForOwner(owner, { kind, correlationId: error.correlationId });
+  lockForOwner(
+    owner,
+    error.status === 401
+      ? { kind: 'session', correlationId: error.correlationId }
+      : deniedLock(error)
+  );
   return true;
 }
 
@@ -198,8 +224,11 @@ export async function submitUpload(): Promise<void> {
     const problem = asImportRequestError(thrown);
     if (settlesUpload(problem)) set({ command: null });
     if (problem.status === 401 || problem.status === 403) {
-      const kind = problem.status === 403 ? 'forbidden' : 'session';
-      settleLock({ kind, correlationId: problem.correlationId });
+      settleLock(
+        problem.status === 403
+          ? deniedLock(problem)
+          : { kind: 'session', correlationId: problem.correlationId }
+      );
     } else {
       set({ error: problem });
     }

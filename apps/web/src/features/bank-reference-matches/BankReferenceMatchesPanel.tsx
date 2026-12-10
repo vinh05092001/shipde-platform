@@ -18,6 +18,11 @@ import {
   validateBatchRef,
   validateUuidInput,
 } from './bank-reference-matches-api';
+import {
+  CapabilityOffPanel,
+  capabilityOffMessage,
+  type CapabilityOff,
+} from '@/features/shop-entitlements/capability-off';
 
 const NAV_LINKS = [
   { href: '/reconciliation/bank-statements', label: 'Nhập sao kê ngân hàng' },
@@ -78,6 +83,10 @@ function BankReferenceMatchesWorkspace({
   } | null>(null);
 
   const [forbiddenCid, setForbiddenCid] = useState<string | null | undefined>(undefined);
+  const [capabilityOff, setCapabilityOff] = useState<{
+    capability: CapabilityOff;
+    correlationId: string | null;
+  } | null>(null);
   // Input id of the field a rejected submit is about (aria-invalid + focus target).
   const [invalidField, setInvalidField] = useState<FieldId | null>(null);
   const fieldRefs: Record<FieldId, React.RefObject<HTMLInputElement | null>> = {
@@ -124,6 +133,10 @@ function BankReferenceMatchesWorkspace({
         }
         if (res.kind === 'forbidden') {
           setForbiddenCid(res.correlationId);
+          return;
+        }
+        if (res.kind === 'capability_off') {
+          setCapabilityOff({ capability: res.capability, correlationId: res.correlationId });
           return;
         }
         if (res.kind === 'not_found') {
@@ -195,6 +208,10 @@ function BankReferenceMatchesWorkspace({
           setForbiddenCid(res.correlationId);
           return;
         }
+        if (res.kind === 'capability_off') {
+          setCapabilityOff({ capability: res.capability, correlationId: res.correlationId });
+          return;
+        }
         if (res.kind === 'not_found') {
           setLinksData(null);
           setListError(
@@ -245,6 +262,10 @@ function BankReferenceMatchesWorkspace({
           onSessionInvalid(session, res.correlationId);
           return;
         }
+        if (res.kind === 'capability_off') {
+          setUnlinkError(capabilityOffMessage(res.capability));
+          return;
+        }
         if (res.kind === 'forbidden') {
           setUnlinkError(
             'Chỉ Chủ shop hoặc Tài chính có quyền phê duyệt (reconciliation:approve_rate_policy) mới được hủy liên kết.'
@@ -271,6 +292,16 @@ function BankReferenceMatchesWorkspace({
     } finally {
       if (isCurrentSession(session)) setSubmittingUnlink(false);
     }
+  }
+
+  if (capabilityOff) {
+    return (
+      <CapabilityOffPanel
+        capability={capabilityOff.capability}
+        correlationId={capabilityOff.correlationId}
+        links={NAV_LINKS}
+      />
+    );
   }
 
   if (forbiddenCid !== undefined) {

@@ -17,12 +17,18 @@ import {
   REJECT_REASON_CODES,
   type RejectReasonCode,
 } from './bank-match-suggestions-api';
+import {
+  CapabilityOffPanel,
+  capabilityOffMessage,
+  type CapabilityOff,
+} from '@/features/shop-entitlements/capability-off';
 
 type LoadState =
   | { kind: 'loading' }
   | { kind: 'ready'; data: BankMatchSuggestionList; correlationId: string | null }
   | { kind: 'blocked'; correlationId: string | null }
   | { kind: 'forbidden'; correlationId: string | null }
+  | { kind: 'capability_off'; capability: CapabilityOff; correlationId: string | null }
   | { kind: 'not_found'; correlationId: string | null }
   | { kind: 'error'; message: string; correlationId: string | null };
 
@@ -112,6 +118,14 @@ function BankMatchSuggestionsWorkspace({
             setState({ kind: 'forbidden', correlationId: res.correlationId });
             return;
           }
+          if (res.kind === 'capability_off') {
+            setState({
+              kind: 'capability_off',
+              capability: res.capability,
+              correlationId: res.correlationId,
+            });
+            return;
+          }
           if (res.kind === 'not_found') {
             setState({ kind: 'not_found', correlationId: res.correlationId });
             return;
@@ -184,6 +198,17 @@ function BankMatchSuggestionsWorkspace({
           setState({ kind: 'forbidden', correlationId: res.correlationId });
           return;
         }
+        if (res.kind === 'capability_off') {
+          // The suggestions stay readable (FEAT-ADM-06 D1); only the decision is switched off.
+          setConfirmTarget(null);
+          setRejectTarget(null);
+          setNotice({
+            tone: 'error',
+            message: capabilityOffMessage(res.capability),
+            correlationId: res.correlationId,
+          });
+          return;
+        }
         if (res.kind === 'unknown_outcome') {
           setConfirmTarget(null);
           setRejectTarget(null);
@@ -239,6 +264,16 @@ function BankMatchSuggestionsWorkspace({
     return (
       <ForbiddenPanel
         message="Tài khoản chưa được cấp quyền phân bổ tiền ngân hàng (reconciliation:allocate_bank_receipt)."
+        correlationId={state.correlationId}
+        links={navLinks}
+      />
+    );
+  }
+
+  if (state.kind === 'capability_off') {
+    return (
+      <CapabilityOffPanel
+        capability={state.capability}
         correlationId={state.correlationId}
         links={navLinks}
       />

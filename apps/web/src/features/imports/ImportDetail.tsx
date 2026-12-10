@@ -163,6 +163,14 @@ export function ImportDetail({
         lockForOwner(owner, { kind: 'forbidden', correlationId: error.correlationId });
         return;
       }
+      if (error.kind === 'capability_off') {
+        lockForOwner(owner, {
+          kind: 'capability_off',
+          capability: error.capability,
+          correlationId: error.correlationId,
+        });
+        return;
+      }
       if (error.kind === 'conflict' || error.kind === 'uncertain') {
         setPromoteError(error);
         return;

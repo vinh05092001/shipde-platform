@@ -4,6 +4,10 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { AlertTriangle, CheckCircle2, Compass, Play, ShieldAlert } from 'lucide-react';
 import { CorrelationId, ForbiddenPanel } from '@/components/notifications/StatePanels';
+import {
+  type CapabilityOff,
+  CapabilityOffPanel,
+} from '@/features/shop-entitlements/capability-off';
 import { SessionScreen, type SessionInvalid } from '@/features/cod-ledger/SessionScreen';
 import { beginLedgerSession, isCurrentSession } from '@/features/cod-ledger/session-end';
 import { formatVnd } from '@/features/finding-cases/case-labels';
@@ -80,6 +84,10 @@ function RoutingDecisionContent({
   const [busy, setBusy] = useState(false);
   const [forbiddenCorr, setForbiddenCorr] = useState<string | null | undefined>(undefined);
   const [disabledCorr, setDisabledCorr] = useState<string | null | undefined>(undefined);
+  const [capabilityOff, setCapabilityOff] = useState<{
+    capability: CapabilityOff;
+    correlationId: string | null;
+  } | null>(null);
   const [errorBanner, setErrorBanner] = useState<{
     message: string;
     correlationId: string | null;
@@ -107,6 +115,10 @@ function RoutingDecisionContent({
         }
         if (res.kind === 'forbidden') {
           setForbiddenCorr(res.correlationId);
+          return;
+        }
+        if (res.kind === 'capability_off') {
+          setCapabilityOff({ capability: res.capability, correlationId: res.correlationId });
           return;
         }
         if (res.kind === 'auto_routing_disabled') {
@@ -178,6 +190,16 @@ function RoutingDecisionContent({
       },
     });
   };
+
+  if (capabilityOff) {
+    return (
+      <CapabilityOffPanel
+        capability={capabilityOff.capability}
+        correlationId={capabilityOff.correlationId}
+        links={[{ href: '/settings/routing-policy', label: 'Về cấu hình tự động chọn hãng' }]}
+      />
+    );
+  }
 
   if (forbiddenCorr !== undefined) {
     return (

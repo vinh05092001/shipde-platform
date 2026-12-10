@@ -10,6 +10,7 @@ import {
   isVnd,
   oneOf,
 } from '@/features/cod-ledger/cod-ledger-api';
+import { capabilityOffMessage, capabilityOffOf } from '@/features/shop-entitlements/capability-off';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 export const ROUTING_POLICY_PATH = '/api/v1/shipping-options/routing-policy';
@@ -129,9 +130,10 @@ export class RoutingPolicySaveError extends Error {
   constructor(
     readonly kind: SaveFailureKind,
     readonly correlationId: string | null,
-    readonly details: Promise<string> = Promise.resolve(correlationId ?? clientRequestId())
+    readonly details: Promise<string> = Promise.resolve(correlationId ?? clientRequestId()),
+    message: string = SAVE_MESSAGES[kind]
   ) {
-    super(SAVE_MESSAGES[kind]);
+    super(message);
     this.name = 'RoutingPolicySaveError';
   }
 }
@@ -192,6 +194,19 @@ export async function saveRoutingPolicy(
       kind = 'validation';
     }
     const fallback = header || clientRequestId();
+    if (kind === 'forbidden') {
+      // FEAT-ADM-06 (QA 10/12 N1): enabling with AUTO_ROUTING switched off is 403 CAPABILITY_DISABLED,
+      // not a role refusal; say the platform switched it off.
+      const refusal: unknown = await response.json().catch(() => null);
+      const off = capabilityOffOf(refusal);
+      const id = metaId(refusal) || fallback;
+      throw new RoutingPolicySaveError(
+        kind,
+        id,
+        Promise.resolve(id),
+        off ? capabilityOffMessage(off) : SAVE_MESSAGES.forbidden
+      );
+    }
     const details = response.json().then(metaId, () => null);
     throw new RoutingPolicySaveError(
       kind,
