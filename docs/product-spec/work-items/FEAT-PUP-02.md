@@ -149,3 +149,4 @@ No photo, signature or courier identity is captured in A1; the evidence is the p
 ## Follow-up: pickup handover presentation (2026-12-10)
 - Use the shared icon header, white sections, status pills, semantic totals and stacked results at mobile widths.
 - Keep parcel IDs and lookup codes behind technical disclosures; selection, confirmation, authorization and retry semantics are unchanged.
+- AC-PUP-02-08: name the request summary “Thông tin yêu cầu lấy hàng” so its landmark is distinct from the handover panel. The existing axe assertion caught the duplicate name; all six Chromium handover interactions pass with the new heading.

@@ -99,7 +99,7 @@ export function PickupHandoverPanel(props: {
 
 function RequestSummary({ request }: { request: PickupRequest }) {
   return (
-    <SectionCard title="Bàn giao kiện cho tài xế" icon={PackageCheck}>
+    <SectionCard title="Thông tin yêu cầu lấy hàng" icon={PackageCheck}>
       <p data-testid="handover-request" className="text-sm tabular-nums">
         {CARRIER_LABEL[request.carrier_code]} · ngày {request.pickup_date} ·{' '}
         {SHIFT_LABEL[request.shift]} · từ {formatVietnamTime(request.window_start)} đến{' '}
