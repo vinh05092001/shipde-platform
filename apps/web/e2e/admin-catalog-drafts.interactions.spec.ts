@@ -89,7 +89,9 @@ test('shows safe 403 panel for non-platform-admin users without echoing raw serv
   await page.getByLabel('Mã phiên bản nháp (CATALOG-YYYY-MM-DD)').fill('CATALOG-2026-12-15');
   await page.getByRole('button', { name: 'Tạo bản nháp từ bản live' }).click();
 
-  await expect(page.getByText('chỉ dành cho quản trị viên nền tảng', { exact: false })).toBeVisible();
+  await expect(
+    page.getByText('chỉ dành cho quản trị viên nền tảng', { exact: false })
+  ).toBeVisible();
   await expect(page.getByText(/PLATFORM_ADMIN/)).toHaveCount(0);
   await expect(page.getByText(SECRET)).toHaveCount(0);
 });
