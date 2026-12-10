@@ -217,6 +217,128 @@ test('role, status, sort, page size and search send canonical params from page 1
   ]);
 });
 
+test('manager assigns and clears a custom role, with recoverable grant refusals', async ({
+  page,
+}) => {
+  const id = '40000000-0000-4000-8000-000000000001';
+  const name = 'Điều phối giao hàng';
+  const target = userId(2);
+  let assigned: string | null = null;
+  let carrierScopes: string[] = [];
+  await page.route(ORIGIN + '/api/v1/roles', (route) => {
+    expect(route.request().headers().authorization).toMatch(/^Bearer /);
+    return reply(route, 200, {
+      data: {
+        can_manage_roles: true,
+        roles: [
+          {
+            id: userId(3),
+            name: 'Chủ shop',
+            code: 'OWNER',
+            is_system: true,
+            permissions: [{ code: 'iam:manage_users' }],
+          },
+          { id, name, code: null, is_system: false, permissions: [] },
+        ],
+      },
+    });
+  });
+  h.listHandler = (route, q) => {
+    const body = pageFor(q, 2);
+    Object.assign(body.data[1], {
+      custom_role_id: assigned,
+      custom_role: assigned ? { id: assigned, name } : null,
+      carrier_account_scopes: carrierScopes,
+    });
+    return reply(route, 200, body);
+  };
+  const refusals = ['PRIVILEGE_ESCALATION_DENIED', 'MFA_FRESH_AUTH_REQUIRED'];
+  h.writeHandler = (route) => {
+    expect(route.request().method()).toBe('PATCH');
+    expect(new URL(route.request().url()).pathname).toBe(LIST + '/' + target);
+    const body = route.request().postDataJSON();
+    expect(body).not.toHaveProperty('role');
+    expect(body).not.toHaveProperty('store_scopes');
+    expect(body).not.toHaveProperty('warehouse_scopes');
+    if (assigned === null) {
+      expect(body.carrier_account_scopes).toEqual(['*']);
+    } else {
+      expect(body).not.toHaveProperty('carrier_account_scopes');
+    }
+    expect(body.custom_role_id).toBe(assigned ? null : id);
+    const code = refusals.shift();
+    if (code) return reply(route, 403, failure(code));
+    assigned = body.custom_role_id;
+    carrierScopes = body.carrier_account_scopes ?? carrierScopes;
+    return reply(route, 200, {
+      data: {
+        ...pageFor({}, 2).data[1],
+        custom_role_id: assigned,
+        carrier_account_scopes: carrierScopes,
+      },
+    });
+  };
+  allow(page, 403);
+  await open(page);
+  const edit = page.getByTestId('edit-btn-' + target);
+  const select = page.getByRole('combobox', { name: 'Vai trò tùy chỉnh', exact: true });
+  const save = page.getByTestId('save-scopes-submit-btn');
+  await edit.click();
+  await expect(select.locator('option')).toHaveText(['Không dùng vai trò tùy chỉnh', name]);
+  await expect(select).toHaveValue('');
+  await select.selectOption(id);
+  await page.getByTestId('carrier-scope-wildcard').check();
+  for (const message of ['vượt quá quyền', 'xác thực lại bằng MFA']) {
+    await save.click();
+    await expect(page.getByTestId('scope-save-error')).toContainText(message);
+    await expect(select).toHaveValue(id);
+    await expect(page.getByTestId('carrier-scope-wildcard')).toBeChecked();
+  }
+  await save.click();
+  const row = page.getByTestId('user-row-' + target);
+  await expect(row).toContainText(name);
+  await edit.click();
+  await expect(select).toHaveValue(id);
+  await select.selectOption('');
+  await save.click();
+  await expect(page.getByTestId('scope-edit-modal')).toHaveCount(0);
+  await expect(row).not.toContainText(name);
+  await expect(row).toContainText('CSKH / Vận hành');
+});
+
+test('a role list failure preserves the current role, and read-only access hides the picker', async ({
+  page,
+}) => {
+  const id = '40000000-0000-4000-8000-000000000001';
+  const name = 'Điều phối giao hàng';
+  h.listHandler = (route, q) => {
+    const body = pageFor(q, 2);
+    Object.assign(body.data[1], { custom_role_id: id, custom_role: { id, name } });
+    return reply(route, 200, body);
+  };
+  await open(page);
+  await expect(status(page)).toHaveText('Trang 1/1 · 2 nhân sự');
+  allow(page, 503);
+  await page.route(ORIGIN + '/api/v1/roles', (route) =>
+    reply(route, 503, failure('SERVICE_UNAVAILABLE'))
+  );
+  await page.getByTestId('edit-btn-' + userId(2)).click();
+  const dialog = page.getByTestId('scope-edit-modal');
+  await expect(dialog).toContainText('Vai trò tùy chỉnh hiện tại: ' + name);
+  const retry = dialog.getByRole('button', { name: 'Tải lại vai trò' });
+  await expect(retry).toBeVisible();
+  await page.route(ORIGIN + '/api/v1/roles', (route) =>
+    reply(route, 200, {
+      data: { can_manage_roles: false, roles: [{ id, name, is_system: false }] },
+    })
+  );
+  await retry.click();
+  await expect(dialog.getByRole('status')).toHaveCount(0);
+  await expect(dialog.getByRole('combobox', { name: 'Vai trò tùy chỉnh' })).toHaveCount(0);
+  await expect(dialog).toContainText('Vai trò tùy chỉnh hiện tại: ' + name);
+  expect(h.writes).toEqual([]);
+});
+
 test('post-write reloads keep current view, clamp emptied last page, and clear bulk selection on paging', async ({
   page,
 }) => {

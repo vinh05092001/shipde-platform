@@ -27,6 +27,27 @@ export function roleToSend(currentRole: string, nextRole: string): string | unde
   return nextRole;
 }
 
+export function customRolePatch(current: string | null | undefined, selected: string | null) {
+  return (current ?? null) === selected ? {} : { custom_role_id: selected };
+}
+
+export function userUpdateError(code?: string): string {
+  switch (code) {
+    case 'PRIVILEGE_ESCALATION_DENIED':
+      return 'Không thể cấp vai trò hoặc phạm vi vượt quá quyền của bạn. Hãy chọn quyền phù hợp.';
+    case 'MFA_FRESH_AUTH_REQUIRED':
+      return 'Vai trò chưa được cập nhật. Hãy xác thực lại bằng MFA rồi lưu thay đổi.';
+    case 'FORBIDDEN':
+      return 'Bạn không có quyền thực hiện thay đổi này. Hãy kiểm tra vai trò và phạm vi được phép cấp.';
+    case 'CANNOT_REMOVE_LAST_OWNER':
+      return 'Cửa hàng cần ít nhất một Chủ shop đang hoạt động. Hãy cấp quyền Chủ shop cho người khác trước.';
+    case 'VALIDATION_ERROR':
+      return 'Thông tin người dùng chưa hợp lệ. Hãy kiểm tra các trường và lưu lại.';
+    default:
+      return 'Không thể lưu thay đổi người dùng. Vui lòng thử lại.';
+  }
+}
+
 export interface OwnerRemovalNotice {
   title: string;
   body: string;

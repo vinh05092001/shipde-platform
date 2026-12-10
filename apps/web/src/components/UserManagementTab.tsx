@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { RoleItem, UserListItem } from '@shipde/contracts';
 import { StaffScopePicker } from '@/app/settings/users/StaffScopePicker';
+import { CustomRolePicker } from '@/app/settings/users/CustomRolePicker';
 import { useAuth } from '@/context/AuthContext';
 import { ShellPermissions } from '@/components/shell/AppShell';
 import { Sheet } from '@/components/ui/sheet';
@@ -48,9 +49,11 @@ import {
   type UserColumn,
 } from '@/features/user-list/user-saved-views';
 import {
+  customRolePatch,
   initialEditRole,
   ownerRemovalNotice,
   roleToSend,
+  userUpdateError,
 } from '@/features/user-list/user-role-change';
 import { useUserList } from '@/features/user-list/useUserList';
 import { UserListPager } from '@/features/user-list/UserListPager';
@@ -207,9 +210,14 @@ export function mapCanonicalFieldErrors(
 
   const map: Record<string, string> = {};
   for (const d of fields) {
-    if (d && d.field) {
+    if (typeof d?.field === 'string') {
       const baseField = d.field.replace(/\[\d+\]$/, '');
-      const msg = d.message || errorData?.error?.message || errorData?.message || fallbackMessage;
+      const msg =
+        d.code === 'INVALID_CARRIER_ACCOUNT'
+          ? 'Hãy chọn tài khoản vận chuyển thuộc cửa hàng.'
+          : d.code === 'INVALID_CHARACTERS'
+            ? 'Mã phạm vi chứa ký tự không hợp lệ. Hãy kiểm tra lại.'
+            : fallbackMessage;
       map[baseField] = msg;
       map[d.field] = msg;
       if (baseField === 'carrier_account_scopes') {
@@ -411,6 +419,13 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
   const [editRole, setEditRole] = useState<string>(
     () => initialEditRole(props.initialEditingUser?.role).role
   );
+  const [customRoleDraft, setCustomRoleDraft] = useState<{
+    token: string;
+    id: string | null;
+  } | null>(null);
+  const currentCustomId = editingUser?.custom_role_id ?? editingUser?.custom_role?.id ?? null;
+  const selectedCustomId =
+    customRoleDraft && customRoleDraft.token === token ? customRoleDraft.id : currentCustomId;
   // Second step before a save that takes the OWNER role away (self or another owner).
   const [confirmOwnerRemoval, setConfirmOwnerRemoval] = useState(false);
   const [editStoreScopes, setEditStoreScopes] = useState<string[]>(
@@ -427,9 +442,9 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
   const [editError, setEditError] = useState<string | null>(null);
   const [scopeSaveError, setScopeSaveError] = useState<string | null>(
     props.initialScopeError ??
-      props.initialScopeErrorBody?.error?.message ??
-      props.initialScopeErrorBody?.message ??
-      null
+      (props.initialScopeErrorBody
+        ? userUpdateError(props.initialScopeErrorBody.error?.code)
+        : null)
   );
   const [scopeSaveLoading, setScopeSaveLoading] = useState<boolean>(
     props.initialScopeLoading ?? false
@@ -569,6 +584,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
     setEditingUser(u);
     setEditFullName(u.full_name || '');
     setEditRole(initialEditRole(u.role).role);
+    setCustomRoleDraft(null);
     setConfirmOwnerRemoval(false);
     setEditStoreScopes(u.store_scopes || u.assigned_stores || []);
     setEditWarehouseScopes(u.warehouse_scopes || []);
@@ -583,7 +599,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
     ownerRemovalConfirmed = false
   ) => {
     e.preventDefault();
-    if (!editingUser) return;
+    if (!editingUser || isUsersForbidden || mutationLoading || scopeSaveLoading) return;
 
     if (!editFullName || editFullName.trim().length === 0) {
       setEditError('Họ và tên không được để trống');
@@ -602,6 +618,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
     }
     setConfirmOwnerRemoval(false);
     const nextRole = roleToSend(String(editingUser.role), editRole);
+    const customPatch = customRolePatch(currentCustomId, selectedCustomId);
 
     setMutationLoading(true);
     setScopeSaveLoading(true);
@@ -612,56 +629,53 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
     try {
       const apiBase = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 
-      // 1. Save scopes to dedicated scopes endpoint (PATCH /api/v1/users/:id/scopes) (AC-RBAC-02-20)
-      const scopesRes = await fetch(`${apiBase}/api/v1/users/${editingUser.id}/scopes`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({
-          store_scopes: editStoreScopes,
-          warehouse_scopes: editWarehouseScopes,
-          carrier_account_scopes: editCarrierScopes,
-        }),
-      });
-
-      if (!scopesRes.ok) {
-        const errorData = await scopesRes.json().catch(() => ({}));
-        const msg =
-          errorData.error?.message || errorData.message || 'Không thể cập nhật phạm vi quyền hạn';
-        setScopeSaveError(msg);
-
-        // Map field validation errors from canonical error body's fields array (AC-RBAC-02-20)
-        const map = mapCanonicalFieldErrors(errorData, msg);
-        if (Object.keys(map).length > 0) {
-          setFieldErrors(map);
+      const headers = {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      };
+      const scopes = {
+        store_scopes: editStoreScopes,
+        warehouse_scopes: editWarehouseScopes,
+        carrier_account_scopes: editCarrierScopes,
+      };
+      // For a custom grant, omitted scopes are read from the locked user on the server.
+      const changedScopes = Object.fromEntries(
+        Object.entries(scopes).filter(([key, values]) => {
+          const original: string[] =
+            editingUser[key] ?? (key === 'store_scopes' ? editingUser.assigned_stores : null) ?? [];
+          return original.length !== values.length || original.some((id) => !values.includes(id));
+        })
+      );
+      // A custom grant checks the resulting scopes in the same transaction.
+      if (customPatch.custom_role_id === undefined) {
+        const scopesRes = await fetch(`${apiBase}/api/v1/users/${editingUser.id}/scopes`, {
+          method: 'PATCH',
+          headers,
+          body: JSON.stringify(scopes),
+        });
+        if (!scopesRes.ok) {
+          const errorData = await scopesRes.json().catch(() => null);
+          const msg = userUpdateError(errorData?.error?.code);
+          setScopeSaveError(msg);
+          setFieldErrors(mapCanonicalFieldErrors(errorData, msg));
+          return;
         }
-        return;
       }
 
-      // 2. Save user profile & role to PATCH /api/v1/users/:id
       const userRes = await fetch(`${apiBase}/api/v1/users/${editingUser.id}`, {
         method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
+        headers,
         body: JSON.stringify({
           full_name: editFullName.trim(),
           ...(nextRole !== undefined && { role: nextRole }),
-          store_scopes: editStoreScopes,
-          warehouse_scopes: editWarehouseScopes,
-          carrier_account_scopes: editCarrierScopes,
+          ...customPatch,
+          ...(customPatch.custom_role_id === undefined ? scopes : changedScopes),
         }),
       });
 
       if (!userRes.ok) {
         const errorData = await userRes.json().catch(() => ({}));
-        const msg =
-          errorData.error?.message ||
-          errorData.message ||
-          'Không thể cập nhật thông tin người dùng';
+        const msg = userUpdateError(errorData?.error?.code);
         setEditError(msg);
         const map = mapCanonicalFieldErrors(errorData, msg);
         if (Object.keys(map).length > 0) {
@@ -671,13 +685,16 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
       }
 
       // Success toast only after 200 OK
-      setToastMessage(USERS_SCOPE_SUCCESS_TOAST);
+      setToastMessage(
+        customPatch.custom_role_id === undefined
+          ? USERS_SCOPE_SUCCESS_TOAST
+          : USER_UPDATE_SUCCESS_TOAST
+      );
       setEditingUser(null);
       refreshUsers(true);
       setTimeout(() => setToastMessage(null), 4000);
-    } catch (err: any) {
-      setScopeSaveError(err.message || 'Lỗi khi cập nhật phạm vi quyền hạn');
-      setEditError(err.message || 'Lỗi khi cập nhật người dùng');
+    } catch {
+      setEditError('Chưa xác nhận được kết quả lưu. Hãy tải lại danh sách người dùng để kiểm tra.');
     } finally {
       setMutationLoading(false);
       setScopeSaveLoading(false);
@@ -1858,12 +1875,12 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
       )}
 
       {/* MODAL: EDIT USER PERMISSIONS & SCOPES */}
-      {editingUser && (
+      {editingUser && !isUsersForbidden && (
         <div
           className="fixed inset-0 bg-slate-950/60 z-50 flex items-center justify-center p-4 animate-in fade-in"
           data-testid="scope-edit-modal"
         >
-          <div className="bg-white rounded-2xl border border-slate-200 max-w-lg w-full p-6 space-y-4 shadow-2xl text-xs animate-in zoom-in-95">
+          <div className="bg-white rounded-2xl border border-slate-200 max-w-lg max-h-full overflow-y-auto w-full p-6 space-y-4 shadow-2xl text-xs animate-in zoom-in-95">
             <div className="flex justify-between items-center pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
@@ -1963,6 +1980,24 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                   </select>
                 )}
               </div>
+
+              {!initialEditRole(editingUser.role).readOnly && token ? (
+                <CustomRolePicker
+                  key={token}
+                  token={token}
+                  currentId={currentCustomId}
+                  currentName={editingUser.custom_role?.name}
+                  value={selectedCustomId}
+                  onChange={(id) => setCustomRoleDraft({ token, id })}
+                  disabled={mutationLoading}
+                />
+              ) : (
+                currentCustomId && (
+                  <p>
+                    Vai trò tùy chỉnh hiện tại: {editingUser.custom_role?.name || currentCustomId}
+                  </p>
+                )
+              )}
 
               <div>
                 <StaffScopePicker
