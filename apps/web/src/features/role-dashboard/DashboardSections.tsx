@@ -207,13 +207,13 @@ export function OrdersChart({ days, className }: { days: ChartDay[]; className?:
             {days.map((d) => (
               <div
                 key={d.date}
-                className="group relative flex h-full flex-1 flex-col items-center justify-end"
+                className="group relative flex h-full min-w-0 flex-1 flex-col items-center justify-end"
                 title={`${d.label} ${d.dayMonth}: ${formatCount(d.count)} đơn`}
                 data-testid={`role-dashboard-bar-${d.date}`}
                 data-today={d.today ? 'true' : undefined}
               >
                 <span
-                  className={`mb-1 text-meta font-semibold tabular-nums ${d.today ? 'text-(--text-primary)' : 'text-(--text-secondary) opacity-0 transition-opacity duration-(--motion-fast) group-hover:opacity-100'}`}
+                  className={`mb-1 max-w-full truncate text-meta font-semibold tabular-nums ${d.today ? 'text-(--text-primary)' : 'text-(--text-secondary) opacity-0 transition-opacity duration-(--motion-fast) group-hover:opacity-100'}`}
                 >
                   {formatCount(d.count)}
                 </span>
