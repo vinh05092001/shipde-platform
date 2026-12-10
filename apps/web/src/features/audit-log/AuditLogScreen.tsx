@@ -4,55 +4,12 @@ import React from 'react';
 import Link from 'next/link';
 import { AlertTriangle, Lock, RefreshCw } from 'lucide-react';
 import { CorrelationId } from '@/components/notifications/StatePanels';
-import { AuditChanges, hasChanges } from './AuditChanges';
+import { AuditRow, COLUMNS } from './AuditRow';
 import { AuditFilterForm } from './AuditFilterForm';
-import type { AuditEntry, AuditLogError } from './api';
+import type { AuditLogError } from './api';
 import { useAuditLog } from './useAuditLog';
-import { formatOccurredAt } from '@/features/branch-activity/format';
 
 const BUTTON = 'inline-flex h-10 items-center gap-2 rounded-md px-4';
-const COLUMNS = ['Thời gian', 'Hành động', 'Loại đối tượng', 'Mã đối tượng', 'Người thực hiện'];
-
-const Missing = ({ children }: { children: React.ReactNode }) => (
-  <span className="italic text-(--text-muted)">{children}</span>
-);
-
-/** Never throws while rendering; the decoder already refuses a time the formatter cannot show. */
-function showTime(iso: string): string {
-  try {
-    return formatOccurredAt(iso);
-  } catch {
-    return iso;
-  }
-}
-
-function Row({ item }: { item: AuditEntry }) {
-  const changes = hasChanges(item);
-  return (
-    <>
-      <tr data-testid={`audit-row-${item.id}`} className="border-t border-(--border-subtle)">
-        <td className="whitespace-nowrap px-3 py-2 tabular-nums">
-          <time dateTime={item.occurred_at}>{showTime(item.occurred_at)}</time>
-        </td>
-        <td className="px-3 py-2 font-mono text-xs break-all">{item.action}</td>
-        <td className="px-3 py-2 font-mono text-xs break-all">{item.entity_type}</td>
-        <td className="px-3 py-2 font-mono text-xs break-all">
-          {item.entity_id ?? <Missing>Không hiển thị (mã không chuẩn)</Missing>}
-        </td>
-        <td className="px-3 py-2 font-mono text-xs break-all">
-          {item.actor_user_id ?? <Missing>Hệ thống hoặc không xác định</Missing>}
-        </td>
-      </tr>
-      {changes && (
-        <tr>
-          <td colSpan={COLUMNS.length} className="px-3 pb-2">
-            <AuditChanges item={item} />
-          </td>
-        </tr>
-      )}
-    </>
-  );
-}
 
 function Locked({ error, onSignIn }: { error: AuditLogError; onSignIn: () => void }) {
   const session = error.kind === 'session';
@@ -165,7 +122,7 @@ export function AuditLogScreen({ token, onSignIn }: AuditLogScreenProps) {
             </thead>
             <tbody>
               {view.items.map((item) => (
-                <Row key={item.id} item={item} />
+                <AuditRow key={item.id} item={item} testId={`audit-row-${item.id}`} />
               ))}
             </tbody>
           </table>

@@ -11,7 +11,14 @@ import {
   validFilter,
 } from '@/features/audit-log/api';
 import { mergeUnique } from '@/features/audit-log/useAuditLog';
+import { auditActionLabel } from '@/features/audit-log/labels';
 import { formatOccurredAt } from '@/features/branch-activity/format';
+
+assert.equal(auditActionLabel('support_access.request'), 'Truy cập cửa hàng qua quyền hỗ trợ');
+assert.equal(auditActionLabel('BRANCH_DEACTIVATED'), 'Tạm ngưng chi nhánh');
+for (const unknown of ['future.action', 'constructor', 'toString']) {
+  assert.equal(auditActionLabel(unknown), undefined);
+}
 
 // FEAT-ADM-03 Slice B: closed decoding of the A1 and A2 lists, failure mapping and filter shapes.
 const item: AuditEntry = {

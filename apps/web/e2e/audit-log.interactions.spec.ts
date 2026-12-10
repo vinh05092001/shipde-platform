@@ -28,20 +28,22 @@ test('lists newest first, pages with Tải thêm and reloads from the first page
     if (!q.cursor)
       return route.fulfill(
         list(
-          [event(1), event(2, { entity_id: null, actor_user_id: null, action: 'auth.login' })],
+          [event(1), event(2, { entity_id: null, actor_user_id: null, action: 'future.action' })],
           'c1'
         )
       );
     return route.fulfill(list([event(2), event(3, { entity_type: 'auth/login' })], null, 'get-2'));
   };
   await h.open(page);
-  await expect(row(page, 1)).toContainText('BRANCH_DEACTIVATED');
+  await expect(row(page, 1)).toContainText('Tạm ngưng chi nhánh');
   expect(auth).toBe(`Bearer ${TOKEN}`);
-  await expect(row(page, 1)).toContainText(ACTOR);
+  await expect(row(page, 1)).toContainText('Người dùng 7a2d2c2f…');
+  await expect(row(page, 1)).not.toContainText(ACTOR);
   await expect(row(page, 1)).toContainText('02/12/2026');
   await expect(row(page, 1)).toContainText('15:15:30');
   await expect(row(page, 2)).toContainText('Không hiển thị (mã không chuẩn)');
   await expect(row(page, 2)).toContainText('Hệ thống hoặc không xác định');
+  await expect(row(page, 2).getByText('future.action')).toHaveClass(/text-\(--text-muted\)/);
   await expect(page.getByTestId('audit-count')).toHaveText(
     'Đang hiển thị 2 sự kiện, còn sự kiện cũ hơn.'
   );

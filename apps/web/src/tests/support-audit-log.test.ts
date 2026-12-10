@@ -28,12 +28,12 @@ function makeEntry(id: string): AuditEntry {
 }
 
 describe('FEAT-ADM-03 Slice B2 support-audit-log-api', () => {
-  it('validates entity_type, action, RFC 3339 from/to bounds and inverted ranges', () => {
+  it('converts Vietnam local times to RFC 3339 and rejects invalid fields and ranges', () => {
     const valid = validateSupportAuditFilters({
       entity_type: 'auth/login',
       action: 'carrier.connect.accepted',
-      from: '2026-12-01T00:00:00Z',
-      to: '2026-12-06T23:59:59+07:00',
+      from: '2026-12-01T00:00',
+      to: '2026-12-06T23:59:59',
     });
     assert.equal(valid.ok, true);
     if (valid.ok) {
@@ -41,7 +41,8 @@ describe('FEAT-ADM-03 Slice B2 support-audit-log-api', () => {
       assert.equal(qs.get('limit'), '25');
       assert.equal(qs.get('entity_type'), 'auth/login');
       assert.equal(qs.get('action'), 'carrier.connect.accepted');
-      assert.equal(qs.get('from'), '2026-12-01T00:00:00Z');
+      assert.equal(qs.get('from'), '2026-12-01T00:00:00+07:00');
+      assert.equal(new Date(qs.get('from')!).toISOString(), '2026-11-30T17:00:00.000Z');
       assert.equal(qs.get('to'), '2026-12-06T23:59:59+07:00');
       assert.equal(qs.get('cursor'), 'cursor-1');
     }
@@ -49,8 +50,8 @@ describe('FEAT-ADM-03 Slice B2 support-audit-log-api', () => {
     const badInverted = validateSupportAuditFilters({
       entity_type: '',
       action: '',
-      from: '2026-12-06T12:00:00Z',
-      to: '2026-12-06T12:00:00Z',
+      from: '2026-12-06T12:00:00',
+      to: '2026-12-06T12:00',
     });
     assert.equal(badInverted.ok, false);
     if (!badInverted.ok) {
@@ -61,7 +62,7 @@ describe('FEAT-ADM-03 Slice B2 support-audit-log-api', () => {
     const badFields = validateSupportAuditFilters({
       entity_type: 'a'.repeat(65),
       action: 'carrier..connect',
-      from: '2026-02-30T00:00:00Z',
+      from: '2026-02-30T00:00',
       to: 'not-a-date',
     });
     assert.equal(badFields.ok, false);
