@@ -2,8 +2,21 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { AlertTriangle, CheckCircle2, Plus, RefreshCw, XCircle } from 'lucide-react';
-import { CorrelationId, ForbiddenPanel } from '@/components/notifications/StatePanels';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ClipboardCheck,
+  ListChecks,
+  LockKeyhole,
+  Plus,
+  RefreshCw,
+  XCircle,
+} from 'lucide-react';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { SectionCard } from '@/components/ui/SectionCard';
+import { StatCard } from '@/components/ui/StatCard';
+import { StatusBadge } from '@/components/ui/StatusBadge';
+import { CorrelationId } from '@/components/notifications/StatePanels';
 import { SessionScreen, type SessionInvalid } from '@/features/cod-ledger/SessionScreen';
 import { beginLedgerSession, isCurrentSession } from '@/features/cod-ledger/session-end';
 import { formatVnd } from '@/features/finding-cases/case-labels';
@@ -23,8 +36,7 @@ import {
 const BUTTON = 'inline-flex h-10 items-center gap-2 rounded-md px-4';
 
 const CONFLICT_TEXT: Record<ExampleConflictCode, string> = {
-  INVALID_STATE_TRANSITION:
-    'Chỉ có thể thêm ví dụ kiểm thử vào phiên bản biểu giá ở trạng thái nháp (DRAFT).',
+  INVALID_STATE_TRANSITION: 'Chỉ có thể thêm ví dụ kiểm thử vào bản nháp.',
   DUPLICATE_EXAMPLE_NAME: 'Tên ví dụ kiểm thử đã được dùng trong phiên bản biểu giá này.',
   EXAMPLE_LIMIT_REACHED: 'Phiên bản biểu giá đã đạt tối đa 50 ví dụ kiểm thử.',
   CONFLICT: 'Biểu giá đang được xử lý đồng thời. Vui lòng thử lại.',
@@ -140,8 +152,7 @@ function RateTestExamplesContent({
         if (res.kind === 'forbidden') {
           setActionAlert({
             kind: 'error',
-            message:
-              'Vai trò của bạn cần quyền reconciliation:author_rate_policy để thêm ví dụ kiểm thử.',
+            message: 'Bạn chưa có quyền thêm ví dụ kiểm thử vào biểu giá.',
             correlationId: res.correlationId,
           });
           return;
@@ -199,11 +210,21 @@ function RateTestExamplesContent({
 
   if (listState.status === 'forbidden') {
     return (
-      <ForbiddenPanel
-        message="Vai trò của bạn cần quyền reconciliation:view_contract_rates để xem bộ ví dụ kiểm thử của biểu giá."
-        correlationId={listState.correlationId}
-        links={[{ href: '/reconciliation/rates/versions', label: 'Về quản lý phiên bản biểu giá' }]}
-      />
+      <div role="alert" data-testid="state-forbidden">
+        <SectionCard>
+          <EmptyState
+            icon={LockKeyhole}
+            title="Bạn không có quyền xem nội dung này (403)"
+            description="Bạn chưa có quyền xem bộ ví dụ kiểm thử của biểu giá."
+            action={
+              <Link href="/reconciliation/rates/versions" className="btn-secondary">
+                Về quản lý phiên bản biểu giá
+              </Link>
+            }
+          />
+          <CorrelationId disclosure value={listState.correlationId} />
+        </SectionCard>
+      </div>
     );
   }
 
@@ -214,10 +235,11 @@ function RateTestExamplesContent({
         data-testid="rate-examples-invalid-id"
         className="modern-card space-y-2 p-5"
       >
-        <h2 className="font-semibold">Mã phiên bản biểu giá không hợp lệ</h2>
-        <p className="text-sm text-(--text-secondary)">
-          Đường dẫn cần chứa mã UUID hợp lệ của một phiên bản biểu giá.
-        </p>
+        <EmptyState
+          icon={AlertTriangle}
+          title="Mã phiên bản biểu giá không hợp lệ"
+          description="Đường dẫn cần chứa mã UUID hợp lệ của một phiên bản biểu giá."
+        />
       </section>
     );
   }
@@ -229,39 +251,35 @@ function RateTestExamplesContent({
         data-testid="rate-examples-not-found"
         className="modern-card space-y-2 p-5"
       >
-        <h2 className="font-semibold">Không tìm thấy phiên bản biểu giá</h2>
-        <p className="text-sm text-(--text-secondary)">
-          Phiên bản biểu giá không tồn tại hoặc nằm ngoài phạm vi tài khoản hãng bạn được cấp quyền.
-        </p>
-        <CorrelationId value={listState.correlationId} />
+        <EmptyState
+          icon={AlertTriangle}
+          title="Không tìm thấy phiên bản biểu giá"
+          description="Phiên bản biểu giá không tồn tại hoặc nằm ngoài phạm vi tài khoản hãng bạn được cấp quyền."
+        />
+        <CorrelationId disclosure value={listState.correlationId} />
       </section>
     );
   }
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-(--text-secondary)">
-          Phiên bản biểu giá: <code className="font-mono text-xs">{versionId}</code>
-        </p>
-        <div className="flex flex-wrap gap-2">
-          <Link
-            href={`/reconciliation/rates/versions?id=${encodeURIComponent(versionId)}`}
-            className={`btn-secondary ${BUTTON}`}
-          >
-            Mở tab phê duyệt
-          </Link>
-          <button
-            type="button"
-            data-testid="rate-examples-refresh"
-            className={`btn-secondary ${BUTTON}`}
-            disabled={listState.status === 'loading'}
-            onClick={handleRefresh}
-          >
-            <RefreshCw aria-hidden="true" className="h-4 w-4" />
-            Chạy lại toàn bộ ví dụ
-          </button>
-        </div>
+      <div className="flex flex-wrap justify-end gap-2">
+        <Link
+          href={`/reconciliation/rates/versions?id=${encodeURIComponent(versionId)}`}
+          className={`btn-secondary ${BUTTON}`}
+        >
+          Mở tab phê duyệt
+        </Link>
+        <button
+          type="button"
+          data-testid="rate-examples-refresh"
+          className={`btn-secondary ${BUTTON}`}
+          disabled={listState.status === 'loading'}
+          onClick={handleRefresh}
+        >
+          <RefreshCw aria-hidden="true" className="h-4 w-4" />
+          Chạy lại toàn bộ ví dụ
+        </button>
       </div>
 
       {listState.status === 'loading' && (
@@ -287,160 +305,202 @@ function RateTestExamplesContent({
           data-testid="rate-examples-error"
           className="modern-card space-y-2 p-5"
         >
-          <p className="flex items-center gap-2 font-semibold">
-            <AlertTriangle aria-hidden="true" className="h-4 w-4 text-(--status-risk-text)" />
-            Không tải được bộ ví dụ kiểm thử
-          </p>
-          <p className="text-sm text-(--text-secondary)">
-            Máy chủ chưa trả lời hợp lệ. Không có dữ liệu nào bị thay đổi.
-          </p>
-          <CorrelationId value={listState.correlationId} />
-          <button type="button" className={`btn-secondary ${BUTTON}`} onClick={handleRefresh}>
-            Thử lại
-          </button>
+          <EmptyState
+            icon={AlertTriangle}
+            title="Không tải được bộ ví dụ kiểm thử"
+            description="Máy chủ chưa trả lời hợp lệ. Không có dữ liệu nào bị thay đổi."
+            action={
+              <button type="button" className={`btn-secondary ${BUTTON}`} onClick={handleRefresh}>
+                Thử lại
+              </button>
+            }
+          />
+          <CorrelationId disclosure value={listState.correlationId} />
         </section>
       )}
 
       {listState.status === 'ready' && (
         <section
           aria-label="Kết quả chạy bộ ví dụ kiểm thử"
+          className="space-y-4"
           data-testid="rate-examples-list"
-          className="modern-card space-y-4 p-5"
         >
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-lg font-semibold">Bộ ví dụ kiểm thử đã lưu (cổng phê duyệt D12)</h2>
-            <dl
-              data-testid="rate-examples-summary"
-              className="flex flex-wrap gap-4 text-sm tabular-nums"
-            >
-              <div className="flex items-center gap-1.5">
-                <dt className="text-(--text-secondary)">Tổng:</dt>
-                <dd className="font-semibold">{listState.data.summary.total}</dd>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <dt className="text-(--text-secondary)">Đạt:</dt>
-                <dd className="font-semibold text-(--status-ok-text)">
-                  {listState.data.summary.passed}
-                </dd>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <dt className="text-(--text-secondary)">Không khớp:</dt>
-                <dd className="font-semibold text-(--status-risk-text)">
-                  {listState.data.summary.failed}
-                </dd>
-              </div>
-            </dl>
+          <div data-testid="rate-examples-summary" className="grid gap-3 sm:grid-cols-3">
+            <StatCard
+              label="Tổng"
+              value={listState.data.summary.total}
+              tone={listState.data.summary.total ? 'info' : 'neutral'}
+              icon={ListChecks}
+            />
+            <StatCard
+              label="Đạt"
+              value={listState.data.summary.passed}
+              tone={listState.data.summary.passed ? 'ok' : 'neutral'}
+              icon={CheckCircle2}
+            />
+            <StatCard
+              label="Không khớp"
+              value={listState.data.summary.failed}
+              tone={listState.data.summary.failed ? 'risk' : 'neutral'}
+              icon={XCircle}
+            />
           </div>
 
-          {listState.data.items.length === 0 ? (
-            <p data-testid="rate-examples-empty" className="text-sm text-(--text-secondary)">
-              Phiên bản biểu giá này chưa có ví dụ kiểm thử nào. Bạn có thể thêm ví dụ mẫu (như
-              GX-03, GX-04) bên dưới khi phiên bản đang ở trạng thái DRAFT.
-            </p>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <caption className="sr-only">
-                  Danh sách ví dụ kiểm thử và kết quả tính lại theo điều khoản hiện tại
-                </caption>
-                <thead className="text-xs text-(--text-secondary)">
-                  <tr>
-                    <th scope="col" className="px-3 py-2 font-medium">
-                      Tên ví dụ
-                    </th>
-                    <th scope="col" className="px-3 py-2 font-medium">
-                      Vùng &amp; gói hàng
-                    </th>
-                    <th scope="col" className="px-3 py-2 font-medium">
-                      Kỳ vọng
-                    </th>
-                    <th scope="col" className="px-3 py-2 font-medium">
-                      Kết quả tính thực tế
-                    </th>
-                    <th scope="col" className="px-3 py-2 font-medium">
-                      Trạng thái
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {listState.data.items.map((run) => {
-                    const ex = run.example;
-                    const calc = run.calculation;
-                    const boxText = ex.dimensions_cm
-                      ? `${ex.dimensions_cm.length}×${ex.dimensions_cm.width}×${ex.dimensions_cm.height} cm`
-                      : 'Không hộp';
-                    return (
-                      <tr
-                        key={ex.id}
-                        data-testid={`rate-example-row-${ex.id}`}
-                        className="border-t border-(--border-subtle)"
+          <SectionCard title="Bộ ví dụ kiểm thử đã lưu">
+            {listState.data.items.length === 0 ? (
+              <div data-testid="rate-examples-empty">
+                <EmptyState
+                  icon={ClipboardCheck}
+                  title="Chưa có ví dụ kiểm thử"
+                  description="Bạn có thể thêm ví dụ bên dưới khi phiên bản đang ở trạng thái nháp."
+                />
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table
+                  role="table"
+                  className="block w-full text-left text-sm md:table md:table-fixed"
+                >
+                  <caption className="sr-only">
+                    Danh sách ví dụ kiểm thử và kết quả tính lại theo điều khoản hiện tại
+                  </caption>
+                  <thead
+                    role="rowgroup"
+                    className="sr-only text-xs text-(--text-secondary) md:not-sr-only md:table-header-group"
+                  >
+                    <tr role="row">
+                      <th role="columnheader" scope="col" className="px-3 py-2 font-medium">
+                        Tên ví dụ
+                      </th>
+                      <th role="columnheader" scope="col" className="px-3 py-2 font-medium">
+                        Vùng &amp; gói hàng
+                      </th>
+                      <th
+                        role="columnheader"
+                        scope="col"
+                        className="px-3 py-2 text-right font-medium"
                       >
-                        <td className="px-3 py-2 font-medium">{ex.name}</td>
-                        <td className="px-3 py-2 text-xs">
-                          <div>{RATE_EXAMPLE_ZONE_LABELS[ex.zone]}</div>
-                          <div className="text-(--text-secondary) tabular-nums">
-                            {ex.actual_weight_g} g · {boxText} (tính cước: {calc.rounded_g} g)
-                          </div>
-                        </td>
-                        <td className="px-3 py-2 tabular-nums">
-                          {ex.expected_total_vnd === null
-                            ? 'Thiếu dữ liệu (DATA_INCOMPLETE)'
-                            : formatVnd(ex.expected_total_vnd)}
-                        </td>
-                        <td className="px-3 py-2 tabular-nums">
-                          {calc.outcome === 'CALCULATED' && calc.total_vnd !== null
-                            ? formatVnd(calc.total_vnd)
-                            : `Thiếu dữ liệu (${
-                                (
-                                  calc.incomplete_reason &&
-                                    INCOMPLETE_REASON_LABELS[calc.incomplete_reason]
-                                ) ||
-                                calc.incomplete_reason ||
-                                'DATA_INCOMPLETE'
-                              })`}
-                        </td>
-                        <td className="px-3 py-2">
-                          {run.passed ? (
-                            <span className="inline-flex items-center gap-1 font-medium text-(--status-ok-text)">
-                              <CheckCircle2 aria-hidden="true" className="h-4 w-4" />
-                              Khớp
+                        Kỳ vọng
+                      </th>
+                      <th
+                        role="columnheader"
+                        scope="col"
+                        className="px-3 py-2 text-right font-medium"
+                      >
+                        Kết quả tính thực tế
+                      </th>
+                      <th role="columnheader" scope="col" className="px-3 py-2 font-medium">
+                        Trạng thái
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody role="rowgroup" className="grid gap-3 md:table-row-group">
+                    {listState.data.items.map((run) => {
+                      const ex = run.example;
+                      const calc = run.calculation;
+                      const boxText = ex.dimensions_cm
+                        ? `${ex.dimensions_cm.length}×${ex.dimensions_cm.width}×${ex.dimensions_cm.height} cm`
+                        : 'Không hộp';
+                      const parcel = `${ex.actual_weight_g} g · ${boxText} (tính cước: ${calc.rounded_g} g)`;
+                      const expected =
+                        ex.expected_total_vnd === null
+                          ? 'Thiếu dữ liệu'
+                          : formatVnd(ex.expected_total_vnd);
+                      const reason =
+                        calc.incomplete_reason && INCOMPLETE_REASON_LABELS[calc.incomplete_reason];
+                      const actual =
+                        calc.outcome === 'CALCULATED' && calc.total_vnd !== null
+                          ? formatVnd(calc.total_vnd)
+                          : reason
+                            ? `Thiếu dữ liệu (${reason})`
+                            : 'Thiếu dữ liệu';
+                      return (
+                        <tr
+                          key={ex.id}
+                          data-testid={`rate-example-row-${ex.id}`}
+                          role="row"
+                          className="grid min-w-0 gap-2 rounded-lg border border-(--border-subtle) p-3 md:table-row md:border-x-0 md:border-b-0 md:p-0"
+                        >
+                          <td role="cell" className="font-medium md:px-3 md:py-2">
+                            <span className="line-clamp-2" title={ex.name}>
+                              {ex.name}
                             </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 font-medium text-(--status-risk-text)">
-                              <XCircle aria-hidden="true" className="h-4 w-4" />
-                              Không khớp
+                          </td>
+                          <td role="cell" className="text-xs md:px-3 md:py-2">
+                            <span
+                              className="block truncate"
+                              title={RATE_EXAMPLE_ZONE_LABELS[ex.zone]}
+                            >
+                              {RATE_EXAMPLE_ZONE_LABELS[ex.zone]}
                             </span>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
+                            <span
+                              className="block truncate tabular-nums text-(--text-secondary)"
+                              title={parcel}
+                            >
+                              {parcel}
+                            </span>
+                          </td>
+                          <td
+                            role="cell"
+                            className="grid grid-cols-2 gap-2 text-right tabular-nums md:table-cell md:px-3 md:py-2"
+                          >
+                            <span
+                              aria-hidden="true"
+                              className="text-left text-(--text-secondary) md:hidden"
+                            >
+                              Kỳ vọng
+                            </span>
+                            <span className="line-clamp-2" title={expected}>
+                              {expected}
+                            </span>
+                          </td>
+                          <td
+                            role="cell"
+                            className="grid grid-cols-2 gap-2 text-right tabular-nums md:table-cell md:px-3 md:py-2"
+                          >
+                            <span
+                              aria-hidden="true"
+                              className="text-left text-(--text-secondary) md:hidden"
+                            >
+                              Kết quả tính thực tế
+                            </span>
+                            <span className="line-clamp-2" title={actual}>
+                              {actual}
+                            </span>
+                          </td>
+                          <td role="cell" className="md:px-3 md:py-2">
+                            <StatusBadge
+                              status={run.passed ? 'passed' : 'failed'}
+                              tone={run.passed ? 'ok' : 'risk'}
+                              label={run.passed ? 'Khớp' : 'Không khớp'}
+                              icon={run.passed ? CheckCircle2 : XCircle}
+                            />
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
 
-          <CorrelationId value={listState.correlationId} />
+            <CorrelationId disclosure value={listState.correlationId} />
+          </SectionCard>
         </section>
       )}
 
-      <section aria-label="Thêm ví dụ kiểm thử mới" className="modern-card space-y-4 p-5">
-        <header className="space-y-1">
-          <h2 className="text-lg font-semibold">Thêm ví dụ kiểm thử vào bản nháp (DRAFT)</h2>
-          <p className="text-sm text-(--text-secondary)">
-            Mọi ví dụ đã lưu sẽ được hệ thống tự động chạy lại khi phê duyệt biểu giá (tối đa 50 ví
-            dụ / phiên bản).
-          </p>
-        </header>
-
+      <SectionCard
+        title="Thêm ví dụ kiểm thử vào bản nháp"
+        description="Mọi ví dụ đã lưu sẽ được hệ thống tự động chạy lại khi phê duyệt biểu giá (tối đa 50 ví dụ / phiên bản)."
+      >
         {actionAlert && (
           <div
             role={actionAlert.kind === 'ok' ? 'status' : 'alert'}
             data-testid="rate-example-action-alert"
-            className="space-y-1 rounded-md border border-(--border-subtle) p-3 text-sm"
+            className="mb-4 space-y-1 rounded-md border border-(--border-subtle) p-3 text-sm"
           >
             <p className="font-medium">{actionAlert.message}</p>
-            <CorrelationId value={actionAlert.correlationId} />
+            <CorrelationId disclosure value={actionAlert.correlationId} />
           </div>
         )}
 
@@ -547,7 +607,7 @@ function RateTestExamplesContent({
                   setDraft((prev) => ({ ...prev, expectIncomplete: e.target.checked }))
                 }
               />
-              Kỳ vọng không tính được giá (DATA_INCOMPLETE, ví dụ GX-04)
+              Kỳ vọng không tính được giá
             </label>
 
             {!draft.expectIncomplete && (
@@ -595,7 +655,7 @@ function RateTestExamplesContent({
             {submitting ? 'Đang lưu ví dụ…' : 'Lưu ví dụ kiểm thử'}
           </button>
         </form>
-      </section>
+      </SectionCard>
     </div>
   );
 }
@@ -604,6 +664,8 @@ export function RateTestExamplesPanel({ versionId }: { versionId: string }) {
   return (
     <SessionScreen
       title="Ví dụ kiểm thử biểu giá hợp đồng"
+      headerIcon={ClipboardCheck}
+      discloseReference
       intro="Quản lý các gói hàng mẫu (golden examples) để đối chiếu kết quả tính cước tự động trước khi phê duyệt."
     >
       {(token, onSessionInvalid) => (
