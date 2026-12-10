@@ -1,7 +1,12 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { ME_BODY, rolesBody } from '../src/tests/exception-access-fixtures';
-import { item as exceptionItem, list as exceptionList } from './exception-workbox-fixtures';
+import {
+  assignees as exceptionAssignees,
+  item as exceptionItem,
+  list as exceptionList,
+  summary as exceptionSummary,
+} from './exception-workbox-fixtures';
 import { contractErrors } from './openapi-response';
 import {
   dashboardFailure,
@@ -106,6 +111,16 @@ async function setupDashboardSession(page: Page, origin: string, opts: RouteOpti
         ).toEqual([]);
       }
       return route.fulfill({ status: stub.status, headers, json: stub.json });
+    }
+    // The redesigned workbox (FEAT-EXC-02 B4) also reads its summary, owner picker and warehouses.
+    if (url.pathname === '/api/v1/exceptions/summary') {
+      return route.fulfill({ headers, json: exceptionSummary().json });
+    }
+    if (url.pathname === '/api/v1/exceptions/assignees') {
+      return route.fulfill({ headers, json: exceptionAssignees().json });
+    }
+    if (url.pathname === '/api/v1/warehouses') {
+      return route.fulfill({ headers, json: { data: [] } });
     }
     if (url.pathname === '/api/v1/exceptions') {
       exceptionRequests.push(`${url.pathname}${url.search}`);
@@ -286,8 +301,12 @@ for (const viewport of VIEWPORTS) {
       await expect(
         page.getByRole('heading', { name: 'Hộp việc ngoại lệ giao hàng' })
       ).toBeVisible();
+      // Below 768 px the redesigned workbox (FEAT-EXC-02 B4) lists cases as cards, not rows.
+      const caseId = '00000000-0000-4000-8000-000000000001';
       await expect(
-        page.getByTestId('exception-row-00000000-0000-4000-8000-000000000001')
+        page.getByTestId(
+          viewport.width < 768 ? `exception-card-${caseId}` : `exception-row-${caseId}`
+        )
       ).toBeVisible();
       const destination = info.outputPath(`dashboard-drilldown-exceptions-${size}.png`);
       await page.screenshot({ path: destination });

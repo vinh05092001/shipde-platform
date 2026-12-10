@@ -1,0 +1,338 @@
+/* ============================================================================
+   shadcn/ui bridge (FEAT-COM-13). The primitives in components/ui read the shadcn variable
+   names; every one of them points at an existing Ship Dễ token from globals.css, so this file
+   adds no colour of its own. Change a colour in the token block and the primitives follow.
+   ============================================================================ */
+:root {
+  --background: var(--bg-app);
+  --foreground: var(--text-primary);
+  --card: var(--bg-card);
+  --card-foreground: var(--text-primary);
+  --popover: var(--bg-card);
+  --popover-foreground: var(--text-primary);
+  /* --primary is already the brand orange (brand-700) in the token block. */
+  --primary-foreground: var(--bg-card);
+  --secondary: var(--bg-subtle);
+  --secondary-foreground: var(--text-primary);
+  --muted: var(--bg-subtle);
+  --muted-foreground: var(--text-muted);
+  /* Hover and keyboard highlight in menus, lists and ghost buttons. */
+  --accent: var(--bg-hover);
+  --accent-foreground: var(--text-primary);
+  /* Selected item (calendar day, active tab, chosen option): the brand tint, never filled orange. */
+  --selected: var(--surface-brand);
+  --selected-foreground: var(--surface-brand-text);
+  --selected-border: var(--surface-brand-border);
+  --destructive: var(--status-risk-text);
+  --destructive-foreground: var(--bg-card);
+  --border: var(--border-card);
+  --input: var(--control-border);
+  --ring: var(--border-focus);
+  --radius: 0.625rem;
+  --overlay: color-mix(in srgb, var(--text-primary) 45%, transparent);
+  --shadow-popover:
+    0 10px 30px -8px color-mix(in srgb, var(--text-primary) 22%, transparent),
+    0 2px 6px color-mix(in srgb, var(--text-primary) 8%, transparent);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-selected: var(--selected);
+  --color-selected-foreground: var(--selected-foreground);
+  --color-selected-border: var(--selected-border);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-overlay: var(--overlay);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --shadow-popover: var(--shadow-popover);
+}
+
+/* ---------------------------------------------------------------------------
+   Button variants that the legacy .btn-* classes in globals.css do not cover. The shadcn
+   Button maps its variants onto these classes, so a <Button> and a raw className="btn-…"
+   render the same control.
+   --------------------------------------------------------------------------- */
+.btn-ghost,
+.btn-link {
+  background-color: transparent;
+  color: var(--text-primary);
+  font-weight: var(--console-medium);
+  font-size: var(--console-body);
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: background-color 0.16s ease;
+}
+.btn-ghost:hover:not(:disabled) {
+  background-color: var(--bg-hover);
+}
+.btn-link {
+  color: var(--primary);
+  font-weight: var(--console-semibold);
+  text-underline-offset: 3px;
+}
+.btn-link:hover:not(:disabled) {
+  text-decoration: underline;
+}
+/* Filled red is reserved for the confirm step of a destructive dialog (DESIGN audit S8). */
+.btn-danger-solid {
+  background-color: var(--status-risk-text);
+  color: var(--bg-card);
+  font-weight: var(--console-semibold);
+  font-size: var(--console-body);
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: filter 0.16s ease;
+}
+.btn-danger-solid:hover:not(:disabled) {
+  filter: brightness(0.9);
+}
+:is(.btn-danger, .btn-ghost, .btn-link, .btn-danger-solid):disabled {
+  border-color: var(--border-subtle);
+  background-color: var(--bg-hover);
+  color: var(--text-muted);
+  cursor: not-allowed;
+  filter: none;
+  text-decoration: none;
+}
+.btn-link:disabled {
+  border-color: transparent;
+  background-color: transparent;
+}
+/* One visible brand focus ring for every button style, legacy class or primitive. */
+:is(
+  .btn-primary,
+  .btn-secondary,
+  .btn-danger,
+  .btn-ghost,
+  .btn-link,
+  .btn-danger-solid
+):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+@layer components {
+  .btn-ghost,
+  .btn-link,
+  .btn-danger-solid {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 40px;
+    padding: 8px 16px;
+    border-radius: 10px;
+  }
+  @media (max-width: 640px), (pointer: coarse) {
+    .btn-ghost,
+    .btn-link,
+    .btn-danger-solid {
+      min-height: 44px;
+    }
+  }
+}
+
+/* Neutral status pill (closed, cancelled, unassigned): warm grey, not the info hue. */
+.badge-neutral {
+  --badge-bg: var(--bg-subtle);
+  --badge-text: var(--text-secondary);
+  --badge-border: var(--border-card);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: var(--text-meta);
+  font-weight: var(--console-semibold);
+  line-height: 1.4;
+  background: var(--badge-bg);
+  color: var(--badge-text);
+  border: 1px solid var(--badge-border);
+}
+
+/* Two-line clamp for dense table cells; the full text sits in a tooltip. */
+.cell-clamp-2 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+/* Dialog width steps; on a phone the dialog keeps a 16px margin on each side. */
+.dialog-content {
+  --dialog-w: 32rem;
+  width: min(var(--dialog-w), calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+}
+.dialog-content[data-size='sm'] {
+  --dialog-w: 24rem;
+}
+.dialog-content[data-size='lg'] {
+  --dialog-w: 42rem;
+}
+.dialog-content[data-size='xl'] {
+  --dialog-w: 56rem;
+}
+
+/* Legacy <Sheet> dialogs (components/ui/sheet.tsx): bottom sheet on a phone, centred dialog that
+   fits its content from 640px, the command palette anchored near the top. Attribute selectors
+   keep these rules above the older .shell-modal box in globals.css. */
+.sheet-dialog[data-variant] {
+  position: fixed;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  margin: 0;
+  border: 1px solid var(--border-card);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-popover);
+}
+@media (max-width: 639px) {
+  .sheet-dialog[data-variant='sheet'] {
+    inset: auto 0 0;
+    max-height: 92dvh;
+    border-radius: 16px 16px 0 0;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+}
+@media (min-width: 640px) {
+  .sheet-dialog[data-variant='sheet'] {
+    top: 50%;
+    left: 50%;
+    translate: -50% -50%;
+    width: fit-content;
+    min-width: min(30rem, calc(100vw - 2rem));
+    max-width: min(56rem, calc(100vw - 2rem));
+    max-height: calc(100dvh - 4rem);
+    border-radius: 14px;
+  }
+}
+.sheet-dialog[data-variant='command'] {
+  top: 10dvh;
+  left: 50%;
+  translate: -50% 0;
+  width: min(560px, calc(100vw - 32px));
+  max-height: 80dvh;
+  border-radius: 12px;
+}
+
+/* Calendar day cells: 40px on desktop, 44px touch targets on coarse pointers. */
+.calendar-root {
+  --cell-size: 2.5rem;
+}
+@media (pointer: coarse) {
+  .calendar-root {
+    --cell-size: 2.75rem;
+  }
+}
+
+/* EmptyState kinds (components/ui/EmptyState.tsx): the icon circle takes the kind's tone. */
+.console-empty[data-kind='filtered'] .empty-state-icon,
+.console-empty[data-kind='forbidden'] .empty-state-icon {
+  border-color: var(--border-card);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+}
+.console-empty[data-kind='all-clear'] .empty-state-icon {
+  border-color: color-mix(in srgb, var(--status-ok-border) 45%, transparent);
+  background: var(--status-ok-bg);
+  color: var(--status-ok-text);
+}
+.console-empty[data-kind='error'] .empty-state-icon {
+  border-color: color-mix(in srgb, var(--status-risk-border) 45%, transparent);
+  background: var(--status-risk-bg);
+  color: var(--status-risk-text);
+}
+.empty-state-details summary {
+  cursor: pointer;
+  color: var(--text-muted);
+  font-size: var(--text-meta);
+}
+.empty-state-details summary:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.sheet-dialog[data-variant='drawer'] {
+  inset: 0 auto 0 0;
+  width: min(288px, calc(100vw - 40px));
+  height: 100dvh;
+  border-width: 0 1px 0 0;
+}
+
+/* Motion for the Radix primitives, keyed on their data-slot and data-state so no utility class
+   (and none of the older animate-in classes in screens) is activated globally. Enter only: Radix
+   unmounts on close without waiting. The motion tokens drop to 0ms under reduced motion. */
+@keyframes shipde-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes shipde-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+@keyframes shipde-rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+}
+@keyframes shipde-drawer-in {
+  from {
+    transform: translateX(-100%);
+  }
+}
+:is([data-slot='dialog-overlay'], [data-slot='sheet-overlay'])[data-state='open'] {
+  animation: shipde-fade-in var(--motion-base) var(--ease-out);
+}
+:is(
+  [data-slot='dialog-content'],
+  [data-slot='popover-content'],
+  [data-slot='dropdown-menu-content'],
+  [data-slot='dropdown-menu-sub-content'],
+  [data-slot='select-content'],
+  [data-slot='tooltip-content']
+)[data-state] {
+  animation: shipde-pop-in var(--motion-fast) var(--ease-out);
+}
+[data-slot='sheet-content'][data-variant='command'][data-state='open'] {
+  animation: shipde-pop-in var(--motion-fast) var(--ease-out);
+}
+@media (min-width: 640px) {
+  [data-slot='sheet-content'][data-variant='sheet'][data-state='open'] {
+    animation: shipde-pop-in var(--motion-fast) var(--ease-out);
+  }
+}
+@media (max-width: 639px) {
+  [data-slot='sheet-content'][data-variant='sheet'][data-state='open'] {
+    animation: shipde-rise-in var(--motion-base) var(--ease-out);
+  }
+}
+[data-slot='sheet-content'][data-variant='drawer'][data-state='open'] {
+  animation: shipde-drawer-in var(--motion-base) var(--ease-out);
+}
