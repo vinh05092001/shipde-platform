@@ -79,7 +79,10 @@ export class UnlinkService {
               note: input.note,
             },
           });
-          await tx.bankReferenceMatch.delete({ where: { id: row.id } });
+          const deleted = await tx.bankReferenceMatch.deleteMany({
+            where: { id: row.id, merchant_id: merchantId },
+          });
+          if (deleted.count !== 1) matchNotFound('match_id');
           // D16 (D9 masking): ids and the reason code only; no transaction id, reference or note.
           await tx.auditLog.create({
             data: {

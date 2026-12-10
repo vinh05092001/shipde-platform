@@ -87,11 +87,16 @@ function fixture(opts: {
     warehouse: { findMany: async () => [{ id: WH, code: 'WH-A' }] },
     branch: { findMany: async () => [] },
     statementRow: {
-      findMany: async ({ where }: any) =>
-        statementRows[where.statement_id].filter(
+      findMany: async ({ where }: any) => {
+        assert.deepEqual(where.statement, { merchant_id: SHOP });
+        return statementRows[where.statement_id].filter(
           (r) => r.match === where.match_status && r.matched_shipment_id !== null
-        ),
-      count: async ({ where }: any) => statementRows[where.statement_id].length,
+        );
+      },
+      count: async ({ where }: any) => {
+        assert.deepEqual(where.statement, { merchant_id: SHOP });
+        return statementRows[where.statement_id].length;
+      },
     },
     shipment: {
       findMany: async ({ where }: any) =>
