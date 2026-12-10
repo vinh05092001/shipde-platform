@@ -14,6 +14,7 @@ const SESSION = '0c0c0c0c-0c0c-4c0c-8c0c-0c0c0c0c0c0c';
 const CORRELATION = '0d0d0d0d-0d0d-4d0d-8d0d-0d0d0d0d0d0d';
 const actor = { sessionId: SESSION, userId: ADMIN, sessionTokenHash: 'hash' };
 const HOUR = 3600 * 1000;
+const MINUTE = 60 * 1000;
 
 type Assignment = { enabled: boolean; version: number; effective_until: Date | null };
 
@@ -39,6 +40,8 @@ function adminFixture({
   overrides = {} as Partial<Record<string, Assignment>>,
   limitRow = null as Record<string, unknown> | null,
   counts = { users: 2, invitations: 1, warehouses: 3, branches: 1, accounts: 0 },
+  // When the operator last passed MFA, per session read (L7: a change needs it within 30 minutes).
+  verifiedAt = (): Date => new Date(),
 } = {}) {
   const calls: string[] = [];
   const audits: Record<string, unknown>[] = [];
@@ -49,6 +52,8 @@ function adminFixture({
         calls.push('session');
         return {
           merchant_id: null,
+          auth_assurance: 'MFA',
+          mfa_verified_at: verifiedAt(),
           user: { merchant_id: null, role: 'PLATFORM_ADMIN', status: 'ACTIVE' },
         };
       },
@@ -337,6 +342,62 @@ test('D5 limits read with usage, write the next version with audit, and may go b
     limits,
   });
   assert.ok(!replay.calls.includes('upsert') && !replay.calls.includes('audit'));
+});
+
+test('L7 capability and limit changes need MFA verified in the last 30 minutes; reads do not', async () => {
+  const stale = () => new Date(Date.now() - 31 * MINUTE);
+  const limitsBody = {
+    expected_version: 0,
+    reason: 'SHOP_REQUEST',
+    note: 'Gói thử',
+    limits: { max_active_users: 1, max_warehouses: 1, max_branches: 1, max_carrier_accounts: 1 },
+  };
+  const writes: [string, (f: ReturnType<typeof adminFixture>) => Promise<unknown>][] = [
+    ['capability', (f) => f.entitlements.set(SHOP, 'DATA_EXPORT', actor, CORRELATION, command())],
+    ['limits', (f) => f.limits.set(SHOP, actor, CORRELATION, limitsBody)],
+    [
+      'FEAT-ADM-04 alias',
+      (f) =>
+        f.entitlements.execute(SHOP, actor, CORRELATION, {
+          raw: { enabled: false, expected_version: 0, reason: 'PLATFORM_REVIEW' },
+        }),
+    ],
+    // The body is not read before the refusal, so an invalid one gets the same answer.
+    ['invalid body', (f) => f.limits.set(SHOP, actor, CORRELATION, {})],
+  ];
+  for (const [label, write] of writes) {
+    const f = adminFixture({ verifiedAt: stale });
+    const refused = await outcome(() => write(f));
+    assert.deepEqual([refused.status, refused.code], [403, 'MFA_FRESH_AUTH_REQUIRED'], label);
+    // Refused at the first operator check: no lock, no shop read, no write, no audit.
+    assert.deepEqual(f.calls, ['session'], label);
+    assert.equal(f.upserts.length + f.audits.length, 0, label);
+  }
+  const reads = adminFixture({ verifiedAt: stale });
+  assert.equal(((await reads.limits.get(SHOP, actor)) as { version: number }).version, 0);
+  assert.equal(
+    ((await reads.entitlements.list(SHOP, actor)) as { capabilities: unknown[] }).capabilities
+      .length,
+    CAPABILITIES.length
+  );
+
+  // MFA that goes stale while the change waits for the shop lock is refused under the lock.
+  let n = 0;
+  const racing = adminFixture({ verifiedAt: () => (++n === 1 ? new Date() : stale()) });
+  const late = await outcome(() =>
+    racing.entitlements.set(SHOP, 'DATA_EXPORT', actor, CORRELATION, command())
+  );
+  assert.deepEqual([late.status, late.code], [403, 'MFA_FRESH_AUTH_REQUIRED']);
+  assert.deepEqual(racing.calls, ['session', 'lock', 'lock', 'session']);
+  assert.equal(racing.upserts.length + racing.audits.length, 0);
+
+  // 29 minutes is still fresh.
+  const recent = adminFixture({ verifiedAt: () => new Date(Date.now() - 29 * MINUTE) });
+  const saved = (await recent.limits.set(SHOP, actor, CORRELATION, limitsBody)) as {
+    version: number;
+  };
+  assert.equal(saved.version, 1);
+  assert.equal(recent.audits.length, 1);
 });
 
 test('D5 the limits command needs all four keys as integers 0–100000 or null', () => {

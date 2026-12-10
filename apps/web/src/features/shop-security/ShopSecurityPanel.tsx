@@ -16,6 +16,7 @@ import {
   type SecurityState,
   type SecurityUser,
 } from './shop-security-api';
+import { StepUpSignIn } from './StepUp';
 
 /** What the operator must type before a destructive action is sent. */
 export const CONFIRM_WORDS = { signOut: 'DANG XUAT', mfaReset: 'DAT LAI MFA' } as const;
@@ -205,11 +206,7 @@ export function ShopSecurityPanel({
       {failure && (
         <div role="alert" data-testid="security-failure" className="space-y-3">
           <p className="text-sm font-medium text-(--status-risk-text)">{FAILURE_TEXT[failure]}</p>
-          {needsSignIn && (
-            <Link href="/" className="btn-secondary" onClick={logout}>
-              Đăng nhập lại với xác thực hai yếu tố
-            </Link>
-          )}
+          {needsSignIn && <StepUpSignIn logout={logout} />}
           {!terminal && (
             <button
               type="button"
