@@ -1700,7 +1700,10 @@ export interface paths {
     };
     /** Read effective shop access */
     get: operations['getShopEntitlement'];
-    /** Set shop access with an audited reason */
+    /**
+     * Set shop access with an audited reason
+     * @description FEAT-ADM-06 L7: the platform admin session needs MFA (403 MFA_REQUIRED) verified in the last 30 minutes (403 MFA_FRESH_AUTH_REQUIRED, checked before the body is read and again under the shop lock; nothing is written).
+     */
     put: operations['setShopEntitlement'];
     post?: never;
     delete?: never;
@@ -1739,7 +1742,10 @@ export interface paths {
       cookie?: never;
     };
     get?: never;
-    /** Override one capability of a shop, optionally until an expiry, with reason, note and audit (FEAT-ADM-06) */
+    /**
+     * Override one capability of a shop, optionally until an expiry, with reason, note and audit (FEAT-ADM-06)
+     * @description FEAT-ADM-06 L7: the platform admin session needs MFA (403 MFA_REQUIRED) verified in the last 30 minutes (403 MFA_FRESH_AUTH_REQUIRED, checked before the body is read and again under the shop lock; nothing is written).
+     */
     put: operations['setShopCapability'];
     post?: never;
     delete?: never;
@@ -1759,7 +1765,10 @@ export interface paths {
     };
     /** Read a shop's resource limits with current usage (FEAT-ADM-06) */
     get: operations['getShopLimits'];
-    /** Set a shop's resource limits with reason, note and audit; lowering below usage only blocks new additions (FEAT-ADM-06) */
+    /**
+     * Set a shop's resource limits with reason, note and audit; lowering below usage only blocks new additions (FEAT-ADM-06)
+     * @description FEAT-ADM-06 L7: the platform admin session needs MFA (403 MFA_REQUIRED) verified in the last 30 minutes (403 MFA_FRESH_AUTH_REQUIRED, checked before the body is read and again under the shop lock; nothing is written).
+     */
     put: operations['setShopLimits'];
     post?: never;
     delete?: never;
@@ -6039,7 +6048,7 @@ export interface paths {
     get: operations['getShopLifecycle'];
     /**
      * Change a shop's lifecycle state with a reason and note (FEAT-ADM-05)
-     * @description Needs MFA assurance on the admin session (403 MFA_REQUIRED). The shop row is locked, the expected_version must match (409 VERSION_CONFLICT) and the immutable audit row is written in the same transaction. Repeating the current state changes nothing. REOPEN is only valid for a move to ACTIVE.
+     * @description Needs MFA assurance on the admin session (403 MFA_REQUIRED) verified in the last 30 minutes (403 MFA_FRESH_AUTH_REQUIRED, checked before the body is read and again under the shop lock; nothing is written). The shop row is locked, the expected_version must match (409 VERSION_CONFLICT) and the immutable audit row is written in the same transaction. Repeating the current state changes nothing. REOPEN is only valid for a move to ACTIVE.
      */
     put: operations['setShopLifecycle'];
     post?: never;

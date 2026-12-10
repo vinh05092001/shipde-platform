@@ -1,0 +1,344 @@
+'use client';
+
+import React, { useEffect, useRef, useState } from 'react';
+import { Search, SlidersHorizontal, X } from 'lucide-react';
+
+export interface FilterOption {
+  value: string;
+  label: string;
+}
+
+export interface FilterField {
+  /** Stable key, also the DOM id suffix (`${idPrefix}-${id}`). */
+  id: string;
+  label: string;
+  /** `search` is the wide first field with a search icon; it behaves like `text`. */
+  kind: 'search' | 'select' | 'date' | 'text';
+  /** The value shown in the control (may be a refused draft that carries an `error`). */
+  value: string;
+  /** The value in force, for its chip; defaults to `value`. Empty means no chip. */
+  appliedValue?: string;
+  options?: FilterOption[];
+  /** First select option, meaning "any" (value ''). */
+  allLabel?: string;
+  /** Lives behind the "Thêm bộ lọc" disclosure. */
+  advanced?: boolean;
+  error?: string;
+  placeholder?: string;
+  /** Form field name (URL/query key) for autofill and tests. */
+  name?: string;
+  mono?: boolean;
+}
+
+export interface FilterBarProps {
+  /** Accessible name of the filter form, e.g. "Lọc vận đơn". */
+  label: string;
+  /** Prefix for ids and test ids: `${idPrefix}-form`, `${idPrefix}-clear`, `${idPrefix}-more`. */
+  idPrefix: string;
+  fields: FilterField[];
+  /**
+   * Called when a field's value is committed: selects on change, dates once complete and settled, text and
+   * search on Enter or when the field loses focus (the DOM `change` moment). The owner validates and either
+   * applies the new filters at once or shows the field's `error`; there is no separate "Lọc" step.
+   */
+  onChange: (id: string, value: string) => void;
+  /** Clears every filter ("Xóa lọc"). */
+  onClear: () => void;
+  /** Extra controls at the end of the main row (refresh, saved views). */
+  trailing?: React.ReactNode;
+  className?: string;
+}
+
+const optionLabel = (field: FilterField, value: string) =>
+  field.options?.find((option) => option.value === value)?.label ?? value;
+
+/** Text input that keeps keystrokes local and commits on Enter or blur. */
+function CommitInput({
+  field,
+  inputId,
+  describe,
+  onCommit,
+}: {
+  field: FilterField;
+  inputId: string;
+  describe: Record<string, string | boolean | undefined>;
+  onCommit: (value: string) => void;
+}) {
+  const [draft, setDraft] = useState(field.value);
+  const [source, setSource] = useState(field.value);
+  // A new value from the owner (clear, back navigation, applied view) replaces the local draft.
+  if (field.value !== source) {
+    setSource(field.value);
+    setDraft(field.value);
+  }
+  const commit = () => {
+    if (draft !== field.value || field.error) onCommit(draft);
+  };
+  return (
+    <input
+      id={inputId}
+      name={field.name ?? field.id}
+      type="text"
+      autoComplete="off"
+      className={`modern-input h-10 w-full rounded-md px-3 ${field.mono ? 'font-mono' : ''}`}
+      value={draft}
+      placeholder={field.placeholder}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={commit}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          commit();
+        }
+      }}
+      {...describe}
+    />
+  );
+}
+
+/** A complete, real calendar date from year 1000 on (`YYYY-MM-DD`). */
+export function isCompleteDate(value: string): boolean {
+  const m = /^([1-9]\d{3})-(\d{2})-(\d{2})$/.exec(value);
+  if (!m) return false;
+  const [year, month, day] = m.slice(1).map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
+/** Quiet time after the last keystroke before a complete date applies. */
+export const DATE_COMMIT_DELAY_MS = 400;
+
+/**
+ * Date input with a local draft. Chromium reports a value per keystroke: 0002-…, 0020-… while a
+ * year is typed, and 2026-12-01 then 2026-12-15 while a filled day is retyped as "1", "5". So a
+ * complete plausible date applies only after DATE_COMMIT_DELAY_MS without further keys, or at once
+ * on Enter or blur; anything else (a cleared field, a still-partial year) applies on Enter or blur.
+ */
+function DateInput({
+  field,
+  inputId,
+  describe,
+  onCommit,
+}: {
+  field: FilterField;
+  inputId: string;
+  describe: Record<string, string | boolean | undefined>;
+  onCommit: (value: string) => void;
+}) {
+  const [draft, setDraft] = useState(field.value);
+  const [source, setSource] = useState(field.value);
+  if (field.value !== source) {
+    setSource(field.value);
+    setDraft(field.value);
+  }
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The timer reads the owner's current value and callback, not the ones at the first keystroke.
+  const latest = useRef({ field, onCommit });
+  useEffect(() => {
+    latest.current = { field, onCommit };
+  });
+  useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current);
+    },
+    []
+  );
+  const commit = (value: string) => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    const { field: current, onCommit: apply } = latest.current;
+    if (value !== current.value || current.error) apply(value);
+  };
+  return (
+    <input
+      id={inputId}
+      name={field.name ?? field.id}
+      type="date"
+      className="modern-input h-10 w-full rounded-md px-3"
+      value={draft}
+      onChange={(event) => {
+        const value = event.target.value;
+        setDraft(value);
+        if (timer.current) clearTimeout(timer.current);
+        timer.current = isCompleteDate(value)
+          ? setTimeout(() => commit(value), DATE_COMMIT_DELAY_MS)
+          : null;
+      }}
+      onBlur={() => commit(draft)}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          commit(draft);
+        }
+      }}
+      {...describe}
+    />
+  );
+}
+
+/**
+ * Shared list filter row: search + main selects, a "Thêm bộ lọc" disclosure for the rest, chips for
+ * the filters in force (each removable) and "Xóa lọc". Every change applies on its own.
+ */
+export function FilterBar({
+  label,
+  idPrefix,
+  fields,
+  onChange,
+  onClear,
+  trailing,
+  className = '',
+}: FilterBarProps) {
+  const advanced = fields.filter((field) => field.advanced);
+  const advancedActive = advanced.filter((field) => (field.appliedValue ?? field.value) !== '');
+  const advancedError = advanced.some((field) => field.error);
+  const [open, setOpen] = useState(advancedActive.length > 0);
+  const showAdvanced = open || advancedError;
+  const active = fields.filter((field) => (field.appliedValue ?? field.value) !== '');
+  const anyValue = active.length > 0 || fields.some((field) => field.value !== '');
+
+  const control = (field: FilterField) => {
+    const inputId = `${idPrefix}-${field.id}`;
+    const errorId = `${inputId}-error`;
+    const describe = {
+      'aria-invalid': field.error ? true : undefined,
+      'aria-describedby': field.error ? errorId : undefined,
+    };
+    let input: React.ReactNode;
+    if (field.kind === 'select') {
+      input = (
+        <select
+          id={inputId}
+          name={field.name ?? field.id}
+          className="modern-input h-10 w-full rounded-md px-3"
+          value={field.value}
+          onChange={(event) => onChange(field.id, event.target.value)}
+          {...describe}
+        >
+          <option value="">{field.allLabel ?? 'Tất cả'}</option>
+          {field.options?.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      );
+    } else if (field.kind === 'date') {
+      input = (
+        <DateInput
+          field={field}
+          inputId={inputId}
+          describe={describe}
+          onCommit={(value) => onChange(field.id, value)}
+        />
+      );
+    } else {
+      const text = (
+        <CommitInput
+          field={field}
+          inputId={inputId}
+          describe={describe}
+          onCommit={(value) => onChange(field.id, value)}
+        />
+      );
+      input =
+        field.kind === 'search' ? (
+          <div className="filter-bar-search-box">
+            <Search aria-hidden="true" size={16} />
+            {text}
+          </div>
+        ) : (
+          text
+        );
+    }
+    return (
+      <div
+        key={field.id}
+        className={`filter-bar-field ${field.kind === 'search' ? 'filter-bar-search' : ''}`}
+      >
+        <label htmlFor={inputId}>{field.label}</label>
+        {input}
+        {field.error && (
+          <span id={errorId} className="text-meta text-(--status-risk-text)">
+            {field.error}
+          </span>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <form
+      aria-label={label}
+      data-testid={`${idPrefix}-form`}
+      className={`filter-bar ${className}`.trim()}
+      onSubmit={(event) => event.preventDefault()}
+    >
+      <div className="filter-bar-row">
+        {fields.filter((field) => !field.advanced).map(control)}
+        {advanced.length > 0 && (
+          <button
+            type="button"
+            className="btn-secondary"
+            aria-expanded={showAdvanced}
+            aria-controls={`${idPrefix}-advanced`}
+            data-testid={`${idPrefix}-more`}
+            onClick={() => setOpen((value) => !value)}
+          >
+            <SlidersHorizontal aria-hidden="true" size={16} />
+            Thêm bộ lọc
+            {advancedActive.length > 0 && (
+              <span className="filter-toggle-count">
+                {advancedActive.length}
+                <span className="sr-only"> bộ lọc đang áp dụng</span>
+              </span>
+            )}
+          </button>
+        )}
+        {trailing}
+      </div>
+      {advanced.length > 0 && (
+        <div id={`${idPrefix}-advanced`} className="filter-bar-advanced" hidden={!showAdvanced}>
+          {advanced.map(control)}
+        </div>
+      )}
+      {anyValue && (
+        <div className="filter-bar-chips">
+          {active.length > 0 && (
+            <ul aria-label="Bộ lọc đang áp dụng" className="filter-bar-chips">
+              {active.map((field) => {
+                const value = field.appliedValue ?? field.value;
+                const text = `${field.label}: ${optionLabel(field, value)}`;
+                return (
+                  <li
+                    key={field.id}
+                    className="filter-chip"
+                    data-testid={`${idPrefix}-chip-${field.id}`}
+                  >
+                    <span className={field.mono ? 'font-mono' : undefined}>{text}</span>
+                    <button
+                      type="button"
+                      aria-label={`Bỏ lọc ${text}`}
+                      onClick={() => onChange(field.id, '')}
+                    >
+                      <X aria-hidden="true" size={14} />
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          <button
+            type="button"
+            className="btn-secondary"
+            data-testid={`${idPrefix}-clear`}
+            onClick={onClear}
+          >
+            <X aria-hidden="true" size={14} />
+            Xóa lọc
+          </button>
+        </div>
+      )}
+    </form>
+  );
+}
