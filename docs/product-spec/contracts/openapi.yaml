@@ -8553,6 +8553,7 @@ paths:
     get:
       operationId: listUnmatchedSepayReceipts
       tags: [Billing]
+      description: Lists unsettled receipts excluding receipts recorded as refunded outside the system.
       parameters:
         - { name: page, in: query, schema: { type: integer, minimum: 1, maximum: 99999, default: 1 } }
       responses:
@@ -8571,7 +8572,7 @@ paths:
     post:
       operationId: matchSepayReceipt
       tags: [Billing]
-      description: FEAT-BIL-03 D20. Under the shop lock, settles an unsettled exact receipt against a PENDING, EXPIRED, REVIEW or MISMATCH intent and renews. A receipt already linked to an intent can only resolve that intent; an unlinked one may match any shop. A settled receipt or a PAID intent answers 409.
+      description: FEAT-BIL-03 D20. Under the shop lock, settles an unsettled exact receipt against a PENDING, EXPIRED, REVIEW or MISMATCH intent and renews. A receipt already linked to an intent can only resolve that intent; an unlinked one may match any shop. A settled or refunded receipt or a PAID intent answers 409.
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
       requestBody:
@@ -8585,6 +8586,35 @@ paths:
           content:
             application/json:
               schema: { type: object, required: [data, meta], properties: { data: { $ref: '#/components/schemas/RenewalMatch' }, meta: { $ref: '#/components/schemas/Meta' } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /admin/billing/transactions/{id}/refund-outside-system:
+    post:
+      operationId: recordSepayExternalRefund
+      tags: [Billing]
+      description: >-
+        FEAT-BIL-03 D20. Fresh platform-admin MFA required. Records a refund already performed
+        outside Ship Dễ, without moving money or granting a term. Applies only to a linked, unsettled
+        receipt under review or an extra receipt on a paid intent. Repeating the same normalized
+        evidence and reason returns success without another audit row; conflicting evidence returns 409.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SepayExternalRefundRequest' }
+      responses:
+        '200':
+          description: recordSepayExternalRefund
+          content:
+            application/json:
+              schema: { type: object, required: [data, meta], properties: { data: { $ref: '#/components/schemas/SepayExternalRefund' }, meta: { $ref: '#/components/schemas/Meta' } } }
         '400': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
@@ -15444,6 +15474,7 @@ components:
         paid_at: { type: [string, 'null'], format: date-time }
         status: { type: string, enum: [PENDING, CHECKING, PAID, EXPIRED, MISMATCH, REVIEW], description: 'FEAT-BIL-03 D13. CHECKING is an elapsed intent inside the settlement grace window (BILLING_SETTLEMENT_GRACE_MINUTES, default 30) whose on-time transfer may still be notified; it has no bank details and the shop must not pay again. D20. REVIEW is money received for this intent that did not settle automatically and waits for platform review; MISMATCH is the legacy wrong-amount state and is treated the same. bank is present only while PENDING.' }
         bank: { anyOf: [{ $ref: '#/components/schemas/RenewalBank' }, { type: 'null' }] }
+        refunded: { const: true, description: 'Present only when the request was closed by an external refund. The compatible status is EXPIRED with no bank details.' }
     RenewalPeriod:
       type: object
       additionalProperties: false
@@ -15505,6 +15536,20 @@ components:
         transaction_date_fallback: { type: boolean }
         intent_id: { type: [string, 'null'] }
         settled: { type: boolean }
+        refund_eligible: { type: boolean, description: 'A linked, unsettled receipt under review or extra receipt on a paid intent.' }
+    SepayExternalRefundRequest:
+      type: object
+      additionalProperties: false
+      required: [evidence_reference, reason]
+      properties:
+        evidence_reference: { type: string, minLength: 1, maxLength: 128 }
+        reason: { type: string, minLength: 1, maxLength: 240 }
+    SepayExternalRefund:
+      type: object
+      additionalProperties: false
+      required: [refunded]
+      properties:
+        refunded: { const: true }
     RenewalMatchRequest:
       type: object
       additionalProperties: false

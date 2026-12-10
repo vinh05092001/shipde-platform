@@ -4043,6 +4043,9 @@ model BillingBankTransaction {
   transaction_date_fallback Boolean @default(false)
   intent_id String? @db.Uuid
   settled Boolean @default(false)
+  refunded_at DateTime? @db.Timestamptz
+  refund_evidence_reference String? @db.VarChar(128)
+  refund_reason String? @db.VarChar(240)
   intent PaymentIntent? @relation(fields: [intent_id], references: [id])
   @@index([settled, received_at])
   @@map("billing_bank_transactions")
