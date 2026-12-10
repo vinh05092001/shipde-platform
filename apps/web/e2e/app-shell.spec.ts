@@ -282,9 +282,21 @@ test('legacy Control Tower and shipment links open the live screens, never sampl
   await expect(page).toHaveURL(/\/dashboard$/);
   await expect(page.getByTestId('role-dashboard-ready')).toBeVisible();
   await expect(page.getByText('Điều hành thời gian thực')).toHaveCount(0);
+  // FEAT-SHP-08 B: a reader of the shipment list lands on the real list at /shipments.
+  await page.route('**/api/v1/shipments?**', (route) =>
+    route.fulfill({
+      json: {
+        data: { items: [], next_cursor: null },
+        meta: { correlation_id: 'shell-shipments', limit: 20 },
+      },
+    })
+  );
+  await page.route('**/api/v1/warehouses?**', (route) =>
+    route.fulfill({ json: { success: true, data: [], meta: { correlation_id: 'shell-wh' } } })
+  );
   await page.goto('/?view=shipments');
-  await expect(page).toHaveURL(/\/tracking$/);
-  await expect(page.getByLabel('Mã vận đơn')).toBeVisible();
+  await expect(page).toHaveURL(/\/shipments$/);
+  await expect(page.getByTestId('shipment-list-empty')).toContainText('Chưa có vận đơn');
   await expect(page.getByText('Dữ liệu mẫu')).toHaveCount(0);
 });
 

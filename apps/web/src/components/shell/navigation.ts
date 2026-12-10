@@ -117,12 +117,22 @@ const targets: NavTarget[] = [
   {
     id: 'shipments',
     // SCR-ORD-01: the real source-order list (GET /api/v1/orders needs order:view). Named for what
-    // it lists: no shipment list read exists yet, so it is not offered as a shipment list (10/12).
+    // it lists (10/12); the shipment list is 'shipment-list' below.
     label: 'Danh sách đơn hàng',
     href: '/orders',
     group: 'Đơn hàng',
     icon: Package,
     permissions: ['order:view'],
+  },
+  {
+    // FEAT-SHP-08 Slice B: the real shipment list (GET /api/v1/shipments needs the same permission
+    // as the single-shipment read). Readers without it keep the /shipments section index.
+    id: 'shipment-list',
+    label: 'Quản lý vận đơn',
+    href: '/shipments',
+    group: 'Đơn hàng',
+    icon: Truck,
+    permissions: ['shipment:track_exceptions'],
   },
   {
     id: 'source-order-new',
@@ -752,8 +762,8 @@ export type SectionIndex = 'orders' | 'shipments' | 'returns' | 'reconciliation'
 export function sectionDestination(section: SectionIndex, permitted: readonly NavTarget[]) {
   const preferred = {
     orders: ['shipments', 'source-order-new'],
-    // No shipment list read exists (FEAT-COM-01, 10/12): the shipment section opens the real
-    // waybill lookup, then label printing, and never the order list.
+    // FEAT-COM-01 (10/12): the shipment section never opens the order list. Readers of the
+    // shipment list (FEAT-SHP-08 B) see it on /shipments itself; the index only serves the rest.
     shipments: ['waybill-tracking', 'shipment-labels'],
     returns: ['expected-returns', 'returns'],
     reconciliation: ['cod-dashboard', 'reconciliation'],
