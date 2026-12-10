@@ -229,3 +229,7 @@ Nothing is stored until A2, so a profile cannot be retrieved later and does not 
 
 - AC-IMP-03-07 uses Vietnamese column names in the preview, row issues and header errors. Operators can choose a CSV or open “Dán nội dung” to paste or edit it. The downloadable template retains the exact D3 headers.
 - The existing unit and interaction suites cover the labels, picker, paste validation, permission message and CSV sent for preview and staging.
+
+- Redesign: `/orders/source-imports` uses the shared header, status pills and flat result sections.
+- Preview: field completeness has a desktop table and stacked mobile cards; technical references are collapsed.
+- Follow-up: run import interactions (including axe) and permission gate regressions; no other screens changed.
