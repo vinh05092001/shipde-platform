@@ -2,9 +2,19 @@
 
 import React, { useRef, useState } from 'react';
 import Link from 'next/link';
-import { AlertTriangle, CheckCircle2, FilePlus2, Plus, Search, Trash2 } from 'lucide-react';
-import { CorrelationId, ForbiddenPanel } from '@/components/notifications/StatePanels';
-import { CarrierAccountPicker } from '@/features/carriers/accounts/CarrierAccountPicker';
+import { Copy, FilePlus2, Plus, Search, Trash2 } from 'lucide-react';
+import { CorrelationId } from '@/components/notifications/StatePanels';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { FilterBar } from '@/components/ui/FilterBar';
+import { SectionCard } from '@/components/ui/SectionCard';
+import { StatCard } from '@/components/ui/StatCard';
+import { StatusBadge, type StatusTone } from '@/components/ui/StatusBadge';
+import {
+  CarrierAccountField,
+  useCarrierAccountOptions,
+} from '@/features/carriers/accounts/CarrierAccountPicker';
+import type { CarrierAccountOption } from '@/features/carriers/accounts/options-api';
+import { CARRIER_LABEL } from '@/features/claim-policies/labels';
 import { SessionScreen, type SessionInvalid } from '@/features/cod-ledger/SessionScreen';
 import { beginLedgerSession, isCurrentSession } from '@/features/cod-ledger/session-end';
 import { formatVnd } from '@/features/finding-cases/case-labels';
@@ -13,6 +23,7 @@ import {
   fetchStructuredRateVersion,
   RATE_ZONES,
   type RateVersionDraft,
+  type RateVersionStatus,
   type RateZoneCode,
   type StructuredRateVersion,
   validateRateVersionDraft,
@@ -23,7 +34,52 @@ import {
   type ZoneDraft,
 } from './rate-version-author-api';
 
-const BUTTON = 'inline-flex h-10 items-center gap-2 rounded-md px-4';
+const BUTTON = 'inline-flex min-h-10 items-center gap-2 rounded-md px-4';
+const INPUT = 'modern-input min-h-10 w-full min-w-0 rounded-md px-3 py-2 text-sm';
+const STATUS: Record<RateVersionStatus, { label: string; tone: StatusTone }> = {
+  DRAFT: { label: 'Bản nháp', tone: 'neutral' },
+  PENDING_REVIEW: { label: 'Chờ duyệt', tone: 'warn' },
+  APPROVED: { label: 'Đã duyệt', tone: 'ok' },
+  REJECTED: { label: 'Không được duyệt', tone: 'risk' },
+};
+
+function accountChoices(options: CarrierAccountOption[]) {
+  const labels = options.map((o) => `${CARRIER_LABEL[o.carrier_code]} · ${o.alias}`);
+  const seen = new Map<string, number>();
+  return options.map((option, index) => {
+    const label = labels[index];
+    const n = (seen.get(label) ?? 0) + 1;
+    seen.set(label, n);
+    return {
+      id: option.id,
+      label:
+        labels.indexOf(label) === labels.lastIndexOf(label) ? label : `${label} (tài khoản ${n})`,
+    };
+  });
+}
+
+/** Only translate recognized validation paths; never echo field names supplied by the server. */
+function validationFieldLabel(path: string): string | null {
+  const labels = new Map([
+    ['carrier_account_id', 'Tài khoản hãng'],
+    ['service_code', 'Mã dịch vụ'],
+    ['effective_from', 'Ngày bắt đầu hiệu lực'],
+    ['effective_to', 'Ngày kết thúc hiệu lực'],
+    ['source_reference', 'Nguồn hợp đồng'],
+    ['weight_rounding_step_g', 'Bước làm tròn khối lượng'],
+    ['volumetric_divisor', 'Hệ số quy đổi thể tích'],
+    ['vat_rate_bps', 'Thuế suất VAT'],
+    ['prices_include_vat', 'Giá cước đã bao gồm VAT'],
+    ['vat_rounding', 'Quy tắc làm tròn VAT'],
+  ]);
+  if (labels.has(path)) return labels.get(path) ?? null;
+  if (/^zones(?:\[\d+\]\.zone)?$/.test(path)) return 'Vùng cước';
+  if (/^zones\[\d+\]\.brackets(?:\[\d+\](?:\.(?:up_to_g|fee_vnd))?)?$/.test(path))
+    return 'Nấc khối lượng và tiền cước';
+  if (/^zones\[\d+\]\.extra_step(?:\.(?:step_g|fee_vnd))?$/.test(path))
+    return 'Nấc phụ phí vượt cân';
+  return null;
+}
 
 function makeInitialZone(id: string, zone: RateZoneCode): ZoneDraft {
   return {
@@ -58,137 +114,202 @@ function makeInitialDraft(): RateVersionDraft {
 function StructuredRulesReadView({
   version,
   correlationId,
+  accountName,
 }: {
   version: StructuredRateVersion;
   correlationId: string | null;
+  accountName?: string;
 }) {
+  const [copy, setCopy] = useState<'idle' | 'done' | 'failed'>('idle');
+  const brackets = version.zones.reduce((sum, zone) => sum + zone.brackets.length, 0);
+  const vat = `${(version.vat_rate_bps / 100).toLocaleString('vi-VN')}%`;
+  const effective = `${version.effective_from} → ${version.effective_to ?? 'Không thời hạn'}`;
+  const copyReference = async () => {
+    try {
+      await navigator.clipboard.writeText(version.id);
+      setCopy('done');
+    } catch {
+      setCopy('failed');
+    }
+  };
+
   return (
-    <section
-      data-testid="rate-version-read-result"
-      aria-label="Chi tiết quy tắc biểu giá đã lưu"
-      className="modern-card space-y-4 p-5"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="space-y-1">
-          <h2 className="flex items-center gap-2 text-lg font-semibold">
-            <CheckCircle2 aria-hidden="true" className="h-5 w-5 text-(--status-ok-text)" />
-            <code className="font-mono">{version.service_code}</code> · Phiên bản {version.version}{' '}
-            ({version.status})
-          </h2>
-          <p className="text-xs text-(--text-secondary)">
-            Mã phiên bản: <code className="font-mono">{version.id}</code>
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Link
-            href={`/reconciliation/rates/versions?id=${encodeURIComponent(version.id)}`}
-            className={`btn-secondary ${BUTTON}`}
-          >
-            Mở tab phê duyệt
-          </Link>
-          <Link
-            href={`/reconciliation/rates/simulator?id=${encodeURIComponent(version.id)}`}
-            className={`btn-secondary ${BUTTON}`}
-          >
-            Mở giả lập tính cước
-          </Link>
-        </div>
+    <div className="space-y-3">
+      <div className="grid min-w-0 gap-3 sm:grid-cols-3">
+        <StatCard
+          label="Vùng cước"
+          value={version.zones.length}
+          tone={version.zones.length ? 'brand' : 'neutral'}
+        />
+        <StatCard label="Nấc khối lượng" value={brackets} tone={brackets ? 'info' : 'neutral'} />
+        <StatCard
+          label="Thuế suất VAT"
+          value={vat}
+          tone={version.vat_rate_bps ? 'info' : 'neutral'}
+          hint={version.prices_include_vat ? 'Giá đã gồm VAT' : 'Giá chưa gồm VAT'}
+        />
       </div>
+      <SectionCard title="Chi tiết quy tắc biểu giá đã lưu" testId="rate-version-read-result">
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-semibold">Phiên bản {version.version}</span>
+            <StatusBadge {...STATUS[version.status]} />
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href={`/reconciliation/rates/versions?id=${encodeURIComponent(version.id)}`}
+              className={`btn-secondary ${BUTTON}`}
+            >
+              Mở tab phê duyệt
+            </Link>
+            <Link
+              href={`/reconciliation/rates/simulator?id=${encodeURIComponent(version.id)}`}
+              className={`btn-secondary ${BUTTON}`}
+            >
+              Mở giả lập tính cước
+            </Link>
+            <button
+              type="button"
+              className={`btn-secondary ${BUTTON}`}
+              onClick={() => void copyReference()}
+            >
+              <Copy aria-hidden="true" size={16} />
+              Sao chép mã phiên bản
+            </button>
+            {copy !== 'idle' && (
+              <span role="status" className="text-sm text-(--text-secondary)">
+                {copy === 'done'
+                  ? 'Đã sao chép mã phiên bản.'
+                  : 'Chưa sao chép được. Bạn có thể mở tab phê duyệt để tìm phiên bản.'}
+              </span>
+            )}
+          </div>
+          <dl className="grid min-w-0 gap-3 text-sm sm:grid-cols-2">
+            <div className="min-w-0">
+              <dt className="text-xs text-(--text-secondary)">Tài khoản hãng</dt>
+              <dd className="clamp-2 break-words" title={accountName}>
+                {accountName ?? 'Chưa có tên tài khoản'}
+              </dd>
+            </div>
+            <div className="min-w-0">
+              <dt className="text-xs text-(--text-secondary)">Dịch vụ</dt>
+              <dd>
+                {version.service_code === 'STANDARD' ? (
+                  'Tiêu chuẩn'
+                ) : (
+                  <code
+                    className="block truncate text-xs text-(--text-muted)"
+                    title={version.service_code}
+                  >
+                    {version.service_code}
+                  </code>
+                )}
+              </dd>
+            </div>
+            <div className="min-w-0">
+              <dt className="text-xs text-(--text-secondary)">Hiệu lực</dt>
+              <dd className="clamp-2 tabular-nums" title={effective}>
+                {effective}
+              </dd>
+            </div>
+            <div className="min-w-0">
+              <dt className="text-xs text-(--text-secondary)">Làm tròn khối lượng / Quy đổi</dt>
+              <dd className="tabular-nums">
+                {version.weight_rounding_step_g} g ·{' '}
+                {version.volumetric_divisor
+                  ? `chia ${version.volumetric_divisor}`
+                  : 'chỉ tính cân thực'}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs text-(--text-secondary)">Quy tắc làm tròn VAT</dt>
+              <dd>{VAT_ROUNDING_LABELS[version.vat_rounding]}</dd>
+            </div>
+            <div className="min-w-0">
+              <dt className="text-xs text-(--text-secondary)">Nguồn hợp đồng / điều khoản</dt>
+              <dd className="clamp-2 wrap-anywhere" title={version.source_reference}>
+                {version.source_reference}
+              </dd>
+            </div>
+          </dl>
 
-      <dl className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
-        <div>
-          <dt className="text-xs text-(--text-secondary)">Tài khoản hãng</dt>
-          <dd className="font-mono text-xs break-all">{version.carrier_account_id}</dd>
-        </div>
-        <div>
-          <dt className="text-xs text-(--text-secondary)">Hiệu lực</dt>
-          <dd className="tabular-nums">
-            {version.effective_from} → {version.effective_to ?? 'Không thời hạn'}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-xs text-(--text-secondary)">Làm tròn khối lượng / Quy đổi</dt>
-          <dd className="tabular-nums">
-            {version.weight_rounding_step_g} g ·{' '}
-            {version.volumetric_divisor
-              ? `chia ${version.volumetric_divisor}`
-              : 'chỉ tính cân thực'}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-xs text-(--text-secondary)">Thuế VAT</dt>
-          <dd className="tabular-nums">
-            {(version.vat_rate_bps / 100).toFixed(2)}% (
-            {version.prices_include_vat ? 'đã gồm VAT' : 'chưa gồm VAT'}, {version.vat_rounding})
-          </dd>
-        </div>
-        <div className="sm:col-span-2 lg:col-span-4">
-          <dt className="text-xs text-(--text-secondary)">Nguồn hợp đồng / điều khoản</dt>
-          <dd className="break-words">{version.source_reference}</dd>
-        </div>
-      </dl>
-
-      <div className="space-y-4">
-        {version.zones.map((zone) => {
-          let previous = 0;
-          return (
+          {version.zones.map((zone) => (
             <div
               key={zone.zone}
               data-testid={`rate-zone-summary-${zone.zone}`}
-              className="space-y-2 rounded-md border border-(--border-subtle) p-4"
+              className="space-y-2 border-t border-(--border-subtle) pt-3"
             >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="font-semibold">{ZONE_LABELS[zone.zone]}</h3>
-                <span className="text-xs text-(--text-secondary)">
-                  {zone.extra_step
-                    ? `Nấc vượt: +${formatVnd(zone.extra_step.fee_vnd)} mỗi ${zone.extra_step.step_g} g`
-                    : 'Không có nấc vượt (vượt mức cuối sẽ báo thiếu dữ liệu theo BR-RATE-02)'}
-                </span>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
-                  <caption className="sr-only">
-                    Bảng nấc cước theo khối lượng cho vùng {ZONE_LABELS[zone.zone]}
-                  </caption>
-                  <thead className="text-xs text-(--text-secondary)">
-                    <tr>
-                      <th scope="col" className="px-3 py-1.5 font-medium">
-                        Nấc
-                      </th>
-                      <th scope="col" className="px-3 py-1.5 font-medium">
-                        Khoảng khối lượng (g)
-                      </th>
-                      <th scope="col" className="px-3 py-1.5 font-medium">
-                        Cước gốc (VND)
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {zone.brackets.map((bracket, index) => {
-                      const fromG = previous;
-                      previous = bracket.up_to_g;
-                      return (
-                        <tr key={bracket.up_to_g} className="border-t border-(--border-subtle)">
-                          <td className="px-3 py-1.5 tabular-nums">{index + 1}</td>
-                          <td className="px-3 py-1.5 tabular-nums">
-                            Trên {fromG} g đến {bracket.up_to_g} g
-                          </td>
-                          <td className="px-3 py-1.5 font-medium tabular-nums">
-                            {formatVnd(bracket.fee_vnd)}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+              <h3 className="font-semibold">{ZONE_LABELS[zone.zone]}</h3>
+              <p className="text-xs text-(--text-secondary)">
+                {zone.extra_step
+                  ? `Nấc vượt: +${formatVnd(zone.extra_step.fee_vnd)} mỗi ${zone.extra_step.step_g} g`
+                  : 'Không có nấc vượt. Hệ thống báo thiếu dữ liệu nếu khối lượng vượt mức cuối.'}
+              </p>
+              <table
+                role="table"
+                className="block w-full text-left text-sm md:table md:table-fixed"
+              >
+                <caption className="sr-only">
+                  Bảng nấc cước theo khối lượng cho vùng {ZONE_LABELS[zone.zone]}
+                </caption>
+                <thead role="rowgroup" className="text-xs text-(--text-secondary) max-md:sr-only">
+                  <tr role="row">
+                    <th role="columnheader" scope="col" className="px-3 py-2 font-medium">
+                      Nấc
+                    </th>
+                    <th role="columnheader" scope="col" className="px-3 py-2 font-medium">
+                      Khoảng khối lượng (g)
+                    </th>
+                    <th
+                      role="columnheader"
+                      scope="col"
+                      className="px-3 py-2 text-right font-medium"
+                    >
+                      Cước gốc (VND)
+                    </th>
+                  </tr>
+                </thead>
+                <tbody role="rowgroup" className="block space-y-2 md:table-row-group md:space-y-0">
+                  {zone.brackets.map((bracket, index) => {
+                    const from = zone.brackets[index - 1]?.up_to_g ?? 0;
+                    const range = `Trên ${from} g đến ${bracket.up_to_g} g`;
+                    const fee = formatVnd(bracket.fee_vnd);
+                    return (
+                      <tr
+                        role="row"
+                        key={bracket.up_to_g}
+                        className="block rounded-lg border border-(--border-subtle) md:table-row md:rounded-none md:border-x-0 md:border-b-0"
+                      >
+                        <RateCell label="Nấc" value={String(index + 1)} />
+                        <RateCell label="Khoảng khối lượng (g)" value={range} />
+                        <RateCell label="Cước gốc (VND)" value={fee} money />
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
-          );
-        })}
-      </div>
+          ))}
+          <CorrelationId disclosure value={correlationId} />
+        </div>
+      </SectionCard>
+    </div>
+  );
+}
 
-      <CorrelationId value={correlationId} />
-    </section>
+function RateCell({ label, value, money }: { label: string; value: string; money?: boolean }) {
+  return (
+    <td
+      role="cell"
+      className={`min-w-0 px-3 py-2 tabular-nums max-md:grid max-md:grid-cols-2 max-md:gap-2 ${money ? 'text-right font-medium' : ''}`}
+    >
+      <span aria-hidden="true" className="text-left text-xs text-(--text-secondary) md:hidden">
+        {label}
+      </span>
+      <span className="block truncate max-md:text-right" title={value}>
+        {value}
+      </span>
+    </td>
   );
 }
 
@@ -199,6 +320,7 @@ function RateVersionAuthorContent({
   token: string;
   onSessionInvalid: SessionInvalid;
 }) {
+  const accountOptions = useCarrierAccountOptions(token, undefined, accountChoices);
   const [draft, setDraft] = useState<RateVersionDraft>(makeInitialDraft);
   const [nextSeq, setNextSeq] = useState(2);
   const [validationErrors, setValidationErrors] = useState<string[]>([]);
@@ -335,7 +457,8 @@ function RateVersionAuthorContent({
           return;
         }
         if (res.kind === 'validation') {
-          const suffix = res.fields.length ? ` (${res.fields.join(', ')})` : '';
+          const labels = [...new Set(res.fields.map(validationFieldLabel).filter(Boolean))];
+          const suffix = labels.length ? ` (${labels.join(', ')})` : '';
           setErrorBanner({
             message: `Máy chủ từ chối dữ liệu biểu giá chưa hợp lệ${suffix}. Không có bản nháp nào được tạo.`,
             correlationId: res.correlationId,
@@ -410,21 +533,38 @@ function RateVersionAuthorContent({
 
   if (forbiddenCorr !== undefined) {
     return (
-      <ForbiddenPanel
-        message="Vai trò của bạn cần quyền reconciliation:author_rate_policy hoặc reconciliation:view_contract_rates trong phiên làm việc của cửa hàng."
-        correlationId={forbiddenCorr}
-        links={[{ href: '/reconciliation/rates/versions', label: 'Về quản lý phiên bản biểu giá' }]}
-      />
+      <SectionCard>
+        <EmptyState
+          variant="plain"
+          kind="forbidden"
+          title="Bạn không có quyền xem nội dung này (403)"
+          description="Bạn cần quyền soạn biểu giá hoặc quyền xem biểu giá hợp đồng trong cửa hàng này."
+          testId="state-forbidden"
+          action={
+            <Link href="/reconciliation/rates/versions" className="btn-secondary">
+              Về quản lý phiên bản biểu giá
+            </Link>
+          }
+        />
+        <CorrelationId disclosure value={forbiddenCorr} />
+      </SectionCard>
     );
   }
 
   return (
     <div className="space-y-6">
-      <section aria-label="Tra cứu bảng nấc cước theo mã phiên bản" className="modern-card p-5">
-        <form onSubmit={handleLookup} className="flex flex-wrap items-end gap-3">
-          <div className="min-w-64 flex-1 space-y-1">
+      <SectionCard title="Tra cứu bảng nấc cước theo mã phiên bản">
+        <FilterBar
+          label="Tra cứu quy tắc biểu giá"
+          idPrefix="rate-version-lookup"
+          fields={[]}
+          onChange={() => {}}
+          onClear={() => setLookupId('')}
+          onSubmit={handleLookup}
+        >
+          <div className="min-w-0 flex-1 basis-56 space-y-1">
             <label htmlFor="rate-lookup-id" className="block text-xs font-medium">
-              Xem nhanh bảng nấc cước của phiên bản đã tạo (UUID)
+              Mã phiên bản biểu giá
             </label>
             <input
               ref={lookupRef}
@@ -437,8 +577,8 @@ function RateVersionAuthorContent({
                 setLookupId(e.target.value);
                 setLookupInvalid(false);
               }}
-              placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
-              className="w-full rounded-md border border-(--border-subtle) bg-(--bg-surface) px-3 py-2 font-mono text-sm"
+              placeholder="Dán mã phiên bản đã sao chép"
+              className={`${INPUT} font-mono`}
             />
           </div>
           <button
@@ -450,40 +590,42 @@ function RateVersionAuthorContent({
             <Search aria-hidden="true" className="h-4 w-4" />
             {lookingUp ? 'Đang tải…' : 'Xem quy tắc'}
           </button>
-        </form>
-      </section>
+        </FilterBar>
+      </SectionCard>
 
       {errorBanner && (
-        <section
-          id="rate-author-error"
-          role="alert"
-          data-testid="rate-author-error"
-          className="modern-card space-y-2 border-(--status-risk-text) p-4 text-sm"
-        >
-          <p className="flex items-center gap-2 font-semibold">
-            <AlertTriangle aria-hidden="true" className="h-4 w-4 text-(--status-risk-text)" />
-            {errorBanner.message}
-          </p>
-          <CorrelationId value={errorBanner.correlationId} />
-        </section>
+        <div id="rate-author-error">
+          <SectionCard>
+            <EmptyState
+              kind="error"
+              variant="plain"
+              title={errorBanner.message}
+              testId="rate-author-error"
+            />
+            <CorrelationId disclosure value={errorBanner.correlationId} />
+          </SectionCard>
+        </div>
       )}
 
       {result && (
-        <StructuredRulesReadView version={result.version} correlationId={result.correlationId} />
+        <StructuredRulesReadView
+          key={result.version.id}
+          version={result.version}
+          correlationId={result.correlationId}
+          accountName={
+            accountOptions.kind === 'ok'
+              ? accountOptions.options.find(
+                  (option) => option.id === result.version.carrier_account_id.toLowerCase()
+                )?.label
+              : undefined
+          }
+        />
       )}
 
-      <section aria-label="Soạn phiên bản biểu giá nháp mới" className="modern-card space-y-5 p-5">
-        <header className="space-y-1">
-          <h2 className="flex items-center gap-2 text-lg font-semibold">
-            <FilePlus2 aria-hidden="true" className="h-5 w-5" />
-            Tạo phiên bản biểu giá hợp đồng nháp (DRAFT)
-          </h2>
-          <p className="text-sm text-(--text-secondary)">
-            Bản nháp chỉ dùng để rà soát và gửi duyệt; mọi giá trị tiền tệ và khối lượng đều là số
-            nguyên (VND, gram).
-          </p>
-        </header>
-
+      <SectionCard
+        title="Tạo bản nháp biểu giá hợp đồng"
+        description="Bản nháp chỉ dùng để rà soát và gửi duyệt; nhập tiền bằng đồng và khối lượng bằng gram, dưới dạng số nguyên."
+      >
         <form
           onSubmit={handleSubmit}
           onChange={(e) => {
@@ -497,8 +639,26 @@ function RateVersionAuthorContent({
               <label htmlFor="rate-carrier-account" className="block text-xs font-medium">
                 Tài khoản hãng
               </label>
-              <CarrierAccountPicker
-                token={token}
+              <CarrierAccountField
+                state={
+                  accountOptions.kind === 'ok'
+                    ? {
+                        ...accountOptions,
+                        options:
+                          draft.carrier_account_id &&
+                          !accountOptions.options.some(
+                            (option) => option.id === draft.carrier_account_id
+                          )
+                            ? [
+                                ...accountOptions.options,
+                                { id: draft.carrier_account_id, label: 'Tài khoản đã nhập' },
+                              ]
+                            : accountOptions.options,
+                      }
+                    : accountOptions.kind === 'loading'
+                      ? accountOptions
+                      : { ...accountOptions, correlationId: null }
+                }
                 invalid={invalidFields.has('rate-carrier-account')}
                 describedBy={
                   invalidFields.has('rate-carrier-account') ? 'rate-validation-errors' : undefined
@@ -506,9 +666,12 @@ function RateVersionAuthorContent({
                 id="rate-carrier-account"
                 value={draft.carrier_account_id}
                 onChange={(value) => setDraft((prev) => ({ ...prev, carrier_account_id: value }))}
-                placeholder="11111111-1111-4111-8111-111111111111"
-                className="w-full rounded-md border border-(--border-subtle) bg-(--bg-surface) px-3 py-2 text-sm"
+                placeholder="Nhập mã tài khoản hãng"
+                className={INPUT}
               />
+              {accountOptions.kind !== 'ok' && accountOptions.kind !== 'loading' && (
+                <CorrelationId disclosure value={accountOptions.correlationId} />
+              )}
             </div>
 
             <div className="space-y-1">
@@ -521,8 +684,8 @@ function RateVersionAuthorContent({
                 type="text"
                 value={draft.service_code}
                 onChange={(e) => setDraft((prev) => ({ ...prev, service_code: e.target.value }))}
-                placeholder="STANDARD"
-                className="w-full rounded-md border border-(--border-subtle) bg-(--bg-surface) px-3 py-2 font-mono text-sm"
+                placeholder="Nhập mã dịch vụ theo hợp đồng"
+                className={`${INPUT} font-mono`}
               />
             </div>
 
@@ -537,7 +700,7 @@ function RateVersionAuthorContent({
                 value={draft.effective_from}
                 onChange={(e) => setDraft((prev) => ({ ...prev, effective_from: e.target.value }))}
                 placeholder="2026-12-06"
-                className="w-full rounded-md border border-(--border-subtle) bg-(--bg-surface) px-3 py-2 text-sm tabular-nums"
+                className={`${INPUT} tabular-nums`}
               />
             </div>
 
@@ -552,7 +715,7 @@ function RateVersionAuthorContent({
                 value={draft.effective_to}
                 onChange={(e) => setDraft((prev) => ({ ...prev, effective_to: e.target.value }))}
                 placeholder="Để trống nếu không thời hạn"
-                className="w-full rounded-md border border-(--border-subtle) bg-(--bg-surface) px-3 py-2 text-sm tabular-nums"
+                className={`${INPUT} tabular-nums`}
               />
             </div>
 
@@ -569,7 +732,7 @@ function RateVersionAuthorContent({
                 onChange={(e) =>
                   setDraft((prev) => ({ ...prev, weight_rounding_step_g: e.target.value }))
                 }
-                className="w-full rounded-md border border-(--border-subtle) bg-(--bg-surface) px-3 py-2 text-sm tabular-nums"
+                className={`${INPUT} tabular-nums`}
               />
             </div>
 
@@ -587,7 +750,7 @@ function RateVersionAuthorContent({
                   setDraft((prev) => ({ ...prev, volumetric_divisor: e.target.value }))
                 }
                 placeholder="5000 hoặc bỏ trống"
-                className="w-full rounded-md border border-(--border-subtle) bg-(--bg-surface) px-3 py-2 text-sm tabular-nums"
+                className={`${INPUT} tabular-nums`}
               />
             </div>
 
@@ -602,7 +765,7 @@ function RateVersionAuthorContent({
                 inputMode="numeric"
                 value={draft.vat_rate_bps}
                 onChange={(e) => setDraft((prev) => ({ ...prev, vat_rate_bps: e.target.value }))}
-                className="w-full rounded-md border border-(--border-subtle) bg-(--bg-surface) px-3 py-2 text-sm tabular-nums"
+                className={`${INPUT} tabular-nums`}
               />
             </div>
 
@@ -619,7 +782,7 @@ function RateVersionAuthorContent({
                     vat_rounding: e.target.value as VatRoundingMode,
                   }))
                 }
-                className="w-full rounded-md border border-(--border-subtle) bg-(--bg-surface) px-3 py-2 text-sm"
+                className={INPUT}
               >
                 {VAT_ROUNDING_MODES.map((mode) => (
                   <option key={mode} value={mode}>
@@ -654,7 +817,7 @@ function RateVersionAuthorContent({
               value={draft.source_reference}
               onChange={(e) => setDraft((prev) => ({ ...prev, source_reference: e.target.value }))}
               placeholder="Ví dụ: Phụ lục 01 HĐ GHN-2026 trang 3"
-              className="w-full rounded-md border border-(--border-subtle) bg-(--bg-surface) px-3 py-2 text-sm"
+              className={INPUT}
             />
           </div>
 
@@ -677,13 +840,13 @@ function RateVersionAuthorContent({
               <fieldset
                 key={zone.id}
                 data-testid={`rate-zone-editor-${zoneIndex}`}
-                className="space-y-3 rounded-md border border-(--border-subtle) p-4"
+                className="min-w-0 space-y-3 border-t border-(--border-subtle) pt-3"
               >
                 <legend className="px-1 text-sm font-semibold">
                   Vùng {zoneIndex + 1}: {ZONE_LABELS[zone.zone]}
                 </legend>
                 <div className="flex flex-wrap items-end justify-between gap-3">
-                  <div className="min-w-56 space-y-1">
+                  <div className="min-w-0 flex-1 basis-56 space-y-1">
                     <label htmlFor={`zone-select-${zone.id}`} className="block text-xs font-medium">
                       Chọn vùng tuyến
                     </label>
@@ -697,7 +860,7 @@ function RateVersionAuthorContent({
                           zone: e.target.value as RateZoneCode,
                         }))
                       }
-                      className="w-full rounded-md border border-(--border-subtle) bg-(--bg-surface) px-3 py-2 text-sm"
+                      className={INPUT}
                     >
                       {RATE_ZONES.map((code) => (
                         <option key={code} value={code}>
@@ -720,12 +883,13 @@ function RateVersionAuthorContent({
                     {draft.zones.length > 1 && (
                       <button
                         type="button"
-                        className={`btn-secondary ${BUTTON}`}
+                        className="btn-secondary size-11 justify-center p-0!"
+                        aria-label="Xóa vùng"
+                        title="Xóa vùng"
                         disabled={submitting}
                         onClick={() => removeZone(zone.id)}
                       >
                         <Trash2 aria-hidden="true" className="h-4 w-4" />
-                        Xóa vùng
                       </button>
                     )}
                   </div>
@@ -733,7 +897,10 @@ function RateVersionAuthorContent({
 
                 <div className="space-y-2">
                   {zone.brackets.map((bracket, bracketIndex) => (
-                    <div key={bracket.id} className="grid items-end gap-2 sm:grid-cols-3">
+                    <div
+                      key={bracket.id}
+                      className="grid min-w-0 items-end gap-2 border-b border-(--border-subtle) pb-3 sm:grid-cols-3"
+                    >
                       <div className="space-y-1">
                         <label
                           htmlFor={`bracket-weight-${bracket.id}`}
@@ -755,7 +922,7 @@ function RateVersionAuthorContent({
                               ),
                             }))
                           }
-                          className="w-full rounded-md border border-(--border-subtle) bg-(--bg-surface) px-3 py-2 text-sm tabular-nums"
+                          className={`${INPUT} tabular-nums`}
                         />
                       </div>
                       <div className="space-y-1">
@@ -779,17 +946,18 @@ function RateVersionAuthorContent({
                               ),
                             }))
                           }
-                          className="w-full rounded-md border border-(--border-subtle) bg-(--bg-surface) px-3 py-2 text-sm tabular-nums"
+                          className={`${INPUT} text-right tabular-nums`}
                         />
                       </div>
                       <button
                         type="button"
-                        className={`btn-secondary ${BUTTON}`}
+                        className="btn-secondary size-11 justify-center p-0!"
+                        aria-label="Xóa nấc"
+                        title="Xóa nấc"
                         disabled={submitting || zone.brackets.length <= 1}
                         onClick={() => removeBracket(zone.id, bracket.id)}
                       >
                         <Trash2 aria-hidden="true" className="h-4 w-4" />
-                        Xóa nấc
                       </button>
                     </div>
                   ))}
@@ -824,7 +992,7 @@ function RateVersionAuthorContent({
                           onChange={(e) =>
                             updateZone(zone.id, (z) => ({ ...z, extraStepG: e.target.value }))
                           }
-                          className="w-full rounded-md border border-(--border-subtle) bg-(--bg-surface) px-3 py-2 text-sm tabular-nums"
+                          className={`${INPUT} tabular-nums`}
                         />
                       </div>
                       <div className="space-y-1">
@@ -843,7 +1011,7 @@ function RateVersionAuthorContent({
                           onChange={(e) =>
                             updateZone(zone.id, (z) => ({ ...z, extraFeeVnd: e.target.value }))
                           }
-                          className="w-full rounded-md border border-(--border-subtle) bg-(--bg-surface) px-3 py-2 text-sm tabular-nums"
+                          className={`${INPUT} text-right tabular-nums`}
                         />
                       </div>
                     </div>
@@ -883,7 +1051,7 @@ function RateVersionAuthorContent({
             </Link>
           </div>
         </form>
-      </section>
+      </SectionCard>
     </div>
   );
 }
@@ -892,6 +1060,8 @@ export function RateVersionAuthorPanel() {
   return (
     <SessionScreen
       title="Soạn biểu giá hợp đồng có cấu trúc"
+      headerIcon={FilePlus2}
+      discloseReference
       intro="Khai báo bảng cước gốc theo tài khoản hãng, dịch vụ, vùng tuyến, nấc khối lượng, quy đổi thể tích và quy tắc VAT."
     >
       {(token, onSessionInvalid) => (

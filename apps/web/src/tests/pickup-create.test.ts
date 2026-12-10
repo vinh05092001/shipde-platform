@@ -195,8 +195,8 @@ test('AC-15: refused shipments are named by submitted index with fixed text, nev
   assert.ok(error instanceof CreateError && error.kind === 'not_allowed');
   const lines = refusalLines(error.refusals, INPUT.ids);
   assert.deepEqual(lines, [
-    `Vận đơn ${S2}: đã có yêu cầu lấy hàng đang mở.`,
-    `Vận đơn ${S1}: không còn chờ lấy hàng.`,
+    'Vận đơn số 2: đã có yêu cầu lấy hàng đang mở.',
+    'Vận đơn số 1: không còn chờ lấy hàng.',
   ]);
   assert.ok(!lines.join(' ').includes('secret'));
   const mixed = refusalLines(

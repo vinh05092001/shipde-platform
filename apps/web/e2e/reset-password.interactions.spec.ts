@@ -40,11 +40,16 @@ test.beforeAll(async () => {
         import { createRoot } from 'react-dom/client';
         import { AuthProvider } from './src/context/AuthContext';
         import { ResetPasswordView } from './src/components/auth/ResetPasswordView';
+        import { ForgotPasswordView } from './src/components/auth/ForgotPasswordView';
         window.returnedToLogin = false;
         window.pushedPaths = [];
         createRoot(document.getElementById('root')).render(
           <AuthProvider>
-            <ResetPasswordView onBackToLogin={() => { window.returnedToLogin = true; }} />
+            {window.location.pathname === '/forgot-password' ? (
+              <ForgotPasswordView onBackToLogin={() => { window.returnedToLogin = true; }} />
+            ) : (
+              <ResetPasswordView onBackToLogin={() => { window.returnedToLogin = true; }} />
+            )}
           </AuthProvider>
         );`,
       resolveDir: resolve(process.cwd()),
@@ -340,4 +345,47 @@ test('expired server response on submit transitions from valid form to TOKEN_EXP
   await expect(newPasswordInput).toHaveCount(0);
   await expect(page.locator('body')).not.toContainText(token);
   await expectNoAxeViolations(page, 'expired-submit-state');
+});
+
+test('recovery request on mobile keeps the neutral success and signed-out navigation', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const requests: unknown[] = [];
+  await page.route(`${ORIGIN}/forgot-password`, (route) =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: `<!doctype html><html lang="vi"><head><meta name="viewport" content="width=device-width, initial-scale=1"><title>Quên mật khẩu</title><style>${css}</style></head><body><div id="root"></div></body></html>`,
+    })
+  );
+  await page.route(`${ORIGIN}/auth/forgot-password`, async (route) => {
+    requests.push(route.request().postDataJSON());
+    await json(route, 200, { data: { channel: 'email' } });
+  });
+  await page.goto(`${ORIGIN}/forgot-password`);
+  await page.addScriptTag({ content: script });
+
+  const main = page.getByRole('main');
+  await expect(main.getByRole('heading', { level: 1, name: 'Quên mật khẩu' })).toBeVisible();
+  await expect(main.getByRole('heading', { level: 1 })).toHaveCount(1);
+  const identifier = main.getByRole('textbox', { name: 'Email hoặc SĐT' });
+  const submit = main.getByRole('button', { name: 'Gửi liên kết', exact: true });
+  await submit.press('Enter');
+  await expect(identifier).toBeFocused();
+  await expect(identifier).toHaveAttribute('aria-invalid', 'true');
+  expect(requests).toEqual([]);
+
+  await identifier.fill('account@example.test');
+  await submit.press('Enter');
+  await expect(main.getByRole('heading', { level: 1, name: 'Đã gửi liên kết' })).toBeVisible();
+  await expect(main.getByRole('status')).toContainText(
+    'Nếu tài khoản tồn tại, liên kết đã gửi qua email.'
+  );
+  expect(requests).toEqual([{ identifier: 'account@example.test' }]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await expectNoAxeViolations(page, 'forgot-password success');
+  await main.getByRole('button', { name: 'Quay lại đăng nhập', exact: true }).press('Enter');
+  expect(
+    await page.evaluate(() => (window as unknown as { returnedToLogin: boolean }).returnedToLogin)
+  ).toBe(true);
 });

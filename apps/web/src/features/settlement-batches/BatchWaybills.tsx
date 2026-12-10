@@ -2,7 +2,19 @@
 
 import React from 'react';
 import type { SettlementBatchWaybill, SettlementBatchWaybillTotals } from '@shipde/contracts';
-import { Money } from '@/components/ui/OperationalComponents';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { StatCard } from '@/components/ui/StatCard';
+import { StatusBadge } from '@/components/ui/StatusBadge';
+import {
+  BatchCell,
+  BatchMoney,
+  bodyClass,
+  headClass,
+  headerClass,
+  moneyHeaderClass,
+  rowClass,
+  tableClass,
+} from './BatchCells';
 import { CONTROL_BADGE, COUNT_BADGE } from './labels';
 
 /** A3 whole-batch totals with the amount flag and the waybill count flag, side by side (D16, D20). */
@@ -12,37 +24,34 @@ export function WaybillTotals({ totals }: { totals: SettlementBatchWaybillTotals
   return (
     <div className="space-y-2 text-sm">
       <div className="flex flex-wrap gap-2">
-        <span data-testid="control-status" className={`rounded px-2 py-0.5 ${control.className}`}>
-          {control.label}
-        </span>
-        <span data-testid="count-status" className={`rounded px-2 py-0.5 ${count.className}`}>
-          {count.label}
-        </span>
+        <StatusBadge {...control} testId="control-status" />
+        <StatusBadge {...count} testId="count-status" />
       </div>
-      <dl className="grid gap-2 sm:grid-cols-3">
-        <div>
-          <dt className="text-(--text-secondary)">Số vận đơn trong lô</dt>
-          <dd className="font-semibold tabular-nums">
-            {totals.line_count}
-            {totals.carrier_reported_waybill_count !== null &&
-              ` / hãng khai ${totals.carrier_reported_waybill_count}`}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-(--text-secondary)">COD − phí = thực nhận</dt>
-          <dd>
-            <Money amount={totals.cod_vnd} /> − <Money amount={totals.fee_total_vnd} /> ={' '}
-            <Money amount={totals.net_vnd} />
-          </dd>
-        </div>
-        <div>
-          <dt className="text-(--text-secondary)">So với số tiền lô</dt>
-          <dd data-testid="difference">
-            <Money amount={totals.carrier_reported_amount_vnd} /> · chênh lệch{' '}
-            <Money amount={totals.difference_vnd} showSign />
-          </dd>
-        </div>
-      </dl>
+      <div className="grid min-w-0 gap-2 sm:grid-cols-3">
+        <StatCard
+          label="Số vận đơn trong lô"
+          value={totals.line_count}
+          tone={totals.line_count === 0 ? 'neutral' : 'info'}
+          hint={
+            totals.carrier_reported_waybill_count === null
+              ? undefined
+              : `Hãng khai ${totals.carrier_reported_waybill_count}`
+          }
+        />
+        <StatCard
+          label="Thực nhận"
+          value={<BatchMoney amount={totals.net_vnd} />}
+          tone={totals.net_vnd === 0 ? 'neutral' : totals.net_vnd < 0 ? 'risk' : 'ok'}
+          hint={`COD ${totals.cod_vnd.toLocaleString('vi-VN')} đ − Phí ${totals.fee_total_vnd.toLocaleString('vi-VN')} đ`}
+        />
+        <StatCard
+          label="Chênh lệch so với số tiền lô"
+          value={<BatchMoney amount={totals.difference_vnd} showSign />}
+          valueTestId="difference"
+          tone={totals.difference_vnd === 0 ? 'neutral' : 'risk'}
+          hint={`Lô ${totals.carrier_reported_amount_vnd.toLocaleString('vi-VN')} đ`}
+        />
+      </div>
     </div>
   );
 }
@@ -51,47 +60,55 @@ export function WaybillTotals({ totals }: { totals: SettlementBatchWaybillTotals
 export function WaybillTable({ lines }: { lines: SettlementBatchWaybill[] }) {
   if (lines.length === 0)
     return (
-      <p data-testid="waybills-empty" className="text-sm text-(--text-secondary)">
-        Lô này chưa có vận đơn nào từ bảng kê hãng.
-      </p>
+      <EmptyState
+        title="Lô này chưa có vận đơn nào từ bảng kê hãng."
+        variant="plain"
+        testId="waybills-empty"
+      />
     );
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-sm">
-        <caption className="sr-only">Vận đơn trong lô</caption>
-        <thead>
-          <tr className="text-left">
-            <th scope="col">Dòng bảng kê</th>
-            <th scope="col">Mã vận đơn</th>
-            <th scope="col" className="text-right">
-              COD
-            </th>
-            <th scope="col" className="text-right">
-              Phí
-            </th>
-            <th scope="col" className="text-right">
-              Thực nhận
-            </th>
+    <table role="table" className={tableClass}>
+      <caption className="sr-only">Vận đơn trong lô</caption>
+      <thead role="rowgroup" className={headClass}>
+        <tr role="row">
+          <th role="columnheader" scope="col" className={headerClass}>
+            Dòng bảng kê
+          </th>
+          <th role="columnheader" scope="col" className={headerClass}>
+            Mã vận đơn
+          </th>
+          <th role="columnheader" scope="col" className={moneyHeaderClass}>
+            COD
+          </th>
+          <th role="columnheader" scope="col" className={moneyHeaderClass}>
+            Phí
+          </th>
+          <th role="columnheader" scope="col" className={moneyHeaderClass}>
+            Thực nhận
+          </th>
+        </tr>
+      </thead>
+      <tbody role="rowgroup" className={bodyClass}>
+        {lines.map((line) => (
+          <tr role="row" key={line.id} data-testid={`waybill-${line.id}`} className={rowClass}>
+            <BatchCell label="Dòng bảng kê">{line.row_number}</BatchCell>
+            <BatchCell label="Mã vận đơn">
+              <span className="block truncate font-mono" title={line.waybill}>
+                {line.waybill}
+              </span>
+            </BatchCell>
+            <BatchCell label="COD" numeric>
+              <BatchMoney amount={line.cod_vnd} />
+            </BatchCell>
+            <BatchCell label="Phí" numeric>
+              <BatchMoney amount={line.fee_total_vnd} />
+            </BatchCell>
+            <BatchCell label="Thực nhận" numeric>
+              <BatchMoney amount={line.net_vnd} />
+            </BatchCell>
           </tr>
-        </thead>
-        <tbody>
-          {lines.map((line) => (
-            <tr key={line.id} data-testid={`waybill-${line.id}`}>
-              <td className="tabular-nums">{line.row_number}</td>
-              <td className="font-mono">{line.waybill}</td>
-              <td className="text-right">
-                <Money amount={line.cod_vnd} />
-              </td>
-              <td className="text-right">
-                <Money amount={line.fee_total_vnd} />
-              </td>
-              <td className="text-right">
-                <Money amount={line.net_vnd} />
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+        ))}
+      </tbody>
+    </table>
   );
 }
