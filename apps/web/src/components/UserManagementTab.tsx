@@ -866,8 +866,31 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
       />
       <LimitNotice limitKey="max_active_users" message={limitMsg} />
 
-      {/* Sub-tab navigation */}
-      <div className="flex border-b border-(--border-strong) gap-2 overflow-x-auto">
+      {/* Sub-tab navigation: WAI-ARIA tabs with roving focus and arrow keys */}
+      <div
+        role="tablist"
+        aria-label="Nhân viên và lời mời"
+        className="flex border-b border-(--border-strong) gap-2 overflow-x-auto"
+        onKeyDown={(event) => {
+          const tabs = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+          const at = tabs.indexOf(event.target as HTMLButtonElement);
+          if (at < 0) return;
+          const next =
+            event.key === 'ArrowRight'
+              ? (at + 1) % tabs.length
+              : event.key === 'ArrowLeft'
+                ? (at - 1 + tabs.length) % tabs.length
+                : event.key === 'Home'
+                  ? 0
+                  : event.key === 'End'
+                    ? tabs.length - 1
+                    : -1;
+          if (next < 0) return;
+          event.preventDefault();
+          tabs[next].focus();
+          tabs[next].click();
+        }}
+      >
         {[
           {
             id: 'members',
@@ -891,8 +914,12 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
               <button
                 key={tab.id}
                 type="button"
+                role="tab"
+                id={`users-tab-${tab.id}`}
+                aria-selected={isActive}
+                aria-controls={`users-panel-${tab.id}`}
+                tabIndex={isActive ? 0 : -1}
                 onClick={() => setActiveSubTab(tab.id as any)}
-                aria-pressed={isActive}
                 className={`console-label px-4 py-2.5 border-b-2 flex items-center gap-2 transition cursor-pointer whitespace-nowrap shrink-0 rounded-t-lg ${
                   isActive
                     ? 'border-(--primary) text-(--surface-brand-text) bg-(--surface-brand)'
@@ -915,7 +942,12 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
 
       {/* SUBTAB 1: MEMBERS & STORE SCOPING */}
       {activeSubTab === 'members' && (
-        <div className="space-y-4">
+        <div
+          className="space-y-4"
+          role="tabpanel"
+          id="users-panel-members"
+          aria-labelledby="users-tab-members"
+        >
           <AdminMfaResetNotices reset={mfaReset} />
           {!isUsersForbidden && <UserBulkStatusBar bulk={bulk} users={bulkTargets} />}
           {!isFixtureMode && !isUsersForbidden && token && (
@@ -1556,7 +1588,12 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
 
       {/* SUBTAB: INVITATIONS (FEAT-USR-01) */}
       {activeSubTab === 'invitations' && (
-        <div className="space-y-4">
+        <div
+          className="space-y-4"
+          role="tabpanel"
+          id="users-panel-invitations"
+          aria-labelledby="users-tab-invitations"
+        >
           {isForbidden ? (
             <div className="p-8 text-center bg-amber-50/60 border border-amber-200 rounded-2xl space-y-2 animate-in fade-in">
               <ShieldAlert className="w-10 h-10 text-amber-600 mx-auto" />

@@ -325,6 +325,32 @@ test('typing a date digit by digit sends one request and one history entry', asy
   expect(new URL(page.url()).searchParams.get('created_from')).toBe('2026-12-09');
 });
 
+test('retyping the day of a filled date sends one request once the day is finished', async ({
+  page,
+}) => {
+  await open(page, `${SCREEN}?created_from=2026-12-09`);
+  await expect(row(page, 1)).toBeVisible();
+  expect(queries).toEqual([{ limit: '20', created_from: '2026-12-09' }]);
+  const history = await page.evaluate(() => window.history.length);
+  const from = page.getByLabel('Tạo từ ngày', { exact: true });
+  // The applied date keeps the disclosure open. Chromium reports 2026-12-01 after "1" and
+  // 2026-12-15 after "5"; only the finished day may apply.
+  await from.focus();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.type('15', { delay: 120 });
+  await expect(from).toHaveValue('2026-12-15');
+  await expect.poll(() => queries.length).toBe(2);
+  await page.waitForTimeout(800);
+  expect(queries).toEqual([
+    { limit: '20', created_from: '2026-12-09' },
+    { limit: '20', created_from: '2026-12-15' },
+  ]);
+  expect(await page.evaluate(() => window.history.length)).toBe(history + 1);
+  await from.blur();
+  await page.waitForTimeout(300);
+  expect(queries).toHaveLength(2);
+});
+
 test('a date left with a partial year is refused on blur and never requested', async ({ page }) => {
   await open(page);
   await expect(row(page, 1)).toBeVisible();
