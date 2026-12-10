@@ -2,11 +2,22 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { initialInviteForm, getGrantableRoles } from '../components/forms/InviteUserModal';
 import {
+  customRolePatch,
   initialEditRole,
   isEditableRole,
   ownerRemovalNotice,
   roleToSend,
 } from '../features/user-list/user-role-change';
+
+test('custom role PATCH distinguishes assignment, replacement, omission and clearing', () => {
+  const first = '40000000-0000-4000-8000-000000000001';
+  const second = '40000000-0000-4000-8000-000000000002';
+  assert.deepEqual(customRolePatch(null, first), { custom_role_id: first });
+  assert.deepEqual(customRolePatch(first, second), { custom_role_id: second });
+  assert.deepEqual(customRolePatch(first, first), {});
+  assert.deepEqual(customRolePatch(undefined, null), {});
+  assert.deepEqual(customRolePatch(first, null), { custom_role_id: null });
+});
 
 test('a FINANCE or unknown role stays read-only and is never replaced on save', () => {
   assert.equal(isEditableRole('FINANCE'), false);
