@@ -156,10 +156,15 @@ test('creates run #1, creates linked rerun #2 with fresh key, walks back to immu
   await page.getByRole('button', { name: 'Chạy kiểm toán' }).click();
 
   await expect(page.getByText('Lần chạy #1 — GHN888999')).toBeVisible();
-  await expect(page.getByText('Tạo mới (201)')).toBeVisible();
+   await expect(page.getByText('Tạo mới', { exact: true })).toBeVisible();
   await expect(page.getByText(/28\.000\s*[₫đ]/).first()).toBeVisible();
-  await expect(page.getByText(/BR-RATE-02/)).toBeVisible();
-  await expect(page.getByText(RATE_CARD_ID)).toBeVisible();
+   const note = page.getByRole('note');
+   await expect(note).toContainText('chưa phải căn cứ đối soát chính thức');
+   await expect(note).not.toContainText('BR-RATE-02');
+   const rateCardReference = page.getByText(RATE_CARD_ID, { exact: true });
+   await expect(rateCardReference).toBeHidden();
+   await page.getByText('Mã bảng giá', { exact: true }).click();
+   await expect(rateCardReference).toBeVisible();
   await expect(page.getByText('Phiên bản v1')).toBeVisible();
   await expect(page.getByText('2026-01-01')).toBeVisible();
 
@@ -319,6 +324,9 @@ test('runs the audit and passes axe at 390px', async ({ page }) => {
   await page.getByLabel('Mã vận đơn (UUID)').fill(SHIPMENT_ID);
   await page.getByRole('button', { name: 'Chạy kiểm toán' }).click();
   await expect(page.getByText('Lần chạy #2 — GHN888999')).toBeVisible();
+   const tiers = page.getByRole('region', { name: 'Bậc cước đã chụp' });
+   await expect(tiers.getByRole('row').nth(1)).toHaveCSS('display', 'grid');
+   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 
   const a11y = await new AxeBuilder({ page }).analyze();
   expect(a11y.violations).toEqual([]);
