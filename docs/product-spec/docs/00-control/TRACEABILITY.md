@@ -167,5 +167,6 @@
 | FEAT-AUD-08  | UC-AUD-01  | BR-AUD-02, BR-RATE-02, D1–D9 (FEAT-AUD-08.md) | SCR-AUD-01 `/reconciliation/audit-runs` (Slice B) | POST /shipments/{id}/audit-runs, GET /audit-runs/{id} | ENT-AUDIT-RUN (audit_runs) | — | AC-AUD-08-01…06 (Slice A1), AC-AUD-08-07 (Slice B) | EPIC-AUDIT |
 | FEAT-CAS-03  | —          | BR-CAS-01, BR-CAS-02, BR-BNK-04, D1–D21 (FEAT-CAS-03.md) | SCR-CASE-01 `/reconciliation/findings/{id}` (Slice B decision section), `/reconciliation/findings/[id]/recoveries` (Slice B2) | POST /findings/{id}/case/transitions; GET, POST /findings/{id}/case/recoveries | ENT-FINDING, ENT-CASE | ST-CASE | AC-CAS-03-01…07 (Slice A1), AC-CAS-03-08…12 (Slice B), AC-CAS-03-13…19 (Slice A2), AC-CAS-03-20 (Slice B2) | EPIC-CLAIM |
 | FEAT-COM-12 | UC-SHIP-01, UC-RET-01 | D1–D6 (FEAT-COM-12.md) | SCR-ORD-01, SCR-RET-01, global search | GET /orders, GET /search, GET /returns/expected | ENT-SOURCE-ORDER, ENT-SHIPMENT | — | AC-COM-12-01…03 | EPIC-FND |
+| FEAT-SHP-08 | UC-SHIP-01 | D1–D6 (FEAT-SHP-08.md) | `/shipments` list (Slice B) | GET /shipments | ENT-SHIPMENT | — | AC-SHP-08-01…05 (Slice A1), AC-SHP-08-06 (Slice B) | EPIC-SHIP |
 
 The complete matrix is expanded as use cases, APIs and tests are implemented. New CORE feature IDs cannot be merged without a traceability row.

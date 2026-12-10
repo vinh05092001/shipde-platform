@@ -25,6 +25,7 @@ import {
   formatVnd,
   whole,
   initialValues,
+  pickSenderWarehouse,
   PARCEL,
   RECIPIENT,
   type DraftValues,
@@ -39,6 +40,8 @@ import { previewOrderAddress } from './preview-order-address';
 
 interface Props {
   warehouses: WarehouseOption[];
+  /** The user's profile default warehouse; used only when it is one of `warehouses`. */
+  preferredWarehouseId?: string | null;
   onCreated: (order: SourceOrder) => void;
 }
 
@@ -56,8 +59,8 @@ function fieldErrorsFor(error: OrderRequestError): FieldErrors {
 }
 
 /** SCR-ORD-02. Saves one manual order; a retry of the same content reuses its Idempotency-Key. */
-export function SourceOrderForm({ warehouses, onCreated }: Props) {
-  const fallback = warehouses.find((w) => w.is_default) ?? warehouses[0];
+export function SourceOrderForm({ warehouses, preferredWarehouseId, onCreated }: Props) {
+  const fallback = pickSenderWarehouse(warehouses, preferredWarehouseId);
   const [values, setValues] = useState<DraftValues>(() => initialValues(fallback?.id ?? ''));
   const [items, setItems] = useState<ItemDraft[]>(() => [emptyItem()]);
   const [address, setAddress] = useState<{ draft: AddressDraft; resolution: AddressResolution }>({

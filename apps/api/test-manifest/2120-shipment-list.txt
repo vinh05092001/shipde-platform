@@ -1,0 +1,3 @@
+# FEAT-SHP-08 A1 Shipment list (merchant)
+bun test ./src/shipment-list/shipment-list.unit.spec.ts
+bun test ./src/shipment-list/shipment-list.supertest.spec.ts

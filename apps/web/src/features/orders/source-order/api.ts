@@ -104,6 +104,22 @@ export async function fetchSenderWarehouses(): Promise<WarehouseOption[]> {
   return Array.isArray(body.data) ? body.data : [];
 }
 
+/**
+ * The user's profile default warehouse (FEAT-PRO-01 `GET /me/preferences`), or null when none is
+ * set or it cannot be read. Never throws: the form then falls back to the shop default.
+ */
+export async function fetchPreferredWarehouseId(): Promise<string | null> {
+  try {
+    const body = await send<{ data?: { default_warehouse_id?: unknown } }>('/me/preferences', {
+      headers: headers(),
+    });
+    const id = body?.data?.default_warehouse_id;
+    return typeof id === 'string' && id !== '' ? id : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function createSourceOrder(
   input: SourceOrderCreateInput,
   key: string

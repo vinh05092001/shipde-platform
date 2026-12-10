@@ -1687,6 +1687,8 @@ export type ClaimEvidenceChecklistResponse =
   components['schemas']['ClaimEvidenceChecklistResponse'];
 export type ShipmentTrackingEventPageResponse =
   components['schemas']['ShipmentTrackingEventPageResponse'];
+export type ShipmentListItem = components['schemas']['ShipmentListItem'];
+export type ShipmentListResponse = components['schemas']['ShipmentListResponse'];
 export type CarrierPerformanceRow = components['schemas']['CarrierPerformanceRow'];
 export type CarrierPerformance = components['schemas']['CarrierPerformance'];
 export type CarrierPerformanceResponse = components['schemas']['CarrierPerformanceResponse'];

@@ -1,7 +1,8 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import { exceptionAssignmentPath } from '../src/features/exception-assignment/exception-assignment-api';
-import { allow, failure, registerLedgerHarness, SECRET, serve } from './cod-ledger-harness';
+import { allow, failure, ORIGIN, registerLedgerHarness, SECRET, serve } from './cod-ledger-harness';
+import { item, list } from './exception-workbox-fixtures';
 
 const CASE_ID = '11111111-1111-4111-8111-111111111111';
 const USER_A = '22222222-2222-4222-8222-222222222222';
@@ -23,6 +24,47 @@ registerLedgerHarness(`
       <AuthProvider><AppShell defaultOpen><ExceptionAssignmentScreen caseId="${CASE_ID}" /></AppShell></AuthProvider>);
   };
 `);
+
+const workbox = `${ORIGIN}/api/v1/exceptions?*`;
+function unexpectedAction(): never {
+  throw new Error('Unexpected assignment request');
+}
+
+test.beforeEach(async ({ page }) => {
+  await page.route(workbox, (route) => route.fulfill(list([item(1, { id: CASE_ID })])));
+});
+
+test('a 404 read shows the missing case and hides the assignment form', async ({ page }) => {
+  allow(page, 404);
+  await page.route(workbox, (route) => route.fulfill(failure(404, 'RESOURCE_NOT_FOUND')));
+  await serve(page, unexpectedAction, options);
+  await expect(page.getByTestId('state-record-not-found')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Xác nhận phân công' })).toHaveCount(0);
+  await expect(page.locator('body')).not.toContainText(SECRET);
+});
+
+test('a forbidden read hides the assignment form', async ({ page }) => {
+  allow(page, 403);
+  await page.route(workbox, (route) => route.fulfill(failure(403, 'FORBIDDEN')));
+  await serve(page, unexpectedAction, options);
+  await expect(page.getByTestId('state-forbidden')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Xác nhận phân công' })).toHaveCount(0);
+  await expect(page.locator('body')).not.toContainText(SECRET);
+});
+
+test('a case absent from the visible workbox shows the missing state', async ({ page }) => {
+  const statuses: (string | null)[] = [];
+  await page.route(workbox, (route) => {
+    const status = new URL(route.request().url()).searchParams.get('status');
+    statuses.push(status);
+    return route.fulfill(list(status ? [] : [item(1)]));
+  });
+  await serve(page, unexpectedAction, options);
+  const missing = page.getByTestId('state-record-not-found');
+  await expect(missing.getByRole('link')).toHaveAttribute('href', '/exceptions');
+  await expect(page.getByRole('button', { name: 'Xác nhận phân công' })).toHaveCount(0);
+  expect(statuses).toEqual([null, 'RESCUED', 'RETURNED', 'UNRESOLVED']);
+});
 
 test('assigns exception case, recovers from 409 VERSION_CONFLICT using current_version, and passes a11y', async ({
   page,

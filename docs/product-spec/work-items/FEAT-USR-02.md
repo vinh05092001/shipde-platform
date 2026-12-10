@@ -14,7 +14,7 @@
 | Difficulty      | `L4` |
 | Reuse Decision  | `IN_REPO` |
 | Risk domains    | `auth`, `security`, `tenant isolation`, `database ownership` |
-| Allowed paths   | `prisma/schema.prisma`, `prisma/migrations/*`, `apps/api/src/users/*`, `apps/api/src/session/*`, `apps/api/src/app.module.ts`, `packages/contracts/src/index.ts`, `packages/contracts/src/openapi.ts`, `docs/product-spec/contracts/openapi.yaml`, `docs/product-spec/work-items/FEAT-USR-02.md`, `apps/web/src/components/UserManagementTab.tsx`, `apps/web/src/app/settings/users/*`, `apps/web/src/app/api/users/route.ts`, `apps/web/src/tests/users-legacy.test.ts` |
+| Allowed paths   | `prisma/schema.prisma`, `prisma/migrations/*`, `apps/api/src/users/*`, `apps/api/src/session/*`, `apps/api/src/app.module.ts`, `packages/contracts/src/index.ts`, `packages/contracts/src/openapi.ts`, `docs/product-spec/contracts/openapi.yaml`, `docs/product-spec/work-items/FEAT-USR-02.md`, `apps/web/src/components/UserManagementTab.tsx`, `apps/web/src/app/settings/users/*`, `apps/web/src/app/api/users/route.ts`, `apps/web/src/tests/users-legacy.test.ts`, `apps/web/src/features/user-list/user-role-change.ts`, `apps/web/src/tests/user-role-change.test.ts`, `apps/web/src/tests/user-scopes-states.test.ts`, `apps/web/e2e/user-list.interactions.spec.ts` |
 | Reviewer        | Codex — fresh independent task |
 | Branch          | `feat/feat-usr-02-user-lifecycle` |
 | Pull Request    | #453 |
@@ -64,6 +64,15 @@ The response returns the committed `custom_role_id`. The same transaction record
 | Published OpenAPI and generated consumer types | PATCH accepts an optional nullable UUID and returns `UserDetailResponse`. Checked the request and response schemas and the generated fields. |
 | Handoff checks | Strict Work Item validation, `git diff --check`, Biome on all seven changed TypeScript files and redacted Gitleaks scans of all eight stage paths passed. |
 | Database-backed Supertest and wider gates | The global `heavy.sh` launcher with `HEAVY_SLOTS=3` could not start under sandboxed Git Bash (Win32 error 5). An earlier Bun argument-order mistake selected the root test script and stopped at Prisma generation. The controller hardcode guard also stopped at its Git subprocess with `EPERM`. |
+
+## Web follow-up for custom role assignment (2026-12-10)
+
+Decision: In the member editor, use the authenticated shop roles list from `GET /api/v1/roles`. Members with `iam:manage_users` can choose an existing non-system role or clear it. A custom grant and any simultaneous scope edits use one profile PATCH so a rejected grant cannot partially update scopes. Invitations continue to offer only built-in roles.
+
+| AC/Test ID | Scenario | Expected result |
+| --- | --- | --- |
+| `AC-USR-02-19` | Open, change, clear or retain a member's custom role | The editor and table show the current role from the user list. The picker sends a UUID on assignment or replacement, null on removal, and omits `custom_role_id` when unchanged. |
+| `AC-USR-02-20` | The API refuses a grant above the actor's ceiling or requiring fresh MFA | The editor keeps the selection and explains the refusal and recovery in Vietnamese. The row updates after a successful save and list refresh. |
 
 ## Business outcome
 

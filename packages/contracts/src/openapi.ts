@@ -3075,7 +3075,11 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get?: never;
+    /**
+     * List the shop's shipments, newest first (FEAT-SHP-08 A1)
+     * @description Requires shipment:track_exceptions, the permission of the single-shipment tracking read; the session, permission and branch/warehouse grants are re-read in one snapshot. Only the session shop's shipments are listed, and only those the reader may see by the order read rule (Owner or search:tenant_wide sees all; otherwise every branch and warehouse a shipment names must be granted, and one naming neither is visible tenant-wide only). Newest first by created_at, then id. Cursor paging: next_cursor continues the same filters only; a cursor from another shop, other filters or a malformed one is 400 INVALID_CURSOR. Filters combine with AND; created_from and created_to are Vietnam calendar days (UTC+07:00), both inclusive; q matches the waybill code (spaces removed, upper case) or the order code, as a literal substring. recipient_name is masked (first letter of each word) without pii:unmask. Unknown, repeated or malformed parameters are one 400. Responses are Cache-Control private, no-store and carry no ETag.
+     */
+    get: operations['listShipments'];
     put?: never;
     post: operations['createShipment'];
     delete?: never;
@@ -13552,6 +13556,52 @@ export interface components {
        */
       next_cursor: string | null;
     };
+    ShipmentListItem: {
+      /** Format: uuid */
+      id: string;
+      /** @description Waybill code. */
+      tracking_code: string;
+      /** @enum {string} */
+      carrier_code: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT';
+      /**
+       * @description Stored canonical shipment status.
+       * @enum {string}
+       */
+      status:
+        | 'DRAFT'
+        | 'PICKING'
+        | 'IN_TRANSIT'
+        | 'OUT_FOR_DELIVERY'
+        | 'DELIVERED'
+        | 'RETURNING'
+        | 'RETURNED'
+        | 'CANCELLED'
+        | 'LOST'
+        | 'DAMAGED';
+      order_code: string;
+      /** @description Masked without pii:unmask. */
+      recipient_name: string;
+      /** @description Expected COD in integer VND. */
+      cod_amount: number;
+      /**
+       * Format: uuid
+       * @description The shop warehouse the shipment names, or null when none or unresolved.
+       */
+      warehouse_id: string | null;
+      /** Format: date-time */
+      created_at: string;
+    };
+    ShipmentListResponse: {
+      data: {
+        items: components['schemas']['ShipmentListItem'][];
+        /** @description Null on the final or empty page. */
+        next_cursor: string | null;
+      };
+      meta: {
+        correlation_id: string;
+        limit: number;
+      };
+    };
     ShipmentTrackingEventPageResponse: {
       data: components['schemas']['ShipmentTrackingEventPage'];
       meta: {
@@ -21700,6 +21750,50 @@ export interface operations {
       403: components['responses']['Error'];
       404: components['responses']['Error'];
       413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  listShipments: {
+    parameters: {
+      query?: {
+        limit?: number;
+        cursor?: string;
+        status?:
+          | 'DRAFT'
+          | 'PICKING'
+          | 'IN_TRANSIT'
+          | 'OUT_FOR_DELIVERY'
+          | 'DELIVERED'
+          | 'RETURNING'
+          | 'RETURNED'
+          | 'CANCELLED'
+          | 'LOST'
+          | 'DAMAGED';
+        carrier_code?: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT';
+        created_from?: string;
+        created_to?: string;
+        warehouse_id?: string;
+        q?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One page of shipment summaries */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShipmentListResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      500: components['responses']['Error'];
       503: components['responses']['Error'];
     };
   };

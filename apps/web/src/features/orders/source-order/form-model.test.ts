@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildInput } from './form-model';
+import { buildInput, pickSenderWarehouse } from './form-model';
 import type { AddressDraft, AddressResolution } from '../../addresses/address-state';
 
 const draft = { province: ' TP HCM ', district: ' Quận 1 ', ward: ' Bến Nghé ' };
@@ -53,4 +53,17 @@ test('a known ambiguity and missing manual fields both block the same save', () 
   assert.equal(built.input, null);
   assert.ok(built.errors['address.canonical']);
   assert.ok(built.errors['address.district']);
+});
+
+test('preselects the profile default warehouse, else the shop default, else the first', () => {
+  const list = [
+    { id: 'a', is_default: false },
+    { id: 'b', is_default: true },
+    { id: 'c', is_default: false },
+  ];
+  assert.equal(pickSenderWarehouse(list, 'c')?.id, 'c');
+  assert.equal(pickSenderWarehouse(list, null)?.id, 'b');
+  assert.equal(pickSenderWarehouse(list, 'not-listed')?.id, 'b');
+  assert.equal(pickSenderWarehouse([list[0], list[2]])?.id, 'a');
+  assert.equal(pickSenderWarehouse([], 'c'), undefined);
 });
