@@ -4,15 +4,18 @@ import React, { useEffect, useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { formatTime } from '@/features/tracking/labels';
 import Link from 'next/link';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { PageHeader } from '@/components/ui/PageHeader';
+import { SectionCard } from '@/components/ui/SectionCard';
+import { StatCard } from '@/components/ui/StatCard';
+import { StatusBadge } from '@/components/ui/StatusBadge';
 import {
   CheckCircle2,
   RefreshCw,
   RotateCcw,
-  CircleAlert,
   TriangleAlert,
   Store,
   X,
-  ShieldAlert,
 } from 'lucide-react';
 import {
   OnboardingStepId,
@@ -240,7 +243,7 @@ export function OnboardingFlow({
 
   const handleComplete = async (stepId: OnboardingStepId, data?: Record<string, any>) => {
     if (!canEdit) {
-      setErrorMessage('Bạn không có quyền thực hiện thao tác này (cần quyền iam:shop_config).');
+      setErrorMessage('Bạn không có quyền thực hiện thao tác này (cần quyền chỉnh sửa thiết lập cửa hàng).');
       return;
     }
     const stepTitle = getStepTitle(stepId);
@@ -267,7 +270,7 @@ export function OnboardingFlow({
   const handleWarehouseSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canEdit) {
-      setErrorMessage('Bạn không có quyền thêm kho hàng (cần quyền iam:shop_config).');
+      setErrorMessage('Bạn không có quyền thêm kho hàng (cần quyền chỉnh sửa thiết lập cửa hàng).');
       return;
     }
     const { isValid, errors } = validateWarehouseInput(warehouseData);
@@ -287,7 +290,7 @@ export function OnboardingFlow({
 
   const handleSkip = async (stepId: OnboardingStepId) => {
     if (!canEdit) {
-      setErrorMessage('Bạn không có quyền bỏ qua bước này (cần quyền iam:shop_config).');
+      setErrorMessage('Bạn không có quyền bỏ qua bước này (cần quyền chỉnh sửa thiết lập cửa hàng).');
       return;
     }
     const stepTitle = getStepTitle(stepId);
@@ -312,7 +315,7 @@ export function OnboardingFlow({
 
   const handleResetConfirm = async () => {
     if (!canEdit) {
-      setErrorMessage('Bạn không có quyền khởi tạo lại (cần quyền iam:shop_config).');
+      setErrorMessage('Bạn không có quyền khởi tạo lại (cần quyền chỉnh sửa thiết lập cửa hàng).');
       return;
     }
     setActionLoading(true);
@@ -333,7 +336,7 @@ export function OnboardingFlow({
 
   const handleDismiss = async () => {
     if (!canEdit) {
-      setErrorMessage('Bạn không có quyền đóng hướng dẫn (cần quyền iam:shop_config).');
+      setErrorMessage('Bạn không có quyền đóng hướng dẫn (cần quyền chỉnh sửa thiết lập cửa hàng).');
       return;
     }
     setActionLoading(true);
@@ -374,25 +377,19 @@ export function OnboardingFlow({
   // 2. Empty State
   if (!state && !errorMessage) {
     return (
-      <div
-        className="w-full max-w-5xl mx-auto p-8 sm:p-12 modern-card rounded-2xl text-center space-y-4"
-        data-testid="onboarding-empty"
-      >
-        <div className="w-14 h-14 mx-auto rounded-2xl bg-(--status-warn-bg) text-(--status-warn-text) flex items-center justify-center">
-          <Store className="w-7 h-7" aria-hidden="true" />
-        </div>
-        <h1 className="text-xl font-bold">Chưa thiết lập</h1>
-        <div className="pt-2">
-          <button
-            type="button"
-            onClick={handleRefresh}
-            className="btn-primary text-xs px-5 py-2.5 rounded-lg inline-flex items-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--border-focus)"
-            aria-label="Tải thiết lập"
-          >
-            <RefreshCw className="w-4 h-4 mr-1.5" aria-hidden="true" />
-            <span>Tải thiết lập</span>
-          </button>
-        </div>
+      <div className="space-y-4">
+        <PageHeader title="Thiết lập shop" icon={Store} />
+        <EmptyState
+          icon={Store}
+          title="Chưa thiết lập"
+          testId="onboarding-empty"
+          action={
+            <button type="button" onClick={handleRefresh} className="btn-primary" aria-label="Tải thiết lập">
+              <RefreshCw size={16} aria-hidden="true" />
+              Tải thiết lập
+            </button>
+          }
+        />
       </div>
     );
   }
@@ -418,59 +415,78 @@ export function OnboardingFlow({
 
   return (
     <div className="w-full max-w-5xl mx-auto space-y-4" data-testid="onboarding-container">
-      {!state && <h1 className="text-2xl font-bold">Thiết lập shop</h1>}
-      {/* View-Only / Forbidden Banner when user lacks iam:shop_config */}
-      {state && !canEdit && (
-        <div
-          role="alert"
-          aria-live="polite"
-          data-testid="onboarding-forbidden-banner"
-          className="p-4 rounded-xl bg-(--status-warn-bg) border border-(--status-warn-border) text-(--status-warn-text) flex items-start gap-3 shadow-xs"
-        >
-          <ShieldAlert
-            className="w-5 h-5 text-(--status-warn-text) shrink-0 mt-0.5"
-            aria-hidden="true"
-          />
-          <span title="Cần quyền iam:shop_config để chỉnh sửa">Chỉ xem tiến độ</span>
-        </div>
-      )}
-
-      {/* Error Alert Banner with Recovery */}
-      {errorMessage && (
-        <div
-          role="alert"
-          aria-live="assertive"
-          data-testid="onboarding-error-banner"
-          className="p-4 rounded-xl bg-(--status-risk-bg) border border-(--status-risk-border) text-(--status-risk-text) flex flex-col sm:flex-row sm:items-start justify-between gap-3 shadow-xs"
-        >
-          <div className="flex items-start gap-3">
-            <CircleAlert
-              className="w-5 h-5 text-(--status-risk-text) shrink-0 mt-0.5"
-              aria-hidden="true"
-            />
-            <div className="text-xs space-y-1">
-              <div className="font-bold">Không thể hoàn tất thao tác</div>
-              <div>{errorMessage}</div>
-            </div>
-          </div>
-          <div className="flex items-center gap-2 shrink-0 self-start">
+      <PageHeader
+        title="Thiết lập shop"
+        icon={Store}
+        secondaryActions={state ? (
+          <div className="flex flex-wrap items-center gap-2">
+            {state?.updated_at && (
+              <time
+                dateTime={state.updated_at}
+                className="text-xs tabular-nums text-(--text-secondary)"
+              >
+                {formatTime(state.updated_at)}
+              </time>
+            )}
             <button
               type="button"
               onClick={handleRefresh}
-              className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-(--status-risk-bg) hover:bg-(--status-risk-border) text-(--status-risk-text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--border-focus) transition"
-              aria-label="Thử lại tải dữ liệu"
+              disabled={loading}
+              className="btn-secondary text-xs px-3 py-2 rounded-lg inline-flex items-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--border-focus)"
+              aria-label="Làm mới tiến trình thiết lập"
+              title="Cập nhật lại trạng thái thực tế từ hệ thống"
             >
-              Thử lại
+              <RefreshCw
+                className={`w-4 h-4 ${loading ? 'motion-safe:animate-spin' : ''}`}
+                aria-hidden="true"
+              />
             </button>
-            <button
-              type="button"
-              onClick={dismissErrorMessage}
-              className="p-1.5 rounded-lg text-(--status-risk-text) hover:text-(--status-risk-text) hover:bg-(--status-risk-border) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--border-focus)"
-              aria-label="Đóng thông báo lỗi"
-            >
-              <X className="w-4 h-4" aria-hidden="true" />
-            </button>
+            {canEdit && (
+              <button
+                ref={resetTriggerRef}
+                type="button"
+                onClick={() => setShowResetConfirm(true)}
+                className="px-3 py-2 text-xs font-semibold text-(--text-secondary) hover:text-(--status-risk-text) border border-(--border-strong) hover:border-(--status-risk-border) rounded-lg transition inline-flex items-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--border-focus)"
+                aria-label="Đặt lại tiến độ"
+              >
+                <RotateCcw className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
+                <span>Đặt lại</span>
+              </button>
+            )}
           </div>
+        ) : undefined}
+      />
+      {state && !canEdit && (
+        <div role="alert" aria-live="polite" data-testid="onboarding-forbidden-banner">
+          <EmptyState
+            kind="forbidden"
+            title="Chỉ xem tiến độ"
+            description="Cần quyền chỉnh sửa thiết lập cửa hàng để thay đổi tiến độ."
+          />
+        </div>
+      )}
+
+      {errorMessage && (
+        <div role="alert" aria-live="assertive" data-testid="onboarding-error-banner">
+          <EmptyState
+            kind={
+              errorMessage === 'Bạn không có quyền truy cập quy trình thiết lập của cửa hàng.'
+                ? 'forbidden'
+                : 'error'
+            }
+            title="Không thể hoàn tất thao tác"
+            description={errorMessage}
+            action={
+              <div className="flex flex-wrap items-center gap-2">
+                <button type="button" onClick={handleRefresh} className="btn-secondary" aria-label="Thử lại tải dữ liệu">
+                  Thử lại
+                </button>
+                <button type="button" onClick={dismissErrorMessage} className="btn-secondary" aria-label="Đóng thông báo lỗi">
+                  <X size={16} aria-hidden="true" />
+                </button>
+              </div>
+            }
+          />
         </div>
       )}
 
@@ -537,59 +553,15 @@ export function OnboardingFlow({
         </div>
       )}
 
-      {/* Header & Progress Card */}
       {state && (
-        <div className="modern-card rounded-2xl p-5 sm:p-6 space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h1 className="text-2xl font-bold">Thiết lập shop</h1>
-            <div className="flex flex-wrap items-center gap-2">
-              {state?.updated_at && (
-                <time
-                  dateTime={state.updated_at}
-                  className="text-xs tabular-nums text-(--text-secondary)"
-                >
-                  {formatTime(state.updated_at)}
-                </time>
-              )}
-              <button
-                type="button"
-                onClick={handleRefresh}
-                disabled={loading}
-                className="btn-secondary text-xs px-3 py-2 rounded-lg inline-flex items-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--border-focus)"
-                aria-label="Làm mới tiến trình thiết lập"
-                title="Cập nhật lại trạng thái thực tế từ hệ thống"
-              >
-                <RefreshCw
-                  className={`w-4 h-4 ${loading ? 'motion-safe:animate-spin' : ''}`}
-                  aria-hidden="true"
-                />
-              </button>
-              {canEdit && (
-                <button
-                  ref={resetTriggerRef}
-                  type="button"
-                  onClick={() => setShowResetConfirm(true)}
-                  className="px-3 py-2 text-xs font-semibold text-(--text-secondary) hover:text-(--status-risk-text) border border-(--border-strong) hover:border-(--status-risk-border) rounded-lg transition inline-flex items-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--border-focus)"
-                  aria-label="Đặt lại tiến độ"
-                >
-                  <RotateCcw className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
-                  <span>Đặt lại</span>
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* Progress Bar & Summary */}
-          <div className="space-y-2 pt-2 border-t border-(--border-subtle)">
-            <div className="flex items-baseline justify-between gap-2">
-              <strong className="text-3xl tabular-nums text-(--primary)">
-                {progressPercentage}%
-              </strong>
-              <span className="text-sm text-(--text-secondary)">
-                {state?.completed_required_steps ?? 0}/{state?.total_required_steps ?? 0} bước bắt
-                buộc
-              </span>
-            </div>
+        <>
+          <StatCard
+            label="Tiến độ thiết lập ban đầu"
+            value={`${progressPercentage}%`}
+            hint={`${state.completed_required_steps ?? 0}/${state.total_required_steps ?? 0} bước bắt buộc`}
+            tone={progressPercentage === 0 ? 'neutral' : isCompletedOverall ? 'ok' : 'info'}
+          />
+          <SectionCard ariaLabel="Thanh tiến độ thiết lập">
             <div
               className="w-full bg-(--bg-subtle) rounded-full h-2.5 overflow-hidden"
               role="progressbar"
@@ -605,19 +577,19 @@ export function OnboardingFlow({
                 transition={{ duration: reduced ? 0 : 0.2, ease: 'easeOut' }}
               />
             </div>
-          </div>
-        </div>
+          </SectionCard>
+        </>
       )}
 
       {state && (
-        <section className="modern-card overflow-hidden">
+        <SectionCard flush ariaLabel="Thiết lập để gửi hàng">
           {profile && (
             <div className="flex items-center justify-between gap-3 border-b border-(--border-subtle) px-5 py-3 text-sm">
               <span className="flex items-center gap-2">
                 <Store size={16} aria-hidden="true" /> Hồ sơ shop
               </span>
               {profile.status === OnboardingStepStatus.COMPLETED ? (
-                <span className="text-(--status-ok-text)">Đã thiết lập</span>
+                <StatusBadge tone="ok" label="Đã thiết lập" />
               ) : (
                 <Link href="/settings/shop" className="btn-secondary">
                   {canEdit ? 'Sửa hồ sơ' : 'Xem hồ sơ'}
@@ -645,7 +617,7 @@ export function OnboardingFlow({
                   : 'Hãng vận chuyển';
               return (
                 <li key={step.id} data-testid={`step-card-${step.id}`} className="p-5">
-                  <div className="flex items-center gap-3">
+                  <div className="flex min-w-0 flex-wrap items-center gap-3">
                     <span
                       aria-hidden="true"
                       className={`grid size-9 shrink-0 place-items-center rounded-full font-semibold ${done ? 'bg-(--status-ok-bg) text-(--status-ok-text)' : blocked ? 'bg-(--bg-subtle) text-(--text-secondary)' : 'bg-(--primary-subtle) text-(--primary)'}`}
@@ -654,32 +626,27 @@ export function OnboardingFlow({
                     </span>
                     <div className="min-w-0 flex-1">
                       <h2 className="font-semibold">{title}</h2>
-                      <span
-                        title={
-                          firstOrder
-                            ? 'Cần xác nhận vùng phục vụ, báo giá và đơn thử đã duyệt.'
-                            : undefined
+                      <StatusBadge
+                        tone={done ? 'ok' : blocked || (firstOrder && !orderReady) ? 'warn' : 'info'}
+                        title={firstOrder ? 'Cần xác nhận vùng phục vụ, báo giá và đơn thử đã duyệt.' : undefined}
+                        label={
+                          done
+                            ? 'Hoàn tất'
+                            : firstOrder
+                              ? orderReady ? 'Chờ xác nhận' : 'Chờ điều kiện'
+                              : blocked
+                                ? 'Chờ điều kiện'
+                                : step.id === state.current_step
+                                  ? 'Đang thiết lập'
+                                  : 'Sẵn sàng'
                         }
-                        className="text-xs text-(--text-secondary)"
-                      >
-                        {done
-                          ? 'Hoàn tất'
-                          : firstOrder
-                            ? orderReady
-                              ? 'Chờ xác nhận'
-                              : 'Chờ điều kiện'
-                            : blocked
-                              ? 'Chờ điều kiện'
-                              : step.id === state.current_step
-                                ? 'Đang thiết lập'
-                                : 'Sẵn sàng'}
-                      </span>
+                      />
                     </div>
                     {firstOrder ? (
                       !done &&
                       (orderReady ? (
                         <Link
-                          className="btn-primary"
+                          className={isCompletedOverall ? 'btn-secondary' : 'btn-primary'}
                           href="/orders/new"
                           data-testid="first-order-cta"
                         >
@@ -733,7 +700,7 @@ export function OnboardingFlow({
                     <p
                       id={`complete-reason-${step.id}`}
                       data-testid={`complete-reason-${step.id}`}
-                      className="mt-2 pl-12 text-xs text-(--text-secondary)"
+                      className="mt-2 text-xs text-(--text-secondary) sm:pl-12"
                     >
                       {evidenceReason}
                     </p>
@@ -946,7 +913,7 @@ export function OnboardingFlow({
                         <button
                           type="submit"
                           disabled={isSubmitting}
-                          className="btn-primary text-xs px-4 py-2 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--border-focus)"
+                          className={isCompletedOverall ? 'btn-secondary' : 'btn-primary'}
                         >
                           {isSubmitting ? 'Đang lưu...' : 'Lưu kho'}
                         </button>
@@ -967,43 +934,45 @@ export function OnboardingFlow({
               </ul>
             </details>
           )}
-        </section>
+        </SectionCard>
       )}
       {optionalSteps.length > 0 && (
-        <details className="modern-card p-4 text-sm">
-          <summary className="cursor-pointer font-medium">Thiết lập thêm</summary>
-          {optionalSteps.map((step) => (
-            <div
-              key={step.id}
-              data-testid={`step-card-${step.id}`}
-              className="mt-3 flex items-center justify-between gap-3"
-            >
-              <Link
-                className="underline"
-                href={
-                  step.id === OnboardingStepId.INVITE_USERS ? '/settings/users' : '/settings/shop'
-                }
+        <SectionCard ariaLabel="Thiết lập thêm">
+          <details className="text-sm">
+            <summary className="cursor-pointer font-medium">Thiết lập thêm</summary>
+            {optionalSteps.map((step) => (
+              <div
+                key={step.id}
+                data-testid={`step-card-${step.id}`}
+                className="mt-3 flex items-center justify-between gap-3"
               >
-                {step.id === OnboardingStepId.INVITE_USERS ? 'Mời thành viên' : 'Sửa mặc định'}
-              </Link>
-              {step.status === OnboardingStepStatus.SKIPPED
-                ? 'Đã bỏ qua'
-                : step.status === OnboardingStepStatus.COMPLETED
-                  ? 'Hoàn tất'
-                  : canEdit && (
-                      <button
-                        type="button"
-                        data-testid={`skip-step-${step.id}`}
-                        disabled={submittingStep !== null}
-                        className="btn-secondary"
-                        onClick={() => handleSkip(step.id)}
-                      >
-                        Bỏ qua bước
-                      </button>
-                    )}
-            </div>
-          ))}
-        </details>
+                <Link
+                  className="underline"
+                  href={
+                    step.id === OnboardingStepId.INVITE_USERS ? '/settings/users' : '/settings/shop'
+                  }
+                >
+                  {step.id === OnboardingStepId.INVITE_USERS ? 'Mời thành viên' : 'Sửa mặc định'}
+                </Link>
+                {step.status === OnboardingStepStatus.SKIPPED
+                  ? 'Đã bỏ qua'
+                  : step.status === OnboardingStepStatus.COMPLETED
+                    ? 'Hoàn tất'
+                    : canEdit && (
+                        <button
+                          type="button"
+                          data-testid={`skip-step-${step.id}`}
+                          disabled={submittingStep !== null}
+                          className="btn-secondary"
+                          onClick={() => handleSkip(step.id)}
+                        >
+                          Bỏ qua bước
+                        </button>
+                      )}
+              </div>
+            ))}
+          </details>
+        </SectionCard>
       )}
 
       {/* Reset Confirmation Modal */}
