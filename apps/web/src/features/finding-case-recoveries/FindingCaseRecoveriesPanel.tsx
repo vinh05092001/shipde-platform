@@ -1,14 +1,31 @@
 'use client';
 
+import {
+  ArrowLeft,
+  BadgeCheck,
+  ClipboardCheck,
+  FileText,
+  Landmark,
+  List,
+  RefreshCw,
+  Scale,
+  Wallet,
+  WalletCards,
+} from 'lucide-react';
 import Link from 'next/link';
-import { useEffect, useRef, useState } from 'react';
-import { CorrelationId, ErrorPanel, ForbiddenPanel } from '@/components/notifications/StatePanels';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { CorrelationId, LoadingPanel } from '@/components/notifications/StatePanels';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { SectionCard } from '@/components/ui/SectionCard';
+import { StatCard } from '@/components/ui/StatCard';
+import { StatusBadge, type StatusTone } from '@/components/ui/StatusBadge';
 import { SessionScreen, type SessionInvalid } from '@/features/cod-ledger/SessionScreen';
 import { beginLedgerSession, isCurrentSession } from '@/features/cod-ledger/session-end';
-import { formatVnd } from '@/features/finding-cases/case-labels';
+import { CASE_STATE_LABEL, formatVnd } from '@/features/finding-cases/case-labels';
 import {
   type CaseRecoveriesApiResult,
   type FindingCaseRecoveries,
+  type FindingCaseRecovery,
   type FindingCaseRecoveryRequest,
   includesRecovery,
   listFindingCaseRecoveries,
@@ -25,18 +42,170 @@ type LoadState =
   | { kind: 'not_found'; code: string | null; correlationId: string | null }
   | { kind: 'error'; message: string; correlationId: string | null };
 
+const CASE_TONE: Partial<Record<FindingCaseRecoveries['case']['status'], StatusTone>> = {
+  NEEDS_DATA: 'warn',
+  SUBMITTED: 'info',
+  CARRIER_ACCEPTED_FULL: 'ok',
+  CARRIER_ACCEPTED_PARTIAL: 'warn',
+  CARRIER_REJECTED: 'risk',
+  ACCEPTED_UNPAID: 'warn',
+  PARTIALLY_RECOVERED: 'info',
+  RECOVERED_FULL: 'ok',
+  CLOSED_RECOVERED: 'ok',
+  CLOSED_UNRECOVERED: 'risk',
+};
+
+const dateTime = new Intl.DateTimeFormat('vi-VN', {
+  timeZone: 'Asia/Ho_Chi_Minh',
+  dateStyle: 'short',
+  timeStyle: 'short',
+});
+
+function recoveryDate(iso: string) {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? 'Chưa rõ thời điểm' : dateTime.format(date);
+}
+
+function watchDesktop(listener: () => void) {
+  const query = window.matchMedia('(min-width: 768px)');
+  query.addEventListener('change', listener);
+  return () => query.removeEventListener('change', listener);
+}
+const isDesktop = () => window.matchMedia('(min-width: 768px)').matches;
+const initialDesktop = () => false;
+
+function BankLineReference({ value }: { value: string }) {
+  return (
+    <details className="min-w-0 text-meta text-(--text-muted)">
+      <summary className="cursor-pointer">Chi tiết kỹ thuật</summary>
+      <code className="block truncate" title={value}>
+        {value}
+      </code>
+    </details>
+  );
+}
+
+function RecoveryHistory({ recoveries }: { recoveries: FindingCaseRecovery[] }) {
+  const desktop = useSyncExternalStore(watchDesktop, isDesktop, initialDesktop);
+  if (recoveries.length === 0) {
+    return (
+      <EmptyState variant="plain" kind="first-use" title="Chưa có đợt thu hồi nào được ghi nhận." />
+    );
+  }
+
+  if (!desktop) {
+    return (
+      <ul aria-label="Lịch sử các đợt thu hồi" className="divide-y divide-(--border-subtle)">
+        {recoveries.map((recovery, index) => {
+          const amount = formatVnd(recovery.amount_vnd);
+          const received = recoveryDate(recovery.received_at);
+          const recorded = recoveryDate(recovery.recorded_at);
+          return (
+            <li key={recovery.id} className="space-y-2 px-4 py-3">
+              <div className="flex items-baseline justify-between gap-3">
+                <h3 className="font-semibold">Đợt {index + 1}</h3>
+                <span className="truncate text-right font-semibold tabular-nums" title={amount}>
+                  {amount}
+                </span>
+              </div>
+              <dl className="grid gap-1 text-meta">
+                <div className="flex justify-between gap-3">
+                  <dt className="text-(--text-secondary)">Ngày tiền về</dt>
+                  <dd className="truncate tabular-nums" title={received}>
+                    {received}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <dt className="text-(--text-secondary)">Thời điểm ghi nhận</dt>
+                  <dd className="truncate tabular-nums" title={recorded}>
+                    {recorded}
+                  </dd>
+                </div>
+              </dl>
+              <BankLineReference value={recovery.bank_line_id} />
+            </li>
+          );
+        })}
+      </ul>
+    );
+  }
+
+  return (
+    <div
+      role="region"
+      aria-label="Bảng lịch sử các đợt thu hồi"
+      tabIndex={0}
+      className="overflow-x-auto"
+    >
+      <table
+        className="w-full table-fixed border-collapse text-left text-sm"
+        aria-label="Các đợt thu hồi"
+      >
+        <thead>
+          <tr className="border-b border-(--border-subtle) text-meta text-(--text-secondary)">
+            <th scope="col" className="p-3">
+              Dòng sao kê
+            </th>
+            <th scope="col" className="p-3 text-right">
+              Số tiền thu hồi
+            </th>
+            <th scope="col" className="p-3">
+              Ngày tiền về
+            </th>
+            <th scope="col" className="p-3">
+              Thời điểm ghi nhận
+            </th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-(--border-subtle)">
+          {recoveries.map((recovery, index) => {
+            const amount = formatVnd(recovery.amount_vnd);
+            const received = recoveryDate(recovery.received_at);
+            const recorded = recoveryDate(recovery.recorded_at);
+            return (
+              <tr key={recovery.id}>
+                <th scope="row" className="p-3 font-normal">
+                  <span className="block truncate">Đợt {index + 1}</span>
+                  <BankLineReference value={recovery.bank_line_id} />
+                </th>
+                <td className="truncate p-3 text-right font-semibold tabular-nums" title={amount}>
+                  {amount}
+                </td>
+                <td className="truncate p-3 tabular-nums" title={received}>
+                  {received}
+                </td>
+                <td className="truncate p-3 tabular-nums" title={recorded}>
+                  {recorded}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function supportReference(value: string | null) {
+  return value ? (
+    <>
+      Mã tra cứu: <code className="break-all">{value}</code>
+    </>
+  ) : undefined;
+}
+
 function describeRecoveryFailure(kind: string, code: string | null): string {
   if (code === 'CASE_NOT_RECOVERABLE') {
-    return 'Hồ sơ hiện không ở trạng thái chờ thu hồi (ACCEPTED_UNPAID hoặc PARTIALLY_RECOVERED).';
+    return 'Hồ sơ hiện không ở trạng thái chờ thu hồi.';
   }
   if (code === 'ACCEPTED_AMOUNT_MISSING') {
-    return 'Cần ghi nhận số tiền hãng chấp nhận (accepted_vnd > 0) trước khi hạch toán đợt thu hồi.';
+    return 'Cần ghi nhận số tiền hãng chấp nhận trước khi hạch toán đợt thu hồi.';
   }
   if (code === 'RECOVERY_EXCEEDS_ACCEPTED') {
-    return 'Tổng các đợt thu hồi vượt quá số tiền hãng đã chấp nhận (accepted_vnd).';
+    return 'Tổng các đợt thu hồi vượt quá số tiền hãng đã chấp nhận.';
   }
   if (code === 'LINE_NOT_ELIGIBLE') {
-    return 'Dòng sao kê ngân hàng không đủ điều kiện (phải là dòng CREDIT thuộc tệp STAGED, không lỗi, không trùng).';
+    return 'Dòng sao kê ngân hàng không đủ điều kiện (cần là khoản tiền vào trong tệp sao kê đã tiếp nhận, không lỗi và không trùng).';
   }
   if (code === 'LINE_AMOUNT_EXCEEDED') {
     return 'Số tiền vượt quá hạn mức còn lại của dòng sao kê ngân hàng (tính gộp phân bổ và các đợt thu hồi khác).';
@@ -80,10 +249,21 @@ function FindingCaseRecoveriesWorkspace({
     {
       href: `/reconciliation/findings/${encodeURIComponent(findingId)}`,
       label: 'Hồ sơ chênh lệch',
+      icon: ArrowLeft,
     },
-    { href: '/reconciliation/bank-statements', label: 'Sao kê ngân hàng' },
-    { href: '/reconciliation/bank-allocations', label: 'Phân bổ ngân hàng' },
+    { href: '/reconciliation/bank-statements', label: 'Sao kê ngân hàng', icon: Landmark },
+    { href: '/reconciliation/bank-allocations', label: 'Phân bổ ngân hàng', icon: Scale },
   ];
+
+  const navigation = (
+    <nav aria-label="Trang liên quan" className="flex flex-wrap gap-2">
+      {navLinks.map(({ href, label, icon: Icon }) => (
+        <Link key={href} href={href} className="btn-secondary">
+          <Icon aria-hidden="true" size={16} /> {label}
+        </Link>
+      ))}
+    </nav>
+  );
 
   useEffect(() => () => action.current?.abort(), []);
 
@@ -230,7 +410,7 @@ function FindingCaseRecoveriesWorkspace({
     setAmountText('');
     setNotice({
       tone: 'success',
-      message: `${message} Trạng thái hồ sơ: ${result.data.case.status}.`,
+      message: `${message} Trạng thái hồ sơ: ${CASE_STATE_LABEL[result.data.case.status]}.`,
       correlationId: result.correlationId,
     });
   }
@@ -247,44 +427,65 @@ function FindingCaseRecoveriesWorkspace({
   }
 
   if (state.kind === 'loading') {
-    return <p className="text-sm text-slate-600">Đang tải tiến độ thu hồi hồ sơ chênh lệch...</p>;
+    return <LoadingPanel label="Đang tải tiến độ thu hồi hồ sơ chênh lệch" />;
   }
 
   if (state.kind === 'forbidden') {
     return (
-      <ForbiddenPanel
-        message="Tài khoản chưa được cấp quyền xem/đối soát hồ sơ chênh lệch (reconciliation:run_review_audit)."
-        correlationId={state.correlationId}
-        links={navLinks}
-      />
+      <div role="alert">
+        <EmptyState
+          kind="forbidden"
+          testId="state-forbidden"
+          title="Bạn không có quyền xem các đợt thu hồi"
+          description="Tài khoản chưa được cấp quyền đối soát hồ sơ chênh lệch. Hãy liên hệ quản trị viên để được hỗ trợ."
+          action={navigation}
+          details={supportReference(state.correlationId)}
+        />
+      </div>
     );
   }
 
   if (state.kind === 'not_found') {
     return (
-      <div
-        role="alert"
-        className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950 space-y-2"
-      >
-        <p className="font-semibold">
-          {state.code === 'CASE_NOT_OPENED'
-            ? 'Phát hiện chênh lệch này chưa mở hồ sơ xử lý.'
-            : 'Không tìm thấy phát hiện chênh lệch trong phạm vi kho/chi nhánh của bạn.'}
-        </p>
-        {state.correlationId ? <CorrelationId value={state.correlationId} /> : null}
+      <div role="alert">
+        <EmptyState
+          kind="filtered"
+          title={
+            state.code === 'CASE_NOT_OPENED'
+              ? 'Hồ sơ xử lý chưa được mở'
+              : 'Không tìm thấy hồ sơ chênh lệch'
+          }
+          description={
+            state.code === 'CASE_NOT_OPENED'
+              ? 'Phát hiện chênh lệch này chưa mở hồ sơ xử lý.'
+              : 'Không tìm thấy phát hiện chênh lệch trong phạm vi kho hoặc chi nhánh của bạn.'
+          }
+          details={supportReference(state.correlationId)}
+        />
       </div>
     );
   }
 
   if (state.kind === 'error') {
     return (
-      <ErrorPanel
+      <EmptyState
+        kind="error"
+        testId="state-error"
         title="Không thể tải các đợt thu hồi"
-        error={{ message: state.message, correlationId: state.correlationId }}
-        onRetry={() => {
-          setState({ kind: 'loading' });
-          setReloadNonce((n) => n + 1);
-        }}
+        description={state.message}
+        details={supportReference(state.correlationId)}
+        action={
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => {
+              setState({ kind: 'loading' });
+              setReloadNonce((n) => n + 1);
+            }}
+          >
+            <RefreshCw aria-hidden="true" size={16} /> Thử lại
+          </button>
+        }
       />
     );
   }
@@ -299,200 +500,143 @@ function FindingCaseRecoveriesWorkspace({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-slate-600">
-          Vận đơn{' '}
-          <span className="font-mono font-semibold text-slate-900">
-            {findingCase.finding.tracking_code}
-          </span>{' '}
-          · Trạng thái hồ sơ:{' '}
-          <span className="font-mono font-semibold text-slate-900">{findingCase.status}</span>. Mỗi
-          đợt thu hồi bắt buộc gắn chứng từ dòng sao kê ngân hàng (BR-BNK-04).
-        </p>
-        <div className="flex flex-wrap gap-3 text-sm">
-          {navLinks.map((link) => (
-            <Link
-              key={link.href}
-              href={link.href}
-              className="font-medium text-blue-700 underline-offset-2 hover:underline"
-            >
-              {link.label}
-            </Link>
-          ))}
+      {navigation}
+      <SectionCard title="Hồ sơ thu hồi" icon={FileText}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="min-w-0 truncate text-sm" title={findingCase.finding.tracking_code}>
+            Vận đơn <span className="font-semibold">{findingCase.finding.tracking_code}</span>
+          </p>
+          <StatusBadge
+            tone={CASE_TONE[findingCase.status] ?? 'neutral'}
+            label={CASE_STATE_LABEL[findingCase.status]}
+          />
         </div>
+      </SectionCard>
+
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <StatCard
+          label="Nghi ngờ"
+          icon={Scale}
+          value={formatVnd(findingCase.suspected_vnd)}
+          tone={findingCase.suspected_vnd ? 'warn' : 'neutral'}
+        />
+        <StatCard
+          label="Đã xác minh nội bộ"
+          icon={ClipboardCheck}
+          value={formatVnd(findingCase.verified_vnd)}
+          tone={findingCase.verified_vnd ? 'info' : 'neutral'}
+        />
+        <StatCard
+          label="Hãng chấp nhận"
+          icon={BadgeCheck}
+          value={formatVnd(findingCase.accepted_vnd)}
+          tone={findingCase.accepted_vnd ? 'brand' : 'neutral'}
+        />
+        <StatCard
+          label="Đã thực nhận"
+          icon={Wallet}
+          value={formatVnd(findingCase.received_vnd ?? 0)}
+          tone={findingCase.received_vnd ? 'ok' : 'neutral'}
+          hint={remaining === null ? undefined : `Còn lại: ${formatVnd(remaining)}`}
+        />
       </div>
 
-      {/* Four separate money levels (BR-CAS-02) */}
-      <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 text-sm">
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-          <dt className="text-xs font-medium text-slate-500">Nghi ngờ (Suspected)</dt>
-          <dd className="mt-1 font-semibold text-slate-900">
-            {formatVnd(findingCase.suspected_vnd)}
-          </dd>
-        </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-          <dt className="text-xs font-medium text-slate-500">Đã xác minh nội bộ (Verified)</dt>
-          <dd className="mt-1 font-semibold text-slate-900">
-            {findingCase.verified_vnd !== null ? formatVnd(findingCase.verified_vnd) : 'Chưa ghi'}
-          </dd>
-        </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-          <dt className="text-xs font-medium text-slate-500">Hãng chấp nhận (Accepted)</dt>
-          <dd className="mt-1 font-semibold text-slate-900">
-            {findingCase.accepted_vnd !== null ? formatVnd(findingCase.accepted_vnd) : 'Chưa ghi'}
-          </dd>
-        </div>
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 shadow-xs">
-          <dt className="text-xs font-medium text-emerald-900">
-            Đã thực nhận (Received · BR-BNK-04)
-          </dt>
-          <dd className="mt-1 font-semibold text-emerald-950">
-            {findingCase.received_vnd !== null ? formatVnd(findingCase.received_vnd) : '0 ₫'}
-          </dd>
-          {remaining !== null ? (
-            <dd className="mt-1 text-xs text-emerald-800">Còn lại: {formatVnd(remaining)}</dd>
+      <SectionCard
+        title="Ghi nhận đợt thu hồi từ dòng sao kê ngân hàng"
+        icon={WalletCards}
+        description="Mỗi đợt thu hồi cần gắn với một dòng sao kê làm chứng từ."
+      >
+        <div className="space-y-4">
+          {!canRecord ? (
+            <p className="text-sm text-(--text-secondary)">
+              Chỉ ghi nhận thêm khi hãng đã chấp nhận nhưng chưa trả tiền, hoặc khi mới thu hồi một
+              phần.
+            </p>
+          ) : (
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label
+                    htmlFor="cas03-bank-line-id"
+                    className="block text-sm font-medium text-(--text-secondary)"
+                  >
+                    Mã dòng sao kê ngân hàng
+                  </label>
+                  <input
+                    id="cas03-bank-line-id"
+                    type="text"
+                    value={bankLineId}
+                    disabled={submitting || pending !== null || writeForbidden}
+                    onChange={(e) => setBankLineId(e.target.value)}
+                    className="modern-input mt-1 w-full rounded-md px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="cas03-amount-vnd"
+                    className="block text-sm font-medium text-(--text-secondary)"
+                  >
+                    Số tiền thu hồi (đồng)
+                  </label>
+                  <input
+                    id="cas03-amount-vnd"
+                    type="text"
+                    inputMode="numeric"
+                    value={amountText}
+                    disabled={submitting || pending !== null || writeForbidden}
+                    onChange={(e) => setAmountText(e.target.value)}
+                    placeholder="Ví dụ: 150000"
+                    className="modern-input mt-1 w-full rounded-md px-3 py-2 text-sm"
+                  />
+                </div>
+              </div>
+              <button
+                type="submit"
+                disabled={submitting || pending !== null || writeForbidden}
+                className="btn-primary"
+              >
+                {submitting ? 'Đang ghi nhận đợt thu hồi…' : 'Ghi nhận đợt thu hồi'}
+              </button>
+            </form>
+          )}
+
+          {pending ? (
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={submitting}
+              onClick={() => void performRecovery(pending, true)}
+            >
+              {submitting ? 'Đang kiểm tra lịch sử…' : 'Kiểm tra lại đợt thu hồi'}
+            </button>
+          ) : null}
+
+          {notice ? (
+            <div
+              role={notice.tone === 'error' ? 'alert' : 'status'}
+              className={`rounded-lg border p-3 text-sm space-y-1 ${
+                notice.tone === 'error'
+                  ? 'border-(--status-risk-border) bg-(--status-risk-bg) text-(--status-risk-text)'
+                  : 'border-(--status-ok-border) bg-(--status-ok-bg) text-(--status-ok-text)'
+              }`}
+            >
+              <p className="font-medium">{notice.message}</p>
+              {notice.correlationId ? (
+                <CorrelationId disclosure value={notice.correlationId} />
+              ) : null}
+            </div>
           ) : null}
         </div>
-      </dl>
+      </SectionCard>
 
-      {/* Record installment form */}
-      <section
-        aria-labelledby="cas03-record-heading"
-        className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs space-y-4"
-      >
-        <h2 id="cas03-record-heading" className="text-base font-semibold text-slate-900">
-          Ghi nhận đợt thu hồi từ dòng sao kê ngân hàng
-        </h2>
-
-        {!canRecord ? (
-          <p className="text-sm text-slate-600">
-            Hồ sơ đang ở trạng thái{' '}
-            <span className="font-mono font-semibold">{findingCase.status}</span> — chỉ ghi nhận đợt
-            thu hồi mới khi hồ sơ ở trạng thái <span className="font-mono">ACCEPTED_UNPAID</span>{' '}
-            hoặc <span className="font-mono">PARTIALLY_RECOVERED</span>.
-          </p>
-        ) : (
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div>
-                <label
-                  htmlFor="cas03-bank-line-id"
-                  className="block text-xs font-medium text-slate-700"
-                >
-                  Mã dòng sao kê ngân hàng (bank_line_id UUID)
-                </label>
-                <input
-                  id="cas03-bank-line-id"
-                  type="text"
-                  value={bankLineId}
-                  disabled={submitting || pending !== null || writeForbidden}
-                  onChange={(e) => setBankLineId(e.target.value)}
-                  placeholder="xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx"
-                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs text-slate-900"
-                />
-              </div>
-              <div>
-                <label
-                  htmlFor="cas03-amount-vnd"
-                  className="block text-xs font-medium text-slate-700"
-                >
-                  Số tiền thu hồi (VND nguyên dương)
-                </label>
-                <input
-                  id="cas03-amount-vnd"
-                  type="text"
-                  inputMode="numeric"
-                  value={amountText}
-                  disabled={submitting || pending !== null || writeForbidden}
-                  onChange={(e) => setAmountText(e.target.value)}
-                  placeholder="VD: 150000"
-                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs text-slate-900"
-                />
-              </div>
-            </div>
-            <button
-              type="submit"
-              disabled={submitting || pending !== null || writeForbidden}
-              className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
-            >
-              {submitting ? 'Đang ghi nhận đợt thu hồi...' : 'Ghi nhận đợt thu hồi'}
-            </button>
-          </form>
-        )}
-
-        {pending ? (
-          <button
-            type="button"
-            className="btn-secondary"
-            disabled={submitting}
-            onClick={() => void performRecovery(pending, true)}
-          >
-            {submitting ? 'Đang kiểm tra lịch sử…' : 'Kiểm tra lại đợt thu hồi'}
-          </button>
-        ) : null}
-
-        {notice ? (
-          <div
-            role={notice.tone === 'error' ? 'alert' : 'status'}
-            className={`rounded-lg border p-3 text-sm space-y-1 ${
-              notice.tone === 'error'
-                ? 'border-rose-200 bg-rose-50 text-rose-900'
-                : 'border-emerald-200 bg-emerald-50 text-emerald-950'
-            }`}
-          >
-            <p className="font-medium">{notice.message}</p>
-            {notice.correlationId ? <CorrelationId value={notice.correlationId} /> : null}
-          </div>
-        ) : null}
-      </section>
-
-      {/* Installments table */}
-      <section
-        aria-labelledby="cas03-list-heading"
-        className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs space-y-4"
-      >
-        <h2 id="cas03-list-heading" className="text-base font-semibold text-slate-900">
-          Lịch sử các đợt thu hồi ({recoveries.length})
-        </h2>
-        {recoveries.length === 0 ? (
-          <p className="text-sm text-slate-600">Chưa có đợt thu hồi nào được ghi nhận.</p>
-        ) : (
-          <div
-            role="region"
-            aria-label="Lịch sử các đợt thu hồi"
-            tabIndex={0}
-            className="overflow-x-auto"
-          >
-            <table className="w-full border-collapse text-left text-sm">
-              <thead>
-                <tr className="border-b border-slate-200 text-xs uppercase text-slate-500">
-                  <th className="py-2 pr-3">Dòng sao kê (UUID)</th>
-                  <th className="py-2 pr-3">Số tiền thu hồi</th>
-                  <th className="py-2 pr-3">Ngày tiền về (sao kê)</th>
-                  <th className="py-2">Thời điểm ghi nhận</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {recoveries.map((rec) => (
-                  <tr key={rec.id}>
-                    <td className="py-2.5 pr-3 font-mono text-xs text-slate-900">
-                      {rec.bank_line_id}
-                    </td>
-                    <td className="py-2.5 pr-3 font-semibold text-slate-900">
-                      {formatVnd(rec.amount_vnd)}
-                    </td>
-                    <td className="py-2.5 pr-3 font-mono text-xs text-slate-700">
-                      {rec.received_at}
-                    </td>
-                    <td className="py-2.5 font-mono text-xs text-slate-600">{rec.recorded_at}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+      <SectionCard title={`Lịch sử các đợt thu hồi (${recoveries.length})`} icon={List} flush>
+        <RecoveryHistory recoveries={recoveries} />
+        {state.correlationId && (
+          <div className="px-4 py-3">
+            <CorrelationId disclosure value={state.correlationId} />
           </div>
         )}
-        {state.correlationId ? <CorrelationId value={state.correlationId} /> : null}
-      </section>
+      </SectionCard>
     </div>
   );
 }
@@ -501,7 +645,9 @@ export function FindingCaseRecoveriesPanel({ findingId }: { findingId: string })
   return (
     <SessionScreen
       title="Các đợt thu hồi bồi thường từ hãng vận chuyển"
-      intro="Ghi nhận từng đợt tiền bồi thường gắn chứng từ dòng sao kê ngân hàng để tự động cập nhật số tiền thực nhận và trạng thái thu hồi của hồ sơ chênh lệch."
+      intro="Theo dõi tiền hãng đã chấp nhận và ghi nhận từng khoản thực nhận theo sao kê ngân hàng."
+      headerIcon={Wallet}
+      discloseReference
     >
       {(token, onSessionInvalid) => (
         <FindingCaseRecoveriesWorkspace
