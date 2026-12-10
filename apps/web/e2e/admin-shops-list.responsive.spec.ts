@@ -77,6 +77,14 @@ for (const viewport of [
       'href',
       '/admin/shops/shop-recent/audit-logs'
     );
+    const actions = rows(page).first().getByRole('link');
+    await expect(actions).toHaveCount(4);
+    for (const action of await actions.all()) {
+      const bounds = await action.boundingBox();
+      expect(bounds).not.toBeNull();
+      expect(bounds!.x).toBeGreaterThanOrEqual(0);
+      expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(viewport.width);
+    }
     expect(await page.getByRole('main').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
     await page.screenshot({ path: info.outputPath(`list-${viewport.width}.png`), fullPage: true });
     const axe = await new AxeBuilder({ page })
@@ -106,7 +114,7 @@ for (const viewport of [
 
     // Search goes to the API and the URL; clearing resets everything.
     await page.getByRole('searchbox', { name: 'Tìm cửa hàng' }).fill('zzz');
-    await expect(page).toHaveURL(/q=zzz/);
+    await expect(page).toHaveURL(/search=zzz/);
     await expect.poll(() => searches.at(-1)).toBe('zzz');
     await page.getByRole('button', { name: 'Xóa bộ lọc' }).click();
     await expect(page).toHaveURL(listPath);
@@ -172,7 +180,9 @@ test('a pending search never overwrites later filter changes', async ({ page }) 
   await period.selectOption('7d');
   await expect.poll(() => urlParams(page)).toEqual({ status: 'suspended', period: '7d' });
   await page.clock.runFor(400);
-  await expect.poll(() => urlParams(page)).toEqual({ status: 'suspended', period: '7d', q: 'Cửa' });
+  await expect
+    .poll(() => urlParams(page))
+    .toEqual({ status: 'suspended', period: '7d', search: 'Cửa' });
 
   // Clearing while a search is still pending cancels it.
   await search.fill('zzz');
@@ -182,4 +192,18 @@ test('a pending search never overwrites later filter changes', async ({ page }) 
   await expect(page).toHaveURL(listPath);
   await expect(search).toHaveValue('');
   await expect(search).toBeFocused();
+
+  // Going back during a debounce restores the previous search and cancels the newer draft.
+  await search.fill('chưa gửi');
+  await page.goBack();
+  await expect(search).toHaveValue('Cửa');
+  await page.clock.runFor(1_000);
+  await expect
+    .poll(() => urlParams(page))
+    .toEqual({
+      status: 'suspended',
+      period: '7d',
+      search: 'Cửa',
+    });
+  await expect(search).toHaveValue('Cửa');
 });

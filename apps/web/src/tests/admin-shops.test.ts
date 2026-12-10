@@ -20,6 +20,7 @@ import {
   CreatedShopSuccessData,
 } from '../app/admin/shops/page';
 import { AdminNewShopView } from '../app/admin/shops/new/page';
+import { setShopSearch, shopSearchFromUrl } from '../app/admin/shops/search-params';
 
 /**
  * Generates a signed v1 token format (v1.<payload>.<signature>) for testing
@@ -561,6 +562,20 @@ async function runAdminShopsFrontendSuite() {
   assert.ok(successListHtml.includes('Hoạt động'), 'Status badge must be Vietnamese');
 
   // Scope and period filters run over the API rows and drive the filtered-empty state.
+  const params = new URLSearchParams({ q: 'cũ', period: '7d', status: 'active' });
+  assert.strictEqual(shopSearchFromUrl(params), 'cũ');
+  params.set('search', '');
+  assert.strictEqual(shopSearchFromUrl(params), '');
+  setShopSearch(params, '  An & Bình  ');
+  assert.deepStrictEqual(Object.fromEntries(params), {
+    search: 'An & Bình',
+    period: '7d',
+    status: 'active',
+  });
+  assert.strictEqual(shopSearchFromUrl(new URLSearchParams(params.toString())), 'An & Bình');
+  setShopSearch(params, '  ');
+  assert.deepStrictEqual(Object.fromEntries(params), { period: '7d', status: 'active' });
+  assert.strictEqual(shopSearchFromUrl(params), '');
   const now = Date.parse('2026-12-08T00:00:00Z');
   const oldShop = {
     ...mockShopFromApi,
