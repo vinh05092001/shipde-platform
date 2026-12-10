@@ -490,7 +490,7 @@ for (const viewport of VIEWPORTS) {
       ).toBeVisible();
       // The denied page offers no staff-management entry points at all.
       await expect(page.getByRole('button', { name: '+ Mời Thành Viên Mới' })).toHaveCount(0);
-      await expect(page.getByRole('button', { name: /^Lời mời/ })).toHaveCount(0);
+      await expect(page.getByRole('tab', { name: /^Lời mời/ })).toHaveCount(0);
       await expect(page.getByTestId('users-table')).toHaveCount(0);
       expect(usersListCalls).toBe(0);
 

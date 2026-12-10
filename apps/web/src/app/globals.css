@@ -501,11 +501,13 @@ th {
   transform: scale(0.98);
 }
 .btn-primary:disabled {
-  /* Readable grey on the tinted canvas (text-muted on bg-hover is 5.3:1), not a faded copy. */
-  border-color: var(--border-subtle);
-  background-color: var(--bg-hover);
-  color: var(--text-muted);
+  /* Keeps a faint brand cue, so it differs from a disabled secondary: brand-800 on brand-100 is
+     5.9:1, still readable, yet clearly not the solid orange of an enabled primary. */
+  border-color: var(--surface-brand-border);
+  background-color: var(--surface-brand-strong);
+  color: var(--surface-brand-text);
   box-shadow: none;
+  transform: none;
   cursor: not-allowed;
 }
 

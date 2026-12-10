@@ -31,9 +31,18 @@ import {
   sourceText,
   usageText,
 } from '@/features/shop-entitlements/admin-labels';
+import { StepUpSignIn, needsStepUp, stepUpMessage } from '@/features/shop-security/StepUp';
 
 /** A refusal the operator can act on; anything else is an unknown outcome. */
-class DecisionError extends Error {}
+class DecisionError extends Error {
+  constructor(
+    message: string,
+    /** The session must sign in again with MFA (FEAT-ADM-07 step-up); nothing was written. */
+    readonly stepUp = false
+  ) {
+    super(message);
+  }
+}
 
 type Catalog = ShopCapabilityListResponse['data'];
 type Limits = ShopLimitsResponse['data'];
@@ -184,6 +193,7 @@ function Control({ id, token, logout }: { id: string; token: string; logout: () 
   const [limits, setLimits] = useState<Limits | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [locked, setLocked] = useState(false);
+  const [stepUp, setStepUp] = useState(false);
   const [pending, setPending] = useState(true);
   const [updated, setUpdated] = useState<Date>();
   // Capability decision dialog.
@@ -238,6 +248,13 @@ function Control({ id, token, logout }: { id: string; token: string; logout: () 
       if (res.status === 403 || res.status === 404) setLocked(true);
       if (res.status === 403) {
         const error = (await res.json().catch(() => null))?.error;
+        // L7: like shop security, a missing or stale MFA refuses the change (nothing was written)
+        // and offers sign-in again; the page stops asking the server until then.
+        if (needsStepUp(error?.code))
+          throw new DecisionError(
+            stepUpMessage(body === undefined ? 'xem quyền dùng' : 'đổi quyền dùng hoặc hạn mức'),
+            true
+          );
         if (error?.code !== 'SHOP_INACTIVE') throw new DecisionError(DENIED);
         const lifecycle = await request('/lifecycle', controller).catch(() => null);
         const record: ShopLifecycleRecord | undefined = lifecycle?.ok
@@ -276,6 +293,7 @@ function Control({ id, token, logout }: { id: string; token: string; logout: () 
         // Any refusal or unknown outcome requires a reload before a new decision.
         setCatalog(null);
         setLimits(null);
+        if (err instanceof DecisionError && err.stepUp) setStepUp(true);
         setNotice({ text: err instanceof DecisionError ? err.message : failure, kind: 'error' });
       } finally {
         if (!controller.signal.aborted) {
@@ -473,14 +491,19 @@ function Control({ id, token, logout }: { id: string; token: string; logout: () 
         </div>
       </header>
       {notice && notice.kind !== 'limits' && (
-        <motion.p
+        <motion.div
           key={notice.text}
           {...fade}
           role={notice.kind === 'success' ? 'status' : 'alert'}
-          className={`text-sm font-medium ${notice.kind === 'success' ? 'text-(--status-ok-text)' : 'text-(--status-risk-text)'}`}
+          className="space-y-3"
         >
-          {notice.text}
-        </motion.p>
+          <p
+            className={`text-sm font-medium ${notice.kind === 'success' ? 'text-(--status-ok-text)' : 'text-(--status-risk-text)'}`}
+          >
+            {notice.text}
+          </p>
+          {stepUp && notice.kind === 'error' && <StepUpSignIn logout={logout} />}
+        </motion.div>
       )}
       <section
         aria-busy={pending}

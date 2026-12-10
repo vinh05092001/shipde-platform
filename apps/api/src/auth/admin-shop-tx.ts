@@ -2,7 +2,7 @@ import { Prisma } from '@prisma/client';
 import { sessionInvalid } from '../admin-jobs/admin-jobs.service';
 import { isUuid } from '../audit-log/audit-log-query';
 import type { PrismaService } from '../prisma/prisma.service';
-import { isUserActiveStatus } from '../rbac/rbac.service';
+import { isMfaAssuranceFresh, isUserActiveStatus } from '../rbac/rbac.service';
 import { inactivityThreshold } from '../session/session.service';
 import { CanonicalApiException } from './auth.service';
 import { unavailable } from './shop-entitlement';
@@ -19,8 +19,21 @@ export type ShopIdentity = { merchant_id: string; shop_name: string };
 const forbidden = () =>
   new CanonicalApiException(403, 'FORBIDDEN', 'Không có quyền quản lý báo cáo');
 
-/** D2: only a live, shopless, active PLATFORM_ADMIN session may read or change a shop's grants. */
-export async function liveOperator(tx: Prisma.TransactionClient, actor: Operator) {
+const freshMfaRequired = () =>
+  new CanonicalApiException(
+    403,
+    'MFA_FRESH_AUTH_REQUIRED',
+    'Đổi quyền dùng hoặc hạn mức cần xác thực hai yếu tố trong 30 phút gần nhất',
+    false,
+    'Đăng nhập lại với xác thực hai yếu tố'
+  );
+
+/**
+ * D2: only a live, shopless, active PLATFORM_ADMIN session may read or change a shop's grants.
+ * L7: a change (`fresh`) also needs MFA verified in the last 30 minutes, the FEAT-ADM-07 rule
+ * (403 MFA_FRESH_AUTH_REQUIRED). Reads keep the guard's MFA-session rule.
+ */
+export async function liveOperator(tx: Prisma.TransactionClient, actor: Operator, fresh = false) {
   const now = new Date();
   const session = await tx.deviceSession.findFirst({
     where: {
@@ -35,6 +48,8 @@ export async function liveOperator(tx: Prisma.TransactionClient, actor: Operator
     },
     select: {
       merchant_id: true,
+      auth_assurance: true,
+      mfa_verified_at: true,
       user: { select: { merchant_id: true, role: true, status: true } },
     },
   });
@@ -46,6 +61,8 @@ export async function liveOperator(tx: Prisma.TransactionClient, actor: Operator
     !isUserActiveStatus(session.user.status)
   )
     throw forbidden();
+  if (fresh && !isMfaAssuranceFresh(session.auth_assurance, session.mfa_verified_at))
+    throw freshMfaRequired();
 }
 
 export const REASONS = ['SHOP_REQUEST', 'PLATFORM_REVIEW', 'TRIAL'] as const;
@@ -72,7 +89,7 @@ export function expectedVersion(value: unknown): number {
 }
 
 /**
- * Runs one admin read or write against a shop: operator check, then (for writes) a lock on the
+ * Runs one admin read or write against a shop: operator check (fresh MFA for writes), then (for writes) a lock on the
  * shop row and a re-check of the operator under share locks, then the shop must be active.
  * Reads use one repeatable-read snapshot; writes use READ COMMITTED so a waiter sees its
  * predecessor's commit. Unexpected failures are a retryable 503.
@@ -88,13 +105,14 @@ export function withAdminShop<T>(
   return db
     .$transaction(
       async (tx) => {
-        await liveOperator(tx, actor);
+        // L7: a stale MFA session is refused here, before any lock, body read or write.
+        await liveOperator(tx, actor, write);
         if (!isUuid(id)) throw missing();
         if (write) {
           await tx.$queryRaw`SELECT id FROM merchants WHERE id = ${id}::uuid FOR UPDATE`;
           await tx.$queryRaw`SELECT s.id FROM device_sessions s JOIN users u ON u.id=s.user_id
           WHERE s.id=${actor.sessionId}::uuid AND u.id=${actor.userId}::uuid FOR SHARE OF s,u`;
-          await liveOperator(tx, actor);
+          await liveOperator(tx, actor, true);
         }
         const shop = await tx.merchant.findUnique({
           where: { id },

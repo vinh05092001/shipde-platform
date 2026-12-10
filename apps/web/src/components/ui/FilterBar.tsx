@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Search, SlidersHorizontal, X } from 'lucide-react';
 
 export interface FilterOption {
@@ -37,7 +37,7 @@ export interface FilterBarProps {
   idPrefix: string;
   fields: FilterField[];
   /**
-   * Called when a field's value is committed: selects on change, dates once complete, text and
+   * Called when a field's value is committed: selects on change, dates once complete and settled, text and
    * search on Enter or when the field loses focus (the DOM `change` moment). The owner validates and either
    * applies the new filters at once or shows the field's `error`; there is no separate "Lọc" step.
    */
@@ -105,10 +105,14 @@ export function isCompleteDate(value: string): boolean {
   return date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
 }
 
+/** Quiet time after the last keystroke before a complete date applies. */
+export const DATE_COMMIT_DELAY_MS = 400;
+
 /**
- * Date input with a local draft. Typing a year digit by digit makes Chromium report 0002-…,
- * 0020-…, 0202-… before 2026-…, so a change commits only once the value is a complete plausible
- * date; anything else (a cleared field, a still-partial year) commits on Enter or blur.
+ * Date input with a local draft. Chromium reports a value per keystroke: 0002-…, 0020-… while a
+ * year is typed, and 2026-12-01 then 2026-12-15 while a filled day is retyped as "1", "5". So a
+ * complete plausible date applies only after DATE_COMMIT_DELAY_MS without further keys, or at once
+ * on Enter or blur; anything else (a cleared field, a still-partial year) applies on Enter or blur.
  */
 function DateInput({
   field,
@@ -127,8 +131,23 @@ function DateInput({
     setSource(field.value);
     setDraft(field.value);
   }
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The timer reads the owner's current value and callback, not the ones at the first keystroke.
+  const latest = useRef({ field, onCommit });
+  useEffect(() => {
+    latest.current = { field, onCommit };
+  });
+  useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current);
+    },
+    []
+  );
   const commit = (value: string) => {
-    if (value !== field.value || field.error) onCommit(value);
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    const { field: current, onCommit: apply } = latest.current;
+    if (value !== current.value || current.error) apply(value);
   };
   return (
     <input
@@ -140,7 +159,10 @@ function DateInput({
       onChange={(event) => {
         const value = event.target.value;
         setDraft(value);
-        if (isCompleteDate(value)) commit(value);
+        if (timer.current) clearTimeout(timer.current);
+        timer.current = isCompleteDate(value)
+          ? setTimeout(() => commit(value), DATE_COMMIT_DELAY_MS)
+          : null;
       }}
       onBlur={() => commit(draft)}
       onKeyDown={(event) => {

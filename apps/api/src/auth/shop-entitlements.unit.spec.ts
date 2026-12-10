@@ -18,6 +18,7 @@ function fixture({
   assignment = null as { enabled: boolean; version: number } | null,
   storeDown = false,
 } = {}) {
+  // FEAT-ADM-06 L7: a change needs MFA verified in the last 30 minutes; this operator has it.
   const calls: string[] = [];
   const audits: Record<string, unknown>[] = [];
   const tx = {
@@ -26,6 +27,8 @@ function fixture({
         calls.push('session');
         return {
           merchant_id: null,
+          auth_assurance: 'MFA',
+          mfa_verified_at: new Date(),
           user: { merchant_id: userMerchant, role, status: 'ACTIVE' },
         };
       },
