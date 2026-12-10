@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
@@ -78,6 +79,11 @@ const json = (status: number, body: object, correlation: string) => ({
 });
 
 let script: string;
+let css: string;
+const tableSizes = [
+  { width: 1440, height: 920 },
+  { width: 390, height: 844 },
+];
 test.beforeAll(async () => {
   const require = createRequire(resolve('package.json'));
   const { build } = require('esbuild');
@@ -87,7 +93,7 @@ test.beforeAll(async () => {
       import { createRoot } from 'react-dom/client';
       import { SettlementBatchesScreen } from './src/features/settlement-batches/SettlementBatchesScreen';
       window.mountBatches = () => createRoot(document.getElementById('root')).render(
-        <main><h1>Lô đối soát hãng</h1><SettlementBatchesScreen token="session-token" onSession={() => {}} /></main>);`,
+        <main className="console-page console-stack"><h1>Lô đối soát hãng</h1><SettlementBatchesScreen token="session-token" onSession={() => {}} /></main>);`,
       resolveDir: resolve(process.cwd()),
       loader: 'tsx',
     },
@@ -102,6 +108,10 @@ test.beforeAll(async () => {
     tsconfig: resolve('tsconfig.json'),
   });
   script = bundle.outputFiles[0].text;
+  const from = resolve('src/app/globals.css');
+  const tailwind = require('@tailwindcss/postcss');
+  const postcss = createRequire(require.resolve('@tailwindcss/postcss'))('postcss');
+  css = (await postcss([tailwind()]).process(await readFile(from, 'utf8'), { from })).css;
 });
 
 test.beforeEach(async ({ page }) => {
@@ -112,6 +122,7 @@ test.beforeEach(async ({ page }) => {
     })
   );
   await page.goto(`${ORIGIN}/`);
+  await page.addStyleTag({ content: css });
 });
 
 test('lists periods, renders batches with control totals, opens batch waybills, passes axe', async ({
@@ -161,9 +172,19 @@ test('lists periods, renders batches with control totals, opens batch waybills, 
   await page.addScriptTag({ content: script });
   await page.evaluate(() => (window as unknown as { mountBatches: () => void }).mountBatches());
 
-  await page.getByLabel('Kỳ đối soát').selectOption(PERIOD_ID);
+  const select = page.getByLabel('Kỳ đối soát', { exact: true });
+  await expect(select.locator('option').nth(1)).toHaveText(
+    '01/11/2026 – 30/11/2026 · Tài khoản hãng 1 · Đang mở'
+  );
+  await expect(page.getByText(CARRIER_ACC_ID.slice(0, 8), { exact: false })).toHaveCount(0);
+  await select.selectOption(PERIOD_ID);
   await expect(page.locator('body')).toContainText('GHN-BATCH-202611');
-  await expect(page.locator('body')).toContainText('corr-batches-ok');
+  const batchDetails = page
+    .getByRole('region', { name: 'Danh sách lô đối soát' })
+    .locator('details');
+  await expect(batchDetails.getByText('corr-batches-ok', { exact: true })).toBeHidden();
+  await batchDetails.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(batchDetails.getByText('corr-batches-ok', { exact: true })).toBeVisible();
 
   const openBatch = page.getByRole('button', { name: 'Xem vận đơn của lô GHN-BATCH-202611' });
   await expect(openBatch).toHaveAttribute('aria-pressed', 'false');
@@ -172,10 +193,26 @@ test('lists periods, renders batches with control totals, opens batch waybills, 
   await page.keyboard.press('Enter');
   await expect(openBatch).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('body')).toContainText('GHN-WB-001');
-  await expect(page.locator('body')).toContainText('corr-waybills-ok');
+  const waybillDetails = page
+    .getByRole('region', { name: 'Danh sách vận đơn của lô' })
+    .locator('details');
+  await expect(waybillDetails.getByText('corr-waybills-ok', { exact: true })).toBeHidden();
+  await waybillDetails.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(waybillDetails.getByText('corr-waybills-ok', { exact: true })).toBeVisible();
 
-  const axe = await new AxeBuilder({ page }).analyze();
-  expect(axe.violations).toEqual([]);
+  for (const viewport of tableSizes) {
+    await page.setViewportSize(viewport);
+    for (const row of [
+      page.getByTestId(`batch-row-${BATCH_ID}`),
+      page.getByTestId(`waybill-${LINE_ID}`),
+    ]) {
+      await expect(row).toHaveCSS('display', viewport.width === 390 ? 'block' : 'table-row');
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      viewport.width
+    );
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  }
 });
 
 test('renders closed 403 forbidden error state without leaking server messages', async ({
@@ -197,6 +234,15 @@ test('renders closed 403 forbidden error state without leaking server messages',
   await page.addScriptTag({ content: script });
   await page.evaluate(() => (window as unknown as { mountBatches: () => void }).mountBatches());
 
-  await expect(page.locator('body')).toContainText('corr-batches-403');
+  const forbidden = page.getByTestId('state-forbidden');
+  await expect(forbidden.getByRole('link', { name: 'Về trang chủ' })).toHaveAttribute('href', '/');
+  await expect(forbidden.getByRole('button', { name: 'Kiểm tra lại quyền' })).toBeEnabled();
+  await expect(forbidden.getByRole('status')).toContainText(
+    'Bạn không có quyền xem nội dung này (403)'
+  );
+  const lookup = forbidden.getByText('corr-batches-403', { exact: true });
+  await expect(lookup).toBeHidden();
+  await forbidden.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(lookup).toBeVisible();
   await expect(page.locator('body')).not.toContainText(SECRET);
 });

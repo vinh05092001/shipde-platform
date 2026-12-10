@@ -5,7 +5,7 @@ export const CREATE_FAILURE_TEXT: Record<CreateFailure, [string, string]> = {
   expired: ['Phiên đăng nhập đã hết hạn', 'Hãy đăng nhập lại rồi gửi lại cùng yêu cầu.'],
   forbidden: [
     'Bạn không có quyền yêu cầu lấy hàng (403)',
-    'Cần quyền in/bàn giao vận đơn (shipment:print_handover) trên kho và tài khoản hãng của các vận đơn. Liên hệ chủ cửa hàng để được cấp quyền.',
+    'Cần quyền in/bàn giao vận đơn trên kho và tài khoản hãng của các vận đơn. Liên hệ chủ cửa hàng để được cấp quyền.',
   ],
   not_found: [
     'Không tìm thấy vận đơn',
@@ -41,14 +41,21 @@ const FIELD_TEXT: Record<string, string> = {
 const INDEXED = /^shipment_ids\[(\d{1,3})\]$/;
 
 /**
- * D18: one fixed sentence per refused field. A shipment refusal names the id at its submitted
- * index; an unknown code or field gets a generic sentence, never the server's text.
+ * D18: one fixed sentence per refused field. A shipment refusal names its one-based position in the submitted
+ * list; an unknown code or field gets a generic sentence, never the server's text.
  */
 export function refusalLines(refusals: Refusal[], sentIds: string[]): string[] {
   return refusals.map(({ field, code }) => {
     const index = INDEXED.exec(field)?.[1];
-    const id = index === undefined ? undefined : sentIds[Number(index)];
-    if (id) return `Vận đơn ${id}: ${FIELD_TEXT[code] ?? 'không thể yêu cầu lấy hàng'}.`;
+    if (index !== undefined && sentIds[Number(index)]) {
+      return (
+        'Vận đơn số ' +
+        (Number(index) + 1) +
+        ': ' +
+        (FIELD_TEXT[code] ?? 'không thể yêu cầu lấy hàng') +
+        '.'
+      );
+    }
     return FIELD_TEXT[code] ?? 'Có thông tin chưa hợp lệ. Kiểm tra lại vận đơn, ngày và ca.';
   });
 }

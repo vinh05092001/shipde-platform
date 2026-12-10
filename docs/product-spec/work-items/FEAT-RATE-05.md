@@ -249,3 +249,7 @@ From `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/rate-version
 ## Form error verification
 
 The simulator already marked the rejected field with `aria-invalid` and linked it to the `role="alert"` message. A rejected submit now also moves keyboard focus to that field, and editing the field clears the mark. The invalid-weight interactions test now asserts the focus; typecheck, targeted lint and format passed locally.
+
+## Design follow-up
+The simulator and saved examples now use the shared rate-screen header, cards and mobile layouts.
+Requests, permission checks and existing test IDs are unchanged; interaction coverage checks labels and technical disclosure.

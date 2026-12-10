@@ -1,6 +1,8 @@
 'use client';
 
 import React from 'react';
+import { Layers } from 'lucide-react';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { SignInPanel } from '@/components/notifications/StatePanels';
 import { useAuth } from '@/context/AuthContext';
 import { SettlementBatchesWithRecorder } from '@/features/settlement-batches/BatchRecorder';
@@ -10,14 +12,12 @@ export default function SettlementBatchesPage() {
   const { token, isHydrating, logout } = useAuth();
   if (isHydrating) return null;
   return (
-    <main className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6">
-      <div>
-        <h1 className="text-2xl font-bold">Lô đối soát hãng</h1>
-        <p className="mt-1 text-sm text-(--text-secondary)">
-          Chọn một kỳ để xem từng lô hãng chuyển: số tiền hãng báo, trạng thái hãng chuyển tiền và
-          trạng thái ngân hàng (độc lập nhau), cùng vận đơn trong lô.
-        </p>
-      </div>
+    <main className="console-page console-stack">
+      <PageHeader
+        title="Lô đối soát hãng"
+        icon={Layers}
+        description="Chọn một kỳ để xem số tiền hãng báo, tình trạng chuyển tiền, tình trạng ngân hàng và vận đơn trong từng lô."
+      />
       {token ? (
         <SettlementBatchesWithRecorder key={token} token={token} onSession={logout} />
       ) : (
