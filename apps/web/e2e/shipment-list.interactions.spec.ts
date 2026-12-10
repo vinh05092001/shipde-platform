@@ -165,6 +165,9 @@ test.afterEach(async ({ page }) => {
   await expect(page.getByText(SERVER_TEXT)).toHaveCount(0);
 });
 
+const rangePicker = (page: Page) => page.getByTestId('shipment-filter-createdFrom');
+const day = (page: Page, date: string) => page.locator(`button[data-day="${date}"]`);
+
 const row = (page: Page, n: number) => page.getByTestId(`shipment-row-${id(n)}`);
 
 test('lists shipments with Vietnamese labels, links, VND and Vietnam time', async ({ page }) => {
@@ -223,6 +226,7 @@ test('filters apply on change, go to the API and the address; bad values stay in
   page,
 }) => {
   handler = (route, q) => route.fulfill(q.q === 'none' ? list([], null) : list([item(1)], null));
+  await page.clock.setFixedTime(new Date('2026-12-10T12:00:00Z'));
   await open(page, `${SCREEN}?period=7d`);
   await expect(row(page, 1)).toBeVisible();
   // Chips name their filter too ("Bỏ lọc Trạng thái: …"), so fields are found by exact label.
@@ -236,17 +240,15 @@ test('filters apply on change, go to the API and the address; bad values stay in
   await expect(page.getByText('Nhập từ 3 đến 64 ký tự.')).toBeVisible();
   await page.getByTestId('shipment-filter-more').click();
   await expect(page.getByTestId('shipment-filter-more')).toHaveAttribute('aria-expanded', 'true');
-  await field('Tạo từ ngày').fill('2026-12-09');
-  await field('Đến ngày').fill('2026-12-01');
-  await expect(page.getByText('Ngày kết thúc phải từ ngày bắt đầu trở đi.')).toBeVisible();
+  await rangePicker(page).click();
+  await day(page, '9/12/2026').click();
+  await day(page, '10/12/2026').click();
+  await expect(rangePicker(page)).toHaveText('09/12/2026 – 10/12/2026');
+  await expect(search).toHaveAttribute('aria-invalid', 'true');
   expect(queries).toHaveLength(1);
 
   await search.fill(' ghn 001 ');
   await search.press('Enter');
-  // Still refused: the date range is backwards, so nothing leaves the browser.
-  await expect(page.getByText('Ngày kết thúc phải từ ngày bắt đầu trở đi.')).toBeVisible();
-  expect(queries).toHaveLength(1);
-  await field('Đến ngày').fill('2026-12-10');
   await expect.poll(() => queries.length).toBe(2);
   expect(queries[1]).toEqual({
     limit: '20',
@@ -271,6 +273,12 @@ test('filters apply on change, go to the API and the address; bad values stay in
   expect(queries[4]).toEqual({ limit: '20', ...applied });
   const url = new URL(page.url());
   expect(Object.fromEntries(url.searchParams)).toEqual({ period: '7d', ...applied });
+  await expect(page.getByTestId('shipment-filter-chip-createdFrom')).toHaveText(
+    'Tạo từ ngày: 2026-12-09'
+  );
+  await expect(page.getByTestId('shipment-filter-chip-createdTo')).toHaveText(
+    'Đến ngày: 2026-12-10'
+  );
   await expect(page.getByTestId('shipment-filter-chip-status')).toHaveText('Trạng thái: Đã giao');
   await expect(page.getByTestId('shipment-filter-chip-warehouseId')).toHaveText('Kho: Kho Sài Gòn');
 
@@ -307,61 +315,60 @@ test('filters apply on change, go to the API and the address; bad values stay in
   await expect(page.getByTestId('shipment-filter-clear')).toHaveCount(0);
 });
 
-test('typing a date digit by digit sends one request and one history entry', async ({ page }) => {
+test('choosing two dates sends one request and creates one history entry', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-10T12:00:00Z'));
   await open(page, `${SCREEN}?period=7d`);
   await expect(row(page, 1)).toBeVisible();
   const history = await page.evaluate(() => window.history.length);
   await page.getByTestId('shipment-filter-more').click();
-  const from = page.getByLabel('Tạo từ ngày', { exact: true });
-  // Chromium reports 0002-12-09, 0020-12-09 and 0202-12-09 before the year is complete.
-  await from.focus();
-  await from.pressSequentially('12092026', { delay: 30 });
+  await rangePicker(page).click();
+  await day(page, '10/12/2026').click();
+  expect(queries).toEqual([{ limit: '20' }]);
+  expect(await page.evaluate(() => window.history.length)).toBe(history);
+  await day(page, '9/12/2026').click();
+  await expect(row(page, 1)).toBeVisible();
   await expect.poll(() => queries.length).toBe(2);
-  expect(queries[1]).toEqual({ limit: '20', created_from: '2026-12-09' });
-  await from.blur();
-  await page.waitForTimeout(300);
-  expect(queries).toHaveLength(2);
+  expect(queries[1]).toEqual({ limit: '20', created_from: '2026-12-09', created_to: '2026-12-10' });
   expect(await page.evaluate(() => window.history.length)).toBe(history + 1);
-  expect(new URL(page.url()).searchParams.get('created_from')).toBe('2026-12-09');
+  expect(Object.fromEntries(new URL(page.url()).searchParams)).toEqual({
+    period: '7d',
+    created_from: '2026-12-09',
+    created_to: '2026-12-10',
+  });
 });
 
-test('retyping the day of a filled date sends one request once the day is finished', async ({
-  page,
-}) => {
+test('replacing a one-sided shipment link applies the preset once', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-10T12:00:00Z'));
   await open(page, `${SCREEN}?created_from=2026-12-09`);
   await expect(row(page, 1)).toBeVisible();
   expect(queries).toEqual([{ limit: '20', created_from: '2026-12-09' }]);
   const history = await page.evaluate(() => window.history.length);
-  const from = page.getByLabel('Tạo từ ngày', { exact: true });
-  // The applied date keeps the disclosure open. Chromium reports 2026-12-01 after "1" and
-  // 2026-12-15 after "5"; only the finished day may apply.
-  await from.focus();
-  await page.keyboard.press('ArrowRight');
-  await page.keyboard.type('15', { delay: 120 });
-  await expect(from).toHaveValue('2026-12-15');
+  await expect(rangePicker(page)).toHaveText('Từ 09/12/2026');
+  await rangePicker(page).click();
+  await page.getByRole('button', { name: '7 ngày', exact: true }).click();
   await expect.poll(() => queries.length).toBe(2);
-  await page.waitForTimeout(800);
-  expect(queries).toEqual([
-    { limit: '20', created_from: '2026-12-09' },
-    { limit: '20', created_from: '2026-12-15' },
-  ]);
+  expect(queries[1]).toEqual({ limit: '20', created_from: '2026-12-04', created_to: '2026-12-10' });
   expect(await page.evaluate(() => window.history.length)).toBe(history + 1);
-  await from.blur();
-  await page.waitForTimeout(300);
-  expect(queries).toHaveLength(2);
+  await page.goBack();
+  await expect.poll(() => queries.length).toBe(3);
+  expect(queries[2]).toEqual(queries[0]);
 });
 
-test('a date left with a partial year is refused on blur and never requested', async ({ page }) => {
-  await open(page);
+test('dismissing a partial calendar selection keeps the active date and sends no request', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(new Date('2026-12-10T12:00:00Z'));
+  await open(page, `${SCREEN}?created_to=2026-12-09`);
   await expect(row(page, 1)).toBeVisible();
-  await page.getByTestId('shipment-filter-more').click();
-  const from = page.getByLabel('Tạo từ ngày', { exact: true });
-  await from.focus();
-  await from.pressSequentially('120902', { delay: 30 });
-  await from.blur();
-  await expect(from).toHaveAttribute('aria-invalid', 'true');
-  await expect(page.getByText('Chọn ngày hợp lệ.')).toBeVisible();
-  expect(queries).toHaveLength(1);
+  const history = await page.evaluate(() => window.history.length);
+  await expect(rangePicker(page)).toHaveText('Đến 09/12/2026');
+  await rangePicker(page).click();
+  await day(page, '1/12/2026').click();
+  await page.keyboard.press('Escape');
+  await expect(rangePicker(page)).toBeFocused();
+  expect(queries).toEqual([{ limit: '20', created_to: '2026-12-09' }]);
+  expect(new URL(page.url()).search).toBe('?created_to=2026-12-09');
+  expect(await page.evaluate(() => window.history.length)).toBe(history);
 });
 
 test('an empty filtered list offers Xóa lọc as its next action', async ({ page }) => {

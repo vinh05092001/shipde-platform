@@ -87,8 +87,13 @@ describe('shipment list query and address', () => {
     assert.ok(filterErrors({ ...NO_FILTERS, q: '50%off' }).q);
     // Three characters counted as code points, after trimming.
     assert.deepEqual(filterErrors({ ...NO_FILTERS, q: '  Đức  ' }), {});
-    assert.ok(
-      filterErrors({ ...NO_FILTERS, createdFrom: '2026-12-09', createdTo: '2026-12-01' }).createdTo
+    assert.equal(
+      filterErrors({ ...NO_FILTERS, createdFrom: '2026-12-09', createdTo: '2026-12-01' }).createdTo,
+      'Ngày kết thúc phải từ ngày bắt đầu trở đi.'
+    );
+    assert.equal(
+      filterErrors({ ...NO_FILTERS, createdFrom: '0002-12-09' }).createdFrom,
+      'Chọn ngày hợp lệ.'
     );
     assert.ok(filterErrors({ ...NO_FILTERS, createdFrom: '2026-13-01' }).createdFrom);
     assert.ok(filterErrors({ ...NO_FILTERS, warehouseId: 'kho-1' }).warehouseId);
