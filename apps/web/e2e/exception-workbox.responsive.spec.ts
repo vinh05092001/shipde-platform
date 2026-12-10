@@ -397,7 +397,10 @@ for (const viewport of [
       const queryCountBeforeInvalid = listQueries.length;
       await page.getByLabel('COD từ (₫)', { exact: true }).fill('2500000');
       await page.getByLabel('COD từ (₫)', { exact: true }).press('Enter');
-      await expect(page.getByLabel('COD đến (₫)', { exact: true })).toHaveAttribute('aria-invalid', 'true');
+      await expect(page.getByLabel('COD đến (₫)', { exact: true })).toHaveAttribute(
+        'aria-invalid',
+        'true'
+      );
       expect(listQueries).toHaveLength(queryCountBeforeInvalid);
 
       // Clear filters and trigger the empty filtered state (no list, no paging).

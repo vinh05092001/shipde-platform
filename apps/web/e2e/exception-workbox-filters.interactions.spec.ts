@@ -147,7 +147,9 @@ test('carrier, due card, owner and ranges are sent as D12 filters; chips remove 
   expect(last()).toContain('cod_max=2000000');
   await expect(box(page, 'COD từ (₫)')).toHaveValue('');
   await expect(box(page, 'Tuổi ngoại lệ đến (giờ)')).toHaveValue('72');
-  await page.getByLabel('Người xử lý', { exact: true }).selectOption({ label: 'Chưa có người xử lý' });
+  await page
+    .getByLabel('Người xử lý', { exact: true })
+    .selectOption({ label: 'Chưa có người xử lý' });
   await expect.poll(last).toContain('assigned_to=UNASSIGNED');
   await page.getByRole('button', { name: 'Xóa lọc', exact: true }).click();
   await expect.poll(last).toBe('page=1&page_size=50');
