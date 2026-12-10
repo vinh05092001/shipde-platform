@@ -1,7 +1,9 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import { FileSearch } from 'lucide-react';
 import { CorrelationId, SignInPanel } from '@/components/notifications/StatePanels';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { useAuth } from '@/context/AuthContext';
 import { FindingCasePanel } from './FindingCasePanel';
 import {
@@ -21,7 +23,7 @@ function SignedOutFinding({ findingId }: { findingId: string }) {
   return (
     <div className="space-y-2" data-testid="signed-out">
       <SignInPanel />
-      <CorrelationId value={correlationId} />
+      <CorrelationId value={correlationId} disclosure />
     </div>
   );
 }
@@ -42,11 +44,8 @@ export function FindingCaseScreen({ findingId }: { findingId: string }) {
   );
   if (isHydrating) return null;
   return (
-    <main className="mx-auto max-w-3xl space-y-6 px-4 py-8 sm:px-6">
-      <header>
-        <h1 className="text-2xl font-bold">Hồ sơ phát hiện đối soát</h1>
-        <p className="mt-1 font-mono text-sm break-all text-(--text-secondary)">{findingId}</p>
-      </header>
+    <main className="console-page console-stack min-w-0 md:p-6!">
+      <PageHeader title="Hồ sơ phát hiện đối soát" icon={FileSearch} />
       {token ? (
         <FindingCasePanel
           key={`${token}:${findingId}`}

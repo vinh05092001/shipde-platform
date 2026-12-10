@@ -1,5 +1,11 @@
 'use client';
 
+import Link from 'next/link';
+import { LockKeyhole, Paperclip } from 'lucide-react';
+import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { SectionCard } from '@/components/ui/SectionCard';
+import { StatementFileTable } from '../statement-evidence/StatementFileTable';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { CorrelationId, LoadingPanel } from '@/components/notifications/StatePanels';
 import {
@@ -60,6 +66,7 @@ export function ScopedEvidenceList({
   logout: () => void;
 }) {
   const headingId = useId();
+  const inputId = useId();
   const copy = scopeCopy[entityType];
   const failureCopy = messages(copy.subject, copy.scope);
   const [owner] = useState(() => screenOwner(token));
@@ -181,6 +188,170 @@ export function ScopedEvidenceList({
   };
 
   const listing = state.kind === 'ready' ? state.listing : null;
+  const upload = state.kind === 'ready' && owner && (
+    <ScopedEvidenceUpload
+      inputId={inputId}
+      owner={owner}
+      entityType={entityType}
+      entityId={entityId}
+      allowed
+      onSessionInvalid={(correlationId) => invalidateList('unauthenticated', correlationId)}
+      onScopeForbidden={(correlationId) => invalidateList('forbidden', correlationId)}
+      onAmbiguousRejection={
+        entityType === 'STATEMENT' ? (uploadError) => void read(1, { uploadError }) : undefined
+      }
+      initialError={state.uploadError}
+      onUploaded={() => void read(1, { background: true })}
+    />
+  );
+  const pagination = listing && (listing.page > 1 || listing.total > PAGE_SIZE) && (
+    <nav aria-label="Phân trang tệp đính kèm" className="flex flex-wrap items-center gap-2">
+      <button
+        className="btn-secondary"
+        type="button"
+        disabled={listing.page === 1 || downloading !== null}
+        onClick={() => navigate(listing.page - 1)}
+      >
+        Trang trước
+      </button>
+      <span>Trang {listing.page}</span>
+      <button
+        className="btn-secondary"
+        type="button"
+        disabled={listing.page * PAGE_SIZE >= listing.total || downloading !== null}
+        onClick={() => navigate(listing.page + 1)}
+      >
+        Trang sau
+      </button>
+    </nav>
+  );
+  const downloadButton = (item: ReturnEvidenceItem, page: number) => (
+    <button
+      className="btn-secondary shrink-0"
+      type="button"
+      aria-label={`Tải tệp ${item.fileName}`}
+      disabled={downloading !== null}
+      onClick={() => void download(item, page)}
+    >
+      {downloading === item.id ? 'Đang tải…' : 'Tải tệp'}
+    </button>
+  );
+  const failureAction =
+    state.kind === 'failed' &&
+    (state.error.kind === 'unavailable' ? (
+      <button className="btn-secondary" type="button" onClick={() => navigate(state.page)}>
+        Thử tải lại danh sách tệp
+      </button>
+    ) : state.error.kind === 'unauthenticated' ? (
+      <button
+        className="btn-secondary"
+        type="button"
+        onClick={() => {
+          if (stillOwns(owner, ownerEpoch())) logout();
+          else replaced();
+        }}
+      >
+        Đăng nhập lại
+      </button>
+    ) : null);
+
+  if (entityType === 'STATEMENT') {
+    const error = state.kind === 'failed' ? state.error : downloadError;
+    const denied = error?.kind === 'forbidden' || error?.kind === 'scope_forbidden';
+    const findStatement = (
+      <Link href="/search" className="btn-secondary">
+        Tìm lại bảng kê
+      </Link>
+    );
+    return (
+      <>
+        <Card asChild>
+          <section aria-labelledby={headingId}>
+            <CardHeader>
+              <div>
+                <CardTitle id={headingId} ref={title} tabIndex={-1}>
+                  {copy.heading}
+                </CardTitle>
+                {listing && (
+                  <CardDescription>
+                    {listing.total.toLocaleString('vi-VN')} tệp đính kèm trong bảng kê.
+                  </CardDescription>
+                )}
+              </div>
+            </CardHeader>
+            {state.kind === 'loading' && (
+              <p role="status" className="p-4 text-sm">
+                Đang tải tệp đính kèm…
+              </p>
+            )}
+            {state.kind === 'replaced' && (
+              <EmptyState
+                variant="plain"
+                icon={LockKeyhole}
+                title="Phiên làm việc đã thay đổi"
+                description="Mở lại bảng kê từ kết quả tìm kiếm để xem tệp trong phiên hiện tại."
+                action={findStatement}
+              />
+            )}
+            {error && (
+              <EmptyState
+                variant="plain"
+                kind="error"
+                icon={denied ? LockKeyhole : undefined}
+                title={
+                  denied
+                    ? 'Quyền truy cập bị giới hạn'
+                    : downloadError
+                      ? 'Chưa tải được tệp'
+                      : 'Chưa xem được danh sách tệp'
+                }
+                description={failureCopy[error.kind]}
+                details={error.correlationId && <CorrelationId value={error.correlationId} />}
+                action={failureAction || (!downloadError && findStatement)}
+              />
+            )}
+            {listing &&
+              (listing.items.length ? (
+                <StatementFileTable
+                  items={listing.items}
+                  downloadButton={(item) => downloadButton(item, listing.page)}
+                />
+              ) : (
+                <EmptyState
+                  variant="plain"
+                  icon={Paperclip}
+                  title={listing.page === 1 ? 'Chưa có tệp đính kèm.' : 'Không có tệp ở trang này.'}
+                  description={
+                    listing.page === 1
+                      ? 'Chọn chứng từ để đính kèm vào bảng kê này.'
+                      : 'Quay về trang trước để xem các tệp đã lưu.'
+                  }
+                  action={
+                    listing.page === 1 && upload ? (
+                      <a href={`#${inputId}`} className="btn-secondary">
+                        Chọn tệp đính kèm
+                      </a>
+                    ) : undefined
+                  }
+                />
+              ))}
+            {pagination && (
+              <div className="border-t border-(--border-subtle) px-4 py-3">{pagination}</div>
+            )}
+          </section>
+        </Card>
+        {upload && (
+          <SectionCard
+            title="Thêm tệp đính kèm"
+            description="Chọn bảng tính hoặc ảnh chứng từ để lưu cùng bảng kê."
+          >
+            {upload}
+          </SectionCard>
+        )}
+      </>
+    );
+  }
+
   return (
     <section aria-labelledby={headingId} className="modern-card space-y-4 p-5 text-sm">
       <h2 id={headingId} ref={title} tabIndex={-1} className="text-lg font-semibold">
@@ -193,23 +364,7 @@ export function ScopedEvidenceList({
       {state.kind === 'failed' && (
         <>
           <Failure error={state.error} message={failureCopy[state.error.kind]} />
-          {state.error.kind === 'unavailable' && (
-            <button className="btn-secondary" type="button" onClick={() => navigate(state.page)}>
-              Thử tải lại danh sách tệp
-            </button>
-          )}
-          {state.error.kind === 'unauthenticated' && (
-            <button
-              className="btn-secondary"
-              type="button"
-              onClick={() => {
-                if (stillOwns(owner, ownerEpoch())) logout();
-                else replaced();
-              }}
-            >
-              Đăng nhập lại
-            </button>
-          )}
+          {failureAction}
         </>
       )}
       {downloadError && <Failure error={downloadError} message={failureCopy[downloadError.kind]} />}
@@ -233,15 +388,7 @@ export function ScopedEvidenceList({
                     </p>
                   </div>
                   {item.clearance === 'cleared' ? (
-                    <button
-                      className="btn-secondary shrink-0"
-                      type="button"
-                      aria-label={`Tải tệp ${item.fileName}`}
-                      disabled={downloading !== null}
-                      onClick={() => void download(item, listing.page)}
-                    >
-                      {downloading === item.id ? 'Đang tải…' : 'Tải tệp'}
-                    </button>
+                    downloadButton(item, listing.page)
                   ) : (
                     <span className="shrink-0 text-(--text-muted)">Chưa được phép tải</span>
                   )}
@@ -249,44 +396,10 @@ export function ScopedEvidenceList({
               ))}
             </ul>
           )}
-          {(listing.page > 1 || listing.total > PAGE_SIZE) && (
-            <nav aria-label="Phân trang tệp đính kèm" className="flex flex-wrap items-center gap-2">
-              <button
-                className="btn-secondary"
-                type="button"
-                disabled={listing.page === 1 || downloading !== null}
-                onClick={() => navigate(listing.page - 1)}
-              >
-                Trang trước
-              </button>
-              <span>Trang {listing.page}</span>
-              <button
-                className="btn-secondary"
-                type="button"
-                disabled={listing.page * PAGE_SIZE >= listing.total || downloading !== null}
-                onClick={() => navigate(listing.page + 1)}
-              >
-                Trang sau
-              </button>
-            </nav>
-          )}
+          {pagination}
         </>
       )}
-      {state.kind === 'ready' && owner && (
-        <ScopedEvidenceUpload
-          owner={owner}
-          entityType={entityType}
-          entityId={entityId}
-          allowed
-          onSessionInvalid={(correlationId) => invalidateList('unauthenticated', correlationId)}
-          onScopeForbidden={(correlationId) => invalidateList('forbidden', correlationId)}
-          onAmbiguousRejection={
-            entityType === 'STATEMENT' ? (uploadError) => void read(1, { uploadError }) : undefined
-          }
-          initialError={state.uploadError}
-          onUploaded={() => void read(1, { background: true })}
-        />
-      )}
+      {upload}
     </section>
   );
 }

@@ -58,12 +58,17 @@ test('cards show the counts and apply their filter; a second press removes it', 
 test('tabs send the tab group with counts, keep the filters and move with the arrow keys', async ({
   page,
 }) => {
+  const otherCarrier = item(2, { carrier_code: 'GHTK', tracking_code: 'GHTK000000002' });
+  const otherCarrierRow = page.getByTestId(`exception-row-${otherCarrier.id}`);
   const seen = await serve(page, {
     list: (url) => {
       const group = url.searchParams.get('status_group');
       if (group === 'WAITING_REATTEMPT') return list([item(3, { status: 'WAITING_REATTEMPT' })]);
-      if (group === 'ALL') return list([item(4, { status: 'UNRESOLVED' }), item(1)]);
-      return list([item(1)]);
+      if (group === 'RESCUED') return list([item(5, { status: 'RESCUED' })]);
+      const rows = [item(1), otherCarrier];
+      if (group === 'ALL') rows.unshift(item(4, { status: 'UNRESOLVED' }));
+      const carrier = url.searchParams.get('carrier_code');
+      return list(rows.filter((row) => !carrier || row.carrier_code === carrier));
     },
   });
   const tabs = page.getByRole('tablist', { name: 'Trạng thái xử lý' });
@@ -75,9 +80,12 @@ test('tabs send the tab group with counts, keep the filters and move with the ar
     'Tất cả21',
   ]);
   await expect(tab(page, /^Cần xử lý/)).toHaveAttribute('aria-selected', 'true');
+  await expect(otherCarrierRow).toBeVisible();
   expect(seen[0].searchParams.toString()).toBe('page=1&page_size=50');
 
   await page.getByLabel('Hãng vận chuyển', { exact: true }).selectOption('GHN');
+  await expect(otherCarrierRow).toHaveCount(0);
+  await expect(page.getByTestId(`exception-row-${item(1).id}`)).toBeVisible();
   await tab(page, /^Chờ giao lại/).click();
   await expect
     .poll(() => seen.at(-1)?.searchParams.toString())
@@ -88,12 +96,15 @@ test('tabs send the tab group with counts, keep the filters and move with the ar
   await tab(page, /^Chờ giao lại/).press('ArrowRight');
   await expect(tab(page, /^Đã cứu/)).toBeFocused();
   await expect.poll(() => seen.at(-1)?.searchParams.get('status_group')).toBe('RESCUED');
+  await expect(page.getByTestId(`exception-row-${item(5).id}`)).toContainText('Đã cứu đơn');
   await tab(page, /^Đã cứu/).press('ArrowLeft');
+  await expect(page.getByTestId(`exception-row-${item(3).id}`)).toContainText('Chờ giao lại');
   await tab(page, /^Chờ giao lại/).press('ArrowLeft');
   await expect(tab(page, /^Cần xử lý/)).toBeFocused();
   await expect
     .poll(() => seen.at(-1)?.searchParams.toString())
     .toBe('page=1&page_size=50&carrier_code=GHN');
+  await expect(page.getByTestId(`exception-row-${item(1).id}`)).toBeVisible();
   // "Xóa lọc" clears the filters but keeps the tab.
   await tab(page, /^Tất cả/).click();
   await expect(page.getByTestId(`exception-row-${item(4).id}`)).toContainText('Không xử lý được');
@@ -101,9 +112,15 @@ test('tabs send the tab group with counts, keep the filters and move with the ar
   await expect
     .poll(() => seen.at(-1)?.searchParams.toString())
     .toBe('page=1&page_size=50&status_group=ALL');
+  await expect(otherCarrierRow).toBeVisible();
   await page.goBack();
   await expect(tab(page, /^Tất cả/)).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByLabel('Hãng vận chuyển', { exact: true })).toHaveValue('GHN');
+  await expect
+    .poll(() => seen.at(-1)?.searchParams.toString())
+    .toBe('page=1&page_size=50&status_group=ALL&carrier_code=GHN');
+  await expect(otherCarrierRow).toHaveCount(0);
+  await expect(page.getByTestId(`exception-row-${item(4).id}`)).toContainText('Không xử lý được');
 });
 
 test('waybill search waits for 3 characters, refuses wildcards and applies on Enter or leaving the box', async ({

@@ -171,3 +171,7 @@ No index covers `shipments(merchant_id, carrier_account_id, order_code)`; one lo
 ## Form error verification
 
 A rejected lookup on `/reconciliation/waybill-matches` now marks the field the validation message names (carrier account, waybill or source order id) with `aria-invalid="true"`, links it to the `role="alert"` message through `aria-describedby` and moves keyboard focus to it, without sending a request. Editing that field clears the mark. Chromium passed the new empty-submit case (account first, then waybill) with the existing three cases; typecheck, targeted lint, format and the unit tests passed.
+
+- **Waybill lookup redesign (2026-12-10).** Use the shared icon header, filter and result cards, with Vietnamese match, rule and shipment badges.
+- Keep the scoped account picker, manual-entry fallback and existing query rules. Disclose account and lookup references only on request; field validation routes focus by field rather than message wording.
+- Chromium coverage checks desktop and 390 px, exact and ambiguous results, optional source reference, keyboard validation, account fallback, session errors and axe. No API or permission changes.

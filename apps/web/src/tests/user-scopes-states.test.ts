@@ -124,8 +124,8 @@ async function runTest() {
     `Forbidden state must render exact copy: "${USERS_FORBIDDEN_TEXT}"`
   );
   assert.ok(
-    forbiddenHtml.includes('title="Cần quyền quản lý người dùng"'),
-    'Forbidden state must explain the required permission in Vietnamese'
+    forbiddenHtml.includes('Liên hệ chủ cửa hàng để được cấp quyền quản lý nhân viên.'),
+    'Forbidden state must explain iam:manage_users requirement'
   );
   assert.ok(!forbiddenHtml.includes('iam:manage_users'), 'Do not expose the internal permission');
   assert.ok(
@@ -133,7 +133,7 @@ async function runTest() {
     'Forbidden state must NOT render users data table'
   );
   assert.ok(
-    !forbiddenHtml.includes('Mời Thành Viên Mới'),
+    !forbiddenHtml.includes('Mời nhân viên'),
     'Forbidden state must NOT offer the invite action'
   );
   assert.ok(
@@ -167,7 +167,7 @@ async function runTest() {
     initialUsers: mockUsers,
   });
   assert.ok(readyHtml.includes('data-testid="users-table"'), 'Ready state must render users table');
-  assert.ok(readyHtml.includes('Mời Thành Viên Mới'), 'Ready state must offer the invite action');
+  assert.ok(readyHtml.includes('Mời nhân viên'), 'Ready state must offer the invite action');
   assert.ok(readyHtml.includes('Lời mời'), 'Ready state must show the invitations tab');
 
   // A role outside the editable list (FINANCE) is shown read-only and never replaced on save.
@@ -184,15 +184,15 @@ async function runTest() {
     'A FINANCE user must be shown read-only in the edit dialog'
   );
   assert.ok(
-    readyHtml.includes('Phạm Vi Chi Nhánh') &&
-      readyHtml.includes('Phạm Vi Kho Hàng') &&
-      readyHtml.includes('Phạm Vi TK Vận Chuyển'),
+    readyHtml.includes('Chi nhánh') &&
+      readyHtml.includes('Kho hàng') &&
+      readyHtml.includes('Tài khoản vận chuyển'),
     'Ready state table must have column headers for Branch, Warehouse, and Carrier Account scopes'
   );
   assert.ok(
     readyHtml.includes('Tất cả chi nhánh') &&
       readyHtml.includes('Tất cả kho') &&
-      readyHtml.includes('Tất cả tài khoản vận chuyển'),
+      readyHtml.includes('Tất cả tài khoản'),
     'Ready state table must render wildcard indicators for Owner'
   );
   const restrictedRow = readyHtml.match(
@@ -200,19 +200,17 @@ async function runTest() {
   )?.[0];
   assert.ok(restrictedRow, 'Ready state table must render the restricted user');
   assert.ok(
-    restrictedRow.includes('>2 chi nhánh<') &&
-      restrictedRow.includes('>1 kho<') &&
-      restrictedRow.includes('>1 tài khoản vận chuyển<'),
-    'Restricted user must show both assigned branches, one warehouse, and one carrier account'
-  );
-  assert.doesNotMatch(
-    readyHtml,
-    />(?:store_01|store_04|wh_01|c0000000-0000-0000-0000-000000000001)</,
-    'Internal scope identifiers must not appear as visible labels'
+    readyHtml.includes('2 chi nhánh') &&
+      readyHtml.includes('1 kho') &&
+      readyHtml.includes('1 tài khoản') &&
+      !readyHtml.includes('store_01') &&
+      !readyHtml.includes('wh_01') &&
+      !readyHtml.includes('c0000000-0000-0000-0000-000000000001'),
+    'Ready state table must render scope counts without internal identifiers for restricted user'
   );
   assert.ok(
-    readyHtml.includes('Không gán phạm vi'),
-    'Ready state table must render "Không gán phạm vi" for empty scope arrays'
+    readyHtml.includes('Chưa gán'),
+    'Ready state table must render "Chưa gán" for empty scope arrays'
   );
   assert.ok(
     readyHtml.includes('data-testid="edit-scopes-btn-usr_02"'),
@@ -245,8 +243,7 @@ async function runTest() {
     'Edit state must render scope-edit-modal'
   );
   assert.ok(
-    modalHtml.includes('Phân Quyền &amp; Gán Phạm Vi Cho Nhân Viên') ||
-      modalHtml.includes('Phân Quyền & Gán Phạm Vi Cho Nhân Viên'),
+    modalHtml.includes('Phân quyền và gán phạm vi cho nhân viên'),
     'Edit modal must display title'
   );
   assert.ok(

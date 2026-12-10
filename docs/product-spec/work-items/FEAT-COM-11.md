@@ -104,3 +104,8 @@ Polish P2s from the second review (10/12):
 ### Raw identifier copy sweep: app routes and shared components (2026-12-10)
 
 User-visible labels, hints and messages in app routes and shared components no longer show the word UUID, snake_case field names, raw enum values or spec ids (BR-*, AC-*); they use Vietnamese wording or the existing label maps. Input names, API requests and validation rules are unchanged; the specs that asserted the old text assert the new text. Drafted by a ChatGPT Dot from origin/main, applied and verified by Claude.
+
+## Follow-up: shipment and order creation-date filters (2026-12-10)
+
+- Decision: use one “Ngày tạo” calendar under “Thêm bộ lọc” on both lists. Keep the two independently removable date chips, including their labels and test IDs. A one-sided shipment link shows “Từ” or “Đến” on the picker.
+- Acceptance: a finished range or preset applies both `created_from` and `created_to` in one request. Dismissing a partial choice keeps the applied filters. Shipments add one history entry per change and restore the previous bounds on Back. Orders keep filters out of the address.

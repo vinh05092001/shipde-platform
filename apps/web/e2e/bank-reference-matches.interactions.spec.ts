@@ -3,7 +3,14 @@ import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
-import { allow, failure, registerLedgerHarness, SECRET, serve } from './cod-ledger-harness';
+import {
+  allow,
+  failure,
+  registerLedgerHarness,
+  SECRET,
+  serve,
+  serveAccountOptions,
+} from './cod-ledger-harness';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -326,16 +333,31 @@ test('marks and focuses the rejected field on an invalid submit, then clears the
   await expect(listImport).toBeFocused();
   expect(apiCalls).toBe(0);
 });
-test('looks up by carrier and exact batch reference, then offers recovery on an empty list', async ({
-  page,
-}) => {
+test('looks up by a listed or historical account and exact batch reference', async ({ page }) => {
+  // An otherwise successful options read need not include a historical account.
+  await serveAccountOptions(page, [], {
+    json: {
+      data: [IMPORT_ID, MATCH_ID].map((id) => ({
+        id,
+        carrier_code: 'GHN',
+        alias: 'Kho miền Nam',
+        environment: 'production',
+        permission_profile: 'ACTION',
+        status: 'ACTIVE',
+        warehouse_id: null,
+      })),
+      meta: { correlation_id: CID },
+    },
+  });
   const seen = await serve(
     page,
     () => ({ json: { data: { items: [], has_more: false }, meta: { correlation_id: CID } } }),
     { match: API_MATCH }
   );
   await page.getByRole('button', { name: 'Theo đợt đối soát' }).click();
-  await page.getByLabel('Tài khoản hãng').selectOption(IMPORT_ID);
+  const account = page.getByRole('combobox', { name: 'Tài khoản hãng' });
+  await expect(account.locator(`option[value="${ACCOUNT_ID}"]`)).toHaveCount(0);
+  await account.selectOption(IMPORT_ID);
   await page.getByLabel('Mã đợt đối soát').fill('GHN-D12');
   await page.getByLabel('Mã đợt đối soát').press('Enter');
   await expect(page.getByRole('heading', { name: 'Chưa có liên kết' })).toBeVisible();
@@ -344,7 +366,24 @@ test('looks up by carrier and exact batch reference, then offers recovery on an 
     ['batch_ref', 'GHN-D12'],
   ]);
   await page.getByRole('button', { name: 'Đổi điều kiện tra cứu' }).click();
-  await expect(page.getByLabel('Tài khoản hãng')).toBeFocused();
+  await expect(account).toBeFocused();
+
+  await page.getByRole('button', { name: 'Dùng mã khác' }).click();
+  await page.getByRole('textbox', { name: 'Tài khoản hãng' }).fill(ACCOUNT_ID);
+  await page.getByLabel('Mã đợt đối soát').press('Enter');
+  await expect.poll(() => seen.length).toBe(2);
+  await expect(page.getByRole('heading', { name: 'Chưa có liên kết' })).toBeVisible();
+  expect([...seen[1].searchParams]).toEqual([
+    ['carrier_account_id', ACCOUNT_ID],
+    ['batch_ref', 'GHN-D12'],
+  ]);
+  await page.getByRole('button', { name: 'Chọn từ danh sách' }).click();
+  await expect(account.locator(`option[value="${IMPORT_ID}"]`)).toHaveText(
+    'GHN · Kho miền Nam · Thực tế · Mục 1'
+  );
+  await expect(account.locator(`option[value="${MATCH_ID}"]`)).toHaveText(
+    'GHN · Kho miền Nam · Thực tế · Mục 2'
+  );
 });
 
 test('keeps matching available by code when statement listing is forbidden and explains a blocked import', async ({

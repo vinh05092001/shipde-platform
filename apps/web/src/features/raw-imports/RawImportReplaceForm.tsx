@@ -76,7 +76,7 @@ export function RawImportReplaceForm({
         />
         Tôi hiểu việc thay thế không hoàn tác được; tệp cũ vẫn được giữ làm bằng chứng.
       </label>
-      <button type="submit" className="btn-primary" disabled={busy || !replacement || !confirmed}>
+      <button type="submit" className="btn-secondary" disabled={busy || !replacement || !confirmed}>
         Thay thế
       </button>
     </form>
@@ -123,13 +123,17 @@ export function RawImportReplaceNotice({
     text =
       'Máy chủ trả lời không đúng định dạng. Việc thay thế có thể đã được ghi nhận; lịch sử đã được tải lại để kiểm tra.';
   return (
-    <div role="alert" data-testid="replace-failed" className="modern-card space-y-2 p-4 text-sm">
+    <div
+      role="alert"
+      data-testid="replace-failed"
+      className="space-y-2 rounded-lg border border-(--status-risk-border) bg-(--status-risk-bg) p-4 text-sm"
+    >
       <p className="font-semibold">Không thay được {current.file_name}</p>
       <p>{text}</p>
       {error.fieldMessages.map((message) => (
         <p key={message}>{message}</p>
       ))}
-      <CorrelationId value={error.correlationId} />
+      <CorrelationId disclosure value={error.correlationId} />
       {retryable && (
         <button type="button" className="btn-secondary" onClick={() => onRetry(status.command)}>
           Thử thay lại

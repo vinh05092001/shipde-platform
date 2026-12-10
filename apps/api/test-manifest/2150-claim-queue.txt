@@ -1,0 +1,2 @@
+# FEAT-CLM-04 claims queue filters, scope, paging and summary
+bun test ./src/claim-tracking/claim-queue.unit.spec.ts && bun test ./src/claim-tracking/claim-queue.supertest.spec.ts

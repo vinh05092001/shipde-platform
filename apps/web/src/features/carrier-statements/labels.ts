@@ -65,8 +65,7 @@ export const FAILURE_TITLE: Record<FailureKind, string> = {
 
 export const FAILURE_TEXT: Record<Exclude<FailureKind, 'invalid'>, string> = {
   session: 'Đăng nhập lại để tiếp tục. Tệp chưa được ghi nhận.',
-  forbidden:
-    'Vai trò của bạn cần quyền reconciliation:import_settlement_bank (Chủ shop, Kế toán, Tài chính). Không có dữ liệu nào bị thay đổi.',
+  forbidden: 'Liên hệ chủ cửa hàng để được cấp quyền nhập bảng kê hãng.',
   'too-large': 'Tệp vượt giới hạn dung lượng nhập. Hãy tách bảng kê thành các tệp nhỏ hơn.',
   unknown:
     'Máy chủ chưa trả lời rõ ràng. Thử lại an toàn: cùng tệp cho cùng tài khoản luôn trả về đúng bản đã nhập, không tạo bản trùng.',

@@ -50,11 +50,20 @@ for (const viewport of [
             status: 503,
             headers,
             json: {
-              error: { code: 'SERVICE_UNAVAILABLE', message: 'Tạm thời chưa tải được phiên' },
+              error: { code: 'SERVICE_UNAVAILABLE', message: 'upstream diagnostic' },
             },
           });
         }
-        return route.fulfill({ headers, json: { data: [currentSession] } });
+        const sessions = [currentSession];
+        if (requests > 2) {
+          sessions.push({
+            ...currentSession,
+            session_id: '00000000-0000-4000-8000-000000000007',
+            device_model: 'Điện thoại thử nghiệm',
+            is_current: false,
+          });
+        }
+        return route.fulfill({ headers, json: { data: sessions } });
       }
       const data = path.endsWith('/me') ? { role: 'OWNER' } : { roles: [] };
       return route.fulfill({ headers, json: { success: true, data } });
@@ -62,8 +71,9 @@ for (const viewport of [
 
     await page.goto('/sessions');
     await expect(
-      page.getByRole('alert').filter({ hasText: 'Tạm thời chưa tải được phiên' })
+      page.getByRole('alert').filter({ hasText: 'Chưa tải được danh sách phiên' })
     ).toBeVisible();
+    await expect(page.getByText('upstream diagnostic')).toHaveCount(0);
     await expect(page.getByTestId('empty-remote-sessions')).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath(`sessions-retry-${viewport.width}.png`) });
     const retry = page.getByRole('button', { name: 'Thử lại' });
@@ -72,6 +82,10 @@ for (const viewport of [
     await page.keyboard.press('Enter');
 
     await expect(page.getByTestId('current-session-card')).toContainText('Máy tính thử nghiệm');
+    const gutter = viewport.width === 390 ? '16px' : '24px';
+    const wrapper = page.getByTestId('sessions-page-wrapper');
+    await expect(wrapper).toHaveCSS('padding-left', gutter);
+    await expect(wrapper).toHaveCSS('padding-right', gutter);
     await expect(page.getByTestId('empty-remote-sessions')).toBeVisible();
     expect(requests).toBe(2);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
@@ -82,5 +96,23 @@ for (const viewport of [
       .analyze();
     expect(audit.violations).toEqual([]);
     await page.screenshot({ path: testInfo.outputPath(`sessions-ready-${viewport.width}.png`) });
+
+    await page.getByRole('button', { name: 'Làm mới' }).click();
+    const row = page.getByRole('row').filter({ hasText: 'Điện thoại thử nghiệm' });
+    await expect(row).toBeVisible();
+    await expect(row).toHaveCSS('display', viewport.width === 390 ? 'grid' : 'table-row');
+    await expect(
+      row.getByRole('button', { name: 'Thu hồi phiên (Điện thoại thử nghiệm)' })
+    ).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      viewport.width
+    );
+    expect(
+      (
+        await new AxeBuilder({ page })
+          .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+          .analyze()
+      ).violations
+    ).toEqual([]);
   });
 }

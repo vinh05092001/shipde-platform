@@ -32,6 +32,9 @@ Codex owns the local implementation on `feat/feat-adm-admin-overview` in `.workt
 
 The read endpoint is `GET /api/v1/admin/overview`. Registration windows affect only new shops. Other counts include registered shops and accounts in every status. The account grouping uses `users.role`. The web offers 7, 30 and 90 days ending on the Vietnam date when the page opened.
 
+- Operator follow-up (2026-12-10, base `fcd29efbe`). The `/admin` registration chart has a dated breakdown including zero periods. Revenue shows “—” with “Chưa có nguồn hạch toán”. The tiles summarize platform totals and registrations; the period controls filter registrations and reset shop pagination. Both tables stack at 390px.
+- Browser evidence and allowed test paths: `apps/web/e2e/admin-overview.interactions.spec.ts` verifies zero periods and filter resets. All six cases in `apps/web/e2e/feat-auth-02-admin-root-production.spec.ts` passed, including 24px/16px gutters and axe checks at 1440px and 390px.
+
 Local verification from this checkout:
 
 - `bun test ./src/auth/admin-overview.supertest.spec.ts` in `apps/api` against a private migrated PostgreSQL 16 instance. Before the route existed the request returned 404 instead of the expected 401. After implementation the HTTP fixture suite passed, including pagination and the local-date boundaries.

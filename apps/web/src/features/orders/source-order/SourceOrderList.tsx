@@ -107,8 +107,8 @@ export function SourceOrderList() {
   const filtered = hasFilters(applied);
 
   // Every committed filter change applies on its own (FilterBar); a refused value stays local.
-  const change = (id: string, value: string) => {
-    const next = { ...draft, [id]: value };
+  const change = (values: SourceOrderListFilters) => {
+    const next = { ...draft, ...values };
     setDraft(next);
     const found = filterErrors(next);
     setErrors(found);
@@ -150,13 +150,23 @@ export function SourceOrderList() {
         <FilterBar
           label="Lọc đơn hàng"
           idPrefix="order-filter"
-          onChange={change}
+          onChange={(id, value) => change({ [id]: value })}
+          onRangeChange={(fromId, from, toId, to) => change({ [fromId]: from, [toId]: to })}
           onClear={clear}
           fields={[
             { ...field('source_order_code'), kind: 'search', label: 'Mã đơn nguồn', mono: true },
             { ...field('recipient_name'), kind: 'text', label: 'Tên người nhận' },
-            { ...field('created_from'), kind: 'date', label: 'Tạo từ ngày', advanced: true },
-            { ...field('created_to'), kind: 'date', label: 'Đến ngày', advanced: true },
+            {
+              ...field('created_from'),
+              kind: 'date-range',
+              label: 'Ngày tạo',
+              toId: 'created_to',
+              toValue: draft.created_to,
+              appliedToValue: applied.created_to,
+              error: errors.created_from ?? errors.created_to,
+              rangeChipLabels: { from: 'Tạo từ ngày', to: 'Đến ngày' },
+              advanced: true,
+            },
           ]}
         />
       </SectionCard>

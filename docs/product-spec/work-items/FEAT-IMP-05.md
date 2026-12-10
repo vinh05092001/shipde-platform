@@ -284,3 +284,9 @@ A rejected upload on `/reconciliation/bank-statements` now marks the field at fa
 
 - Decision. Open the upload form with an empty file name and CSV body. Show a file name example only as a placeholder and list the required CSV columns in the label.
 - Acceptance (AC-IMP-05-18). Submitting the untouched form focuses the file name and shows its Vietnamese validation message. With only a valid file name, validation focuses the CSV field. Both cases send zero upload requests. After the accountant enters both fields, the request carries the entered name and CSV bytes.
+
+## UI follow-up — Review bank statements on desktop and mobile (2026-12-10)
+
+- Decision. Accept a dropped CSV alongside file selection and paste. Keep the D3 headers in the downloadable template. History status counts cover the revisions loaded so far (D14). Line status counts cover the full selected revision. Show file checksums and request references under “Chi tiết kỹ thuật”.
+- Acceptance (AC-IMP-05-18). Both tables stack at 390 px and retain their named keyboard regions. Status, direction and known issues apply immediately. A custom issue applies on Enter, and pagination uses the last successful filters. Checks cover retry, masked fields and promotion of the selected revision.
+- Evidence. The forbidden-state test first exposed a visible request reference. All 9 bank statement interactions and both route permission checks passed in Chromium with fixture responses, including zero axe violations at 390 and 1440 px. Web typecheck, all 261 web unit-test files, Biome, oxlint and the style and VND guard passed.

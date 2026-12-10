@@ -62,6 +62,11 @@ test('AC-MIS-01-12: an empty list says so, with no alert', async ({ page }) => {
   h.answers = [listed([])];
   await openPage(page, script, h);
   await expect(page.getByTestId('missing-empty')).toBeVisible();
+  await expect(page.getByTestId('missing-empty')).toHaveAttribute('data-kind', 'all-clear');
+  await expect(count(page, 'OVERDUE_MISSING_COD_SUSPECTED')).toHaveAttribute(
+    'data-tone',
+    'neutral'
+  );
   await expect(page.getByTestId('missing-overdue-alert')).toHaveCount(0);
   await expect(count(page, 'OVERDUE_MISSING_COD_SUSPECTED')).toContainText('0');
 });
@@ -104,7 +109,61 @@ test('AC-MIS-01-12: 403 is a dedicated forbidden state', async ({ page }) => {
   await openPage(page, script, h);
   const forbidden = page.getByTestId('state-forbidden');
   await expect(forbidden).toContainText('corr-403');
+  await expect(forbidden.getByText('corr-403')).toBeHidden();
+  await forbidden.getByText('Chi tiết kỹ thuật').click();
+  await expect(forbidden.getByText('corr-403')).toBeVisible();
   await expect(page.getByTestId('missing-row')).toHaveCount(0);
+});
+
+test('AC-MIS-01-12: tile and tab filters share loaded counts, and search commits on Enter', async ({
+  page,
+}) => {
+  h.answers = [
+    listed([row(1), row(2, 'DATA_INCOMPLETE')], 1, true),
+    listed([row(1), row(3)], 2, false),
+  ];
+  await openPage(page, script, h);
+  const overdue = count(page, 'OVERDUE_MISSING_COD_SUSPECTED');
+  await expect(overdue).toHaveAttribute('data-tone', 'risk');
+  await expect(count(page, 'DATA_INCOMPLETE')).toHaveAttribute('data-tone', 'warn');
+  await overdue.click();
+  const overdueTab = page.getByRole('radio', { name: /Quá hạn, nghi thiếu COD/ });
+  await expect(overdueTab).toBeChecked();
+  await expect(page.getByTestId('missing-row')).toHaveCount(1);
+  await page.getByTestId('missing-more').click();
+  await expect(page.getByTestId('missing-row')).toHaveCount(2);
+  const search = page.getByRole('textbox', { name: 'Tìm mã vận đơn' });
+  await search.fill('ghn3');
+  await search.press('Tab');
+  await expect(page.getByTestId('missing-row')).toHaveCount(2);
+  await search.press('Enter');
+  await expect(page.getByTestId('missing-row')).toHaveCount(1);
+  await expect(page.getByTestId('missing-row')).toContainText('GHN3');
+  await page.getByRole('radio', { name: /Thiếu dữ liệu để xác định/ }).check();
+  await expect(page.getByTestId('missing-filtered')).toBeVisible();
+  await expect(overdue).toHaveAttribute('aria-pressed', 'false');
+  await page.getByRole('button', { name: 'Xóa lọc', exact: true }).first().click();
+  await expect(page.getByTestId('missing-row')).toHaveCount(3);
+  expect(h.pages).toEqual(['1', '2']);
+});
+
+test('AC-MIS-01-12: at 390px each waybill stacks its status, milestones, policy and history action', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const waybill = row(1);
+  h.answers = [listed([waybill])];
+  await openPage(page, script, h);
+  const item = page.getByTestId('missing-row');
+  await expect(item).toHaveCSS('display', 'grid');
+  await expect(item.getByText('Quá hạn, nghi thiếu COD')).toBeVisible();
+  await expect(item).toContainText('03/11/2026');
+  await expect(item).toContainText('06/11/2026');
+  await expect(item).toContainText('12/11/2026');
+  await expect(item.getByText(waybill.policy_version_id!)).toBeVisible();
+  await expect(item.getByRole('button', { name: 'Xem lịch sử vận đơn GHN1' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 });
 
 test('AC-MIS-01-12: a 401 for the stored session signs out', async ({ page }) => {

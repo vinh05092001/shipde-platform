@@ -55,6 +55,7 @@ export interface Api {
     id: string;
     alias: string;
     permission_profile?: 'OBSERVE' | 'ACTION';
+    status?: 'TESTING' | 'ACTIVE';
     credential_expires_at?: string | null;
     warehouse_id?: string | null;
   }[];
@@ -81,6 +82,7 @@ const row = ({
   id,
   alias,
   permission_profile = 'OBSERVE',
+  status = 'TESTING',
   credential_expires_at = null,
   warehouse_id = null,
 }: Api['accounts'][number]) => ({
@@ -91,7 +93,9 @@ const row = ({
   permission_profile,
   credential_expires_at,
   scope: { shop_id: SHOP, warehouse_id },
-  ...{ status: 'TESTING', health: 'UNKNOWN', created_at: '2026-12-02T00:00:00.000Z' },
+  status,
+  health: 'UNKNOWN',
+  created_at: '2026-12-02T00:00:00.000Z',
 });
 
 /** Loads the page fresh; `search` replays the current query string, as a reload would. */

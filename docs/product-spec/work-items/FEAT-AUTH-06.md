@@ -198,3 +198,9 @@ AC-SESS-22 follow-up: the original shell failed the browser case for pending ser
 ## Security hardening verification
 
 Explicit sign-out in the account menu uses the bounded current-session revocation flow in AC-SESS-22. Automatic logout on a 401 clears local authentication immediately. The AuthProvider regression covers an MFA status request that returns 401 and verifies that the token, user and merchant are cleared without a sessions request. The session controller tests cover propagation of the middleware-normalized correlation ID and generation of a fresh ID when it is absent.
+
+### Follow-up — Phiên đăng nhập (2026-12-10)
+
+- Pin the current device above a searchable, status-filtered list of other sessions grouped by last activity. Show browser and device names, Vietnamese statuses and local dates. Confirm the scope of each sign-out and exclude the current device from bulk sign-out by default.
+- AC-SESS-03/04/07/16: component and Chromium cases cover confirmed empty and retry states, responsive rows at 390px and 1440px, filtered history, cancellation, pending controls and current-device preservation. Additional allowed path: `apps/web/e2e/sessions.interactions.spec.ts`.
+- A forbidden list response clears cached devices and leaves the retry action available. Device labels omit UUIDs and raw user agents, including agents stored in the model field.

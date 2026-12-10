@@ -48,11 +48,14 @@ const body = (period: SettlementPeriod, extra: Partial<Parameters<typeof DialogB
 
 test('AC-BAT-03-08: rows show status, close time and the action each status allows', () => {
   const out = html(<PeriodTable periods={[open, closed]} onAction={noop} />);
-  assert.match(out, new RegExp(`data-testid="status-${open.id}"[^>]*>Đang mở<`));
-  assert.match(out, new RegExp(`data-testid="status-${closed.id}"[^>]*>Đã đóng<`));
+  assert.match(out, new RegExp(`data-testid="status-${open.id}"[^>]*>(?:(?!</td>)[^])*?Đang mở<`));
+  assert.match(
+    out,
+    new RegExp(`data-testid="status-${closed.id}"[^>]*>(?:(?!</td>)[^])*?Đã đóng<`)
+  );
   assert.match(out, /01\/11\/2026 – 30\/11\/2026/);
-  assert.match(out, />Đóng kỳ</);
-  assert.match(out, />Mở lại kỳ</);
+  assert.match(out, /aria-label="Đóng kỳ"/);
+  assert.match(out, /aria-label="Mở lại kỳ"/);
   assert.match(html(<PeriodTable periods={[]} onAction={noop} />), /periods-empty/);
 });
 
@@ -73,9 +76,10 @@ test('AC-BAT-03-08/11: each list failure is its own state; a 401 promises no loo
 
 test('compact period metadata pairs each value with its own label and keeps one action per period', () => {
   const out = html(<PeriodTable periods={[open, closed]} onAction={noop} />);
-  assert.match(out, /<dt[^>]*>Tài khoản hãng<\/dt><dd[^>]*>33333333<\/dd>/);
-  assert.match(out, /<dt[^>]*>Trạng thái<\/dt><dd[^>]*>Đang mở<\/dd>/);
-  assert.match(out, /<dt[^>]*>Trạng thái<\/dt><dd[^>]*>Đã đóng<\/dd>/);
+  assert.match(out, /<dt[^>]*>Tài khoản hãng<\/dt><dd[^>]*><span>Tài khoản 1<\/span><details/);
+  assert.match(out, /<dt[^>]*>Trạng thái<\/dt><dd[^>]*>(?:(?!<\/dd>)[^])*?Đang mở</);
+  assert.match(out, /<dt[^>]*>Trạng thái<\/dt><dd[^>]*>(?:(?!<\/dd>)[^])*?Đã đóng</);
+  assert.doesNotMatch(out, />33333333</);
   assert.match(out, /<dt[^>]*>Đóng lúc<\/dt><dd[^>]*>—<\/dd>/);
   assert.equal(out.match(/<button /g)?.length, 2);
 });

@@ -77,8 +77,7 @@ async function runAsyncTests() {
     'SessionsTab must be mounted inside SessionsPage'
   );
   assert.ok(
-    pageHtml.includes('Quản Lý Phiên Đăng Nhập &amp; Thiết Bị') ||
-      pageHtml.includes('Quản Lý Phiên Đăng Nhập & Thiết Bị'),
+    /<h1\b[^>]*>Phiên đăng nhập<\/h1>/.test(pageHtml),
     'SessionsTab header must render inside SessionsPage'
   );
   console.log('  PASS: SessionsTab successfully mounted from apps/web/src/app/sessions/page.tsx');
@@ -212,7 +211,7 @@ async function runAsyncTests() {
         JSON.stringify({
           session_id: mockRemoteSession1.session_id,
           status: 'REVOKED',
-          message: 'Đã thu hồi 1 phiên làm việc',
+          message: 'Internal revocation receipt',
         }),
         { status: 200 }
       );
@@ -379,7 +378,7 @@ async function runAsyncTests() {
       return new Response(
         JSON.stringify({
           revoked_count: 2,
-          message: 'Đã thu hồi 2 phiên làm việc',
+          message: 'Internal bulk revocation receipt',
         }),
         { status: 200 }
       );
@@ -566,7 +565,7 @@ async function runAsyncTests() {
   assert.ok(htmlWithRemote.includes('iPhone 16 Pro (Safari Mobile)'));
   assert.ok(htmlWithRemote.includes('Đang hoạt động'));
   assert.ok(htmlWithRemote.includes('Thu hồi'));
-  assert.ok(htmlWithRemote.includes('Đăng xuất thiết bị khác (1)'));
+  assert.ok(htmlWithRemote.includes('Đăng xuất các phiên khác (1)'));
   console.log('  PASS: Active remote sessions and revoke buttons correctly rendered');
 
   console.log(
@@ -602,11 +601,15 @@ async function runAsyncTests() {
   const htmlForbidden = renderWithAuth(
     React.createElement(SessionsTab, {
       initialState: 'forbidden',
+      initialSessions: [mockCurrentSession, mockRemoteSession1],
       authToken: 'dummy-token',
     })
   );
   assert.ok(htmlForbidden.includes('role="alert"'));
   assert.ok(htmlForbidden.includes('Không có quyền truy cập'));
+  assert.ok(htmlForbidden.includes('Thử lại'));
+  assert.ok(!htmlForbidden.includes('MacBook Pro 16'), 'A denied list must hide cached devices');
+  assert.ok(!htmlForbidden.includes('data-testid="revoke-all-button"'));
   console.log('  PASS: Forbidden notice rendered');
 
   console.log('[TEST 10] Validation error state renders validation alert banner');
@@ -757,14 +760,17 @@ async function runAsyncTests() {
       );
     }) as any;
 
+    let cachedSessions = [mockCurrentSession];
     const res403 = await executeFetchSessions({
       baseUrl: 'http://localhost:3001',
       token: 'dummy-token',
-      sessions: [],
+      sessions: cachedSessions,
       setFetchState: (s) => {
         capturedState = s;
       },
-      setSessions: () => {},
+      setSessions: (next) => {
+        cachedSessions = next;
+      },
       setErrorMessage: () => {},
       setValidationMessage: () => {},
       setActionError: () => {},
@@ -775,6 +781,7 @@ async function runAsyncTests() {
     assert.strictEqual(res403.success, false);
     assert.strictEqual(res403.error, 'FORBIDDEN');
     assert.strictEqual(capturedState, 'forbidden');
+    assert.deepEqual(cachedSessions, []);
     console.log('  PASS: 401 drives unauthenticated recovery; 403 drives forbidden state');
   } finally {
     global.fetch = originalFetch;
@@ -823,33 +830,13 @@ async function runAsyncTests() {
     'Single revoke in-flight must render "Đang thu hồi..." label'
   );
   assert.ok(
-    htmlRevoking.includes('animate-spin text-red-600'),
-    'Single revoke must render Loader2 spinner with animate-spin text-red-600'
+    /data-testid="revoke-btn-remote-session-uuid-2"[^>]*disabled[^>]*>[\s\S]*?class="[^"]*animate-spin/.test(
+      htmlRevoking
+    ),
+    'Pending row action must be disabled and render its spinner'
   );
 
-  // 14b: Revoke-all in-flight shows Loader2 spinner in confirmation dialog
-  const htmlRevokeAllInFlight = renderWithAuth(
-    React.createElement(SessionsTab, {
-      initialState: 'success',
-      initialSessions: [mockCurrentSession, mockRemoteSession1],
-      initialRevokeAllOpen: true,
-      initialRevokeAllLoading: true,
-      authToken: 'dummy-token',
-    })
-  );
-  assert.ok(
-    htmlRevokeAllInFlight.includes('data-testid="confirm-revoke-all-button"'),
-    'Dialog confirm button must be rendered'
-  );
-  assert.match(
-    htmlRevokeAllInFlight,
-    /<button\b(?=[^>]*\baria-label="Đóng hộp thoại xác nhận")(?=[^>]*\bdisabled="")[^>]*>/,
-    'Dialog close must have a Vietnamese accessible name and stay disabled during revocation'
-  );
-  assert.ok(
-    htmlRevokeAllInFlight.includes('animate-spin'),
-    'Revoke-all in-flight must render Loader2 spinner with animate-spin'
-  );
+  // The portalled dialog's pending controls and spinner are exercised in sessions.interactions.spec.ts.
 
   // 14c: Retry fetch in-flight shows Loader2 spinner and "Đang thử lại..."
   const htmlRetryInFlight = renderWithAuth(
@@ -1047,7 +1034,7 @@ async function runAsyncTests() {
       null,
       'Failure must clear revokingId state so spinner is removed'
     );
-    assert.ok(String(actionErrMsg).includes('Network timeout failure'), 'Action error must be set');
+    assert.strictEqual(actionErrMsg, 'Chưa xác nhận được việc thu hồi phiên. Vui lòng thử lại.');
 
     // 17d: Retry after failure succeeds
     global.fetch = (async () => {
@@ -1217,6 +1204,20 @@ async function runAsyncTests() {
 
   // QA 09/12: generic web ids are never shown raw; a stored user agent becomes browser + system.
   const web = { device_model: null, user_agent: null };
+  const opaqueId = '00000000-0000-4000-8000-000000000007';
+  assert.strictEqual(sessionLabel({ ...web, device_id: opaqueId }), 'Thiết bị chưa xác định');
+  assert.strictEqual(
+    sessionLabel({
+      device_model: 'okhttp/4.12.0',
+      user_agent: 'okhttp/4.12.0',
+      device_id: opaqueId,
+    }),
+    'Thiết bị chưa xác định'
+  );
+  assert.strictEqual(
+    sessionLabel({ ...web, device_model: opaqueId, device_id: opaqueId }),
+    'Thiết bị chưa xác định'
+  );
   assert.strictEqual(sessionLabel({ ...web, device_id: 'web-session' }), 'Trình duyệt web');
   assert.strictEqual(
     sessionLabel({ ...web, device_id: 'web-remember' }),

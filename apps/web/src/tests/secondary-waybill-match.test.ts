@@ -19,25 +19,31 @@ describe('secondary-waybill-match-api', () => {
       }),
       null
     );
-    assert.notEqual(
-      validateWaybillMatchQuery({ carrierAccountId: 'bad', waybill: 'GHN999', sourceOrderId: '' }),
-      null
+    assert.equal(
+      validateWaybillMatchQuery({ carrierAccountId: 'bad', waybill: 'GHN999', sourceOrderId: '' })
+        ?.field,
+      'carrierAccountId'
     );
-    assert.notEqual(
+    assert.equal(
+      validateWaybillMatchQuery({ carrierAccountId: ACCOUNT_ID, waybill: '', sourceOrderId: '' })
+        ?.field,
+      'waybill'
+    );
+    assert.equal(
       validateWaybillMatchQuery({
         carrierAccountId: ACCOUNT_ID,
         waybill: 'GHN999',
         sourceOrderId: 'DH\t001',
-      }),
-      null
+      })?.field,
+      'sourceOrderId'
     );
-    assert.notEqual(
+    assert.equal(
       validateWaybillMatchQuery({
         carrierAccountId: ACCOUNT_ID,
         waybill: 'GHN999',
         sourceOrderId: 'A'.repeat(129),
-      }),
-      null
+      })?.field,
+      'sourceOrderId'
     );
   });
 

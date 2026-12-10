@@ -103,14 +103,40 @@ test('account filters and row actions work on the current page', async ({ page }
   await expect(first).toBeHidden();
   await expect(second).toBeVisible();
   await search.fill('Chưa áp dụng');
-  await page.getByRole('button', { name: 'Xóa lọc', exact: true }).click();
+  const clear = page.getByRole('button', { name: 'Xóa lọc', exact: true });
+  await clear.focus();
+  await clear.press('Enter');
+  await expect(search).toBeFocused();
   await expect(search).toHaveValue('');
   await expect(first).toBeVisible();
+  await expect(second).toBeVisible();
+
+  // Clear a draft even when the committed search is already empty.
+  await page.getByLabel('Môi trường', { exact: true }).selectOption('production');
+  await search.fill('Bản nháp');
+  const showAll = page.getByRole('button', { name: 'Hiện tất cả tài khoản' });
+  await showAll.focus();
+  await showAll.press('Enter');
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue('');
+  await expect(first).toBeVisible();
+  await expect(second).toBeVisible();
   const actions = first.getByRole('button', { name: 'Quản lý Kho Hà Nội' });
   await expect(actions).toHaveAttribute('aria-expanded', 'false');
   await actions.focus();
   await actions.press('Enter');
   await expect(first.getByRole('button', { name: /Kiểm tra kết nối/ })).toBeVisible();
+});
+
+test('a verified account displays its active state without an unverified label', async ({
+  page,
+}) => {
+  const id = randomUUID();
+  apis.get(page)!.accounts = [{ id, key: '', alias: 'Kho đã kiểm tra', status: 'ACTIVE' }];
+  await mount(page);
+  const row = page.getByTestId(`carrier-account-${id}`);
+  await expect(row.getByText('Đang hoạt động', { exact: true })).toBeVisible();
+  await expect(row.getByText('Chưa xác minh', { exact: true })).toHaveCount(0);
 });
 
 test('the first-account dialog returns keyboard focus to its empty-state action', async ({
@@ -370,8 +396,8 @@ test('AC-CAR-02-13 connect two, reload, open catalog', async ({ page }) => {
   const list = page.getByTestId('accounts-list');
   await expect(list).toContainText('GHN · GHN Kho Hà Nội');
   await expect(list).toContainText('GHN · GHN Kho Sài Gòn');
-  await expect(list).toContainText('Đang chờ kiểm tra kết nối');
-  await expect(list).toContainText('Chưa xác minh');
+  await expect(list.getByText('Đang chờ kiểm tra kết nối', { exact: true })).toHaveCount(2);
+  await expect(list.getByText('Đang hoạt động', { exact: true })).toHaveCount(0);
   await connect(page).click();
   await expect(page.getByLabel('API token GHN')).toHaveValue('');
   await page.getByRole('button', { name: 'Xem GHN trong danh mục' }).click();

@@ -58,7 +58,7 @@ export function codFindingsErrorMessage(kind: CodFindingsFailureKind): string {
     case 'not-found':
       return 'Không tìm thấy bản nhập bảng kê trong phạm vi tài khoản hãng được cấp.';
     case 'import-not-staged':
-      return 'Bản nhập đang ở trạng thái BLOCKED; chỉ bảng kê STAGED mới được chạy đối chiếu COD.';
+      return 'Bảng kê này chưa ở trạng thái cho phép đối chiếu COD. Kiểm tra lại bản nhập trước khi tiếp tục.';
     case 'check-not-run':
       return 'Bảng kê này chưa chạy đối chiếu COD. Hãy nhấn nút chạy kiểm tra lần đầu.';
     case 'conflict':

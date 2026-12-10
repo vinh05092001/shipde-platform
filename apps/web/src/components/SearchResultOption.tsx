@@ -58,6 +58,13 @@ function businessCode(value: unknown, internalId: string): string {
     : '';
 }
 
+function isClaim(item: SearchResultItem) {
+  return (
+    item.type === 'CASE' &&
+    (item.metadata?.case_kind === 'CLAIM' || item.url.startsWith('/claims/'))
+  );
+}
+
 function displayResult(item: SearchResultItem) {
   const meta = item.metadata;
   switch (item.type) {
@@ -99,7 +106,7 @@ function displayResult(item: SearchResultItem) {
       };
     }
     case 'CASE': {
-      const claim = meta?.case_kind === 'CLAIM' || item.url.startsWith('/claims/');
+      const claim = isClaim(item);
       const kind = claim
         ? lookup(claimTypes, meta?.claim_type)
         : lookup(exceptionTypes, meta?.exception_type);
@@ -153,7 +160,18 @@ export function SearchResultOption({
     amount,
     initials,
   } = displayResult(item);
-  const code = businessCode(item.code, item.id);
+  const claim = isClaim(item);
+  const ticket = item.metadata?.carrier_ticket;
+  let code = '';
+  if (claim) {
+    const carrierTicket = typeof ticket === 'string' ? ticket.trim() : '';
+    if (carrierTicket.toLowerCase() !== item.id.toLowerCase()) code = carrierTicket;
+  } else if (
+    item.code !== item.id &&
+    !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(item.code)
+  ) {
+    code = item.code;
+  }
   const name = [title, code].filter(Boolean).join(' ');
   const tone =
     item.type === 'WAYBILL' ? shipmentStatusTone(item.status) : (tones[item.status] ?? 'info');

@@ -12,20 +12,21 @@ import { beginLedgerSession } from '@/features/cod-ledger/session-end';
 import { findWorkboxCase, WorkboxError } from './exceptions-api';
 
 const back = { href: '/exceptions', label: 'Về hộp công việc ngoại lệ' };
-type ReadState =
-  | { kind: 'loading' }
-  | { kind: 'found'; version: number }
-  | { kind: 'missing' | 'forbidden' | 'error'; correlationId: string | null };
+type ReadState = { kind: 'loading' } | { kind: 'found'; version: number } | FailureState;
+
+type FailureState = { kind: 'missing' | 'forbidden' | 'error'; correlationId: string | null };
 
 export function ExceptionActionGate({
   token,
   caseId,
   onSessionInvalid,
+  renderFailure,
   children,
 }: {
   token: string;
   caseId: string;
   onSessionInvalid: SessionInvalid;
+  renderFailure?: (failure: FailureState, retry: () => void) => ReactNode;
   children: (version: number) => ReactNode;
 }) {
   const [state, setState] = useState<ReadState>({ kind: 'loading' });
@@ -70,6 +71,14 @@ export function ExceptionActionGate({
     };
   }, [token, caseId, attempt, onSessionInvalid]);
 
+  const retry = () => {
+    setState({ kind: 'loading' });
+    setAttempt(attempt + 1);
+  };
+  if (renderFailure && state.kind !== 'found' && state.kind !== 'loading') {
+    return renderFailure(state, retry);
+  }
+
   if (state.kind === 'missing') {
     return (
       <NotFoundPanel
@@ -96,10 +105,7 @@ export function ExceptionActionGate({
           message: 'Dữ liệu chưa thay đổi. Hãy thử tải lại hồ sơ.',
           correlationId: state.correlationId,
         }}
-        onRetry={() => {
-          setState({ kind: 'loading' });
-          setAttempt(attempt + 1);
-        }}
+        onRetry={retry}
       />
     );
   }

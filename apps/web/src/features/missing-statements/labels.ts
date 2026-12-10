@@ -4,15 +4,15 @@ import type { ListFailure, MissingReason, MissingState } from './api';
 export const STATE_TEXT: Record<MissingState, { label: string; hint: string }> = {
   OVERDUE_MISSING_COD_SUSPECTED: {
     label: 'Quá hạn, nghi thiếu COD',
-    hint: 'Đã qua ngày chuyển tiền dự kiến mà hãng chưa báo vận đơn.',
+    hint: 'Hãng chưa báo vận đơn dù đã quá hạn chuyển tiền.',
   },
   BATCH_CLOSED_WAITING_TRANSFER: {
     label: 'Đã chốt kỳ, chờ chuyển tiền',
-    hint: 'Kỳ đối soát đã chốt; chưa tới hết ngày chuyển tiền dự kiến.',
+    hint: 'Vẫn trong hạn chuyển tiền sau khi chốt kỳ.',
   },
   ELIGIBLE_WAITING_BATCH: {
     label: 'Đủ điều kiện, chờ chốt kỳ',
-    hint: 'Đã đủ ngày đối soát; chờ lần chốt kỳ tiếp theo.',
+    hint: 'Vận đơn đang chờ kỳ đối soát tiếp theo.',
   },
   NOT_ELIGIBLE: {
     label: 'Chưa đủ điều kiện đối soát',
@@ -20,11 +20,11 @@ export const STATE_TEXT: Record<MissingState, { label: string; hint: string }> =
   },
   VALID_EXCLUSION: {
     label: 'Loại trừ hợp lệ',
-    hint: 'Ngưỡng tài khoản chưa được áp dụng, nên hiện chưa có vận đơn nào ở trạng thái này.',
+    hint: 'Chưa áp dụng quy tắc ngưỡng theo tài khoản.',
   },
   DATA_INCOMPLETE: {
     label: 'Thiếu dữ liệu để xác định',
-    hint: 'Không tính được mốc thời gian; không bao giờ bị coi là quá hạn.',
+    hint: 'Chưa đủ thông tin để tính hạn chuyển tiền.',
   },
 };
 
@@ -39,8 +39,7 @@ export const REASON_TEXT: Record<MissingReason, string> = {
 
 /** Fixed text per failure (D17); the server message is never shown. */
 export const FAILURE_TEXT: Record<ListFailure, string> = {
-  expired:
-    'Phiên đăng nhập của tab này không còn hiệu lực; một tab khác đã đăng nhập lại. Tải lại trang để dùng phiên hiện tại.',
+  expired: 'Tải lại trang để dùng phiên đăng nhập hiện tại.',
   forbidden:
     'Vai trò của bạn chưa được cấp quyền chạy hoặc xem kiểm toán đối soát, hoặc phiên này không thuộc cửa hàng nào.',
   unavailable: 'Vận đơn không còn khả dụng. Tải lại danh sách.',

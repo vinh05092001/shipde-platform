@@ -1,8 +1,11 @@
 'use client';
 
-import React, { useCallback, useId, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import type { SettlementBatch, SettlementPeriod } from '@shipde/contracts';
 import { CorrelationId, LoadingPanel } from '@/components/notifications/StatePanels';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { FilterBar } from '@/components/ui/FilterBar';
+import { SectionCard } from '@/components/ui/SectionCard';
 import {
   PAGE_SIZE,
   PERIOD_PAGE_SIZE,
@@ -12,7 +15,7 @@ import {
 } from './batch-api';
 import { BatchTable, PeriodTotals } from './BatchTable';
 import { WaybillTable, WaybillTotals } from './BatchWaybills';
-import { PERIOD_STATUS, formatDate, shortId } from './labels';
+import { PERIOD_STATUS, formatDate } from './labels';
 import { Pager, ReadFailure } from './ReadFailure';
 import { useBatchRead } from './useBatchRead';
 
@@ -23,8 +26,10 @@ export type PeriodActions = (ctx: {
   reload: () => void;
 }) => React.ReactNode;
 
-const periodLabel = (p: SettlementPeriod) =>
-  `${formatDate(p.period_start)} – ${formatDate(p.period_end)} · tài khoản ${shortId(p.carrier_account_id)} · ${PERIOD_STATUS[p.status]}`;
+// The period list has account IDs but no account names. Use a local ordinal to distinguish
+// overlapping periods without introducing a requests/permissions dependency or showing IDs.
+const periodLabel = (p: SettlementPeriod, accountNumber: number) =>
+  `${formatDate(p.period_start)} – ${formatDate(p.period_end)} · Tài khoản hãng ${accountNumber} · ${PERIOD_STATUS[p.status]}`;
 
 /** A3 member waybills of one batch, paged, with the whole-batch totals and both flags. */
 function WaybillsPanel(props: {
@@ -42,9 +47,13 @@ function WaybillsPanel(props: {
   );
   const read = useBatchRead(load, onSession);
   return (
-    <section aria-labelledby="waybills-heading" className="modern-card space-y-4 p-5">
-      <h2 id="waybills-heading" className="text-base font-semibold">
-        Vận đơn của lô <span className="font-mono">{batch.external_batch_ref}</span>
+    <section aria-labelledby="waybills-heading" className="space-y-3">
+      <h2
+        id="waybills-heading"
+        className="console-card-title truncate"
+        title={batch.external_batch_ref}
+      >
+        Vận đơn của lô {batch.external_batch_ref}
       </h2>
       {read.loading && <LoadingPanel label="Đang tải vận đơn của lô" />}
       {read.failure && (
@@ -58,14 +67,18 @@ function WaybillsPanel(props: {
       {read.data && (
         <>
           <WaybillTotals totals={read.data.totals} />
-          <WaybillTable lines={read.data.items} />
-          <Pager
-            page={page}
-            full={read.data.items.length === PAGE_SIZE}
-            label="Trang vận đơn"
-            onPage={setPage}
-          />
-          <CorrelationId value={read.data.correlationId} />
+          <SectionCard ariaLabel="Danh sách vận đơn của lô">
+            <div className="space-y-3">
+              <WaybillTable lines={read.data.items} />
+              <Pager
+                page={page}
+                full={read.data.items.length === PAGE_SIZE}
+                label="Trang vận đơn"
+                onPage={setPage}
+              />
+              <CorrelationId disclosure value={read.data.correlationId} />
+            </div>
+          </SectionCard>
         </>
       )}
     </section>
@@ -95,11 +108,15 @@ function BatchesPanel(props: {
   };
   return (
     <>
-      <section aria-labelledby="batches-heading" className="modern-card space-y-4 p-5">
-        <h2 id="batches-heading" className="text-base font-semibold">
+      <section aria-labelledby="batches-heading" className="space-y-3">
+        <h2 id="batches-heading" className="console-card-title">
           Lô của kỳ {formatDate(period.period_start)} – {formatDate(period.period_end)}
         </h2>
-        {renderPeriodActions?.({ period, reload: read.retry })}
+        {renderPeriodActions && (
+          <SectionCard ariaLabel="Ghi nhận lô đối soát">
+            {renderPeriodActions({ period, reload: read.retry })}
+          </SectionCard>
+        )}
         {read.loading && <LoadingPanel label="Đang tải lô của kỳ" />}
         {read.failure && (
           <ReadFailure
@@ -112,19 +129,23 @@ function BatchesPanel(props: {
         {read.data && (
           <>
             <PeriodTotals totals={read.data.totals} />
-            <BatchTable
-              batches={read.data.items}
-              openId={open?.id ?? null}
-              onOpen={setOpen}
-              renderActions={renderActions && ((batch) => renderActions(batch, period))}
-            />
-            <Pager
-              page={page}
-              full={read.data.items.length === PAGE_SIZE}
-              label="Trang lô"
-              onPage={toPage}
-            />
-            <CorrelationId value={read.data.correlationId} />
+            <SectionCard ariaLabel="Danh sách lô đối soát">
+              <div className="space-y-3">
+                <BatchTable
+                  batches={read.data.items}
+                  openId={open?.id ?? null}
+                  onOpen={setOpen}
+                  renderActions={renderActions && ((batch) => renderActions(batch, period))}
+                />
+                <Pager
+                  page={page}
+                  full={read.data.items.length === PAGE_SIZE}
+                  label="Trang lô"
+                  onPage={toPage}
+                />
+                <CorrelationId disclosure value={read.data.correlationId} />
+              </div>
+            </SectionCard>
           </>
         )}
       </section>
@@ -158,7 +179,6 @@ export function SettlementBatchesScreen({
   renderActions?: RowActions;
   renderPeriodActions?: PeriodActions;
 }) {
-  const selectId = useId();
   const [periodId, setPeriodId] = useState('');
   const loadPeriods = useCallback((signal: AbortSignal) => fetchPeriods(token, signal), [token]);
   const periods = useBatchRead(loadPeriods, onSession);
@@ -180,38 +200,40 @@ export function SettlementBatchesScreen({
   const list = periods.data?.items ?? [];
   if (list.length === 0)
     return (
-      <section data-testid="periods-empty" className="modern-card space-y-2 p-5">
-        <h2 className="font-semibold">Chưa có kỳ đối soát</h2>
-        <p className="text-sm text-(--text-secondary)">
-          Chưa có kỳ nào cho các tài khoản hãng bạn được giao. Kỳ được mở qua API đối soát.
-        </p>
-      </section>
+      <SectionCard>
+        <EmptyState
+          title="Chưa có kỳ đối soát"
+          description="Chưa có kỳ nào cho các tài khoản hãng bạn được giao."
+          variant="plain"
+          testId="periods-empty"
+        />
+      </SectionCard>
     );
+  const accounts = [...new Set(list.map((p) => p.carrier_account_id))];
   return (
     <div className="space-y-4">
-      <section className="modern-card space-y-2 p-5">
-        <label htmlFor={selectId} className="block text-sm font-medium">
-          Kỳ đối soát
-        </label>
-        <select
-          id={selectId}
-          value={periodId}
-          onChange={(event) => setPeriodId(event.target.value)}
-          className="modern-input w-full"
-        >
-          <option value="">Chọn một kỳ</option>
-          {list.map((p) => (
-            <option key={p.id} value={p.id}>
-              {periodLabel(p)}
-            </option>
-          ))}
-        </select>
-        {list.length === PERIOD_PAGE_SIZE && (
-          <p className="text-xs text-(--text-secondary)">
-            Đang hiện {PERIOD_PAGE_SIZE} kỳ mới nhất.
-          </p>
-        )}
-      </section>
+      <FilterBar
+        label="Lọc lô theo kỳ đối soát"
+        idPrefix="settlement-batches"
+        fields={[
+          {
+            id: 'period',
+            label: 'Kỳ đối soát',
+            kind: 'select',
+            value: periodId,
+            allLabel: 'Chọn một kỳ',
+            options: list.map((p) => ({
+              value: p.id,
+              label: periodLabel(p, accounts.indexOf(p.carrier_account_id) + 1),
+            })),
+          },
+        ]}
+        onChange={(_, value) => setPeriodId(value)}
+        onClear={() => setPeriodId('')}
+      />
+      {list.length === PERIOD_PAGE_SIZE && (
+        <p className="text-xs text-(--text-secondary)">Đang hiện {PERIOD_PAGE_SIZE} kỳ mới nhất.</p>
+      )}
       {period && (
         <BatchesPanel
           key={period.id}

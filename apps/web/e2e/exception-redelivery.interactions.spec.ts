@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { resolve } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import type { ExceptionRedelivery } from '@shipde/contracts';
@@ -193,6 +196,55 @@ test('confirms redelivery, walks through manual checklist with reference, closes
   await expect(page.getByTestId('checklist-status-badge')).toHaveText('Đã hoàn tất & đóng');
 });
 
+test('shows localized carrier-command status and keeps the case reference optional at 390px', async ({
+  page,
+}) => {
+  const require = createRequire(resolve('package.json'));
+  const tailwind = require('@tailwindcss/postcss');
+  const postcss = createRequire(require.resolve('@tailwindcss/postcss'))('postcss');
+  const from = resolve('src/app/globals.css');
+  const source = readFileSync(from, 'utf8').replace(/^@import url\([^)]*\);/m, '');
+  const { css } = await postcss([tailwind({ base: process.cwd() })]).process(source, { from });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addStyleTag({ content: css });
+  await serve(
+    page,
+    (_url, route) => {
+      expect(route.request().postDataJSON()).toEqual({ confirmed: true, version: 1 });
+      return {
+        status: 201,
+        json: {
+          data: {
+            ...manualState(),
+            path: 'CARRIER_COMMAND',
+            status: 'PENDING_DISPATCH',
+            checklist: [],
+            capability_outcome: null,
+            case_status: 'REATTEMPT_REQUESTED',
+            case_version: 2,
+          } satisfies ExceptionRedelivery,
+          meta: { correlation_id: 'carrier-command-ref' },
+        },
+      };
+    },
+    options
+  );
+
+  const form = page.getByRole('form', { name: 'Xác nhận yêu cầu giao lại' });
+  await expect(form.getByText(CASE_ID, { exact: true })).toBeHidden();
+  await form.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(form.getByText(CASE_ID, { exact: true })).toBeVisible();
+  await form.getByLabel(/Tôi xác nhận muốn yêu cầu giao lại/).check();
+  await form.getByRole('button', { name: 'Xác nhận yêu cầu giao lại' }).click();
+
+  const command = page.getByTestId('redelivery-carrier-command');
+  await expect(command.getByText('Chờ gửi hãng', { exact: true })).toBeVisible();
+  await expect(command.getByText('Đã yêu cầu giao lại', { exact: true })).toBeVisible();
+  await expect(command).not.toContainText(/PENDING_DISPATCH|REATTEMPT_REQUESTED/);
+  await expect(page.getByText('carrier-command-ref', { exact: true })).toBeHidden();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
 test('handles 409 VERSION_CONFLICT by offering one-click sync to current_version', async ({
   page,
 }) => {
@@ -230,5 +282,8 @@ test('401 on request ends session cleanly', async ({ page }) => {
   await page.getByLabel(/Tôi xác nhận muốn yêu cầu giao lại/).check();
   await page.getByRole('button', { name: 'Xác nhận yêu cầu giao lại' }).click();
   await expect(page.getByTestId('signed-out')).toBeVisible();
-  await expect(page.getByText('corr-401')).toBeVisible();
+  const signedOut = page.getByTestId('signed-out');
+  await expect(signedOut.getByText('corr-401', { exact: true })).toBeHidden();
+  await signedOut.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(signedOut.getByText('corr-401', { exact: true })).toBeVisible();
 });

@@ -1,7 +1,9 @@
 'use client';
 
+import { FileWarning } from 'lucide-react';
 import React, { useCallback, useEffect, useState } from 'react';
 import { CorrelationId, SignInPanel } from '@/components/notifications/StatePanels';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { useAuth } from '@/context/AuthContext';
 import { ClaimAttachmentsPanel } from '../claim-evidence/ClaimAttachmentsPanel';
 import { ClaimEvidencePanel } from '../claim-evidence/ClaimEvidencePanel';
@@ -24,7 +26,7 @@ export function SignedOutClaim({ claimId }: { claimId: string }) {
   return (
     <div className="space-y-2" data-testid="signed-out">
       <SignInPanel />
-      <CorrelationId value={correlationId} />
+      <CorrelationId disclosure value={correlationId} />
     </div>
   );
 }
@@ -62,11 +64,12 @@ export function ClaimCaseScreen({ claimId }: { claimId: string }) {
   const allForbidden = Boolean(forbidden.evidence && forbidden.files && forbidden.tracking);
   if (isHydrating) return null;
   return (
-    <main className="mx-auto max-w-3xl space-y-6 px-4 py-8 sm:px-6">
-      <header>
-        <h1 className="text-2xl font-bold">Khiếu nại</h1>
-        <p className="mt-1 font-mono text-sm break-all text-(--text-secondary)">{claimId}</p>
-      </header>
+    <main className="console-page console-stack">
+      <PageHeader
+        title="Khiếu nại"
+        description="Kiểm tra bằng chứng, ghi nhận lần gửi và theo dõi phản hồi của hãng vận chuyển."
+        icon={FileWarning}
+      />
       {token ? (
         <>
           {!allForbidden && (

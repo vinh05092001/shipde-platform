@@ -12,6 +12,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
+import { useDialogFocus } from '@/features/carriers/catalog/useDialogFocus';
 import { StaffScopePicker } from '@/app/settings/users/StaffScopePicker';
 
 /** Scopes the actor may grant, as the users page resolved them from /me (owner: `*`). */
@@ -52,10 +53,10 @@ export interface GrantableRoleOption {
 }
 
 export const ALL_ROLES: GrantableRoleOption[] = [
-  { value: 'OPS_CSKH', label: 'Vận Hành / CSKH (Tạo đơn, cứu đơn & xử lý sự cố)' },
-  { value: 'WAREHOUSE', label: 'Thủ Kho (Xuất nhập kho, quét hoàn)' },
-  { value: 'ACCOUNTANT', label: 'Kế Toán (Đối soát COD, ký nhận công nợ)' },
-  { value: 'OWNER', label: 'Chủ Cửa Hàng (Toàn quyền quản trị)' },
+  { value: 'OPS_CSKH', label: 'Vận hành / CSKH (Tạo đơn, cứu đơn & xử lý sự cố)' },
+  { value: 'WAREHOUSE', label: 'Thủ kho (Xuất nhập kho, quét hoàn)' },
+  { value: 'ACCOUNTANT', label: 'Kế toán (Đối soát COD, ký nhận công nợ)' },
+  { value: 'OWNER', label: 'Chủ cửa hàng (Toàn quyền quản trị)' },
 ];
 
 /**
@@ -67,13 +68,13 @@ export function getGrantableRoles(actorRole?: string | null): GrantableRoleOptio
     return ALL_ROLES;
   }
   if (actorRole === 'OPS_CSKH') {
-    return [{ value: 'OPS_CSKH', label: 'Vận Hành / CSKH (Tạo đơn, cứu đơn & xử lý sự cố)' }];
+    return [{ value: 'OPS_CSKH', label: 'Vận hành / CSKH (Tạo đơn, cứu đơn & xử lý sự cố)' }];
   }
   if (actorRole === 'WAREHOUSE') {
-    return [{ value: 'WAREHOUSE', label: 'Thủ Kho (Xuất nhập kho, quét hoàn)' }];
+    return [{ value: 'WAREHOUSE', label: 'Thủ kho (Xuất nhập kho, quét hoàn)' }];
   }
   if (actorRole === 'ACCOUNTANT') {
-    return [{ value: 'ACCOUNTANT', label: 'Kế Toán (Đối soát COD, ký nhận công nợ)' }];
+    return [{ value: 'ACCOUNTANT', label: 'Kế toán (Đối soát COD, ký nhận công nợ)' }];
   }
   return [];
 }
@@ -155,10 +156,12 @@ export const InviteUserModal: React.FC<Props> = ({
     setFieldErrors({});
   };
 
+  const dialogRef = useDialogFocus(isOpen, onClose);
   if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
     setLoading(true);
     setErrorMsg(null);
     setFieldErrors({});
@@ -192,34 +195,25 @@ export const InviteUserModal: React.FC<Props> = ({
       const json = await res.json();
 
       if (!res.ok) {
-        const message = json.error?.message || 'Không thể gửi lời mời. Vui lòng thử lại.';
-        const mapped: Record<string, string> = {};
-        if (json.error?.fields && Array.isArray(json.error.fields)) {
-          for (const f of json.error.fields) {
-            mapped[f.field] = f.message;
-          }
+        const denied = res.status === 403 || json.error?.code === 'FORBIDDEN';
+        const message = denied
+          ? 'Bạn không thể cấp vai trò hoặc phạm vi đã chọn. Hãy kiểm tra lại quyền được cấp.'
+          : 'Không thể gửi lời mời. Hãy kiểm tra thông tin người nhận và phạm vi đã chọn.';
+        const fields: Record<string, string> = {};
+        for (const entry of Array.isArray(json.error?.fields) ? json.error.fields : []) {
+          if (typeof entry?.field === 'string') fields[entry.field] = message;
         }
-        // Round 10 Finding 5: Surface API 403 as a field error without implying unheld roles/scopes are grantable
-        if (res.status === 403 || json.error?.code === 'FORBIDDEN') {
-          if (message.includes('chi nhánh') || message.includes('store')) {
-            mapped.store_scopes = message;
-          } else if (message.includes('kho hàng') || message.includes('warehouse')) {
-            mapped.warehouse_scopes = message;
-          } else {
-            mapped.role = message;
-          }
-        }
-        if (Object.keys(mapped).length > 0) {
-          setFieldErrors(mapped);
-        }
-        throw new Error(message);
+        if (denied && !Object.keys(fields).length) fields.role = message;
+        setFieldErrors(fields);
+        setErrorMsg(message);
+        return;
       }
 
       resetForm();
       onUserInvited(json.data);
       onClose();
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Lỗi kết nối máy chủ');
+    } catch {
+      setErrorMsg('Chưa xác nhận được kết quả gửi. Hãy kiểm tra danh sách lời mời.');
     } finally {
       setLoading(false);
     }
@@ -227,15 +221,24 @@ export const InviteUserModal: React.FC<Props> = ({
 
   return (
     <div className="fixed inset-0 bg-slate-950/60 z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
-      <div className="bg-white rounded-2xl border border-slate-200 max-w-lg w-full p-6 space-y-4 shadow-2xl text-xs animate-in zoom-in-95 duration-150">
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="staff-invite-title"
+        className="max-h-full overflow-y-auto bg-(--bg-card) rounded-2xl border border-slate-200 max-w-lg w-full p-6 space-y-4 shadow-2xl text-xs animate-in zoom-in-95 duration-150"
+      >
         <div className="flex justify-between items-center pb-3 border-b border-slate-100">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
+            <div className="w-9 h-9 rounded-xl bg-(--surface-brand) text-(--surface-brand-text) flex items-center justify-center">
               <UserPlus className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="font-bold text-sm text-slate-900">Mời thành viên mới</h3>
-              <p className="text-[11px] text-slate-500">
+              <h3 id="staff-invite-title" className="font-bold text-sm text-slate-900">
+                Mời thành viên mới
+              </h3>
+              <p className="text-xs text-slate-500">
                 Phân quyền vai trò và giới hạn phạm vi chi nhánh / kho hàng
               </p>
             </div>
@@ -279,29 +282,29 @@ export const InviteUserModal: React.FC<Props> = ({
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="font-bold text-slate-700 block mb-1.5">Hình Thức Nhận Lời Mời:</label>
+            <label className="font-bold text-slate-700 block mb-1.5">Cách nhận lời mời</label>
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
                 onClick={() => setChannel('email')}
                 className={`flex items-center justify-center gap-2 py-2 px-3 rounded-lg border font-medium text-xs transition ${
                   channel === 'email'
-                    ? 'border-blue-600 bg-blue-50/50 text-blue-700 shadow-sm'
+                    ? 'border-(--primary) bg-(--surface-brand) text-(--surface-brand-text) shadow-sm'
                     : 'border-slate-200 hover:bg-slate-50 text-slate-600'
                 }`}
               >
-                <Mail className="w-3.5 h-3.5" /> Qua Email
+                <Mail className="w-3.5 h-3.5" /> Qua email
               </button>
               <button
                 type="button"
                 onClick={() => setChannel('phone')}
                 className={`flex items-center justify-center gap-2 py-2 px-3 rounded-lg border font-medium text-xs transition ${
                   channel === 'phone'
-                    ? 'border-blue-600 bg-blue-50/50 text-blue-700 shadow-sm'
+                    ? 'border-(--primary) bg-(--surface-brand) text-(--surface-brand-text) shadow-sm'
                     : 'border-slate-200 hover:bg-slate-50 text-slate-600'
                 }`}
               >
-                <Phone className="w-3.5 h-3.5" /> Qua Số Điện Thoại
+                <Phone className="w-3.5 h-3.5" /> Qua số điện thoại
               </button>
             </div>
           </div>
@@ -309,7 +312,7 @@ export const InviteUserModal: React.FC<Props> = ({
           {channel === 'email' ? (
             <div>
               <label htmlFor="invite-email" className="font-bold text-slate-700 block mb-1">
-                Địa Chỉ Email:
+                Địa chỉ email
               </label>
               <input
                 id="invite-email"
@@ -320,17 +323,17 @@ export const InviteUserModal: React.FC<Props> = ({
                 className={`w-full px-3 py-2 border rounded-lg text-xs outline-none transition ${
                   fieldErrors.email
                     ? 'border-red-400 focus:ring-1 focus:ring-red-500'
-                    : 'border-slate-200 focus:border-blue-500'
+                    : 'border-slate-200 focus:border-(--border-focus)'
                 }`}
               />
               {fieldErrors.email && (
-                <p className="text-red-700 text-[11px] mt-1">{fieldErrors.email}</p>
+                <p className="text-red-700 text-xs mt-1">{fieldErrors.email}</p>
               )}
             </div>
           ) : (
             <div>
               <label htmlFor="invite-phone" className="font-bold text-slate-700 block mb-1">
-                Số Điện Thoại (Việt Nam):
+                Số điện thoại
               </label>
               <input
                 id="invite-phone"
@@ -341,24 +344,24 @@ export const InviteUserModal: React.FC<Props> = ({
                 className={`w-full px-3 py-2 border rounded-lg text-xs outline-none transition ${
                   fieldErrors.phone
                     ? 'border-red-400 focus:ring-1 focus:ring-red-500'
-                    : 'border-slate-200 focus:border-blue-500'
+                    : 'border-slate-200 focus:border-(--border-focus)'
                 }`}
               />
               {fieldErrors.phone && (
-                <p className="text-red-700 text-[11px] mt-1">{fieldErrors.phone}</p>
+                <p className="text-red-700 text-xs mt-1">{fieldErrors.phone}</p>
               )}
             </div>
           )}
 
           <div>
             <label htmlFor="invite-role" className="font-bold text-slate-700 block mb-1">
-              Vai Trò Phân Quyền:
+              Vai trò
             </label>
             <select
               id="invite-role"
               value={effectiveRole}
               onChange={(e) => setRole(e.target.value as any)}
-              className={`w-full px-3 py-2 border rounded-lg text-xs font-semibold outline-none focus:border-blue-500 bg-white ${
+              className={`w-full px-3 py-2 border rounded-lg text-xs font-semibold outline-none focus:border-(--border-focus) bg-white ${
                 fieldErrors.role
                   ? 'border-red-400 focus:ring-1 focus:ring-red-500'
                   : 'border-slate-200'
@@ -370,17 +373,15 @@ export const InviteUserModal: React.FC<Props> = ({
                 </option>
               ))}
             </select>
-            {fieldErrors.role && (
-              <p className="text-red-700 text-[11px] mt-1">{fieldErrors.role}</p>
-            )}
-            <p className="text-[11px] text-slate-500 mt-1">
+            {fieldErrors.role && <p className="text-red-700 text-xs mt-1">{fieldErrors.role}</p>}
+            <p className="text-xs text-slate-500 mt-1">
               Vai trò Tài chính phê duyệt (Finance) chưa thể chọn khi mời; danh sách này chỉ gồm các
               vai trò hệ thống cho phép gán.
             </p>
             {!isOwner && (
-              <p className="text-[11px] text-slate-500 mt-1 italic">
-                Theo hạn mức phân quyền, bạn chỉ có thể mời thành viên với vai trò và phạm vi không
-                vượt quá tài khoản của mình.
+              <p className="text-xs text-slate-500 mt-1 italic">
+                Bạn chỉ có thể mời nhân viên với vai trò và phạm vi không vượt quá tài khoản của
+                mình.
               </p>
             )}
           </div>
@@ -394,11 +395,9 @@ export const InviteUserModal: React.FC<Props> = ({
               actorScopes={scopeGrants.store_scopes}
               onChange={setStoreScopes}
             />
-            <p className="text-[11px] text-slate-500 mt-1">
-              Để trống nếu không gán phạm vi chi nhánh.
-            </p>
+            <p className="text-xs text-slate-500 mt-1">Để trống nếu không gán phạm vi chi nhánh.</p>
             {fieldErrors.store_scopes && (
-              <p className="text-red-700 text-[11px] mt-1">{fieldErrors.store_scopes}</p>
+              <p className="text-red-700 text-xs mt-1">{fieldErrors.store_scopes}</p>
             )}
           </div>
 
@@ -411,9 +410,9 @@ export const InviteUserModal: React.FC<Props> = ({
               actorScopes={scopeGrants.warehouse_scopes}
               onChange={setWarehouseScopes}
             />
-            <p className="text-[11px] text-slate-500 mt-1">Để trống nếu không gán phạm vi kho.</p>
+            <p className="text-xs text-slate-500 mt-1">Để trống nếu không gán phạm vi kho.</p>
             {fieldErrors.warehouse_scopes && (
-              <p className="text-red-700 text-[11px] mt-1">{fieldErrors.warehouse_scopes}</p>
+              <p className="text-red-700 text-xs mt-1">{fieldErrors.warehouse_scopes}</p>
             )}
           </div>
 
@@ -426,13 +425,9 @@ export const InviteUserModal: React.FC<Props> = ({
             >
               Hủy
             </button>
-            <button
-              type="submit"
-              disabled={loading}
-              className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-semibold text-xs flex items-center gap-1.5 shadow-sm transition disabled:opacity-50"
-            >
+            <button type="submit" disabled={loading} className="btn-primary">
               {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-              {loading ? 'Đang gửi lời mời...' : 'Gửi Lời Mời'}
+              {loading ? 'Đang gửi lời mời...' : 'Gửi lời mời'}
             </button>
           </div>
         </form>

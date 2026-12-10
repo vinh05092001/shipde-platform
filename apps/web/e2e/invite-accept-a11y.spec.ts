@@ -4,6 +4,9 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page, type TestInfo, test } from '@playwright/test';
 
+const STORE_ID = '11111111-1111-4111-8111-111111111111';
+const WAREHOUSE_ID = '22222222-2222-4222-8222-222222222222';
+
 const WCAG_AA_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
 
 const VIEWPORTS = [
@@ -73,8 +76,8 @@ for (const viewport of VIEWPORTS) {
               tenant_name: 'Cửa hàng mẫu',
               role: 'WAREHOUSE',
               identifier: 't***',
-              store_scopes: ['store-01'],
-              warehouse_scopes: ['wh-north'],
+              store_scopes: [STORE_ID],
+              warehouse_scopes: [WAREHOUSE_ID],
             },
           },
         });
@@ -97,9 +100,17 @@ for (const viewport of VIEWPORTS) {
       expect(response?.ok(), `GET /invite/accept returned ${response?.status()}`).toBeTruthy();
 
       await expect(page.getByText('Tối thiểu 8 ký tự', { exact: false })).toBeVisible();
-      await expect(page.getByText('Chi nhánh: 1 chi nhánh', { exact: true })).toBeVisible();
-      await expect(page.getByText('Kho hàng: 1 kho hàng', { exact: true })).toBeVisible();
-      await expect(page.getByText(/store-01|wh-north/)).toHaveCount(0);
+      await expect(page.getByRole('heading', { level: 1, name: 'Nhận lời mời' })).toHaveCount(1);
+      const overview = page.getByRole('region', { name: 'Thông tin lời mời' });
+      await expect(overview.getByText('Cửa hàng mẫu', { exact: true })).toBeVisible();
+      await expect(overview.getByText('t***', { exact: true })).toBeVisible();
+      await expect(overview.getByText('Kho hàng', { exact: true })).toBeVisible();
+      await expect(page.getByRole('group', { name: 'Chi nhánh được cấp quyền: 1' })).toBeVisible();
+      await expect(page.getByRole('group', { name: 'Kho hàng được cấp quyền: 1' })).toBeVisible();
+      for (const raw of [STORE_ID, WAREHOUSE_ID, 'WAREHOUSE', 'local-fixture']) {
+        await expect(page.locator('main')).not.toContainText(raw);
+      }
+
       // Preserve AC-USR-01-18 / BR-INV-02: strip hash token from URL and send only in POST body.
       await expect(page).toHaveURL(/\/invite\/accept$/);
       expect(verifyRequests).toHaveLength(1);
@@ -162,7 +173,7 @@ for (const viewport of VIEWPORTS) {
       // Normal acceptance succeeds and routes to login without forging a client session token.
       acceptMode = 'success';
       await activateButton.click();
-      await expect(page.getByRole('heading', { name: 'Đã kích hoạt' })).toBeVisible();
+      await expect(page.getByRole('heading', { level: 1, name: 'Đã kích hoạt' })).toBeVisible();
       await expect(page.getByRole('link', { name: 'Đăng nhập' })).toBeVisible();
       expect(acceptRequests).toHaveLength(2);
       expect(acceptRequests[1]).toEqual({

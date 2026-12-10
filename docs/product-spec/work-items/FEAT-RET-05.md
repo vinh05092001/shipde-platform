@@ -176,3 +176,7 @@ git diff --check
 ## Residual limitations
 
 Custody starts with the first recorded handover: receipt scan and evidence capture do not emit custody events until A2. Every history read adds an ACCESS event, so the chain grows with reads; pages keep responses bounded, and a client that pages without passing `as_of_seq` back gets shifting pages (the documented way is to pass it back). The page check proves integrity of the page and its link to the older event only; a full-chain verification job is not in A1. The HTTP + PostgreSQL suite was not executed locally.
+
+### Return custody design follow-up
+- Use the console header, seal pill, page counts and responsive history cards.
+- Preserve custody checks, anchored paging and handovers; expose internal references only on demand.

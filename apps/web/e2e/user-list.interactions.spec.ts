@@ -84,6 +84,11 @@ test('pages server rows with explicit page/limit, server total, keyboard nav and
   await expect(page.getByTestId('user-count')).toHaveText('45');
   expect(h.lists).toEqual([{ page: '1', limit: '20' }]);
   await expect(page.getByTestId(`user-row-${userId(1)}`)).toBeVisible();
+  await expect(page.getByTestId(`edit-btn-${userId(1)}`)).toBeHidden();
+  await page.getByTestId(`row-actions-${userId(1)}`).press('Enter');
+  await expect(page.getByTestId(`edit-btn-${userId(1)}`)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId(`edit-btn-${userId(1)}`)).toBeHidden();
   await expect(page.getByTestId(`user-row-${userId(21)}`)).toHaveCount(0);
   await expect(page.getByTestId('users-page-prev')).toBeDisabled();
 
@@ -154,8 +159,11 @@ test('role, status, sort, page size and search send canonical params from page 1
   await expect(status(page)).toHaveText('Trang 1/1 · 3 nhân sự');
   await expect(page.getByTestId('bulk-count')).toContainText('0');
 
-  await page.getByTestId('user-status-filter').selectOption('PENDING_VERIFICATION');
-  await expect(page.getByTestId('user-status-filter')).toBeEnabled();
+  await page.getByTestId('user-status-PENDING_VERIFICATION').click();
+  await expect(page.getByTestId('user-status-PENDING_VERIFICATION')).toHaveAttribute(
+    'aria-pressed',
+    'true'
+  );
   await page.getByTestId('users-sort').selectOption('-full_name');
   await expect(page.getByTestId('users-sort')).toBeEnabled();
   await page.getByTestId('users-page-size').selectOption('50');
@@ -186,7 +194,10 @@ test('role, status, sort, page size and search send canonical params from page 1
   // Valid trimmed search sends search param and clears the validation hint.
   h.listHandler = (route, q) => reply(route, 200, pageFor(q, 0));
   await page.getByTestId('user-search-input').fill('  Hoa  ');
-  await page.getByTestId('user-search-submit').click();
+  await expect(page.getByTestId('staff-chip-search')).toHaveCount(0);
+  await page.getByTestId('user-search-input').press('Enter');
+  await expect(page.getByTestId('staff-chip-search')).toContainText('Hoa');
+  await expect(page.getByTestId('users-pager')).toHaveCount(0);
   await expect(page.getByTestId('users-empty-state')).toBeVisible();
   await expect(page.getByTestId('users-clear-filters')).toBeVisible();
 
@@ -309,6 +320,7 @@ test('manager assigns and clears a custom role, with recoverable grant refusals'
   const edit = page.getByTestId('edit-btn-' + target);
   const select = page.getByRole('combobox', { name: 'Vai trò tùy chỉnh', exact: true });
   const save = page.getByTestId('save-scopes-submit-btn');
+  await page.getByTestId('row-actions-' + target).click();
   await edit.click();
   await expect(select.locator('option')).toHaveText(['Không dùng vai trò tùy chỉnh', name]);
   await expect(select).toHaveValue('');
@@ -323,6 +335,7 @@ test('manager assigns and clears a custom role, with recoverable grant refusals'
   await save.click();
   const row = page.getByTestId('user-row-' + target);
   await expect(row).toContainText(name);
+  await page.getByTestId('row-actions-' + target).click();
   await edit.click();
   await expect(select).toHaveValue(id);
   await select.selectOption('');
@@ -348,6 +361,7 @@ test('a role list failure preserves the current role, and read-only access hides
   await page.route(ORIGIN + '/api/v1/roles', (route) =>
     reply(route, 503, failure('SERVICE_UNAVAILABLE'))
   );
+  await page.getByTestId('row-actions-' + userId(2)).click();
   await page.getByTestId('edit-btn-' + userId(2)).click();
   const dialog = page.getByTestId('scope-edit-modal');
   await expect(dialog).toContainText('Vai trò tùy chỉnh hiện tại: ' + name);
@@ -373,7 +387,7 @@ test('post-write reloads keep current view, clamp emptied last page, and clear b
   await expect(status(page)).toHaveText('Trang 1/3 · 41 nhân sự');
 
   // Filter + navigate to page 2; verify selection clears when stepping pages.
-  await page.getByTestId('user-status-filter').selectOption('ACTIVE');
+  await page.getByTestId('user-status-ACTIVE').click();
   await expect(status(page)).toHaveText('Trang 1/3 · 41 nhân sự');
   await page.getByTestId(`bulk-select-${userId(2)}`).check();
   await expect(page.getByTestId('bulk-count')).toContainText('1');
@@ -382,6 +396,7 @@ test('post-write reloads keep current view, clamp emptied last page, and clear b
   await expect(page.getByTestId('bulk-count')).toContainText('0');
 
   // Edit user on page 2: verify no legacy STORE_MANAGER role option, reload preserves page 2 + status=ACTIVE.
+  await page.getByTestId('row-actions-' + userId(22)).click();
   await page.getByTestId(`edit-btn-${userId(22)}`).click();
   const editRoleValues = await page
     .getByTestId('edit-role-select')
@@ -407,6 +422,7 @@ test('post-write reloads keep current view, clamp emptied last page, and clear b
   await page.getByTestId('users-page-next').click();
   await expect(status(page)).toHaveText('Trang 3/3 · 41 nhân sự');
   h.listHandler = (route, q) => reply(route, 200, pageFor(q, 40));
+  await page.getByTestId('row-actions-' + userId(41)).click();
   await page.getByTestId(`suspend-btn-${userId(41)}`).click();
   await page.getByTestId('suspend-reason-input').fill('Nghỉ phép');
   await page.getByTestId('confirm-suspend-btn').click();
@@ -453,6 +469,7 @@ test('stale answers drop, malformed/503 answers recover, and failed post-write r
 
   // Failed refresh after a committed write preserves the saved-change notice and recovers on retry.
   h.listHandler = (route) => reply(route, 503, failure('SERVICE_UNAVAILABLE'));
+  await page.getByTestId('row-actions-' + userId(2)).click();
   await page.getByTestId(`suspend-btn-${userId(2)}`).click();
   await page.getByTestId('suspend-reason-input').fill('Kiểm tra sau lưu');
   await page.getByTestId('confirm-suspend-btn').click();
@@ -482,6 +499,7 @@ test('403 locks on status line and closes edit modal; superseded 403 drops; 401 
   await expect(page.getByTestId('users-list-forbidden')).toHaveCount(0);
 
   // 2. Current 403 locks on the status line (before body), closes open edit modal, and hides pager/bulk.
+  await page.getByTestId('row-actions-' + userId(2)).click();
   await page.getByTestId(`edit-btn-${userId(2)}`).click();
   await expect(page.getByTestId('scope-edit-modal')).toBeVisible();
   await page.getByTestId('user-refresh-btn').click();
@@ -567,6 +585,8 @@ test('staff scope options load from the shop directory and restore the selection
     });
   });
 
+  await page.getByTestId('row-actions-' + userId(2)).click();
+
   await page.getByTestId('edit-scopes-btn-' + userId(2)).click();
   const branch = page.getByRole('checkbox', { name: 'Chi nhánh kiểm thử (BR-TEST)' });
   await expect(branch).toBeVisible();
@@ -618,6 +638,7 @@ for (const grants of [['BR-GRANTED'], ['*']]) {
       reply(route, 403, { error: { code: 'FORBIDDEN' } })
     );
     await open(page);
+    await page.getByTestId('row-actions-' + userId(2)).click();
     await page.getByTestId('edit-scopes-btn-' + userId(2)).click();
     const allBranches = page.getByTestId('store-scope-wildcard');
     if (grants[0] === '*') {
