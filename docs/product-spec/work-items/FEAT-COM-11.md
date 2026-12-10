@@ -105,3 +105,7 @@ Polish P2s from the second review (10/12):
 
 - Decision: use one “Ngày tạo” calendar under “Thêm bộ lọc” on both lists. Keep the two independently removable date chips, including their labels and test IDs. A one-sided shipment link shows “Từ” or “Đến” on the picker.
 - Acceptance: a finished range or preset applies both `created_from` and `created_to` in one request. Dismissing a partial choice keeps the applied filters. Shipments add one history entry per change and restore the previous bounds on Back. Orders keep filters out of the address.
+
+### Visual design review fixes (Dot rd-202, 2026-12-10)
+
+Static design-review P1 fixes drafted by a ChatGPT Dot (layout at 390px, raw identifiers, duplicated controls, empty-state copy); behaviour, API calls and test ids unchanged; verified by Claude.

@@ -78,6 +78,11 @@ test('uploads one PNG once with its checksum; Enter and clicks are ignored while
   await expect(done).toContainText(SHA);
   await expect(done).toContainText(ATTACHMENT_ID);
   await expect(done).toContainText('corr-ok-1');
+   const attachmentReference = done.getByText(ATTACHMENT_ID, { exact: true });
+   await expect(attachmentReference).toBeHidden();
+   await done.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+   await expect(attachmentReference).toBeVisible();
+   await expect(done.getByText(SHA, { exact: true })).toBeVisible();
   await expect(page.getByTestId('evidence-ref')).toBeEnabled();
   await done.getByRole('button', { name: 'Đã hiểu' }).click();
   await expect(done).toHaveCount(0);
