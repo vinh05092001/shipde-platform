@@ -2,7 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import type { ExceptionRedelivery } from '@shipde/contracts';
 import { allow, failure, ORIGIN, registerLedgerHarness, SECRET, serve } from './cod-ledger-harness';
-import { item, list } from './exception-workbox-fixtures';
+import { detail, item } from './exception-workbox-fixtures';
 
 const REQ_ID = '11111111-2222-4333-8444-555555555555';
 const CASE_ID = '22222222-3333-4444-8555-666666666666';
@@ -25,46 +25,38 @@ registerLedgerHarness(`
   };
 `);
 
-const workbox = `${ORIGIN}/api/v1/exceptions?*`;
-function unexpectedAction(): never {
-  throw new Error('Unexpected redelivery request');
-}
+const caseUrl = `${ORIGIN}/api/v1/exceptions/${CASE_ID}`;
+const readOptions = { ...options, match: /\/api\/v1\/exceptions(?:[/?]|$)/ };
 
 test.beforeEach(async ({ page }) => {
-  await page.route(workbox, (route) => route.fulfill(list([item(1, { id: CASE_ID })])));
+  await page.route(caseUrl, (route) => route.fulfill(detail(item(1, { id: CASE_ID }), 1)));
 });
 
 test('a 404 read shows the missing case and hides the redelivery form', async ({ page }) => {
   allow(page, 404);
-  await page.route(workbox, (route) => route.fulfill(failure(404, 'RESOURCE_NOT_FOUND')));
-  await serve(page, unexpectedAction, options);
+  const seen = await serve(page, () => failure(404, 'RESOURCE_NOT_FOUND'), readOptions);
   await expect(page.getByTestId('state-record-not-found')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Xác nhận yêu cầu giao lại' })).toHaveCount(0);
   await expect(page.locator('body')).not.toContainText(SECRET);
+  expect(seen.map(String)).toEqual([caseUrl]);
 });
 
-test('retry after a failed read opens the form for a visible case on page two', async ({
-  page,
-}) => {
+test('retry after a failed read requests the same case once more', async ({ page }) => {
   allow(page, 503);
-  const pages: string[] = [];
-  await page.route(workbox, (route) => {
-    const query = new URL(route.request().url()).searchParams;
-    pages.push(query.get('page')!);
-    if (pages.length === 1) return route.fulfill(failure(503, 'UNAVAILABLE'));
-    if (query.get('page') === '1') {
-      return route.fulfill(list(Array.from({ length: 50 }, (_, i) => item(i))));
-    }
-    return route.fulfill(list([item(1, { id: CASE_ID })], 2));
-  });
-  await serve(page, unexpectedAction, options);
+  let attempts = 0;
+  const seen = await serve(
+    page,
+    () => (++attempts === 1 ? failure(503, 'UNAVAILABLE') : detail(item(1, { id: CASE_ID }), 2)),
+    readOptions
+  );
   await expect(page.getByTestId('state-error')).toBeVisible();
   await expect(page.locator('body')).not.toContainText(SECRET);
   const submit = page.getByRole('button', { name: 'Xác nhận yêu cầu giao lại' });
   await expect(submit).toHaveCount(0);
+  expect(seen.map(String)).toEqual([caseUrl]);
   await page.getByRole('button', { name: 'Thử lại' }).click();
   await expect(submit).toBeVisible();
-  expect(pages).toEqual(['1', '1', '2']);
+  expect(seen.map(String)).toEqual([caseUrl, caseUrl]);
 });
 
 test('the form waits for a visible finished case and uses its observed version', async ({
@@ -74,23 +66,21 @@ test('the form waits for a visible finished case and uses its observed version',
   const pending = new Promise<void>((resolve) => {
     finishRead = resolve;
   });
-  await page.route(workbox, async (route) => {
-    if (new URL(route.request().url()).searchParams.get('status') !== 'RETURNED') {
-      return route.fulfill(list([]));
-    }
-    await pending;
-    const { json } = list([item(1, { id: CASE_ID, status: 'RETURNED' })]);
-    return route.fulfill({
-      json: { ...json, meta: { ...json.meta, case_versions: { [CASE_ID]: 7 } } },
-    });
-  });
-  await serve(page, unexpectedAction, options);
+  const seen = await serve(
+    page,
+    async () => {
+      await pending;
+      return detail(item(1, { id: CASE_ID, status: 'RETURNED' }), 7);
+    },
+    readOptions
+  );
   const submit = page.getByRole('button', { name: 'Xác nhận yêu cầu giao lại' });
   await expect(page.getByText('Đang tải hồ sơ sự cố giao hàng')).toBeAttached();
   await expect(submit).toHaveCount(0);
   finishRead();
   await expect(submit).toBeVisible();
   await expect(page.getByLabel('Phiên bản ca ngoại lệ hiện thấy')).toHaveValue('7');
+  expect(seen.map(String)).toEqual([caseUrl]);
 });
 
 function manualState(
