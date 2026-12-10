@@ -3,6 +3,13 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CorrelationId, ErrorPanel, ForbiddenPanel } from '@/components/notifications/StatePanels';
+import { FilePicker } from '@/components/ui/FilePicker';
+import {
+  bankIssueLabel,
+  bankIssueLabels,
+  bankLineLabels,
+  bankStatusLabels,
+} from '@/lib/labels/bank-statements';
 import { SessionScreen, type SessionInvalid } from '@/features/cod-ledger/SessionScreen';
 import { beginLedgerSession, isCurrentSession } from '@/features/cod-ledger/session-end';
 import { formatVnd } from '@/features/finding-cases/case-labels';
@@ -53,7 +60,7 @@ function describeErrorCode(code: string | null, kind: string): string {
     return 'Tệp sao kê vượt quá dung lượng cho phép. Vui lòng chia nhỏ tệp và tải lại.';
   }
   if (code === 'IMPORT_NOT_STAGED') {
-    return 'Bản nhập đang bị chặn (BLOCKED) nên không thể chốt thành giao dịch ngân hàng.';
+    return 'Bản nhập đang bị chặn. Hãy sửa các dòng lỗi rồi nhập lại sao kê trước khi chốt.';
   }
   if (code === 'TRANSACTION_ALREADY_PROMOTED') {
     return 'Một hoặc nhiều mã giao dịch trong bản nhập này đã được chốt trước đó.';
@@ -71,6 +78,11 @@ function describeErrorCode(code: string | null, kind: string): string {
     return 'Không thể kết nối tới máy chủ. Vui lòng thử lại.';
   }
   return 'Đã xảy ra lỗi hệ thống khi xử lý sao kê ngân hàng.';
+}
+
+function IssueLabel({ kind, value }: { kind: 'field' | 'code'; value: string }) {
+  const { text, muted } = bankIssueLabel(kind, value);
+  return muted ? <span className="text-slate-600">{text}</span> : <>{text}</>;
 }
 
 function BankStatementsWorkspace({
@@ -125,6 +137,7 @@ function BankStatementsWorkspace({
   const [statusFilter, setStatusFilter] = useState<BankLineStatusFilter>('');
   const [directionFilter, setDirectionFilter] = useState<BankLineDirectionFilter>('');
   const [issueCodeFilter, setIssueCodeFilter] = useState('');
+  const [customIssue, setCustomIssue] = useState(false);
   const [appliedFilters, setAppliedFilters] = useState<{
     status: BankLineStatusFilter;
     direction: BankLineDirectionFilter;
@@ -249,6 +262,7 @@ function BankStatementsWorkspace({
     setStatusFilter('');
     setDirectionFilter('');
     setIssueCodeFilter('');
+    setCustomIssue(false);
     setAppliedFilters({ status: '', direction: '', issueCode: '' });
     setFilterError(null);
     return selection;
@@ -426,10 +440,10 @@ function BankStatementsWorkspace({
       setUploadNotice({
         tone: created.status === 'BLOCKED' ? 'error' : duplicateFile ? 'info' : 'success',
         message: duplicateFile
-          ? `Tệp trùng SHA-256 đã tồn tại ở phiên bản #${created.revision} (${created.status}).`
+          ? `Tệp này đã được nhập ở phiên bản #${created.revision} (${bankStatusLabels[created.status]}).`
           : created.status === 'STAGED'
-            ? `Đã nạp phiên bản #${created.revision} (STAGED): ${created.candidate_line_count} ứng viên tiền về, ${created.duplicate_line_count} dòng trùng.`
-            : `Phiên bản #${created.revision} bị chặn (BLOCKED) với ${created.error_line_count} dòng lỗi.`,
+            ? `Đã kiểm tra phiên bản #${created.revision}. Có ${created.candidate_line_count} khoản tiền vào có thể đối soát và ${created.duplicate_line_count} dòng trùng.`
+            : `Phiên bản #${created.revision} bị chặn do có ${created.error_line_count} dòng lỗi.`,
         correlationId: res.correlationId,
       });
       if (activeSelection.current === selectionAtUpload) {
@@ -528,7 +542,7 @@ function BankStatementsWorkspace({
   if (listError?.kind === 'forbidden') {
     return (
       <ForbiddenPanel
-        message="Tài khoản chưa được cấp quyền nhập hoặc chốt sao kê ngân hàng (reconciliation:import_settlement_bank)."
+        message="Tài khoản chưa được cấp quyền nhập hoặc chốt sao kê ngân hàng."
         correlationId={listError.correlationId}
         links={PAGE_LINKS}
       />
@@ -580,7 +594,7 @@ function BankStatementsWorkspace({
         className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs"
       >
         <h2 id="bank-upload-heading" className="text-base font-semibold text-slate-900">
-          Tải lên tệp sao kê ngân hàng (mẫu chuẩn v1 CSV)
+          Tải lên tệp sao kê ngân hàng
         </h2>
         <form onSubmit={handleUpload} className="mt-4 space-y-4">
           <div className="grid gap-4 md:grid-cols-2">
@@ -603,32 +617,34 @@ function BankStatementsWorkspace({
               />
             </div>
             <div>
-              <label
-                htmlFor="bank-file-picker"
-                className="block text-sm font-medium text-slate-700"
-              >
-                Chọn tệp .csv từ máy (tùy chọn)
-              </label>
-              <input
-                id="bank-file-picker"
-                type="file"
+              <FilePicker
+                label="Chọn tệp CSV từ máy"
                 accept=".csv,text/csv"
-                onChange={async (e) => {
-                  const file = e.target.files?.[0];
-                  if (!file) return;
+                disabled={uploading}
+                onSelect={async (file) => {
                   setFileName(file.name);
                   setCsvContent(await file.text());
                   setUploadErrorField(null);
                 }}
-                className="mt-1 block w-full text-sm text-slate-700"
               />
             </div>
           </div>
 
           <div>
             <label htmlFor="bank-csv-content" className="block text-sm font-medium text-slate-700">
-              Nội dung CSV (UTF-8, có cột transaction_id, posted_at, amount_vnd, direction)
+              Nội dung CSV
             </label>
+            <p className="text-xs text-slate-600">
+              Chọn tệp hoặc dán nội dung theo{' '}
+              <a
+                className="underline"
+                download="mau-sao-ke.csv"
+                href="data:text/csv;charset=utf-8,transaction_id,posted_at,amount_vnd,direction%0D%0A"
+              >
+                mẫu sao kê CSV
+              </a>
+              . Giữ nguyên tên cột trong mẫu.
+            </p>
             <textarea
               ref={csvContentRef}
               {...uploadInvalidProps('csvContent')}
@@ -712,9 +728,9 @@ function BankStatementsWorkspace({
                   <th className="py-2 pr-3">Tệp</th>
                   <th className="py-2 pr-3">Trạng thái</th>
                   <th className="py-2 pr-3">Tổng dòng</th>
-                  <th className="py-2 pr-3">Ứng viên CREDIT</th>
+                  <th className="py-2 pr-3">Khoản tiền vào có thể đối soát</th>
                   <th className="py-2 pr-3">Trùng / Lỗi</th>
-                  <th className="py-2 pr-3">SHA-256</th>
+                  <th className="py-2 pr-3">Mã kiểm tra tệp</th>
                   <th className="py-2">Thao tác</th>
                 </tr>
               </thead>
@@ -728,13 +744,13 @@ function BankStatementsWorkspace({
                     <td className="py-2.5 pr-3 text-slate-800">{item.file_name}</td>
                     <td className="py-2.5 pr-3">
                       <span
-                        className={`inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ${
+                        className={`inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ${
                           item.status === 'STAGED'
                             ? 'bg-emerald-100 text-emerald-800'
                             : 'bg-rose-100 text-rose-800'
                         }`}
                       >
-                        {item.status}
+                        {bankStatusLabels[item.status]}
                       </span>
                     </td>
                     <td className="py-2.5 pr-3 text-slate-700">{item.line_count}</td>
@@ -832,8 +848,8 @@ function BankStatementsWorkspace({
                   : `Đã chốt phiên bản #${promotionResult.data.revision} thành ${promotionResult.data.transaction_count} giao dịch ngân hàng.`}
               </p>
               <p className="mt-1 text-xs">
-                Tiền vào (CREDIT): {promotionResult.data.credit_transaction_count} · Tiền ra
-                (DEBIT): {promotionResult.data.debit_transaction_count} · Dòng trùng bỏ qua:{' '}
+                Tiền vào: {promotionResult.data.credit_transaction_count} · Tiền ra:{' '}
+                {promotionResult.data.debit_transaction_count} · Dòng trùng bỏ qua:{' '}
                 {promotionResult.data.duplicate_line_count}
               </p>
               {promotionResult.correlationId ? (
@@ -865,8 +881,8 @@ function BankStatementsWorkspace({
               <ul className="mt-2 space-y-1 text-xs text-amber-950">
                 {selectedImport.issues.map((issue, idx) => (
                   <li key={`${issue.row_number}-${issue.field}-${issue.code}-${idx}`}>
-                    Dòng {issue.row_number} · {issue.field} ·{' '}
-                    <span className="font-mono font-semibold">{issue.code}</span> ({issue.severity})
+                    Dòng {issue.row_number} · <IssueLabel kind="field" value={issue.field} /> ·{' '}
+                    <IssueLabel kind="code" value={issue.code} /> ({bankLineLabels[issue.severity]})
                   </li>
                 ))}
               </ul>
@@ -893,9 +909,9 @@ function BankStatementsWorkspace({
                     className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900"
                   >
                     <option value="">Tất cả</option>
-                    <option value="VALID">VALID</option>
-                    <option value="WARNING">WARNING</option>
-                    <option value="ERROR">ERROR</option>
+                    <option value="VALID">{bankLineLabels.VALID}</option>
+                    <option value="WARNING">{bankLineLabels.WARNING}</option>
+                    <option value="ERROR">{bankLineLabels.ERROR}</option>
                   </select>
                 </div>
 
@@ -913,8 +929,8 @@ function BankStatementsWorkspace({
                     className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900"
                   >
                     <option value="">Tất cả</option>
-                    <option value="CREDIT">CREDIT (Tiền vào)</option>
-                    <option value="DEBIT">DEBIT (Tiền ra)</option>
+                    <option value="CREDIT">{bankLineLabels.CREDIT}</option>
+                    <option value="DEBIT">{bankLineLabels.DEBIT}</option>
                   </select>
                 </div>
 
@@ -923,16 +939,37 @@ function BankStatementsWorkspace({
                     htmlFor="bank-line-issue-code"
                     className="block text-xs font-medium text-slate-700"
                   >
-                    Mã vấn đề
+                    Loại vấn đề
                   </label>
-                  <input
+                  <select
                     id="bank-line-issue-code"
-                    type="text"
-                    placeholder="VD: DUPLICATE_TRANSACTION"
-                    value={issueCodeFilter}
-                    onChange={(e) => setIssueCodeFilter(e.target.value)}
+                    value={customIssue ? 'other' : issueCodeFilter}
+                    onChange={(e) => {
+                      const other = e.target.value === 'other';
+                      setCustomIssue(other);
+                      setIssueCodeFilter(other ? '' : e.target.value);
+                      setFilterError(null);
+                    }}
                     className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900"
-                  />
+                  >
+                    <option value="">Tất cả</option>
+                    {Object.entries(bankIssueLabels).map(([code, label]) => (
+                      <option key={code} value={code}>
+                        {label}
+                      </option>
+                    ))}
+                    <option value="other">Vấn đề khác</option>
+                  </select>
+                  {customIssue && (
+                    <label className="mt-1 block text-xs font-medium text-slate-700">
+                      Mã vấn đề khác
+                      <input
+                        value={issueCodeFilter}
+                        onChange={(e) => setIssueCodeFilter(e.target.value)}
+                        className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900"
+                      />
+                    </label>
+                  )}
                 </div>
 
                 <div className="flex items-end">
@@ -986,7 +1023,7 @@ function BankStatementsWorkspace({
                           </td>
                           <td className="py-2 pr-3">
                             <span
-                              className={`inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ${
+                              className={`inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ${
                                 line.status === 'VALID'
                                   ? 'bg-emerald-100 text-emerald-800'
                                   : line.status === 'WARNING'
@@ -994,14 +1031,14 @@ function BankStatementsWorkspace({
                                     : 'bg-rose-100 text-rose-800'
                               }`}
                             >
-                              {line.status}
+                              {bankLineLabels[line.status]}
                             </span>
                           </td>
                           <td className="py-2 pr-3 font-mono text-xs text-slate-900">
                             {line.transaction_id ?? '—'}
                           </td>
                           <td className="py-2 pr-3 text-xs font-medium text-slate-800">
-                            {line.direction ?? '—'}
+                            {line.direction ? bankLineLabels[line.direction] : '—'}
                           </td>
                           <td className="py-2 pr-3 font-medium text-slate-900">
                             {line.amount_vnd !== null ? formatVnd(line.amount_vnd) : '—'}
@@ -1015,7 +1052,12 @@ function BankStatementsWorkspace({
                           <td className="py-2 text-xs text-slate-700">
                             {line.issues.length === 0
                               ? 'Không có'
-                              : line.issues.map((i) => `${i.field}: ${i.code}`).join('; ')}
+                              : line.issues.map((issue, index) => (
+                                  <div key={`${issue.field}-${issue.code}-${index}`}>
+                                    <IssueLabel kind="field" value={issue.field} />:{' '}
+                                    <IssueLabel kind="code" value={issue.code} />
+                                  </div>
+                                ))}
                           </td>
                         </tr>
                       ))}

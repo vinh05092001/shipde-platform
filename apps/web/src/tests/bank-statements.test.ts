@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { bankIssueLabel, bankLineLabels, bankStatusLabels } from '@/lib/labels/bank-statements';
 import {
   decodeBankImport,
   decodeBankLine,
@@ -14,6 +15,26 @@ const UUID_1 = '11111111-1111-4111-8111-111111111111';
 const UUID_2 = '22222222-2222-4222-8222-222222222222';
 
 describe('bank-statements-api', () => {
+  it('labels bank statement states and issues, exposing only code-shaped unknowns', () => {
+    assert.deepEqual(Object.values(bankStatusLabels), ['Đã kiểm tra', 'Bị chặn']);
+    assert.deepEqual(Object.values(bankLineLabels), [
+      'Hợp lệ',
+      'Cảnh báo',
+      'Có lỗi',
+      'Tiền vào',
+      'Tiền ra',
+      'Lỗi chặn',
+    ]);
+    assert.equal(bankIssueLabel('field', 'transaction_id').text, 'Mã giao dịch');
+    assert.equal(bankIssueLabel('code', 'DUPLICATE_TRANSACTION').text, 'Giao dịch trùng');
+    assert.deepEqual(bankIssueLabel('code', 'NEW_ISSUE'), { text: 'NEW_ISSUE', muted: true });
+    assert.deepEqual(bankIssueLabel('code', 'unexpected server prose'), {
+      text: 'Vấn đề khác',
+      muted: true,
+    });
+    assert.deepEqual(bankIssueLabel('field', 'constructor'), { text: 'constructor', muted: true });
+  });
+
   it('rejects a missing or whitespace-only statement file name', () => {
     for (const name of ['', '   ']) {
       assert.equal(
