@@ -2,6 +2,8 @@
 
 import React, { useId, useState } from 'react';
 import Link from 'next/link';
+import { ArrowUpRight, ChevronDown } from 'lucide-react';
+import { StatusBadge } from '@/components/ui/StatusBadge';
 import type { ClaimPolicy } from '@shipde/contracts';
 import {
   CARRIER_LABEL,
@@ -23,6 +25,8 @@ function MobileLabel({ children }: { children: string }) {
   );
 }
 
+const POLICY_TONE = { DRAFT: 'neutral', PENDING_REVIEW: 'warn', APPROVED: 'ok', REJECTED: 'risk' } as const;
+
 export function ClaimPolicyRow({ policy }: { policy: ClaimPolicy }) {
   const [open, setOpen] = useState(false);
   const detailId = useId();
@@ -43,11 +47,15 @@ export function ClaimPolicyRow({ policy }: { policy: ClaimPolicy }) {
       >
         <td>
           <MobileLabel>Hãng</MobileLabel>
-          <span className="max-lg:font-semibold">{CARRIER_LABEL[policy.carrier_code]}</span>
+          <span className="block min-w-0 clamp-2" title={CARRIER_LABEL[policy.carrier_code]}>
+            {CARRIER_LABEL[policy.carrier_code]}
+          </span>
         </td>
         <td>
           <MobileLabel>Loại khiếu nại</MobileLabel>
-          <span className="max-lg:font-semibold">{CATEGORY_LABEL[policy.claim_category]}</span>
+          <span className="block min-w-0 clamp-2" title={CATEGORY_LABEL[policy.claim_category]}>
+            {CATEGORY_LABEL[policy.claim_category]}
+          </span>
         </td>
         <td>
           <MobileLabel>Phiên bản</MobileLabel>
@@ -56,23 +64,29 @@ export function ClaimPolicyRow({ policy }: { policy: ClaimPolicy }) {
             className="inline-flex min-h-10 items-center text-sm font-medium text-(--text-primary) underline underline-offset-2 lg:min-h-8 lg:whitespace-nowrap"
             href={`/reconciliation/rates/claims/${encodeURIComponent(policy.id)}/review`}
           >
-            {reviewLabel}
+            <ArrowUpRight aria-hidden="true" size={16} />
+            <span className="sr-only">{reviewLabel}</span>
             <span className="sr-only">{` ${versionName}`}</span>
           </Link>
         </td>
         <td>
           <MobileLabel>Trạng thái</MobileLabel>
-          <span className={status.className}>{status.label}</span>
+          <StatusBadge tone={POLICY_TONE[policy.status]} label={status.label} />
         </td>
         <td className="col-span-2 tabular-nums">
           <MobileLabel>Hạn khiếu nại</MobileLabel>
-          <span>
+          <span
+            className="block min-w-0 clamp-2"
+            title={`${policy.deadline_days} ngày sau khi ${TRIGGER_LABEL[policy.trigger_event]}`}
+          >
             {policy.deadline_days} ngày sau khi {TRIGGER_LABEL[policy.trigger_event]}
           </span>
         </td>
         <td className="col-span-2 tabular-nums">
           <MobileLabel>Hiệu lực</MobileLabel>
-          <span>{range}</span>
+          <span className="block min-w-0 clamp-2" title={range}>
+            {range}
+          </span>
         </td>
         <td className="col-span-2">
           <button
@@ -82,7 +96,8 @@ export function ClaimPolicyRow({ policy }: { policy: ClaimPolicy }) {
             aria-controls={detailId}
             onClick={() => setOpen((value) => !value)}
           >
-            {open ? 'Ẩn chi tiết' : 'Xem chi tiết'}
+            <ChevronDown aria-hidden="true" size={16} className={open ? 'rotate-180' : ''} />
+            <span className="sr-only">{open ? 'Ẩn chi tiết' : 'Xem chi tiết'}</span>
             <span className="sr-only">{` ${versionName}`}</span>
           </button>
         </td>
@@ -112,7 +127,10 @@ export function ClaimPolicyRow({ policy }: { policy: ClaimPolicy }) {
             <div>
               <dt className="font-semibold">Người soạn</dt>
               <dd>
-                <code className="font-mono break-all">{policy.created_by}</code>
+                <details className="text-meta text-(--text-secondary)">
+                  <summary className="cursor-pointer">Chi tiết kỹ thuật</summary>
+                  <code className="font-mono break-all">{policy.created_by}</code>
+                </details>
                 <span className="block text-(--text-secondary)">
                   {formatTimestamp(policy.created_at)}
                 </span>
@@ -146,7 +164,10 @@ export function ClaimPolicyRow({ policy }: { policy: ClaimPolicy }) {
 function Actor({ id, at }: { id: string; at: string | null }) {
   return (
     <dd>
-      <code className="font-mono break-all">{id}</code>
+      <details className="text-meta text-(--text-secondary)">
+        <summary className="cursor-pointer">Chi tiết kỹ thuật</summary>
+        <code className="font-mono break-all">{id}</code>
+      </details>
       {at && <span className="block text-(--text-secondary)">{formatTimestamp(at)}</span>}
     </dd>
   );
