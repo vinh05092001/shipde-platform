@@ -108,7 +108,7 @@ export function validateIssueCodeFilter(value: string): string | null {
   const trimmed = value.trim();
   if (!trimmed) return null;
   if (!ISSUE_CODE_RE.test(trimmed)) {
-    return 'Mã lỗi phải gồm chữ in hoa, số hoặc gạch dưới (ví dụ: DUPLICATE_TRANSACTION).';
+    return 'Mã vấn đề phải bắt đầu bằng chữ in hoa, dài tối đa 64 ký tự và chỉ gồm chữ in hoa, số hoặc dấu gạch dưới.';
   }
   return null;
 }

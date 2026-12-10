@@ -4,9 +4,11 @@ import {
   decodeSourceOrderProfile,
   decodeSourceOrderRevision,
   profileSourceOrderImport,
+  TEMPLATE_FIELDS,
   validateSourceOrderCsv,
   validateSourceOrderFileName,
 } from '@/features/source-order-imports/source-order-imports-api';
+import { sourceOrderFieldLabel } from '@/lib/labels/source-order-imports';
 
 const SHA = 'b'.repeat(64);
 const UUID_1 = '11111111-1111-4111-8111-111111111111';
@@ -32,6 +34,17 @@ const VALID_PROFILE = {
 };
 
 describe('source-order-imports-api', () => {
+  it('labels every template field and whole-row issues, leaving unknown codes for muted display', () => {
+    for (const field of TEMPLATE_FIELDS) {
+      assert.ok(sourceOrderFieldLabel(field));
+      assert.notEqual(sourceOrderFieldLabel(field), field);
+    }
+    assert.equal(sourceOrderFieldLabel('expected_cod_vnd'), 'Tiền thu hộ dự kiến (đ)');
+    assert.equal(sourceOrderFieldLabel('row'), 'Cả dòng');
+    assert.equal(sourceOrderFieldLabel('future_field'), undefined);
+    assert.equal(sourceOrderFieldLabel('constructor'), undefined);
+  });
+
   it('validates CSV filename and rejects empty or NUL-containing CSV payloads', () => {
     assert.equal(validateSourceOrderFileName('orders-2026-12.csv'), null);
     assert.notEqual(validateSourceOrderFileName('.csv'), null);

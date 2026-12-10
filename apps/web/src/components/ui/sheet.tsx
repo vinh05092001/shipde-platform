@@ -75,6 +75,7 @@ export function Sheet({
           type="button"
           className="shell-icon-button"
           aria-label={'Đóng ' + title}
+          title={'Đóng ' + title}
           onClick={() => onOpenChange(false)}
         >
           <X aria-hidden="true" size={18} />

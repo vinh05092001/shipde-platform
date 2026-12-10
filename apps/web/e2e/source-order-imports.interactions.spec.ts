@@ -58,11 +58,13 @@ test('profiles text/csv without storing, stages revision with query file_name, a
 }) => {
   let sawTextCsv = false;
   let sawFileNameQuery = '';
+  const csv = 'source_order_id,expected_cod_vnd\nDH-1,550000';
 
   await serve(
     page,
     (url, route) => {
       const req = route.request();
+      expect(req.postData()).toBe(csv);
       const ct = req.headers()['content-type'] ?? '';
       if (ct.startsWith('text/csv')) sawTextCsv = true;
 
@@ -104,17 +106,37 @@ test('profiles text/csv without storing, stages revision with query file_name, a
     { match: API_MATCH }
   );
 
-  await page.locator('#source-import-csv').fill('source_order_id,expected_cod_vnd\nDH-1,550000');
+  await expect(page.getByText('Chưa chọn tệp')).toBeVisible();
+  await expect(page.getByLabel('Nội dung CSV')).toBeHidden();
+  const choosing = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Chọn tệp CSV' }).press('Enter');
+  await (await choosing).setFiles({
+    name: 'don-hang.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(csv),
+  });
+  await expect(page.getByText('don-hang.csv', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Nội dung CSV')).toBeHidden();
   await page.getByRole('button', { name: 'Xem trước' }).click();
   await expect(page.getByText(/550\.000\s*[₫đ]/)).toBeVisible();
   // Row issues are labelled in Vietnamese; the raw code is not shown.
   await expect(page.getByText('Dữ liệu chưa đầy đủ')).toBeVisible();
   await expect(page.getByText('DATA_INCOMPLETE')).toHaveCount(0);
+  await expect(page.getByRole('cell', { name: 'Mã đơn nguồn' })).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'Tiền thu hộ dự kiến (đ)' })).toBeVisible();
+  await expect(page.getByRole('listitem').filter({ hasText: 'Dòng 2' })).toContainText(
+    'Ngày giao hàng'
+  );
+  await expect(page.locator('body')).not.toContainText(
+    /delivered_on|expected_cod_vnd|source_order_id|STAGED|WARNING/,
+    { useInnerText: true }
+  );
   expect(sawTextCsv).toBe(true);
 
   await page.getByRole('button', { name: 'Lưu phiên bản' }).click();
   await expect(page.getByText(/Đã lưu phiên bản #1/)).toBeVisible();
-  expect(sawFileNameQuery).toBe('orders.csv');
+  expect(sawFileNameQuery).toBe('don-hang.csv');
+  await expect(page.locator('body')).not.toContainText('STAGED');
 
   const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
   expect(axe.violations).toEqual([]);
@@ -124,11 +146,54 @@ test('shows safe 403 panel without echoing raw server text', async ({ page }) =>
   allow(page, 403);
   await serve(page, () => failure(403, 'FORBIDDEN'), { match: API_MATCH });
 
+  await page.getByText('Dán nội dung', { exact: true }).click();
   await page.locator('#source-import-csv').fill('source_order_id,expected_cod_vnd\nDH-1,550000');
   await page.getByRole('button', { name: 'Xem trước' }).click();
-  await expect(page.getByText(/order:view_create/)).toBeVisible();
+  await expect(page.getByText('Cần quyền tạo đơn hàng để nhập đơn từ tệp.')).toBeVisible();
+  await expect(page.locator('body')).not.toContainText('order:view_create');
   await expect(page.getByText(SECRET)).toHaveCount(0);
 });
+
+for (const code of ['MISSING_COLUMN', 'UNKNOWN_COLUMN']) {
+  test(`explains ${code} with Vietnamese column names and offers the CSV template`, async ({
+    page,
+  }) => {
+    allow(page, 400);
+    await serve(
+      page,
+      () => ({
+        status: 400,
+        json: {
+          error: {
+            code: 'VALIDATION_ERROR',
+            fields: [{ field: 'content', code }],
+            message: SECRET,
+          },
+          meta: { correlation_id: CID },
+        },
+      }),
+      { match: API_MATCH }
+    );
+
+    await page.getByRole('button', { name: 'Xem trước' }).click();
+    await expect(page.getByLabel('Nội dung CSV')).toBeFocused();
+    await expect(page.getByRole('alert')).toHaveText(
+      'Chọn tệp hoặc dán nội dung CSV để xem trước.'
+    );
+    await page.getByLabel('Nội dung CSV').fill('cot\nDH-1');
+    await page.getByRole('button', { name: 'Xem trước' }).click();
+    const error = page.getByTestId('state-error');
+    await expect(error).toContainText('Cột bắt buộc: Mã đơn nguồn, Tiền thu hộ dự kiến (đ)');
+    if (code === 'UNKNOWN_COLUMN') await expect(error).toContainText('Ngày giao hàng');
+    await expect(error).not.toContainText(
+      /source_order_id|expected_cod_vnd|MISSING_COLUMN|UNKNOWN_COLUMN/
+    );
+    await expect(page.getByText(SECRET)).toHaveCount(0);
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Tải tệp mẫu CSV' }).click();
+    expect((await download).suggestedFilename()).toBe('mau-don-nguon-v1.csv');
+  });
+}
 
 test('a switched-off BULK_IMPORT shows the Ship Dễ capability state, not the role text', async ({
   page,
@@ -146,10 +211,12 @@ test('a switched-off BULK_IMPORT shows the Ship Dễ capability state, not the r
     { match: API_MATCH }
   );
 
+  await page.getByText('Dán nội dung', { exact: true }).click();
   await page.locator('#source-import-csv').fill('source_order_id,expected_cod_vnd\nDH-1,550000');
   await page.getByRole('button', { name: 'Xem trước' }).click();
   await expect(page.getByTestId('state-capability-off')).toContainText('Ship Dễ đã tắt tính năng');
   await expect(page.getByTestId('state-capability-off')).toContainText('Nhập và tạo đơn hàng loạt');
+  await expect(page.getByText('Cần quyền tạo đơn hàng để nhập đơn từ tệp.')).toHaveCount(0);
   await expect(page.getByText(/order:view_create/)).toHaveCount(0);
   await expect(page.getByText(SECRET)).toHaveCount(0);
 });
@@ -158,6 +225,7 @@ test('401 ends the session cleanly without echoing raw server text', async ({ pa
   allow(page, 401);
   await serve(page, () => failure(401, 'SESSION_INVALID'), { match: API_MATCH });
 
+  await page.getByText('Dán nội dung', { exact: true }).click();
   await page.locator('#source-import-csv').fill('source_order_id,expected_cod_vnd\nDH-1,550000');
   await page.getByRole('button', { name: 'Xem trước' }).click();
   await expect(page.getByTestId('signed-out')).toBeVisible();
@@ -172,6 +240,7 @@ test('editing a previewed CSV requires a new preview before saving', async ({ pa
   );
   const save = page.getByRole('button', { name: /Lưu phiên bản/ });
   await expect(save).toBeDisabled();
+  await page.getByText('Dán nội dung', { exact: true }).click();
   await page.locator('#source-import-csv').fill('source_order_id,expected_cod_vnd\nDH-1,550000');
   await page.getByRole('button', { name: 'Xem trước' }).click();
   await expect(save).toBeEnabled();

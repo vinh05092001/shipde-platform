@@ -147,6 +147,22 @@ test('AC-EXC-02-22 the list names owners from this shop only; the picker lists w
     select: { id: true, role: true },
   });
   const idOf = (role: string) => users.find((user) => user.role === role)!.id;
+  // A same-shop user who holds the permission but is no longer active (deactivated).
+  const gone = await db.user.create({
+    data: {
+      merchant_id: shop,
+      full_name: 'Đã nghỉ việc',
+      password_hash: 'fixture',
+      role: 'WAREHOUSE',
+      status: 'Deactivated',
+      store_scopes: ['*'],
+      warehouse_scopes: ['*'],
+    },
+  });
+  await db.exceptionCase.update({
+    where: { id: cases.soonHighCod },
+    data: { assigned_to: gone.id },
+  });
   const foreign = await db.user.findFirstOrThrow({
     where: { merchant_id: { not: shop }, role: 'OWNER', full_name: 'Exception workbox fixture' },
     orderBy: { created_at: 'desc' },
@@ -160,6 +176,7 @@ test('AC-EXC-02-22 the list names owners from this shop only; the picker lists w
   try {
     const res = await get(owner, '?status_group=ALL');
     assert.equal(res.status, 200);
+    // The foreign owner and the deactivated same-shop owner get no name.
     assert.deepEqual(res.body.meta.assignee_names, { [idOf('WAREHOUSE')]: 'Lan Kho' });
     const picker = await get(owner, '/assignees');
     assert.equal(picker.status, 200);
@@ -168,6 +185,7 @@ test('AC-EXC-02-22 the list names owners from this shop only; the picker lists w
     // OWNER and WAREHOUSE hold shipment:track_exceptions; ACCOUNTANT and other shops never appear.
     assert.deepEqual([...listed].sort(), [idOf('OWNER'), idOf('WAREHOUSE')].sort());
     assert.ok(!listed.includes(foreign.id));
+    assert.ok(!listed.includes(gone.id));
     assert.deepEqual(Object.keys(picker.body.data[0]).sort(), ['display_name', 'id']);
     const theirs = await get(otherOwner, '/assignees');
     assert.ok(!(theirs.body.data as { id: string }[]).some((u) => listed.includes(u.id)));
@@ -176,8 +194,9 @@ test('AC-EXC-02-22 the list names owners from this shop only; the picker lists w
     denied(await get(accountant, '/assignees'), 403, 'FORBIDDEN');
   } finally {
     await db.exceptionCase.updateMany({
-      where: { id: { in: [cases.overdue, cases.later] } },
+      where: { id: { in: [cases.overdue, cases.later, cases.soonHighCod] } },
       data: { assigned_to: null },
     });
+    await db.user.delete({ where: { id: gone.id } });
   }
 });
