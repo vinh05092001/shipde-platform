@@ -246,7 +246,9 @@ export function SourceOrderForm({ warehouses, preferredWarehouseId, onCreated }:
               // Line numbers shift on add or remove, so item errors no longer point at the right row.
               if (next.length !== items.length)
                 setErrors((current) =>
-                  Object.fromEntries(Object.entries(current).filter(([k]) => !k.startsWith('items')))
+                  Object.fromEntries(
+                    Object.entries(current).filter(([k]) => !k.startsWith('items'))
+                  )
                 );
               setItems(next);
             }}

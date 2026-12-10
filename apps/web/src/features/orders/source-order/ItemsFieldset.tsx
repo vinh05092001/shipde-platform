@@ -60,9 +60,7 @@ export function ItemsFieldset({ items, errors, onChange }: Props) {
           </li>
         ))}
       </ol>
-      {errors.items && (
-        <p className="pt-2 text-xs text-(--status-risk-text)">{errors.items}</p>
-      )}
+      {errors.items && <p className="pt-2 text-xs text-(--status-risk-text)">{errors.items}</p>}
       <button
         type="button"
         className="btn-secondary mt-3"

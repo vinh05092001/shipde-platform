@@ -58,9 +58,7 @@ export function SubmitFeedback({
       {unbound.length > 0 && (
         <ul className="list-disc pl-5">
           {unbound.map((key) => (
-            <li key={key}>
-              Thông tin bổ sung: {errors[key]}
-            </li>
+            <li key={key}>Thông tin bổ sung: {errors[key]}</li>
           ))}
         </ul>
       )}

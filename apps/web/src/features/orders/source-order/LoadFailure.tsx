@@ -33,15 +33,14 @@ export function LoadFailure({ failure, permission, notFound, onRetry, design }: 
           kind={forbidden ? 'forbidden' : 'error'}
           title={message}
           action={
-            !forbidden && failure.status !== 401 && (
+            !forbidden &&
+            failure.status !== 401 && (
               <button type="button" className="btn-secondary" onClick={onRetry}>
                 Thử lại
               </button>
             )
           }
-          details={
-            (failure.correlationId || failure.requestId) && <LookupId failure={failure} />
-          }
+          details={(failure.correlationId || failure.requestId) && <LookupId failure={failure} />}
         />
       </div>
     );

@@ -223,7 +223,9 @@ export function SourceOrderDetail({
             <h2 className="font-semibold" id={paymentTitle}>
               Thanh toán
             </h2>
-            <p className="text-meta text-(--text-secondary)">Khoản thu hộ và trách nhiệm trả phí.</p>
+            <p className="text-meta text-(--text-secondary)">
+              Khoản thu hộ và trách nhiệm trả phí.
+            </p>
           </div>
           <div className="grid min-w-0 gap-3 sm:grid-cols-2">
             <StatCard
