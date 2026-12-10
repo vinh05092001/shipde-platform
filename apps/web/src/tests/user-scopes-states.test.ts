@@ -124,9 +124,10 @@ async function runTest() {
     `Forbidden state must render exact copy: "${USERS_FORBIDDEN_TEXT}"`
   );
   assert.ok(
-    forbiddenHtml.includes('iam:manage_users'),
-    'Forbidden state must explain iam:manage_users requirement'
+    forbiddenHtml.includes('title="Cần quyền quản lý người dùng"'),
+    'Forbidden state must explain the required permission in Vietnamese'
   );
+  assert.ok(!forbiddenHtml.includes('iam:manage_users'), 'Do not expose the internal permission');
   assert.ok(
     !forbiddenHtml.includes('data-testid="users-table"'),
     'Forbidden state must NOT render users data table'
@@ -194,20 +195,24 @@ async function runTest() {
       readyHtml.includes('Tất cả tài khoản vận chuyển'),
     'Ready state table must render wildcard indicators for Owner'
   );
+  const restrictedRow = readyHtml.match(
+    /<tr\b[^>]*data-testid="user-row-usr_02"[^>]*>.*?<\/tr>/s
+  )?.[0];
+  assert.ok(restrictedRow, 'Ready state table must render the restricted user');
   assert.ok(
-    readyHtml.includes('>1 chi nhánh<') &&
-      readyHtml.includes('>1 kho<') &&
-      readyHtml.includes('>1 tài khoản vận chuyển<'),
-    'Restricted user must render one assigned scope of each kind'
+    restrictedRow.includes('>2 chi nhánh<') &&
+      restrictedRow.includes('>1 kho<') &&
+      restrictedRow.includes('>1 tài khoản vận chuyển<'),
+    'Restricted user must show both assigned branches, one warehouse, and one carrier account'
   );
   assert.doesNotMatch(
     readyHtml,
-    />(?:store_01|wh_01|c0000000-0000-0000-0000-000000000001)</,
+    />(?:store_01|store_04|wh_01|c0000000-0000-0000-0000-000000000001)</,
     'Internal scope identifiers must not appear as visible labels'
   );
   assert.ok(
     readyHtml.includes('Không gán phạm vi'),
-    'Ready state table must render "không gán phạm vi" for empty scope arrays'
+    'Ready state table must render "Không gán phạm vi" for empty scope arrays'
   );
   assert.ok(
     readyHtml.includes('data-testid="edit-scopes-btn-usr_02"'),

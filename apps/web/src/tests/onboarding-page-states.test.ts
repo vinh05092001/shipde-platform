@@ -324,9 +324,10 @@ async function runOnboardingWebTestSuite() {
     'Must keep view-only banner in Vietnamese without English parenthetical'
   );
   assert.ok(
-    forbiddenHtml.includes('iam:shop_config'),
-    'Must state iam:shop_config capability requirement'
+    forbiddenHtml.includes('title="Bạn cần quyền cấu hình cửa hàng để chỉnh sửa"'),
+    'The view-only banner must explain which permission is needed'
   );
+  assert.ok(!forbiddenHtml.includes('iam:shop_config'), 'Do not expose the internal permission');
   assert.ok(
     !forbiddenHtml.includes('Đặt lại tiến độ'),
     'Must not display Reset action for view-only user'

@@ -610,16 +610,53 @@ async function runAsyncTests() {
   console.log('  PASS: Forbidden notice rendered');
 
   console.log('[TEST 10] Validation error state renders validation alert banner');
+  const rawValidationMessage = 'Định dạng mã phiên không hợp lệ (UUID required)';
+  let validationMessage: string | null = null;
+  let validationState: string | null = null;
+  try {
+    global.fetch = async () =>
+      new Response(
+        JSON.stringify({
+          error: { code: 'VALIDATION_ERROR', message: rawValidationMessage },
+        }),
+        { status: 400 }
+      );
+    const validationResult = await executeFetchSessions({
+      baseUrl: 'http://localhost:3001',
+      token: 'dummy-token',
+      sessions: [mockCurrentSession],
+      isFetching: false,
+      setFetchState: (state) => {
+        validationState = state;
+      },
+      setSessions: () => {},
+      setErrorMessage: () => {},
+      setValidationMessage: (message) => {
+        validationMessage = message;
+      },
+      setActionError: () => {},
+      setIsFetching: () => {},
+    });
+    assert.strictEqual(validationResult.error, 'VALIDATION_ERROR');
+    assert.strictEqual(validationState, 'validation');
+  } finally {
+    global.fetch = originalFetch;
+  }
+
+  const expectedValidationMessage = 'Thông tin lọc phiên không hợp lệ. Hãy kiểm tra và thử lại.';
+  assert.strictEqual(validationMessage, expectedValidationMessage);
   const htmlValidation = renderWithAuth(
     React.createElement(SessionsTab, {
       initialState: 'validation',
       initialSessions: [mockCurrentSession],
-      initialValidationMessage: 'Định dạng mã phiên không hợp lệ (UUID required)',
+      initialValidationMessage: expectedValidationMessage,
       authToken: 'dummy-token',
     })
   );
   assert.ok(htmlValidation.includes('role="alert"'));
-  assert.ok(htmlValidation.includes('Định dạng mã phiên không hợp lệ'));
+  assert.ok(htmlValidation.includes(expectedValidationMessage));
+  assert.ok(!htmlValidation.includes(rawValidationMessage));
+  assert.ok(!htmlValidation.includes('UUID required'));
   console.log('  PASS: Validation error banner rendered');
 
   console.log('[TEST 11] Default mount without initial props renders loading skeleton cleanly');
