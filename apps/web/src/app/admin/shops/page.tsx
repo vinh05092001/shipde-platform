@@ -12,10 +12,12 @@ import {
   Power,
   RefreshCw,
   Search,
+  Shield,
   ShieldAlert,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { LifecycleBadge, stateOf } from '@/features/shop-lifecycle/lifecycle';
+import { setShopSearch, shopSearchFromUrl } from './search-params';
 
 export interface ShopRecord {
   id: string;
@@ -386,9 +388,12 @@ export function AdminShopsView({
       ) : (
         <div data-testid="state-success" className="modern-card overflow-hidden rounded-xl">
           <div className="overflow-x-auto">
-            <table className="min-w-160 w-full text-sm">
-              <thead className="bg-slate-50 text-left text-xs font-semibold text-(--text-secondary)">
-                <tr>
+            <table role="table" className="w-full text-sm max-md:block md:min-w-160">
+              <thead
+                role="rowgroup"
+                className="bg-slate-50 text-left text-xs font-semibold text-(--text-secondary) max-md:sr-only"
+              >
+                <tr role="row">
                   <th scope="col" className="px-4 py-3">
                     Cửa hàng
                   </th>
@@ -406,7 +411,7 @@ export function AdminShopsView({
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-(--border-subtle)">
+              <tbody role="rowgroup" className="divide-y divide-(--border-subtle) max-md:block">
                 {visible.map((s, i) => {
                   const owner = s.owner || s.users?.find((u) => u.role === 'OWNER') || s.users?.[0];
                   const badge = statusBadge(s.status);
@@ -417,13 +422,20 @@ export function AdminShopsView({
                       initial={reduceMotion ? false : { opacity: 0, y: 4 }}
                       animate={{ opacity: 1, y: 0 }}
                       transition={{ duration: 0.2, ease: 'easeOut', delay: Math.min(i, 10) * 0.02 }}
-                      className="hover:bg-slate-50"
+                      role="row"
+                      className="hover:bg-slate-50 max-md:grid max-md:grid-cols-2 max-md:gap-3 max-md:p-4"
                     >
-                      <td className="px-4 py-3">
+                      <td role="cell" className="min-w-0 wrap-anywhere md:px-4 md:py-3">
                         <div className="font-semibold">{s.name}</div>
                         <div className="font-mono text-xs text-(--text-muted)">{s.code}</div>
                       </td>
-                      <td className="px-4 py-3">
+                      <td role="cell" className="min-w-0 wrap-anywhere md:px-4 md:py-3">
+                        <span
+                          aria-hidden="true"
+                          className="block text-xs text-(--text-muted) md:hidden"
+                        >
+                          Chủ shop
+                        </span>
                         {owner ? (
                           <>
                             <div>{owner.full_name}</div>
@@ -435,7 +447,7 @@ export function AdminShopsView({
                           <span className="text-(--text-muted)">Chưa gán</span>
                         )}
                       </td>
-                      <td className="px-4 py-3">
+                      <td role="cell" className="md:px-4 md:py-3">
                         {lifecycle ? (
                           <LifecycleBadge state={lifecycle} />
                         ) : (
@@ -444,11 +456,20 @@ export function AdminShopsView({
                           </span>
                         )}
                       </td>
-                      <td className="px-4 py-3 tabular-nums text-(--text-secondary)">
+                      <td
+                        role="cell"
+                        className="tabular-nums text-(--text-secondary) md:px-4 md:py-3"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="block text-xs text-(--text-muted) md:hidden"
+                        >
+                          Ngày tạo
+                        </span>
                         {new Date(s.created_at).toLocaleDateString('vi-VN')}
                       </td>
-                      <td className="px-4 py-3 text-right">
-                        <div className="inline-flex gap-2">
+                      <td role="cell" className="max-md:col-span-2 md:px-4 md:py-3">
+                        <div className="flex flex-wrap gap-2 md:justify-end">
                           <Link
                             href={`/admin/shops/${encodeURIComponent(s.id)}/lifecycle`}
                             aria-label={`Trạng thái hoạt động của ${s.name}`}
@@ -463,6 +484,13 @@ export function AdminShopsView({
                           >
                             <KeyRound aria-hidden="true" className="h-3.5 w-3.5" />
                             Quyền dùng
+                          </Link>
+                          <Link
+                            href={`/admin/shops/${encodeURIComponent(s.id)}/security`}
+                            className="btn-secondary inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs"
+                          >
+                            <Shield aria-hidden="true" className="h-3.5 w-3.5" />
+                            Bảo mật
                           </Link>
                           <Link
                             href={`/admin/shops/${encodeURIComponent(s.id)}/audit-logs`}
@@ -503,7 +531,7 @@ function AdminShopsPageContent() {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
-  const urlQuery = params.get('q') ?? '';
+  const urlQuery = shopSearchFromUrl(params);
   const statusFilter = parseStatusFilter(params.get('status'));
   const periodFilter = parsePeriodFilter(params.get('period'));
 
@@ -538,6 +566,8 @@ function AdminShopsPageContent() {
     // Back/forward replaces whatever we had asked for.
     const dropPending = () => {
       pendingQuery.current = null;
+      clearTimeout(searchTimer.current);
+      setDraft(shopSearchFromUrl(new URLSearchParams(window.location.search)));
     };
     window.addEventListener('popstate', dropPending);
     return () => window.removeEventListener('popstate', dropPending);
@@ -563,10 +593,7 @@ function AdminShopsPageContent() {
     clearTimeout(searchTimer.current);
     searchTimer.current = setTimeout(() => {
       const next = currentParams();
-      const query = value.trim();
-      if ((next.get('q') ?? '') === query) return;
-      if (query) next.set('q', query);
-      else next.delete('q');
+      setShopSearch(next, value);
       go(next, 'replace');
     }, 300);
   };

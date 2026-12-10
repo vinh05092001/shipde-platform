@@ -170,3 +170,9 @@ The shop list is a read surface for the existing authenticated platform operator
 - Status and period filters work on the loaded rows. When the server total exceeds the loaded rows, both the controls and an inline message disclose that scope. Search, filters and browser history share the URL.
 - The dedicated create page owns validation, loading and submit recovery. The success panel preserves text contrast throughout its reduced-motion-aware transition.
 - Verification covers server-role refusal, list error recovery, filter/history composition, and the dedicated create form at desktop and mobile widths.
+
+## Platform shop list follow-up — 2026-12-10
+
+- AC-ADMIN-14: A shared `?search=` link prefills the search field and supplies the first list request. Older `?q=` links remain readable. Editing the search replaces the URL after 300 ms and preserves the selected status and period.
+- Each shop links to its “Bảo mật” page alongside its other actions. At 390 px the row stacks and all four links fit without horizontal scrolling.
+- Additional allowed paths: `apps/web/e2e/admin-shops-list.responsive.spec.ts` and `apps/web/e2e/admin-shop-security.interactions.spec.ts`. Unit coverage in `admin-shops.test.ts` checks URL mapping, including legacy links, Vietnamese text and clearing the search.

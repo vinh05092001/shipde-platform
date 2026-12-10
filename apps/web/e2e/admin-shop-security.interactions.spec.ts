@@ -18,7 +18,11 @@ test.beforeAll(async () => {
       contents: `import React from 'react';
         import { createRoot } from 'react-dom/client';
         import Page from './src/app/admin/shops/[id]/security/page';
+        import List from './src/app/admin/shops/page';
         import { AuthProvider } from './src/context/AuthContext';
+        window.mountList = () => createRoot(document.getElementById('root')).render(
+          <AuthProvider><List /></AuthProvider>
+        );
         window.mountSecurity = (id) => {
           window.history.replaceState(null, '', '/admin/shops/' + id + '/security');
           const params = Promise.resolve({ id });
@@ -100,10 +104,11 @@ function body(s: State, outcome?: Record<string, number | boolean>) {
 
 type Call = { method: string; path: string; body: unknown };
 
-async function open(
+async function boot(
   page: Page,
   answer: (route: Route, call: Call) => Promise<void> | void,
-  role: 'PLATFORM_ADMIN' | 'OWNER' = 'PLATFORM_ADMIN'
+  role: 'PLATFORM_ADMIN' | 'OWNER',
+  path = '/'
 ) {
   const problems: string[] = [];
   page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
@@ -120,14 +125,14 @@ async function open(
       calls.push(call);
       return answer(route, call);
     }
-    if (url.pathname === '/')
+    if (url.pathname === new URL(path, ORIGIN).pathname)
       return route.fulfill({
         contentType: 'text/html',
         body: '<!doctype html><html lang="vi"><head><title>Bảo mật</title></head><body><div id="root"></div></body></html>',
       });
     return route.fulfill({ status: 404, json: {} });
   });
-  await page.goto(`${ORIGIN}/`);
+  await page.goto(new URL(path, ORIGIN).href);
   await page.evaluate(
     ({ role, shop }) => {
       localStorage.setItem('shipde_token', 'session-token');
@@ -143,15 +148,65 @@ async function open(
     { role, shop: SHOP }
   );
   await page.addScriptTag({ content: script });
+  return { calls, problems };
+}
+
+async function open(
+  page: Page,
+  answer: (route: Route, call: Call) => Promise<void> | void,
+  role: 'PLATFORM_ADMIN' | 'OWNER' = 'PLATFORM_ADMIN'
+) {
+  const result = await boot(page, answer, role);
   await page.evaluate(
     (id) => (window as unknown as { mountSecurity: (id: string) => void }).mountSecurity(id),
     SHOP
   );
-  return { calls, problems };
+  return result;
 }
 
 const dialog = (page: Page) => page.getByRole('dialog');
 const writes = (calls: Call[]) => calls.filter((c) => c.method !== 'GET');
+
+test('a shared shop search opens with a security link for the matching shop', async ({ page }) => {
+  const query = 'An Nhiên';
+  const { problems } = await boot(
+    page,
+    () => {
+      throw new Error('Unexpected security request');
+    },
+    'PLATFORM_ADMIN',
+    '/admin/shops?' + new URLSearchParams({ search: query })
+  );
+  const searches: (string | null)[] = [];
+  await page.route('**/api/admin/shops?*', (route) => {
+    searches.push(new URL(route.request().url()).searchParams.get('search'));
+    return route.fulfill({
+      json: {
+        data: {
+          total: 1,
+          shops: [
+            {
+              id: SHOP,
+              name: 'Cửa hàng An Nhiên',
+              code: 'AN',
+              status: 'active',
+              created_at: '2026-12-01',
+            },
+          ],
+        },
+      },
+    });
+  });
+  await page.evaluate(() => (window as unknown as { mountList(): void }).mountList());
+  await expect(page.getByRole('searchbox', { name: 'Tìm cửa hàng' })).toHaveValue(query);
+  const row = page.getByRole('row').filter({ hasText: 'Cửa hàng An Nhiên' });
+  await expect(row.getByRole('link', { name: 'Bảo mật' })).toHaveAttribute(
+    'href',
+    `/admin/shops/${SHOP}/security`
+  );
+  expect(searches).toEqual([query]);
+  expect(problems).toEqual([]);
+});
 
 /** A stateful stub of the four endpoints. */
 function server(state: State) {
