@@ -2,6 +2,9 @@
 
 import React, { useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { FilterBar } from '@/components/ui/FilterBar';
+import { SectionCard } from '@/components/ui/SectionCard';
 import {
   CorrelationId,
   ErrorPanel,
@@ -64,10 +67,12 @@ export function ClaimPolicyList({
   return (
     <div className="space-y-4">
       {create}
-      <form
-        className="flex flex-wrap items-end gap-3"
-        aria-label="Lọc chính sách khiếu nại"
-        onSubmit={(event) => event.preventDefault()}
+      <FilterBar
+        idPrefix="claim-policy-filter"
+        label="Lọc chính sách khiếu nại"
+        fields={[]}
+        onChange={() => undefined}
+        onClear={clearFilters}
       >
         <label className="flex flex-col gap-1 text-sm font-semibold">
           Hãng vận chuyển
@@ -114,7 +119,7 @@ export function ClaimPolicyList({
             Xoá bộ lọc
           </button>
         )}
-      </form>
+      </FilterBar>
 
       {loading ? (
         <LoadingPanel label="Đang tải chính sách khiếu nại" />
@@ -127,7 +132,7 @@ export function ClaimPolicyList({
         >
           <h2 className="font-semibold">Phiên này đã được thay bằng một lần đăng nhập khác</h2>
           <p className="text-sm text-(--text-secondary)">Tải lại trang để tiếp tục.</p>
-          <CorrelationId value={error.correlationId} />
+          <CorrelationId disclosure value={error.correlationId} />
         </section>
       ) : error?.kind === 'validation' ? (
         <section role="alert" data-testid="state-validation" className="modern-card space-y-3 p-6">
@@ -136,7 +141,7 @@ export function ClaimPolicyList({
             Không áp dụng được bộ lọc
           </h2>
           <p className="text-sm text-(--text-secondary)">{error.message}</p>
-          <CorrelationId value={error.correlationId} />
+          <CorrelationId disclosure value={error.correlationId} />
           <button type="button" className="btn-secondary" onClick={clearFilters}>
             Xoá bộ lọc và tải lại
           </button>
@@ -144,11 +149,12 @@ export function ClaimPolicyList({
       ) : error ? (
         <ErrorPanel title="Không tải được chính sách khiếu nại" error={error} onRetry={retry} />
       ) : items.length === 0 ? (
-        <section data-testid="state-empty" className="modern-card space-y-3 p-6 text-center">
-          <h2 className="font-semibold">{emptyTitle}</h2>
-          <p className="text-sm text-(--text-secondary)">
-            Mỗi phiên bản ghi hạn khiếu nại, bằng chứng bắt buộc và nguồn hợp đồng của một hãng.
-          </p>
+        <EmptyState
+          testId="state-empty"
+          kind={filtered ? 'filtered' : 'first-use'}
+          title={emptyTitle}
+          description="Mỗi phiên bản ghi hạn khiếu nại, bằng chứng bắt buộc và nguồn hợp đồng của một hãng."
+        >
           {page > 1 && (
             <button type="button" className="btn-secondary" onClick={() => setPage(page - 1)}>
               Về trang trước
@@ -159,9 +165,9 @@ export function ClaimPolicyList({
               Xoá bộ lọc
             </button>
           )}
-        </section>
+        </EmptyState>
       ) : (
-        <div className="relative rounded-xl border border-(--border-subtle) bg-(--bg-card) lg:overflow-x-auto">
+        <SectionCard flush className="min-w-0 lg:overflow-x-auto">
           <table className="modern-table max-lg:block" data-testid="policy-table" role="table">
             <caption className="sr-only">Các phiên bản chính sách khiếu nại, trang {page}</caption>
             <thead className="max-lg:sr-only">
@@ -183,7 +189,7 @@ export function ClaimPolicyList({
               ))}
             </tbody>
           </table>
-        </div>
+        </SectionCard>
       )}
 
       <nav aria-label="Phân trang" className="flex items-center justify-end gap-3 text-sm">

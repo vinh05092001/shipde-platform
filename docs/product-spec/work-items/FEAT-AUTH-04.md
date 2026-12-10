@@ -253,3 +253,8 @@ model PasswordResetToken {
 ## Reset token and login race verification
 
 The reset page reads the token once, then removes it from the address bar and history with `history.replaceState`, so it no longer reaches later navigations, logs or the Referer header. The `/reset-password` route also sends `Referrer-Policy: no-referrer` and `Cache-Control: no-store` (security review P1-f). Password login now locks the user row, re-checks the verified password hash and status, and creates the session in the same transaction. A reset that commits first rejects the login with `INVALID_CREDENTIALS`; a reset that commits later revokes the new session with the other active ones (security review prior P1 #17). `reset-password-token-url.test.ts` passed 3/3, `login-reset-race.unit.spec.ts` passed 3/3, and the API (source and spec) and web typechecks passed.
+
+## Public password recovery UI follow-up (2026-12-10)
+- Restyle the request and reset screens with a shared recovery-only frame, one icon heading, a white section on the warm canvas, and accessible status states.
+- Keep request privacy, retry timing, token removal, password validation, navigation and API calls unchanged.
+- Scope: both recovery views, their shared frame and the existing FEAT-AUTH-04 tests. Registration, invite acceptance, onboarding and recipient tracking remain separate.

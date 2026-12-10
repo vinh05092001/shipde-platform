@@ -204,3 +204,7 @@ Review follow-up (09/12): a warehouse from the address is checked against the sc
 ## Warehouse QA follow-up (10/12)
 
 D16 specifies 1–100 shipment UUIDs in the editable field on `/pickups/new`. AC-PUP-01-09 starts with selected shipment IDs, and `pickup-create.test.ts` checks that a non-UUID entry invalidates the batch. Warehouse staff want to enter the waybill codes on their parcels. The existing `GET /api/v1/tracking/waybills/{waybill}` read returns `data.shipment_id` and requires `shipment:track_exceptions`. Pickup creation requires `shipment:print_handover` and validates each `shipment_ids` entry as a UUID. Supporting typed waybills requires a revision to D16 covering code resolution and keepers who have only pickup permission.
+
+- UI follow-up: /pickups and /pickups/new use the shared page header, white sections and status pills; the list retains URL-backed filters and stacks rows on narrow screens.
+- Pickup creation still posts the same selected IDs, date and shift. The editable selection and lookup references are behind disclosures; refusal feedback identifies a shipment by its position.
+- No API, eligibility, permission, pagination or retry change. /pickups/[id]/handover is unchanged and remains owned by FEAT-PUP-02.
