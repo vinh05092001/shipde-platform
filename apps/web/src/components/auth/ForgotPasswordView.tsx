@@ -2,7 +2,8 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '@/context/AuthContext';
-import { AuthLayout } from './AuthLayout';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { PasswordRecoveryFrame } from './PasswordRecoveryFrame';
 import {
   Mail,
   Phone,
@@ -96,7 +97,7 @@ export const ForgotPasswordView: React.FC<Props> = ({ onBackToLogin }) => {
   };
 
   return (
-    <AuthLayout
+    <PasswordRecoveryFrame
       title={state === 'SUCCESS' ? 'Đã gửi liên kết' : 'Quên mật khẩu'}
       footer={
         <>
@@ -112,55 +113,50 @@ export const ForgotPasswordView: React.FC<Props> = ({ onBackToLogin }) => {
       }
     >
       {state === 'RATE_LIMITED' && (
-        <div className="space-y-4">
-          <div
-            role="alert"
-            className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-sm font-semibold text-amber-900"
-          >
-            <StatusAlertIcon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-            <span>
-              Quá nhiều yêu cầu.{' '}
-              {rateLimitRetryAfter ? `Thử lại sau ${rateLimitRetryAfter} giây.` : 'Có thể thử lại.'}
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={handleTryAgain}
-            disabled={Boolean(rateLimitRetryAfter)}
-            className={`btn-primary h-11 w-full justify-center disabled:cursor-not-allowed disabled:opacity-50 ${focusRing}`}
-          >
-            Thử lại
-          </button>
-        </div>
+        <EmptyState
+          kind="error"
+          variant="plain"
+          title="Quá nhiều yêu cầu."
+          description={
+            rateLimitRetryAfter ? `Thử lại sau ${rateLimitRetryAfter} giây.` : 'Có thể thử lại.'
+          }
+          action={
+            <button
+              type="button"
+              onClick={handleTryAgain}
+              disabled={Boolean(rateLimitRetryAfter)}
+              className={`btn-primary h-11 w-full justify-center disabled:cursor-not-allowed disabled:opacity-50 ${focusRing}`}
+            >
+              Thử lại
+            </button>
+          }
+        />
       )}
       {state === 'FORBIDDEN' && (
-        <div className="space-y-4">
-          <div
-            role="alert"
-            className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-sm text-rose-800"
-          >
-            <Lock className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-            <div>
-              <p className="font-bold">Tài khoản bị khóa</p>
-              <p className="mt-1">{errorMessage} Liên hệ chủ cửa hàng để mở khóa.</p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onBackToLogin}
-            className={`btn-secondary h-11 w-full justify-center ${focusRing}`}
-          >
-            Quay lại đăng nhập
-          </button>
-        </div>
+        <EmptyState
+          kind="error"
+          variant="plain"
+          icon={Lock}
+          title="Tài khoản bị khóa"
+          description={`${errorMessage} Liên hệ chủ cửa hàng để mở khóa.`}
+          action={
+            <button
+              type="button"
+              onClick={onBackToLogin}
+              className={`btn-secondary h-11 w-full justify-center ${focusRing}`}
+            >
+              Quay lại đăng nhập
+            </button>
+          }
+        />
       )}
       {state === 'SUCCESS' && (
         <div className="space-y-4">
           <p
             role="status"
-            className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-sm text-emerald-900"
+            className="flex items-start gap-2 rounded-xl border border-(--status-ok-border) bg-(--status-ok-bg) p-3.5 text-sm text-(--status-ok-text)"
           >
-            <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600" aria-hidden="true" />
+            <CheckCircle2 className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
             {/* Same answer for every account, so the page never reveals which ones exist. */}
             <span>
               Nếu tài khoản tồn tại, liên kết đã gửi qua{' '}
@@ -181,7 +177,7 @@ export const ForgotPasswordView: React.FC<Props> = ({ onBackToLogin }) => {
           {errorMessage && (
             <div
               role="alert"
-              className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-sm font-semibold text-rose-800"
+              className="flex items-start gap-2 rounded-xl border border-(--status-risk-border) bg-(--status-risk-bg) p-3.5 text-sm font-semibold text-(--status-risk-text)"
             >
               <StatusAlertIcon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
               <span>{errorMessage}</span>
@@ -190,19 +186,19 @@ export const ForgotPasswordView: React.FC<Props> = ({ onBackToLogin }) => {
           <div>
             <label
               htmlFor="forgot-identifier"
-              className="mb-1.5 block font-semibold text-slate-800"
+              className="mb-1.5 block font-semibold text-(--text-primary)"
             >
               Email hoặc SĐT
             </label>
             <div className="relative">
               {isEmail ? (
                 <Mail
-                  className="absolute left-3.5 top-3.5 size-4 text-slate-500"
+                  className="absolute left-3.5 top-3.5 size-4 text-(--text-muted)"
                   aria-hidden="true"
                 />
               ) : (
                 <Phone
-                  className="absolute left-3.5 top-3.5 size-4 text-slate-500"
+                  className="absolute left-3.5 top-3.5 size-4 text-(--text-muted)"
                   aria-hidden="true"
                 />
               )}
@@ -220,7 +216,7 @@ export const ForgotPasswordView: React.FC<Props> = ({ onBackToLogin }) => {
                   if (errorMessage) setErrorMessage(null);
                   if (fieldError) setFieldError(null);
                 }}
-                placeholder="owner@ananboutique.vn hoặc 0901234567"
+                placeholder="ten@shop.vn hoặc 0901234567"
                 aria-invalid={Boolean(fieldError)}
                 aria-describedby={fieldError ? 'forgot-identifier-error' : undefined}
                 className="modern-input h-11 pl-10 text-base!"
@@ -231,7 +227,7 @@ export const ForgotPasswordView: React.FC<Props> = ({ onBackToLogin }) => {
               <p
                 id="forgot-identifier-error"
                 role="alert"
-                className="mt-1.5 text-xs font-semibold text-rose-700"
+                className="mt-1.5 text-xs font-semibold text-(--status-risk-text)"
               >
                 {fieldError}
               </p>
@@ -253,6 +249,6 @@ export const ForgotPasswordView: React.FC<Props> = ({ onBackToLogin }) => {
           </button>
         </form>
       )}
-    </AuthLayout>
+    </PasswordRecoveryFrame>
   );
 };
