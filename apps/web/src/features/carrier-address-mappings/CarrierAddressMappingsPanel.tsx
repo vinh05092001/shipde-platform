@@ -27,6 +27,11 @@ const LEVEL_LABELS: Record<'PROVINCE' | 'DISTRICT' | 'WARD', string> = {
   WARD: 'Phường / Xã',
 };
 
+const UNMAPPED_REASON_LABELS = {
+  NO_EFFECTIVE_VERSION: 'Không có phiên bản ánh xạ đang áp dụng',
+  CODE_NOT_MAPPED: 'Mã địa chỉ chưa được ánh xạ',
+};
+
 function CarrierAddressMappingsWorkspace({
   token,
   onSessionInvalid,
@@ -261,8 +266,8 @@ function CarrierAddressMappingsWorkspace({
               }`}
             >
               {state.data.status === 'MAPPED'
-                ? 'MAPPED — Đầy đủ định danh'
-                : `NOT_MAPPED — ${state.data.reason}${state.data.unmapped_level ? ` (${LEVEL_LABELS[state.data.unmapped_level]})` : ''}`}
+                ? 'Đã ánh xạ đầy đủ'
+                : `Chưa ánh xạ: ${state.data.reason ? UNMAPPED_REASON_LABELS[state.data.reason] : 'Chưa xác định lý do'}${state.data.unmapped_level ? ` (${LEVEL_LABELS[state.data.unmapped_level]})` : ''}`}
             </span>
           </div>
 
@@ -307,7 +312,7 @@ function CarrierAddressMappingsWorkspace({
                     {state.data.province.canonical_code}
                   </td>
                   <td className="py-2.5 font-mono text-xs text-slate-900">
-                    {state.data.province.carrier_identifier ?? 'Chưa ánh xạ (null)'}
+                    {state.data.province.carrier_identifier ?? 'Chưa ánh xạ'}
                   </td>
                 </tr>
                 {state.data.district ? (
@@ -319,7 +324,7 @@ function CarrierAddressMappingsWorkspace({
                       {state.data.district.canonical_code}
                     </td>
                     <td className="py-2.5 font-mono text-xs text-slate-900">
-                      {state.data.district.carrier_identifier ?? 'Chưa ánh xạ (null)'}
+                      {state.data.district.carrier_identifier ?? 'Chưa ánh xạ'}
                     </td>
                   </tr>
                 ) : null}
@@ -332,7 +337,7 @@ function CarrierAddressMappingsWorkspace({
                       {state.data.ward.canonical_code}
                     </td>
                     <td className="py-2.5 font-mono text-xs text-slate-900">
-                      {state.data.ward.carrier_identifier ?? 'Chưa ánh xạ (null)'}
+                      {state.data.ward.carrier_identifier ?? 'Chưa ánh xạ'}
                     </td>
                   </tr>
                 ) : null}
@@ -340,7 +345,9 @@ function CarrierAddressMappingsWorkspace({
             </table>
           </div>
 
-          <p className="font-mono text-xs text-slate-500">resolved_at: {state.data.resolved_at}</p>
+          <p className="font-mono text-xs text-slate-500">
+            Thời điểm tra cứu: {state.data.resolved_at}
+          </p>
           {state.correlationId ? <CorrelationId value={state.correlationId} /> : null}
         </section>
       ) : null}

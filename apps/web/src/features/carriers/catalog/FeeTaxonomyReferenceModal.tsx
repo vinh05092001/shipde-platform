@@ -147,23 +147,23 @@ export const FeeTaxonomyReferenceModal: React.FC<FeeTaxonomyReferenceModalProps>
                 <div className="flex items-start gap-2">
                   <Info className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                   <div>
-                    <p className="font-bold mb-2">Quy tắc ngữ nghĩa phí (BR-CAR-08)</p>
+                    <p className="font-bold mb-2">Cách hiểu các thành phần phí</p>
                     <ul className="space-y-1 list-disc list-inside">
                       <li>
-                        <strong>is_refundable=true:</strong> Thành phần có thể được hoàn lại trong
-                        đối soát sau này. Không có nghĩa là luôn được hoàn.
+                        <strong>Phí có thể hoàn:</strong> Khoản phí có thể được hoàn khi đối soát,
+                        nhưng không phải lúc nào cũng được hoàn.
                       </li>
                       <li>
-                        <strong>vat_applicable=true:</strong> Thành phần là cơ sở tính VAT (VAT
-                        base). VAT line (mã VAT) có <strong>vat_applicable=false</strong>.
+                        <strong>Phí áp dụng VAT:</strong> Khoản phí được tính vào cơ sở tính VAT.
+                        Không tính lại VAT trên dòng tiền thuế.
                       </li>
                       <li>
                         <strong>Không lưu số tiền:</strong> Danh mục chỉ định nghĩa mã, tên, loại,
                         khả năng hoàn và tính VAT. Mức phí thực do báo giá/đối soát cung cấp.
                       </li>
                       <li>
-                        <strong>Raw fee không khớp:</strong> Giữ nguyên UNMAPPED, không bao giờ ép
-                        thành BASE_FREIGHT hoặc 0.
+                        <strong>Phí chưa ánh xạ:</strong> Không tự đổi thành cước vận chuyển cơ bản
+                        hoặc gán số tiền bằng 0.
                       </li>
                     </ul>
                   </div>
@@ -202,11 +202,9 @@ export const FeeTaxonomyReferenceModal: React.FC<FeeTaxonomyReferenceModalProps>
                           <div className="flex items-start justify-between gap-3">
                             <div className="flex-1 min-w-0">
                               <div className="flex items-center gap-2 flex-wrap mb-1">
-                                <span className="font-mono text-xs font-semibold bg-slate-100 text-slate-700 px-2 py-0.5 rounded">
-                                  {fee.code}
-                                </span>
                                 <h4 className="font-bold text-sm text-slate-900">{fee.name}</h4>
                               </div>
+                              <p className="font-mono text-xs text-(--text-muted)">{fee.code}</p>
                               <p className="text-xs text-slate-500">{fee.description}</p>
                             </div>
                           </div>

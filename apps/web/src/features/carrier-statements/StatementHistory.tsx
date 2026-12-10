@@ -289,7 +289,7 @@ export function StatementHistory({ token, onSignIn }: { token: string; onSignIn:
         />
         <div aria-live="polite" className="space-y-1 text-sm">
           {input !== '' && !valid && (
-            <p data-testid="history-account-invalid">Mã tài khoản hãng phải là UUID.</p>
+            <p data-testid="history-account-invalid">Mã tài khoản hãng không đúng định dạng.</p>
           )}
           {list.state.busy && <p role="status">Đang tải lịch sử…</p>}
           {(list.state.dropped || openDropped) && (

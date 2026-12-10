@@ -170,7 +170,7 @@ export function CarrierStatementCard({ token, onSignIn }: { token: string; onSig
         </form>
         <div aria-live="polite" className="space-y-1 text-sm">
           {accountId !== '' && !accountValid && (
-            <p data-testid="account-invalid">Mã tài khoản hãng phải là UUID.</p>
+            <p data-testid="account-invalid">Mã tài khoản hãng không đúng định dạng.</p>
           )}
           {file && !file.ok && <p data-testid="file-problem">{FILE_PROBLEM_TEXT[file.problem]}</p>}
           {busy && <p role="status">Đang kiểm tra bảng kê…</p>}

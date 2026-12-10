@@ -148,7 +148,7 @@ test('empty: says nothing is in scope', () => {
 test('failed and forbidden: a reason with the reference, then the typed UUID input', () => {
   const failed = render({ kind: 'failed', correlationId: 'corr-7' }, { value: A });
   assert.match(failed, /Không tải được danh sách tài khoản hãng \(mã tham chiếu corr-7\)/);
-  assert.match(failed, /Nhập mã tài khoản hãng \(UUID\) bên dưới/);
+  assert.match(failed, /Nhập mã tài khoản hãng bên dưới/);
   assert.match(failed, /role="alert"/);
   assert.match(failed, new RegExp(`<input[^>]*id="acct"[^>]*value="${A}"`));
   assert.doesNotMatch(failed, /<select/);
