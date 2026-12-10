@@ -49,6 +49,12 @@ test('AC-RATE-03-07: a non-UUID sends nothing; a UUID opens the version with its
   await expect(view).toContainText('Phụ lục 1, điều 3');
   await expect(view).toContainText(AUTHOR_ID);
   await expect(view).toContainText(SUBMITTER_ID);
+  for (const actorId of [AUTHOR_ID, SUBMITTER_ID]) {
+    const reference = view.getByText(actorId, { exact: true });
+    await expect(reference).toBeHidden();
+    await reference.locator('xpath=ancestor::details/summary').click();
+    await expect(reference).toBeVisible();
+  }
   expect(new URL(page.url()).searchParams.get('id')).toBe(VERSION_ID);
   // A viewer without grants is offered no action.
   await expect(page.getByTestId('rate-version-actions').getByRole('button')).toHaveCount(0);
@@ -73,6 +79,10 @@ test('AC-RATE-03-07: 404, 403 and 5xx have their own state and no server text', 
   await expect(page.getByTestId(`rate-version-${VERSION_ID}`)).toBeVisible();
   await openVersion(page, '00000000-0000-4000-8000-000000000009');
   await expect(page.getByTestId('state-forbidden')).toContainText('corr-403');
+  await expect(page.getByTestId('state-forbidden').getByRole('status')).toBeVisible();
+  await expect(page.getByText('corr-403', { exact: true })).toBeHidden();
+  await page.getByTestId('state-forbidden').getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(page.getByText('corr-403', { exact: true })).toBeVisible();
   expect(reads()).toBe(4);
   await expect(page.getByText(SECRET)).toHaveCount(0);
 });
