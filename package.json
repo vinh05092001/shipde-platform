@@ -44,6 +44,8 @@
     "db:migrate:status": "bun --bun prisma migrate status --schema=prisma/schema.prisma",
     "db:reset": "bun infra/docker/reset-db.ts",
     "db:seed": "bun infra/docker/seed.ts",
+    "db:seed:reference": "bun infra/docker/seed-reference.ts",
+    "db:preflight:fixtures": "bun infra/docker/preflight-demo-seed.ts",
     "security:secrets": "bun scripts/verify-secrets.ts",
     "security:trivy": "bun scripts/verify-trivy.ts",
     "test:load": "bash tools/k6/run-health-smoke.sh",

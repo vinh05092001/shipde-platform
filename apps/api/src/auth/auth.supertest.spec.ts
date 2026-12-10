@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import {
   describeDatabaseTarget,
   createApiTestModule,
+  seedApiTestFixtures,
   isLocalTestDb,
   skipLocalDbTest,
 } from '../../test-support/test-module';
@@ -22,7 +23,6 @@ import { APP_CONFIG } from '../config.token';
 import { AppConfig } from '@shipde/config';
 import { MockVerificationDeliveryAdapter } from '@shipde/testkit';
 import { verifyPassword, hashPassword } from './password.util';
-import { seedDatabase } from '../../../../infra/docker/seed';
 
 async function runAuthSupertestSuite() {
   console.log('================================================================');
@@ -139,7 +139,7 @@ async function runAuthSupertestSuite() {
   }
 
   // Ensure deterministic test fixtures (owner@shipde.vn, pending@shipde.vn, expired/consumed tokens) are seeded
-  await seedDatabase(prisma);
+  await seedApiTestFixtures(prisma, databaseUrl);
 
   const testSuffix = Date.now().toString().slice(-6);
 

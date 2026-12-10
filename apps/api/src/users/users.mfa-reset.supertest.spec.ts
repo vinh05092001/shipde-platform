@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import {
   describeDatabaseTarget,
   createApiTestModule,
+  seedApiTestFixtures,
   isLocalTestDb,
 } from '../../test-support/test-module';
 import * as assert from 'node:assert';
@@ -17,7 +18,7 @@ import { APP_CONFIG } from '../config.token';
 import { VERIFICATION_ADAPTER } from '../auth/auth.tokens';
 import { AppConfig } from '@shipde/config';
 import { MockVerificationDeliveryAdapter } from '@shipde/testkit';
-import { seedDatabase, SEED_MERCHANT_ID } from '../../../../infra/docker/seed';
+import { SEED_MERCHANT_ID } from '../../../../infra/docker/seed';
 import { runUsersSupertestSuite } from './users.supertest.spec';
 
 /**
@@ -77,7 +78,7 @@ async function main() {
     return;
   }
 
-  await seedDatabase(prisma);
+  await seedApiTestFixtures(prisma, databaseUrl);
   await prisma.merchant.upsert({
     where: { id: OTHER_MERCHANT_ID },
     update: {},

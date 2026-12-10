@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import {
   describeDatabaseTarget,
   createApiTestModule,
+  seedApiTestFixtures,
   isLocalTestDb,
 } from '../../test-support/test-module';
 import * as assert from 'node:assert';
@@ -18,7 +19,6 @@ import { APP_CONFIG } from '../config.token';
 import { AppConfig } from '@shipde/config';
 import { MockVerificationDeliveryAdapter } from '@shipde/testkit';
 import { verifyPassword } from './password.util';
-import { seedDatabase } from '../../../../infra/docker/seed';
 import { RoleEnum, SessionStatusEnum } from '@prisma/client';
 import { signAccessToken } from './token.util';
 
@@ -130,7 +130,7 @@ async function runAdminShopsSupertestSuite() {
     return;
   }
 
-  await seedDatabase(prisma);
+  await seedApiTestFixtures(prisma, databaseUrl);
 
   const testSuffix = Date.now().toString().slice(-6);
 

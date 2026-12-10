@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import {
   describeDatabaseTarget,
   createApiTestModule,
+  seedApiTestFixtures,
   isLocalTestDb,
 } from '../../test-support/test-module';
 import * as assert from 'node:assert';
@@ -28,7 +29,7 @@ import {
   verifyAccessToken,
   TokenVerificationError,
 } from './token.util';
-import { seedDatabase, SEED_MERCHANT_ID } from '../../../../infra/docker/seed';
+import { SEED_MERCHANT_ID } from '../../../../infra/docker/seed';
 
 /**
  * FEAT-AUTH-03 — Login (password or OTP) supertest suite (UC-AUTH-01).
@@ -161,7 +162,7 @@ async function runAuthLoginSupertestSuite() {
   }
 
   // Deterministic fixtures: owner@shipde.vn (active, verified email+phone), pending@shipde.vn, etc.
-  await seedDatabase(prisma);
+  await seedApiTestFixtures(prisma, databaseUrl);
   const verifiedAt = new Date('2026-09-01T00:00:00Z');
   const subjectData = {
     merchant_id: SEED_MERCHANT_ID,
