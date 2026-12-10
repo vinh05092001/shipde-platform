@@ -108,7 +108,7 @@ test('an empty account marks and focuses the field, and editing clears the mark'
 
   const account = page.getByLabel('Tài khoản hãng', { exact: true });
   const error = page.getByRole('alert');
-  await expect(error).toContainText('Nhập đúng mã tài khoản hãng vận chuyển.');
+  await expect(error).toContainText('Mã tài khoản hãng vận chuyển chưa đúng. Hãy nhập lại.');
   await expect(error).not.toContainText('UUID');
   await expect(account).toHaveAttribute('aria-invalid', 'true');
   await expect(account).toHaveAttribute('aria-describedby', 'eff-rate-form-error');
