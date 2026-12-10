@@ -42,7 +42,11 @@ export function RawImportsScreen({
           kind="forbidden"
           title="Bạn không có quyền xem nội dung này (403)"
           description={forbidden.message}
-          action={<Link href="/" className="btn-secondary">Về bảng điều khiển</Link>}
+          action={
+            <Link href="/" className="btn-secondary">
+              Về bảng điều khiển
+            </Link>
+          }
         >
           <CorrelationId disclosure value={forbidden.correlationId} />
         </EmptyState>

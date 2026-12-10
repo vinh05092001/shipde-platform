@@ -121,12 +121,16 @@ test('AC-IMP-01-25: an off-contract history fails whole; a superseded file has n
   await serveLineage(page, [() => gap, () => chain([fileA, fileB], 1)]);
   await page.getByRole('button', { name: 'Lịch sử phiên bản bang-ke-thang-11.csv' }).click();
   const panel = page.getByTestId('lineage-panel');
-  await expect(panel.getByTestId('lineage-error').getByText('corr-lineage', { exact: true })).toBeHidden();
+  await expect(
+    panel.getByTestId('lineage-error').getByText('corr-lineage', { exact: true })
+  ).toBeHidden();
   const reference1 = panel.getByTestId('lineage-error').locator('details');
   if ((await reference1.getAttribute('open')) === null) {
     await reference1.getByText('Chi tiết kỹ thuật', { exact: true }).click();
   }
-  await expect(panel.getByTestId('lineage-error').getByText('corr-lineage', { exact: true })).toBeVisible();
+  await expect(
+    panel.getByTestId('lineage-error').getByText('corr-lineage', { exact: true })
+  ).toBeVisible();
   await expect(panel.getByTestId('lineage-table')).toHaveCount(0);
   await panel.getByRole('button', { name: 'Tải lại lịch sử' }).click();
   await expect(panel.getByTestId('revision-1')).toContainText('Đã được thay · Đang xem');
@@ -180,12 +184,16 @@ test('AC-IMP-01-27: already superseded offers no retry and reloads; a 403 locks 
   await expect(panel.getByTestId('replace-not-current')).toBeVisible();
   expect(sent.filter((s) => s.path.endsWith('/lineage'))).toHaveLength(2);
   await page.getByRole('button', { name: 'Lịch sử phiên bản bang-ke-thang-11-da-sua.csv' }).click();
-  await expect(page.getByTestId('state-forbidden').getByText('corr-403', { exact: true })).toBeHidden();
+  await expect(
+    page.getByTestId('state-forbidden').getByText('corr-403', { exact: true })
+  ).toBeHidden();
   const reference3 = page.getByTestId('state-forbidden').locator('details');
   if ((await reference3.getAttribute('open')) === null) {
     await reference3.getByText('Chi tiết kỹ thuật', { exact: true }).click();
   }
-  await expect(page.getByTestId('state-forbidden').getByText('corr-403', { exact: true })).toBeVisible();
+  await expect(
+    page.getByTestId('state-forbidden').getByText('corr-403', { exact: true })
+  ).toBeVisible();
   await expect(page.getByTestId('raw-import-table')).toHaveCount(0);
 });
 

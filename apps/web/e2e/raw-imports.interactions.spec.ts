@@ -209,12 +209,16 @@ test('AC-IMP-01-21: a 403 replaces the whole screen with the forbidden state', a
   allow(page, 403);
   await serve(page, () => failure(403, 'FORBIDDEN'));
   await expect(page.getByTestId('state-forbidden')).toContainText('chưa được cấp quyền');
-  await expect(page.getByTestId('state-forbidden').getByText('corr-403', { exact: true })).toBeHidden();
+  await expect(
+    page.getByTestId('state-forbidden').getByText('corr-403', { exact: true })
+  ).toBeHidden();
   const reference3 = page.getByTestId('state-forbidden').locator('details');
   if ((await reference3.getAttribute('open')) === null) {
     await reference3.getByText('Chi tiết kỹ thuật', { exact: true }).click();
   }
-  await expect(page.getByTestId('state-forbidden').getByText('corr-403', { exact: true })).toBeVisible();
+  await expect(
+    page.getByTestId('state-forbidden').getByText('corr-403', { exact: true })
+  ).toBeVisible();
   await expect(page.getByTestId('state-forbidden')).not.toContainText(SECRET);
   await expect(page.getByLabel('Tệp (.csv hoặc .xlsx)')).toHaveCount(0);
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
@@ -246,11 +250,15 @@ test('AC-IMP-01-21: a stale tab is not signed out and offers a reload', async ({
     return failure(401, 'SESSION_INVALID');
   });
   await expect(page.getByTestId('state-stale-session')).toContainText('Tải lại trang');
-  await expect(page.getByTestId('state-stale-session').getByText('corr-401', { exact: true })).toBeHidden();
+  await expect(
+    page.getByTestId('state-stale-session').getByText('corr-401', { exact: true })
+  ).toBeHidden();
   const reference5 = page.getByTestId('state-stale-session').locator('details');
   if ((await reference5.getAttribute('open')) === null) {
     await reference5.getByText('Chi tiết kỹ thuật', { exact: true }).click();
   }
-  await expect(page.getByTestId('state-stale-session').getByText('corr-401', { exact: true })).toBeVisible();
+  await expect(
+    page.getByTestId('state-stale-session').getByText('corr-401', { exact: true })
+  ).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBe('newer-token');
 });

@@ -39,14 +39,19 @@ export function RawImportList({
   const items = page?.items ?? [];
 
   let body: React.ReactNode;
-  if (loading) body = (
-    <div role="status" className="space-y-3 p-3">
-      <span className="sr-only">Đang tải danh sách tệp gốc</span>
-      {[0, 1, 2].map((row) => (
-        <div key={row} aria-hidden="true" className="h-16 animate-pulse rounded-lg bg-(--bg-subtle)" />
-      ))}
-    </div>
-  );
+  if (loading)
+    body = (
+      <div role="status" className="space-y-3 p-3">
+        <span className="sr-only">Đang tải danh sách tệp gốc</span>
+        {[0, 1, 2].map((row) => (
+          <div
+            key={row}
+            aria-hidden="true"
+            className="h-16 animate-pulse rounded-lg bg-(--bg-subtle)"
+          />
+        ))}
+      </div>
+    );
   else if (error?.kind === 'validation')
     body = (
       <EmptyState
@@ -72,7 +77,9 @@ export function RawImportList({
         title="Không tải được danh sách tệp gốc"
         description="Danh sách chưa tải được. Dữ liệu không thay đổi."
         action={
-          <button type="button" className="btn-secondary" onClick={retry}>Thử lại</button>
+          <button type="button" className="btn-secondary" onClick={retry}>
+            Thử lại
+          </button>
         }
       >
         <CorrelationId disclosure value={error.correlationId} />
@@ -96,44 +103,100 @@ export function RawImportList({
   else
     body = (
       <div className="min-w-0">
-        <table role="table" className="block w-full table-fixed text-left text-sm lg:table" data-testid="raw-import-table">
+        <table
+          role="table"
+          className="block w-full table-fixed text-left text-sm lg:table"
+          data-testid="raw-import-table"
+        >
           <caption className="sr-only">Tệp gốc đã lưu, trang {pageNumber}</caption>
-          <thead role="rowgroup" className="sr-only bg-(--bg-subtle) lg:not-sr-only lg:table-header-group">
+          <thead
+            role="rowgroup"
+            className="sr-only bg-(--bg-subtle) lg:not-sr-only lg:table-header-group"
+          >
             <tr role="row">
-              <th scope="col" role="columnheader" className="p-3">Tên tệp</th>
-              <th scope="col" role="columnheader" className="p-3">Loại nguồn</th>
+              <th scope="col" role="columnheader" className="p-3">
+                Tên tệp
+              </th>
+              <th scope="col" role="columnheader" className="p-3">
+                Loại nguồn
+              </th>
               <th scope="col" role="columnheader" className="p-3 text-right">
                 Dung lượng
               </th>
-              <th scope="col" role="columnheader" className="p-3">SHA-256</th>
-              <th scope="col" role="columnheader" className="p-3">Tải lên lúc</th>
+              <th scope="col" role="columnheader" className="p-3">
+                SHA-256
+              </th>
+              <th scope="col" role="columnheader" className="p-3">
+                Tải lên lúc
+              </th>
               <th scope="col" role="columnheader" className="p-3">
                 <span className="sr-only">Tác vụ</span>
               </th>
             </tr>
           </thead>
-          <tbody role="rowgroup" className="block divide-y divide-(--border-subtle) lg:table-row-group">
+          <tbody
+            role="rowgroup"
+            className="block divide-y divide-(--border-subtle) lg:table-row-group"
+          >
             {items.map((item) => (
-              <tr role="row" key={item.id} data-testid={`raw-import-${item.id}`} className="grid min-w-0 grid-cols-2 gap-3 p-3 lg:table-row">
+              <tr
+                role="row"
+                key={item.id}
+                data-testid={`raw-import-${item.id}`}
+                className="grid min-w-0 grid-cols-2 gap-3 p-3 lg:table-row"
+              >
                 <td role="cell" className="col-span-2 min-w-0 lg:p-3">
-                  <span aria-hidden="true" className="block text-meta text-(--text-secondary) lg:hidden">Tên tệp</span>
-                  <span className="block truncate font-medium" title={item.file_name}>{item.file_name}</span>
+                  <span
+                    aria-hidden="true"
+                    className="block text-meta text-(--text-secondary) lg:hidden"
+                  >
+                    Tên tệp
+                  </span>
+                  <span className="block truncate font-medium" title={item.file_name}>
+                    {item.file_name}
+                  </span>
                 </td>
                 <td role="cell" className="min-w-0 lg:p-3">
-                  <span aria-hidden="true" className="block text-meta text-(--text-secondary) lg:hidden">Loại nguồn</span>
-                  <span className="block truncate" title={SOURCE_LABEL[item.source_type]}>{SOURCE_LABEL[item.source_type]}</span>
+                  <span
+                    aria-hidden="true"
+                    className="block text-meta text-(--text-secondary) lg:hidden"
+                  >
+                    Loại nguồn
+                  </span>
+                  <span className="block truncate" title={SOURCE_LABEL[item.source_type]}>
+                    {SOURCE_LABEL[item.source_type]}
+                  </span>
                 </td>
                 <td role="cell" className="min-w-0 text-right tabular-nums lg:p-3">
-                  <span aria-hidden="true" className="block text-meta text-(--text-secondary) lg:hidden">Dung lượng</span>
+                  <span
+                    aria-hidden="true"
+                    className="block text-meta text-(--text-secondary) lg:hidden"
+                  >
+                    Dung lượng
+                  </span>
                   <span className="block truncate">{formatSize(item.size_bytes)}</span>
                 </td>
                 <td role="cell" className="col-span-2 min-w-0 lg:p-3">
-                  <span aria-hidden="true" className="block text-meta text-(--text-secondary) lg:hidden">SHA-256</span>
-                  <code className="block truncate font-mono text-xs" title={item.sha256}>{item.sha256}</code>
+                  <span
+                    aria-hidden="true"
+                    className="block text-meta text-(--text-secondary) lg:hidden"
+                  >
+                    SHA-256
+                  </span>
+                  <code className="block truncate font-mono text-xs" title={item.sha256}>
+                    {item.sha256}
+                  </code>
                 </td>
                 <td role="cell" className="min-w-0 tabular-nums lg:p-3">
-                  <span aria-hidden="true" className="block text-meta text-(--text-secondary) lg:hidden">Tải lên lúc</span>
-                  <span className="block truncate" title={formatTime(item.created_at)}>{formatTime(item.created_at)}</span>
+                  <span
+                    aria-hidden="true"
+                    className="block text-meta text-(--text-secondary) lg:hidden"
+                  >
+                    Tải lên lúc
+                  </span>
+                  <span className="block truncate" title={formatTime(item.created_at)}>
+                    {formatTime(item.created_at)}
+                  </span>
                 </td>
                 <td role="cell" className="min-w-0 lg:p-3">
                   <div className="flex flex-wrap justify-end gap-2">
@@ -194,11 +257,13 @@ export function RawImportList({
             onChange={(_id, value) => setSource(value as SourceFilter)}
             onClear={() => setSource('')}
             showClear={false}
-            trailing={source ? (
-              <button type="button" className="btn-secondary" onClick={() => setSource('')}>
-                Xóa bộ lọc
-              </button>
-            ) : undefined}
+            trailing={
+              source ? (
+                <button type="button" className="btn-secondary" onClick={() => setSource('')}>
+                  Xóa bộ lọc
+                </button>
+              ) : undefined
+            }
           />
           <RawImportDownloadNotice
             status={downloads.status}
@@ -207,7 +272,10 @@ export function RawImportList({
             }}
           />
           {body}
-          <nav aria-label="Phân trang tệp gốc" className="flex items-center justify-end gap-3 text-sm">
+          <nav
+            aria-label="Phân trang tệp gốc"
+            className="flex items-center justify-end gap-3 text-sm"
+          >
             <button
               type="button"
               className="btn-secondary"

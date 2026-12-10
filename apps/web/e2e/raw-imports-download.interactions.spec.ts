@@ -141,19 +141,27 @@ test('AC-IMP-01-24: a 404 names the missing file; a 403 locks the whole screen',
   const button = page.getByRole('button', { name: 'Tải xuống bang-ke-thang-11.csv' });
   await button.click();
   await expect(page.getByTestId('download-failed')).toContainText('Không tìm thấy tệp này');
-  await expect(page.getByTestId('download-failed').getByText('corr-404', { exact: true })).toBeHidden();
+  await expect(
+    page.getByTestId('download-failed').getByText('corr-404', { exact: true })
+  ).toBeHidden();
   const reference4 = page.getByTestId('download-failed').locator('details');
   if ((await reference4.getAttribute('open')) === null) {
     await reference4.getByText('Chi tiết kỹ thuật', { exact: true }).click();
   }
-  await expect(page.getByTestId('download-failed').getByText('corr-404', { exact: true })).toBeVisible();
+  await expect(
+    page.getByTestId('download-failed').getByText('corr-404', { exact: true })
+  ).toBeVisible();
   await button.click();
   await expect(page.getByTestId('state-forbidden')).toContainText('chưa được cấp quyền');
-  await expect(page.getByTestId('state-forbidden').getByText('corr-403', { exact: true })).toBeHidden();
+  await expect(
+    page.getByTestId('state-forbidden').getByText('corr-403', { exact: true })
+  ).toBeHidden();
   const reference5 = page.getByTestId('state-forbidden').locator('details');
   if ((await reference5.getAttribute('open')) === null) {
     await reference5.getByText('Chi tiết kỹ thuật', { exact: true }).click();
   }
-  await expect(page.getByTestId('state-forbidden').getByText('corr-403', { exact: true })).toBeVisible();
+  await expect(
+    page.getByTestId('state-forbidden').getByText('corr-403', { exact: true })
+  ).toBeVisible();
   await expect(page.getByTestId('raw-import-table')).toHaveCount(0);
 });
