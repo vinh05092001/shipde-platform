@@ -41,7 +41,10 @@ function displayLabel(labels: Record<string, string>, key: string) {
   return Object.hasOwn(labels, key) ? labels[key] : key;
 }
 
-function RecordReference({ children, summary = 'Chi tiết kỹ thuật' }: {
+function RecordReference({
+  children,
+  summary = 'Chi tiết kỹ thuật',
+}: {
   children: React.ReactNode;
   summary?: string;
 }) {
@@ -330,7 +333,7 @@ function AuditRunsContent({
                 aria-describedby={
                   invalidField === 'shipmentId' ? 'audit-run-form-error' : undefined
                 }
-                 placeholder="Dán mã vận đơn"
+                placeholder="Dán mã vận đơn"
                 className={FIELD_CLASS}
               />
             </div>
@@ -351,7 +354,7 @@ function AuditRunsContent({
                   }}
                   className={SECONDARY_BUTTON_CLASS}
                 >
-                   <RefreshCw size={16} aria-hidden="true" />
+                  <RefreshCw size={16} aria-hidden="true" />
                   Tạo khóa mới
                 </button>
               </div>
@@ -391,7 +394,7 @@ function AuditRunsContent({
               disabled={view.kind === 'loading'}
               className={PRIMARY_BUTTON_CLASS}
             >
-               <ClipboardCheck size={16} aria-hidden="true" />
+              <ClipboardCheck size={16} aria-hidden="true" />
               Chạy kiểm toán
             </button>
           </form>
@@ -411,163 +414,169 @@ function AuditRunsContent({
             onSubmit={handleLookupSubmit}
           >
             <div className="w-full min-w-0 space-y-3">
-            <div>
-              <label
-                htmlFor="lookup-audit-run-id"
-                className="block text-sm font-medium text-(--text-primary)"
+              <div>
+                <label
+                  htmlFor="lookup-audit-run-id"
+                  className="block text-sm font-medium text-(--text-primary)"
+                >
+                  Mã lần chạy kiểm toán (Run UUID)
+                </label>
+                <input
+                  id="lookup-audit-run-id"
+                  name="runId"
+                  type="text"
+                  value={lookupRunId}
+                  ref={lookupInputRef}
+                  onChange={(e) => {
+                    setLookupRunId(e.target.value);
+                    setLookupInvalid(false);
+                  }}
+                  aria-invalid={lookupInvalid ? true : undefined}
+                  aria-describedby={lookupInvalid ? 'audit-run-lookup-error' : undefined}
+                  placeholder="Dán mã lần chạy"
+                  className={FIELD_CLASS}
+                />
+              </div>
+              {lookupError ? (
+                <p
+                  id="audit-run-lookup-error"
+                  role="alert"
+                  className="text-sm font-medium text-(--status-risk-text)"
+                >
+                  {lookupError}
+                </p>
+              ) : null}
+              <button
+                type="submit"
+                disabled={view.kind === 'loading'}
+                className={SECONDARY_BUTTON_CLASS}
               >
-                Mã lần chạy kiểm toán (Run UUID)
-              </label>
-              <input
-                id="lookup-audit-run-id"
-                name="runId"
-                type="text"
-                value={lookupRunId}
-                ref={lookupInputRef}
-                onChange={(e) => {
-                  setLookupRunId(e.target.value);
-                  setLookupInvalid(false);
-                }}
-                aria-invalid={lookupInvalid ? true : undefined}
-                aria-describedby={lookupInvalid ? 'audit-run-lookup-error' : undefined}
-                 placeholder="Dán mã lần chạy"
-                className={FIELD_CLASS}
-              />
-            </div>
-            {lookupError ? (
-              <p
-                id="audit-run-lookup-error"
-                role="alert"
-                className="text-sm font-medium text-(--status-risk-text)"
-              >
-                {lookupError}
-              </p>
-            ) : null}
-            <button
-              type="submit"
-              disabled={view.kind === 'loading'}
-              className={SECONDARY_BUTTON_CLASS}
-            >
-               <Search size={16} aria-hidden="true" />
-              Xem bản ghi
-            </button>
+                <Search size={16} aria-hidden="true" />
+                Xem bản ghi
+              </button>
             </div>
           </FilterBar>
         </SectionCard>
       </div>
 
-       {view.kind === 'idle' ? (
-         <EmptyState
-           icon={History}
-           title="Chưa mở bản ghi kiểm toán"
-           description="Chạy kiểm toán cho một vận đơn hoặc tra cứu bản ghi đã lưu."
-         />
-       ) : null}
-
+      {view.kind === 'idle' ? (
+        <EmptyState
+          icon={History}
+          title="Chưa mở bản ghi kiểm toán"
+          description="Chạy kiểm toán cho một vận đơn hoặc tra cứu bản ghi đã lưu."
+        />
+      ) : null}
 
       {view.kind === 'loading' ? <LoadingPanel label={view.label} /> : null}
 
       {view.kind === 'forbidden' ? (
-         <EmptyState
-           kind="forbidden"
-           testId="state-forbidden"
-           title="Bạn không có quyền xem nội dung này (403)"
-           description="Tài khoản không có đủ quyền chạy kiểm toán và xem bảng giá hợp đồng."
-           action={
-             <div className="flex flex-wrap justify-center gap-2">
-               {FORBIDDEN_LINKS.map(({ href, label }) => (
-                 <Link key={href} href={href} className={SECONDARY_BUTTON_CLASS}>
-                   {label}
-                 </Link>
-               ))}
-             </div>
-           }
-         >
-           <CorrelationId disclosure value={view.correlationId} />
-         </EmptyState>
+        <EmptyState
+          kind="forbidden"
+          testId="state-forbidden"
+          title="Bạn không có quyền xem nội dung này (403)"
+          description="Tài khoản không có đủ quyền chạy kiểm toán và xem bảng giá hợp đồng."
+          action={
+            <div className="flex flex-wrap justify-center gap-2">
+              {FORBIDDEN_LINKS.map(({ href, label }) => (
+                <Link key={href} href={href} className={SECONDARY_BUTTON_CLASS}>
+                  {label}
+                </Link>
+              ))}
+            </div>
+          }
+        >
+          <CorrelationId disclosure value={view.correlationId} />
+        </EmptyState>
       ) : null}
 
       {view.kind === 'error' ? (
-         <EmptyState
-           kind="error"
-           testId="state-error"
-           title="Không thể hoàn tất yêu cầu kiểm toán"
-           description={view.message}
-           action={
-             <button
-               type="button"
-               className={SECONDARY_BUTTON_CLASS}
-               onClick={() => {
-                 if (view.retryKind === 'run') void handleRunSubmit();
-                 else void loadRunById(lookupRunId);
-               }}
-             >
-               <RefreshCw size={16} aria-hidden="true" /> Thử lại
-             </button>
-           }
-         >
-           <CorrelationId disclosure value={view.correlationId} />
-         </EmptyState>
+        <EmptyState
+          kind="error"
+          testId="state-error"
+          title="Không thể hoàn tất yêu cầu kiểm toán"
+          description={view.message}
+          action={
+            <button
+              type="button"
+              className={SECONDARY_BUTTON_CLASS}
+              onClick={() => {
+                if (view.retryKind === 'run') void handleRunSubmit();
+                else void loadRunById(lookupRunId);
+              }}
+            >
+              <RefreshCw size={16} aria-hidden="true" /> Thử lại
+            </button>
+          }
+        >
+          <CorrelationId disclosure value={view.correlationId} />
+        </EmptyState>
       ) : null}
 
       {view.kind === 'ready' ? (
-         <section aria-labelledby="audit-run-detail-heading" className="min-w-0 space-y-5">
-           <SectionCard>
-             <div className="flex flex-wrap items-start justify-between gap-4">
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <h2
-                  id="audit-run-detail-heading"
-                  className="text-lg font-semibold text-(--text-primary)"
-                >
-                  Lần chạy #{view.run.run_number} — {view.run.inputs.shipment.tracking_code}
-                </h2>
-                 <StatusBadge
-                   label={STATUS_LABELS[view.run.result.status].label}
-                   tone={STATUS_LABELS[view.run.result.status].tone}
-                 />
-                 {view.source === 'created' ? <StatusBadge tone="brand" label="Tạo mới" /> : null}
-                 {view.source === 'replayed' ? (
-                   <StatusBadge tone="info" label="Phát lại theo khóa chống trùng" />
-                 ) : null}
+        <section aria-labelledby="audit-run-detail-heading" className="min-w-0 space-y-5">
+          <SectionCard>
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2
+                    id="audit-run-detail-heading"
+                    className="text-lg font-semibold text-(--text-primary)"
+                  >
+                    Lần chạy #{view.run.run_number} — {view.run.inputs.shipment.tracking_code}
+                  </h2>
+                  <StatusBadge
+                    label={STATUS_LABELS[view.run.result.status].label}
+                    tone={STATUS_LABELS[view.run.result.status].tone}
+                  />
+                  {view.source === 'created' ? <StatusBadge tone="brand" label="Tạo mới" /> : null}
+                  {view.source === 'replayed' ? (
+                    <StatusBadge tone="info" label="Phát lại theo khóa chống trùng" />
+                  ) : null}
+                </div>
+                <p className="mt-1 text-xs tabular-nums text-(--text-secondary)">
+                  Tạo lúc <time dateTime={view.run.created_at}>{view.run.created_at}</time>
+                </p>
+                <RecordReference>
+                  <p>
+                    Mã lần chạy: <code>{view.run.id}</code>
+                  </p>
+                  <p>
+                    Mã lần chạy trước:{' '}
+                    <code>{view.run.previous_run_id ?? 'Không có (lần chạy đầu tiên)'}</code>
+                  </p>
+                  <p>
+                    Mã kiểm tra SHA-256: <code>{view.run.input_snapshot_hash}</code>
+                  </p>
+                </RecordReference>
+                <CorrelationId disclosure value={view.correlationId} />
               </div>
-               <p className="mt-1 text-xs tabular-nums text-(--text-secondary)">
-                 Tạo lúc <time dateTime={view.run.created_at}>{view.run.created_at}</time>
-               </p>
-               <RecordReference>
-                 <p>Mã lần chạy: <code>{view.run.id}</code></p>
-                 <p>Mã lần chạy trước: <code>{view.run.previous_run_id ?? 'Không có (lần chạy đầu tiên)'}</code></p>
-                 <p>Mã kiểm tra SHA-256: <code>{view.run.input_snapshot_hash}</code></p>
-               </RecordReference>
-               <CorrelationId disclosure value={view.correlationId} />
-            </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              {view.run.previous_run_id ? (
+              <div className="flex flex-wrap items-center gap-2">
+                {view.run.previous_run_id ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (view.run.previous_run_id) {
+                        void loadRunById(view.run.previous_run_id);
+                      }
+                    }}
+                    className={SECONDARY_BUTTON_CLASS}
+                  >
+                    <History size={16} aria-hidden="true" />
+                    Xem lần chạy trước (#{view.run.run_number - 1})
+                  </button>
+                ) : null}
                 <button
                   type="button"
-                  onClick={() => {
-                    if (view.run.previous_run_id) {
-                      void loadRunById(view.run.previous_run_id);
-                    }
-                  }}
+                  onClick={() => handlePrepareRerun(view.run.shipment_id)}
                   className={SECONDARY_BUTTON_CLASS}
                 >
-                   <History size={16} aria-hidden="true" />
-                  Xem lần chạy trước (#{view.run.run_number - 1})
+                  <RefreshCw size={16} aria-hidden="true" />
+                  Chuẩn bị chạy lại với khóa mới
                 </button>
-              ) : null}
-              <button
-                type="button"
-                onClick={() => handlePrepareRerun(view.run.shipment_id)}
-                 className={SECONDARY_BUTTON_CLASS}
-              >
-                 <RefreshCw size={16} aria-hidden="true" />
-                Chuẩn bị chạy lại với khóa mới
-              </button>
+              </div>
             </div>
-          </div>
-           </SectionCard>
+          </SectionCard>
 
           {!view.run.result.authoritative ? (
             <div
@@ -577,32 +586,37 @@ function AuditRunsContent({
               <strong className="font-semibold text-(--status-warn-text)">
                 Kết quả mang tính tham khảo
               </strong>{' '}
-               (chưa phải căn cứ đối soát chính thức): đang áp dụng quy tắc cước cơ bản từ bảng giá nền tảng.
+              (chưa phải căn cứ đối soát chính thức): đang áp dụng quy tắc cước cơ bản từ bảng giá
+              nền tảng.
             </div>
           ) : null}
 
-           <div className="grid gap-3 md:grid-cols-3">
-             <StatCard
-               label="Tổng phí dự kiến"
-               value={view.run.result.expected_total !== null ? formatVnd(view.run.result.expected_total) : 'Chưa xác định'}
-               tone={view.run.result.expected_total ? 'ok' : 'neutral'}
-               hint={`Cân nặng tính cước: ${formatWeight(view.run.result.weight.chargeable_g)}${view.run.result.weight.basis ? ` (${WEIGHT_BASIS_LABELS[view.run.result.weight.basis]})` : ''}`}
-             />
-             <StatCard
-               label="Bảng giá đã chụp"
-               value={view.run.rules.rate_cards.length}
-               tone={view.run.rules.rate_cards.length ? 'info' : 'neutral'}
-               hint={`Ngày áp dụng: ${view.run.rules.rate_date}`}
-               icon={FileSearch}
-             />
-             <StatCard
-               label="Bậc cước đã chụp"
-               value={view.run.rules.tiers.length}
-               tone={view.run.rules.tiers.length ? 'info' : 'neutral'}
-               hint={`${view.run.rule_set === 'EXPECTED_BASE_FREIGHT' ? 'Cước cơ bản dự kiến' : view.run.rule_set} · phiên bản ${view.run.rule_version}`}
-               icon={Clock}
-             />
-           </div>
+          <div className="grid gap-3 md:grid-cols-3">
+            <StatCard
+              label="Tổng phí dự kiến"
+              value={
+                view.run.result.expected_total !== null
+                  ? formatVnd(view.run.result.expected_total)
+                  : 'Chưa xác định'
+              }
+              tone={view.run.result.expected_total ? 'ok' : 'neutral'}
+              hint={`Cân nặng tính cước: ${formatWeight(view.run.result.weight.chargeable_g)}${view.run.result.weight.basis ? ` (${WEIGHT_BASIS_LABELS[view.run.result.weight.basis]})` : ''}`}
+            />
+            <StatCard
+              label="Bảng giá đã chụp"
+              value={view.run.rules.rate_cards.length}
+              tone={view.run.rules.rate_cards.length ? 'info' : 'neutral'}
+              hint={`Ngày áp dụng: ${view.run.rules.rate_date}`}
+              icon={FileSearch}
+            />
+            <StatCard
+              label="Bậc cước đã chụp"
+              value={view.run.rules.tiers.length}
+              tone={view.run.rules.tiers.length ? 'info' : 'neutral'}
+              hint={`${view.run.rule_set === 'EXPECTED_BASE_FREIGHT' ? 'Cước cơ bản dự kiến' : view.run.rule_set} · phiên bản ${view.run.rule_version}`}
+              icon={Clock}
+            />
+          </div>
 
           {view.run.result.reasons.length > 0 ? (
             <div className="rounded-lg border border-(--status-warn-border) bg-(--status-warn-bg) p-4">
@@ -611,19 +625,19 @@ function AuditRunsContent({
               </h3>
               <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-(--text-primary)">
                 {view.run.result.reasons.map((reason) => (
-                   <li key={reason}>{displayLabel(REASON_LABELS, reason)}</li>
+                  <li key={reason}>{displayLabel(REASON_LABELS, reason)}</li>
                 ))}
               </ul>
             </div>
           ) : null}
 
           <div className="grid gap-4 lg:grid-cols-2">
-             <SectionCard title="Dữ liệu đầu vào đã chụp">
+            <SectionCard title="Dữ liệu đầu vào đã chụp">
               <dl className="mt-3 space-y-2 text-sm">
                 <div className="flex flex-wrap justify-between gap-2">
                   <dt className="text-(--text-secondary)">Hãng vận chuyển</dt>
                   <dd className="font-medium text-(--text-primary)">
-                     {displayLabel(CARRIER_LABEL, view.run.inputs.shipment.carrier_code)}
+                    {displayLabel(CARRIER_LABEL, view.run.inputs.shipment.carrier_code)}
                   </dd>
                 </div>
                 <div className="flex flex-wrap justify-between gap-2">
@@ -655,9 +669,9 @@ function AuditRunsContent({
                   </dd>
                 </div>
               </dl>
-             </SectionCard>
+            </SectionCard>
 
-             <SectionCard title="Thành phần phí và phạm vi chưa phủ">
+            <SectionCard title="Thành phần phí và phạm vi chưa phủ">
               {view.run.result.components.length > 0 ? (
                 <ul className="mt-3 space-y-2 text-sm">
                   {view.run.result.components.map((comp) => (
@@ -665,10 +679,13 @@ function AuditRunsContent({
                       key={comp.code}
                       className="flex items-center justify-between gap-2 rounded-md border border-(--border-subtle) bg-(--bg-subtle) px-3 py-2"
                     >
-                       <span className="min-w-0 clamp-2 font-medium" title={displayLabel(FEE_LABELS, comp.code)}>
-                         {displayLabel(FEE_LABELS, comp.code)}
-                       </span>
-                       <span className="shrink-0 text-right tabular-nums font-semibold">
+                      <span
+                        className="min-w-0 clamp-2 font-medium"
+                        title={displayLabel(FEE_LABELS, comp.code)}
+                      >
+                        {displayLabel(FEE_LABELS, comp.code)}
+                      </span>
+                      <span className="shrink-0 text-right tabular-nums font-semibold">
                         {formatVnd(comp.amount)}
                       </span>
                     </li>
@@ -681,14 +698,16 @@ function AuditRunsContent({
               )}
               {view.run.result.uncovered_components.length > 0 ? (
                 <p className="mt-3 text-xs text-(--text-secondary)">
-                   Chưa bao phủ trong quy tắc v1:{' '}
-                   {view.run.result.uncovered_components.map((code) => displayLabel(FEE_LABELS, code)).join(', ')}
+                  Chưa bao phủ trong quy tắc v1:{' '}
+                  {view.run.result.uncovered_components
+                    .map((code) => displayLabel(FEE_LABELS, code))
+                    .join(', ')}
                 </p>
               ) : null}
-             </SectionCard>
+            </SectionCard>
           </div>
 
-           <SectionCard title="Bảng giá áp dụng đã chụp">
+          <SectionCard title="Bảng giá áp dụng đã chụp">
             {view.run.rules.rate_cards.length > 0 ? (
               <ul className="mt-3 space-y-2 text-sm">
                 {view.run.rules.rate_cards.map((card) => (
@@ -697,10 +716,10 @@ function AuditRunsContent({
                     className="rounded-md border border-(--border-subtle) bg-(--bg-subtle) p-3"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                       <RecordReference summary="Mã bảng giá">
-                         <code>{card.id}</code>
-                       </RecordReference>
-                       <StatusBadge tone="info" label={`Phiên bản v${card.version}`} />
+                      <RecordReference summary="Mã bảng giá">
+                        <code>{card.id}</code>
+                      </RecordReference>
+                      <StatusBadge tone="info" label={`Phiên bản v${card.version}`} />
                     </div>
                     <p className="mt-1 text-xs text-(--text-secondary)">
                       Hiệu lực:{' '}
@@ -722,45 +741,75 @@ function AuditRunsContent({
                 Không có bảng giá hiệu lực nào được chụp cho ngày áp dụng này.
               </p>
             )}
-           </SectionCard>
+          </SectionCard>
 
           {view.run.rules.tiers.length > 0 ? (
             <div
               aria-label="Bậc cước đã chụp"
-               className={`overflow-x-auto rounded-lg bg-(--bg-card) ${FOCUS_RING}`}
+              className={`overflow-x-auto rounded-lg bg-(--bg-card) ${FOCUS_RING}`}
               role="region"
               tabIndex={0}
             >
-               <table role="table" className="modern-table block w-full text-sm sm:table sm:table-fixed">
+              <table
+                role="table"
+                className="modern-table block w-full text-sm sm:table sm:table-fixed"
+              >
                 <caption className="sr-only">
                   Danh sách bậc cước đã chụp trong lần chạy kiểm toán
                 </caption>
-                 <thead role="rowgroup" className="sr-only sm:not-sr-only sm:table-header-group">
-                   <tr role="row">
-                     <th role="columnheader" scope="col">Từ (g)</th>
-                     <th role="columnheader" scope="col">Đến (g)</th>
-                     <th role="columnheader" scope="col" className="text-right">Cước cơ bản</th>
-                     <th role="columnheader" scope="col" className="text-right">Phí bước nhảy</th>
-                     <th role="columnheader" scope="col">Bước cân (g)</th>
-                   </tr>
+                <thead role="rowgroup" className="sr-only sm:not-sr-only sm:table-header-group">
+                  <tr role="row">
+                    <th role="columnheader" scope="col">
+                      Từ (g)
+                    </th>
+                    <th role="columnheader" scope="col">
+                      Đến (g)
+                    </th>
+                    <th role="columnheader" scope="col" className="text-right">
+                      Cước cơ bản
+                    </th>
+                    <th role="columnheader" scope="col" className="text-right">
+                      Phí bước nhảy
+                    </th>
+                    <th role="columnheader" scope="col">
+                      Bước cân (g)
+                    </th>
                   </tr>
                 </thead>
-                 <tbody role="rowgroup" className="block divide-y divide-(--border-subtle) sm:table-row-group">
-                   {view.run.rules.tiers.map((tier, idx) => (
-                     <tr role="row" key={`${tier.weight_from_g}-${tier.weight_to_g}-${idx}`} className="grid grid-cols-2 gap-2 p-3 sm:table-row">
-                       {[
-                         { label: 'Từ (g)', value: String(tier.weight_from_g) },
-                         { label: 'Đến (g)', value: String(tier.weight_to_g) },
-                         { label: 'Cước cơ bản', value: formatVnd(tier.base_fee), money: true },
-                         { label: 'Phí bước nhảy', value: formatVnd(tier.step_fee), money: true },
-                         { label: 'Bước cân (g)', value: String(tier.step_weight_g) },
-                       ].map(({ label, value, money }) => (
-                         <td role="cell" key={label} className={`min-w-0 tabular-nums ${money ? 'text-right' : ''}`}>
-                           <span aria-hidden="true" className="block truncate text-meta text-(--text-secondary) sm:hidden">{label}</span>
-                           <span className="block truncate" title={value}>{value}</span>
-                         </td>
-                       ))}
-                     </tr>
+                <tbody
+                  role="rowgroup"
+                  className="block divide-y divide-(--border-subtle) sm:table-row-group"
+                >
+                  {view.run.rules.tiers.map((tier, idx) => (
+                    <tr
+                      role="row"
+                      key={`${tier.weight_from_g}-${tier.weight_to_g}-${idx}`}
+                      className="grid grid-cols-2 gap-2 p-3 sm:table-row"
+                    >
+                      {[
+                        { label: 'Từ (g)', value: String(tier.weight_from_g) },
+                        { label: 'Đến (g)', value: String(tier.weight_to_g) },
+                        { label: 'Cước cơ bản', value: formatVnd(tier.base_fee), money: true },
+                        { label: 'Phí bước nhảy', value: formatVnd(tier.step_fee), money: true },
+                        { label: 'Bước cân (g)', value: String(tier.step_weight_g) },
+                      ].map(({ label, value, money }) => (
+                        <td
+                          role="cell"
+                          key={label}
+                          className={`min-w-0 tabular-nums ${money ? 'text-right' : ''}`}
+                        >
+                          <span
+                            aria-hidden="true"
+                            className="block truncate text-meta text-(--text-secondary) sm:hidden"
+                          >
+                            {label}
+                          </span>
+                          <span className="block truncate" title={value}>
+                            {value}
+                          </span>
+                        </td>
+                      ))}
+                    </tr>
                   ))}
                 </tbody>
               </table>
@@ -770,7 +819,7 @@ function AuditRunsContent({
       ) : null}
 
       {history.length > 0 ? (
-         <SectionCard title="Lịch sử lần chạy trong phiên này" icon={History}>
+        <SectionCard title="Lịch sử lần chạy trong phiên này" icon={History}>
           <ul className="mt-3 divide-y divide-(--border-subtle) text-sm">
             {history.map((item) => (
               <li
@@ -795,13 +844,13 @@ function AuditRunsContent({
                   }}
                   className={SECONDARY_BUTTON_CLASS}
                 >
-                   <History size={16} aria-hidden="true" />
+                  <History size={16} aria-hidden="true" />
                   Đọc lại từ máy chủ
                 </button>
               </li>
             ))}
           </ul>
-         </SectionCard>
+        </SectionCard>
       ) : null}
     </div>
   );
@@ -811,8 +860,8 @@ export function AuditRunsPanel() {
   return (
     <SessionScreen
       title="Lần chạy kiểm toán bất biến"
-       headerIcon={ClipboardCheck}
-       discloseReference
+      headerIcon={ClipboardCheck}
+      discloseReference
       intro="Chụp nguyên trạng dữ liệu vận đơn, bảng giá áp dụng và kết quả kiểm toán phí dự kiến."
     >
       {(token, onSessionInvalid) => (

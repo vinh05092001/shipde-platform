@@ -173,3 +173,5 @@ A rejected run or lookup submit now marks the field the message is about with `a
 - The audit workspace uses shared icon headers, white sections, a lookup bar, semantic totals and compact status pills.
 - Keep the run controls, idempotency, immutable links and scope checks unchanged; place snapshot and record references behind technical disclosures.
 - Extend the interaction assertions for the non-authoritative warning, disclosed rate-card reference and stacked tiers at 390 px.
+- 2026-12-10 (AC-AUD-08-07): Removed a duplicate closing row tag from the captured-tier table. The 390 px interaction test now loads the app stylesheet to verify the stacked rows, viewport width and accessibility.
+- Verification: web typecheck, all 261 web unit-test files, repository lint and the style/VND guard passed. All 6 audit-run Chromium interactions passed, with zero axe violations on desktop and at 390 px.

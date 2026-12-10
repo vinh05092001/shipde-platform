@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
+import { applyAuditStyles } from './audit-log-fixtures';
 import { allow, failure, registerLedgerHarness, SECRET, serve } from './cod-ledger-harness';
 
 test.describe.configure({ mode: 'serial' });
@@ -304,6 +305,7 @@ test('uses the active screen session token even if localStorage token changes in
 
 test('runs the audit and passes axe at 390px', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
+  await applyAuditStyles(page);
   await serve(
     page,
     (url, route) => {
