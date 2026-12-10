@@ -121,8 +121,10 @@ test('submits stored file rows, shows source_row lineage & SOURCE_ROW_CONFLICT, 
 
   await page.getByTestId('ingest-tab-file').click();
   await page.getByLabel('Nguồn đơn').selectOption('SAPO');
-  await page.getByLabel('Mã tệp nguồn (raw_import_id)').fill(RAW_ID);
-  await page.getByLabel(/Danh sách dòng đơn từ tệp/).fill(JSON.stringify(SAMPLE_ROWS));
+  await page.getByLabel('Mã tệp nguồn', { exact: true }).fill(RAW_ID);
+  await page
+    .getByLabel('Danh sách dòng đơn từ tệp', { exact: true })
+    .fill(JSON.stringify(SAMPLE_ROWS));
   await page.getByTestId('file-ingest-send').click();
 
   await expect(page.getByTestId('file-ingest-batch-id')).toHaveText(BATCH_ID);
@@ -131,6 +133,19 @@ test('submits stored file rows, shows source_row lineage & SOURCE_ROW_CONFLICT, 
   await expect(page.getByTestId('file-ingest-row-2')).toContainText(
     'Số dòng tệp đã gắn với mã đơn nguồn khác (409)'
   );
+  await expect(page.getByTestId('file-ingest-row-2')).toContainText(
+    'Số dòng trong tệp nguồn: Thông tin bị trùng'
+  );
+  // Exclude only the editable JSON fixture, not the surrounding UI copy or the result.
+  await expect
+    .poll(() =>
+      page.locator('body').evaluate((body) => {
+        const copy = body.cloneNode(true) as HTMLElement;
+        for (const node of copy.querySelectorAll('#file-ingest-json, script, style')) node.remove();
+        return copy.textContent ?? '';
+      })
+    )
+    .not.toMatch(/SOURCE_ORDER|SOURCE_ROW_CONFLICT|source_row|raw_import_id/);
   await expect(page.locator('body')).not.toContainText(SECRET);
   expect(sent).toEqual([{ source_system: 'SAPO', raw_import_id: RAW_ID, orders: SAMPLE_ROWS }]);
 
@@ -158,8 +173,10 @@ test('shows closed 404 RAW_IMPORT_NOT_FOUND state with correlation id and hides 
   await page.evaluate(() => (window as unknown as { mountIngest: () => void }).mountIngest());
 
   await page.getByTestId('ingest-tab-file').click();
-  await page.getByLabel('Mã tệp nguồn (raw_import_id)').fill(RAW_ID);
-  await page.getByLabel(/Danh sách dòng đơn từ tệp/).fill(JSON.stringify(SAMPLE_ROWS));
+  await page.getByLabel('Mã tệp nguồn', { exact: true }).fill(RAW_ID);
+  await page
+    .getByLabel('Danh sách dòng đơn từ tệp', { exact: true })
+    .fill(JSON.stringify(SAMPLE_ROWS));
   await page.getByTestId('file-ingest-send').click();
 
   await expect(page.getByTestId('file-ingest-error-raw_import_not_found')).toContainText(

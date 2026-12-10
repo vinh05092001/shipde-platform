@@ -124,7 +124,12 @@ test('renders separate suspected overcharge/undercharge, APPLIED 8% VAT rule, 6 
   await serve(page, () => ({ status: 200, json: REPORT_RESPONSE }), { match: API_MATCH });
 
   await expect(page.getByText('Vận đơn GHN777888 (GHN)')).toBeVisible();
-  await expect(page.getByText(/BR-RATE-01/)).toBeVisible();
+  const notice = page.getByText(/Kết quả chỉ cho thấy chênh lệch nghi ngờ/);
+  await expect(notice).toBeVisible();
+  await expect(notice).toContainText(
+    'Khoản thu thừa và thu thiếu được tính riêng, không bù trừ lẫn nhau.'
+  );
+  await expect(page.locator('body')).not.toContainText(/BR-RATE-01|BR-AUD-01/);
   await expect(page.getByText(/7\.000\s*[₫đ]/).first()).toBeVisible();
   await expect(page.getByText(/300\s*[₫đ]/).first()).toBeVisible();
   await expect(page.getByText('Áp dụng 8%')).toBeVisible();

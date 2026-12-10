@@ -50,11 +50,11 @@ const IMPORT_STATUS_BADGE: Record<
   { label: string; className: string }
 > = {
   STAGED: {
-    label: 'Đã tiếp nhận (STAGED)',
+    label: 'Đã tiếp nhận',
     className: 'border-emerald-200 bg-emerald-50 text-emerald-800',
   },
   BLOCKED: {
-    label: 'Bị chặn (BLOCKED)',
+    label: 'Bị chặn',
     className: 'border-rose-200 bg-rose-50 text-rose-800',
   },
 };
@@ -240,10 +240,6 @@ function DuplicateDeductionsContent({
                     Quy tắc v{view.report.rule_version}
                   </span>
                 </div>
-                <p className="mt-1 text-xs text-slate-600">
-                  Mã bản nhập:{' '}
-                  <span className="font-mono text-slate-800">{view.report.import_id}</span>
-                </p>
               </div>
               <CorrelationId value={view.correlationId} />
             </div>

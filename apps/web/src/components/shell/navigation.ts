@@ -389,6 +389,14 @@ const targets: NavTarget[] = [
     permissions: ['reconciliation:run_review_audit'],
   },
   {
+    id: 'claim-queue',
+    label: 'Danh sách khiếu nại',
+    href: '/claims',
+    group: 'Khiếu nại',
+    icon: FileText,
+    permissions: ['shipment:track_exceptions'],
+  },
+  {
     id: 'claims',
     label: 'Hồ sơ bồi thường',
     href: '/?view=claims',
@@ -635,6 +643,8 @@ export function getNavigation(
       meetsRequirement(t.requires, role, context));
   return targets.filter(
     (t) =>
+      // The case-search shortcut remains available to roles that can only open individual claims.
+      !(t.id === 'claims' && permissions.includes('shipment:track_exceptions')) &&
       // FEAT-ADM-06: only an explicit `false` hides an entry; unknown capabilities show everything.
       !(t.capability && capabilities?.[t.capability] === false) &&
       (t.audience

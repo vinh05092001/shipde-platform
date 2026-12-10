@@ -58,8 +58,8 @@ export class FileIngestError extends Error {
 
 export function validateRawImportId(value: string): string | null {
   const trimmed = value.trim();
-  if (!trimmed) return 'Vui lòng nhập mã tệp nguồn (raw_import_id). Chưa gửi gì.';
-  if (!UUID.test(trimmed)) return 'Mã tệp nguồn phải là UUID hợp lệ. Chưa gửi gì.';
+  if (!trimmed) return 'Vui lòng nhập mã tệp nguồn. Chưa gửi gì.';
+  if (!UUID.test(trimmed)) return 'Mã tệp nguồn không đúng định dạng. Chưa gửi gì.';
   return null;
 }
 

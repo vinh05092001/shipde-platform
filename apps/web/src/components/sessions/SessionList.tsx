@@ -204,8 +204,16 @@ export function RemoteSessions({
             variant="plain"
             kind="all-clear"
             testId="empty-remote-sessions"
-            title="Không có thiết bị đăng nhập nào khác"
-            description="Phiên mới sẽ xuất hiện khi bạn đăng nhập từ thiết bị khác."
+            title={
+              sessions.length
+                ? 'Không có phiên khác đang hoạt động'
+                : 'Không có thiết bị đăng nhập nào khác'
+            }
+            description={
+              sessions.length
+                ? 'Các phiên trước đây vẫn hiển thị bên dưới.'
+                : 'Phiên mới sẽ xuất hiện khi bạn đăng nhập từ thiết bị khác.'
+            }
             action={
               <button type="button" className="btn-secondary" onClick={onRefresh} disabled={busy}>
                 Làm mới

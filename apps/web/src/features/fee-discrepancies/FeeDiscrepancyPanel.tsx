@@ -199,8 +199,8 @@ function FeeDiscrepancyContent({
             role="note"
             className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
           >
-            Kết quả chỉ mang tính nghi ngờ (BR-RATE-01): khoản thu thừa và thu thiếu được cộng tách
-            riêng, không bù trừ lẫn nhau (BR-AUD-01).
+            Kết quả chỉ cho thấy chênh lệch nghi ngờ. Khoản thu thừa và thu thiếu được tính riêng,
+            không bù trừ lẫn nhau.
           </div>
 
           <section

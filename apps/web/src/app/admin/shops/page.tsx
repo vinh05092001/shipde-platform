@@ -361,7 +361,8 @@ export function AdminShopsView({
         fields={[
           {
             id: 'status',
-            kind: 'segments',
+            kind: 'select',
+            chipOnly: true,
             label: 'Trạng thái',
             value: statusFilter === 'all' ? '' : statusFilter,
             options: STATUS_FILTERS.map((s) => ({

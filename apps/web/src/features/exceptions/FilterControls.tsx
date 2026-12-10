@@ -281,7 +281,7 @@ export function FilterControls({
       appliedValue: '',
       kind: 'text',
       label: 'Mã người xử lý',
-      placeholder: 'xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx',
+      placeholder: 'Dán mã người xử lý',
       mono: true,
     });
   fields.push(
@@ -311,7 +311,7 @@ export function FilterControls({
       allLabel: 'Tất cả kho',
       options: [
         ...(unknown
-          ? [{ value: filters.warehouse_id!, label: `Kho ${filters.warehouse_id!.slice(0, 8)}` }]
+          ? [{ value: filters.warehouse_id!, label: 'Kho không có trong danh sách' }]
           : []),
         ...warehouses.map((w) => ({ value: w.id, label: w.name })),
       ],
@@ -320,7 +320,7 @@ export function FilterControls({
   } else {
     fields.push({
       ...field('warehouse_id'),
-      appliedValue: filters.warehouse_id?.slice(0, 8) ?? '',
+      appliedValue: filters.warehouse_id ? 'Kho đã chọn' : '',
       kind: 'text',
       label: 'Mã kho',
       placeholder: 'Để trống để xem mọi kho',

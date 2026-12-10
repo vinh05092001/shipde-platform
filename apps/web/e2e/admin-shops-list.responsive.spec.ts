@@ -121,9 +121,10 @@ for (const viewport of [
     await expect(page).toHaveURL(listPath);
     await expect(rows(page)).toHaveCount(2);
 
-    const activeStatus = page.getByRole('radio', { name: /Hoạt động/ });
+    const activeStatus = tile(page, /Hoạt động/);
+    await expect(page.getByRole('radio', { name: /Hoạt động/ })).toHaveCount(0);
     await activeStatus.click();
-    await expect(activeStatus).toBeChecked();
+    await expect(activeStatus).toHaveAttribute('aria-pressed', 'true');
     await expect(rows(page)).toHaveCount(1);
     await expect(rows(page).first()).toContainText('Cửa hàng mới');
     await page.getByRole('button', { name: 'Bỏ lọc Trạng thái: Hoạt động' }).click();
