@@ -1,4 +1,5 @@
 import * as assert from 'node:assert';
+import { GET as settingsShortcut } from '@/app/settings/route';
 import { connectAccount, listAccounts, newIdempotencyKey } from '@/features/carriers/accounts/api';
 import {
   EMPTY_DRAFT,
@@ -213,6 +214,20 @@ async function main() {
     phase: 'ready',
     accounts: [],
   });
+  for (const [search, target] of [
+    [{ section: 'integrations' }, '/settings/carriers'],
+    [
+      { section: 'integrations', tab: 'catalog', carrier: 'GHN' },
+      '/settings/carriers?tab=catalog&carrier=GHN',
+    ],
+  ] as const) {
+    const response = settingsShortcut(
+      new Request(`https://shop.test/settings?${new URLSearchParams(search)}`)
+    );
+    assert.equal(response.status, 307);
+    assert.equal(response.headers.get('Location'), target);
+  }
+  assert.equal(settingsShortcut(new Request('https://shop.test/settings')).status, 404);
   console.log('carrier-accounts.test: all assertions passed');
 }
 
