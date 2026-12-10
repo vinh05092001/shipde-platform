@@ -38,7 +38,7 @@ function DialogOverlay({
 /**
  * Controlled dialogs often open without a Radix Trigger (`open` state set by a row button), and
  * then Radix has nowhere to return focus on close. Remember the element focused when the dialog
- * opened and return focus there, as the native <dialog> sheet did before.
+ * opened and return focus there.
  */
 /** Last element focused outside any dialog: the opener when a dialog's content autofocuses a field. */
 let lastFocusOutsideDialog: HTMLElement | null = null;
@@ -154,6 +154,34 @@ function DialogHeader({ className, ...props }: React.ComponentProps<'div'>) {
   );
 }
 
+/** A confirmation stays open on backdrop clicks and while its command is pending. */
+function DecisionDialog({
+  open = true,
+  busy = false,
+  onCancel,
+  children,
+  ...props
+}: {
+  open?: boolean;
+  busy?: boolean;
+  onCancel: () => void;
+  children: React.ReactNode;
+  'data-testid'?: string;
+}) {
+  return (
+    <Dialog open={open} onOpenChange={(next) => !next && !busy && onCancel()}>
+      <DialogContent
+        {...props}
+        showCloseButton={false}
+        onInteractOutside={(event) => event.preventDefault()}
+        className="overflow-y-auto overscroll-contain"
+      >
+        {children}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function DialogBody({ className, ...props }: React.ComponentProps<'div'>) {
   return (
     <div
@@ -201,6 +229,7 @@ function DialogDescription({
 }
 
 export {
+  DecisionDialog,
   Dialog,
   DialogBody,
   DialogClose,
