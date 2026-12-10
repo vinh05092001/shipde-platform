@@ -69,6 +69,8 @@ export interface WorkboxPage {
   page: number;
   evaluatedAt: string;
   correlationId: string;
+  /** D27: owner display names by lowercase user id (`meta.assignee_names`); may be empty. */
+  assigneeNames: Record<string, string>;
 }
 
 /** A v4 UUID for support when neither body nor header carries one (randomUUID needs HTTPS). */
@@ -189,11 +191,30 @@ export function decodeWorkbox(
       items.push({ ...row, version });
     }
   }
+  const assigneeNames = decodeNames(meta.assignee_names);
+  if (!assigneeNames) return null;
   return {
     items,
+    assigneeNames,
     evaluatedAt: meta.evaluated_at,
     correlationId: meta.correlation_id,
   };
+}
+
+/**
+ * D27: `meta.assignee_names` as published: absent (older producers) is no names; present, it is a
+ * map of uuid keys to 1–255 character names, anything else refuses the whole page.
+ */
+function decodeNames(v: unknown): Record<string, string> | null {
+  if (v === undefined) return {};
+  if (!isRecord(v)) return null;
+  const names: Record<string, string> = {};
+  for (const [id, name] of Object.entries(v)) {
+    if (!isUuid(id) || typeof name !== 'string' || name.length < 1 || name.length > 255)
+      return null;
+    names[id.toLowerCase()] = name;
+  }
+  return names;
 }
 
 /** Decided from the status line alone, before the body is read. */

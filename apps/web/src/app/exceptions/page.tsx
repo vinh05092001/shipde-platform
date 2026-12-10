@@ -28,8 +28,7 @@ export default function ExceptionsPage() {
       <header>
         <h1 className="text-2xl font-bold">Hộp việc ngoại lệ giao hàng</h1>
         <p className="mt-1 text-sm text-(--text-secondary)">
-          Đơn đang gặp sự cố khi giao. Việc gấp nhất nằm trên cùng: sắp hết hạn trước, rồi đơn có
-          nhiều tiền thu hộ hơn. Bấm vào một ô tóm tắt hoặc chọn tab để xem nhanh nhóm việc.
+          Đơn giao gặp sự cố cần xử lý. Hạn gần nhất ở trên cùng.
         </p>
       </header>
       {ended?.stale ? (

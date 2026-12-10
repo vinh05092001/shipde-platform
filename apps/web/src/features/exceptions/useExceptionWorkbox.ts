@@ -6,6 +6,7 @@ import type { WorkboxError, WorkboxFilters, WorkboxPage } from './exceptions-api
 import { readWorkboxQuery, writeWorkboxSearch } from './filter-query';
 import type { Lookup } from './session-end';
 import { type WorkboxSummary, sendSummary } from './summary-api';
+import { type Assignee, fetchAssignees } from './people-api';
 import { type WarehouseOption, fetchWarehouseOptions } from '@/features/shipment-list/api';
 import { type DenialHandlers, type Locked, checkAccess, nextLock, sendList } from './status-line';
 
@@ -46,6 +47,7 @@ export function useExceptionWorkbox(
     data: WorkboxSummary | null;
   } | null>(null);
   const [warehouses, setWarehouses] = useState<WarehouseOption[] | null>(null);
+  const [assignees, setAssignees] = useState<Assignee[] | null>(null);
   const sessionInvalid = useRef(onSessionInvalid);
   useEffect(() => {
     sessionInvalid.current = onSessionInvalid;
@@ -118,6 +120,9 @@ export function useExceptionWorkbox(
     void fetchWarehouseOptions(token).then((options) => {
       if (!stale) setWarehouses(options);
     });
+    void fetchAssignees(token).then((people) => {
+      if (!stale) setAssignees(people);
+    });
     return () => {
       stale = true;
     };
@@ -154,6 +159,8 @@ export function useExceptionWorkbox(
     /** Counts for the applied filters; `undefined` while loading, `null` when unavailable. */
     summary: summary?.filters === query.filters ? summary.data : undefined,
     warehouses,
+    /** D27: the shop's possible owners, or null when the list could not be read. */
+    assignees,
     loading: access === null || (access === 'allowed' && current === null),
     data: current?.page ?? null,
     error: current?.error ?? null,

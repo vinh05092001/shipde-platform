@@ -110,6 +110,50 @@ export function formatDueIn(deadlineAt: string, evaluatedAt: string): string {
   return left > 0 ? `Còn ${span(left)}` : `Quá hạn ${span(-left)}`;
 }
 
+/** The same time left, short for a table cell: "trễ 1g", "còn 45ph", "còn 2n 1g". */
+export function formatDueShort(deadlineAt: string, evaluatedAt: string): string {
+  const [deadline, evaluated] = [parseTimestamp(deadlineAt), parseTimestamp(evaluatedAt)];
+  if (deadline === null || evaluated === null) return '—';
+  const left = wholeMinutesBetween(evaluated, deadline);
+  const minutes = Math.abs(left);
+  let span = `${minutes}ph`;
+  if (minutes >= 60) {
+    const hours = Math.floor(minutes / 60);
+    span = hours < 24 ? `${hours}g` : `${Math.floor(hours / 24)}n ${hours % 24}g`;
+  }
+  return left > 0 ? `còn ${span}` : `trễ ${span}`;
+}
+
+/** Short carrier mark for the chip beside a waybill; the full name goes in its tooltip. */
+export const CARRIER_SHORT: Record<ExceptionWorkItem['carrier_code'], string> = {
+  GHN: 'GHN',
+  GHTK: 'GHTK',
+  VIETTEL_POST: 'VTP',
+  JT: 'J&T',
+};
+
+/** Short type labels for a table cell, lower case after the icon. */
+export const TYPE_SHORT: Record<ExceptionWorkItem['exception_type'], string> = {
+  PICKUP_DELAY: 'Chậm lấy hàng',
+  STUCK_IN_TRANSIT: 'Kẹt vận chuyển',
+  DELIVERY_FAIL: 'Giao thất bại',
+  STATUS_MISMATCH: 'Lệch trạng thái',
+};
+
+/** Case state pill tone: working (info), waiting on a redelivery (warn), done (ok / risk). */
+export const STATUS_TONE: Record<ExceptionWorkItem['status'], string> = {
+  OPEN: 'badge-info',
+  ASSIGNED: 'badge-info',
+  CONTACTING: 'badge-info',
+  WAITING_CUSTOMER: 'badge-warn',
+  REATTEMPT_REQUESTED: 'badge-warn',
+  WAITING_REATTEMPT: 'badge-warn',
+  RESCUED: 'badge-ok',
+  RETURNING: 'badge-risk',
+  RETURNED: 'badge-risk',
+  UNRESOLVED: 'badge-risk',
+};
+
 type Item = ExceptionWorkItem;
 /** The closed value sets, taken from the label tables so each value has exactly one label. */
 export const TYPES = Object.keys(TYPE_LABEL) as Item['exception_type'][];

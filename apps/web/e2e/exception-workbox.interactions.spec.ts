@@ -51,7 +51,9 @@ test('lists open cases by urgency with COD, age and owner; filters and pages', a
   await expect(second).toContainText('Sắp đến hạn');
   await expect(second).toContainText('Viettel Post');
   await expect(second).toContainText('0 ₫');
-  await expect(second).toContainText('22222222-2222-4222-8222-222222222222');
+  // D27: a colleague shows by name, never by id.
+  await expect(second).toContainText('Lan Kho');
+  await expect(second).not.toContainText('22222222-2222');
   await expect(page.getByText(SECRET)).toHaveCount(0);
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   expect(seen[0].searchParams.toString()).toBe('page=1&page_size=50');
@@ -60,10 +62,24 @@ test('lists open cases by urgency with COD, age and owner; filters and pages', a
     'href',
     `/exceptions/${item(1).id}/assignment`
   );
-  await expect(first.getByRole('link', { name: 'Giao lại GHN000000001' })).toHaveAttribute(
+  // One primary action by state; the others sit in an accessible row menu.
+  await expect(first.getByRole('link', { name: 'Giao lại GHN000000001' })).toHaveCount(0);
+  const menuButton = first.getByRole('button', { name: 'Thao tác khác cho GHN000000001' });
+  await menuButton.click();
+  const menu = page.getByRole('menu', { name: 'Thao tác khác cho GHN000000001' });
+  await expect(menu.getByRole('menuitem')).toHaveText(['Giao lại', 'Hành trình']);
+  await expect(menu.getByRole('menuitem', { name: 'Giao lại' })).toBeFocused();
+  await expect(menu.getByRole('menuitem', { name: 'Giao lại' })).toHaveAttribute(
     'href',
     `/exceptions/${item(1).id}/redelivery`
   );
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await page.keyboard.press('ArrowDown');
+  await expect(menu.getByRole('menuitem', { name: 'Hành trình' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  await expect(menuButton).toBeFocused();
+  await expect(second.getByRole('link', { name: 'Giao lại GHN000000002' })).toBeVisible();
   // One page and no more: no paging controls at all.
   await expect(page.getByRole('navigation', { name: 'Phân trang' })).toHaveCount(0);
 

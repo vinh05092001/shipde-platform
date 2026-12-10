@@ -179,6 +179,18 @@ async function openExceptions(page: Page, baseURL: string, opts: SetupOptions = 
       if (path === '/api/v1/exceptions/summary') {
         return route.fulfill({ headers, json: SUMMARY });
       }
+      if (path === '/api/v1/exceptions/assignees') {
+        return route.fulfill({
+          headers,
+          json: {
+            data: [
+              { id: ME_BODY.data.id, display_name: ME_BODY.data.full_name },
+              { id: OTHER_OWNER_ID, display_name: 'Nguyễn Thị Lan' },
+            ],
+            meta: { correlation_id: 'corr-exc02-assignees' },
+          },
+        });
+      }
       if (path === '/api/v1/warehouses') {
         return route.fulfill({
           headers,

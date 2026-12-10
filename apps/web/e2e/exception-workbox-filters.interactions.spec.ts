@@ -102,7 +102,8 @@ test('carrier, due card, owner and ranges are sent as D12 filters; chips remove 
   await expect
     .poll(last)
     .toBe(`page=1&page_size=50&carrier_code=GHN&assigned_to=${SELF}&due_state=OVERDUE`);
-  await expect(row).toContainText(SELF);
+  await expect(row).toContainText('Tôi');
+  await expect(row).not.toContainText(SELF);
 
   await more(page).focus();
   await page.keyboard.press('Enter');

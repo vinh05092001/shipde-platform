@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { AlarmClock, Clock, UserX, Wallet, type LucideIcon } from 'lucide-react';
+import { AlarmClock, Check, Clock, UserX, Wallet, type LucideIcon } from 'lucide-react';
 import type { WorkboxFilters } from './exceptions-api';
 import { UNASSIGNED } from './filter-query';
 import { formatCod } from './labels';
@@ -9,11 +9,21 @@ import type { WorkboxSummary } from './summary-api';
 
 type Tone = 'risk' | 'warn' | 'neutral' | 'info';
 
-const TONE: Record<Tone, { border: string; icon: string }> = {
-  risk: { border: 'border-(--status-risk-border)', icon: 'text-(--status-risk-text)' },
-  warn: { border: 'border-(--status-warn-border)', icon: 'text-(--status-warn-text)' },
-  info: { border: 'border-(--primary-border)', icon: 'text-(--primary)' },
-  neutral: { border: 'border-(--border-subtle)', icon: 'text-(--text-secondary)' },
+/** The semantic left tone bar and icon chip, as the dashboard StatTile uses them. */
+const TONE: Record<Tone, { bar: string; icon: string }> = {
+  risk: {
+    bar: 'border-l-(--status-risk-border)',
+    icon: 'bg-(--status-risk-bg) text-(--status-risk-text)',
+  },
+  warn: {
+    bar: 'border-l-(--status-warn-border)',
+    icon: 'bg-(--status-warn-bg) text-(--status-warn-text)',
+  },
+  info: {
+    bar: 'border-l-(--status-info-border)',
+    icon: 'bg-(--status-info-bg) text-(--status-info-text)',
+  },
+  neutral: { bar: 'border-l-(--border-subtle)', icon: 'bg-(--bg-subtle) text-(--text-secondary)' },
 };
 
 export interface SummaryCard {
@@ -23,6 +33,8 @@ export interface SummaryCard {
   icon: LucideIcon;
   tone: Tone;
   value: (summary: WorkboxSummary) => string;
+  /** The figure behind the value; a card at 0 shows the neutral tone. */
+  count: (summary: WorkboxSummary) => number;
   /** Whether the card's filter is the one in force. */
   active: (filters: WorkboxFilters) => boolean;
   /** The filters after a click: the card's filter on, or off when it was already on. */
@@ -50,6 +62,7 @@ export const SUMMARY_CARDS: SummaryCard[] = [
     icon: AlarmClock,
     tone: 'risk',
     value: (s) => count(s.due_states.OVERDUE),
+    count: (s) => s.due_states.OVERDUE,
     active: (f) => f.due_state === 'OVERDUE',
     toggle: (f) =>
       f.due_state === 'OVERDUE' ? without(f, 'due_state') : openWith(f, { due_state: 'OVERDUE' }),
@@ -61,6 +74,7 @@ export const SUMMARY_CARDS: SummaryCard[] = [
     icon: Clock,
     tone: 'warn',
     value: (s) => count(s.due_states.DUE_SOON),
+    count: (s) => s.due_states.DUE_SOON,
     active: (f) => f.due_state === 'DUE_SOON',
     toggle: (f) =>
       f.due_state === 'DUE_SOON' ? without(f, 'due_state') : openWith(f, { due_state: 'DUE_SOON' }),
@@ -70,8 +84,9 @@ export const SUMMARY_CARDS: SummaryCard[] = [
     label: 'Chưa có người xử lý',
     hint: 'Chưa ai nhận việc',
     icon: UserX,
-    tone: 'neutral',
+    tone: 'warn',
     value: (s) => count(s.unassigned),
+    count: (s) => s.unassigned,
     active: (f) => f.assigned_to === UNASSIGNED,
     toggle: (f) =>
       f.assigned_to === UNASSIGNED
@@ -85,6 +100,7 @@ export const SUMMARY_CARDS: SummaryCard[] = [
     icon: Wallet,
     tone: 'info',
     value: (s) => formatCod(s.open_cod_total),
+    count: (s) => s.open_cod_total,
     // The card lists the cases that hold COD: at least 1 ₫.
     active: (f) => f.cod_min === 1 && f.cod_max === undefined,
     toggle: (f) =>
@@ -113,7 +129,7 @@ export function SummaryCards({
       <ul className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {SUMMARY_CARDS.map((card) => {
           const pressed = card.active(filters);
-          const tone = TONE[card.tone];
+          const tone = TONE[summary && card.count(summary) > 0 ? card.tone : 'neutral'];
           const Icon = card.icon;
           const value = summary ? card.value(summary) : '—';
           return (
@@ -124,11 +140,16 @@ export function SummaryCards({
                 aria-pressed={pressed}
                 aria-busy={summary === undefined || undefined}
                 onClick={() => onChange(card.toggle(filters))}
-                className={`flex h-full w-full flex-col gap-1 rounded-xl border bg-(--bg-card) p-3 text-left transition-colors hover:bg-(--bg-subtle) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--border-focus) sm:p-4 ${tone.border} ${pressed ? 'border-2 bg-(--bg-subtle)' : ''}`}
+                className={`flex h-full w-full flex-col gap-1 rounded-xl border border-l-4 bg-(--bg-card) p-3 text-left shadow-sm transition hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--border-focus) sm:p-4 ${tone.bar} ${pressed ? 'border-(--primary) ring-2 ring-(--primary)' : 'border-(--border-subtle)'}`}
               >
                 <span className="flex items-center justify-between gap-2 text-sm font-semibold text-(--text-secondary)">
                   {card.label}
-                  <Icon aria-hidden="true" className={`h-4 w-4 shrink-0 ${tone.icon}`} />
+                  <span
+                    aria-hidden="true"
+                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${tone.icon}`}
+                  >
+                    <Icon className="h-4 w-4" />
+                  </span>
                 </span>
                 <span
                   className="text-xl font-bold tabular-nums text-(--text-primary) sm:text-2xl"
@@ -138,7 +159,10 @@ export function SummaryCards({
                 </span>
                 <span className="text-xs text-(--text-secondary) max-sm:hidden">{card.hint}</span>
                 {pressed && (
-                  <span className="text-xs font-semibold text-(--primary)">Đang lọc</span>
+                  <span className="inline-flex w-fit items-center gap-1 rounded-full bg-(--primary-subtle) px-2 py-0.5 text-xs font-semibold text-(--primary)">
+                    <Check aria-hidden="true" className="h-3 w-3" />
+                    Đang lọc · bấm để bỏ
+                  </span>
                 )}
               </button>
             </li>

@@ -11,6 +11,8 @@ export interface FilterChip {
 
 export interface ChipContext {
   userId: string | null;
+  /** D27: an owner's display name, when the page or the picker list names them. */
+  ownerName?: (id: string) => string | null;
   /** Warehouse names by lowercase id, when the warehouse list could be read. */
   warehouseName: (id: string) => string | null;
 }
@@ -44,7 +46,7 @@ export function activeChips(filters: WorkboxFilters, ctx: ChipContext): FilterCh
   const owner = filters.assigned_to;
   if (owner === UNASSIGNED) add('assigned_to', 'Chưa có người xử lý');
   else if (owner && owner === ctx.userId) add('assigned_to', 'Tôi phụ trách');
-  else if (owner) add('assigned_to', `Người xử lý: ${owner.slice(0, 8)}`);
+  else if (owner) add('assigned_to', `Người xử lý: ${ctx.ownerName?.(owner) ?? 'Nhân viên khác'}`);
   if (filters.due_state) add('due_state', `Mức gấp: ${DUE_BADGE[filters.due_state].label}`);
   if (filters.warehouse_id) {
     const name = ctx.warehouseName(filters.warehouse_id);

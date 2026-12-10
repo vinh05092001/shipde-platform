@@ -68,6 +68,18 @@ export const summary = (over: Record<string, unknown> = {}) => ({
     meta: { correlation_id: 'corr-summary', evaluated_at: '2026-12-03T03:00:00Z' },
   },
 });
+/** A colleague the default owner picker names (D27). */
+export const COLLEAGUE = '22222222-2222-4222-8222-222222222222';
+/** On-contract ExceptionAssigneesResponse (Slice A3, D27). */
+export const assignees = () => ({
+  json: {
+    data: [
+      { id: ME_BODY.data.id, display_name: 'CSKH' },
+      { id: COLLEAGUE, display_name: 'Lan Kho' },
+    ],
+    meta: { correlation_id: 'corr-assignees' },
+  },
+});
 /** On-contract /roles (RolesResponse): the access check decodes every field (review round 9). */
 export const roles = (codes: string[]) => ({ json: rolesBody(codes) });
 
@@ -179,6 +191,8 @@ interface Stubs {
   /** GET /exceptions/summary (Slice B4); every query is pushed to `summarySeen`. */
   summary?: (url: URL) => Reply | Promise<Reply>;
   summarySeen?: URL[];
+  /** GET /exceptions/assignees for the owner picker (D27); default: the signed-in user and Lan. */
+  assignees?: () => Reply;
   /** GET /warehouses for the warehouse filter; the default shop has none. */
   warehouses?: () => Reply;
 }
@@ -221,6 +235,10 @@ export async function serve(page: Page, stubs: Stubs, shell = false) {
     stubs.summarySeen?.push(url);
     const reply = stubs.summary ? await stubs.summary(url) : summary();
     if (reply) await route.fulfill(reply);
+  });
+  await page.route(`${ORIGIN}/api/v1/exceptions/assignees`, (route) => {
+    auth(route);
+    return route.fulfill(stubs.assignees?.() ?? assignees());
   });
   await page.route(`${ORIGIN}/api/v1/warehouses*`, (route) => {
     auth(route);

@@ -4,6 +4,7 @@ import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'reac
 import { ChevronDown, Search, SlidersHorizontal, X } from 'lucide-react';
 import type { WarehouseOption } from '@/features/shipment-list/api';
 import type { WorkboxFilters } from './exceptions-api';
+import type { Assignee } from './people-api';
 import { activeChips, clearFilters, removeChip } from './filter-chips';
 import {
   RANGE_KEYS,
@@ -103,6 +104,8 @@ export function FilterControls({
   filters,
   userId,
   warehouses,
+  assignees = null,
+  ownerName = () => null,
   onChange,
   focusAfterClear,
 }: {
@@ -110,6 +113,9 @@ export function FilterControls({
   userId: string | null;
   /** The shop's warehouses, or null when they could not be read (a warehouse id is typed). */
   warehouses: WarehouseOption[] | null;
+  /** D27: the shop's possible owners for the picker, or null (an owner id is then typed). */
+  assignees?: Assignee[] | null;
+  ownerName?: (id: string) => string | null;
   onChange: (filters: WorkboxFilters) => void;
   focusAfterClear: boolean;
 }) {
@@ -251,7 +257,10 @@ export function FilterControls({
     run();
   };
 
-  const ownerValue = ownerMode
+  // D27: with the picker list, colleagues are picked by name; without it, an id is typed.
+  const picker = assignees !== null;
+  const typedOwner = ownerMode && !picker;
+  const ownerValue = typedOwner
     ? 'OTHER'
     : filters.assigned_to === undefined
       ? ''
@@ -259,20 +268,32 @@ export function FilterControls({
         ? UNASSIGNED
         : filters.assigned_to === userId
           ? 'SELF'
-          : 'OTHER';
+          : picker
+            ? filters.assigned_to
+            : 'OTHER';
   const owners: Item[] = [{ value: UNASSIGNED, name: 'Chưa có người xử lý' }];
   if (userId) owners.push({ value: 'SELF', name: 'Tôi phụ trách' });
-  owners.push({ value: 'OTHER', name: 'Người xử lý khác (nhập mã)' });
+  if (picker) {
+    const others = assignees.filter((person) => person.id !== userId);
+    for (const person of others) owners.push({ value: person.id, name: person.name });
+    const current = filters.assigned_to;
+    if (otherOwner && current && !others.some((person) => person.id === current))
+      owners.push({ value: current, name: ownerName(current) ?? 'Nhân viên khác' });
+  } else owners.push({ value: 'OTHER', name: 'Người xử lý khác (nhập mã)' });
   const pickOwner = (value: string) => {
     setOwnerInvalid(false);
-    if (value === 'OTHER') return setOwnerMode(true);
+    if (value === 'OTHER' && !picker) return setOwnerMode(true);
     setOwnerMode(false);
     setOwnerDraft('');
     set('assigned_to', value === 'SELF' ? (userId ?? '') : value);
   };
 
   const names = new Map((warehouses ?? []).map((w) => [w.id, w.name]));
-  const chips = activeChips(filters, { userId, warehouseName: (id) => names.get(id) ?? null });
+  const chips = activeChips(filters, {
+    userId,
+    ownerName,
+    warehouseName: (id) => names.get(id) ?? null,
+  });
   const searchId = `${ids}-q`;
   const searchHint =
     searchState === 'SHORT'
@@ -349,7 +370,7 @@ export function FilterControls({
         </button>
       </div>
 
-      {ownerMode && (
+      {typedOwner && (
         <div className={`${LABEL} sm:max-w-md`}>
           <label htmlFor={`${ids}-owner`}>Mã người xử lý</label>
           <input

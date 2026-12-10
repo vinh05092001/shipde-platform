@@ -11,7 +11,9 @@ import {
   workboxParams,
   writeWorkboxSearch,
 } from '@/features/exceptions/filter-query';
-import { formatDueIn } from '@/features/exceptions/labels';
+import { formatDueIn, formatDueShort } from '@/features/exceptions/labels';
+import { decodeAssignees } from '@/features/exceptions/people-api';
+import { actionsFor } from '@/features/exceptions/WorkboxRow';
 import { activeGroup, withGroup } from '@/features/exceptions/StatusTabs';
 import { decodeSummary } from '@/features/exceptions/summary-api';
 import { SUMMARY_CARDS } from '@/features/exceptions/SummaryCards';
@@ -202,7 +204,12 @@ test('AC-EXC-02-21: chips name each applied filter and remove it; "Xóa lọc" k
     { ...NONE, assigned_to: '22222222-2222-4222-8222-222222222222' },
     { userId: SELF, warehouseName: () => null }
   );
-  assert.equal(other[0].label, 'Người xử lý: 22222222');
+  assert.equal(other[0].label, 'Người xử lý: Nhân viên khác');
+  const named = activeChips(
+    { ...NONE, assigned_to: '22222222-2222-4222-8222-222222222222' },
+    { userId: SELF, ownerName: () => 'Lan Kho', warehouseName: () => null }
+  );
+  assert.equal(named[0].label, 'Người xử lý: Lan Kho');
   assert.equal(
     activeChips(
       { ...NONE, assigned_to: UNASSIGNED, warehouse_id: WH },
@@ -244,4 +251,57 @@ test('AC-EXC-02-21: time to the deadline is read at the server clock', () => {
   assert.equal(formatDueIn('2026-12-10T07:00:00Z', now), 'Quá hạn 2 giờ');
   assert.equal(formatDueIn('2026-12-10T09:00:00Z', now), 'Quá hạn 0 phút');
   assert.equal(formatDueIn('not a time', now), '—');
+});
+
+test('AC-EXC-02-23: owner names are decoded strictly and never replaced by an id', () => {
+  const named = decodeWorkbox(
+    {
+      ...page([item()]),
+      meta: { ...page([]).meta, assignee_names: { [SELF.toUpperCase()]: 'Lan' } },
+    },
+    1,
+    NONE
+  );
+  assert.deepEqual(named?.assigneeNames, { [SELF.toLowerCase()]: 'Lan' });
+  assert.deepEqual(decodeWorkbox(page([item()]), 1, NONE)?.assigneeNames, {});
+  for (const bad of [{ x: 'Lan' }, { [SELF]: '' }, { [SELF]: 7 }, ['Lan'], 'Lan'])
+    assert.equal(
+      decodeWorkbox(
+        { ...page([item()]), meta: { ...page([]).meta, assignee_names: bad } },
+        1,
+        NONE
+      ),
+      null
+    );
+  assert.deepEqual(
+    decodeAssignees({ data: [{ id: SELF.toUpperCase(), display_name: 'Lan' }], meta: {} }),
+    [{ id: SELF.toLowerCase(), name: 'Lan' }]
+  );
+  for (const bad of [
+    { data: [{ id: SELF, display_name: 'Lan', email: 'a@b' }] },
+    { data: [{ id: 'u1', display_name: 'Lan' }] },
+    { data: [{ id: SELF, display_name: '' }] },
+    { data: 'x' },
+    null,
+  ])
+    assert.equal(decodeAssignees(bad), null);
+});
+
+test('AC-EXC-02-23: one primary row action by state, the rest in the menu; short due text', () => {
+  const ids = (it: ReturnType<typeof item>) => {
+    const { primary, more } = actionsFor(it as never);
+    return [primary.id, ...more.map((a) => a.id)];
+  };
+  assert.deepEqual(ids(item()), ['assign', 'redeliver', 'track']);
+  assert.deepEqual(ids(item({ assigned_to: SELF })), ['redeliver', 'assign', 'track']);
+  assert.deepEqual(ids(item({ status: 'RESCUED', assigned_to: SELF })), [
+    'track',
+    'assign',
+    'redeliver',
+  ]);
+  const now = '2026-12-10T09:00:00Z';
+  assert.equal(formatDueShort('2026-12-10T07:00:00Z', now), 'trễ 2g');
+  assert.equal(formatDueShort('2026-12-10T09:45:00Z', now), 'còn 45ph');
+  assert.equal(formatDueShort('2026-12-12T10:00:00Z', now), 'còn 2n 1g');
+  assert.equal(formatDueShort('bad', now), '—');
 });
