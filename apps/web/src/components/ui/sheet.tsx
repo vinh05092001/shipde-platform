@@ -17,13 +17,6 @@ import { DialogCloseButton, useReturnFocus } from '@/components/ui/dialog';
  * - The shadcn parts (`SheetRoot`, `SheetContent side=…`, header, footer…) build new side panels.
  */
 
-/** Entry motion per legacy variant; the geometry lives in shadcn-theme.css (.sheet-dialog). */
-const legacySheetMotion = {
-  sheet: 'max-sm:data-[state=open]:slide-in-from-bottom-8 sm:data-[state=open]:zoom-in-95',
-  drawer: 'data-[state=open]:slide-in-from-left data-[state=closed]:slide-out-to-left',
-  command: 'data-[state=open]:zoom-in-95',
-} as const;
-
 function Sheet({
   open,
   onOpenChange,
@@ -48,12 +41,7 @@ function Sheet({
           data-variant={variant}
           aria-describedby={undefined}
           {...returnFocus}
-          className={cn(
-            'shell-modal outline-hidden',
-            'sheet-dialog',
-            'data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0',
-            legacySheetMotion[variant]
-          )}
+          className="shell-modal sheet-dialog outline-hidden"
         >
           <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border py-2 pr-2 pl-5">
             <SheetPrimitive.Title className="console-card-title leading-snug">
@@ -89,26 +77,21 @@ function SheetOverlay({
   return (
     <SheetPrimitive.Overlay
       data-slot="sheet-overlay"
-      className={cn(
-        'fixed inset-0 z-50 bg-overlay data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0',
-        className
-      )}
+      className={cn('fixed inset-0 z-50 bg-overlay', className)}
       {...props}
     />
   );
 }
 
 const sheetContentVariants = cva(
-  'fixed z-50 flex flex-col bg-card text-card-foreground shadow-popover outline-hidden data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:duration-300 data-[state=closed]:duration-200',
+  'fixed z-50 flex flex-col bg-card text-card-foreground shadow-popover outline-hidden',
   {
     variants: {
       side: {
-        right:
-          'inset-y-0 right-0 h-full w-3/4 border-l border-border data-[state=open]:slide-in-from-right data-[state=closed]:slide-out-to-right sm:max-w-sm',
-        left: 'inset-y-0 left-0 h-full w-3/4 border-r border-border data-[state=open]:slide-in-from-left data-[state=closed]:slide-out-to-left sm:max-w-sm',
-        top: 'inset-x-0 top-0 h-auto border-b border-border data-[state=open]:slide-in-from-top data-[state=closed]:slide-out-to-top',
-        bottom:
-          'inset-x-0 bottom-0 h-auto max-h-dvh rounded-t-2xl border-t border-border data-[state=open]:slide-in-from-bottom data-[state=closed]:slide-out-to-bottom',
+        right: 'inset-y-0 right-0 h-full w-3/4 border-l border-border sm:max-w-sm',
+        left: 'inset-y-0 left-0 h-full w-3/4 border-r border-border sm:max-w-sm',
+        top: 'inset-x-0 top-0 h-auto border-b border-border',
+        bottom: 'inset-x-0 bottom-0 h-auto max-h-dvh rounded-t-2xl border-t border-border',
       },
     },
     defaultVariants: { side: 'right' },

@@ -29,11 +29,7 @@ function DialogOverlay({
   return (
     <DialogPrimitive.Overlay
       data-slot="dialog-overlay"
-      className={cn(
-        'fixed inset-0 z-50 bg-overlay',
-        'data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0',
-        className
-      )}
+      className={cn('fixed inset-0 z-50 bg-overlay', className)}
       {...props}
     />
   );
@@ -44,6 +40,20 @@ function DialogOverlay({
  * then Radix has nowhere to return focus on close. Remember the element focused when the dialog
  * opened and return focus there, as the native <dialog> sheet did before.
  */
+/** Last element focused outside any dialog: the opener when a dialog's content autofocuses a field. */
+let lastFocusOutsideDialog: HTMLElement | null = null;
+if (typeof document !== 'undefined') {
+  document.addEventListener(
+    'focusin',
+    (event) => {
+      const target = event.target;
+      if (target instanceof HTMLElement && !target.closest('[role="dialog"]'))
+        lastFocusOutsideDialog = target;
+    },
+    true
+  );
+}
+
 function useReturnFocus({
   onOpenAutoFocus,
   onCloseAutoFocus,
@@ -55,13 +65,20 @@ function useReturnFocus({
   return {
     onOpenAutoFocus: (event: Event) => {
       const active = document.activeElement;
-      opener.current = active instanceof HTMLElement && active !== document.body ? active : null;
+      opener.current =
+        active instanceof HTMLElement &&
+        active !== document.body &&
+        !active.closest('[role="dialog"]')
+          ? active
+          : lastFocusOutsideDialog;
       onOpenAutoFocus?.(event);
     },
     onCloseAutoFocus: (event: Event) => {
       onCloseAutoFocus?.(event);
       if (event.defaultPrevented) return;
-      const target = opener.current;
+      // Radix skips onOpenAutoFocus when the content focused a field itself (autoFocus); then the
+      // last element focused outside any dialog is the opener.
+      const target = opener.current ?? lastFocusOutsideDialog;
       if (target?.isConnected) {
         event.preventDefault();
         target.focus();
@@ -112,7 +129,6 @@ function DialogContent({
         {...returnFocus}
         className={cn(
           'fixed top-1/2 left-1/2 z-50 flex -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border border-border bg-card text-card-foreground shadow-popover outline-hidden',
-          'data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95',
           'dialog-content',
           className
         )}

@@ -3,8 +3,6 @@
    names; every one of them points at an existing Ship Dễ token from globals.css, so this file
    adds no colour of its own. Change a colour in the token block and the primitives follow.
    ============================================================================ */
-@import 'tw-animate-css';
-
 :root {
   --background: var(--bg-app);
   --foreground: var(--text-primary);
@@ -282,4 +280,59 @@
   width: min(288px, calc(100vw - 40px));
   height: 100dvh;
   border-width: 0 1px 0 0;
+}
+
+/* Motion for the Radix primitives, keyed on their data-slot and data-state so no utility class
+   (and none of the older animate-in classes in screens) is activated globally. Enter only: Radix
+   unmounts on close without waiting. The motion tokens drop to 0ms under reduced motion. */
+@keyframes shipde-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes shipde-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+@keyframes shipde-rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+}
+@keyframes shipde-drawer-in {
+  from {
+    transform: translateX(-100%);
+  }
+}
+:is([data-slot='dialog-overlay'], [data-slot='sheet-overlay'])[data-state='open'] {
+  animation: shipde-fade-in var(--motion-base) var(--ease-out);
+}
+:is(
+  [data-slot='dialog-content'],
+  [data-slot='popover-content'],
+  [data-slot='dropdown-menu-content'],
+  [data-slot='dropdown-menu-sub-content'],
+  [data-slot='select-content'],
+  [data-slot='tooltip-content']
+)[data-state] {
+  animation: shipde-pop-in var(--motion-fast) var(--ease-out);
+}
+[data-slot='sheet-content'][data-variant='command'][data-state='open'] {
+  animation: shipde-pop-in var(--motion-fast) var(--ease-out);
+}
+@media (min-width: 640px) {
+  [data-slot='sheet-content'][data-variant='sheet'][data-state='open'] {
+    animation: shipde-pop-in var(--motion-fast) var(--ease-out);
+  }
+}
+@media (max-width: 639px) {
+  [data-slot='sheet-content'][data-variant='sheet'][data-state='open'] {
+    animation: shipde-rise-in var(--motion-base) var(--ease-out);
+  }
+}
+[data-slot='sheet-content'][data-variant='drawer'][data-state='open'] {
+  animation: shipde-drawer-in var(--motion-base) var(--ease-out);
 }

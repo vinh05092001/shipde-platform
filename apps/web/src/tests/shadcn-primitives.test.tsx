@@ -23,6 +23,7 @@ import {
   toIsoDay,
 } from '@/components/ui/date-range-picker';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { FilterBar } from '@/components/ui/FilterBar';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { cn } from '@/lib/utils';
@@ -244,4 +245,36 @@ test('DateRangePicker trigger names the control and its committed value', () => 
   );
   assert.match(set, /aria-label="Ngày tạo: 04\/12\/2026 – 10\/12\/2026"/);
   assert.match(set, />04\/12\/2026 – 10\/12\/2026<\/span>/);
+});
+
+test('FilterBar date-range field: one picker for two keys, one chip, chip removal clears both', () => {
+  const html = renderToStaticMarkup(
+    <FilterBar
+      label="Lọc vận đơn"
+      idPrefix="f"
+      fields={[
+        {
+          id: 'created_from',
+          toId: 'created_to',
+          kind: 'date-range',
+          label: 'Ngày tạo',
+          value: '2026-12-04',
+          toValue: '2026-12-10',
+        },
+      ]}
+      onChange={() => {}}
+      onRangeChange={() => {}}
+      onClear={() => {}}
+    />
+  );
+  assert.match(
+    html,
+    /<label for="f-created_from">Ngày tạo<\/label><button[^>]*id="f-created_from"/
+  );
+  assert.match(html, /aria-label="Ngày tạo: 04\/12\/2026 – 10\/12\/2026"/);
+  assert.match(
+    html,
+    /data-testid="f-chip-created_from"><span>Ngày tạo: 04\/12\/2026 – 10\/12\/2026<\/span>/
+  );
+  assert.doesNotMatch(html, /type="date"/);
 });

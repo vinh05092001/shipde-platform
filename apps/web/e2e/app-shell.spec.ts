@@ -555,14 +555,14 @@ test('desktop navigation, palette keyboard controls, focus return and persisted 
   await page.reload();
   await expect(trigger).toHaveAttribute('aria-expanded', 'false');
   await screenshot(page, info, 'desktop-collapsed');
+  // Count before opening: the modal palette hides the page (aria-hidden) while it is open.
+  const navLinks = await nav.getByRole('link').count();
   await trigger.focus();
   await page.keyboard.press('Control+k');
   const palette = page.getByRole('dialog', { name: 'Chuyển đến trang', exact: true });
   await expect(page.getByLabel('Tìm trang', { exact: true })).toBeFocused();
   // The palette exposes exactly the same permitted destinations as the sidebar.
-  await expect(palette.locator('.shell-command-target')).toHaveCount(
-    await nav.getByRole('link').count()
-  );
+  await expect(palette.locator('.shell-command-target')).toHaveCount(navLinks);
   await page.getByLabel('Tìm trang', { exact: true }).fill('don');
   await expect(palette.getByRole('button', { name: /Tạo đơn thủ công/ })).toBeVisible();
   await page.getByLabel('Tìm trang', { exact: true }).fill('zzzz');

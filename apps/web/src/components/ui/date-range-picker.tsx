@@ -233,6 +233,8 @@ export function DateRangePicker({
             <Calendar
               mode="range"
               numberOfMonths={wide ? 2 : 1}
+              // Side by side, a neighbour month's days would repeat the selection; hide them.
+              showOutsideDays={!wide}
               today={today}
               defaultMonth={
                 wide ? new Date(anchor.getFullYear(), anchor.getMonth() - 1, 1) : anchor

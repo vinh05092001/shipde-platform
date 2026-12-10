@@ -139,7 +139,8 @@ function CalendarDayButton({
       data-range-start={modifiers.range_start || undefined}
       data-range-end={modifiers.range_end || undefined}
       data-range-middle={modifiers.range_middle || undefined}
-      data-today={modifiers.today || undefined}
+      // Today is marked only while unselected; a selected day keeps white text on orange.
+      data-today={(modifiers.today && !modifiers.selected) || undefined}
       className={cn(
         'relative flex aspect-square size-auto w-full min-w-(--cell-size) items-center justify-center rounded-md text-sm leading-none tabular-nums transition-colors outline-hidden',
         'hover:bg-accent focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring',

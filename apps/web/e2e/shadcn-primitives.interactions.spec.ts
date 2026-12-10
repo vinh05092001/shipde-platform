@@ -38,6 +38,7 @@ import { AccountMenu } from '../../src/components/shell/AccountMenu';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TruncateText } from '../../src/components/ui/table';
 import { StatusBadge } from '../../src/components/ui/StatusBadge';
 import { CarrierChip } from '../../src/components/ui/carrier-chip';
+import { FilterBar } from '../../src/components/ui/FilterBar';
 
 const calls = [];
 window.__calls = calls;
@@ -45,6 +46,7 @@ function Gallery() {
   const [range, setRange] = React.useState(null);
   const [sheet, setSheet] = React.useState(false);
   const [confirm, setConfirm] = React.useState(false);
+  const [created, setCreated] = React.useState({ from: '', to: '' });
   return (
     <main id="shell-content" className="console-page" style={{ padding: 24 }}>
       <h1>Thư viện thành phần</h1>
@@ -57,6 +59,14 @@ function Gallery() {
           onChange={(next) => { calls.push(next); setRange(next); }}
         />
       </section>
+      <FilterBar
+        label="Lọc vận đơn"
+        idPrefix="fb"
+        fields={[{ id: 'created_from', toId: 'created_to', kind: 'date-range', label: 'Ngày tạo đơn', value: created.from, toValue: created.to }]}
+        onChange={(id, value) => calls.push(['change', id, value])}
+        onRangeChange={(fromId, from, toId, to) => { calls.push(['range', fromId, from, toId, to]); setCreated({ from, to }); }}
+        onClear={() => { calls.push('clear'); setCreated({ from: '', to: '' }); }}
+      />
       <section aria-label="Nút" style={{ display: 'flex', gap: 8, marginTop: 16 }}>
         <Button data-testid="primary">Tạo đơn</Button>
         <Button variant="secondary" data-testid="open-sheet" onClick={() => setSheet(true)}>Mở hộp thoại</Button>
@@ -261,7 +271,7 @@ test('date range: one month on a 390px phone, inside the viewport, axe clean', a
 
 test('buttons show a 2px brand focus ring on keyboard focus', async ({ page }) => {
   await open(page);
-  await page.getByTestId('drp').focus();
+  await page.getByTestId('fb-created_from').focus();
   await page.keyboard.press('Tab');
   const ring = await page.getByTestId('primary').evaluate((el) => {
     const style = getComputedStyle(el);
@@ -361,4 +371,21 @@ test('long cell text clamps to two lines with the full text in a tooltip', async
   expect(Math.round(lines)).toBeLessThanOrEqual(2);
   await cell.focus();
   await expect(page.getByRole('tooltip')).toContainText('quận Thanh Xuân');
+});
+
+test('FilterBar date-range applies both ends in one call and its chip clears both', async ({
+  page,
+}) => {
+  await open(page);
+  await page.getByTestId('fb-created_from').click();
+  await page.getByRole('button', { name: '30 ngày' }).click();
+  await expect(page.getByTestId('fb-chip-created_from')).toHaveText(
+    /Ngày tạo đơn: \d{2}\/\d{2}\/\d{4} – \d{2}\/\d{2}\/\d{4}/
+  );
+  await page.getByRole('button', { name: /^Bỏ lọc Ngày tạo đơn/ }).click();
+  const seen = (await calls(page)) as unknown[][];
+  expect(seen).toHaveLength(2);
+  expect(seen[0].slice(0, 2)).toEqual(['range', 'created_from']);
+  expect(seen[0][3]).toBe('created_to');
+  expect(seen[1]).toEqual(['range', 'created_from', '', 'created_to', '']);
 });
