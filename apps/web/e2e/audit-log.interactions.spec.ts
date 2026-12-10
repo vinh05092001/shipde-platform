@@ -43,9 +43,12 @@ test('lists newest first, pages with Tải thêm and reloads from the first page
   await expect(row(page, 1)).toContainText('Người dùng 7a2d2c2f…');
   await expect(row(page, 1)).not.toContainText(ACTOR);
   const day = (date: string) =>
-    page.getByTestId('audit-table').locator('tbody').filter({
-      has: page.getByRole('rowheader', { name: date, exact: true }),
-    });
+    page
+      .getByTestId('audit-table')
+      .locator('tbody')
+      .filter({
+        has: page.getByRole('rowheader', { name: date, exact: true }),
+      });
   const newestGroup = day('02/12/2026');
   const priorGroup = day('01/12/2026');
   await expect(newestGroup).toHaveCount(1);
