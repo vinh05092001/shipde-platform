@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  bankAllocationErrorMessage,
   buildBankAllocationInput,
   buildReversalInput,
   decodeBankAllocationList,
@@ -13,6 +14,12 @@ const LINK_ID = '44444444-4444-4444-8444-444444444444';
 const ACTOR_ID = '55555555-5555-4555-8555-555555555555';
 
 describe('bank-allocations-api', () => {
+  it('explains refusals without specification IDs or import states', () => {
+    for (const kind of ['line-over-allocated', 'import-not-staged', 'line-not-eligible'] as const) {
+      assert.doesNotMatch(bankAllocationErrorMessage(kind), /BR-BNK|BLOCKED|CREDIT|DEBIT|ERROR/);
+    }
+  });
+
   it('validates allocation and reversal inputs strictly', () => {
     assert.deepEqual(
       buildBankAllocationInput({
