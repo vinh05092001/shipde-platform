@@ -157,7 +157,9 @@ function EffectiveRateContent({
                   token={token}
                   id="eff-rate-account"
                   invalid={errorField === 'eff-rate-account'}
-                  describedBy={errorField === 'eff-rate-account' ? 'eff-rate-form-error' : undefined}
+                  describedBy={
+                    errorField === 'eff-rate-account' ? 'eff-rate-form-error' : undefined
+                  }
                   value={carrierAccountId}
                   onChange={(value) => {
                     setCarrierAccountId(value);
@@ -217,7 +219,10 @@ function EffectiveRateContent({
 
               {basis === 'date' ? (
                 <div>
-                  <label htmlFor="eff-rate-date" className="block text-xs font-medium text-(--text-secondary)">
+                  <label
+                    htmlFor="eff-rate-date"
+                    className="block text-xs font-medium text-(--text-secondary)"
+                  >
                     Ngày nghiệp vụ (YYYY-MM-DD)
                   </label>
                   <input
@@ -234,7 +239,10 @@ function EffectiveRateContent({
                 </div>
               ) : (
                 <div>
-                  <label htmlFor="eff-rate-at" className="block text-xs font-medium text-(--text-secondary)">
+                  <label
+                    htmlFor="eff-rate-at"
+                    className="block text-xs font-medium text-(--text-secondary)"
+                  >
                     Thời điểm RFC 3339 (có múi giờ)
                   </label>
                   <input
@@ -253,7 +261,11 @@ function EffectiveRateContent({
             </fieldset>
 
             {formError ? (
-              <p id="eff-rate-form-error" role="alert" className="text-sm font-medium text-(--status-risk-text)">
+              <p
+                id="eff-rate-form-error"
+                role="alert"
+                className="text-sm font-medium text-(--status-risk-text)"
+              >
                 {formError}
               </p>
             ) : null}
@@ -322,7 +334,11 @@ function EffectiveRateContent({
           <div className="space-y-4">
             <StatusBadge
               tone={view.result.coverage === 'COVERED' ? 'ok' : 'warn'}
-              label={view.result.coverage === 'COVERED' ? 'Có bảng giá hiệu lực' : 'Chưa có bảng giá hiệu lực'}
+              label={
+                view.result.coverage === 'COVERED'
+                  ? 'Có bảng giá hiệu lực'
+                  : 'Chưa có bảng giá hiệu lực'
+              }
             />
             <p className="text-sm text-(--text-secondary)">
               Ngày áp dụng (giờ Việt Nam):{' '}
@@ -334,14 +350,23 @@ function EffectiveRateContent({
               {view.result.service_code === 'STANDARD' ? (
                 'Tiêu chuẩn'
               ) : (
-                <span className="break-all font-mono text-(--text-muted)">{view.result.service_code}</span>
+                <span className="break-all font-mono text-(--text-muted)">
+                  {view.result.service_code}
+                </span>
               )}
             </p>
 
             {view.result.coverage === 'COVERED' && view.result.version ? (
               <div className="grid gap-3 sm:grid-cols-3">
-                <StatCard label="Phiên bản áp dụng" value={`v${view.result.version.version}`} tone="ok" />
-                <StatCard label="Hiệu lực từ (bao gồm)" value={view.result.version.effective_from} />
+                <StatCard
+                  label="Phiên bản áp dụng"
+                  value={`v${view.result.version.version}`}
+                  tone="ok"
+                />
+                <StatCard
+                  label="Hiệu lực từ (bao gồm)"
+                  value={view.result.version.effective_from}
+                />
                 <StatCard
                   label="Hiệu lực đến (bao gồm)"
                   value={view.result.version.effective_to ?? 'Không giới hạn'}
@@ -360,7 +385,10 @@ function EffectiveRateContent({
               <summary className="cursor-pointer">Chi tiết kỹ thuật</summary>
               <CorrelationId value={view.correlationId} />
               {view.result.version ? (
-                <p>Mã phiên bản: <code className="break-all font-mono">{view.result.version.id}</code></p>
+                <p>
+                  Mã phiên bản:{' '}
+                  <code className="break-all font-mono">{view.result.version.id}</code>
+                </p>
               ) : null}
             </details>
           </div>

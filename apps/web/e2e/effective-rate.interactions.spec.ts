@@ -88,7 +88,9 @@ test('resolves COVERED version by date, resolves UNCOVERED gap by Vietnam instan
   await page.getByRole('radio', { name: 'Thời điểm theo giờ Việt Nam', exact: true }).check();
   await page.getByRole('button', { name: 'Kiểm tra bảng giá hiệu lực' }).click();
   await expect(page.getByText('Chưa có bảng giá hiệu lực', { exact: true })).toBeVisible();
-  await expect(page.getByText(/Kiểm toán cước chỉ mang tính tham khảo hoặc báo thiếu dữ liệu/)).toBeVisible();
+  await expect(
+    page.getByText(/Kiểm toán cước chỉ mang tính tham khảo hoặc báo thiếu dữ liệu/)
+  ).toBeVisible();
   await expect(page.getByText(/\bUNCOVERED\b|BR-RATE-02/)).toHaveCount(0);
 
   const a11y = await new AxeBuilder({ page }).analyze();
@@ -111,7 +113,9 @@ test('an empty account marks and focuses the field, and editing clears the mark'
   await page.getByRole('button', { name: 'Kiểm tra bảng giá hiệu lực' }).click();
 
   const account = page.getByLabel('Tài khoản hãng', { exact: true });
-  await expect(page.getByRole('alert')).toContainText('Mã tài khoản hãng vận chuyển không đúng định dạng.');
+  await expect(page.getByRole('alert')).toContainText(
+    'Mã tài khoản hãng vận chuyển không đúng định dạng.'
+  );
   await expect(account).toHaveAttribute('aria-invalid', 'true');
   await expect(account).toHaveAttribute('aria-describedby', 'eff-rate-form-error');
   await expect(account).toBeFocused();
