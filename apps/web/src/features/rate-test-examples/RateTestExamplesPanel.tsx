@@ -2,7 +2,16 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { AlertTriangle, CheckCircle2, ClipboardCheck, ListChecks, LockKeyhole, Plus, RefreshCw, XCircle } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ClipboardCheck,
+  ListChecks,
+  LockKeyhole,
+  Plus,
+  RefreshCw,
+  XCircle,
+} from 'lucide-react';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { StatCard } from '@/components/ui/StatCard';
@@ -27,8 +36,7 @@ import {
 const BUTTON = 'inline-flex h-10 items-center gap-2 rounded-md px-4';
 
 const CONFLICT_TEXT: Record<ExampleConflictCode, string> = {
-  INVALID_STATE_TRANSITION:
-    'Chỉ có thể thêm ví dụ kiểm thử vào bản nháp.',
+  INVALID_STATE_TRANSITION: 'Chỉ có thể thêm ví dụ kiểm thử vào bản nháp.',
   DUPLICATE_EXAMPLE_NAME: 'Tên ví dụ kiểm thử đã được dùng trong phiên bản biểu giá này.',
   EXAMPLE_LIMIT_REACHED: 'Phiên bản biểu giá đã đạt tối đa 50 ví dụ kiểm thử.',
   CONFLICT: 'Biểu giá đang được xử lý đồng thời. Vui lòng thử lại.',
@@ -144,8 +152,7 @@ function RateTestExamplesContent({
         if (res.kind === 'forbidden') {
           setActionAlert({
             kind: 'error',
-            message:
-              'Bạn chưa có quyền thêm ví dụ kiểm thử vào biểu giá.',
+            message: 'Bạn chưa có quyền thêm ví dụ kiểm thử vào biểu giá.',
             correlationId: res.correlationId,
           });
           return;
@@ -257,22 +264,22 @@ function RateTestExamplesContent({
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap justify-end gap-2">
-          <Link
-            href={`/reconciliation/rates/versions?id=${encodeURIComponent(versionId)}`}
-            className={`btn-secondary ${BUTTON}`}
-          >
-            Mở tab phê duyệt
-          </Link>
-          <button
-            type="button"
-            data-testid="rate-examples-refresh"
-            className={`btn-secondary ${BUTTON}`}
-            disabled={listState.status === 'loading'}
-            onClick={handleRefresh}
-          >
-            <RefreshCw aria-hidden="true" className="h-4 w-4" />
-            Chạy lại toàn bộ ví dụ
-          </button>
+        <Link
+          href={`/reconciliation/rates/versions?id=${encodeURIComponent(versionId)}`}
+          className={`btn-secondary ${BUTTON}`}
+        >
+          Mở tab phê duyệt
+        </Link>
+        <button
+          type="button"
+          data-testid="rate-examples-refresh"
+          className={`btn-secondary ${BUTTON}`}
+          disabled={listState.status === 'loading'}
+          onClick={handleRefresh}
+        >
+          <RefreshCw aria-hidden="true" className="h-4 w-4" />
+          Chạy lại toàn bộ ví dụ
+        </button>
       </div>
 
       {listState.status === 'loading' && (
@@ -319,27 +326,48 @@ function RateTestExamplesContent({
           data-testid="rate-examples-list"
         >
           <div data-testid="rate-examples-summary" className="grid gap-3 sm:grid-cols-3">
-            <StatCard label="Tổng" value={listState.data.summary.total}
-              tone={listState.data.summary.total ? 'info' : 'neutral'} icon={ListChecks} />
-            <StatCard label="Đạt" value={listState.data.summary.passed}
-              tone={listState.data.summary.passed ? 'ok' : 'neutral'} icon={CheckCircle2} />
-            <StatCard label="Không khớp" value={listState.data.summary.failed}
-              tone={listState.data.summary.failed ? 'risk' : 'neutral'} icon={XCircle} />
+            <StatCard
+              label="Tổng"
+              value={listState.data.summary.total}
+              tone={listState.data.summary.total ? 'info' : 'neutral'}
+              icon={ListChecks}
+            />
+            <StatCard
+              label="Đạt"
+              value={listState.data.summary.passed}
+              tone={listState.data.summary.passed ? 'ok' : 'neutral'}
+              icon={CheckCircle2}
+            />
+            <StatCard
+              label="Không khớp"
+              value={listState.data.summary.failed}
+              tone={listState.data.summary.failed ? 'risk' : 'neutral'}
+              icon={XCircle}
+            />
           </div>
 
           <SectionCard title="Bộ ví dụ kiểm thử đã lưu">
             {listState.data.items.length === 0 ? (
               <div data-testid="rate-examples-empty">
-                <EmptyState icon={ClipboardCheck} title="Chưa có ví dụ kiểm thử"
-                  description="Bạn có thể thêm ví dụ bên dưới khi phiên bản đang ở trạng thái nháp." />
+                <EmptyState
+                  icon={ClipboardCheck}
+                  title="Chưa có ví dụ kiểm thử"
+                  description="Bạn có thể thêm ví dụ bên dưới khi phiên bản đang ở trạng thái nháp."
+                />
               </div>
             ) : (
               <div className="overflow-x-auto">
-                <table role="table" className="block w-full text-left text-sm md:table md:table-fixed">
+                <table
+                  role="table"
+                  className="block w-full text-left text-sm md:table md:table-fixed"
+                >
                   <caption className="sr-only">
                     Danh sách ví dụ kiểm thử và kết quả tính lại theo điều khoản hiện tại
                   </caption>
-                  <thead role="rowgroup" className="sr-only text-xs text-(--text-secondary) md:not-sr-only md:table-header-group">
+                  <thead
+                    role="rowgroup"
+                    className="sr-only text-xs text-(--text-secondary) md:not-sr-only md:table-header-group"
+                  >
                     <tr role="row">
                       <th role="columnheader" scope="col" className="px-3 py-2 font-medium">
                         Tên ví dụ
@@ -347,10 +375,18 @@ function RateTestExamplesContent({
                       <th role="columnheader" scope="col" className="px-3 py-2 font-medium">
                         Vùng &amp; gói hàng
                       </th>
-                      <th role="columnheader" scope="col" className="px-3 py-2 text-right font-medium">
+                      <th
+                        role="columnheader"
+                        scope="col"
+                        className="px-3 py-2 text-right font-medium"
+                      >
                         Kỳ vọng
                       </th>
-                      <th role="columnheader" scope="col" className="px-3 py-2 text-right font-medium">
+                      <th
+                        role="columnheader"
+                        scope="col"
+                        className="px-3 py-2 text-right font-medium"
+                      >
                         Kết quả tính thực tế
                       </th>
                       <th role="columnheader" scope="col" className="px-3 py-2 font-medium">
@@ -366,11 +402,18 @@ function RateTestExamplesContent({
                         ? `${ex.dimensions_cm.length}×${ex.dimensions_cm.width}×${ex.dimensions_cm.height} cm`
                         : 'Không hộp';
                       const parcel = `${ex.actual_weight_g} g · ${boxText} (tính cước: ${calc.rounded_g} g)`;
-                      const expected = ex.expected_total_vnd === null
-                        ? 'Thiếu dữ liệu' : formatVnd(ex.expected_total_vnd);
-                      const reason = calc.incomplete_reason && INCOMPLETE_REASON_LABELS[calc.incomplete_reason];
-                      const actual = calc.outcome === 'CALCULATED' && calc.total_vnd !== null
-                        ? formatVnd(calc.total_vnd) : reason ? `Thiếu dữ liệu (${reason})` : 'Thiếu dữ liệu';
+                      const expected =
+                        ex.expected_total_vnd === null
+                          ? 'Thiếu dữ liệu'
+                          : formatVnd(ex.expected_total_vnd);
+                      const reason =
+                        calc.incomplete_reason && INCOMPLETE_REASON_LABELS[calc.incomplete_reason];
+                      const actual =
+                        calc.outcome === 'CALCULATED' && calc.total_vnd !== null
+                          ? formatVnd(calc.total_vnd)
+                          : reason
+                            ? `Thiếu dữ liệu (${reason})`
+                            : 'Thiếu dữ liệu';
                       return (
                         <tr
                           key={ex.id}
@@ -379,30 +422,59 @@ function RateTestExamplesContent({
                           className="grid min-w-0 gap-2 rounded-lg border border-(--border-subtle) p-3 md:table-row md:border-x-0 md:border-b-0 md:p-0"
                         >
                           <td role="cell" className="font-medium md:px-3 md:py-2">
-                            <span className="line-clamp-2" title={ex.name}>{ex.name}</span>
+                            <span className="line-clamp-2" title={ex.name}>
+                              {ex.name}
+                            </span>
                           </td>
                           <td role="cell" className="text-xs md:px-3 md:py-2">
-                            <span className="block truncate" title={RATE_EXAMPLE_ZONE_LABELS[ex.zone]}>
+                            <span
+                              className="block truncate"
+                              title={RATE_EXAMPLE_ZONE_LABELS[ex.zone]}
+                            >
                               {RATE_EXAMPLE_ZONE_LABELS[ex.zone]}
                             </span>
-                            <span className="block truncate tabular-nums text-(--text-secondary)" title={parcel}>
+                            <span
+                              className="block truncate tabular-nums text-(--text-secondary)"
+                              title={parcel}
+                            >
                               {parcel}
                             </span>
                           </td>
-                          <td role="cell" className="grid grid-cols-2 gap-2 text-right tabular-nums md:table-cell md:px-3 md:py-2">
-                            <span aria-hidden="true" className="text-left text-(--text-secondary) md:hidden">Kỳ vọng</span>
-                            <span className="line-clamp-2" title={expected}>{expected}</span>
+                          <td
+                            role="cell"
+                            className="grid grid-cols-2 gap-2 text-right tabular-nums md:table-cell md:px-3 md:py-2"
+                          >
+                            <span
+                              aria-hidden="true"
+                              className="text-left text-(--text-secondary) md:hidden"
+                            >
+                              Kỳ vọng
+                            </span>
+                            <span className="line-clamp-2" title={expected}>
+                              {expected}
+                            </span>
                           </td>
-                          <td role="cell" className="grid grid-cols-2 gap-2 text-right tabular-nums md:table-cell md:px-3 md:py-2">
-                            <span aria-hidden="true" className="text-left text-(--text-secondary) md:hidden">Kết quả tính thực tế</span>
-                            <span className="line-clamp-2" title={actual}>{actual}</span>
+                          <td
+                            role="cell"
+                            className="grid grid-cols-2 gap-2 text-right tabular-nums md:table-cell md:px-3 md:py-2"
+                          >
+                            <span
+                              aria-hidden="true"
+                              className="text-left text-(--text-secondary) md:hidden"
+                            >
+                              Kết quả tính thực tế
+                            </span>
+                            <span className="line-clamp-2" title={actual}>
+                              {actual}
+                            </span>
                           </td>
                           <td role="cell" className="md:px-3 md:py-2">
                             <StatusBadge
                               status={run.passed ? 'passed' : 'failed'}
                               tone={run.passed ? 'ok' : 'risk'}
                               label={run.passed ? 'Khớp' : 'Không khớp'}
-                              icon={run.passed ? CheckCircle2 : XCircle} />
+                              icon={run.passed ? CheckCircle2 : XCircle}
+                            />
                           </td>
                         </tr>
                       );

@@ -121,7 +121,10 @@ test('lists re-run examples, adds a DATA_INCOMPLETE example, reloads summary, an
   await expect(initial).toHaveClass(/\bgrid\b/);
   await expect(page.getByTestId('rate-examples-list')).not.toContainText(VERSION_ID);
   await expect(page.getByText('corr-ex-get', { exact: true })).toBeHidden();
-  await page.getByTestId('rate-examples-list').getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await page
+    .getByTestId('rate-examples-list')
+    .getByText('Chi tiết kỹ thuật', { exact: true })
+    .click();
   await expect(page.getByTestId('rate-examples-list')).toContainText('corr-ex-get');
   await expect(page.getByTestId('rate-examples-summary')).toContainText('1');
 
@@ -145,7 +148,9 @@ test('shows safe 403 panel without echoing raw server text', async ({ page }) =>
   allow(page, 403);
   await serve(page, () => failure(403, 'FORBIDDEN'), { match: API_MATCH });
 
-  await expect(page.getByText('Bạn chưa có quyền xem bộ ví dụ kiểm thử của biểu giá.')).toBeVisible();
+  await expect(
+    page.getByText('Bạn chưa có quyền xem bộ ví dụ kiểm thử của biểu giá.')
+  ).toBeVisible();
   await expect(page.locator('body')).not.toContainText('reconciliation:view_contract_rates');
   await expect(page.locator('body')).not.toContainText(SECRET);
 });

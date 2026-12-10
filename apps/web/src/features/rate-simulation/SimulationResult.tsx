@@ -4,10 +4,7 @@ import React from 'react';
 import Link from 'next/link';
 import { AlertTriangle, Calculator, LockKeyhole } from 'lucide-react';
 import type { RateVersion } from '@shipde/contracts';
-import {
-  CorrelationId,
-  LoadingPanel,
-} from '@/components/notifications/StatePanels';
+import { CorrelationId, LoadingPanel } from '@/components/notifications/StatePanels';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { StatusBadge } from '@/components/ui/StatusBadge';
@@ -57,7 +54,11 @@ export function SimulationResult({
             icon={LockKeyhole}
             title="Bạn không có quyền xem nội dung này (403)"
             description={error.message}
-            action={<Link href="/" className="btn-secondary">Về bảng điều khiển</Link>}
+            action={
+              <Link href="/" className="btn-secondary">
+                Về bảng điều khiển
+              </Link>
+            }
           />
           <CorrelationId disclosure value={error.correlationId} />
         </SectionCard>
@@ -159,11 +160,19 @@ function WorkedExample({ loaded: { simulation, correlationId } }: { loaded: Load
                 role="row"
                 className="grid gap-1 rounded-lg border border-(--border-subtle) p-3 sm:table-row sm:border-x-0 sm:border-t-0 sm:p-0"
               >
-                <th role="rowheader" scope="row" className="text-left font-semibold sm:py-2 sm:pr-4">
-                  <span className="line-clamp-2" title={row.label}>{row.label}</span>
+                <th
+                  role="rowheader"
+                  scope="row"
+                  className="text-left font-semibold sm:py-2 sm:pr-4"
+                >
+                  <span className="line-clamp-2" title={row.label}>
+                    {row.label}
+                  </span>
                 </th>
                 <td role="cell" className="text-right tabular-nums sm:py-2">
-                  <span className="line-clamp-2" title={row.value}>{row.value}</span>
+                  <span className="line-clamp-2" title={row.value}>
+                    {row.value}
+                  </span>
                 </td>
               </tr>
             ))}
