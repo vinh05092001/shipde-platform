@@ -4,6 +4,8 @@ import Link from 'next/link';
 import { useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { ErrorPanel, ForbiddenPanel } from '@/components/notifications/StatePanels';
+import { FilePicker } from '@/components/ui/FilePicker';
+import { sourceOrderFieldLabel } from '@/lib/labels/source-order-imports';
 import { SessionScreen, type SessionInvalid } from '@/features/cod-ledger/SessionScreen';
 import { beginLedgerSession, isCurrentSession } from '@/features/cod-ledger/session-end';
 import { formatVnd } from '@/features/finding-cases/case-labels';
@@ -55,14 +57,18 @@ function downloadSampleCsv() {
   URL.revokeObjectURL(url);
 }
 
-const REQUIRED_TEXT = `Cột bắt buộc: ${REQUIRED_SOURCE_ORDER_COLUMNS.join(', ')}.`;
+function FieldLabel({ field }: { field: string }) {
+  return sourceOrderFieldLabel(field) ?? <span className="text-(--text-secondary)">{field}</span>;
+}
+
+const REQUIRED_TEXT = `Cột bắt buộc: ${REQUIRED_SOURCE_ORDER_COLUMNS.map(sourceOrderFieldLabel).join(', ')}.`;
 
 function describeFailure(kind: string, code: string | null): string {
   if (code === 'MISSING_COLUMN') {
-    return `Tệp thiếu cột bắt buộc của mẫu v1. ${REQUIRED_TEXT} Tải tệp mẫu để xem đúng tên cột.`;
+    return `Tệp thiếu cột. ${REQUIRED_TEXT} Tải tệp mẫu để đối chiếu tiêu đề cột.`;
   }
   if (code === 'UNKNOWN_COLUMN') {
-    return `Tệp có cột không thuộc mẫu v1. Tên cột hợp lệ: ${[...TEMPLATE_FIELDS].join(', ')}. ${REQUIRED_TEXT}`;
+    return `Tệp có cột ngoài mẫu. Các cột được hỗ trợ: ${[...TEMPLATE_FIELDS].map(sourceOrderFieldLabel).join(', ')}. ${REQUIRED_TEXT} Tải tệp mẫu để đối chiếu tiêu đề cột.`;
   }
   if (code === 'DUPLICATE_COLUMN') {
     return 'Tệp có hai cột trùng tên. Mỗi cột của mẫu v1 chỉ xuất hiện một lần.';
@@ -71,10 +77,10 @@ function describeFailure(kind: string, code: string | null): string {
     return 'Tệp vượt quá dung lượng tối đa cho phép. Vui lòng tách tệp nhỏ hơn.';
   }
   if (kind === 'unsupported_media') {
-    return 'Máy chủ chỉ chấp nhận định dạng text/csv (UTF-8, không nén).';
+    return 'Hãy lưu tệp dưới dạng CSV dùng bảng mã UTF-8 và gửi tệp chưa nén.';
   }
   if (kind === 'conflict') {
-    return 'Xung đột ghi đồng thời khi lưu phiên bản. Vui lòng thử lại.';
+    return 'Một phiên bản khác đang được lưu. Vui lòng thử lại.';
   }
   if (code === 'INVALID_ENCODING') {
     return 'Tệp không đúng chuẩn UTF-8 hợp lệ.';
@@ -120,6 +126,7 @@ function SourceOrderImportsWorkspace({
   } | null>(null);
 
   const csvRef = useRef<HTMLTextAreaElement>(null);
+  const pasteDetails = useRef<HTMLDetailsElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   const reduceMotion = useReducedMotion();
   const [errorField, setErrorField] = useState<'csv' | 'name'>('csv');
@@ -130,12 +137,17 @@ function SourceOrderImportsWorkspace({
     setServerError(null);
   }
 
+  function showCsvError(message: string) {
+    setErrorField('csv');
+    setClientError(message);
+    if (pasteDetails.current) pasteDetails.current.open = true;
+    csvRef.current?.focus();
+  }
+
   async function runProfile() {
     const csvErr = validateSourceOrderCsv(csvText);
     if (csvErr) {
-      setErrorField('csv');
-      setClientError(csvErr);
-      csvRef.current?.focus();
+      showCsvError(csvErr);
       return;
     }
     const session = beginLedgerSession(token);
@@ -182,9 +194,7 @@ function SourceOrderImportsWorkspace({
     }
     const csvErr = validateSourceOrderCsv(csvText);
     if (csvErr) {
-      setErrorField('csv');
-      setClientError(csvErr);
-      csvRef.current?.focus();
+      showCsvError(csvErr);
       return;
     }
     const session = beginLedgerSession(token);
@@ -237,7 +247,7 @@ function SourceOrderImportsWorkspace({
   if (forbiddenCid !== undefined) {
     return (
       <ForbiddenPanel
-        message="Tài khoản chưa được cấp quyền xem/tạo đơn hàng nguồn (order:view_create) hoặc phiên không thuộc shop."
+        message="Cần quyền tạo đơn hàng để nhập đơn từ tệp."
         correlationId={forbiddenCid}
         links={NAV_LINKS}
       />
@@ -318,58 +328,51 @@ function SourceOrderImportsWorkspace({
               </p>
             )}
           </div>
-          <div>
-            <label
-              htmlFor="source-import-filepicker"
-              className="block text-sm font-medium text-slate-700"
-            >
-              Chọn tệp CSV
-            </label>
-            <input
-              id="source-import-filepicker"
-              type="file"
-              disabled={busyMode !== 'idle'}
-              accept=".csv,text/csv"
-              onChange={async (e) => {
-                const file = e.target.files?.[0];
-                if (!file) return;
-                resetPreview();
-                setCsvText('');
-                setBusyMode('file');
-                try {
-                  setCsvText(await file.text());
-                  setFileName(file.name);
-                } catch {
-                  setErrorField('csv');
-                  setClientError('Không đọc được tệp. Chọn lại tệp CSV.');
-                } finally {
-                  setBusyMode('idle');
-                }
-              }}
-              className="mt-1 block w-full text-sm text-slate-700"
-            />
-          </div>
+          <FilePicker
+            label="Chọn tệp CSV"
+            disabled={busyMode !== 'idle'}
+            accept=".csv,text/csv"
+            onSelect={async (file) => {
+              resetPreview();
+              setCsvText('');
+              setBusyMode('file');
+              try {
+                setCsvText(await file.text());
+                setFileName(file.name);
+              } catch {
+                setErrorField('csv');
+                setClientError('Không đọc được tệp. Chọn lại tệp CSV.');
+              } finally {
+                setBusyMode('idle');
+              }
+            }}
+          />
         </div>
 
         <div>
-          <label htmlFor="source-import-csv" className="block text-sm font-medium text-slate-700">
-            Nội dung CSV
-          </label>
-          <textarea
-            id="source-import-csv"
-            rows={5}
-            ref={csvRef}
-            disabled={busyMode !== 'idle'}
-            placeholder={SAMPLE_CSV}
-            aria-invalid={!!clientError && errorField === 'csv'}
-            aria-describedby={clientError && errorField === 'csv' ? 'import-csv-error' : undefined}
-            value={csvText}
-            onChange={(e) => {
-              resetPreview();
-              setCsvText(e.target.value);
-            }}
-            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs text-slate-900"
-          />
+          <details ref={pasteDetails}>
+            <summary className="cursor-pointer text-sm font-medium">Dán nội dung</summary>
+            <label htmlFor="source-import-csv" className="block text-sm font-medium text-slate-700">
+              Nội dung CSV
+            </label>
+            <textarea
+              id="source-import-csv"
+              rows={5}
+              ref={csvRef}
+              disabled={busyMode !== 'idle'}
+              placeholder="Dán các dòng từ tệp CSV, gồm cả dòng tiêu đề."
+              aria-invalid={!!clientError && errorField === 'csv'}
+              aria-describedby={
+                clientError && errorField === 'csv' ? 'import-csv-error' : undefined
+              }
+              value={csvText}
+              onChange={(e) => {
+                resetPreview();
+                setCsvText(e.target.value);
+              }}
+              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs text-slate-900"
+            />
+          </details>
           <button
             type="button"
             onClick={downloadSampleCsv}
@@ -519,8 +522,8 @@ function SourceOrderImportsWorkspace({
                     const pct = Math.round((validFilled / activeProfile.row_count) * 100);
                     return (
                       <tr key={metric.field}>
-                        <td className="py-2 pr-3 font-mono text-xs font-medium text-slate-900">
-                          {metric.field}
+                        <td className="py-2 pr-3 text-xs font-medium text-slate-900">
+                          <FieldLabel field={metric.field} />
                         </td>
                         <td className="py-2 pr-3 text-xs text-slate-700">
                           {metric.column_present ? 'Có' : 'Không'}
@@ -553,13 +556,8 @@ function SourceOrderImportsWorkspace({
               <ul className="mt-3 space-y-1 text-xs text-amber-950">
                 {activeProfile.issues.map((issue, idx) => (
                   <li key={`${issue.row}-${issue.field}-${issue.code}-${idx}`}>
-                    Dòng {issue.row} ·{' '}
-                    {issue.field === 'row' ? (
-                      'Cả dòng'
-                    ) : (
-                      <span className="font-mono">{issue.field}</span>
-                    )}{' '}
-                    · <span className="font-semibold">{ISSUE_LABELS[issue.code]}</span> (
+                    Dòng {issue.row} · <FieldLabel field={issue.field} /> ·{' '}
+                    <span className="font-semibold">{ISSUE_LABELS[issue.code]}</span> (
                     {SEVERITY_LABELS[issue.severity]})
                   </li>
                 ))}
