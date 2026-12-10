@@ -942,6 +942,7 @@ model CarrierStatementImport {
   cod_findings          CodFinding[]
   late_delivery_findings LateDeliveryFinding[]
   settlement_batches    SettlementBatch[]
+  closed_settlement_batches SettlementBatch[] @relation("ClosedStatementImport")
   promotions            CarrierStatementPromotion[]
   waybill_match_results WaybillMatchResult[]
 
@@ -2721,9 +2722,12 @@ model SettlementBatch {
   updated_at                  DateTime    @default(now()) @db.Timestamptz
   // FEAT-IMP-04 A3: the staged statement import this batch was promoted from (null when registered by hand).
   source_import_id            String?     @db.Uuid
+  // FEAT-BAT-03: effective staged revision at close, independent of promotion.
+  closed_statement_import_id  String?     @db.Uuid
 
   period                      AuditPeriod @relation(fields: [merchant_id, period_id, carrier_account_id], references: [merchant_id, id, carrier_account_id], onDelete: Cascade)
   source_import               CarrierStatementImport? @relation(fields: [source_import_id, merchant_id], references: [id, merchant_id], onDelete: NoAction)
+  closed_statement_import     CarrierStatementImport? @relation("ClosedStatementImport", fields: [closed_statement_import_id, merchant_id], references: [id, merchant_id], onDelete: NoAction, onUpdate: NoAction, map: "settlement_batches_closed_statement_import_fkey")
   lines                       SettlementLine[]
 
   @@unique([merchant_id, carrier_account_id, external_batch_ref])

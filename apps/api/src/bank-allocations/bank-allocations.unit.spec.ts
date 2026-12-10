@@ -186,7 +186,7 @@ test('AC-BNK-03-01 a confirmed link keeps its amount and both sides totals, audi
   assert.ok(at('l.transaction_id') < at('pg_advisory'), order.join(' | '));
   assert.ok(at('pg_advisory') < at('COALESCE'), order.join(' | '));
   // A request that waited for the batch lock checks against the net committed meanwhile.
-  assert.ok(at('pg_advisory') < at('SELECT i.id::text'), order.join(' | '));
+  assert.ok(at('pg_advisory') < at('WITH closed AS'), order.join(' | '));
 });
 
 test('AC-BNK-03-02 a line is never allocated beyond its amount, across batches', async () => {

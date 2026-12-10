@@ -207,6 +207,12 @@ export function CodLedgerRow({
                       Không có dữ liệu lô chuyển khoản (hoặc vượt phạm vi tài khoản hãng).
                     </p>
                   )}
+                  {bankLeg.bank_batch?.pending_statement_import_id && (
+                    <p className="text-meta text-(--text-secondary)">
+                      Có phiên bản bảng kê mới chờ điều chỉnh. Số liệu chỉ thay đổi sau khi mở lại
+                      kỳ đối soát.
+                    </p>
+                  )}
                 </div>
               )}
             </div>

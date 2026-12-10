@@ -22667,7 +22667,7 @@ components:
         carrier_statement_import_id:
           type: string
           format: uuid
-          description: The latest STAGED carrier statement revision that carries the batch.
+          description: The close-time STAGED revision for a closed period; otherwise the latest STAGED revision that carries the batch.
         net_vnd: { type: integer, description: COD minus fees of that revision; may be zero or less. }
         allocated_vnd: { type: integer, minimum: 0 }
         remaining_vnd: { type: integer, description: Negative only when the batch is over-allocated. }
@@ -22688,6 +22688,10 @@ components:
           oneOf: [{ $ref: '#/components/schemas/BankAllocationLineTotals' }, { type: 'null' }]
         batch:
           oneOf: [{ $ref: '#/components/schemas/BankAllocationBatchTotals' }, { type: 'null' }]
+        pending_statement_import_id:
+          type: string
+          format: uuid
+          description: A newer staged revision awaiting reopen; excluded from all totals. Both sides are null when no revision existed at close.
     BankAllocationListResponse:
       type: object
       additionalProperties: false
@@ -24898,7 +24902,7 @@ components:
         carrier_statement_import_id:
           type: string
           format: uuid
-          description: The latest STAGED carrier statement revision that carries the batch.
+          description: The close-time STAGED revision for a closed period; otherwise the latest STAGED revision that carries the batch.
         net_vnd:
           type: integer
           description: COD minus fees of the batch's non-error lines, integer VND; may be negative.
@@ -24906,6 +24910,10 @@ components:
           type: integer
           minimum: 0
           description: Sum of the live confirmed bank allocations to the batch, integer VND.
+        pending_statement_import_id:
+          type: string
+          format: uuid
+          description: A newer staged revision awaiting reopen; excluded from all totals.
     CodLedgerBankLeg:
       type: object
       additionalProperties: false

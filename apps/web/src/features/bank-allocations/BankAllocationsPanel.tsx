@@ -495,9 +495,11 @@ function BankAllocationsContent({
         {ready && (
           <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-(--border-card) pt-3">
             <span className="filter-chip max-w-full">
-              {ready.batch ? 'Đợt đối soát' : 'Dòng sao kê'}
+              {ready.line ? 'Dòng sao kê' : 'Đợt đối soát'}
               <span className="truncate font-mono">
-                {ready.batch?.batch_ref ?? ready.line?.transaction_id}
+                {ready.batch?.batch_ref ??
+                  ready.line?.transaction_id ??
+                  (ready.pending_statement_import_id ? 'Chờ điều chỉnh' : undefined)}
               </span>
             </span>
             <button type="button" className="btn-secondary" onClick={clearQuery}>
