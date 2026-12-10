@@ -15,7 +15,7 @@ import {
 // states on /exceptions over stubbed /me, /roles, /exceptions and /exceptions/summary answers.
 registerWorkboxHarness();
 
-const search = (page: Page) => page.getByRole('searchbox', { name: 'Tìm mã vận đơn' });
+const search = (page: Page) => page.getByRole('textbox', { name: 'Tìm mã vận đơn' });
 const tab = (page: Page, name: RegExp) => page.getByRole('tab', { name });
 
 test('cards show the counts and apply their filter; a second press removes it', async ({
@@ -52,7 +52,7 @@ test('cards show the counts and apply their filter; a second press removes it', 
 
   await page.getByTestId('summary-card-cod').click();
   await expect.poll(() => seen.at(-1)?.searchParams.get('cod_min')).toBe('1');
-  await expect(page.getByTestId('filter-chip-cod_min')).toHaveText('COD từ 1 ₫');
+  await expect(page.getByTestId('exception-filter-chip-cod_min')).toHaveText('COD từ (₫): 1');
 });
 
 test('tabs send the tab group with counts, keep the filters and move with the arrow keys', async ({
@@ -77,7 +77,7 @@ test('tabs send the tab group with counts, keep the filters and move with the ar
   await expect(tab(page, /^Cần xử lý/)).toHaveAttribute('aria-selected', 'true');
   expect(seen[0].searchParams.toString()).toBe('page=1&page_size=50');
 
-  await page.getByLabel('Hãng vận chuyển').selectOption('GHN');
+  await page.getByLabel('Hãng vận chuyển', { exact: true }).selectOption('GHN');
   await tab(page, /^Chờ giao lại/).click();
   await expect
     .poll(() => seen.at(-1)?.searchParams.toString())
@@ -103,10 +103,10 @@ test('tabs send the tab group with counts, keep the filters and move with the ar
     .toBe('page=1&page_size=50&status_group=ALL');
   await page.goBack();
   await expect(tab(page, /^Tất cả/)).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByLabel('Hãng vận chuyển')).toHaveValue('GHN');
+  await expect(page.getByLabel('Hãng vận chuyển', { exact: true })).toHaveValue('GHN');
 });
 
-test('waybill search waits for 3 characters, refuses wildcards and applies after a pause or Enter', async ({
+test('waybill search waits for 3 characters, refuses wildcards and applies on Enter or leaving the box', async ({
   page,
 }) => {
   const seen = await serve(page, {
@@ -120,8 +120,10 @@ test('waybill search waits for 3 characters, refuses wildcards and applies after
   await expect(page.getByTestId(`exception-row-${item(2).id}`)).toBeVisible();
   const sent = seen.length;
   await search(page).fill('gh');
+  await search(page).press('Enter');
   await expect(page.getByText('Nhập ít nhất 3 ký tự của mã vận đơn.')).toBeVisible();
   await search(page).fill('GHN_1');
+  await search(page).press('Enter');
   await expect(search(page)).toHaveAttribute('aria-invalid', 'true');
   await expect(search(page)).toHaveAccessibleDescription(
     'Chỉ dùng chữ, số, dấu chấm hoặc gạch ngang, tối đa 64 ký tự.'
@@ -130,11 +132,15 @@ test('waybill search waits for 3 characters, refuses wildcards and applies after
   expect(seen).toHaveLength(sent);
 
   await search(page).fill(' ghn 000 000 001 ');
+  // Leaving the box applies it, like Enter.
+  await search(page).blur();
   await expect
     .poll(() => seen.at(-1)?.searchParams.toString())
     .toBe('page=1&page_size=50&q=GHN000000001');
   await expect(page.getByTestId(`exception-row-${item(2).id}`)).toHaveCount(0);
-  await expect(page.getByTestId('filter-chip-q')).toHaveText('Mã vận đơn: GHN000000001');
+  await expect(page.getByTestId('exception-filter-chip-q')).toHaveText(
+    'Tìm mã vận đơn: GHN000000001'
+  );
   await expect(page).toHaveURL(/\/exceptions\?q=GHN000000001$/);
 
   await search(page).fill('VTP123');
@@ -143,7 +149,7 @@ test('waybill search waits for 3 characters, refuses wildcards and applies after
   const empty = page.getByTestId('state-empty');
   await expect(empty).toContainText('Không có ngoại lệ nào khớp bộ lọc');
   await expect(empty).toContainText('kiểm tra lại mã vận đơn');
-  await page.getByTestId('filter-chip-q').click();
+  await page.getByRole('button', { name: 'Bỏ lọc Tìm mã vận đơn: VTP123' }).click();
   await expect.poll(() => seen.at(-1)?.searchParams.toString()).toBe('page=1&page_size=50');
   await expect(search(page)).toHaveValue('');
 });
@@ -186,10 +192,10 @@ test('an unreadable summary leaves the list usable; a summary 403 locks the scre
   await expect(page.getByTestId('summary-value-overdue')).toHaveText('—');
   await expect(page.getByText(SECRET)).toHaveCount(0);
   // An off-contract count is never shown either.
-  await page.getByLabel('Loại ngoại lệ').selectOption('DELIVERY_FAIL');
+  await page.getByLabel('Loại ngoại lệ', { exact: true }).selectOption('DELIVERY_FAIL');
   await expect(page.getByTestId('summary-unavailable')).toBeVisible();
   await expect(page.getByTestId('exception-tab-count-NEEDS_ACTION')).toHaveText('—');
-  await page.getByLabel('Loại ngoại lệ').selectOption('PICKUP_DELAY');
+  await page.getByLabel('Loại ngoại lệ', { exact: true }).selectOption('PICKUP_DELAY');
   await expect(page.getByTestId('state-forbidden')).toContainText('corr-403');
   await expect(page.getByTestId('exception-summary')).toHaveCount(0);
 });

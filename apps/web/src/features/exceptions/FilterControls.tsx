@@ -1,104 +1,65 @@
 'use client';
 
-import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { ChevronDown, Search, SlidersHorizontal, X } from 'lucide-react';
+import React, { useLayoutEffect, useState } from 'react';
+import { FilterBar, type FilterField } from '@/components/ui/FilterBar';
 import type { WarehouseOption } from '@/features/shipment-list/api';
 import type { WorkboxFilters } from './exceptions-api';
 import type { Assignee } from './people-api';
-import { activeChips, clearFilters, removeChip } from './filter-chips';
 import {
   RANGE_KEYS,
   RANGE_LIMITS,
   type RangeDraft,
   type RangeKey,
   UNASSIGNED,
+  clearFilters,
   draftOf,
   parseOptionalUuidFilter,
   parseRanges,
   parseWaybillSearch,
 } from './filter-query';
-import { CARRIERS, CARRIER_LABEL, TYPES, TYPE_LABEL } from './labels';
+import {
+  CARRIERS,
+  CARRIER_LABEL,
+  DUE_BADGE,
+  DUE_STATES,
+  STATUSES,
+  STATUS_LABEL,
+  TYPES,
+  TYPE_LABEL,
+} from './labels';
 
-/** Typed values apply this long after the last keystroke; Enter applies at once. */
-export const TYPING_DELAY_MS = 400;
+/** Prefix of the shared FilterBar's ids: `exception-filter-q`, `exception-filter-chip-q`, ... */
+export const FILTER_ID = 'exception-filter';
 
-type Item = { value: string; name: string };
-const LABEL = 'flex min-w-0 flex-col gap-1 text-sm font-semibold';
+type Drafts = Partial<Record<string, string>>;
 
-function Select(props: {
-  label: string;
-  all: string;
-  value: string;
-  options: Item[];
-  onChange: (value: string) => void;
-}) {
-  // The label sits beside the select, not around it: a wrapping label's text would also carry every
-  // option, so "Người xử lý" would name another select through one of its options.
-  const id = useId();
-  return (
-    <div className={LABEL}>
-      <label htmlFor={id}>{props.label}</label>
-      <select
-        id={id}
-        className="modern-input"
-        value={props.value}
-        onChange={(event) => props.onChange(event.target.value)}
-      >
-        <option value="">{props.all}</option>
-        {props.options.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.name}
-          </option>
-        ))}
-      </select>
-    </div>
-  );
-}
-
-const items = (codes: readonly string[], names: Record<string, string>): Item[] =>
-  codes.map((value) => ({ value, name: names[value] }));
-
-type RangePair = { legend: string; unit: string; min: RangeKey; max: RangeKey };
-const RANGES: RangePair[] = [
+const RANGES: { legend: string; unit: string; min: RangeKey; max: RangeKey }[] = [
   { legend: 'COD', unit: '₫', min: 'cod_min', max: 'cod_max' },
   { legend: 'Tuổi ngoại lệ', unit: 'giờ', min: 'min_age_hours', max: 'max_age_hours' },
   { legend: 'Số lần giao thất bại', unit: 'lần', min: 'min_attempts', max: 'max_attempts' },
 ];
 
 /** D17's fixed message: a value the API would refuse, or a max below its min. */
-function problem(key: RangeKey, text: string): string {
+export function rangeProblem(key: RangeKey, text: string): string {
   const fits = /^\d+$/.test(text.trim()) && Number(text.trim()) <= RANGE_LIMITS[key];
   if (fits) return 'Phải lớn hơn hoặc bằng giá trị "Từ".';
   return `Nhập số nguyên từ 0 đến ${RANGE_LIMITS[key].toLocaleString('vi-VN')}.`;
 }
 
-const sameRanges = (draft: RangeDraft, filters: WorkboxFilters) => {
-  const { ranges, invalid } = parseRanges(draft);
-  return invalid.length === 0 && RANGE_KEYS.every((key) => ranges[key] === filters[key]);
-};
+const SEARCH_ERROR = {
+  SHORT: 'Nhập ít nhất 3 ký tự của mã vận đơn.',
+  INVALID: 'Chỉ dùng chữ, số, dấu chấm hoặc gạch ngang, tối đa 64 ký tự.',
+} as const;
 
-/** Typed values, one timer per field: applied after a pause or on Enter, never while invalid. */
-function useTyping() {
-  const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
-  useEffect(() => {
-    const pending = timers.current;
-    return () => {
-      for (const timer of pending.values()) clearTimeout(timer);
-    };
-  }, []);
-  return (field: string, run: () => void, now = false) => {
-    clearTimeout(timers.current.get(field));
-    timers.current.delete(field);
-    if (now) run();
-    else timers.current.set(field, setTimeout(run, TYPING_DELAY_MS));
-  };
-}
+const options = <T extends string>(codes: readonly T[], names: Record<T, string>) =>
+  codes.map((value) => ({ value, label: names[value] }));
 
 /**
- * SCR-EXC-01 filter bar (Slice B4). Every control applies on its own: selects at once, typed
- * values after a pause or Enter and only when valid (D17, D21); a refused value is marked and sends
- * nothing. Applied filters show as removable chips with "Xóa lọc". The parent remounts this with a
- * new `key` on history navigation and on "Xóa lọc", so inputs restart from the applied filters.
+ * SCR-EXC-01 filters (Slice B4) on the shared FilterBar (FEAT-COM-11): search, type, carrier and
+ * owner in the main row; urgency, state, warehouse and the D12 ranges behind "Thêm bộ lọc". Selects
+ * apply on change, typed values on Enter or when the field loses focus, and only when valid (D17,
+ * D21); a refused value keeps its message and sends nothing. The parent remounts this with a new
+ * `key` on history navigation and on "Xóa lọc", so inputs restart from the applied filters.
  */
 export function FilterControls({
   filters,
@@ -119,397 +80,276 @@ export function FilterControls({
   onChange: (filters: WorkboxFilters) => void;
   focusAfterClear: boolean;
 }) {
-  const ids = useId();
-  // Typed values apply after a pause, so they read the filters in force then, not at the keystroke.
-  const latest = useRef(filters);
-  useLayoutEffect(() => {
-    latest.current = filters;
-  }, [filters]);
-  const typing = useTyping();
-  const [search, setSearch] = useState(() => filters.q ?? '');
-  const [searchState, setSearchState] = useState<'ok' | 'SHORT' | 'INVALID'>('ok');
-  const [draft, setDraft] = useState(() => draftOf(filters));
-  const [invalid, setInvalid] = useState<RangeKey[]>([]);
-  const [warehouseDraft, setWarehouseDraft] = useState(() => filters.warehouse_id ?? '');
-  const [warehouseInvalid, setWarehouseInvalid] = useState(false);
+  const [drafts, setDrafts] = useState<Drafts>({});
+  const [errors, setErrors] = useState<Drafts>({});
   const otherOwner =
     filters.assigned_to !== undefined &&
     filters.assigned_to !== UNASSIGNED &&
     filters.assigned_to !== userId;
-  const [ownerMode, setOwnerMode] = useState(otherOwner);
-  const [ownerDraft, setOwnerDraft] = useState(() => (otherOwner ? filters.assigned_to! : ''));
-  const [ownerInvalid, setOwnerInvalid] = useState(false);
-  // Filters in force behind "Thêm bộ lọc": the warehouse and each range (a pair counts once).
-  const extraCount =
-    (filters.warehouse_id === undefined ? 0 : 1) +
-    RANGES.filter(({ min, max }) => filters[min] !== undefined || filters[max] !== undefined)
-      .length;
-  const [moreOpen, setMoreOpen] = useState(extraCount > 0);
-  const searchRef = useRef<HTMLInputElement>(null);
-  const moreRef = useRef<HTMLDivElement>(null);
-  const [focusInvalid, setFocusInvalid] = useState(0);
+  const picker = assignees !== null;
+  const [ownerMode, setOwnerMode] = useState(false);
 
   useLayoutEffect(() => {
-    if (focusAfterClear) searchRef.current?.focus();
+    if (focusAfterClear) document.getElementById(`${FILTER_ID}-q`)?.focus();
   }, [focusAfterClear]);
-  // Enter on a refused value moves focus to the first refused field in reading order.
-  useLayoutEffect(() => {
-    if (focusInvalid === 0) return;
-    moreRef.current?.querySelector<HTMLInputElement>('input[aria-invalid="true"]')?.focus();
-  }, [focusInvalid]);
 
-  // A chip, a card or another control changed an applied value: the inputs follow it. Adjusted
-  // while rendering (not in an effect), comparing with the filters this render last saw.
+  // A chip, a card or another control changed an applied value: a refused draft of that value
+  // gives way to it. Adjusted while rendering, comparing with the filters this render last saw.
   const [seen, setSeen] = useState(filters);
   if (seen !== filters) {
     setSeen(filters);
-    const typed = parseWaybillSearch(search);
-    const typedQ = typed === 'SHORT' || typed === 'INVALID' ? null : typed;
-    if (filters.q !== seen.q && (filters.q ?? null) !== typedQ) {
-      setSearch(filters.q ?? '');
-      setSearchState('ok');
+    const stale = (Object.keys(drafts) as string[]).filter((id) => {
+      if ((RANGE_KEYS as string[]).includes(id))
+        return RANGE_KEYS.some((key) => filters[key] !== seen[key]);
+      if (id === 'owner_id') return filters.assigned_to !== seen.assigned_to;
+      return filters[id as keyof WorkboxFilters] !== seen[id as keyof WorkboxFilters];
+    });
+    if (stale.length) {
+      const keep = (map: Drafts) =>
+        Object.fromEntries(Object.entries(map).filter(([id]) => !stale.includes(id)));
+      setDrafts(keep(drafts));
+      setErrors(keep(errors));
     }
-    if (RANGE_KEYS.some((key) => filters[key] !== seen[key]) && !sameRanges(draft, filters)) {
-      setDraft(draftOf(filters));
-      setInvalid([]);
-    }
-    if (
-      filters.warehouse_id !== seen.warehouse_id &&
-      parseOptionalUuidFilter(warehouseDraft) !== (filters.warehouse_id ?? null)
-    ) {
-      setWarehouseDraft(filters.warehouse_id ?? '');
-      setWarehouseInvalid(false);
-    }
-    if (filters.assigned_to !== seen.assigned_to && !otherOwner && ownerMode) {
-      setOwnerMode(false);
-      setOwnerDraft('');
-      setOwnerInvalid(false);
-    }
+    if (filters.assigned_to !== seen.assigned_to && ownerMode && !otherOwner) setOwnerMode(false);
   }
 
   const apply = (patch: Partial<WorkboxFilters>, drop: (keyof WorkboxFilters)[] = []) => {
-    const next = { ...latest.current };
+    const next = { ...filters };
     for (const key of drop) delete next[key];
     onChange({ ...next, ...patch });
   };
-  const set = <K extends keyof WorkboxFilters>(key: K, value: WorkboxFilters[K] | '') =>
-    value === '' || value === undefined ? apply({}, [key]) : apply({ [key]: value });
-
-  const typeSearch = (text: string, now = false) => {
-    setSearch(text);
-    typing(
-      'q',
-      () => {
-        const parsed = parseWaybillSearch(text);
-        if (parsed === 'SHORT' || parsed === 'INVALID') return setSearchState(parsed);
-        setSearchState('ok');
-        if ((latest.current.q ?? null) !== parsed) set('q', parsed ?? '');
-      },
-      now
-    );
-  };
-  const typeRange = (next: RangeDraft, now = false) => {
-    setDraft(next);
-    typing(
-      'ranges',
-      () => {
-        const { ranges, invalid: bad } = parseRanges(next);
-        setInvalid(bad);
-        if (bad.length) {
-          if (now) setFocusInvalid((n) => n + 1);
-          return;
-        }
-        if (sameRanges(next, latest.current)) return;
-        apply(ranges, RANGE_KEYS);
-      },
-      now
-    );
-  };
-  const typeWarehouse = (text: string, now = false) => {
-    setWarehouseDraft(text);
-    typing(
-      'warehouse',
-      () => {
-        const parsed = parseOptionalUuidFilter(text);
-        setWarehouseInvalid(parsed === 'INVALID');
-        if (parsed === 'INVALID') return now ? setFocusInvalid((n) => n + 1) : undefined;
-        if ((latest.current.warehouse_id ?? null) !== parsed) set('warehouse_id', parsed ?? '');
-      },
-      now
-    );
-  };
-  const typeOwner = (text: string, now = false) => {
-    setOwnerDraft(text);
-    typing(
-      'owner',
-      () => {
-        const parsed = parseOptionalUuidFilter(text);
-        setOwnerInvalid(parsed === 'INVALID');
-        if (parsed !== null && parsed !== 'INVALID' && latest.current.assigned_to !== parsed)
-          set('assigned_to', parsed);
-      },
-      now
-    );
-  };
-  const onEnter = (event: React.KeyboardEvent, run: () => void) => {
-    if (event.key !== 'Enter') return;
-    event.preventDefault();
-    run();
+  const set = (key: keyof WorkboxFilters, value: string) =>
+    value === '' ? apply({}, [key]) : apply({ [key]: value });
+  const refuse = (ids: string[], values: Drafts, messages: Drafts) => {
+    setDrafts((d) => ({
+      ...Object.fromEntries(Object.entries(d).filter(([id]) => !ids.includes(id))),
+      ...values,
+    }));
+    setErrors((e) => ({
+      ...Object.fromEntries(Object.entries(e).filter(([id]) => !ids.includes(id))),
+      ...messages,
+    }));
   };
 
-  // D27: with the picker list, colleagues are picked by name; without it, an id is typed.
-  const picker = assignees !== null;
-  const typedOwner = ownerMode && !picker;
-  const ownerValue = typedOwner
-    ? 'OTHER'
-    : filters.assigned_to === undefined
-      ? ''
-      : filters.assigned_to === UNASSIGNED
-        ? UNASSIGNED
-        : filters.assigned_to === userId
-          ? 'SELF'
-          : picker
-            ? filters.assigned_to
-            : 'OTHER';
-  const owners: Item[] = [{ value: UNASSIGNED, name: 'Chưa có người xử lý' }];
-  if (userId) owners.push({ value: 'SELF', name: 'Tôi phụ trách' });
-  if (picker) {
-    const others = assignees.filter((person) => person.id !== userId);
-    for (const person of others) owners.push({ value: person.id, name: person.name });
-    const current = filters.assigned_to;
-    if (otherOwner && current && !others.some((person) => person.id === current))
-      owners.push({ value: current, name: ownerName(current) ?? 'Nhân viên khác' });
-  } else owners.push({ value: 'OTHER', name: 'Người xử lý khác (nhập mã)' });
-  const pickOwner = (value: string) => {
-    setOwnerInvalid(false);
-    if (value === 'OTHER' && !picker) return setOwnerMode(true);
+  const rangeDraft = (): RangeDraft => {
+    const draft = draftOf(filters);
+    for (const key of RANGE_KEYS) if (drafts[key] !== undefined) draft[key] = drafts[key]!;
+    return draft;
+  };
+
+  const change = (id: string, value: string) => {
+    if (id === 'q') {
+      const parsed = parseWaybillSearch(value);
+      if (parsed === 'SHORT' || parsed === 'INVALID')
+        return refuse(['q'], { q: value }, { q: SEARCH_ERROR[parsed] });
+      refuse(['q'], {}, {});
+      if ((filters.q ?? null) !== parsed) set('q', parsed ?? '');
+      return;
+    }
+    if ((RANGE_KEYS as string[]).includes(id)) {
+      const draft = { ...rangeDraft(), [id]: value };
+      const { ranges, invalid } = parseRanges(draft);
+      if (invalid.length) {
+        const shown = Object.fromEntries(RANGE_KEYS.map((key) => [key, draft[key]]));
+        const messages = Object.fromEntries(
+          invalid.map((key) => [key, rangeProblem(key, draft[key])])
+        );
+        return refuse(RANGE_KEYS, shown, messages);
+      }
+      refuse(RANGE_KEYS, {}, {});
+      if (RANGE_KEYS.some((key) => ranges[key] !== filters[key])) apply(ranges, RANGE_KEYS);
+      return;
+    }
+    if (id === 'warehouse_id' && !warehouses) {
+      const parsed = parseOptionalUuidFilter(value);
+      if (parsed === 'INVALID')
+        return refuse(
+          [id],
+          { [id]: value },
+          { [id]: 'Nhập đúng mã định danh của kho (hoặc để trống).' }
+        );
+      refuse([id], {}, {});
+      if ((filters.warehouse_id ?? null) !== parsed) set('warehouse_id', parsed ?? '');
+      return;
+    }
+    if (id === 'owner_id') {
+      const parsed = parseOptionalUuidFilter(value);
+      if (parsed === 'INVALID')
+        return refuse([id], { [id]: value }, { [id]: 'Nhập đúng mã định danh người xử lý.' });
+      refuse([id], {}, {});
+      if (parsed !== null && filters.assigned_to !== parsed) set('assigned_to', parsed);
+      return;
+    }
+    if (id === 'owner') {
+      refuse(['owner_id'], {}, {});
+      if (value === 'OTHER' && !picker) return setOwnerMode(true);
+      setOwnerMode(false);
+      return set('assigned_to', value === 'SELF' ? (userId ?? '') : value);
+    }
+    // A state picked here replaces the tab: the API never takes both (D20).
+    if (id === 'status')
+      return apply({ status: value as WorkboxFilters['status'] }, ['status_group']);
+    if (id === 'type') return apply({ type: value as WorkboxFilters['type'] });
+    set(id as keyof WorkboxFilters, value);
+  };
+
+  const clear = () => {
+    setDrafts({});
+    setErrors({});
     setOwnerMode(false);
-    setOwnerDraft('');
-    set('assigned_to', value === 'SELF' ? (userId ?? '') : value);
+    onChange(clearFilters(filters));
   };
+
+  // D27: with the picker list, colleagues are picked by name; without it, an id is typed. The
+  // owner in force always has an option, so its chip shows a name and never a raw id.
+  const typedOwner = ownerMode && !picker;
+  const appliedOwner =
+    filters.assigned_to === undefined
+      ? ''
+      : filters.assigned_to === userId && userId
+        ? 'SELF'
+        : filters.assigned_to;
+  const owners: { value: string; label: string }[] = [
+    { value: UNASSIGNED, label: 'Chưa có người xử lý' },
+  ];
+  if (userId) owners.push({ value: 'SELF', label: 'Tôi phụ trách' });
+  const others = (assignees ?? []).filter((person) => person.id !== userId);
+  for (const person of others) owners.push({ value: person.id, label: person.name });
+  const current = filters.assigned_to;
+  if (otherOwner && current && !others.some((person) => person.id === current))
+    owners.push({ value: current, label: ownerName(current) ?? 'Nhân viên khác' });
+  if (!picker) owners.push({ value: 'OTHER', label: 'Người xử lý khác (nhập mã)' });
 
   const names = new Map((warehouses ?? []).map((w) => [w.id, w.name]));
-  const chips = activeChips(filters, {
-    userId,
-    ownerName,
-    warehouseName: (id) => names.get(id) ?? null,
+  const applied = (id: string): string => {
+    if ((RANGE_KEYS as string[]).includes(id)) {
+      const n = filters[id as RangeKey];
+      return n === undefined ? '' : String(n);
+    }
+    const value = filters[id as keyof WorkboxFilters];
+    return value === undefined ? '' : String(value);
+  };
+  const field = (id: string) => ({
+    id,
+    name: id,
+    value: drafts[id] ?? applied(id),
+    error: errors[id],
   });
-  const searchId = `${ids}-q`;
-  const searchHint =
-    searchState === 'SHORT'
-      ? 'Nhập ít nhất 3 ký tự của mã vận đơn.'
-      : 'Chỉ dùng chữ, số, dấu chấm hoặc gạch ngang, tối đa 64 ký tự.';
+  const chipOf = (key: RangeKey) => {
+    const n = filters[key];
+    if (n === undefined) return '';
+    return n.toLocaleString('vi-VN');
+  };
+
+  const fields: FilterField[] = [
+    {
+      ...field('q'),
+      kind: 'search',
+      label: 'Tìm mã vận đơn',
+      placeholder: 'Ví dụ: GHN123',
+      mono: true,
+    },
+    {
+      ...field('type'),
+      kind: 'select',
+      label: 'Loại ngoại lệ',
+      allLabel: 'Tất cả loại',
+      options: options(TYPES, TYPE_LABEL),
+    },
+    {
+      ...field('carrier_code'),
+      kind: 'select',
+      label: 'Hãng vận chuyển',
+      allLabel: 'Tất cả hãng',
+      options: options(CARRIERS, CARRIER_LABEL),
+    },
+    {
+      id: 'owner',
+      name: 'assigned_to',
+      kind: 'select',
+      label: 'Người xử lý',
+      allLabel: 'Mọi người xử lý',
+      value: typedOwner ? 'OTHER' : appliedOwner,
+      appliedValue: appliedOwner,
+      options: owners,
+    },
+  ];
+  if (typedOwner)
+    fields.push({
+      ...field('owner_id'),
+      value: drafts.owner_id ?? (otherOwner ? (filters.assigned_to ?? '') : ''),
+      appliedValue: '',
+      kind: 'text',
+      label: 'Mã người xử lý',
+      placeholder: 'xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx',
+      mono: true,
+    });
+  fields.push(
+    {
+      ...field('due_state'),
+      kind: 'select',
+      label: 'Mức gấp',
+      allLabel: 'Mọi mức gấp',
+      options: DUE_STATES.map((value) => ({ value, label: DUE_BADGE[value].label })),
+      advanced: true,
+    },
+    {
+      ...field('status'),
+      kind: 'select',
+      label: 'Trạng thái',
+      allLabel: 'Mọi trạng thái của tab',
+      options: options(STATUSES, STATUS_LABEL),
+      advanced: true,
+    }
+  );
+  if (warehouses) {
+    const unknown = filters.warehouse_id && !names.has(filters.warehouse_id);
+    fields.push({
+      ...field('warehouse_id'),
+      kind: 'select',
+      label: 'Kho',
+      allLabel: 'Tất cả kho',
+      options: [
+        ...(unknown
+          ? [{ value: filters.warehouse_id!, label: `Kho ${filters.warehouse_id!.slice(0, 8)}` }]
+          : []),
+        ...warehouses.map((w) => ({ value: w.id, label: w.name })),
+      ],
+      advanced: true,
+    });
+  } else {
+    fields.push({
+      ...field('warehouse_id'),
+      appliedValue: filters.warehouse_id?.slice(0, 8) ?? '',
+      kind: 'text',
+      label: 'Mã kho',
+      placeholder: 'Để trống để xem mọi kho',
+      mono: true,
+      advanced: true,
+    });
+  }
+  for (const { legend, unit, min, max } of RANGES) {
+    for (const [key, side] of [
+      [min, 'từ'],
+      [max, 'đến'],
+    ] as const)
+      fields.push({
+        ...field(key),
+        appliedValue: chipOf(key),
+        kind: 'text',
+        label: `${legend} ${side} (${unit})`,
+        placeholder: side === 'từ' ? 'Từ' : 'Đến',
+        advanced: true,
+      });
+  }
 
   return (
-    <div className="space-y-3" data-testid="exception-filters">
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6 lg:items-end">
-        <div className={`${LABEL} sm:col-span-2 lg:col-span-2`}>
-          <label htmlFor={searchId}>Tìm mã vận đơn</label>
-          <div className="relative">
-            <Search
-              aria-hidden="true"
-              className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-(--text-secondary)"
-            />
-            <input
-              id={searchId}
-              ref={searchRef}
-              type="search"
-              className="modern-input w-full pl-9 font-mono"
-              autoComplete="off"
-              placeholder="Ví dụ: GHN123"
-              value={search}
-              aria-invalid={searchState === 'INVALID' || undefined}
-              aria-describedby={searchState !== 'ok' ? `${searchId}-hint` : undefined}
-              onChange={(event) => typeSearch(event.target.value)}
-              onKeyDown={(event) => onEnter(event, () => typeSearch(search, true))}
-            />
-          </div>
-          {searchState !== 'ok' && (
-            <p
-              id={`${searchId}-hint`}
-              className={`text-xs font-normal ${searchState === 'INVALID' ? 'text-(--status-risk-text)' : 'text-(--text-secondary)'}`}
-            >
-              {searchHint}
-            </p>
-          )}
-        </div>
-        <Select
-          label="Loại ngoại lệ"
-          all="Tất cả loại"
-          value={filters.type}
-          options={items(TYPES, TYPE_LABEL)}
-          onChange={(type) => apply({ type: type as WorkboxFilters['type'] })}
-        />
-        <Select
-          label="Hãng vận chuyển"
-          all="Tất cả hãng"
-          value={filters.carrier_code ?? ''}
-          options={items(CARRIERS, CARRIER_LABEL)}
-          onChange={(v) => set('carrier_code', v as WorkboxFilters['carrier_code'])}
-        />
-        <Select
-          label="Người xử lý"
-          all="Mọi người xử lý"
-          value={ownerValue}
-          options={owners}
-          onChange={pickOwner}
-        />
-        <button
-          type="button"
-          className="btn-secondary inline-flex h-10 items-center justify-center gap-2 whitespace-nowrap sm:col-span-2 lg:col-span-1"
-          aria-expanded={moreOpen}
-          aria-controls={`${ids}-more`}
-          onClick={() => setMoreOpen((open) => !open)}
-        >
-          <SlidersHorizontal aria-hidden="true" className="h-4 w-4" />
-          Thêm bộ lọc{extraCount > 0 ? ` (${extraCount})` : ''}
-          <ChevronDown
-            aria-hidden="true"
-            className={`h-4 w-4 transition-transform ${moreOpen ? 'rotate-180' : ''}`}
-          />
-        </button>
-      </div>
-
-      {typedOwner && (
-        <div className={`${LABEL} sm:max-w-md`}>
-          <label htmlFor={`${ids}-owner`}>Mã người xử lý</label>
-          <input
-            id={`${ids}-owner`}
-            className="modern-input font-mono text-xs font-normal"
-            autoComplete="off"
-            placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
-            value={ownerDraft}
-            aria-invalid={ownerInvalid || undefined}
-            aria-describedby={ownerInvalid ? `${ids}-owner-error` : undefined}
-            onChange={(event) => typeOwner(event.target.value)}
-            onKeyDown={(event) => onEnter(event, () => typeOwner(ownerDraft, true))}
-          />
-          {ownerInvalid && (
-            <p id={`${ids}-owner-error`} className="text-xs font-normal text-(--status-risk-text)">
-              Nhập đúng mã định danh người xử lý.
-            </p>
-          )}
-        </div>
-      )}
-
-      <div
-        id={`${ids}-more`}
-        ref={moreRef}
-        hidden={!moreOpen}
-        role="group"
-        aria-label="Bộ lọc thêm"
-        className="grid gap-3 rounded-xl border border-(--border-subtle) bg-(--bg-subtle) p-3 sm:grid-cols-2 lg:grid-cols-4"
-      >
-        {warehouses ? (
-          <Select
-            label="Kho"
-            all="Tất cả kho"
-            value={filters.warehouse_id ?? ''}
-            options={[
-              ...(filters.warehouse_id && !names.has(filters.warehouse_id)
-                ? [{ value: filters.warehouse_id, name: `Kho ${filters.warehouse_id.slice(0, 8)}` }]
-                : []),
-              ...warehouses.map((w) => ({ value: w.id, name: w.name })),
-            ]}
-            onChange={(v) => set('warehouse_id', v)}
-          />
-        ) : (
-          <div className={LABEL}>
-            <label htmlFor={`${ids}-warehouse`}>Mã kho</label>
-            <input
-              id={`${ids}-warehouse`}
-              className="modern-input font-mono text-xs font-normal"
-              autoComplete="off"
-              placeholder="Để trống để xem mọi kho"
-              value={warehouseDraft}
-              aria-invalid={warehouseInvalid || undefined}
-              aria-describedby={warehouseInvalid ? `${ids}-warehouse-error` : undefined}
-              onChange={(event) => typeWarehouse(event.target.value)}
-              onKeyDown={(event) => onEnter(event, () => typeWarehouse(warehouseDraft, true))}
-            />
-            {warehouseInvalid && (
-              <p
-                id={`${ids}-warehouse-error`}
-                className="text-xs font-normal text-(--status-risk-text)"
-              >
-                Nhập đúng mã định danh của kho (hoặc để trống).
-              </p>
-            )}
-          </div>
-        )}
-        {RANGES.map(({ legend, unit, min, max }) => (
-          <fieldset key={min} className="min-w-0">
-            <legend className="mb-1 text-sm font-semibold">
-              {legend} ({unit})
-            </legend>
-            <div className="flex gap-2">
-              {(
-                [
-                  [min, 'Từ'],
-                  [max, 'Đến'],
-                ] as const
-              ).map(([key, side]) => {
-                const wrong = invalid.includes(key);
-                const inputId = `${ids}-${key}`;
-                return (
-                  <div key={key} className="min-w-0 flex-1 space-y-1">
-                    <label htmlFor={inputId} className="block text-xs text-(--text-secondary)">
-                      {side}
-                    </label>
-                    <input
-                      id={inputId}
-                      className="modern-input w-full"
-                      inputMode="numeric"
-                      autoComplete="off"
-                      aria-label={`${legend} ${side.toLowerCase()} (${unit})`}
-                      value={draft[key]}
-                      aria-invalid={wrong || undefined}
-                      aria-describedby={wrong ? `${inputId}-error` : undefined}
-                      onChange={(event) => typeRange({ ...draft, [key]: event.target.value })}
-                      onKeyDown={(event) => onEnter(event, () => typeRange(draft, true))}
-                    />
-                    {wrong && (
-                      <p id={`${inputId}-error`} className="text-xs text-(--status-risk-text)">
-                        {problem(key, draft[key])}
-                      </p>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </fieldset>
-        ))}
-      </div>
-
-      {chips.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2" data-testid="exception-filter-chips">
-          <span className="text-sm font-semibold text-(--text-secondary)">Đang lọc:</span>
-          <ul className="contents">
-            {chips.map((chip) => (
-              <li key={chip.id}>
-                <button
-                  type="button"
-                  className="inline-flex items-center gap-1 rounded-full border border-(--primary-border) bg-(--primary-subtle) px-3 py-1 text-sm text-(--primary) hover:border-(--primary) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--border-focus)"
-                  aria-label={`Bỏ lọc ${chip.label}`}
-                  data-testid={`filter-chip-${chip.id}`}
-                  onClick={() => onChange(removeChip(filters, chip))}
-                >
-                  {chip.label}
-                  <X aria-hidden="true" className="h-3.5 w-3.5" />
-                </button>
-              </li>
-            ))}
-          </ul>
-          <button
-            type="button"
-            className="text-sm font-semibold text-(--primary) underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-(--border-focus)"
-            data-testid="filter-clear"
-            onClick={() => onChange(clearFilters(filters))}
-          >
-            Xóa lọc
-          </button>
-        </div>
-      )}
-    </div>
+    <FilterBar
+      label="Lọc hộp việc ngoại lệ"
+      idPrefix={FILTER_ID}
+      fields={fields}
+      onChange={change}
+      onClear={clear}
+    />
   );
 }

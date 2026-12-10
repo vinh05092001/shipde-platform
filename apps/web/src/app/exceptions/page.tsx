@@ -1,7 +1,9 @@
 'use client';
 
 import React, { useCallback, useEffect } from 'react';
+import { TriangleAlert } from 'lucide-react';
 import { CorrelationId, SignInPanel } from '@/components/notifications/StatePanels';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { useAuth } from '@/context/AuthContext';
 import { ExceptionWorkbox } from '@/features/exceptions/ExceptionWorkbox';
 import {
@@ -24,13 +26,12 @@ export default function ExceptionsPage() {
   );
   if (isHydrating) return null;
   return (
-    <main className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6">
-      <header>
-        <h1 className="text-2xl font-bold">Hộp việc ngoại lệ giao hàng</h1>
-        <p className="mt-1 text-sm text-(--text-secondary)">
-          Đơn giao gặp sự cố cần xử lý. Hạn gần nhất ở trên cùng.
-        </p>
-      </header>
+    <main className="console-page console-stack min-w-0">
+      <PageHeader
+        icon={TriangleAlert}
+        title="Hộp việc ngoại lệ giao hàng"
+        description="Đơn giao gặp sự cố cần xử lý. Hạn gần nhất ở trên cùng."
+      />
       {ended?.stale ? (
         <section role="alert" data-testid="state-stale" className="modern-card space-y-3 p-6">
           <h2 className="font-semibold">Phiên đăng nhập trong tab này đã thay đổi</h2>

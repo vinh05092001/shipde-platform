@@ -1,9 +1,10 @@
 import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { type WorkboxFilters, decodeWorkbox } from '@/features/exceptions/exceptions-api';
-import { activeChips, clearFilters, removeChip } from '@/features/exceptions/filter-chips';
+import { rangeProblem } from '@/features/exceptions/FilterControls';
 import {
   UNASSIGNED,
+  clearFilters,
   isFiltered,
   parseWaybillSearch,
   readWorkboxQuery,
@@ -11,7 +12,7 @@ import {
   workboxParams,
   writeWorkboxSearch,
 } from '@/features/exceptions/filter-query';
-import { formatDueIn, formatDueShort } from '@/features/exceptions/labels';
+import { STATUS_TONE, formatDueIn, formatDueShort } from '@/features/exceptions/labels';
 import { decodeAssignees } from '@/features/exceptions/people-api';
 import { actionsFor } from '@/features/exceptions/WorkboxRow';
 import { activeGroup, withGroup } from '@/features/exceptions/StatusTabs';
@@ -160,7 +161,7 @@ test('AC-EXC-02-20: the summary decoder is strict', () => {
   for (const [name, body] of bad) assert.equal(decodeSummary(body), null, name);
 });
 
-test('AC-EXC-02-21: chips name each applied filter and remove it; "Xóa lọc" keeps the tab', () => {
+test('AC-EXC-02-21: "Xóa lọc" keeps the tab; refused bounds and states get fixed words and tones', () => {
   const filters: WorkboxFilters = {
     type: 'DELIVERY_FAIL',
     status: '',
@@ -172,56 +173,19 @@ test('AC-EXC-02-21: chips name each applied filter and remove it; "Xóa lọc" k
     warehouse_id: WH,
     cod_min: 500_000,
     cod_max: 2_000_000,
-    max_age_hours: 72,
-    min_attempts: 1,
   };
-  const chips = activeChips(filters, {
-    userId: SELF,
-    warehouseName: (id) => (id === WH ? 'Kho Hà Nội' : null),
-  });
-  assert.deepEqual(
-    chips.map((chip) => chip.label),
-    [
-      'Mã vận đơn: GHN12',
-      'Loại: Giao thất bại',
-      'Hãng: J&T Express',
-      'Tôi phụ trách',
-      'Mức gấp: Quá hạn',
-      'Kho: Kho Hà Nội',
-      'COD: 500.000 ₫ – 2.000.000 ₫',
-      'Tuổi đến 72 giờ',
-      'Giao thất bại từ 1 lần',
-    ]
-  );
-  const cod = chips.find((chip) => chip.id === 'cod_min')!;
-  const withoutCod = removeChip(filters, cod);
-  assert.equal(withoutCod.cod_min, undefined);
-  assert.equal(withoutCod.cod_max, undefined);
-  assert.equal(removeChip(filters, chips[1]).type, '');
   assert.deepEqual(clearFilters(filters), { ...NONE, status_group: 'ALL' });
   assert.deepEqual(clearFilters({ ...NONE, status: 'RESCUED', q: 'GHN' }), NONE);
-  const other = activeChips(
-    { ...NONE, assigned_to: '22222222-2222-4222-8222-222222222222' },
-    { userId: SELF, warehouseName: () => null }
-  );
-  assert.equal(other[0].label, 'Người xử lý: Nhân viên khác');
-  const named = activeChips(
-    { ...NONE, assigned_to: '22222222-2222-4222-8222-222222222222' },
-    { userId: SELF, ownerName: () => 'Lan Kho', warehouseName: () => null }
-  );
-  assert.equal(named[0].label, 'Người xử lý: Lan Kho');
-  assert.equal(
-    activeChips(
-      { ...NONE, assigned_to: UNASSIGNED, warehouse_id: WH },
-      {
-        userId: null,
-        warehouseName: () => null,
-      }
-    )
-      .map((chip) => chip.label)
-      .join('|'),
-    'Chưa có người xử lý|Kho: 40000000'
-  );
+  assert.equal(isFiltered(clearFilters(filters)), false);
+  assert.equal(rangeProblem('cod_min', '-1'), 'Nhập số nguyên từ 0 đến 9.007.199.254.740.991.');
+  assert.equal(rangeProblem('max_attempts', '1'), 'Phải lớn hơn hoặc bằng giá trị "Từ".');
+  assert.equal(rangeProblem('max_age_hours', '99999'), 'Nhập số nguyên từ 0 đến 87.600.');
+  // Shared StatusBadge tones: new risk, in hand warn/info, rescued ok, returns neutral.
+  assert.equal(STATUS_TONE.OPEN, 'risk');
+  assert.equal(STATUS_TONE.CONTACTING, 'warn');
+  assert.equal(STATUS_TONE.ASSIGNED, 'info');
+  assert.equal(STATUS_TONE.RESCUED, 'ok');
+  assert.equal(STATUS_TONE.RETURNED, 'neutral');
 });
 
 test('AC-EXC-02-21: a card applies its filter on the open tab and a second press removes it', () => {

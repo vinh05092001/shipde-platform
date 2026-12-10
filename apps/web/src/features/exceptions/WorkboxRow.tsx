@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useId, useRef, useState } from 'react';
+import { StatusBadge } from '@/components/ui/StatusBadge';
 import Link from 'next/link';
 import {
   AlarmClock,
@@ -160,14 +161,13 @@ const STATUS_ICON: Record<Item['status'], LucideIcon> = {
 
 /** Case state as a toned pill with an icon, so the meaning never rests on colour alone. */
 export function StatusPill({ item }: { item: Item }) {
-  const Icon = STATUS_ICON[item.status];
   return (
-    <span
-      className={`${STATUS_TONE[item.status]} inline-flex items-center gap-1 rounded-full px-2.5 py-1 leading-none whitespace-nowrap no-underline`}
-    >
-      <Icon aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-      {STATUS_LABEL[item.status]}
-    </span>
+    <StatusBadge
+      tone={STATUS_TONE[item.status]}
+      label={STATUS_LABEL[item.status]}
+      icon={STATUS_ICON[item.status]}
+      status={item.status}
+    />
   );
 }
 

@@ -347,7 +347,7 @@ for (const viewport of [
       await capture(page, info, 'workbox-populated');
 
       // Filter by type -> 50 rows on page 1 -> paginate to page 2 -> back to page 1.
-      await page.getByLabel('Loại ngoại lệ').selectOption('DELIVERY_FAIL');
+      await page.getByLabel('Loại ngoại lệ', { exact: true }).selectOption('DELIVERY_FAIL');
       await expect(rows()).toHaveCount(50);
       expect(listQueries.at(-1)?.searchParams.get('type')).toBe('DELIVERY_FAIL');
       await page.getByRole('button', { name: 'Trang sau' }).click();
@@ -356,41 +356,48 @@ for (const viewport of [
       await page.getByRole('button', { name: 'Trang trước' }).click();
       await expect(rows()).toHaveCount(50);
 
-      // A COD range applies by itself after typing; an inverted range stays client-blocked.
+      // Each COD bound applies on Enter; an inverted range stays client-blocked.
       await more.click();
-      await page.getByLabel('COD từ (₫)').fill('1000000');
-      await page.getByLabel('COD đến (₫)').fill('2000000');
+      await page.getByLabel('COD từ (₫)', { exact: true }).fill('1000000');
+      await page.getByLabel('COD từ (₫)', { exact: true }).press('Enter');
+      await page.getByLabel('COD đến (₫)', { exact: true }).fill('2000000');
+      await page.getByLabel('COD đến (₫)', { exact: true }).press('Enter');
       await expect(rows()).toHaveCount(1);
       expect(listQueries.at(-1)?.searchParams.get('cod_min')).toBe('1000000');
       expect(listQueries.at(-1)?.searchParams.get('cod_max')).toBe('2000000');
       await expect(page).toHaveURL(
         /\/exceptions\?type=DELIVERY_FAIL&cod_min=1000000&cod_max=2000000$/
       );
+      // One history entry per applied bound: two steps back is the unfiltered COD.
+      await page.goBack();
+      await expect(page).toHaveURL(/\/exceptions\?type=DELIVERY_FAIL&cod_min=1000000$/);
       await page.goBack();
       await expect(rows()).toHaveCount(50);
       await more.click();
-      await expect(page.getByLabel('COD từ (₫)')).toHaveValue('');
+      await expect(page.getByLabel('COD từ (₫)', { exact: true })).toHaveValue('');
+      await page.goForward();
       await page.goForward();
       await expect(rows()).toHaveCount(1);
-      await expect(page.getByLabel('COD từ (₫)')).toHaveValue('1000000');
+      await expect(page.getByLabel('COD từ (₫)', { exact: true })).toHaveValue('1000000');
       const beforeReload = listQueries.length;
       await page.reload();
       await expect(rows()).toHaveCount(1);
-      await expect(page.getByLabel('COD từ (₫)')).toHaveValue('1000000');
-      const cod = page.getByRole('group', { name: 'COD (₫)', exact: true });
-      await expect(cod.getByText('Từ', { exact: true })).toBeVisible();
-      await expect(cod.getByText('Đến', { exact: true })).toBeVisible();
+      await expect(page.getByLabel('COD từ (₫)', { exact: true })).toHaveValue('1000000');
       expect(listQueries.slice(beforeReload).map((query) => query.search)).toEqual([
         '?page=1&page_size=50&type=DELIVERY_FAIL&cod_min=1000000&cod_max=2000000',
       ]);
-      await expect(page.getByTestId('filter-chip-cod_min')).toHaveText(
-        'COD: 1.000.000 ₫ – 2.000.000 ₫'
+      await expect(page.getByTestId('exception-filter-chip-cod_min')).toHaveText(
+        'COD từ (₫): 1.000.000'
+      );
+      await expect(page.getByTestId('exception-filter-chip-cod_max')).toHaveText(
+        'COD đến (₫): 2.000.000'
       );
       await capture(page, info, 'workbox-filtered');
 
       const queryCountBeforeInvalid = listQueries.length;
-      await page.getByLabel('COD từ (₫)').fill('2500000');
-      await expect(page.getByLabel('COD đến (₫)')).toHaveAttribute('aria-invalid', 'true');
+      await page.getByLabel('COD từ (₫)', { exact: true }).fill('2500000');
+      await page.getByLabel('COD từ (₫)', { exact: true }).press('Enter');
+      await expect(page.getByLabel('COD đến (₫)', { exact: true })).toHaveAttribute('aria-invalid', 'true');
       expect(listQueries).toHaveLength(queryCountBeforeInvalid);
 
       // Clear filters and trigger the empty filtered state (no list, no paging).

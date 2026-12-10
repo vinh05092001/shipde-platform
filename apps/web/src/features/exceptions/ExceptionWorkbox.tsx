@@ -11,9 +11,8 @@ import {
 } from '@/components/notifications/StatePanels';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PAGE_SIZE, WorkboxError, type WorkboxFilters } from './exceptions-api';
-import { clearFilters } from './filter-chips';
 import { FilterControls } from './FilterControls';
-import { MAX_WORKBOX_PAGE, isFiltered } from './filter-query';
+import { MAX_WORKBOX_PAGE, clearFilters, isFiltered } from './filter-query';
 import { STATUS_GROUPS, type StatusGroup } from './labels';
 import type { Lookup } from './session-end';
 import { StatusTabs, activeGroup, withGroup } from './StatusTabs';
@@ -209,6 +208,8 @@ export function ExceptionWorkbox({
   return (
     <div className="space-y-4">
       <SummaryCards summary={summary} filters={filters} onChange={change} />
+      {/* Tabs, then the filter bar and its chips, then the list (design direction section 2). */}
+      <StatusTabs filters={filters} summary={summary} onChange={change} />
       <FilterControls
         key={`${historyRevision}:${cleared.count}`}
         focusAfterClear={cleared.atRevision === historyRevision}
@@ -219,7 +220,6 @@ export function ExceptionWorkbox({
         ownerName={people.name}
         onChange={change}
       />
-      <StatusTabs filters={filters} summary={summary} onChange={change} />
 
       <div
         id="exception-results"

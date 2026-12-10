@@ -83,7 +83,7 @@ test('lists open cases by urgency with COD, age and owner; filters and pages', a
   // One page and no more: no paging controls at all.
   await expect(page.getByRole('navigation', { name: 'Phân trang' })).toHaveCount(0);
 
-  await page.getByLabel('Loại ngoại lệ').selectOption('DELIVERY_FAIL');
+  await page.getByLabel('Loại ngoại lệ', { exact: true }).selectOption('DELIVERY_FAIL');
   await expect(page.getByTestId('exception-table').locator('tbody tr')).toHaveCount(50);
   expect(seen.at(-1)?.searchParams.get('type')).toBe('DELIVERY_FAIL');
   await page.getByRole('button', { name: 'Trang sau' }).click();
@@ -92,7 +92,7 @@ test('lists open cases by urgency with COD, age and owner; filters and pages', a
   await page.getByRole('button', { name: 'Trang trước' }).click();
   await expect(page.getByTestId('exception-table').locator('tbody tr')).toHaveCount(50);
 
-  await page.getByLabel('Loại ngoại lệ').selectOption({ value: '' });
+  await page.getByLabel('Loại ngoại lệ', { exact: true }).selectOption({ value: '' });
   await expect(first).toBeVisible();
   // An old single-state link still lists that state, shown as a removable chip.
   await page.evaluate(() => {
@@ -102,11 +102,13 @@ test('lists open cases by urgency with COD, age and owner; filters and pages', a
   await expect(page.getByTestId(`exception-row-${item(7).id}`)).toContainText('Đã cứu đơn');
   expect(seen.at(-1)?.searchParams.get('status')).toBe('RESCUED');
   expect(seen.at(-1)?.searchParams.has('type')).toBe(false);
-  await expect(page.getByTestId('filter-chip-status')).toHaveText('Trạng thái: Đã cứu đơn');
+  await expect(page.getByTestId('exception-filter-chip-status')).toHaveText(
+    'Trạng thái: Đã cứu đơn'
+  );
   await page.getByRole('button', { name: 'Xóa lọc', exact: true }).click();
   await expect(first).toBeVisible();
   expect(seen.at(-1)?.searchParams.toString()).toBe('page=1&page_size=50');
-  await expect(page.getByTestId('exception-filter-chips')).toHaveCount(0);
+  await expect(page.getByRole('list', { name: 'Bộ lọc đang áp dụng' })).toHaveCount(0);
 });
 
 test('a role without shipment:track_exceptions is forbidden before any list request', async ({
@@ -123,7 +125,7 @@ test('a list 403 locks the screen; nothing else is requested', async ({ page }) 
   const panel = page.getByTestId('state-forbidden');
   await expect(panel).toContainText('corr-403');
   await expect(page.getByText(SECRET)).toHaveCount(0);
-  await expect(page.getByLabel('Loại ngoại lệ')).toHaveCount(0);
+  await expect(page.getByLabel('Loại ngoại lệ', { exact: true })).toHaveCount(0);
   await panel.getByRole('link', { name: 'Về bảng điều khiển' }).focus();
   expect(seen).toHaveLength(1);
 });
@@ -298,7 +300,7 @@ test('400 offers clearing the filters; empty state names the next step', async (
   await empty.getByRole('button', { name: 'Tải lại hộp việc' }).click();
   await expect.poll(() => seen.length).toBe(2);
   await expect(page.getByTestId('state-empty')).toBeVisible();
-  await page.getByLabel('Loại ngoại lệ').selectOption('STATUS_MISMATCH');
+  await page.getByLabel('Loại ngoại lệ', { exact: true }).selectOption('STATUS_MISMATCH');
   const panel = page.getByTestId('state-validation');
   await expect(panel).toContainText('corr-400');
   await panel.getByRole('button', { name: 'Xoá bộ lọc và tải lại' }).click();

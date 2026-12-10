@@ -1,4 +1,5 @@
 import type { ExceptionStatusGroup, ExceptionWorkItem } from '@shipde/contracts';
+import type { StatusTone } from '@/components/ui/StatusBadge';
 import { formatVietnamTime, parseTimestamp, wholeMinutesBetween } from './timestamp';
 
 /** Left out of the default list by the API (FEAT-EXC-02 D3); shown only when asked for by name. */
@@ -144,18 +145,18 @@ export const TYPE_SHORT: Record<ExceptionWorkItem['exception_type'], string> = {
  * Case state pill tone (design review): needs action (risk), being worked (info), waiting on the
  * customer or a redelivery (warn), rescued (ok), returned (neutral), unresolved (risk).
  */
-const NEUTRAL_PILL = 'border border-(--border-subtle) bg-(--bg-subtle) text-(--text-secondary)';
-export const STATUS_TONE: Record<ExceptionWorkItem['status'], string> = {
-  OPEN: 'badge-risk',
-  ASSIGNED: 'badge-info',
-  CONTACTING: 'badge-warn',
-  WAITING_CUSTOMER: 'badge-warn',
-  REATTEMPT_REQUESTED: 'badge-warn',
-  WAITING_REATTEMPT: 'badge-warn',
-  RESCUED: 'badge-ok',
-  RETURNING: NEUTRAL_PILL,
-  RETURNED: NEUTRAL_PILL,
-  UNRESOLVED: 'badge-risk',
+/** Case state → shared StatusBadge tone: new risk, being handled warn/info, rescued ok, returns neutral. */
+export const STATUS_TONE: Record<ExceptionWorkItem['status'], StatusTone> = {
+  OPEN: 'risk',
+  ASSIGNED: 'info',
+  CONTACTING: 'warn',
+  WAITING_CUSTOMER: 'warn',
+  REATTEMPT_REQUESTED: 'warn',
+  WAITING_REATTEMPT: 'warn',
+  RESCUED: 'ok',
+  RETURNING: 'neutral',
+  RETURNED: 'neutral',
+  UNRESOLVED: 'risk',
 };
 
 type Item = ExceptionWorkItem;

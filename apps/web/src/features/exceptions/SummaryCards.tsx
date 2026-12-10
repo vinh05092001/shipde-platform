@@ -1,30 +1,14 @@
 'use client';
 
 import React from 'react';
-import { AlarmClock, Check, Clock, UserX, Wallet, type LucideIcon } from 'lucide-react';
+import { AlarmClock, Clock, UserX, Wallet, type LucideIcon } from 'lucide-react';
+import { StatCard, type StatCardTone } from '@/components/ui/StatCard';
 import type { WorkboxFilters } from './exceptions-api';
 import { UNASSIGNED } from './filter-query';
 import { formatCod } from './labels';
 import type { WorkboxSummary } from './summary-api';
 
-type Tone = 'risk' | 'warn' | 'neutral' | 'info';
-
-/** The semantic left tone bar and icon chip, as the dashboard StatTile uses them. */
-const TONE: Record<Tone, { bar: string; icon: string }> = {
-  risk: {
-    bar: 'border-l-(--status-risk-border)',
-    icon: 'bg-(--status-risk-bg) text-(--status-risk-text)',
-  },
-  warn: {
-    bar: 'border-l-(--status-warn-border)',
-    icon: 'bg-(--status-warn-bg) text-(--status-warn-text)',
-  },
-  info: {
-    bar: 'border-l-(--status-info-border)',
-    icon: 'bg-(--status-info-bg) text-(--status-info-text)',
-  },
-  neutral: { bar: 'border-l-(--border-subtle)', icon: 'bg-(--bg-subtle) text-(--text-secondary)' },
-};
+type Tone = Extract<StatCardTone, 'risk' | 'warn' | 'info'>;
 
 export interface SummaryCard {
   id: 'overdue' | 'due-soon' | 'unassigned' | 'cod';
@@ -111,8 +95,9 @@ export const SUMMARY_CARDS: SummaryCard[] = [
 ];
 
 /**
- * The four workbox cards (D22). Each is a toggle button: pressing it applies its filter on the
- * "Cần xử lý" tab; pressing it again removes the filter. Colour always comes with the label.
+ * The four workbox cards (D22) on the shared StatCard. Each is a toggle button: pressing it applies
+ * its filter on the "Cần xử lý" tab; pressing it again removes the filter. A card at 0 is neutral;
+ * colour always comes with the label.
  */
 export function SummaryCards({
   summary,
@@ -129,48 +114,25 @@ export function SummaryCards({
       <ul className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {SUMMARY_CARDS.map((card) => {
           const pressed = card.active(filters);
-          const tone = TONE[summary && card.count(summary) > 0 ? card.tone : 'neutral'];
-          const Icon = card.icon;
-          const value = summary ? card.value(summary) : '—';
           return (
             <li key={card.id} className="min-w-0">
-              <button
-                type="button"
-                data-testid={`summary-card-${card.id}`}
-                aria-pressed={pressed}
-                aria-busy={summary === undefined || undefined}
+              <StatCard
+                label={card.label}
+                value={summary ? card.value(summary) : '—'}
+                hint={pressed ? 'Đang lọc theo mục này · bấm để bỏ' : card.hint}
+                tone={summary && card.count(summary) > 0 ? card.tone : 'neutral'}
+                icon={card.icon}
+                pressed={pressed}
                 onClick={() => onChange(card.toggle(filters))}
-                className={`flex h-full w-full flex-col gap-1 rounded-xl border border-l-4 bg-(--bg-card) p-3 text-left shadow-sm transition hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--border-focus) sm:p-4 ${tone.bar} ${pressed ? 'border-(--primary) ring-2 ring-(--primary)' : 'border-(--border-subtle)'}`}
-              >
-                <span className="flex items-center justify-between gap-2 text-sm font-semibold text-(--text-secondary)">
-                  {card.label}
-                  <span
-                    aria-hidden="true"
-                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${tone.icon}`}
-                  >
-                    <Icon className="h-4 w-4" />
-                  </span>
-                </span>
-                <span
-                  className="text-xl font-bold tabular-nums text-(--text-primary) sm:text-2xl"
-                  data-testid={`summary-value-${card.id}`}
-                >
-                  {value}
-                </span>
-                <span className="text-xs text-(--text-secondary) max-sm:hidden">{card.hint}</span>
-                {pressed && (
-                  <span className="inline-flex w-fit items-center gap-1 rounded-full bg-(--primary-subtle) px-2 py-0.5 text-xs font-semibold text-(--primary)">
-                    <Check aria-hidden="true" className="h-3 w-3" />
-                    Đang lọc · bấm để bỏ
-                  </span>
-                )}
-              </button>
+                testId={`summary-card-${card.id}`}
+                valueTestId={`summary-value-${card.id}`}
+              />
             </li>
           );
         })}
       </ul>
       {summary === null && (
-        <p className="mt-2 text-xs text-(--text-secondary)" data-testid="summary-unavailable">
+        <p className="mt-2 text-meta text-(--text-secondary)" data-testid="summary-unavailable">
           Chưa tải được số liệu tóm tắt. Danh sách bên dưới vẫn dùng được.
         </p>
       )}

@@ -83,6 +83,13 @@ export function parseWaybillSearch(raw: string): string | null | 'SHORT' | 'INVA
   return WAYBILL_PART.test(code) ? code : 'INVALID';
 }
 
+/** "Xóa lọc": every filter off; the tab stays (it is not a filter). */
+export function clearFilters(filters: WorkboxFilters): WorkboxFilters {
+  return filters.status_group
+    ? { type: '', status: '', status_group: filters.status_group }
+    : { type: '', status: '' };
+}
+
 /** True when any filter beyond the API's defaults is in force (a tab is not a filter). */
 export function isFiltered(filters: WorkboxFilters): boolean {
   return (

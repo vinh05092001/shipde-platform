@@ -32,8 +32,10 @@ test('without the warehouse list, typed warehouse and owner ids are checked, low
 
   await page.getByRole('button', { name: /^Thêm bộ lọc/ }).click();
   await page.getByLabel('Mã kho').fill('WH-NOT-UUID');
+  await page.getByLabel('Mã kho').press('Enter');
   await page.getByLabel('Người xử lý', { exact: true }).selectOption('OTHER');
   await page.getByLabel('Mã người xử lý').fill('not-a-user');
+  await page.getByLabel('Mã người xử lý').press('Enter');
   await expect(page.getByLabel('Mã người xử lý')).toHaveAccessibleDescription(
     'Nhập đúng mã định danh người xử lý.'
   );
@@ -43,6 +45,7 @@ test('without the warehouse list, typed warehouse and owner ids are checked, low
   expect(seen.length).toBe(countBeforeInvalid);
 
   await page.getByLabel('Mã người xử lý').fill(OTHER_OPERATOR_ID.toUpperCase());
+  await page.getByLabel('Mã người xử lý').press('Enter');
   await expect
     .poll(() => seen.at(-1)?.searchParams.toString())
     .toBe(`page=1&page_size=50&assigned_to=${OTHER_OPERATOR_ID}`);
@@ -56,8 +59,10 @@ test('without the warehouse list, typed warehouse and owner ids are checked, low
   await expect(row).toContainText('Nhân viên khác');
   await expect(row).not.toContainText(OTHER_OPERATOR_ID);
   await expect(row.getByTitle(`Mã người xử lý: ${OTHER_OPERATOR_ID}`)).toBeVisible();
-  await expect(page.getByTestId('filter-chip-warehouse_id')).toHaveText('Kho: abcdef01');
-  await expect(page.getByTestId('filter-chip-assigned_to')).toHaveText(
+  await expect(page.getByTestId('exception-filter-chip-warehouse_id')).toHaveText(
+    'Mã kho: abcdef01'
+  );
+  await expect(page.getByTestId('exception-filter-chip-owner')).toHaveText(
     'Người xử lý: Nhân viên khác'
   );
 
@@ -84,9 +89,14 @@ test('with the warehouse list, the warehouse is picked by name and shown by name
   await expect
     .poll(() => seen.at(-1)?.searchParams.toString())
     .toBe(`page=1&page_size=50&warehouse_id=${WH_ID}`);
-  await expect(page.getByTestId('filter-chip-warehouse_id')).toHaveText('Kho: Kho Hà Nội');
-  await expect(page.getByRole('button', { name: 'Thêm bộ lọc (1)' })).toBeVisible();
-  await page.getByTestId('filter-chip-warehouse_id').click();
+  await expect(page.getByTestId('exception-filter-chip-warehouse_id')).toHaveText(
+    'Kho: Kho Hà Nội'
+  );
+  // The count badge says how many filters behind "Thêm bộ lọc" are in force.
+  await expect(
+    page.getByRole('button', { name: /^Thêm bộ lọc\s*1 bộ lọc đang áp dụng$/ })
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Bỏ lọc Kho: Kho Hà Nội' }).click();
   await expect.poll(() => seen.at(-1)?.searchParams.toString()).toBe('page=1&page_size=50');
   await expect(page.getByLabel('Kho', { exact: true })).toHaveValue('');
 });
@@ -112,7 +122,7 @@ test('with the owner picker, a colleague is picked and shown by name (D27)', asy
   await expect
     .poll(() => seen.at(-1)?.searchParams.toString())
     .toBe(`page=1&page_size=50&assigned_to=${COLLEAGUE}`);
-  await expect(page.getByTestId('filter-chip-assigned_to')).toHaveText('Người xử lý: Lan Kho');
+  await expect(page.getByTestId('exception-filter-chip-owner')).toHaveText('Người xử lý: Lan Kho');
   await expect(page.getByTestId(`exception-row-${item(1).id}`)).toContainText('Lan Kho');
   await expect(page.getByLabel('Mã người xử lý')).toHaveCount(0);
 });
