@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useContext, useRef, useState } from 'react';
+import { PackagePlus } from 'lucide-react';
 import { ShellPermissions } from '@/components/shell/AppShell';
 import {
   createDraftForOrder,
@@ -95,25 +96,23 @@ export function OrderDraftEntry({ orderId }: { orderId: string }) {
     <section
       data-testid="order-draft-entry"
       aria-labelledby="order-draft-entry-title"
-      className="max-w-4xl flex flex-col gap-2 text-sm"
+      className="flex min-w-0 max-w-md flex-col gap-2 text-sm"
     >
-      <h2
-        id="order-draft-entry-title"
-        className="text-base font-semibold text-[var(--text-primary)]"
-      >
+      <h2 id="order-draft-entry-title" className="sr-only">
         Vận đơn
       </h2>
-      <p className="text-[var(--text-muted)]">
-        Tạo bản nháp vận đơn từ đơn này (kiện hàng, COD, khai giá, bên trả phí được chép từ đơn),
-        sau đó chọn tài khoản hãng và gửi tạo vận đơn.
+      <p id="draft-entry-hint" className="sr-only">
+        Tạo bản nháp từ đơn này, sau đó chọn tài khoản hãng để gửi vận đơn.
       </p>
       <button
         type="button"
-        className="btn-primary self-start"
+        className="btn-primary inline-flex items-center gap-2 self-start"
+        aria-describedby="draft-entry-hint"
         onClick={() => void start()}
         disabled={busy || settled}
         aria-busy={busy}
       >
+        <PackagePlus size={16} aria-hidden="true" />
         {retry ? 'Thử lại' : 'Tạo vận đơn'}
       </button>
       {state.step === 'sending' && (
@@ -129,12 +128,15 @@ export function OrderDraftEntry({ orderId }: { orderId: string }) {
         </p>
       )}
       {state.step === 'failed' && (
-        <p role="alert" className="text-[var(--status-risk-text)]">
+        <div role="alert" className="text-[var(--status-risk-text)]">
           {failureText(state.error)}
           {state.error.correlationId && (
-            <span className="font-mono"> Mã tra cứu: {state.error.correlationId}</span>
+            <details className="text-(--text-muted)">
+              <summary className="cursor-pointer">Chi tiết kỹ thuật</summary>
+              <span className="font-mono">Mã tra cứu: {state.error.correlationId}</span>
+            </details>
           )}
-        </p>
+        </div>
       )}
     </section>
   );

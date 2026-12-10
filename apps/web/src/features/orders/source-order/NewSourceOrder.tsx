@@ -58,8 +58,10 @@ export function NewSourceOrder() {
   };
 
   return (
-    <div className="flex flex-col gap-4">
-      <h1 className="text-2xl font-bold text-[var(--text-primary)]">Tạo đơn</h1>
+    <main
+      className={saved ? 'console-page flex flex-col gap-4 md:p-6!' : 'flex flex-col gap-4 p-6'}
+    >
+      {!saved && <h1 className="text-2xl font-bold text-[var(--text-primary)]">Tạo đơn</h1>}
       {saved ? (
         <>
           <p role="status" className="text-sm text-[var(--status-ok-text)]">
@@ -67,11 +69,9 @@ export function NewSourceOrder() {
           </p>
           <SourceOrderDetail
             order={saved}
+            onAnother={another}
             warehouse={warehouses?.find((w) => w.id === saved.warehouse_id)}
           />
-          <button type="button" className="btn-secondary self-start" onClick={another}>
-            Tạo đơn khác
-          </button>
         </>
       ) : failure ? (
         <LoadFailure
@@ -97,7 +97,7 @@ export function NewSourceOrder() {
           onCreated={opened}
         />
       )}
-    </div>
+    </main>
   );
 }
 
