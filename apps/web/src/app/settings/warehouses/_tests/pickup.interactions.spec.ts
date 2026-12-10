@@ -105,6 +105,7 @@ async function open(page: Page, baseURL: string, storedChoice?: typeof choice) {
         json: {
           data: {
             status: 'AMBIGUOUS',
+            requires_confirmation: true,
             reference_version: choice.reference_version,
             candidates: [candidate, alternate],
             unmatched_level: null,
@@ -216,6 +217,7 @@ test('legacy edit and changes after confirmation send only current pickup text',
   const submit = page.getByTestId('submit-warehouse-button');
   const ward = page.getByLabel(/Phường\/Xã/);
   for (const change of ['name', 'ward', 'street']) {
+    await page.getByTestId('location-actions-' + business.id).click();
     await edit.click();
     await expect(ward).toHaveValue(business.ward);
     if (change === 'name') {
@@ -233,6 +235,7 @@ test('legacy edit and changes after confirmation send only current pickup text',
     expect(last.body).not.toHaveProperty('canonical_address');
     expect(last.body.ward).toBe(change === 'ward' ? 'An Hòa' : business.ward);
   }
+  await page.getByTestId('location-actions-' + business.id).click();
   await edit.click();
   await confirmSecond(page);
   await submit.click();
@@ -248,15 +251,22 @@ test('a two-tier preview keeps the warehouse district text with a null district 
   baseURL,
 }) => {
   const { writes, errors } = await open(page, baseURL!);
+  await page.getByTestId('location-actions-' + business.id).click();
   await page.getByTestId('edit-warehouse-button-' + business.id).click();
   const checks: unknown[] = [];
   await page.route('**' + preview, (route) => {
     const draft = route.request().postDataJSON();
     checks.push(draft);
     const data = draft.district
-      ? { status: 'NOT_FOUND', candidates: [], unmatched_level: 'DISTRICT' }
+      ? {
+          status: 'NOT_FOUND',
+          requires_confirmation: false,
+          candidates: [],
+          unmatched_level: 'DISTRICT',
+        }
       : {
           status: 'MATCHED',
+          requires_confirmation: false,
           candidates: [{ ...alternate, district: null }],
           unmatched_level: null,
         };
@@ -291,6 +301,7 @@ test('a delayed match for the previous pickup cannot reach the warehouse write',
     ...choice,
     reference_version: 'previous-release',
   });
+  await page.getByTestId('location-actions-' + business.id).click();
   await page.getByTestId('edit-warehouse-button-' + business.id).click();
   let release!: () => void;
   const waiting = new Promise<void>((resolve) => {
@@ -302,6 +313,7 @@ test('a delayed match for the previous pickup cannot reach the warehouse write',
       json: {
         data: {
           status: 'MATCHED',
+          requires_confirmation: false,
           reference_version: choice.reference_version,
           candidates: [candidate],
           unmatched_level: null,

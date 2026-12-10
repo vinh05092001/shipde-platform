@@ -53,15 +53,17 @@ export function WarehouseExportButton({
   }, [onClose]);
   return (
     <div className="flex justify-end">
-      <button
-        type="button"
-        className="btn-secondary inline-flex items-center gap-2"
-        onClick={() => setOpen(true)}
-      >
-        <FileDown aria-hidden="true" className="h-4 w-4" />
-        Xuất danh sách kho
-      </button>
+      <WarehouseExportTrigger onOpen={() => setOpen(true)} />
       {open && <WarehouseExportDialog onClose={close} onExported={onExported} />}
     </div>
+  );
+}
+
+export function WarehouseExportTrigger({ onOpen }: { onOpen: () => void }) {
+  return (
+    <button type="button" className="btn-secondary inline-flex items-center gap-2" onClick={onOpen}>
+      <FileDown aria-hidden="true" className="h-4 w-4" />
+      Xuất danh sách kho
+    </button>
   );
 }

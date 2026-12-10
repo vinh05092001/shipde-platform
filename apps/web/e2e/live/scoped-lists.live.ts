@@ -110,7 +110,12 @@ for (const key of ['users', 'branches', 'warehouses'] as const) {
     });
 
     query.limit = 50;
-    await check(initial, () => control(`${ui.pager}-page-size`).selectOption('50'));
+    await check(initial, () =>
+      (key === 'users'
+        ? control('users-page-size')
+        : page.getByLabel('Số dòng mỗi trang', { exact: true })
+      ).selectOption('50')
+    );
     for (let next = 2; next <= 4; next++) {
       query.page = next;
       await check(initial, () => control(`${ui.pager}-page-next`).click());
@@ -126,15 +131,21 @@ for (const key of ['users', 'branches', 'warehouses'] as const) {
     query.status = { users: 'SUSPENDED', branches: 'INACTIVE', warehouses: 'inactive' }[key];
     const filtered = initial.filter((row) => row.inactive);
     await check(filtered, () => {
-      if (key === 'branches') return control('filter-tab-inactive').click();
-      return control(key === 'users' ? 'user-status-filter' : 'filter-status').selectOption(
-        query.status!
-      );
+      return (
+        key === 'users'
+          ? control('user-status-filter')
+          : page.getByRole('combobox', { name: 'Trạng thái', exact: true })
+      ).selectOption(query.status!);
     });
 
     query.sort = key === 'users' ? 'full_name' : '-name';
     const sorted = [...filtered].reverse();
-    await check(sorted, () => control(`${ui.pager}-sort`).selectOption(query.sort!));
+    await check(sorted, () =>
+      (key === 'users'
+        ? control('users-sort')
+        : page.getByLabel('Sắp xếp', { exact: true })
+      ).selectOption(query.sort!)
+    );
     const refresh = control(key === 'users' ? 'user-refresh-btn' : `refresh-${key}-button`);
     await page.context().setOffline(true);
     try {

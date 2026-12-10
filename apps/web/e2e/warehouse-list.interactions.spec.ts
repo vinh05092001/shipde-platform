@@ -1,3 +1,4 @@
+import { checkLocationLayout } from './location-list-layout';
 import AxeBuilder from '@axe-core/playwright';
 import { test, expect, type Route } from '@playwright/test';
 import { LIST, failure, hold, id, pageFor, reply, type Query } from './warehouse-list-fixtures';
@@ -16,7 +17,7 @@ test('pages through server rows with explicit paging, by mouse and keyboard', as
   await expect(page.getByTestId(`warehouse-card-${id(1)}`)).toBeVisible();
   await expect(page.getByTestId(`warehouse-card-${id(21)}`)).toHaveCount(0);
   await expect(page.getByTestId('warehouse-page-prev')).toBeDisabled();
-  await expect(page.getByTestId('input-search-warehouse')).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: 'Tìm kiếm kho hàng' })).toHaveCount(0);
   const axe = await new AxeBuilder({ page }).include('[data-testid="warehouse-pager"]').analyze();
   expect(axe.violations).toEqual([]);
 
@@ -40,14 +41,16 @@ test('filter, sort and page size each send one request from page 1', async ({ pa
   await expect(status(page)).toHaveText('Trang 2/3 · 45 kho');
 
   h.listHandler = (route, q) => reply(route, 200, pageFor(q, 3, 'inactive'));
-  await page.getByTestId('filter-status').selectOption('inactive');
+  await page.getByRole('combobox', { name: 'Trạng thái', exact: true }).selectOption('inactive');
   await expect(status(page)).toHaveText('Trang 1/1 · 3 kho');
   await expect(page.getByTestId(`badge-status-warehouse-${id(1)}`)).toBeVisible();
-  await page.getByTestId('warehouse-sort').selectOption('-name');
-  await expect(page.getByTestId('warehouse-sort')).toBeEnabled();
-  await page.getByTestId('warehouse-page-size').selectOption('50');
+  await page.getByLabel('Sắp xếp', { exact: true }).selectOption('-name');
+  await expect(page.getByLabel('Sắp xếp', { exact: true })).toBeEnabled();
+  await page.getByLabel('Số dòng mỗi trang', { exact: true }).selectOption('50');
   await expect(status(page)).toHaveText('Trang 1/1 · 3 kho');
-  await expect(page.getByTestId('filter-status').locator('option').first()).toHaveText('Tất cả');
+  await expect(
+    page.getByRole('combobox', { name: 'Trạng thái', exact: true }).locator('option').first()
+  ).toHaveText('Tất cả');
   expect(h.lists.slice(2)).toEqual([
     { page: '1', limit: '20', status: 'inactive' },
     { page: '1', limit: '20', sort: '-name', status: 'inactive' },
@@ -69,7 +72,7 @@ test('an answer to an older request is dropped', async ({ page }) => {
   await open(page);
   await expect(page.getByTestId('warehouse-loading-state')).toBeVisible();
   await expect.poll(() => held.count()).toBe(1);
-  await page.getByTestId('filter-status').selectOption('inactive');
+  await page.getByRole('combobox', { name: 'Trạng thái', exact: true }).selectOption('inactive');
   await expect.poll(() => held.count()).toBe(2);
   held.release(1, (route) => reply(route, 200, pageFor({ page: '1', limit: '20' }, 2, 'inactive')));
   await expect(status(page)).toHaveText('Trang 1/1 · 2 kho');
@@ -95,6 +98,9 @@ test('a failed or malformed answer shows an error with retry and no server text'
   await open(page);
   const error = page.getByTestId('warehouse-list-error');
   await expect(error).toContainText('Không tải được danh sách kho hàng');
+  await expect(error.locator('details span')).toBeHidden();
+  await error.getByText('Chi tiết kỹ thuật').click();
+  await expect(error.locator('details span')).toBeVisible();
   await expect(error).toContainText('corr-SERVICE_UNAVAILABLE');
   await page.getByTestId('warehouse-list-retry').click();
   await expect(error).toContainText('Danh sách kho hàng không bị thay đổi');
@@ -109,6 +115,9 @@ test('403 shows the forbidden state and stops asking', async ({ page }) => {
   await open(page);
   const forbidden = page.getByTestId('warehouse-list-forbidden');
   await expect(forbidden).toContainText('Bạn không có quyền xem danh sách kho hàng');
+  await expect(forbidden.locator('details span')).toBeHidden();
+  await forbidden.getByText('Chi tiết kỹ thuật').click();
+  await expect(forbidden.locator('details span')).toBeVisible();
   await expect(forbidden).toContainText('corr-FORBIDDEN_PERMISSION_REQUIRED');
   await expect(page.getByTestId('warehouse-pager')).toHaveCount(0);
   expect(h.lists).toHaveLength(1);
@@ -120,6 +129,7 @@ test('a committed change reloads the same page; an emptied page moves to the las
   await open(page);
   await page.getByTestId('warehouse-page-next').click();
   await expect(status(page)).toHaveText('Trang 2/3 · 45 kho');
+  await page.getByTestId(`location-actions-${id(21)}`).click();
   await page.getByTestId(`set-default-warehouse-button-${id(21)}`).click();
   await expect(page.getByTestId('warehouse-success-banner')).toBeVisible();
   await expect(status(page)).toHaveText('Trang 2/3 · 45 kho');
@@ -129,6 +139,7 @@ test('a committed change reloads the same page; an emptied page moves to the las
   await page.getByTestId('warehouse-page-next').click();
   await expect(status(page)).toHaveText('Trang 3/3 · 45 kho');
   h.listHandler = (route, q) => reply(route, 200, pageFor(q, 40));
+  await page.getByTestId(`location-actions-${id(41)}`).click();
   await page.getByTestId(`deactivate-warehouse-button-${id(41)}`).click();
   await expect(status(page)).toHaveText('Trang 2/2 · 40 kho');
   expect(h.writes).toEqual([`POST ${LIST}/${id(21)}/default`, `DELETE ${LIST}/${id(41)}`]);
@@ -198,29 +209,29 @@ test('status, sort and page size live in the address across Back, Forward and cl
   await page.evaluate(() => window.history.replaceState(null, '', '/settings/warehouses?tab=x'));
   await open(page);
   await expect(status(page)).toHaveText('Trang 1/3 · 45 kho');
-  await expect(page.getByTestId('warehouse-clear-filters')).toHaveCount(0);
+  await expect(page.getByTestId('warehouse-clear')).toHaveCount(0);
 
-  await page.getByTestId('filter-status').selectOption('active');
+  await page.getByRole('combobox', { name: 'Trạng thái', exact: true }).selectOption('active');
   await expect(page).toHaveURL(/\?tab=x&status=active$/);
-  await page.getByTestId('warehouse-sort').selectOption('-name');
+  await page.getByLabel('Sắp xếp', { exact: true }).selectOption('-name');
   await expect(page).toHaveURL(/\?tab=x&status=active&sort=-name$/);
-  await page.getByTestId('warehouse-page-size').selectOption('50');
+  await page.getByLabel('Số dòng mỗi trang', { exact: true }).selectOption('50');
   await expect(page).toHaveURL(/\?tab=x&status=active&sort=-name&limit=50$/);
   await expect(status(page)).toHaveText('Trang 1/1 · 45 kho');
 
   await page.goBack();
-  await expect(page.getByTestId('warehouse-page-size')).toHaveValue('20');
-  await expect(page.getByTestId('warehouse-sort')).toHaveValue('-name');
+  await expect(page.getByLabel('Số dòng mỗi trang', { exact: true })).toHaveValue('');
+  await expect(page.getByLabel('Sắp xếp', { exact: true })).toHaveValue('-name');
   await expect(status(page)).toHaveText('Trang 1/3 · 45 kho');
   await page.goForward();
-  await expect(page.getByTestId('warehouse-page-size')).toHaveValue('50');
+  await expect(page.getByLabel('Số dòng mỗi trang', { exact: true })).toHaveValue('50');
   await expect(status(page)).toHaveText('Trang 1/1 · 45 kho');
 
-  await page.getByTestId('warehouse-clear-filters').click();
+  await page.getByTestId('warehouse-clear').click();
   await expect(page).toHaveURL(/\?tab=x$/);
-  await expect(page.getByTestId('filter-status')).toHaveValue('ALL');
-  await expect(page.getByTestId('warehouse-sort')).toHaveValue('');
-  await expect(page.getByTestId('warehouse-clear-filters')).toHaveCount(0);
+  await expect(page.getByRole('combobox', { name: 'Trạng thái', exact: true })).toHaveValue('');
+  await expect(page.getByLabel('Sắp xếp', { exact: true })).toHaveValue('');
+  await expect(page.getByTestId('warehouse-clear')).toHaveCount(0);
   await expect(status(page)).toHaveText('Trang 1/3 · 45 kho');
   expect(h.lists).toEqual([
     { page: '1', limit: '20' },
@@ -246,10 +257,12 @@ test('opening a list address sends one scoped request and ignores unknown values
   h.listHandler = (route, q) => reply(route, 200, pageFor(q, 15, 'inactive'));
   await open(page);
   await expect(status(page)).toHaveText('Trang 2/2 · 15 kho');
-  await expect(page.getByTestId('filter-status')).toHaveValue('inactive');
-  await expect(page.getByTestId('warehouse-sort')).toHaveValue('-code');
-  await expect(page.getByTestId('warehouse-page-size')).toHaveValue('10');
-  await expect(page.getByTestId('warehouse-clear-filters')).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Trạng thái', exact: true })).toHaveValue(
+    'inactive'
+  );
+  await expect(page.getByLabel('Sắp xếp', { exact: true })).toHaveValue('-code');
+  await expect(page.getByLabel('Số dòng mỗi trang', { exact: true })).toHaveValue('10');
+  await expect(page.getByTestId('warehouse-clear')).toBeVisible();
   expect(h.lists).toEqual([{ page: '2', limit: '10', sort: '-code', status: 'inactive' }]);
 });
 
@@ -263,6 +276,27 @@ test('invalid list parameters fall back to the default view', async ({ page }) =
   );
   await open(page);
   await expect(status(page)).toHaveText('Trang 1/3 · 45 kho');
-  await expect(page.getByTestId('warehouse-clear-filters')).toHaveCount(0);
+  await expect(page.getByTestId('warehouse-clear')).toHaveCount(0);
   expect(h.lists).toEqual([{ page: '1', limit: '20' }]);
+});
+
+test('shows one accessible row action in the desktop table and the mobile cards', async ({
+  page,
+}) => {
+  h.listHandler = (route, q) => reply(route, 200, pageFor(q, 2));
+  await open(page);
+  await expect(status(page)).toContainText('Trang 1/1');
+  const statusControl = page.getByRole('combobox', { name: 'Trạng thái', exact: true });
+  await expect(statusControl.locator('option')).toHaveText([
+    'Tất cả',
+    'Đang hoạt động',
+    'Tạm ngưng',
+  ]);
+  await statusControl.selectOption('inactive');
+  const chip = page.getByTestId('warehouse-chip-status');
+  await chip.getByRole('button', { name: 'Bỏ lọc Trạng thái: Tạm ngưng' }).click();
+  await expect(chip).toHaveCount(0);
+  await expect(status(page)).toContainText('Trang 1/1');
+  expect(h.lists.map((q) => q.status)).toEqual([undefined, 'inactive', undefined]);
+  await checkLocationLayout(page, 'warehouse-card-' + id(2));
 });

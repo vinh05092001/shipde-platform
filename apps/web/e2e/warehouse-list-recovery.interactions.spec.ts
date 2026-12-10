@@ -128,7 +128,7 @@ test('a 403 answering a superseded request does not lock the newer list', async 
   await gateFetch(page);
   await open(page);
   await expect.poll(() => pendingCount(page)).toBe(1);
-  await page.getByTestId('filter-status').selectOption('inactive');
+  await page.getByRole('combobox', { name: 'Trạng thái', exact: true }).selectOption('inactive');
   await expect.poll(() => pendingCount(page)).toBe(2);
   // The first request's status line lands only after the filter change superseded it.
   await answer(page, 0, 403, failure('FORBIDDEN_PERMISSION_REQUIRED'));
@@ -145,6 +145,9 @@ test('a 403 to the current request locks on its status line, before the body', a
   const forbidden = page.getByTestId('warehouse-list-forbidden');
   await expect(forbidden).toContainText('Bạn không có quyền xem danh sách kho hàng');
   await releaseBody(page);
+  await expect(forbidden.locator('details span')).toBeHidden();
+  await forbidden.getByText('Chi tiết kỹ thuật').click();
+  await expect(forbidden.locator('details span')).toBeVisible();
   await expect(forbidden).toContainText('corr-FORBIDDEN_PERMISSION_REQUIRED');
   expect(await pendingCount(page)).toBe(1);
 });
@@ -169,12 +172,16 @@ test('a failed refresh after a committed write keeps the success and retries the
   await open(page);
   await expect(status(page)).toHaveText('Trang 1/3 · 45 kho');
   h.listHandler = (route) => reply(route, 503, failure('SERVICE_UNAVAILABLE'));
+  await page.getByTestId(`location-actions-${id(2)}`).click();
   await page.getByTestId(`set-default-warehouse-button-${id(2)}`).click();
   const error = page.getByTestId('warehouse-list-error');
   await expect(page.getByTestId('warehouse-list-saved')).toHaveText(
     'Thay đổi kho hàng đã được lưu.'
   );
   await expect(error).not.toContainText('không bị thay đổi');
+  await expect(error.locator('details span')).toBeHidden();
+  await error.getByText('Chi tiết kỹ thuật').click();
+  await expect(error.locator('details span')).toBeVisible();
   await expect(error).toContainText('corr-SERVICE_UNAVAILABLE');
   await page.getByTestId('warehouse-list-retry').click();
   await expect.poll(() => h.lists.length).toBe(3);
@@ -198,14 +205,14 @@ test('creating from an empty filtered list does not preselect the default', asyn
   await open(page);
   await expect(status(page)).toHaveText('Trang 1/3 · 45 kho');
   h.listHandler = (route, q) => reply(route, 200, pageFor(q, 0));
-  await page.getByTestId('filter-status').selectOption('inactive');
+  await page.getByRole('combobox', { name: 'Trạng thái', exact: true }).selectOption('inactive');
   await expect(status(page)).toHaveText('Trang 1/1 · 0 kho');
   await page.getByTestId('create-warehouse-button').click();
   await expect(page.getByTestId('checkbox-warehouse-default')).not.toBeChecked();
   await page.getByTestId('cancel-warehouse-button').click();
 
   // Only an unfiltered empty answer means the shop has no warehouse yet.
-  await page.getByTestId('filter-status').selectOption('ALL');
+  await page.getByRole('combobox', { name: 'Trạng thái', exact: true }).selectOption('');
   await expect(status(page)).toHaveText('Trang 1/1 · 0 kho');
   await page.getByTestId('create-warehouse-button').click();
   await expect(page.getByTestId('checkbox-warehouse-default')).toBeChecked();
