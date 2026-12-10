@@ -12,7 +12,7 @@
 | Assigned author | Claude, assigned by the operator after the owner approved shadcn/ui on 10/12 |
 | Reviewer | Independent cross-family reviewer |
 | Difficulty | L2 |
-| Reuse Decision | OSS_PINNED — shadcn/ui component sources copied in (MIT), Radix UI primitives `radix-ui` 1.8.4 (MIT), `cmdk` 1.1.1 (MIT), `react-day-picker` 10.0.2 (MIT), `date-fns` 4.4.0 (MIT), `class-variance-authority` 0.7.1 (Apache-2.0), `clsx` 2.1.1 (MIT), `tailwind-merge` 3.7.3 (MIT) |
+| Reuse Decision | OSS_PINNED — shadcn/ui component sources copied in (MIT), Radix UI primitives `radix-ui` 1.8.4 (MIT), `cmdk` 1.1.1 (MIT), `react-day-picker` 10.0.2 (MIT), `date-fns` 4.4.0 (MIT), `class-variance-authority` 0.7.1 (Apache-2.0), `clsx` 2.1.1 (MIT), `tailwind-merge` 3.7.3 (MIT), `get-nonce` 1.0.1 (MIT, already used by Radix's scroll lock; pinned to set the CSP nonce) |
 | Risk | LOW — presentation layer only, no API, data or permission change |
 | Branch | feat/1210-shadcn-primitives |
 | Base | main at 7f723108d (FEAT-COM-11 design foundation, #1478); started from the #1478 head 316bc986a |
@@ -54,3 +54,7 @@
 ## Verification
 
 Recorded in the PR body.
+
+## Follow-up: CSP nonce for the scroll lock (10/12)
+
+CI's accessibility gate caught a production CSP violation at 390px on `/returns/expected`: opening the mobile navigation drawer made Radix's scroll lock (react-style-singleton) inject a style element without the nonce. The root layout now reads the nonce from the policy that `proxy.ts` puts on the request and hands it to `get-nonce` through `components/StyleNonce.tsx`. The CSP is unchanged. All production specs (dashboard, expected returns, waybill tracking, admin root) pass after `next build`.
