@@ -645,7 +645,7 @@ async function runAdminShopsFrontendSuite() {
   );
   assert.ok(partialHtml.includes('Đang hiển thị 20/25 cửa hàng mới nhất'));
   assert.ok(
-    /Tổng<\/span><\/span><span[^>]*>25<\/span>/.test(partialHtml),
+    /Tổng<\/span><\/span>\s*<span[^>]*>25<\/span>/.test(partialHtml),
     'Tổng tile must show the server total 25'
   );
   assert.ok(
