@@ -71,10 +71,8 @@ function BankStatementsWorkspace({
   const [reloadNonce, setReloadNonce] = useState(0);
 
   // Upload form state
-  const [fileName, setFileName] = useState('vcb-2026-12.csv');
-  const [csvContent, setCsvContent] = useState(
-    'transaction_id,posted_at,amount_vnd,direction,transfer_reference,counterparty_name\nFT20261206001,2026-12-06T09:00:00+07:00,1500000,CREDIT,GHN-BATCH-01,Giao Hang Nhanh'
-  );
+  const [fileName, setFileName] = useState('');
+  const [csvContent, setCsvContent] = useState('');
   const [uploading, setUploading] = useState(false);
   const [uploadErrorField, setUploadErrorField] = useState<'fileName' | 'csvContent' | null>(null);
   const fileNameRef = useRef<HTMLInputElement>(null);
@@ -569,6 +567,7 @@ function BankStatementsWorkspace({
                 {...uploadInvalidProps('fileName')}
                 id="bank-file-name"
                 type="text"
+                placeholder="Ví dụ: sao-ke.csv"
                 value={fileName}
                 onChange={(e) => {
                   setFileName(e.target.value);
