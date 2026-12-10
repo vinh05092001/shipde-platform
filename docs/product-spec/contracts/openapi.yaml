@@ -6626,6 +6626,52 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
   /shipments:
+    get:
+      tags: [Shipping]
+      operationId: listShipments
+      summary: List the shop's shipments, newest first (FEAT-SHP-08 A1)
+      description: >-
+        Requires shipment:track_exceptions, the permission of the single-shipment tracking read; the
+        session, permission and branch/warehouse grants are re-read in one snapshot. Only the session
+        shop's shipments are listed, and only those the reader may see by the order read rule
+        (Owner or search:tenant_wide sees all; otherwise every branch and warehouse a shipment names
+        must be granted, and one naming neither is visible tenant-wide only). Newest first by
+        created_at, then id. Cursor paging: next_cursor continues the same filters only; a cursor
+        from another shop, other filters or a malformed one is 400 INVALID_CURSOR. Filters combine
+        with AND; created_from and created_to are Vietnam calendar days (UTC+07:00), both inclusive;
+        q matches the waybill code (spaces removed, upper case) or the order code, as a literal
+        substring. recipient_name is masked (first letter of each word) without pii:unmask.
+        Unknown, repeated or malformed parameters are one 400. Responses are Cache-Control private,
+        no-store and carry no ETag.
+      parameters:
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { name: cursor, in: query, required: false, schema: { type: string, maxLength: 512 } }
+        - name: status
+          in: query
+          required: false
+          schema: { type: string, enum: [DRAFT, PICKING, IN_TRANSIT, OUT_FOR_DELIVERY, DELIVERED, RETURNING, RETURNED, CANCELLED, LOST, DAMAGED] }
+        - { name: carrier_code, in: query, required: false, schema: { type: string, enum: [GHN, GHTK, VIETTEL_POST, JT] } }
+        - { name: created_from, in: query, required: false, schema: { type: string, format: date } }
+        - { name: created_to, in: query, required: false, schema: { type: string, format: date } }
+        - { name: warehouse_id, in: query, required: false, schema: { type: string, format: uuid } }
+        - { name: q, in: query, required: false, schema: { type: string, minLength: 3, maxLength: 64 } }
+      responses:
+        '200':
+          description: One page of shipment summaries
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShipmentListResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
     post:
       tags: [Shipping]
       operationId: createShipment
@@ -28285,6 +28331,49 @@ components:
           type: [string, 'null']
           format: uuid
           description: Pass as before to read the next, older page; null at the oldest event.
+    ShipmentListItem:
+      type: object
+      additionalProperties: false
+      required: [id, tracking_code, carrier_code, status, order_code, recipient_name, cod_amount, warehouse_id, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        tracking_code: { type: string, description: Waybill code. }
+        carrier_code: { type: string, enum: [GHN, GHTK, VIETTEL_POST, JT] }
+        status:
+          type: string
+          description: Stored canonical shipment status.
+          enum: [DRAFT, PICKING, IN_TRANSIT, OUT_FOR_DELIVERY, DELIVERED, RETURNING, RETURNED, CANCELLED, LOST, DAMAGED]
+        order_code: { type: string }
+        recipient_name: { type: string, description: Masked without pii:unmask. }
+        cod_amount: { type: integer, minimum: 0, description: Expected COD in integer VND. }
+        warehouse_id:
+          type: [string, 'null']
+          format: uuid
+          description: The shop warehouse the shipment names, or null when none or unresolved.
+        created_at: { type: string, format: date-time }
+    ShipmentListResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [items, next_cursor]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/ShipmentListItem' }
+            next_cursor:
+              type: [string, 'null']
+              description: Null on the final or empty page.
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id, limit]
+          properties:
+            correlation_id: { type: string }
+            limit: { type: integer, minimum: 1, maximum: 100 }
     ShipmentTrackingEventPageResponse:
       type: object
       required: [data, meta]

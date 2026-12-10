@@ -99,6 +99,7 @@ import { WaybillLinkModule } from './shipment-waybill-link/waybill-link.module';
 import { ExceptionsModule } from './exceptions/exceptions.module';
 import { ExceptionTasksModule } from './exception-tasks/exception-tasks.module';
 import { TrackingModule } from './tracking/tracking.module';
+import { ShipmentListModule } from './shipment-list/shipment-list.module';
 import { RecipientModule } from './recipient/recipient.module';
 import { FindingCasesModule } from './finding-cases/finding-cases.module';
 import { CarrierPerformanceModule } from './carrier-performance/carrier-performance.module';
@@ -203,6 +204,7 @@ import { ObservabilityModule } from './observability/observability.module';
     ExceptionsModule,
     ExceptionTasksModule,
     TrackingModule,
+    ShipmentListModule,
     RecipientModule,
     FindingCasesModule,
     CarrierPerformanceModule,

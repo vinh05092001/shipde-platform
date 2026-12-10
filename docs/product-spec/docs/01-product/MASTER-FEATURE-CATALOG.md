@@ -87,6 +87,7 @@ All features below are in the target product. Build order is a dependency sequen
 | FEAT-SHP-05 | Update shipment | Capability/status constrained; requote when price-affecting |
 | FEAT-SHP-06 | Cancel shipment | Confirmation, carrier state reconciliation and source sync |
 | FEAT-SHP-07 | Switch carrier | Only before pickup/handover unless an approved exception flow exists |
+| FEAT-SHP-08 | Shipment list | Newest-first cursor list with filters, inside the reader's warehouse scope |
 | FEAT-PUP-01 | Pickup request | Shift/window, batch grouping and status |
 | FEAT-PUP-02 | Pickup handover | Expected vs handed-over parcel evidence |
 | FEAT-LBL-01 | Label retrieval/generation | Carrier label or approved normalized rendering |
