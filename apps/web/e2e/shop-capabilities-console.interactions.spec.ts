@@ -17,8 +17,8 @@ test.beforeAll(async () => {
         import { AuthProvider } from './src/context/AuthContext';
         import { AppShell } from './src/components/shell/AppShell';
         import { BranchManagementView } from './src/components/BranchManagementView';
-        window.mountConsole = () => {
-          window.history.replaceState(null, '', '/settings/branches');
+        window.mountConsole = (path) => {
+          window.history.replaceState(null, '', path);
           createRoot(document.getElementById('root')).render(
             <AuthProvider><AppShell defaultOpen><BranchManagementView canEdit branches={[]} /></AppShell></AuthProvider>
           );
@@ -66,7 +66,9 @@ const PERMISSIONS = [
   'iam:shop_config',
 ];
 
-async function open(page: Page, profile: Record<string, unknown>) {
+// An owner with six or more sections gets the compact sidebar: only the active section lists its
+// entries (as sub-nav tabs), so each entry is checked from a page in its own section.
+async function open(page: Page, profile: Record<string, unknown>, path = '/settings/branches') {
   const problems: string[] = [];
   page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
   await page.route(`${ORIGIN}/**`, (route) => {
@@ -107,45 +109,57 @@ async function open(page: Page, profile: Record<string, unknown>) {
     localStorage.setItem('shipde_token', 'session-token');
   });
   await page.addScriptTag({ content: script });
-  await page.evaluate(() => (window as unknown as { mountConsole: () => void }).mountConsole());
+  await page.evaluate(
+    (at) => (window as unknown as { mountConsole: (at: string) => void }).mountConsole(at),
+    path
+  );
   return problems;
 }
 
-const link = (page: Page, name: string) => page.getByRole('link', { name, exact: true });
+// Includes entries folded into the sub-nav "more" menu, which stay in the DOM while it is closed.
+const link = (page: Page, name: string) =>
+  page.getByRole('link', { name, exact: true, includeHidden: true });
 
 test('without capability data every entry point shows and creating is open', async ({ page }) => {
   const problems = await open(page, { capabilities: null, shop_limits: null });
-  await expect(link(page, 'Nhập đơn từ Excel/CSV')).toBeVisible();
   await expect(link(page, 'Lịch sử xuất dữ liệu')).toHaveCount(1);
-  await expect(link(page, 'Sao kê & đối soát ngân hàng')).toHaveCount(1);
   await expect(page.getByTestId('create-branch-button')).toBeEnabled();
   await expect(page.getByTestId('shop-limit-message')).toHaveCount(0);
+  for (const [path, name] of [
+    ['/orders/new', 'Nhập đơn từ Excel/CSV'],
+    ['/reconciliation/data-sources', 'Sao kê & đối soát ngân hàng'],
+  ]) {
+    problems.push(...(await open(page, { capabilities: null, shop_limits: null }, path)));
+    await expect(link(page, name)).toHaveCount(1);
+  }
   expect(problems).toEqual([]);
 });
+
+const LIMITED = {
+  capabilities: {
+    CARRIER_PERFORMANCE_READ: true,
+    COD_BANK_RECONCILIATION: false,
+    AUTO_ROUTING: true,
+    BULK_IMPORT: false,
+    DATA_EXPORT: false,
+    CLAIMS: true,
+  },
+  shop_limits: { max_branches: { limit: 2, used: 2, reached: true } },
+};
 
 test('disabled capabilities hide their nav entries; a reached limit explains the create button', async ({
   page,
 }) => {
-  const problems = await open(page, {
-    capabilities: {
-      CARRIER_PERFORMANCE_READ: true,
-      COD_BANK_RECONCILIATION: false,
-      AUTO_ROUTING: true,
-      BULK_IMPORT: false,
-      DATA_EXPORT: false,
-      CLAIMS: true,
-    },
-    shop_limits: { max_branches: { limit: 2, used: 2, reached: true } },
-  });
-  await expect(link(page, 'Ngoại lệ giao hàng')).toBeVisible();
-  for (const name of [
-    'Nhập đơn từ Excel/CSV',
-    'Nhập dữ liệu',
-    'Lịch sử xuất dữ liệu',
-    'Sao kê & đối soát ngân hàng',
-  ])
-    await expect(link(page, name)).toHaveCount(0);
+  const problems = await open(page, LIMITED, '/exceptions');
+  await expect(link(page, 'Ngoại lệ giao hàng')).toHaveCount(1);
   await expect(link(page, 'Hiệu suất hãng vận chuyển')).toHaveCount(1);
+  problems.push(...(await open(page, LIMITED, '/orders/new')));
+  await expect(link(page, 'Nhập đơn từ Excel/CSV')).toHaveCount(0);
+  problems.push(...(await open(page, LIMITED, '/reconciliation/data-sources')));
+  await expect(link(page, 'Sao kê & đối soát ngân hàng')).toHaveCount(0);
+  problems.push(...(await open(page, LIMITED)));
+  for (const name of ['Nhập dữ liệu', 'Lịch sử xuất dữ liệu'])
+    await expect(link(page, name)).toHaveCount(0);
   const create = page.getByTestId('create-branch-button');
   await expect(create).toBeDisabled();
   await expect(create).toHaveAttribute('aria-describedby', 'shop-limit-max_branches');

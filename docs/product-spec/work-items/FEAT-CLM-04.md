@@ -245,3 +245,8 @@ git diff --check
 ## Residual limitations
 
 A2 does not back-fill tiers skipped while the timer was down, and a claim accepted again after a resolution does not alert the same tier again (D12). Closing a claim and recovery receipts belong to `FEAT-CAS-03`. A supplement is not checked against a deadline (D3). Steps are entered by a person; no carrier response is fetched. The HTTP + PostgreSQL suite was not executed locally. The B1 and B2 sections have unit evidence only (no browser run locally). After a 401 the screen signs out, but the AppShell remount drops the screen's state, so the 401 lookup code is not shown on the sign-in panel (B2 does not promise it; B1's AC-CLM-04-16 wording overstates this). The section does not re-read by itself after the submission section records a submission on the same screen; its read time is shown and the reload action fetches the new state.
+
+### Navigation follow-up (2026-12-10)
+
+- The claims queue adds a sixth sidebar section for a shop owner who can track exceptions, so the shell switches to the compact sidebar. In that layout only the active section lists its entries.
+- `e2e/shop-capabilities-console.interactions.spec.ts` now opens each section's own page before it checks that section's capability-gated entries.
