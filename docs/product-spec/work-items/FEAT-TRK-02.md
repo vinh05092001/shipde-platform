@@ -240,3 +240,7 @@ GHN is polled only where the GHN endpoint and vault key are configured (D12) and
 ## Field error verification
 
 On `/admin/tracking-reconciliation`, a missing or invalid shop id now marks the "Mã cửa hàng (merchant_id UUID)" field `aria-invalid`, ties it to the `role="alert"` message through `aria-describedby` and moves focus to it. Editing the field clears the mark. Nothing is sent. `apps/web/e2e/tracking-reconciliation.interactions.spec.ts` covers an empty submit. It failed on the original build and passes after the fix (Chromium 4/4). Typecheck and targeted lint and format passed.
+
+### Follow-up — tracking reconciliation design
+Redesigned `/admin/tracking-reconciliation` with the shared header, form, metrics, status badges and responsive results, retaining the body-free request and session handling.
+Verification: tracking-reconciliation unit and Chromium interaction specs cover field validation, private references and safe failure states; the results layout was also checked at 390 px and 1440 px.
