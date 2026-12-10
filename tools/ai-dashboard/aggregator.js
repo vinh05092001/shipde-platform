@@ -137,18 +137,18 @@ function buildGitHubEvidence(activeItem, gitData, githubData, githubSource) {
   );
   const ciPassed = Boolean(
     headMatches &&
-    matchingPr.checks &&
-    matchingPr.checks.summary === 'PASSED' &&
-    (matchingPr.checks.totalCount > 0 ||
-      (matchingPr.checks.passCount && matchingPr.checks.passCount > 0)) &&
-    (matchingPr.checks.failCount === undefined || matchingPr.checks.failCount === 0) &&
-    (matchingPr.checks.pendingCount === undefined || matchingPr.checks.pendingCount === 0)
+      matchingPr.checks &&
+      matchingPr.checks.summary === 'PASSED' &&
+      (matchingPr.checks.totalCount > 0 ||
+        (matchingPr.checks.passCount && matchingPr.checks.passCount > 0)) &&
+      (matchingPr.checks.failCount === undefined || matchingPr.checks.failCount === 0) &&
+      (matchingPr.checks.pendingCount === undefined || matchingPr.checks.pendingCount === 0)
   );
   const codexPass = Boolean(
     headMatches &&
-    matchingPr.reviews &&
-    matchingPr.reviews.trustedCodexVerdict === 'PASS' &&
-    matchingPr.reviews.headShaMatches !== false
+      matchingPr.reviews &&
+      matchingPr.reviews.trustedCodexVerdict === 'PASS' &&
+      matchingPr.reviews.headShaMatches !== false
   );
   const mergeable = Boolean(headMatches && matchingPr.mergeable === 'MERGEABLE');
   const unresolvedThreadsVerified = Boolean(

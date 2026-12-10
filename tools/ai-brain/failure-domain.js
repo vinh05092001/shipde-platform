@@ -161,7 +161,7 @@ function sameFailureDomain(candidate, failed, classification) {
       sameRoute() &&
       Boolean(
         (candidate.modelId || candidate.model) &&
-        (candidate.modelId || candidate.model) === (failed.modelId || failed.model)
+          (candidate.modelId || candidate.model) === (failed.modelId || failed.model)
       )
     );
   }

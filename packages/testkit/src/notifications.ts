@@ -196,7 +196,11 @@ export function buildFixtureNotificationEnvelope(
 }
 
 export type ControlledEmailMode =
-  'SENT' | 'FAILED' | 'TIMEOUT_UNKNOWN' | 'NO_MESSAGE_ID_UNKNOWN' | 'NOT_CONFIGURED';
+  | 'SENT'
+  | 'FAILED'
+  | 'TIMEOUT_UNKNOWN'
+  | 'NO_MESSAGE_ID_UNKNOWN'
+  | 'NOT_CONFIGURED';
 
 export interface ControlledEmailSendInput {
   to: string;

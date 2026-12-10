@@ -87,7 +87,14 @@ export interface CompatibilityMappingListResponse {
 }
 
 export type CarrierCatalogUIState =
-  'loading' | 'empty' | 'validation' | 'error' | 'forbidden' | 'partial' | 'success' | 'recovery';
+  | 'loading'
+  | 'empty'
+  | 'validation'
+  | 'error'
+  | 'forbidden'
+  | 'partial'
+  | 'success'
+  | 'recovery';
 
 export interface CarrierSearchFilters {
   search?: string;

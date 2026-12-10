@@ -22,18 +22,18 @@ function isNineRouterCandidate(c) {
   if (!c || typeof c !== 'object') return false;
   return Boolean(
     c.gateway === '9router' ||
-    c.source === '9router' ||
-    c.sourceId === '9router' ||
-    c.reachedVia === '9router' ||
-    c.gateway === 'opencode-provider-ninerouter-options' ||
-    c.source === 'opencode-provider-ninerouter-options' ||
-    c.sourceId === 'opencode-provider-ninerouter-options' ||
-    c.upstream === 'ninerouter' ||
-    c.upstream === '9router' ||
-    (typeof c.modelId === 'string' &&
-      (c.modelId.startsWith('ninerouter/') || c.modelId.startsWith('9router/'))) ||
-    c.accountId === 'ninerouter' ||
-    c.quotaScope === 'ninerouter'
+      c.source === '9router' ||
+      c.sourceId === '9router' ||
+      c.reachedVia === '9router' ||
+      c.gateway === 'opencode-provider-ninerouter-options' ||
+      c.source === 'opencode-provider-ninerouter-options' ||
+      c.sourceId === 'opencode-provider-ninerouter-options' ||
+      c.upstream === 'ninerouter' ||
+      c.upstream === '9router' ||
+      (typeof c.modelId === 'string' &&
+        (c.modelId.startsWith('ninerouter/') || c.modelId.startsWith('9router/'))) ||
+      c.accountId === 'ninerouter' ||
+      c.quotaScope === 'ninerouter'
   );
 }
 

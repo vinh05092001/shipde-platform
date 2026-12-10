@@ -51,24 +51,22 @@ test('the sink redacts and caps output while it streams', () => {
   assert.match(text, /bytes dropped by the runner at write time/);
 });
 
-test(
-  'the state directory is private to this user',
-  { skip: process.platform !== 'win32' && 'icacls is Windows-only' },
-  async () => {
-    const { spawnSync } = await import('node:child_process');
-    const dir = path.join(os.tmpdir(), `private-${Date.now()}`);
-    fs.mkdirSync(dir);
-    const foreign = spawnSync('icacls', [dir, '/grant', '*S-1-1-0:(OI)(CI)RX'], {
-      encoding: 'utf8',
-    });
-    assert.equal(foreign.status, 0, foreign.stderr);
-    const result = makePrivateDir(dir);
-    assert.equal(result.ok, true, JSON.stringify(result));
-    const acl = spawnSync('icacls', [dir], { encoding: 'utf8' }).stdout;
-    assert.doesNotMatch(acl, /Authenticated Users|BUILTIN\\Users|Everyone/i);
-    assert.match(acl, new RegExp(process.env.USERNAME, 'i'));
-  }
-);
+test('the state directory is private to this user', {
+  skip: process.platform !== 'win32' && 'icacls is Windows-only',
+}, async () => {
+  const { spawnSync } = await import('node:child_process');
+  const dir = path.join(os.tmpdir(), `private-${Date.now()}`);
+  fs.mkdirSync(dir);
+  const foreign = spawnSync('icacls', [dir, '/grant', '*S-1-1-0:(OI)(CI)RX'], {
+    encoding: 'utf8',
+  });
+  assert.equal(foreign.status, 0, foreign.stderr);
+  const result = makePrivateDir(dir);
+  assert.equal(result.ok, true, JSON.stringify(result));
+  const acl = spawnSync('icacls', [dir], { encoding: 'utf8' }).stdout;
+  assert.doesNotMatch(acl, /Authenticated Users|BUILTIN\\Users|Everyone/i);
+  assert.match(acl, new RegExp(process.env.USERNAME, 'i'));
+});
 
 test('split UTF-8 and redaction stay on their own streams through end', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'factory-log-streams-'));
@@ -105,38 +103,36 @@ test('a complete oversized stdout line cannot prove structured usage', () => {
   assert.equal(sink.end().stdoutTruncated, true);
 });
 
-test(
-  'the private-dir proof works when a POSIX whoami comes first on PATH (Git Bash)',
-  { skip: process.platform !== 'win32' && 'Windows-only' },
-  async () => {
-    const { execFileSync, spawnSync } = await import('node:child_process');
-    const fs = await import('node:fs');
-    const os = await import('node:os');
-    const path = await import('node:path');
-    // Git for Windows ships its POSIX tools in <git>/usr/bin, next to mingw64.
-    const execPath = execFileSync('git', ['--exec-path'], { encoding: 'utf8' }).trim();
-    const posixBin = path.resolve(execPath, '..', '..', '..', 'usr', 'bin');
-    if (!fs.existsSync(path.join(posixBin, 'whoami.exe'))) return;
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sid-path-'));
-    const logs = new URL('./logs.mjs', import.meta.url).href;
-    const r = spawnSync(
-      process.execPath,
-      [
-        '--input-type=module',
-        '-e',
-        `const { makePrivateDir } = await import(${JSON.stringify(logs)});` +
-          `console.log(JSON.stringify(makePrivateDir(${JSON.stringify(dir)})));`,
-      ],
-      {
-        encoding: 'utf8',
-        env: { ...process.env, PATH: `${posixBin}${path.delimiter}${process.env.PATH}` },
-      }
-    );
-    assert.equal(r.status, 0, r.stderr);
-    const result = JSON.parse(r.stdout.trim().split('\n').pop());
-    assert.equal(result.ok, true, result.reason);
-  }
-);
+test('the private-dir proof works when a POSIX whoami comes first on PATH (Git Bash)', {
+  skip: process.platform !== 'win32' && 'Windows-only',
+}, async () => {
+  const { execFileSync, spawnSync } = await import('node:child_process');
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  // Git for Windows ships its POSIX tools in <git>/usr/bin, next to mingw64.
+  const execPath = execFileSync('git', ['--exec-path'], { encoding: 'utf8' }).trim();
+  const posixBin = path.resolve(execPath, '..', '..', '..', 'usr', 'bin');
+  if (!fs.existsSync(path.join(posixBin, 'whoami.exe'))) return;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sid-path-'));
+  const logs = new URL('./logs.mjs', import.meta.url).href;
+  const r = spawnSync(
+    process.execPath,
+    [
+      '--input-type=module',
+      '-e',
+      `const { makePrivateDir } = await import(${JSON.stringify(logs)});` +
+        `console.log(JSON.stringify(makePrivateDir(${JSON.stringify(dir)})));`,
+    ],
+    {
+      encoding: 'utf8',
+      env: { ...process.env, PATH: `${posixBin}${path.delimiter}${process.env.PATH}` },
+    }
+  );
+  assert.equal(r.status, 0, r.stderr);
+  const result = JSON.parse(r.stdout.trim().split('\n').pop());
+  assert.equal(result.ok, true, result.reason);
+});
 
 test('Windows tools resolve under SystemRoot only; without it there is no trusted path', async () => {
   const path = await import('node:path');
@@ -164,90 +160,84 @@ test('a failed ACL readback reports exit code and error category, not paths or o
   assert.deepEqual(notJson, { error: 'output is not JSON' });
 });
 
-test(
-  'the ACL readback returns SIDs for a real directory',
-  { skip: process.platform !== 'win32' && 'Windows-only' },
-  async () => {
-    const fs = await import('node:fs');
-    const os = await import('node:os');
-    const path = await import('node:path');
-    const { aclEntries } = await import('./logs.mjs');
-    const r = aclEntries(fs.mkdtempSync(path.join(os.tmpdir(), 'acl-read-')));
-    assert.equal(r.error, undefined, r.error);
-    assert.match(r.owner, /^S-1-/);
-    assert.ok(r.entries.length > 0);
-    for (const e of r.entries) assert.match(e.sid, /^S-1-/);
-  }
-);
+test('the ACL readback returns SIDs for a real directory', {
+  skip: process.platform !== 'win32' && 'Windows-only',
+}, async () => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const { aclEntries } = await import('./logs.mjs');
+  const r = aclEntries(fs.mkdtempSync(path.join(os.tmpdir(), 'acl-read-')));
+  assert.equal(r.error, undefined, r.error);
+  assert.match(r.owner, /^S-1-/);
+  assert.ok(r.entries.length > 0);
+  for (const e of r.entries) assert.match(e.sid, /^S-1-/);
+});
 
-test(
-  'ACL readback works with PowerShell module autoloading disabled',
-  { skip: process.platform !== 'win32' && 'Windows-only' },
-  async () => {
-    const { aclEntries, systemTool } = await import('./logs.mjs');
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acl-no-autoload-'));
-    try {
-      const result = aclEntries(dir, {
+test('ACL readback works with PowerShell module autoloading disabled', {
+  skip: process.platform !== 'win32' && 'Windows-only',
+}, async () => {
+  const { aclEntries, systemTool } = await import('./logs.mjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acl-no-autoload-'));
+  try {
+    const result = aclEntries(dir, {
+      run(parts, args) {
+        const script = "$PSModuleAutoLoadingPreference = 'None'; " + args.at(-1);
+        return spawnSync(systemTool(parts), [...args.slice(0, -1), script], {
+          encoding: 'utf8',
+          windowsHide: true,
+        });
+      },
+    });
+    assert.equal(result.error, undefined, result.error);
+    assert.match(result.owner, /^S-1-/);
+    assert.ok(result.entries.length);
+  } finally {
+    fs.rmdirSync(dir);
+  }
+});
+
+test('ACL provisioning normalizes the Windows Administrators owner and verifies the result', {
+  skip: process.platform !== 'win32' && 'Windows-only',
+}, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acl-admin-owner-'));
+  const user = 'S-1-5-21-10-20-30-1001';
+  const admin = 'S-1-5-32-544';
+  const system = 'S-1-5-18';
+  const entries = [user, system].map((sid) => ({ sid, type: 'Allow', inherited: false }));
+  try {
+    for (const [original, readOnly, updateSticks, expected] of [
+      [admin, false, true, true],
+      [admin, false, false, false],
+      [admin, true, true, false],
+      ['S-1-5-21-10-20-30-2001', false, true, false],
+    ]) {
+      let owner = original;
+      let writes = 0;
+      let ownerWrites = 0;
+      const result = makePrivateDir(dir, {
+        readOnly,
         run(parts, args) {
-          const script = "$PSModuleAutoLoadingPreference = 'None'; " + args.at(-1);
-          return spawnSync(systemTool(parts), [...args.slice(0, -1), script], {
-            encoding: 'utf8',
-            windowsHide: true,
-          });
+          if (parts[0] === 'icacls.exe') {
+            writes++;
+            if (args[1] === '/setowner') {
+              assert.deepEqual(args, [dir, '/setowner', '*' + user]);
+              ownerWrites++;
+              if (updateSticks) owner = user;
+            }
+            return { status: 0, stdout: '' };
+          }
+          const stdout = args.at(-1).includes('WindowsIdentity')
+            ? user
+            : JSON.stringify({ owner, protected: true, entries });
+          return { status: 0, stdout };
         },
       });
-      assert.equal(result.error, undefined, result.error);
-      assert.match(result.owner, /^S-1-/);
-      assert.ok(result.entries.length);
-    } finally {
-      fs.rmdirSync(dir);
+      assert.equal(result.ok, expected, result.reason);
+      assert.equal(ownerWrites, original === admin && !readOnly ? 1 : 0);
+      if (readOnly) assert.equal(writes, 0);
     }
+  } finally {
+    fs.rmdirSync(dir);
   }
-);
-
-test(
-  'ACL provisioning normalizes the Windows Administrators owner and verifies the result',
-  { skip: process.platform !== 'win32' && 'Windows-only' },
-  () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acl-admin-owner-'));
-    const user = 'S-1-5-21-10-20-30-1001';
-    const admin = 'S-1-5-32-544';
-    const system = 'S-1-5-18';
-    const entries = [user, system].map((sid) => ({ sid, type: 'Allow', inherited: false }));
-    try {
-      for (const [original, readOnly, updateSticks, expected] of [
-        [admin, false, true, true],
-        [admin, false, false, false],
-        [admin, true, true, false],
-        ['S-1-5-21-10-20-30-2001', false, true, false],
-      ]) {
-        let owner = original;
-        let writes = 0;
-        let ownerWrites = 0;
-        const result = makePrivateDir(dir, {
-          readOnly,
-          run(parts, args) {
-            if (parts[0] === 'icacls.exe') {
-              writes++;
-              if (args[1] === '/setowner') {
-                assert.deepEqual(args, [dir, '/setowner', '*' + user]);
-                ownerWrites++;
-                if (updateSticks) owner = user;
-              }
-              return { status: 0, stdout: '' };
-            }
-            const stdout = args.at(-1).includes('WindowsIdentity')
-              ? user
-              : JSON.stringify({ owner, protected: true, entries });
-            return { status: 0, stdout };
-          },
-        });
-        assert.equal(result.ok, expected, result.reason);
-        assert.equal(ownerWrites, original === admin && !readOnly ? 1 : 0);
-        if (readOnly) assert.equal(writes, 0);
-      }
-    } finally {
-      fs.rmdirSync(dir);
-    }
-  }
-);
+});

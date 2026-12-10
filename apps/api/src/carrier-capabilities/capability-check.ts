@@ -8,7 +8,9 @@ import {
 
 /** Normalized refusal before any carrier call (CARRIER-ADAPTER "Normalized command outcomes"). */
 export type CapabilityRefusal =
-  'UNSUPPORTED' | 'PARTNER_CONFIRMATION_REQUIRED' | 'TEMPORARILY_UNAVAILABLE';
+  | 'UNSUPPORTED'
+  | 'PARTNER_CONFIRMATION_REQUIRED'
+  | 'TEMPORARILY_UNAVAILABLE';
 export type CapabilityDecision = { allowed: true } | { allowed: false; outcome: CapabilityRefusal };
 
 const VERIFIED_LEVELS: readonly string[] = ['VERIFIED_OFFICIAL', 'VERIFIED_PARTNER'];

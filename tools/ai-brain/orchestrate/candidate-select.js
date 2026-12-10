@@ -443,9 +443,9 @@ async function selectCandidateForProfile(
       null;
     const writerIsOpaqueCombo = Boolean(
       writerKey &&
-      (writerCandidate
-        ? comboApi.isComboCandidate(writerCandidate, o.registry)
-        : comboApi.isComboIdentity(writerKey, o.registry))
+        (writerCandidate
+          ? comboApi.isComboCandidate(writerCandidate, o.registry)
+          : comboApi.isComboIdentity(writerKey, o.registry))
     );
     // M-R04 fail-closed by default on the live combo-JEV seam: concrete member
     // writers and unknown/unparseable writer identities must obtain an

@@ -19,7 +19,8 @@ export type CapabilityPage = {
 };
 
 export type CapabilityResult =
-  ({ ok: true } & CapabilityPage) | ({ ok: false } & CapabilityFailure);
+  | ({ ok: true } & CapabilityPage)
+  | ({ ok: false } & CapabilityFailure);
 
 const SAFE_ID = /^[A-Za-z0-9._:-]{1,128}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

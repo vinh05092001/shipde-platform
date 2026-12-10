@@ -52,14 +52,16 @@ export class CarrierHealthService {
     const now = await dbNow(tx);
     const ids = accounts.map((a) => a.id);
     const byAccount = await callStats(tx, actor.merchantId as string, ids, now);
-    const items = accounts.map((a): CarrierHealth => ({
-      carrier_account_id: a.id,
-      carrier_code: a.carrier_code,
-      alias: a.label,
-      // Non-null by the query; the database check constraint limits it to sandbox/production.
-      environment: a.environment as CarrierHealth['environment'],
-      ...evaluate(byAccount.get(a.id) ?? NO_CALLS, now),
-    }));
+    const items = accounts.map(
+      (a): CarrierHealth => ({
+        carrier_account_id: a.id,
+        carrier_code: a.carrier_code,
+        alias: a.label,
+        // Non-null by the query; the database check constraint limits it to sandbox/production.
+        environment: a.environment as CarrierHealth['environment'],
+        ...evaluate(byAccount.get(a.id) ?? NO_CALLS, now),
+      })
+    );
     return { items, evaluated_at: now.toISOString() };
   }
 }

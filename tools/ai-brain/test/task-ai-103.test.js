@@ -35,11 +35,11 @@ function expectedCanonicalMatch(left, right, scope, cause) {
   if (scope === 'account') {
     return Boolean(
       left.accountId &&
-      right.accountId &&
-      left.accountId !== '*' &&
-      right.accountId !== '*' &&
-      routing.canonicalFailureDomain(left.accountId) ===
-        routing.canonicalFailureDomain(right.accountId)
+        right.accountId &&
+        left.accountId !== '*' &&
+        right.accountId !== '*' &&
+        routing.canonicalFailureDomain(left.accountId) ===
+          routing.canonicalFailureDomain(right.accountId)
     );
   }
   if (scope === 'model' || scope === 'candidate') {
@@ -47,7 +47,7 @@ function expectedCanonicalMatch(left, right, scope, cause) {
       routing.failureDomainOf(left) === routing.failureDomainOf(right) &&
       Boolean(
         (left.modelId || left.model) &&
-        (left.modelId || left.model) === (right.modelId || right.model)
+          (left.modelId || left.model) === (right.modelId || right.model)
       )
     );
   }

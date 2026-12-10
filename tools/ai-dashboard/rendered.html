@@ -1,114 +1,107 @@
 <!doctype html>
 <html lang="vi" class="dark">
   <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Ship Dễ — AI Developer Cockpit & Realtime Delivery Tracker</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
-      tailwind.config = {
-        darkMode: 'class',
-        theme: {
-          extend: {
-            colors: {
-              brand: '#EA4B12',
-              darkBg: '#080D1A',
-              darkCard: '#0F172A',
-            },
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            brand: '#EA4B12',
+            darkBg: '#080D1A',
+            darkCard: '#0F172A',
           },
         },
-      };
+      },
+    };
     </script>
     <style>
-      /* Mobile overflow guard (AI15 responsive rule): the page itself must
+    /* Mobile overflow guard (AI15 responsive rule): the page itself must
        never grow a horizontal scrollbar. Only the explicit overflow-x-auto
        regions below (tab nav, table wrappers) may scroll sideways. */
-      html {
-        width: 100%;
-        overflow-x: hidden;
+    html {
+      width: 100%;
+      overflow-x: hidden;
+    }
+    body {
+      background-color: #080d1a;
+      color: #f1f5f9;
+      font-family:
+        ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
+        'Helvetica Neue', Arial, sans-serif;
+      max-width: 100vw;
+      overflow-x: hidden;
+    }
+    .custom-scroll::-webkit-scrollbar {
+      height: 6px;
+      width: 6px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: #334155;
+      border-radius: 9999px;
+    }
+    .glow-brand {
+      box-shadow: 0 0 25px -5px rgba(234, 75, 18, 0.4);
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *,
+      ::before,
+      ::after {
+        animation-delay: -1ms !important;
+        animation-duration: 1ms !important;
+        animation-iteration-count: 1 !important;
+        background-attachment: initial !important;
+        scroll-behavior: auto !important;
+        transition-delay: 0s !important;
+        transition-duration: 0s !important;
       }
-      body {
-        background-color: #080d1a;
-        color: #f1f5f9;
-        font-family:
-          ui-sans-serif,
-          system-ui,
-          -apple-system,
-          BlinkMacSystemFont,
-          'Segoe UI',
-          Roboto,
-          'Helvetica Neue',
-          Arial,
-          sans-serif;
-        max-width: 100vw;
-        overflow-x: hidden;
+    }
+    button:focus-visible,
+    input:focus-visible,
+    select:focus-visible,
+    a:focus-visible {
+      outline: 2px solid #ea4b12;
+      outline-offset: 2px;
+    }
+    @media (max-width: 640px) {
+      .responsive-table thead {
+        display: none;
       }
-      .custom-scroll::-webkit-scrollbar {
-        height: 6px;
-        width: 6px;
+      .responsive-table tr {
+        display: block;
+        margin-bottom: 0.75rem;
+        background: rgba(15, 23, 42, 0.75);
+        border: 1px solid rgba(51, 65, 85, 0.7);
+        border-radius: 0.75rem;
+        padding: 0.5rem;
       }
-      .custom-scroll::-webkit-scrollbar-thumb {
-        background: #334155;
-        border-radius: 9999px;
+      .responsive-table td {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 0.375rem 0.5rem;
+        border-bottom: 1px solid rgba(51, 65, 85, 0.3);
+        text-align: right;
+        min-width: 0;
       }
-      .glow-brand {
-        box-shadow: 0 0 25px -5px rgba(234, 75, 18, 0.4);
+      .responsive-table td:last-child {
+        border-bottom: none;
       }
-      @media (prefers-reduced-motion: reduce) {
-        *,
-        ::before,
-        ::after {
-          animation-delay: -1ms !important;
-          animation-duration: 1ms !important;
-          animation-iteration-count: 1 !important;
-          background-attachment: initial !important;
-          scroll-behavior: auto !important;
-          transition-delay: 0s !important;
-          transition-duration: 0s !important;
-        }
+      .responsive-table td::before {
+        content: attr(data-label);
+        font-weight: 700;
+        font-size: 0.7rem;
+        color: #94a3b8;
+        text-transform: uppercase;
+        margin-right: 0.5rem;
+        text-align: left;
+        flex-shrink: 0;
       }
-      button:focus-visible,
-      input:focus-visible,
-      select:focus-visible,
-      a:focus-visible {
-        outline: 2px solid #ea4b12;
-        outline-offset: 2px;
-      }
-      @media (max-width: 640px) {
-        .responsive-table thead {
-          display: none;
-        }
-        .responsive-table tr {
-          display: block;
-          margin-bottom: 0.75rem;
-          background: rgba(15, 23, 42, 0.75);
-          border: 1px solid rgba(51, 65, 85, 0.7);
-          border-radius: 0.75rem;
-          padding: 0.5rem;
-        }
-        .responsive-table td {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          padding: 0.375rem 0.5rem;
-          border-bottom: 1px solid rgba(51, 65, 85, 0.3);
-          text-align: right;
-          min-width: 0;
-        }
-        .responsive-table td:last-child {
-          border-bottom: none;
-        }
-        .responsive-table td::before {
-          content: attr(data-label);
-          font-weight: 700;
-          font-size: 0.7rem;
-          color: #94a3b8;
-          text-transform: uppercase;
-          margin-right: 0.5rem;
-          text-align: left;
-          flex-shrink: 0;
-        }
-      }
+    }
     </style>
   </head>
   <body class="min-h-screen w-full flex flex-col antialiased overflow-x-hidden">
@@ -249,7 +242,7 @@
             <div
               class="bg-emerald-500 h-full transition-all duration-500 shadow-sm"
               id="progressBarMerged"
-              style="width: 0%"
+              style="width: 0%;"
             ></div>
           </div>
         </div>
@@ -357,7 +350,7 @@
             id="searchInput"
             placeholder="🔍 Tìm mã task (FEAT-AUTH, TASK-AI), tên tính năng..."
             class="w-full md:w-80 bg-slate-800 border border-slate-700 px-3 py-1.5 rounded-lg text-xs text-white focus:outline-none focus:border-brand"
-          />
+          >
           <div class="flex flex-wrap items-center gap-2">
             <select
               id="sliceFilter"

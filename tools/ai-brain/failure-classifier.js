@@ -496,11 +496,11 @@ function classifyFailure(input) {
   // Launcher timeout takes precedence over all worker output and quota errors (F1)
   const isTimedOut = Boolean(
     input?.timedOut === true ||
-    input?.cause === Cause.TIMEOUT ||
-    input?.cause === 'TIMEOUT' ||
-    input?.cause === 'timeout' ||
-    /\[ISOLATION_LAUNCHER\] worker timed out/i.test(stderr) ||
-    /\[ISOLATION_LAUNCHER\] worker timed out/i.test(input?.failureReason || '')
+      input?.cause === Cause.TIMEOUT ||
+      input?.cause === 'TIMEOUT' ||
+      input?.cause === 'timeout' ||
+      /\[ISOLATION_LAUNCHER\] worker timed out/i.test(stderr) ||
+      /\[ISOLATION_LAUNCHER\] worker timed out/i.test(input?.failureReason || '')
   );
 
   // The agy-pool runtime reports a job that outlived its deadline as the bare word
@@ -548,12 +548,12 @@ function classifyFailure(input) {
 
   const isRequestTooLarge = Boolean(
     input?.httpStatus === 413 ||
-    input?.failureReason === 'REQUEST_TOO_LARGE' ||
-    input?.cause === 'REQUEST_TOO_LARGE' ||
-    input?.cause === Cause.REQUEST_TOO_LARGE ||
-    /\b413\b.*(?:request|payload|entity|too\s+large|tpm)|(?:request|payload|entity)\s+(?:is\s+)?too\s+large|\b413\s+Request|\b413\s+Payload|rate\s+limit.*tokens?\s+per\s+minute|\bTPM\b.*limit|limit.*on.*TPM/i.test(
-      text
-    )
+      input?.failureReason === 'REQUEST_TOO_LARGE' ||
+      input?.cause === 'REQUEST_TOO_LARGE' ||
+      input?.cause === Cause.REQUEST_TOO_LARGE ||
+      /\b413\b.*(?:request|payload|entity|too\s+large|tpm)|(?:request|payload|entity)\s+(?:is\s+)?too\s+large|\b413\s+Request|\b413\s+Payload|rate\s+limit.*tokens?\s+per\s+minute|\bTPM\b.*limit|limit.*on.*TPM/i.test(
+        text
+      )
   );
   if (isRequestTooLarge) {
     return addRetryFields({
@@ -788,7 +788,7 @@ function classifyFailure(input) {
       /Paseo reported status\s*[`"']?running[`"']?/i.test(text) ||
       /session\s+status\s*[`"']?running[`"']?/i.test(text) ||
       /status\s*[`"']?running[`"']?\s*for an hour/i.test(text)) &&
-    /unavailable|unavailable.*reset|reset after.*[0-9]+h/i.test(text)
+      /unavailable|unavailable.*reset|reset after.*[0-9]+h/i.test(text)
   );
 
   if (isExhaustionHiding) {

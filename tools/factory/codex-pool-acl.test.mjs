@@ -70,20 +70,16 @@ test('a profile is refused when the pool root fails, before the profile is looke
   assert.equal(checkCodexProfile('codex-9', 'X:\\nowhere').ok, false);
 });
 
-test(
-  'a real directory reads back with rights and inheritance flags',
-  { skip: process.platform !== 'win32' },
-  (t) => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pool-root-secret-'));
-    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-    const acl = readPoolRootAcl(dir);
-    assert.equal(acl.error, undefined, JSON.stringify(acl));
-    assert.ok(
-      acl.entries.every((e) => typeof e.flags === 'string' && typeof e.rights === 'string')
-    );
-    // A fresh temp directory inherits, so it is not an acceptable pool root.
-    assert.equal(judgePoolRootAcl(acl).ok, false);
-    const missing = readPoolRootAcl(path.join(dir, 'missing'));
-    assert.ok(missing.error && !missing.error.includes('pool-root-secret'));
-  }
-);
+test('a real directory reads back with rights and inheritance flags', {
+  skip: process.platform !== 'win32',
+}, (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pool-root-secret-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const acl = readPoolRootAcl(dir);
+  assert.equal(acl.error, undefined, JSON.stringify(acl));
+  assert.ok(acl.entries.every((e) => typeof e.flags === 'string' && typeof e.rights === 'string'));
+  // A fresh temp directory inherits, so it is not an acceptable pool root.
+  assert.equal(judgePoolRootAcl(acl).ok, false);
+  const missing = readPoolRootAcl(path.join(dir, 'missing'));
+  assert.ok(missing.error && !missing.error.includes('pool-root-secret'));
+});
