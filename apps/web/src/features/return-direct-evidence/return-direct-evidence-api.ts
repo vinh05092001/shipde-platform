@@ -165,13 +165,13 @@ export function validateCaptureInput(input: {
     return 'Tên tệp không được chứa ký tự đường dẫn.';
   }
   if (input.mimeType !== 'image/png') {
-    return 'Chụp bằng chứng trực tiếp hiện chỉ chấp nhận tệp PNG gốc (image/png).';
+    return 'Chỉ chấp nhận tệp ảnh PNG gốc.';
   }
   if (!input.contentBase64.trim()) {
     return 'Chưa có dữ liệu ảnh PNG để gửi lên máy chủ.';
   }
   if (input.checksumSha256 !== undefined && !SHA256_HEX_RE.test(input.checksumSha256)) {
-    return 'Mã băm SHA-256 phải gồm đúng 64 ký tự hex (không có khoảng trắng).';
+    return 'Mã kiểm tra ảnh không đúng định dạng.';
   }
   return null;
 }

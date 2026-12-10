@@ -183,3 +183,7 @@ git diff --check
 ## Residual limitations
 
 PNG only, as in COM-06 A1. Evidence cannot be listed or downloaded through this route in A1. The capture time is the server's; a device time is not recorded. The HTTP + PostgreSQL suite was not executed locally.
+
+### Direct evidence design follow-up
+The capture and history screen uses the shared header, cards, statistics, and stacked mobile evidence rows.
+Permissions, original PNG validation, and safe retries are unchanged; lookup codes now sit behind the technical disclosure.
