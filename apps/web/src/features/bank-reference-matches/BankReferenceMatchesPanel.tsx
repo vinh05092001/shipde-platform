@@ -1,8 +1,23 @@
 'use client';
 
 import Link from 'next/link';
-import { useRef, useState } from 'react';
-import { CorrelationId, ErrorPanel, ForbiddenPanel } from '@/components/notifications/StatePanels';
+import { useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowUpRight,
+  Check,
+  FileSearch,
+  Landmark,
+  Link2,
+  LockKeyhole,
+  PowerOff,
+  Search,
+  Unlink2,
+} from 'lucide-react';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { SectionCard } from '@/components/ui/SectionCard';
+import { AccountChoiceField, StatementChoice, useStatementChoices } from './StatementChoice';
+import { LinkRows, MatchResults, TechnicalReference } from './MatchResults';
 import { SessionScreen, type SessionInvalid } from '@/features/cod-ledger/SessionScreen';
 import { beginLedgerSession, isCurrentSession } from '@/features/cod-ledger/session-end';
 import {
@@ -19,7 +34,6 @@ import {
   validateUuidInput,
 } from './bank-reference-matches-api';
 import {
-  CapabilityOffPanel,
   capabilityOffMessage,
   type CapabilityOff,
 } from '@/features/shop-entitlements/capability-off';
@@ -49,6 +63,7 @@ function BankReferenceMatchesWorkspace({
   token: string;
   onSessionInvalid: SessionInvalid;
 }) {
+  const statements = useStatementChoices(token, onSessionInvalid);
   // Run exact-reference match state
   const [runImportId, setRunImportId] = useState('');
   const [running, setRunning] = useState(false);
@@ -89,29 +104,22 @@ function BankReferenceMatchesWorkspace({
   } | null>(null);
   // Input id of the field a rejected submit is about (aria-invalid + focus target).
   const [invalidField, setInvalidField] = useState<FieldId | null>(null);
-  const fieldRefs: Record<FieldId, React.RefObject<HTMLInputElement | null>> = {
-    'bnk01-run-import-id': useRef<HTMLInputElement>(null),
-    'bnk01-list-import-id': useRef<HTMLInputElement>(null),
-    'bnk01-account-id': useRef<HTMLInputElement>(null),
-    'bnk01-batch-ref': useRef<HTMLInputElement>(null),
-  };
   const fieldProps = (id: FieldId, errorId: string) => ({
     id,
-    ref: fieldRefs[id],
     'aria-invalid': invalidField === id ? (true as const) : undefined,
     'aria-describedby': invalidField === id ? errorId : undefined,
   });
   function markInvalid(id: FieldId) {
     setInvalidField(id);
-    fieldRefs[id].current?.focus();
+    document.getElementById(id)?.focus();
   }
   const [serverError, setServerError] = useState<{
+    action: 'run' | 'list';
     message: string;
     correlationId: string | null;
   } | null>(null);
 
-  async function handleRunMatch(event: React.FormEvent) {
-    event.preventDefault();
+  async function handleRunMatch() {
     const err = validateUuidInput(runImportId, 'mã bản nhập sao kê ngân hàng');
     if (err) {
       setRunError(err);
@@ -122,6 +130,7 @@ function BankReferenceMatchesWorkspace({
     const session = beginLedgerSession(token);
     setRunError(null);
     setServerError(null);
+    setRunResult(null);
     setRunning(true);
     try {
       const res = await runBankExactMatch(token, runImportId);
@@ -140,18 +149,19 @@ function BankReferenceMatchesWorkspace({
           return;
         }
         if (res.kind === 'not_found') {
-          setRunError('Không tìm thấy bản nhập sao kê ngân hàng trong phạm vi shop.');
+          setRunError('Không tìm thấy bản nhập sao kê ngân hàng trong phạm vi cửa hàng.');
           return;
         }
         if (res.kind === 'conflict') {
           setRunError(
             res.code === 'IMPORT_NOT_STAGED'
-              ? 'Bản nhập sao kê đang bị chặn (BLOCKED), không thể chạy ghép tham chiếu tự động.'
+              ? 'Sao kê đang bị chặn. Hãy kiểm tra lỗi ở bản nhập trước khi ghép lại.'
               : 'Xung đột đồng thời khi lưu liên kết. Vui lòng thử lại.'
           );
           return;
         }
         setServerError({
+          action: 'run',
           message: 'Không thể chạy đối khớp tham chiếu chính xác. Vui lòng thử lại.',
           correlationId: res.correlationId,
         });
@@ -172,7 +182,7 @@ function BankReferenceMatchesWorkspace({
         return;
       }
     } else {
-      const accErr = validateUuidInput(carrierAccountId, 'mã tài khoản HVC');
+      const accErr = validateUuidInput(carrierAccountId, 'mã tài khoản hãng');
       if (accErr) {
         setListError(accErr);
         markInvalid('bnk01-account-id');
@@ -190,6 +200,9 @@ function BankReferenceMatchesWorkspace({
     const session = beginLedgerSession(token);
     setListError(null);
     setServerError(null);
+    setLinksData(null);
+    setUnlinkingId(null);
+    setUnlinkResult(null);
     setLoadingLinks(true);
     try {
       const res = await listBankReferenceMatches(
@@ -217,11 +230,12 @@ function BankReferenceMatchesWorkspace({
           setListError(
             selectorMode === 'import'
               ? 'Không tìm thấy bản nhập sao kê ngân hàng.'
-              : 'Không tìm thấy tài khoản HVC hoặc tài khoản nằm ngoài phạm vi cấp quyền.'
+              : 'Không tìm thấy tài khoản hãng hoặc tài khoản nằm ngoài phạm vi cấp quyền.'
           );
           return;
         }
         setServerError({
+          action: 'list',
           message: 'Không thể tải danh sách liên kết tham chiếu ngân hàng.',
           correlationId: res.correlationId,
         });
@@ -268,7 +282,7 @@ function BankReferenceMatchesWorkspace({
         }
         if (res.kind === 'forbidden') {
           setUnlinkError(
-            'Chỉ Chủ shop hoặc Tài chính có quyền phê duyệt (reconciliation:approve_rate_policy) mới được hủy liên kết.'
+            'Chỉ chủ cửa hàng hoặc nhân viên tài chính có quyền phê duyệt mới được hủy liên kết.'
           );
           return;
         }
@@ -294,428 +308,344 @@ function BankReferenceMatchesWorkspace({
     }
   }
 
-  if (capabilityOff) {
-    return (
-      <CapabilityOffPanel
-        capability={capabilityOff.capability}
-        correlationId={capabilityOff.correlationId}
-        links={NAV_LINKS}
-      />
-    );
+  function clearLookup() {
+    setLinksData(null);
+    setListError(null);
+    setUnlinkingId(null);
+    setUnlinkResult(null);
+    setInvalidField(null);
+    setServerError(null);
   }
-
-  if (forbiddenCid !== undefined) {
+  const related = NAV_LINKS.map((link) => (
+    <Link key={link.href} href={link.href} className="btn-secondary">
+      {link.label}
+      <ArrowUpRight size={14} aria-hidden="true" />
+    </Link>
+  ));
+  if (capabilityOff || forbiddenCid !== undefined) {
     return (
-      <ForbiddenPanel
-        message="Tài khoản chưa được cấp quyền phân bổ tiền ngân hàng (reconciliation:allocate_bank_receipt)."
-        correlationId={forbiddenCid}
-        links={NAV_LINKS}
-      />
-    );
-  }
-
-  return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-slate-600">
-          BR-BNK-01: Chỉ tự động ghép khi nội dung chuyển khoản khớp <strong>từng ký tự</strong> với
-          duy nhất 1 mã đợt đối soát trong shop. Liên kết bị hủy bởi Tài chính sẽ giữ trạng thái{' '}
-          <span className="font-mono">UNLINKED</span> và không bao giờ tự ghép lại.
-        </p>
-        <div className="flex flex-wrap gap-3 text-sm">
-          {NAV_LINKS.map((link) => (
-            <Link
-              key={link.href}
-              href={link.href}
-              className="font-medium text-blue-700 underline-offset-2 hover:underline"
-            >
-              {link.label}
-            </Link>
-          ))}
-        </div>
-      </div>
-
-      {serverError ? (
-        <ErrorPanel
-          title="Lỗi hệ thống đối khớp tham chiếu ngân hàng"
-          error={serverError}
-          onRetry={() => setServerError(null)}
-        />
-      ) : null}
-
-      {/* Section 1: Run exact-reference match */}
-      <section
-        aria-labelledby="bnk01-run-heading"
-        className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs space-y-4"
+      <EmptyState
+        testId={capabilityOff ? 'state-capability-off' : 'state-forbidden'}
+        icon={capabilityOff ? PowerOff : LockKeyhole}
+        title={capabilityOff ? 'Tính năng đang tắt' : 'Bạn chưa có quyền ghép tham chiếu'}
+        description={
+          capabilityOff
+            ? capabilityOffMessage(capabilityOff.capability)
+            : 'Liên hệ chủ cửa hàng để được cấp quyền phân bổ tiền ngân hàng.'
+        }
+        action={<div className="flex flex-wrap justify-center gap-2">{related}</div>}
       >
-        <h2 id="bnk01-run-heading" className="text-base font-semibold text-slate-900">
-          1. Chạy ghép tham chiếu chính xác trên bản nhập sao kê STAGED
-        </h2>
-        <form onSubmit={handleRunMatch} className="flex flex-wrap items-end gap-3">
-          <div className="flex-1">
-            <label
-              htmlFor="bnk01-run-import-id"
-              className="block text-sm font-medium text-slate-700"
-            >
-              Mã bản nhập sao kê ngân hàng (UUID)
-            </label>
-            <input
-              {...fieldProps('bnk01-run-import-id', 'bnk01-run-error')}
-              type="text"
-              placeholder="11111111-1111-4111-8111-111111111111"
-              value={runImportId}
-              onChange={(e) => {
-                setRunImportId(e.target.value);
-                if (invalidField === 'bnk01-run-import-id') setInvalidField(null);
-              }}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm text-slate-900"
-            />
-          </div>
-          <button
-            type="submit"
-            disabled={running}
-            className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
-          >
-            {running ? 'Đang ghép tham chiếu...' : 'Chạy ghép tham chiếu chính xác'}
-          </button>
-        </form>
+        <TechnicalReference value={capabilityOff?.correlationId ?? forbiddenCid ?? null} />
+      </EmptyState>
+    );
+  }
 
-        {runError ? (
-          <p id="bnk01-run-error" role="alert" className="text-sm font-medium text-rose-700">
+  const lookupBusy = loadingLinks || submittingUnlink;
+  const noStatements = statements.state === 'ok' && statements.choices.length === 0;
+  const selectedLink = linksData?.items.find((link) => link.id === unlinkingId);
+  const lookupField = selectorMode === 'import' ? 'bnk01-list-import-id' : 'bnk01-account-id';
+  return (
+    <>
+      <SectionCard
+        title="Ghép giao dịch từ sao kê"
+        icon={Link2}
+        description="Chỉ ghép khi tham chiếu chuyển khoản khớp từng ký tự với một mã đợt duy nhất."
+        actions={noStatements ? undefined : related[0]}
+      >
+        {noStatements ? (
+          <EmptyState
+            variant="plain"
+            icon={Landmark}
+            title="Chưa có sao kê để ghép"
+            description="Nhập sao kê ngân hàng để đối chiếu các giao dịch tiền vào."
+            action={related[0]}
+          />
+        ) : (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void handleRunMatch();
+            }}
+            className="flex flex-col gap-3 sm:flex-row sm:items-end"
+          >
+            <StatementChoice
+              {...fieldProps('bnk01-run-import-id', 'bnk01-run-error')}
+              source={statements}
+              label="Sao kê cần ghép"
+              disabled={running}
+              value={runImportId}
+              onChange={(value) => {
+                setRunImportId(value);
+                setRunError(null);
+                setInvalidField(null);
+                setRunResult(null);
+                setServerError(null);
+              }}
+            />
+            <button type="submit" disabled={running} className="btn-primary">
+              <Link2 aria-hidden="true" size={16} />
+              {running ? 'Đang ghép…' : 'Chạy ghép tham chiếu chính xác'}
+            </button>
+          </form>
+        )}
+        {runError && (
+          <p id="bnk01-run-error" role="alert" className="mt-2 text-sm text-(--status-risk-text)">
             {runError}
           </p>
-        ) : null}
-
-        {runResult ? (
-          <div
-            role="status"
-            className="space-y-4 rounded-lg border border-emerald-200 bg-emerald-50/40 p-4"
-          >
-            <dl className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6 text-sm">
-              <div className="rounded-md bg-white p-2.5 shadow-2xs">
-                <dt className="text-xs text-slate-500">Hợp lệ</dt>
-                <dd className="font-bold text-slate-900">{runResult.data.eligible_count}</dd>
-              </div>
-              <div className="rounded-md bg-white p-2.5 shadow-2xs">
-                <dt className="text-xs text-emerald-700">Mới ghép</dt>
-                <dd className="font-bold text-emerald-900">{runResult.data.matched_count}</dd>
-              </div>
-              <div className="rounded-md bg-white p-2.5 shadow-2xs">
-                <dt className="text-xs text-slate-500">Đã ghép trước</dt>
-                <dd className="font-bold text-slate-900">{runResult.data.already_matched_count}</dd>
-              </div>
-              <div className="rounded-md bg-white p-2.5 shadow-2xs">
-                <dt className="text-xs text-amber-700">Đã hủy liên kết</dt>
-                <dd className="font-bold text-amber-900">{runResult.data.unlinked_count}</dd>
-              </div>
-              <div className="rounded-md bg-white p-2.5 shadow-2xs">
-                <dt className="text-xs text-rose-700">Mơ hồ (≥2 đợt)</dt>
-                <dd className="font-bold text-rose-900">{runResult.data.ambiguous_count}</dd>
-              </div>
-              <div className="rounded-md bg-white p-2.5 shadow-2xs">
-                <dt className="text-xs text-slate-500">Chưa khớp</dt>
-                <dd className="font-bold text-slate-900">{runResult.data.no_match_count}</dd>
-              </div>
-            </dl>
-
-            {runResult.data.outcomes.length > 0 ? (
-              <div className="overflow-x-auto">
-                <table className="w-full border-collapse text-left text-xs">
-                  <thead>
-                    <tr className="border-b border-slate-200 uppercase text-slate-500">
-                      <th className="py-1.5 pr-3">Dòng</th>
-                      <th className="py-1.5 pr-3">Mã giao dịch</th>
-                      <th className="py-1.5 pr-3">Kết quả</th>
-                      <th className="py-1.5">Đợt đối soát khớp</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {runResult.data.outcomes.map((o) => (
-                      <tr key={`${o.row_number}-${o.transaction_id}`}>
-                        <td className="py-1.5 pr-3 font-mono">{o.row_number}</td>
-                        <td className="py-1.5 pr-3 font-mono font-medium">{o.transaction_id}</td>
-                        <td className="py-1.5 pr-3 font-semibold">{o.outcome}</td>
-                        <td className="py-1.5 font-mono">{o.batch ? o.batch.batch_ref : '—'}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : null}
-
-            {runResult.correlationId ? <CorrelationId value={runResult.correlationId} /> : null}
-          </div>
-        ) : null}
-      </section>
-
-      {/* Section 2: List & Unlink */}
-      <section
-        aria-labelledby="bnk01-list-heading"
-        className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs space-y-4"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 id="bnk01-list-heading" className="text-base font-semibold text-slate-900">
-            2. Tra cứu liên kết tham chiếu & hủy liên kết sai
-          </h2>
-          <div className="flex gap-2">
+        )}
+      </SectionCard>
+      {serverError && (
+        <EmptyState
+          icon={AlertTriangle}
+          title="Chưa thể hoàn tất yêu cầu"
+          description={serverError.message}
+          action={
             <button
               type="button"
-              onClick={() => setSelectorMode('import')}
-              className={`rounded-md px-3 py-1.5 text-xs font-medium ${
-                selectorMode === 'import'
-                  ? 'bg-slate-900 text-white'
-                  : 'border border-slate-300 text-slate-700'
-              }`}
+              className="btn-secondary"
+              disabled={running || lookupBusy}
+              onClick={() =>
+                void (serverError.action === 'run' ? handleRunMatch() : executeListLinks())
+              }
             >
-              Theo bản nhập sao kê
+              Thử lại
             </button>
-            <button
-              type="button"
-              onClick={() => setSelectorMode('batch')}
-              className={`rounded-md px-3 py-1.5 text-xs font-medium ${
-                selectorMode === 'batch'
-                  ? 'bg-slate-900 text-white'
-                  : 'border border-slate-300 text-slate-700'
-              }`}
-            >
-              Theo đợt đối soát (Batch)
-            </button>
-          </div>
-        </div>
-
-        <form onSubmit={handleListSubmit} className="grid gap-3 md:grid-cols-3">
-          {selectorMode === 'import' ? (
-            <div className="md:col-span-2">
-              <label
-                htmlFor="bnk01-list-import-id"
-                className="block text-xs font-medium text-slate-700"
-              >
-                Mã bản nhập sao kê (import_id)
-              </label>
-              <input
-                {...fieldProps('bnk01-list-import-id', 'bnk01-list-error')}
-                type="text"
-                placeholder="11111111-1111-4111-8111-111111111111"
-                value={listImportId}
-                onChange={(e) => {
-                  setListImportId(e.target.value);
-                  if (invalidField === 'bnk01-list-import-id') setInvalidField(null);
-                }}
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm text-slate-900"
-              />
-            </div>
-          ) : (
-            <>
-              <div>
-                <label
-                  htmlFor="bnk01-account-id"
-                  className="block text-xs font-medium text-slate-700"
-                >
-                  Mã tài khoản HVC (UUID)
-                </label>
-                <input
-                  {...fieldProps('bnk01-account-id', 'bnk01-list-error')}
-                  type="text"
-                  value={carrierAccountId}
-                  onChange={(e) => {
-                    setCarrierAccountId(e.target.value);
-                    if (invalidField === 'bnk01-account-id') setInvalidField(null);
-                  }}
-                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm text-slate-900"
-                />
-              </div>
-              <div>
-                <label
-                  htmlFor="bnk01-batch-ref"
-                  className="block text-xs font-medium text-slate-700"
-                >
-                  Mã đợt đối soát (batch_ref)
-                </label>
-                <input
-                  {...fieldProps('bnk01-batch-ref', 'bnk01-list-error')}
-                  type="text"
-                  placeholder="GHN-BATCH-01"
-                  value={batchRef}
-                  onChange={(e) => {
-                    setBatchRef(e.target.value);
-                    if (invalidField === 'bnk01-batch-ref') setInvalidField(null);
-                  }}
-                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm text-slate-900"
-                />
-              </div>
-            </>
-          )}
-          <div className="flex items-end">
-            <button
-              type="submit"
-              disabled={loadingLinks}
-              className="w-full rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
-            >
-              {loadingLinks ? 'Đang tải...' : 'Tải danh sách liên kết'}
-            </button>
-          </div>
-        </form>
-
-        {listError ? (
-          <p id="bnk01-list-error" role="alert" className="text-sm font-medium text-rose-700">
-            {listError}
+          }
+        >
+          <TechnicalReference value={serverError.correlationId} />
+        </EmptyState>
+      )}
+      {runResult && (
+        <>
+          <p className="sr-only" role="status">
+            Đã ghép xong. Có {runResult.data.eligible_count} dòng hợp lệ.
           </p>
-        ) : null}
-
-        {unlinkResult ? (
-          <div
-            role="status"
-            className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950"
-          >
-            <p className="font-semibold">
-              Đã hủy liên kết giao dịch {unlinkResult.data.transaction_id} khỏi đợt{' '}
-              {unlinkResult.data.batch_ref} ({unlinkResult.data.reason_code}).
-            </p>
-            {unlinkResult.correlationId ? (
-              <CorrelationId value={unlinkResult.correlationId} />
-            ) : null}
+          <MatchResults
+            run={runResult.data}
+            correlationId={runResult.correlationId}
+            onChoose={() => document.getElementById('bnk01-run-import-id')?.focus()}
+          />
+        </>
+      )}
+      <SectionCard
+        title="Tra cứu liên kết"
+        icon={FileSearch}
+        description="Xem các giao dịch đã ghép theo sao kê hoặc theo đợt đối soát."
+        actions={related[1]}
+        flush
+      >
+        <form onSubmit={handleListSubmit} className="section-card-body space-y-3">
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Tra cứu theo">
+            {(['import', 'batch'] as const).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                disabled={lookupBusy}
+                aria-pressed={selectorMode === mode}
+                className="btn-secondary aria-pressed:bg-(--primary-subtle) aria-pressed:text-(--primary)"
+                onClick={() => {
+                  if (mode !== selectorMode) {
+                    setSelectorMode(mode);
+                    clearLookup();
+                  }
+                }}
+              >
+                {mode === 'import' ? 'Theo sao kê' : 'Theo đợt đối soát'}
+              </button>
+            ))}
           </div>
-        ) : null}
-
-        {linksData ? (
-          linksData.items.length === 0 ? (
-            <p className="text-sm text-slate-600">
-              Không có liên kết tham chiếu nào trong phạm vi của bạn.
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+            {selectorMode === 'import' ? (
+              <StatementChoice
+                {...fieldProps('bnk01-list-import-id', 'bnk01-list-error')}
+                source={statements}
+                disabled={lookupBusy}
+                label="Sao kê cần tra cứu"
+                value={listImportId}
+                onChange={(value) => {
+                  setListImportId(value);
+                  clearLookup();
+                }}
+              />
+            ) : (
+              <>
+                <AccountChoiceField
+                  {...fieldProps('bnk01-account-id', 'bnk01-list-error')}
+                  token={token}
+                  onSessionInvalid={onSessionInvalid}
+                  label="Tài khoản hãng"
+                  disabled={lookupBusy}
+                  value={carrierAccountId}
+                  onChange={(value) => {
+                    setCarrierAccountId(value);
+                    clearLookup();
+                  }}
+                />
+                <div className="min-w-0 flex-1 space-y-1">
+                  <label htmlFor="bnk01-batch-ref" className="block text-sm font-medium">
+                    Mã đợt đối soát
+                  </label>
+                  <input
+                    {...fieldProps('bnk01-batch-ref', 'bnk01-list-error')}
+                    className="modern-input w-full rounded-lg px-3 py-2 font-mono"
+                    disabled={lookupBusy}
+                    value={batchRef}
+                    onChange={(e) => {
+                      setBatchRef(e.target.value);
+                      clearLookup();
+                    }}
+                  />
+                </div>
+              </>
+            )}
+            <button type="submit" disabled={lookupBusy} className="btn-secondary">
+              <Search aria-hidden="true" size={16} />
+              {loadingLinks ? 'Đang tra cứu…' : 'Tra cứu liên kết'}
+            </button>
+          </div>
+          {listError && (
+            <p id="bnk01-list-error" role="alert" className="text-sm text-(--status-risk-text)">
+              {listError}
             </p>
-          ) : (
-            <div className="space-y-3">
-              <div className="overflow-x-auto">
-                <table className="w-full border-collapse text-left text-sm">
-                  <thead>
-                    <tr className="border-b border-slate-200 text-xs uppercase text-slate-500">
-                      <th className="py-2 pr-3">Dòng</th>
-                      <th className="py-2 pr-3">Mã giao dịch</th>
-                      <th className="py-2 pr-3">Mã đợt (batch_ref)</th>
-                      <th className="py-2 pr-3">Loại ghép</th>
-                      <th className="py-2">Thao tác</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {linksData.items.map((link) => (
-                      <tr key={link.id}>
-                        <td className="py-2 pr-3 font-mono text-xs">{link.row_number}</td>
-                        <td className="py-2 pr-3 font-mono text-xs font-medium text-slate-900">
-                          {link.transaction_id}
-                        </td>
-                        <td className="py-2 pr-3 font-mono text-xs text-slate-800">
-                          {link.batch_ref}
-                        </td>
-                        <td className="py-2 pr-3 text-xs font-semibold text-blue-800">
-                          {link.match_kind}
-                        </td>
-                        <td className="py-2">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setUnlinkingId(link.id);
-                              setUnlinkError(null);
-                            }}
-                            className="rounded-md border border-rose-300 px-2.5 py-1 text-xs font-medium text-rose-700 hover:bg-rose-50"
-                          >
-                            Hủy liên kết
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              {linksData.hasMore ? (
-                <p className="text-xs text-slate-500">
-                  Hiển thị tối đa 200 liên kết đầu tiên; hãy lọc theo từng đợt cụ thể để xem đầy đủ.
-                </p>
-              ) : null}
-              {linksData.correlationId ? <CorrelationId value={linksData.correlationId} /> : null}
+          )}
+        </form>
+        {unlinkResult && (
+          <div className="section-card-body text-sm text-(--status-ok-text)">
+            <p role="status" className="flex items-start gap-2">
+              <Check aria-hidden="true" size={16} />
+              <span className="min-w-0 break-words">
+                Đã hủy liên kết giao dịch {unlinkResult.data.transaction_id} khỏi đợt{' '}
+                {unlinkResult.data.batch_ref}. {REASON_LABELS[unlinkResult.data.reason_code]}.
+              </span>
+            </p>
+            <TechnicalReference value={unlinkResult.correlationId} />
+          </div>
+        )}
+        {linksData && (
+          <>
+            {linksData.items.length ? (
+              <LinkRows
+                links={linksData.items}
+                disabled={lookupBusy}
+                onUnlink={(id) => {
+                  setUnlinkingId(id);
+                  setUnlinkError(null);
+                  setUnlinkNote('');
+                  setReasonCode('WRONG_BATCH');
+                }}
+              />
+            ) : (
+              <EmptyState
+                variant="plain"
+                icon={FileSearch}
+                title="Chưa có liên kết"
+                description="Không tìm thấy giao dịch đã ghép trong phạm vi tra cứu."
+                action={
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => document.getElementById(lookupField)?.focus()}
+                  >
+                    Đổi điều kiện tra cứu
+                  </button>
+                }
+              />
+            )}
+            {linksData.hasMore && (
+              <p className="px-4 py-2 text-meta">
+                Danh sách giới hạn ở 200 liên kết đầu tiên. Tra cứu theo đợt để thu hẹp kết quả.
+              </p>
+            )}
+            <div className="px-4 pb-3">
+              <TechnicalReference value={linksData.correlationId} />
             </div>
-          )
-        ) : null}
-
-        {unlinkingId ? (
+          </>
+        )}
+        {selectedLink && (
           <form
             onSubmit={handleUnlinkSubmit}
-            className="rounded-lg border border-rose-200 bg-rose-50/60 p-4 space-y-3"
+            className="section-card-body space-y-3 border-t border-(--border-card)"
           >
-            <h3 className="text-sm font-semibold text-rose-950">
-              Xác nhận hủy liên kết (yêu cầu quyền phê duyệt Tài chính)
+            <h3 className="console-card-title truncate" title={selectedLink.transaction_id}>
+              Hủy liên kết giao dịch{' '}
+              <span className="font-mono">{selectedLink.transaction_id}</span>
             </h3>
-            <div className="grid gap-3 md:grid-cols-2">
+            <p className="text-sm text-(--text-secondary)">
+              Đợt <span className="font-mono break-all">{selectedLink.batch_ref}</span>. Sau khi
+              hủy, giao dịch sẽ không được tự động ghép lại.
+            </p>
+            <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <label
-                  htmlFor="bnk01-unlink-reason"
-                  className="block text-xs font-medium text-slate-700"
-                >
-                  Mã lý do
+                <label htmlFor="bnk01-unlink-reason" className="block text-sm font-medium">
+                  Lý do hủy
                 </label>
                 <select
                   id="bnk01-unlink-reason"
+                  className="modern-input mt-1 w-full rounded-lg px-3 py-2"
                   value={reasonCode}
+                  disabled={submittingUnlink}
                   onChange={(e) => setReasonCode(e.target.value as BankUnlinkReasonCode)}
-                  className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900"
                 >
                   {UNLINK_REASON_CODES.map((code) => (
                     <option key={code} value={code}>
-                      {code} — {REASON_LABELS[code]}
+                      {REASON_LABELS[code]}
                     </option>
                   ))}
                 </select>
               </div>
               <div>
-                <label
-                  htmlFor="bnk01-unlink-note"
-                  className="block text-xs font-medium text-slate-700"
-                >
+                <label htmlFor="bnk01-unlink-note" className="block text-sm font-medium">
                   Ghi chú bắt buộc (1–500 ký tự)
                 </label>
                 <input
                   id="bnk01-unlink-note"
-                  type="text"
+                  className="modern-input mt-1 w-full rounded-lg px-3 py-2"
                   value={unlinkNote}
+                  disabled={submittingUnlink}
                   onChange={(e) => setUnlinkNote(e.target.value)}
-                  className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900"
                 />
               </div>
             </div>
-            {unlinkError ? (
-              <p role="alert" className="text-xs font-medium text-rose-800">
+            {unlinkError && (
+              <p role="alert" className="text-sm text-(--status-risk-text)">
                 {unlinkError}
               </p>
-            ) : null}
-            <div className="flex gap-2">
-              <button
-                type="submit"
-                disabled={submittingUnlink}
-                className="rounded-md bg-rose-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-rose-800 disabled:opacity-50"
-              >
-                {submittingUnlink ? 'Đang hủy...' : 'Xác nhận hủy liên kết'}
+            )}
+            <div className="flex flex-wrap gap-2">
+              <button type="submit" className="btn-danger" disabled={submittingUnlink}>
+                <Unlink2 aria-hidden="true" size={16} />
+                {submittingUnlink ? 'Đang hủy…' : 'Xác nhận hủy liên kết'}
               </button>
               <button
                 type="button"
+                className="btn-secondary"
+                disabled={submittingUnlink}
                 onClick={() => setUnlinkingId(null)}
-                className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700"
               >
                 Đóng
               </button>
             </div>
           </form>
-        ) : null}
-      </section>
-    </div>
+        )}
+      </SectionCard>
+    </>
   );
 }
 
 export function BankReferenceMatchesPanel() {
   return (
     <SessionScreen
-      title="Ghép tham chiếu chính xác tiền ngân hàng & đợt đối soát"
-      intro="Chạy ghép tự động theo mã tham chiếu chính xác (BR-BNK-01), tra cứu các liên kết hiện có theo bản nhập hoặc theo đợt và hủy liên kết sai có kiểm toán."
+      title="Ghép tham chiếu ngân hàng"
+      intro="Đối chiếu tiền vào với đợt thanh toán của hãng và kiểm tra các liên kết đã ghép."
+      headerIcon={Landmark}
+      discloseReference
     >
       {(token, onSessionInvalid) => (
-        <BankReferenceMatchesWorkspace token={token} onSessionInvalid={onSessionInvalid} />
+        <BankReferenceMatchesWorkspace
+          key={token}
+          token={token}
+          onSessionInvalid={onSessionInvalid}
+        />
       )}
     </SessionScreen>
   );

@@ -63,14 +63,14 @@ function hasControlChar(value: string): boolean {
 
 export function validateUuidInput(raw: string, label: string): string | null {
   const trimmed = raw.trim();
-  if (!trimmed) return `Vui lòng nhập ${label} (UUID).`;
-  if (!isUuid(trimmed)) return `${label} không đúng định dạng UUID.`;
+  if (!trimmed) return `Vui lòng chọn hoặc nhập ${label}.`;
+  if (!isUuid(trimmed)) return `Vui lòng kiểm tra lại ${label}.`;
   return null;
 }
 
 export function validateBatchRef(raw: string): string | null {
   if (raw.length < 1 || raw.length > 64 || hasControlChar(raw)) {
-    return 'Mã đợt đối soát (batch_ref) phải dài 1–64 ký tự và không chứa ký tự điều khiển.';
+    return 'Mã đợt đối soát phải dài 1–64 ký tự và không chứa ký tự điều khiển.';
   }
   return null;
 }

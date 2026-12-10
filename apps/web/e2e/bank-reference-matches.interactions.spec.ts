@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { resolve } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import { allow, failure, registerLedgerHarness, SECRET, serve } from './cod-ledger-harness';
@@ -34,6 +37,49 @@ window.mountLedger = () => {
 
 registerLedgerHarness(APP);
 
+let styles: string;
+test.beforeAll(async () => {
+  const require = createRequire(resolve('package.json'));
+  const tailwind = require('@tailwindcss/postcss');
+  const postcss = createRequire(require.resolve('@tailwindcss/postcss'))('postcss');
+  const from = resolve('src/app/globals.css');
+  const source = readFileSync(from, 'utf8').replace(/^@import url\([^)]*\);/m, '');
+  styles = (await postcss([tailwind({ base: process.cwd() })]).process(source, { from })).css;
+});
+
+test.beforeEach(async ({ page }) => {
+  await page.addStyleTag({ content: styles });
+  await page.route('**/api/v1/bank-statements/imports?*', (route) =>
+    route.fulfill({
+      json: {
+        data: {
+          items: [
+            {
+              id: IMPORT_ID,
+              revision: 3,
+              status: 'STAGED',
+              file_name: 'thang-12.csv',
+              file_size_bytes: 256,
+              file_sha256: 'a'.repeat(64),
+              mapping_version: 1,
+              normalization_version: 1,
+              line_count: 2,
+              error_line_count: 0,
+              warning_line_count: 0,
+              duplicate_line_count: 0,
+              candidate_line_count: 2,
+              created_by: USER_ID,
+              created_at: '2026-12-06T01:00:00.000Z',
+            },
+          ],
+          next_cursor: null,
+        },
+        meta: { correlation_id: CID },
+      },
+    })
+  );
+});
+
 const API_MATCH = /\/api\/v1\/(bank-statements\/imports\/.*\/exact-matches|bank-reference-matches)/;
 
 test('runs body-free exact match, lists links, unlinks with reason and note, and passes axe', async ({
@@ -46,6 +92,7 @@ test('runs body-free exact match, lists links, unlinks with reason and note, and
     (url, route) => {
       const req = route.request();
       if (url.pathname.endsWith('/exact-matches') && req.method() === 'POST') {
+        expect(url.pathname).toContain(`/imports/${IMPORT_ID}/exact-matches`);
         if (req.postData() || req.headers()['content-type']) runSawBodyOrCt = true;
         return {
           status: 200,
@@ -84,6 +131,7 @@ test('runs body-free exact match, lists links, unlinks with reason and note, and
         };
       }
       if (url.pathname.endsWith('/bank-reference-matches') && req.method() === 'GET') {
+        expect([...url.searchParams]).toEqual([['import_id', IMPORT_ID]]);
         return {
           status: 200,
           json: {
@@ -113,6 +161,10 @@ test('runs body-free exact match, lists links, unlinks with reason and note, and
         url.pathname.endsWith(`/bank-reference-matches/${MATCH_ID}/unlink`) &&
         req.method() === 'POST'
       ) {
+        expect(req.postDataJSON()).toEqual({
+          reason_code: 'WRONG_BATCH',
+          note: 'Liên kết nhầm đợt thanh toán',
+        });
         return {
           status: 200,
           json: {
@@ -140,21 +192,67 @@ test('runs body-free exact match, lists links, unlinks with reason and note, and
     { match: API_MATCH }
   );
 
-  await page.getByLabel(/Mã bản nhập sao kê ngân hàng/).fill(IMPORT_ID);
+  await page
+    .getByRole('combobox', { name: 'Sao kê cần ghép' })
+    .selectOption({ label: 'thang-12.csv · Lần nhập 3' });
   await page.getByRole('button', { name: 'Chạy ghép tham chiếu chính xác' }).click();
   await expect(page.getByRole('cell', { name: 'GHN-BATCH-01', exact: true })).toBeVisible();
   expect(runSawBodyOrCt).toBe(false);
 
-  await page.getByLabel(/Mã bản nhập sao kê \(import_id\)/).fill(IMPORT_ID);
-  await page.getByRole('button', { name: 'Tải danh sách liên kết' }).click();
+  await page.getByRole('button', { name: /Trùng tham chiếu/ }).click();
+  await expect(page.getByRole('radio', { name: 'Trùng tham chiếu 1' })).toBeChecked();
+  await expect(page.getByRole('cell', { name: 'FT20261206002' })).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'FT20261206001' })).toHaveCount(0);
+  await page.getByRole('radio', { name: 'Mới ghép 1' }).check();
+  await expect(page.getByRole('cell', { name: 'FT20261206002' })).toHaveCount(0);
+  const search = page.getByRole('textbox', { name: 'Tìm giao dịch' });
+  await search.fill('không khớp');
+  await expect(page.getByRole('cell', { name: 'FT20261206001' })).toBeVisible();
+  await search.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Không có dòng phù hợp' })).toBeVisible();
+  await page.getByRole('button', { name: 'Xóa lọc', exact: true }).click();
+  await expect(page.getByRole('cell', { name: 'FT20261206001' })).toBeVisible();
+
+  await page.getByLabel('Sao kê cần tra cứu').selectOption(IMPORT_ID);
+  await page.getByRole('button', { name: 'Tra cứu liên kết' }).click();
   await expect(page.getByRole('button', { name: 'Hủy liên kết' })).toBeVisible();
 
+  const results = page.getByRole('table', { name: 'Liên kết tham chiếu' });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(page.locator('main.console-page')).toHaveCSS('padding-left', '24px');
+  await expect(results.locator('tbody tr')).toHaveCSS('display', 'table-row');
+  expect(
+    (
+      await new AxeBuilder({ page })
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+        .analyze()
+    ).violations
+  ).toEqual([]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator('main.console-page')).toHaveCSS('padding-left', '16px');
+  await expect(results.locator('tbody tr')).toHaveCSS('display', 'grid');
+  await expect(
+    page.getByRole('table', { name: 'Kết quả ghép theo dòng' }).locator('tbody tr').first()
+  ).toHaveCSS('display', 'grid');
+  expect(
+    await page
+      .locator('main')
+      .last()
+      .evaluate((el) => el.scrollWidth <= el.clientWidth)
+  ).toBe(true);
+  await expect(page.getByText(CID, { exact: true }).first()).toBeHidden();
+  const technical = page.getByText('Chi tiết kỹ thuật', { exact: true }).first();
+  await technical.click();
+  await expect(page.getByText(CID, { exact: true }).first()).toBeVisible();
+  await technical.click();
   await page.getByRole('button', { name: 'Hủy liên kết' }).click();
   await page.getByLabel(/Ghi chú bắt buộc/).fill('Liên kết nhầm đợt thanh toán');
   await page.getByRole('button', { name: 'Xác nhận hủy liên kết' }).click();
   await expect(page.getByText(/Đã hủy liên kết giao dịch FT20261206001/)).toBeVisible();
 
-  const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+  const axe = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .analyze();
   expect(axe.violations).toEqual([]);
 });
 
@@ -162,9 +260,11 @@ test('shows safe 403 panel without echoing raw server text', async ({ page }) =>
   allow(page, 403);
   await serve(page, () => failure(403, 'FORBIDDEN'), { match: API_MATCH });
 
-  await page.getByLabel(/Mã bản nhập sao kê ngân hàng/).fill(IMPORT_ID);
+  await page.getByLabel('Sao kê cần ghép').selectOption(IMPORT_ID);
   await page.getByRole('button', { name: 'Chạy ghép tham chiếu chính xác' }).click();
-  await expect(page.getByText(/reconciliation:allocate_bank_receipt/)).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Bạn chưa có quyền ghép tham chiếu' })
+  ).toBeVisible();
   await expect(page.getByText(SECRET)).toHaveCount(0);
 });
 
@@ -176,12 +276,14 @@ test('a capability Ship Dễ switched off shows its own state, not the role 403'
   (off.json.error as Record<string, unknown>).capability = 'COD_BANK_RECONCILIATION';
   await serve(page, () => off, { match: API_MATCH });
 
-  await page.getByLabel(/Mã bản nhập sao kê ngân hàng/).fill(IMPORT_ID);
+  await page.getByLabel('Sao kê cần ghép').selectOption(IMPORT_ID);
   await page.getByRole('button', { name: 'Chạy ghép tham chiếu chính xác' }).click();
   await expect(page.getByTestId('state-capability-off')).toContainText(
     'Ship Dễ đã tắt tính năng “Đối soát ngân hàng COD” cho cửa hàng'
   );
-  await expect(page.getByText(/reconciliation:allocate_bank_receipt/)).toHaveCount(0);
+  await expect(
+    page.getByRole('heading', { name: 'Bạn chưa có quyền ghép tham chiếu' })
+  ).toHaveCount(0);
   await expect(page.getByText(SECRET)).toHaveCount(0);
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 });
@@ -190,7 +292,7 @@ test('401 ends the session cleanly without echoing raw server text', async ({ pa
   allow(page, 401);
   await serve(page, () => failure(401, 'SESSION_INVALID'), { match: API_MATCH });
 
-  await page.getByLabel(/Mã bản nhập sao kê ngân hàng/).fill(IMPORT_ID);
+  await page.getByLabel('Sao kê cần ghép').selectOption(IMPORT_ID);
   await page.getByRole('button', { name: 'Chạy ghép tham chiếu chính xác' }).click();
   await expect(page.getByTestId('signed-out')).toBeVisible();
   await expect(page.getByText(SECRET)).toHaveCount(0);
@@ -209,18 +311,73 @@ test('marks and focuses the rejected field on an invalid submit, then clears the
     { match: API_MATCH }
   );
 
-  const runImport = page.getByLabel('Mã bản nhập sao kê ngân hàng (UUID)');
+  const runImport = page.getByLabel('Sao kê cần ghép');
   await page.getByRole('button', { name: 'Chạy ghép tham chiếu chính xác' }).click();
   await expect(runImport).toHaveAttribute('aria-invalid', 'true');
   await expect(runImport).toHaveAttribute('aria-describedby', 'bnk01-run-error');
   await expect(runImport).toBeFocused();
-  await runImport.fill(IMPORT_ID);
+  await runImport.selectOption(IMPORT_ID);
   await expect(runImport).not.toHaveAttribute('aria-invalid', 'true');
 
-  const listImport = page.getByLabel('Mã bản nhập sao kê (import_id)');
-  await page.getByRole('button', { name: 'Tải danh sách liên kết' }).click();
+  const listImport = page.getByLabel('Sao kê cần tra cứu');
+  await page.getByRole('button', { name: 'Tra cứu liên kết' }).click();
   await expect(listImport).toHaveAttribute('aria-invalid', 'true');
   await expect(listImport).toHaveAttribute('aria-describedby', 'bnk01-list-error');
   await expect(listImport).toBeFocused();
   expect(apiCalls).toBe(0);
+});
+test('looks up by carrier and exact batch reference, then offers recovery on an empty list', async ({
+  page,
+}) => {
+  const seen = await serve(
+    page,
+    () => ({ json: { data: { items: [], has_more: false }, meta: { correlation_id: CID } } }),
+    { match: API_MATCH }
+  );
+  await page.getByRole('button', { name: 'Theo đợt đối soát' }).click();
+  await page.getByLabel('Tài khoản hãng').selectOption(IMPORT_ID);
+  await page.getByLabel('Mã đợt đối soát').fill('GHN-D12');
+  await page.getByLabel('Mã đợt đối soát').press('Enter');
+  await expect(page.getByRole('heading', { name: 'Chưa có liên kết' })).toBeVisible();
+  expect([...seen[0].searchParams]).toEqual([
+    ['carrier_account_id', IMPORT_ID],
+    ['batch_ref', 'GHN-D12'],
+  ]);
+  await page.getByRole('button', { name: 'Đổi điều kiện tra cứu' }).click();
+  await expect(page.getByLabel('Tài khoản hãng')).toBeFocused();
+});
+
+test('keeps matching available by code when statement listing is forbidden and explains a blocked import', async ({
+  page,
+}) => {
+  allow(page, 403, 409);
+  await page.route('**/api/v1/bank-statements/imports?*', (route) =>
+    route.fulfill(failure(403, 'FORBIDDEN'))
+  );
+  await serve(page, () => failure(409, 'IMPORT_NOT_STAGED'), { match: API_MATCH });
+  await page.getByRole('textbox', { name: 'Sao kê cần ghép' }).fill(IMPORT_ID);
+  await page.getByRole('button', { name: 'Chạy ghép tham chiếu chính xác' }).click();
+  await expect(page.getByRole('alert')).toContainText('Sao kê đang bị chặn');
+  await expect(page.getByText(/IMPORT_NOT_STAGED|BLOCKED|UUID/)).toHaveCount(0);
+  await expect(page.getByText(SECRET)).toHaveCount(0);
+});
+
+test('an empty statement list offers import and keeps batch lookup available', async ({ page }) => {
+  await page.route('**/api/v1/bank-statements/imports?*', (route) =>
+    route.fulfill({
+      json: { data: { items: [], next_cursor: null }, meta: { correlation_id: CID } },
+    })
+  );
+  const requests = await serve(page, () => failure(404, 'RESOURCE_NOT_FOUND'), {
+    match: API_MATCH,
+  });
+  await expect(page.getByRole('heading', { name: 'Chưa có sao kê để ghép' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Nhập sao kê ngân hàng' })).toHaveAttribute(
+    'href',
+    '/reconciliation/bank-statements'
+  );
+  await expect(page.getByRole('button', { name: 'Chạy ghép tham chiếu chính xác' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Theo đợt đối soát' }).click();
+  await expect(page.getByLabel('Mã đợt đối soát')).toBeVisible();
+  expect(requests).toEqual([]);
 });
