@@ -1,7 +1,9 @@
 'use client';
 
 import React, { useCallback, useState } from 'react';
-import { ForbiddenPanel } from '@/components/notifications/StatePanels';
+import Link from 'next/link';
+import { CorrelationId } from '@/components/notifications/StatePanels';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { RawImportLineagePanel } from './RawImportLineagePanel';
 import { RawImportList } from './RawImportList';
 import { RawImportUpload } from './RawImportUpload';
@@ -35,11 +37,16 @@ export function RawImportsScreen({
 
   if (forbidden) {
     return (
-      <ForbiddenPanel
-        message={forbidden.message}
-        correlationId={forbidden.correlationId}
-        links={[{ href: '/', label: 'Về bảng điều khiển' }]}
-      />
+      <div role="alert" data-testid="state-forbidden">
+        <EmptyState
+          kind="forbidden"
+          title="Bạn không có quyền xem nội dung này (403)"
+          description={forbidden.message}
+          action={<Link href="/" className="btn-secondary">Về bảng điều khiển</Link>}
+        >
+          <CorrelationId disclosure value={forbidden.correlationId} />
+        </EmptyState>
+      </div>
     );
   }
   return (

@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useCallback } from 'react';
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle, Database } from 'lucide-react';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { CorrelationId, SignInPanel } from '@/components/notifications/StatePanels';
 import { useAuth } from '@/context/AuthContext';
 import { RawImportsScreen } from '@/features/raw-imports/RawImportsScreen';
@@ -20,14 +21,12 @@ export default function DataSourcesPage() {
   );
   if (isHydrating) return null;
   return (
-    <main className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6">
-      <div>
-        <h1 className="text-2xl font-bold">Nguồn dữ liệu đối soát</h1>
-        <p className="mt-1 text-sm text-(--text-secondary)">
-          Bảng kê của hãng vận chuyển và sao kê ngân hàng được giữ nguyên bản làm bằng chứng gốc cho
-          mọi bước đối soát sau.
-        </p>
-      </div>
+    <main className="console-page console-stack md:px-6!">
+      <PageHeader
+        title="Nguồn dữ liệu đối soát"
+        icon={Database}
+        description="Bảng kê của hãng vận chuyển và sao kê ngân hàng được giữ nguyên bản làm bằng chứng gốc cho mọi bước đối soát sau."
+      />
       {ended?.stale ? (
         <section
           role="alert"
@@ -41,7 +40,7 @@ export default function DataSourcesPage() {
           <p className="text-sm text-(--text-secondary)">
             Tab này đang dùng phiên cũ; một tab khác đã đăng nhập lại.
           </p>
-          <CorrelationId value={ended.correlationId} />
+          <CorrelationId disclosure value={ended.correlationId} />
           <button type="button" className="btn-secondary" onClick={() => window.location.reload()}>
             Tải lại trang
           </button>
@@ -51,7 +50,7 @@ export default function DataSourcesPage() {
       ) : (
         <div className="space-y-2" data-testid="signed-out">
           <SignInPanel />
-          <CorrelationId value={ended?.correlationId ?? null} />
+          <CorrelationId disclosure value={ended?.correlationId ?? null} />
         </div>
       )}
     </main>

@@ -54,7 +54,12 @@ test('AC-IMP-01-18/20: upload a statement, then the same bytes again, and see th
   await expect(row).toContainText('bang-ke-thang-11.csv');
   await expect(row).toContainText('Bảng kê hãng vận chuyển');
   await expect(row).toContainText(CHECKSUM);
+  await expect(row).not.toContainText(record(7).id);
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await page.setViewportSize({ width: 390, height: 900 });
+  await expect(row).toBeVisible();
+  await expect(row.getByRole('button', { name: 'Tải xuống bang-ke-thang-11.csv' })).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 900 });
 
   await page.getByRole('button', { name: 'Tải lên' }).click();
   await expect(page.getByTestId('upload-duplicate')).toContainText('đã được lưu trước đó');
@@ -177,12 +182,21 @@ test('AC-IMP-01-19: refusals show fixed text, storage failure retries the same f
   await page.getByRole('button', { name: 'Tải lên' }).click();
   const failed = page.getByTestId('upload-failed');
   await expect(failed).toContainText('Chỉ nhận tệp .csv hoặc .xlsx');
-  await expect(failed).toContainText('corr-400');
+  await expect(failed.getByText('corr-400', { exact: true })).toBeHidden();
+  const reference1 = failed.locator('details');
+  if ((await reference1.getAttribute('open')) === null) {
+    await reference1.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  }
+  await expect(failed.getByText('corr-400', { exact: true })).toBeVisible();
   await expect(failed).not.toContainText(SECRET);
 
   await page.getByRole('button', { name: 'Tải lên' }).click();
   await expect(failed).toContainText('Chưa có gì được lưu');
-  await expect(failed).toContainText('corr-503');
+  const reference2 = failed.locator('details');
+  if ((await reference2.getAttribute('open')) === null) {
+    await reference2.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  }
+  await expect(failed.getByText('corr-503', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Thử lại với cùng tệp' }).click();
   // The 201 lacks meta.correlation_id: off-contract, so no success is claimed.
   await expect(failed).toContainText('Tệp có thể đã được lưu');
@@ -195,7 +209,12 @@ test('AC-IMP-01-21: a 403 replaces the whole screen with the forbidden state', a
   allow(page, 403);
   await serve(page, () => failure(403, 'FORBIDDEN'));
   await expect(page.getByTestId('state-forbidden')).toContainText('chưa được cấp quyền');
-  await expect(page.getByTestId('state-forbidden')).toContainText('corr-403');
+  await expect(page.getByTestId('state-forbidden').getByText('corr-403', { exact: true })).toBeHidden();
+  const reference3 = page.getByTestId('state-forbidden').locator('details');
+  if ((await reference3.getAttribute('open')) === null) {
+    await reference3.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  }
+  await expect(page.getByTestId('state-forbidden').getByText('corr-403', { exact: true })).toBeVisible();
   await expect(page.getByTestId('state-forbidden')).not.toContainText(SECRET);
   await expect(page.getByLabel('Tệp (.csv hoặc .xlsx)')).toHaveCount(0);
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
@@ -210,7 +229,12 @@ test('AC-IMP-01-21: a 401 signs out and keeps its lookup code after the remount'
   await serve(page, () => failure(401, 'SESSION_INVALID'));
   const signedOut = page.getByTestId('signed-out');
   await expect(signedOut).toContainText('Bạn cần đăng nhập lại');
-  await expect(signedOut).toContainText('corr-401');
+  await expect(signedOut.getByText('corr-401', { exact: true })).toBeHidden();
+  const reference4 = signedOut.locator('details');
+  if ((await reference4.getAttribute('open')) === null) {
+    await reference4.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  }
+  await expect(signedOut.getByText('corr-401', { exact: true })).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
 });
 
@@ -222,6 +246,11 @@ test('AC-IMP-01-21: a stale tab is not signed out and offers a reload', async ({
     return failure(401, 'SESSION_INVALID');
   });
   await expect(page.getByTestId('state-stale-session')).toContainText('Tải lại trang');
-  await expect(page.getByTestId('state-stale-session')).toContainText('corr-401');
+  await expect(page.getByTestId('state-stale-session').getByText('corr-401', { exact: true })).toBeHidden();
+  const reference5 = page.getByTestId('state-stale-session').locator('details');
+  if ((await reference5.getAttribute('open')) === null) {
+    await reference5.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  }
+  await expect(page.getByTestId('state-stale-session').getByText('corr-401', { exact: true })).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBe('newer-token');
 });

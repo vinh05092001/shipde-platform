@@ -2,14 +2,16 @@
 
 import React, { useEffect, useRef } from 'react';
 import type { RawImport } from '@shipde/contracts';
-import { CorrelationId, LoadingPanel } from '@/components/notifications/StatePanels';
+import { CorrelationId } from '@/components/notifications/StatePanels';
+import { SectionCard } from '@/components/ui/SectionCard';
+import { StatusBadge } from '@/components/ui/StatusBadge';
 import { formatTime } from './raw-imports-api';
 import { RawImportReplaceForm, RawImportReplaceNotice } from './RawImportReplaceForm';
 import type { useRawImportLineage } from './useRawImportLineage';
 
 /**
  * FEAT-IMP-01 B3 revision history of one held file (D26), oldest first, with the replace form when
- * that file is current (D27). File names come from the loaded list page; others show their id.
+ * that file is current (D27). File names come from the loaded list page; unavailable names are labelled without showing IDs.
  */
 export function RawImportLineagePanel({
   lineage,
@@ -29,7 +31,14 @@ export function RawImportLineagePanel({
   const names = new Map(files.map((f) => [f.id.toLowerCase(), f.file_name]));
   names.set(record.id.toLowerCase(), record.file_name);
   let body: React.ReactNode = null;
-  if (loading) body = <LoadingPanel label="Đang tải lịch sử phiên bản" />;
+  if (loading) body = (
+    <div role="status" className="space-y-3 p-3">
+      <span className="sr-only">Đang tải lịch sử phiên bản</span>
+      {[0, 1, 2].map((row) => (
+        <div key={row} aria-hidden="true" className="h-16 animate-pulse rounded-lg bg-(--bg-subtle)" />
+      ))}
+    </div>
+  );
   else if (error && !error.kind.endsWith('session') && error.kind !== 'forbidden')
     body = (
       <div role="alert" data-testid="lineage-error" className="space-y-2 text-sm">
@@ -39,7 +48,7 @@ export function RawImportLineagePanel({
             ? error.message
             : 'Lịch sử chưa tải được. Dữ liệu không thay đổi.'}
         </p>
-        <CorrelationId value={error.correlationId} />
+        <CorrelationId disclosure value={error.correlationId} />
         {error.kind !== 'not-found' && (
           <button type="button" className="btn-secondary" onClick={lineage.reload}>
             Tải lại lịch sử
@@ -52,17 +61,17 @@ export function RawImportLineagePanel({
     const last = revisions[revisions.length - 1];
     body = (
       <>
-        <table className="modern-table" data-testid="lineage-table">
+        <table role="table" className="block w-full table-fixed text-left text-sm lg:table" data-testid="lineage-table">
           <caption className="sr-only">Các phiên bản, cũ nhất trước</caption>
-          <thead>
-            <tr>
-              <th scope="col">Phiên bản</th>
-              <th scope="col">Tệp</th>
-              <th scope="col">Thay lúc</th>
-              <th scope="col">Trạng thái</th>
+          <thead role="rowgroup" className="sr-only bg-(--bg-subtle) lg:not-sr-only lg:table-header-group">
+            <tr role="row">
+              <th scope="col" role="columnheader" className="p-3">Phiên bản</th>
+              <th scope="col" role="columnheader" className="p-3">Tệp</th>
+              <th scope="col" role="columnheader" className="p-3">Thay lúc</th>
+              <th scope="col" role="columnheader" className="p-3">Trạng thái</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody role="rowgroup" className="block divide-y divide-(--border-subtle) lg:table-row-group">
             {revisions.map((r) => {
               const name = names.get(r.raw_import_id.toLowerCase());
               const marks = [
@@ -70,15 +79,24 @@ export function RawImportLineagePanel({
                 r.revision === view.revision ? 'Đang xem' : null,
               ].filter(Boolean);
               return (
-                <tr key={r.raw_import_id} data-testid={`revision-${r.revision}`}>
-                  <td className="tabular-nums">{r.revision}</td>
-                  <td className="break-all">
-                    {name ?? <code className="font-mono text-xs">{r.raw_import_id}</code>}
+                <tr role="row" key={r.raw_import_id} data-testid={`revision-${r.revision}`} className="grid min-w-0 grid-cols-2 gap-3 p-3 lg:table-row">
+                  <td role="cell" className="min-w-0 tabular-nums lg:p-3">
+                    <span aria-hidden="true" className="block text-meta text-(--text-secondary) lg:hidden">Phiên bản</span>
+                    {r.revision}
                   </td>
-                  <td className="tabular-nums">
-                    {r.linked_at ? formatTime(r.linked_at) : 'Bản gốc'}
+                  <td role="cell" className="min-w-0 lg:p-3">
+                    <span aria-hidden="true" className="block text-meta text-(--text-secondary) lg:hidden">Tệp</span>
+                    <span className="block truncate" title={name}>{name ?? 'Không rõ tên tệp'}</span>
                   </td>
-                  <td>{marks.join(' · ')}</td>
+                  <td role="cell" className="min-w-0 tabular-nums lg:p-3">
+                    <span aria-hidden="true" className="block text-meta text-(--text-secondary) lg:hidden">Thay lúc</span>
+                    <span className="block truncate" title={r.linked_at ? formatTime(r.linked_at) : undefined}>
+                      {r.linked_at ? formatTime(r.linked_at) : 'Bản gốc'}
+                    </span>
+                  </td>
+                  <td role="cell" className="min-w-0 lg:p-3">
+                    <StatusBadge tone={r === last ? 'ok' : 'neutral'} label={marks.join(' · ')} className="max-w-full whitespace-normal clamp-2" />
+                  </td>
                 </tr>
               );
             })}
@@ -104,21 +122,19 @@ export function RawImportLineagePanel({
   }
 
   return (
-    <section
-      aria-labelledby="lineage-title"
-      data-testid="lineage-panel"
-      className="modern-card space-y-4 p-6"
-    >
-      <div className="flex items-start justify-between gap-3">
-        <h3 id="lineage-title" ref={heading} tabIndex={-1} className="font-semibold break-all">
-          Lịch sử phiên bản: {record.file_name}
-        </h3>
-        <button type="button" className="btn-secondary" disabled={busy} onClick={lineage.close}>
-          Đóng
-        </button>
+    <SectionCard ariaLabel={`Lịch sử phiên bản: ${record.file_name}`} testId="lineage-panel">
+      <div className="space-y-4">
+        <div className="flex items-start justify-between gap-3">
+          <h3 id="lineage-title" ref={heading} tabIndex={-1} className="min-w-0 clamp-2 font-semibold" title={record.file_name}>
+            Lịch sử phiên bản: {record.file_name}
+          </h3>
+          <button type="button" className="btn-secondary" disabled={busy} onClick={lineage.close}>
+            Đóng
+          </button>
+        </div>
+        <RawImportReplaceNotice status={command} onRetry={lineage.supersede} />
+        {body}
       </div>
-      <RawImportReplaceNotice status={command} onRetry={lineage.supersede} />
-      {body}
-    </section>
+    </SectionCard>
   );
 }
