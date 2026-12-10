@@ -1,3 +1,4 @@
 # Tenant middleware and orders row-level security
 bun test ./src/prisma/tenant.middleware.unit.spec.ts
 bun test ./src/prisma/orders-rls.integration.spec.ts
+bun test ./src/prisma/money-rls.integration.spec.ts

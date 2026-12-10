@@ -18,8 +18,8 @@ import { resolveAccessTokenSecret, verifyAccessToken } from '../auth/token.util'
  *
  * Requests without a verified merchant claim (public routes, platform
  * operators, invalid or expired tokens) run without a tenant context. The
- * RLS pilot policy is fail-open for such sessions; the SessionGuard rejects
- * unauthenticated merchant routes before any handler can run.
+ * money policies deny unscoped access on the API runtime connection. The SessionGuard
+ * still rejects unauthenticated merchant routes before any handler can run.
  *
  * The entire downstream pipeline (guards, interceptors, controller) executes
  * as continuations of the async context established here, so
@@ -29,11 +29,8 @@ import { resolveAccessTokenSecret, verifyAccessToken } from '../auth/token.util'
 export class TenantMiddleware implements NestMiddleware {
   use(req: Request, _res: Response, next: NextFunction): void {
     const tenantId = extractVerifiedMerchantId(req);
-    if (tenantId) {
-      runWithTenant(tenantId, () => next());
-      return;
-    }
-    next();
+    // Always start a fresh scope, including for a request without a usable tenant.
+    runWithTenant(tenantId ?? undefined, next);
   }
 }
 
@@ -51,7 +48,11 @@ function extractVerifiedMerchantId(req: Request): string | null {
       rawToken,
       resolveAccessTokenSecret(process.env.AUTH_TOKEN_SECRET)
     );
-    if (typeof claims.mid === 'string' && claims.mid.length > 0) {
+    if (
+      claims.scope !== 'setup' &&
+      typeof claims.mid === 'string' &&
+      /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(claims.mid)
+    ) {
       return claims.mid;
     }
   } catch {

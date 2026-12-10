@@ -1,6 +1,13 @@
-import { Injectable, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
-import { PrismaClient } from '@prisma/client';
+import {
+  Injectable,
+  OnModuleDestroy,
+  OnModuleInit,
+  Optional,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { Prisma, PrismaClient } from '@prisma/client';
 import { serverLimits, withPostgresSessionTimeouts } from '@shipde/config';
+import { getTenantId, isMoneyOperator } from './tenant-context';
 import { tenantRlsExtension } from './tenant-rls.extension';
 
 /**
@@ -13,14 +20,22 @@ import { tenantRlsExtension } from './tenant-rls.extension';
 export function defaultPrismaOptions(
   env: NodeJS.ProcessEnv = process.env
 ): ConstructorParameters<typeof PrismaClient>[0] {
-  const url = env.DATABASE_URL;
+  return optionsForDatabase(env.DATABASE_URL, env);
+}
+
+function optionsForDatabase(url: string | undefined, env: NodeJS.ProcessEnv) {
   if (!url) return undefined;
   const limits = serverLimits(env, []);
   const timed = withPostgresSessionTimeouts(url, {
     statementTimeoutMs: limits.DB_STATEMENT_TIMEOUT_MS,
     idleInTransactionTimeoutMs: limits.DB_IDLE_IN_TRANSACTION_TIMEOUT_MS,
   });
-  return timed === url ? undefined : { datasources: { db: { url: timed } } };
+  return { datasources: { db: { url: timed } } };
+}
+
+function dbOperation(target: PrismaClient | ExtendedPrismaClient, key: string): unknown {
+  const value = Reflect.get(target, key);
+  return typeof value === 'function' ? value.bind(target) : value;
 }
 
 function createExtendedClient(client: PrismaClient) {
@@ -29,26 +44,103 @@ function createExtendedClient(client: PrismaClient) {
 
 export type ExtendedPrismaClient = ReturnType<typeof createExtendedClient>;
 
+// Must match the first money RLS migration. A pre-created role alone cannot make API ready.
+const protectedMoneyTables = [
+  'bank_statement_imports',
+  'bank_statement_import_lines',
+  'bank_statement_promotions',
+  'bank_transactions',
+  'bank_allocations',
+  'bank_allocation_reversals',
+  'audit_periods',
+  'audit_period_transitions',
+  'settlement_batches',
+  'settlement_lines',
+  'settlement_cutoffs',
+  'settlement_cutoff_members',
+  'waybill_match_results',
+  'carrier_statement_line_matches',
+  'billable_events',
+  'carrier_statements',
+  'carrier_statement_imports',
+  'carrier_statement_import_lines',
+  'carrier_statement_promotions',
+  'cod_findings',
+  'statement_rows',
+];
+
+// Verify identity/capabilities, never connection strings. Membership checks deny an API
+// login that could SET ROLE even if it does not inherit the policy role directly.
+export async function moneyConnectionRoleReady(
+  db: PrismaClient,
+  operator: boolean
+): Promise<'up' | 'down'> {
+  const [row] = await db.$queryRaw<{ allowed: boolean }[]>`
+    SELECT NOT r.rolsuper AND NOT r.rolbypassrls AND NOT r.rolcreaterole AND
+      CASE WHEN ${operator}::boolean THEN pg_has_role(current_user, bypass.oid, 'USAGE')
+      ELSE NOT pg_has_role(current_user, bypass.oid, 'MEMBER') AND (
+        SELECT count(*) = ${protectedMoneyTables.length}::integer
+        FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = current_schema()
+          AND c.relname IN (${Prisma.join(protectedMoneyTables)})
+          AND c.relrowsecurity AND c.relforcerowsecurity
+          AND NOT pg_has_role(current_user, c.relowner, 'MEMBER')
+          AND EXISTS (SELECT FROM pg_policy p WHERE p.polrelid = c.oid AND p.polname = 'money_tenant')
+      ) END AS allowed
+    FROM pg_roles r CROSS JOIN pg_roles bypass
+    WHERE r.rolname = current_user AND bypass.rolname = 'shipde_money_bypass'
+  `;
+  return row?.allowed ? 'up' : 'down';
+}
+
+// Route both direct queries and callback/array transactions through the same scoped client.
+const dbOperations = new Set([
+  ...Object.keys(Prisma.ModelName).map((model) => model[0].toLowerCase() + model.slice(1)),
+  '$transaction',
+  '$queryRaw',
+  '$queryRawUnsafe',
+  '$executeRaw',
+  '$executeRawUnsafe',
+]);
+
 @Injectable()
 export class PrismaService extends PrismaClient implements OnModuleInit, OnModuleDestroy {
-  /**
-   * Client extended with the tenant RLS pilot (TASK-AI-154). Services that
-   * read or write RLS-protected tenant-owned tables (currently: orders) must
-   * use this client so the Postgres policy applies on top of the
-   * service-level merchant_id filters.
-   */
   readonly extended: ExtendedPrismaClient;
+  private readonly moneyOperator?: PrismaClient;
 
-  /**
-   * No constructor parameters: Nest must be able to instantiate this
-   * provider without any injection token, otherwise bootstrap fails with
-   * "Nest can't resolve dependencies of the PrismaService" and the HTTP
-   * server (including /health/live) never starts. Tests that need custom
-   * datasource options use `PrismaService.withOptions(...)`.
-   */
   constructor(@Optional() options?: ConstructorParameters<typeof PrismaClient>[0]) {
     super(options ?? defaultPrismaOptions());
-    this.extended = createExtendedClient(this);
+    const scoped = createExtendedClient(this);
+    this.extended = scoped;
+
+    const operatorOptions = optionsForDatabase(
+      process.env.MONEY_RLS_OPERATOR_DATABASE_URL,
+      process.env
+    );
+    this.moneyOperator = operatorOptions ? new PrismaClient(operatorOptions) : undefined;
+
+    return new Proxy(this, {
+      get: (base, key) => {
+        if (typeof key !== 'string' || (!dbOperations.has(key) && key !== 'extended')) {
+          return Reflect.get(base, key);
+        }
+        if (isMoneyOperator()) {
+          if (getTenantId()) {
+            throw new Error('Cannot use a money operator connection inside a tenant context');
+          }
+          if (!base.moneyOperator && process.env.NODE_ENV === 'production') {
+            throw new ServiceUnavailableException('Dịch vụ tài chính tạm thời gián đoạn.');
+          }
+          // With no configured operator only local/test can use the ordinary connection;
+          // the database policy still grants nothing to an unprivileged role.
+          const target = base.moneyOperator ?? base;
+          return key === 'extended' ? target : dbOperation(target, key);
+        }
+        return getTenantId() && dbOperations.has(key)
+          ? dbOperation(scoped, key)
+          : dbOperation(base, key);
+      },
+    });
   }
 
   async onModuleInit(): Promise<void> {
@@ -61,28 +153,33 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
   }
 
   async onModuleDestroy(): Promise<void> {
-    try {
-      await this.$disconnect();
-    } catch {
-      // Ignore disconnect errors during teardown
-    }
+    await Promise.allSettled([this.$disconnect(), this.moneyOperator?.$disconnect()]);
   }
 
-  /**
-   * Bounded database readiness check.
-   * Executes a lightweight SELECT 1 with an internal timeout.
-   */
+  /** Bounded readiness; production requires distinct least-privilege pools. */
   async checkReadiness(timeoutMs = 2000): Promise<'up' | 'down'> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const queryPromise = this.$queryRaw`SELECT 1`;
-      const timeoutPromise = new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error('Database check timeout')), timeoutMs)
-      );
-
-      await Promise.race([queryPromise, timeoutPromise]);
-      return 'up';
+      const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Database check timed out')), timeoutMs);
+      });
+      if (process.env.NODE_ENV !== 'production') {
+        await Promise.race([this.$queryRaw`SELECT 1`, timeout]);
+        return 'up';
+      }
+      if (!this.moneyOperator) return 'down';
+      const [api, operator] = await Promise.race([
+        Promise.all([
+          moneyConnectionRoleReady(this, false),
+          moneyConnectionRoleReady(this.moneyOperator, true),
+        ]),
+        timeout,
+      ]);
+      return api === 'up' && operator === 'up' ? 'up' : 'down';
     } catch {
       return 'down';
+    } finally {
+      clearTimeout(timer);
     }
   }
 }

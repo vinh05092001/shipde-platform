@@ -1,6 +1,7 @@
 import { Inject, Injectable, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import { formatStructuredLog } from '@shipde/config';
 import { PrismaService } from '../prisma/prisma.service';
+import { runAsMoneyOperator } from '../prisma/tenant-context';
 import { advanceSettlementCutoffPage } from '../settlement-thresholds/settlement-cutoffs';
 import { type SweepCursor, sweepMissingStatements } from './missing-statement-sweep';
 
@@ -36,14 +37,18 @@ export class MissingStatementSweepMaintenance implements OnModuleInit, OnModuleD
     const total = { appended: 0, unchanged: 0, failed: 0 };
     try {
       try {
-        this.cutoffCursor = await advanceSettlementCutoffPage(this.db, now, this.cutoffCursor);
+        this.cutoffCursor = await runAsMoneyOperator(() =>
+          advanceSettlementCutoffPage(this.db, now, this.cutoffCursor)
+        );
       } catch (err) {
         this.log('settlement cutoff scan failed', {
           error: (err as object)?.constructor?.name ?? 'unknown',
         });
       }
       for (let batch = 0; batch < SWEEP_BATCHES_PER_PASS; batch += 1) {
-        const result = await sweepMissingStatements(this.db, { now, after: this.cursor });
+        const result = await runAsMoneyOperator(() =>
+          sweepMissingStatements(this.db, { now, after: this.cursor })
+        );
         total.appended += result.appended;
         total.unchanged += result.unchanged;
         total.failed += result.failed;
