@@ -4,15 +4,16 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { useIsPlatformAdmin } from '@/components/shell/PermissionGate';
 import { useAuth } from '@/context/AuthContext';
-import { EmailUnusableNotice, ErrorPanel } from '@/components/notifications/StatePanels';
+import { EmailUnusableNotice } from '@/components/notifications/StatePanels';
+import { PageHeader } from '@/components/ui/PageHeader';
+import { SectionCard } from '@/components/ui/SectionCard';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { userRoleLabel } from '@/features/user-list/user-list-query';
 import {
   User as UserIcon,
   Phone,
   Mail,
-  Shield,
   Globe,
-  Clock,
-  Warehouse,
   Bell,
   Save,
   CheckCircle2,
@@ -40,6 +41,51 @@ interface NotificationSubscriptionsState {
   create_unknown: boolean;
   claim_deadline_warning: boolean;
 }
+
+const subscriptions = [
+  {
+    key: 'delivery_fail',
+    label: 'Giao hàng thất bại',
+    hint: 'Cảnh báo sự cố đơn hàng giao không thành công cần cứu đơn',
+    required: false,
+  },
+  {
+    key: 'rate_discrepancy',
+    label: 'Phát hiện lệch cước vận chuyển',
+    hint: 'Cảnh báo sai lệch cước thực tế từ hãng so với bảng giá hợp đồng',
+    required: false,
+  },
+  {
+    key: 'cod_overdue',
+    label: 'COD quá hạn đối soát theo SLA',
+    hint: 'Đơn hàng đã giao thành công nhưng chưa nhận được đối soát thanh toán',
+    required: false,
+  },
+  {
+    key: 'abnormal_return',
+    label: 'Hàng hoàn về kho bất thường',
+    hint: 'Hàng hư hỏng, thiếu phụ kiện hoặc mất dấu vết khi hoàn',
+    required: false,
+  },
+  {
+    key: 'security_alerts',
+    label: 'Cảnh báo bảo mật và tài khoản',
+    hint: 'Thay đổi mật khẩu, thiết bị đăng nhập lạ, đặt lại xác thực hai yếu tố',
+    required: true,
+  },
+  {
+    key: 'create_unknown',
+    label: 'Sự cố tạo đơn chưa rõ kết quả hãng',
+    hint: 'Kiểm tra kết quả với hãng trước khi tạo lại vận đơn',
+    required: true,
+  },
+  {
+    key: 'claim_deadline_warning',
+    label: 'Hạn chót khiếu nại sắp tới hạn',
+    hint: 'Nhắc nhở nộp chứng từ trước khi hãng vận chuyển đóng quyền khiếu nại',
+    required: true,
+  },
+] as const;
 
 interface NotificationPreferencesState {
   channels: {
@@ -143,6 +189,7 @@ export const ProfileSettingsTab: React.FC<{
   const [otpMsg, setOtpMsg] = useState<{ ok: boolean; text: string } | null>(null);
   /** The form is shown only with data from the server, so saving never sends stale preferences. */
   const [profileReady, setProfileReady] = useState(Boolean(initialProfile));
+  const [accessDenied, setAccessDenied] = useState(false);
   const [emailUsable, setEmailUsable] = useState<boolean | undefined>(initialProfile?.email_usable);
   const [serverEmail, setServerEmail] = useState<string>(initialProfile?.email || '');
 
@@ -220,12 +267,14 @@ export const ProfileSettingsTab: React.FC<{
     setLoading(true);
     setErrorMsg(null);
     setProfileReady(false);
+    setAccessDenied(false);
     try {
       const res = await getProfile();
       if (res.success && res.data) {
         populateFromUser(res.data);
       } else {
-        setErrorMsg(res.error || 'Không thể tải thông tin hồ sơ.');
+        setAccessDenied(res.status === 401 || res.status === 403);
+        setErrorMsg('Chưa tải được thông tin liên hệ và tùy chọn. Vui lòng thử lại.');
       }
     } catch {
       setErrorMsg('Không thể kết nối đến máy chủ. Vui lòng thử lại.');
@@ -321,12 +370,20 @@ export const ProfileSettingsTab: React.FC<{
           setSuccessMsg('Đã cập nhật thông tin cá nhân thành công');
         }
       } else if (res.code === 'REAUTH_REQUIRED' || res.code === 'INVALID_CURRENT_PASSWORD') {
-        setFieldErrors({ current_password: res.error || 'Mật khẩu hiện tại không đúng' });
+        setFieldErrors({ current_password: 'Mật khẩu hiện tại không đúng' });
         passwordRef.current?.focus();
       } else {
-        setErrorMsg(res.error || 'Cập nhật thất bại. Vui lòng kiểm tra lại.');
+        setErrorMsg(
+          res.code === 'PHONE_ALREADY_EXISTS'
+            ? 'Số điện thoại này đã được sử dụng.'
+            : res.code === 'CANNOT_DISABLE_CRITICAL_NOTIFICATIONS'
+              ? 'Không thể tắt thông báo bắt buộc'
+              : res.code === 'WAREHOUSE_SCOPE_UNAUTHORIZED'
+                ? 'Bạn không có quyền chọn kho này.'
+                : 'Chưa lưu được hồ sơ. Kiểm tra thông tin và thử lại.'
+        );
       }
-    } catch (err: any) {
+    } catch {
       setErrorMsg('Đã xảy ra lỗi không xác định khi lưu thông tin.');
     } finally {
       setSubmitting(false);
@@ -334,7 +391,7 @@ export const ProfileSettingsTab: React.FC<{
   };
 
   const callPhoneApi = async (path: string, body?: unknown) => {
-    const res = await fetch(`${API_BASE}/api/v1/me/phone/${path}`, {
+    return fetch(`${API_BASE}/api/v1/me/phone/${path}`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -342,19 +399,17 @@ export const ProfileSettingsTab: React.FC<{
       },
       body: JSON.stringify(body ?? {}),
     });
-    const data = await res.json().catch(() => ({}));
-    return { ok: res.ok, data };
   };
 
   const handleResendOtp = async () => {
     setOtpBusy(true);
     setOtpMsg(null);
     try {
-      const { ok, data } = await callPhoneApi('verification');
+      const { ok } = await callPhoneApi('verification');
       setOtpMsg(
         ok
           ? { ok: true, text: 'Đã gửi mã OTP tới số điện thoại của bạn.' }
-          : { ok: false, text: data?.error?.message || 'Không gửi được mã. Vui lòng thử lại.' }
+          : { ok: false, text: 'Không gửi được mã. Vui lòng thử lại.' }
       );
     } catch {
       setOtpMsg({ ok: false, text: 'Không thể kết nối đến máy chủ. Vui lòng thử lại.' });
@@ -367,13 +422,13 @@ export const ProfileSettingsTab: React.FC<{
     setOtpBusy(true);
     setOtpMsg(null);
     try {
-      const { ok, data } = await callPhoneApi('verify', { otp: otp.trim() });
+      const { ok } = await callPhoneApi('verify', { otp: otp.trim() });
       if (ok) {
         setPhoneVerified(true);
         setOtp('');
         setOtpMsg({ ok: true, text: 'Đã xác minh số điện thoại.' });
       } else {
-        setOtpMsg({ ok: false, text: data?.error?.message || 'Mã OTP không đúng.' });
+        setOtpMsg({ ok: false, text: 'Mã OTP không đúng.' });
       }
     } catch {
       setOtpMsg({ ok: false, text: 'Không thể kết nối đến máy chủ. Vui lòng thử lại.' });
@@ -382,23 +437,67 @@ export const ProfileSettingsTab: React.FC<{
     }
   };
 
+  const role = String(user?.role ?? '');
+  const roleLabel =
+    role === 'PLATFORM_ADMIN'
+      ? 'Quản trị nền tảng'
+      : role === 'OWNER'
+        ? 'Chủ cửa hàng'
+        : userRoleLabel(role);
   const phoneDirty = normalizePhone(formData.phone) !== normalizePhone(serverPhone);
+
+  const header = (
+    <PageHeader
+      icon={UserIcon}
+      title="Hồ sơ cá nhân"
+      description="Quản lý thông tin liên hệ, kho mặc định và thông báo của bạn."
+      primaryAction={
+        profileReady && !loading ? (
+          <button
+            type="submit"
+            form="personal-profile"
+            disabled={submitting}
+            className="btn-primary"
+          >
+            {submitting ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>Đang lưu...</span>
+              </>
+            ) : (
+              <>
+                <Save className="w-4 h-4" />
+                <span>Lưu thay đổi</span>
+              </>
+            )}
+          </button>
+        ) : undefined
+      }
+    />
+  );
 
   if (loading) {
     return (
-      <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-8 space-y-6 animate-pulse">
-        <div className="flex items-center gap-4">
-          <div className="w-16 h-16 bg-slate-200 rounded-full" />
-          <div className="space-y-2">
-            <div className="h-5 w-48 bg-slate-200 rounded" />
-            <div className="h-4 w-32 bg-slate-100 rounded" />
+      <div className="space-y-4">
+        {header}
+        <div
+          role="status"
+          aria-label="Đang tải hồ sơ"
+          className="bg-white rounded-xl shadow-sm border border-(--border-subtle) p-8 space-y-6 animate-pulse"
+        >
+          <div className="flex items-center gap-4">
+            <div className="w-16 h-16 bg-slate-200 rounded-full" />
+            <div className="space-y-2">
+              <div className="h-5 w-48 bg-slate-200 rounded" />
+              <div className="h-4 w-32 bg-slate-100 rounded" />
+            </div>
           </div>
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-4">
-          <div className="h-10 bg-slate-100 rounded" />
-          <div className="h-10 bg-slate-100 rounded" />
-          <div className="h-10 bg-slate-100 rounded" />
-          <div className="h-10 bg-slate-100 rounded" />
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-4">
+            <div className="h-10 bg-slate-100 rounded" />
+            <div className="h-10 bg-slate-100 rounded" />
+            <div className="h-10 bg-slate-100 rounded" />
+            <div className="h-10 bg-slate-100 rounded" />
+          </div>
         </div>
       </div>
     );
@@ -408,20 +507,30 @@ export const ProfileSettingsTab: React.FC<{
     return (
       <div className="space-y-6">
         {successMsg && <p role="status">{successMsg}</p>}
-        <ErrorPanel
-          title="Không tải được hồ sơ"
-          error={{
-            message: errorMsg || 'Không thể tải thông tin hồ sơ.',
-            correlationId: null,
-          }}
-          onRetry={loadData}
-        />
+        {header}
+        <div role="alert" data-testid={accessDenied ? 'state-forbidden' : 'state-error'}>
+          <EmptyState
+            icon={accessDenied ? Lock : AlertTriangle}
+            title={accessDenied ? 'Bạn không có quyền xem hồ sơ' : 'Không tải được hồ sơ'}
+            description={
+              accessDenied
+                ? 'Kiểm tra phiên đăng nhập của bạn rồi thử lại.'
+                : errorMsg || 'Vui lòng tải lại hồ sơ.'
+            }
+            action={
+              <button type="button" className="btn-secondary" onClick={loadData}>
+                Thử lại
+              </button>
+            }
+          />
+        </div>
       </div>
     );
   }
 
   return (
     <div className="space-y-6">
+      {header}
       {/* Notifications / Alerts */}
       {successMsg && (
         <div
@@ -455,360 +564,375 @@ export const ProfileSettingsTab: React.FC<{
 
       {emailUsable === false && <EmailUnusableNotice onProfile />}
 
-      <form onSubmit={handleSubmit} className="space-y-8">
-        {/* Section 1: Thông tin cơ bản */}
-        <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
-          <div className="px-6 py-4 bg-slate-50/50 border-b border-slate-100 flex items-center justify-between">
+      <form id="personal-profile" onSubmit={handleSubmit} className="space-y-4">
+        <SectionCard
+          title="Thông tin liên hệ"
+          description="Thông tin nhận diện và liên lạc của bạn."
+          actions={
             <div className="flex items-center gap-2">
-              <UserIcon className="w-5 h-5 text-indigo-600" />
-              <h2 className="text-base font-semibold text-slate-800">
-                Thông tin cá nhân & Liên hệ
-              </h2>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
-                <Shield className="w-3 h-3 mr-1" />
-                {user?.role || 'THÀNH VIÊN'}
+              <span
+                aria-hidden="true"
+                className="grid size-9 place-items-center rounded-full bg-(--status-info-bg) font-semibold text-(--status-info-text)"
+              >
+                {formData.full_name
+                  .trim()
+                  .split(/\s+/)
+                  .filter((_, index, words) => index === 0 || index === words.length - 1)
+                  .map((word) => word.charAt(0))
+                  .join('')
+                  .toLocaleUpperCase('vi') || <UserIcon size={16} />}
+              </span>
+              <span className="text-xs text-(--text-secondary)">
+                {role && roleLabel === role ? (
+                  <>
+                    <span>Vai trò</span> <code>{role}</code>
+                  </>
+                ) : (
+                  roleLabel || 'Thành viên'
+                )}
               </span>
             </div>
-          </div>
-
-          <div className="p-6 space-y-6">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              {/* Họ và tên */}
-              <div>
-                <label
-                  htmlFor="profile-full-name"
-                  className="block text-sm font-medium text-slate-700 mb-1"
-                >
-                  Họ và tên <span className="text-rose-500">*</span>
-                </label>
-                <div className="relative">
-                  <input
-                    ref={nameRef}
-                    id="profile-full-name"
-                    type="text"
-                    aria-invalid={fieldErrors.full_name ? true : undefined}
-                    aria-describedby={fieldErrors.full_name ? 'profile-full-name-error' : undefined}
-                    value={formData.full_name}
-                    onChange={(e) => setFormData({ ...formData, full_name: e.target.value })}
-                    placeholder="Nguyễn Văn A"
-                    className={`w-full px-3.5 py-2 rounded-lg border text-sm transition focus:outline-none focus:ring-2 ${
-                      fieldErrors.full_name
-                        ? 'border-rose-300 focus:ring-rose-200 text-rose-900'
-                        : 'border-slate-300 focus:border-indigo-500 focus:ring-indigo-100'
-                    }`}
-                  />
-                </div>
-                {fieldErrors.full_name && (
-                  <p
-                    id="profile-full-name-error"
-                    role="alert"
-                    className="mt-1 text-xs text-rose-600"
-                  >
-                    {fieldErrors.full_name}
-                  </p>
-                )}
-              </div>
-
-              {/* Số điện thoại */}
-              <div>
-                <label
-                  htmlFor="profile-phone"
-                  className="block text-sm font-medium text-slate-700 mb-1"
-                >
-                  Số điện thoại
-                </label>
-                <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
-                    <Phone className="w-4 h-4" />
-                  </div>
-                  <input
-                    ref={phoneRef}
-                    id="profile-phone"
-                    type="tel"
-                    aria-invalid={fieldErrors.phone ? true : undefined}
-                    aria-describedby={fieldErrors.phone ? 'profile-phone-error' : undefined}
-                    value={formData.phone}
-                    onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                    placeholder="0901234567"
-                    className={`w-full pl-9 pr-3.5 py-2 rounded-lg border text-sm transition focus:outline-none focus:ring-2 ${
-                      fieldErrors.phone
-                        ? 'border-rose-300 focus:ring-rose-200 text-rose-900'
-                        : 'border-slate-300 focus:border-indigo-500 focus:ring-indigo-100'
-                    }`}
-                  />
-                </div>
-                {fieldErrors.phone && (
-                  <p id="profile-phone-error" role="alert" className="mt-1 text-xs text-rose-600">
-                    {fieldErrors.phone}
-                  </p>
-                )}
-                {phoneDirty && (
-                  <div className="mt-3">
-                    <label
-                      htmlFor="profile-current-password"
-                      className="block text-sm font-medium text-slate-700 mb-1"
-                    >
-                      Mật khẩu hiện tại <span className="text-rose-500">*</span>
-                    </label>
-                    <input
-                      ref={passwordRef}
-                      id="profile-current-password"
-                      type="password"
-                      autoComplete="current-password"
-                      aria-invalid={fieldErrors.current_password ? true : undefined}
-                      aria-describedby={
-                        fieldErrors.current_password
-                          ? 'profile-current-password-error'
-                          : 'profile-current-password-hint'
-                      }
-                      value={currentPassword}
-                      onChange={(e) => setCurrentPassword(e.target.value)}
-                      className={`w-full px-3.5 py-2 rounded-lg border text-sm transition focus:outline-none focus:ring-2 ${
-                        fieldErrors.current_password
-                          ? 'border-rose-300 focus:ring-rose-200 text-rose-900'
-                          : 'border-slate-300 focus:border-indigo-500 focus:ring-indigo-100'
-                      }`}
-                    />
-                    {fieldErrors.current_password ? (
-                      <p
-                        id="profile-current-password-error"
-                        role="alert"
-                        className="mt-1 text-xs text-rose-600"
-                      >
-                        {fieldErrors.current_password}
-                      </p>
-                    ) : (
-                      <p id="profile-current-password-hint" className="mt-1 text-xs text-slate-500">
-                        Đổi số điện thoại cần mật khẩu hiện tại. Số mới phải xác minh bằng OTP và
-                        các thiết bị khác sẽ bị đăng xuất.
-                      </p>
-                    )}
-                  </div>
-                )}
-                {!phoneDirty && serverPhone && phoneVerified === false && (
-                  <div
-                    role="group"
-                    aria-labelledby="profile-phone-unverified"
-                    className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"
-                  >
-                    <p id="profile-phone-unverified" className="font-medium">
-                      Số điện thoại chưa xác minh. Chưa thể dùng số này để đăng nhập bằng OTP hoặc
-                      đặt lại mật khẩu.
-                    </p>
-                    <div className="mt-2 flex flex-wrap items-center gap-2">
-                      <label htmlFor="profile-phone-otp" className="sr-only">
-                        Mã OTP
-                      </label>
-                      <input
-                        id="profile-phone-otp"
-                        inputMode="numeric"
-                        autoComplete="one-time-code"
-                        maxLength={6}
-                        placeholder="Mã OTP"
-                        value={otp}
-                        onChange={(e) => setOtp(e.target.value)}
-                        className="w-28 px-3 py-1.5 rounded-lg border border-slate-300 text-sm"
-                      />
-                      <button
-                        type="button"
-                        onClick={handleVerifyOtp}
-                        disabled={otpBusy || otp.trim().length !== 6}
-                        className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-semibold disabled:opacity-50"
-                      >
-                        Xác minh
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleResendOtp}
-                        disabled={otpBusy}
-                        className="px-3 py-1.5 rounded-lg border border-amber-300 text-xs font-semibold disabled:opacity-50"
-                      >
-                        Gửi lại mã
-                      </button>
-                    </div>
-                  </div>
-                )}
-                {otpMsg && (
-                  <p
-                    role={otpMsg.ok ? 'status' : 'alert'}
-                    className={`mt-1 text-xs ${otpMsg.ok ? 'text-emerald-700' : 'text-rose-600'}`}
-                  >
-                    {otpMsg.text}
-                  </p>
-                )}
-              </div>
-
-              {/* Email (Read-only) */}
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">
-                  Email đăng nhập
-                </label>
-                <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
-                    <Mail className="w-4 h-4" />
-                  </div>
-                  <input
-                    type="email"
-                    disabled
-                    value={serverEmail || 'Chưa có email'}
-                    aria-label="Email đăng nhập"
-                    className="w-full pl-9 pr-3.5 py-2 rounded-lg border border-slate-200 bg-slate-50 text-slate-500 text-sm cursor-not-allowed"
-                  />
-                </div>
-                <p className="mt-1 text-xs text-slate-400">
-                  Email định danh được quản lý bởi Quản trị viên
-                </p>
-              </div>
-
-              {/* Avatar URL */}
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">
-                  Đường dẫn ảnh đại diện (Avatar URL)
-                </label>
+          }
+        >
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {/* Họ và tên */}
+            <div>
+              <label
+                htmlFor="profile-full-name"
+                className="block text-sm font-medium text-(--text-primary) mb-1"
+              >
+                Họ và tên <span className="text-rose-500">*</span>
+              </label>
+              <div className="relative">
                 <input
-                  type="url"
-                  value={formData.avatar_url}
-                  onChange={(e) => setFormData({ ...formData, avatar_url: e.target.value })}
-                  placeholder="https://example.com/avatar.jpg"
-                  className="w-full px-3.5 py-2 rounded-lg border border-slate-300 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 focus:outline-none"
+                  ref={nameRef}
+                  id="profile-full-name"
+                  type="text"
+                  aria-invalid={fieldErrors.full_name ? true : undefined}
+                  aria-describedby={fieldErrors.full_name ? 'profile-full-name-error' : undefined}
+                  value={formData.full_name}
+                  onChange={(e) => setFormData({ ...formData, full_name: e.target.value })}
+                  placeholder="Nguyễn Văn A"
+                  className={`w-full px-3.5 py-2 rounded-lg border text-sm transition focus:outline-none focus:ring-2 ${
+                    fieldErrors.full_name
+                      ? 'border-rose-300 focus:ring-rose-200 text-rose-900'
+                      : 'border-(--border-strong) focus:border-(--border-focus) focus:ring-(--border-focus)'
+                  }`}
                 />
               </div>
+              {fieldErrors.full_name && (
+                <p id="profile-full-name-error" role="alert" className="mt-1 text-xs text-rose-600">
+                  {fieldErrors.full_name}
+                </p>
+              )}
             </div>
-          </div>
-        </div>
 
-        {/* Section 2: Khu vực & Mặc định vận hành */}
-        <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
-          <div className="px-6 py-4 bg-slate-50/50 border-b border-slate-100 flex items-center gap-2">
-            <Globe className="w-5 h-5 text-indigo-600" />
-            <h2 className="text-base font-semibold text-slate-800">Khu vực & Mặc định vận hành</h2>
-          </div>
-
-          <div className="p-6 space-y-6">
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              {/* Ngôn ngữ */}
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">
-                  Ngôn ngữ hiển thị
-                </label>
-                <select
-                  value={formData.language}
-                  onChange={(e) => setFormData({ ...formData, language: e.target.value })}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 focus:outline-none"
-                >
-                  <option value="vi">Tiếng Việt (Mặc định)</option>
-                  <option value="en">English</option>
-                </select>
-              </div>
-
-              {/* Múi giờ */}
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">
-                  Múi giờ làm việc
-                </label>
-                <div className="relative">
-                  <select
-                    value={formData.timezone}
-                    onChange={(e) => setFormData({ ...formData, timezone: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 focus:outline-none"
-                  >
-                    <option value="Asia/Ho_Chi_Minh">Giờ Việt Nam (Asia/Ho_Chi_Minh, UTC+7)</option>
-                    <option value="Asia/Bangkok">Bangkok (Asia/Bangkok, UTC+7)</option>
-                    <option value="UTC">Giờ chuẩn quốc tế (UTC+0)</option>
-                  </select>
+            {/* Số điện thoại */}
+            <div>
+              <label
+                htmlFor="profile-phone"
+                className="block text-sm font-medium text-(--text-primary) mb-1"
+              >
+                Số điện thoại
+              </label>
+              <div className="relative">
+                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-(--text-secondary)">
+                  <Phone className="w-4 h-4" />
                 </div>
+                <input
+                  ref={phoneRef}
+                  id="profile-phone"
+                  type="tel"
+                  aria-invalid={fieldErrors.phone ? true : undefined}
+                  aria-describedby={fieldErrors.phone ? 'profile-phone-error' : undefined}
+                  value={formData.phone}
+                  onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                  placeholder="0901234567"
+                  className={`w-full pl-9 pr-3.5 py-2 rounded-lg border text-sm transition focus:outline-none focus:ring-2 ${
+                    fieldErrors.phone
+                      ? 'border-rose-300 focus:ring-rose-200 text-rose-900'
+                      : 'border-(--border-strong) focus:border-(--border-focus) focus:ring-(--border-focus)'
+                  }`}
+                />
               </div>
-
-              {/* Kho mặc định */}
-              {!platformAdmin && (
-                <div>
-                  <label className="block text-sm font-medium text-slate-700 mb-1">
-                    Kho lấy hàng mặc định
+              {fieldErrors.phone && (
+                <p id="profile-phone-error" role="alert" className="mt-1 text-xs text-rose-600">
+                  {fieldErrors.phone}
+                </p>
+              )}
+              {phoneDirty && (
+                <div className="mt-3">
+                  <label
+                    htmlFor="profile-current-password"
+                    className="block text-sm font-medium text-(--text-primary) mb-1"
+                  >
+                    Mật khẩu hiện tại <span className="text-rose-500">*</span>
                   </label>
-                  <div className="relative">
-                    <select
-                      value={formData.default_warehouse_id}
-                      onChange={(e) =>
-                        setFormData({
-                          ...formData,
-                          default_warehouse_id: e.target.value,
-                        })
-                      }
-                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 focus:outline-none"
-                    >
-                      <option value="">-- Mặc định theo cửa hàng --</option>
-                      {defaultWarehouseOptions(warehouses ?? [], formData.default_warehouse_id).map(
-                        (option) => (
-                          <option key={option.value} value={option.value}>
-                            {option.label}
-                          </option>
-                        )
-                      )}
-                    </select>
-                  </div>
-                  {warehouses === null ? (
+                  <input
+                    ref={passwordRef}
+                    id="profile-current-password"
+                    type="password"
+                    autoComplete="current-password"
+                    aria-invalid={fieldErrors.current_password ? true : undefined}
+                    aria-describedby={
+                      fieldErrors.current_password
+                        ? 'profile-current-password-error'
+                        : 'profile-current-password-hint'
+                    }
+                    value={currentPassword}
+                    onChange={(e) => setCurrentPassword(e.target.value)}
+                    className={`w-full px-3.5 py-2 rounded-lg border text-sm transition focus:outline-none focus:ring-2 ${
+                      fieldErrors.current_password
+                        ? 'border-rose-300 focus:ring-rose-200 text-rose-900'
+                        : 'border-(--border-strong) focus:border-(--border-focus) focus:ring-(--border-focus)'
+                    }`}
+                  />
+                  {fieldErrors.current_password ? (
                     <p
-                      className="mt-1 text-xs text-slate-500"
-                      data-testid="profile-warehouses-loading"
+                      id="profile-current-password-error"
+                      role="alert"
+                      className="mt-1 text-xs text-rose-600"
                     >
-                      Đang tải danh sách kho…
-                    </p>
-                  ) : warehousesError ? (
-                    <p className="mt-1 text-xs text-amber-700" role="alert">
-                      Không tải được danh sách kho.{' '}
-                      <button
-                        type="button"
-                        className="underline"
-                        onClick={() => {
-                          setWarehouses(null);
-                          void loadWarehouses();
-                        }}
-                      >
-                        Thử lại
-                      </button>
-                    </p>
-                  ) : warehouses.length === 0 ? (
-                    <p
-                      className="mt-1 text-xs text-slate-500"
-                      data-testid="profile-warehouses-empty"
-                    >
-                      Cửa hàng chưa có kho đang hoạt động.{' '}
-                      <Link href="/settings/warehouses" className="underline">
-                        Thêm kho
-                      </Link>
+                      {fieldErrors.current_password}
                     </p>
                   ) : (
-                    <p className="mt-1 text-xs text-slate-400">
-                      Tự động điền kho xuất hàng khi bạn tạo đơn mới
+                    <p
+                      id="profile-current-password-hint"
+                      className="mt-1 text-xs text-(--text-secondary)"
+                    >
+                      Đổi số điện thoại cần mật khẩu hiện tại. Số mới phải xác minh bằng OTP và các
+                      thiết bị khác sẽ bị đăng xuất.
                     </p>
                   )}
                 </div>
               )}
+              {!phoneDirty && serverPhone && phoneVerified === false && (
+                <div
+                  role="group"
+                  aria-labelledby="profile-phone-unverified"
+                  className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"
+                >
+                  <p id="profile-phone-unverified" className="font-medium">
+                    Số điện thoại chưa xác minh. Chưa thể dùng số này để đăng nhập bằng OTP hoặc đặt
+                    lại mật khẩu.
+                  </p>
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <label htmlFor="profile-phone-otp" className="sr-only">
+                      Mã OTP
+                    </label>
+                    <input
+                      id="profile-phone-otp"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      maxLength={6}
+                      placeholder="Mã OTP"
+                      value={otp}
+                      onChange={(e) => setOtp(e.target.value)}
+                      className="w-28 px-3 py-1.5 rounded-lg border border-(--border-strong) text-sm"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleVerifyOtp}
+                      disabled={otpBusy || otp.trim().length !== 6}
+                      className="btn-secondary"
+                    >
+                      Xác minh
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleResendOtp}
+                      disabled={otpBusy}
+                      className="btn-secondary"
+                    >
+                      Gửi lại mã
+                    </button>
+                  </div>
+                </div>
+              )}
+              {otpMsg && (
+                <p
+                  role={otpMsg.ok ? 'status' : 'alert'}
+                  className={`mt-1 text-xs ${otpMsg.ok ? 'text-emerald-700' : 'text-rose-600'}`}
+                >
+                  {otpMsg.text}
+                </p>
+              )}
+            </div>
+
+            {/* Email (Read-only) */}
+            <div>
+              <label
+                htmlFor="profile-email"
+                className="block text-sm font-medium text-(--text-primary) mb-1"
+              >
+                Email đăng nhập
+              </label>
+              <div className="relative">
+                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-(--text-secondary)">
+                  <Mail className="w-4 h-4" />
+                </div>
+                <input
+                  id="profile-email"
+                  type="email"
+                  disabled
+                  value={serverEmail || 'Chưa có email'}
+                  aria-label="Email đăng nhập"
+                  className="w-full pl-9 pr-3.5 py-2 rounded-lg border border-(--border-subtle) bg-slate-50 text-(--text-secondary) text-sm cursor-not-allowed"
+                />
+              </div>
+              <p className="mt-1 text-xs text-(--text-secondary)">
+                Email định danh được quản lý bởi quản trị viên
+              </p>
+            </div>
+
+            {/* Avatar URL */}
+            <div>
+              <label
+                htmlFor="profile-avatar"
+                className="block text-sm font-medium text-(--text-primary) mb-1"
+              >
+                Đường dẫn ảnh đại diện
+              </label>
+              <input
+                id="profile-avatar"
+                type="url"
+                value={formData.avatar_url}
+                onChange={(e) => setFormData({ ...formData, avatar_url: e.target.value })}
+                placeholder="https://example.com/avatar.jpg"
+                className="w-full px-3.5 py-2 rounded-lg border border-(--border-strong) text-sm focus:border-(--border-focus) focus:ring-2 focus:ring-(--border-focus) focus:outline-none"
+              />
             </div>
           </div>
-        </div>
-
-        {/* Section 3: Tùy chọn thông báo (BR-PRO-03) */}
-        <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
-          <div className="px-6 py-4 bg-slate-50/50 border-b border-slate-100 flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Bell className="w-5 h-5 text-indigo-600" />
-              <h2 className="text-base font-semibold text-slate-800">
-                Tùy chọn thông báo & Cảnh báo vận hành
-              </h2>
+        </SectionCard>
+        <SectionCard
+          icon={Globe}
+          title="Khu vực và vận hành"
+          description="Chọn ngôn ngữ, múi giờ và kho lấy hàng mặc định."
+        >
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            {/* Ngôn ngữ */}
+            <div>
+              <label
+                htmlFor="profile-language"
+                className="block text-sm font-medium text-(--text-primary) mb-1"
+              >
+                Ngôn ngữ hiển thị
+              </label>
+              <select
+                id="profile-language"
+                value={formData.language}
+                onChange={(e) => setFormData({ ...formData, language: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg border border-(--border-strong) text-sm bg-white focus:border-(--border-focus) focus:ring-2 focus:ring-(--border-focus) focus:outline-none"
+              >
+                <option value="vi">Tiếng Việt (mặc định)</option>
+                <option value="en">Tiếng Anh</option>
+              </select>
             </div>
-          </div>
 
-          <div className="p-6 space-y-6">
+            {/* Múi giờ */}
+            <div>
+              <label
+                htmlFor="profile-timezone"
+                className="block text-sm font-medium text-(--text-primary) mb-1"
+              >
+                Múi giờ làm việc
+              </label>
+              <div className="relative">
+                <select
+                  id="profile-timezone"
+                  value={formData.timezone}
+                  onChange={(e) => setFormData({ ...formData, timezone: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg border border-(--border-strong) text-sm bg-white focus:border-(--border-focus) focus:ring-2 focus:ring-(--border-focus) focus:outline-none"
+                >
+                  <option value="Asia/Ho_Chi_Minh">Giờ Việt Nam (Asia/Ho_Chi_Minh, UTC+7)</option>
+                  <option value="Asia/Bangkok">Bangkok (Asia/Bangkok, UTC+7)</option>
+                  <option value="UTC">Giờ chuẩn quốc tế (UTC+0)</option>
+                </select>
+              </div>
+            </div>
+
+            {/* Kho mặc định: a platform admin has no shop warehouses (FEAT-RBAC-01). */}
+            {!platformAdmin && (
+              <div>
+                <label
+                  htmlFor="profile-warehouse"
+                  className="block text-sm font-medium text-(--text-primary) mb-1"
+                >
+                  Kho lấy hàng mặc định
+                </label>
+                <div className="relative">
+                  <select
+                    id="profile-warehouse"
+                    value={formData.default_warehouse_id}
+                    onChange={(e) =>
+                      setFormData({
+                        ...formData,
+                        default_warehouse_id: e.target.value,
+                      })
+                    }
+                    className="w-full px-3 py-2 rounded-lg border border-(--border-strong) text-sm bg-white focus:border-(--border-focus) focus:ring-2 focus:ring-(--border-focus) focus:outline-none"
+                  >
+                    <option value="">-- Mặc định theo cửa hàng --</option>
+                    {defaultWarehouseOptions(warehouses ?? [], formData.default_warehouse_id).map(
+                      (option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      )
+                    )}
+                  </select>
+                </div>
+                {warehouses === null ? (
+                  <p
+                    className="mt-1 text-xs text-(--text-secondary)"
+                    data-testid="profile-warehouses-loading"
+                  >
+                    Đang tải danh sách kho…
+                  </p>
+                ) : warehousesError ? (
+                  <p className="mt-1 text-xs text-amber-700" role="alert">
+                    Không tải được danh sách kho.{' '}
+                    <button
+                      type="button"
+                      className="underline"
+                      onClick={() => {
+                        setWarehouses(null);
+                        void loadWarehouses();
+                      }}
+                    >
+                      Thử lại
+                    </button>
+                  </p>
+                ) : warehouses.length === 0 ? (
+                  <p
+                    className="mt-1 text-xs text-(--text-secondary)"
+                    data-testid="profile-warehouses-empty"
+                  >
+                    Cửa hàng chưa có kho đang hoạt động.{' '}
+                    <Link href="/settings/warehouses" className="underline">
+                      Thêm kho
+                    </Link>
+                  </p>
+                ) : (
+                  <p className="mt-1 text-xs text-(--text-secondary)">
+                    Tự động điền kho xuất hàng khi bạn tạo đơn mới
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+        </SectionCard>
+        <SectionCard
+          icon={Bell}
+          title="Tùy chọn thông báo"
+          description="Chọn kênh và sự kiện bạn muốn theo dõi."
+        >
+          <div className="space-y-5">
             {/* Channels. The stored digest interval has no control until delivery uses it. */}
-            <div className="p-4 bg-slate-50 rounded-lg border border-slate-200 space-y-4">
-              <h3 className="text-xs font-bold text-slate-600 uppercase tracking-wider">
-                Kênh nhận thông báo
-              </h3>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <label className="flex items-center gap-2.5 text-sm font-medium text-slate-700 cursor-pointer">
+            <div className="space-y-3">
+              <h3 className="text-sm font-semibold">Kênh nhận thông báo</h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <label className="flex items-center gap-2.5 text-sm font-medium text-(--text-primary) cursor-pointer">
                   <input
                     type="checkbox"
                     checked={formData.notification_preferences.channels.in_app}
@@ -824,12 +948,12 @@ export const ProfileSettingsTab: React.FC<{
                         },
                       })
                     }
-                    className="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 border-slate-300"
+                    className="w-4 h-4 rounded accent-(--primary) focus:ring-(--primary) border-(--border-strong)"
                   />
-                  <span>Thông báo trong ứng dụng (In-app)</span>
+                  <span>Thông báo trong ứng dụng</span>
                 </label>
 
-                <label className="flex items-center gap-2.5 text-sm font-medium text-slate-700 cursor-pointer">
+                <label className="flex items-center gap-2.5 text-sm font-medium text-(--text-primary) cursor-pointer">
                   <input
                     type="checkbox"
                     checked={formData.notification_preferences.channels.email}
@@ -845,7 +969,7 @@ export const ProfileSettingsTab: React.FC<{
                         },
                       })
                     }
-                    className="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 border-slate-300"
+                    className="w-4 h-4 rounded accent-(--primary) focus:ring-(--primary) border-(--border-strong)"
                   />
                   <span>Email tóm tắt</span>
                 </label>
@@ -854,217 +978,45 @@ export const ProfileSettingsTab: React.FC<{
 
             {/* Subscriptions Table */}
             <div className="space-y-3">
-              <h3 className="text-xs font-bold text-slate-600 uppercase tracking-wider">
-                Sự kiện đăng ký nhận tin
-              </h3>
-              <div className="divide-y divide-slate-100 border border-slate-200 rounded-lg overflow-hidden">
-                {/* Non-critical subscriptions */}
-                <div className="p-3.5 flex items-center justify-between hover:bg-slate-50 transition">
-                  <div>
-                    <p className="text-sm font-medium text-slate-800">
-                      Giao hàng thất bại (Delivery Fail)
-                    </p>
-                    <p className="text-xs text-slate-500">
-                      Cảnh báo sự cố đơn hàng giao không thành công cần cứu đơn
-                    </p>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={formData.notification_preferences.subscriptions.delivery_fail}
-                    onChange={(e) =>
-                      setFormData({
-                        ...formData,
-                        notification_preferences: {
-                          ...formData.notification_preferences,
-                          subscriptions: {
-                            ...formData.notification_preferences.subscriptions,
-                            delivery_fail: e.target.checked,
-                          },
-                        },
-                      })
-                    }
-                    className="w-4 h-4 text-indigo-600 rounded"
-                  />
-                </div>
-
-                <div className="p-3.5 flex items-center justify-between hover:bg-slate-50 transition">
-                  <div>
-                    <p className="text-sm font-medium text-slate-800">
-                      Phát hiện lệch cước vận chuyển
-                    </p>
-                    <p className="text-xs text-slate-500">
-                      Cảnh báo sai lệch cước thực tế từ hãng so với bảng giá hợp đồng
-                    </p>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={formData.notification_preferences.subscriptions.rate_discrepancy}
-                    onChange={(e) =>
-                      setFormData({
-                        ...formData,
-                        notification_preferences: {
-                          ...formData.notification_preferences,
-                          subscriptions: {
-                            ...formData.notification_preferences.subscriptions,
-                            rate_discrepancy: e.target.checked,
-                          },
-                        },
-                      })
-                    }
-                    className="w-4 h-4 text-indigo-600 rounded"
-                  />
-                </div>
-
-                <div className="p-3.5 flex items-center justify-between hover:bg-slate-50 transition">
-                  <div>
-                    <p className="text-sm font-medium text-slate-800">
-                      COD quá hạn đối soát theo SLA
-                    </p>
-                    <p className="text-xs text-slate-500">
-                      Đơn hàng đã giao thành công nhưng chưa nhận được đối soát thanh toán
-                    </p>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={formData.notification_preferences.subscriptions.cod_overdue}
-                    onChange={(e) =>
-                      setFormData({
-                        ...formData,
-                        notification_preferences: {
-                          ...formData.notification_preferences,
-                          subscriptions: {
-                            ...formData.notification_preferences.subscriptions,
-                            cod_overdue: e.target.checked,
-                          },
-                        },
-                      })
-                    }
-                    className="w-4 h-4 text-indigo-600 rounded"
-                  />
-                </div>
-
-                <div className="p-3.5 flex items-center justify-between hover:bg-slate-50 transition">
-                  <div>
-                    <p className="text-sm font-medium text-slate-800">
-                      Hàng hoàn về kho bất thường
-                    </p>
-                    <p className="text-xs text-slate-500">
-                      Hàng hư hỏng, thiếu phụ kiện hoặc mất dấu vết khi hoàn
-                    </p>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={formData.notification_preferences.subscriptions.abnormal_return}
-                    onChange={(e) =>
-                      setFormData({
-                        ...formData,
-                        notification_preferences: {
-                          ...formData.notification_preferences,
-                          subscriptions: {
-                            ...formData.notification_preferences.subscriptions,
-                            abnormal_return: e.target.checked,
-                          },
-                        },
-                      })
-                    }
-                    className="w-4 h-4 text-indigo-600 rounded"
-                  />
-                </div>
-
-                {/* Critical locked subscriptions per BR-PRO-03 */}
-                <div className="p-3.5 flex items-center justify-between bg-amber-50/30">
-                  <div>
-                    <div className="flex items-center gap-1.5">
-                      <p className="text-sm font-medium text-slate-800">
-                        Cảnh báo bảo mật & tài khoản (Security alerts)
-                      </p>
-                      <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800">
-                        <Lock className="w-2.5 h-2.5 mr-0.5" />
-                        Bắt buộc
+              <h3 className="text-sm font-semibold">Sự kiện đăng ký nhận tin</h3>
+              <div className="divide-y divide-(--border-subtle)">
+                {subscriptions.map(({ key, label, hint, required }) => (
+                  <label key={key} className="flex items-center justify-between gap-3 py-3">
+                    <span className="min-w-0">
+                      <span className="flex flex-wrap items-center gap-2 text-sm font-medium">
+                        {label}
+                        {required && (
+                          <span className="badge-warn whitespace-nowrap">
+                            <Lock size={12} aria-hidden="true" /> Bắt buộc
+                          </span>
+                        )}
                       </span>
-                    </div>
-                    <p className="text-xs text-slate-500">
-                      Thay đổi mật khẩu, thiết bị đăng nhập lạ, đặt lại xác thực hai yếu tố
-                    </p>
-                  </div>
-                  <input
-                    type="checkbox"
-                    disabled
-                    checked={true}
-                    className="w-4 h-4 text-indigo-600 rounded opacity-60 cursor-not-allowed"
-                  />
-                </div>
-
-                <div className="p-3.5 flex items-center justify-between bg-amber-50/30">
-                  <div>
-                    <div className="flex items-center gap-1.5">
-                      <p className="text-sm font-medium text-slate-800">
-                        Sự cố tạo đơn chưa rõ kết quả hãng (Unknown create outcome)
-                      </p>
-                      <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800">
-                        <Lock className="w-2.5 h-2.5 mr-0.5" />
-                        Bắt buộc
-                      </span>
-                    </div>
-                    <p className="text-xs text-slate-500">
-                      Lệnh tạo đơn bị timeout cần đối soát từ xa để tránh tạo trùng vận đơn
-                    </p>
-                  </div>
-                  <input
-                    type="checkbox"
-                    disabled
-                    checked={true}
-                    className="w-4 h-4 text-indigo-600 rounded opacity-60 cursor-not-allowed"
-                  />
-                </div>
-
-                <div className="p-3.5 flex items-center justify-between bg-amber-50/30">
-                  <div>
-                    <div className="flex items-center gap-1.5">
-                      <p className="text-sm font-medium text-slate-800">
-                        Hạn chót khiếu nại sắp tới hạn (Claim deadline approaching)
-                      </p>
-                      <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800">
-                        <Lock className="w-2.5 h-2.5 mr-0.5" />
-                        Bắt buộc
-                      </span>
-                    </div>
-                    <p className="text-xs text-slate-500">
-                      Nhắc nhở nộp chứng từ trước khi hãng vận chuyển đóng quyền khiếu nại
-                    </p>
-                  </div>
-                  <input
-                    type="checkbox"
-                    disabled
-                    checked={true}
-                    className="w-4 h-4 text-indigo-600 rounded opacity-60 cursor-not-allowed"
-                  />
-                </div>
+                      <span className="block text-xs text-(--text-secondary)">{hint}</span>
+                    </span>
+                    <input
+                      type="checkbox"
+                      className="size-4 shrink-0 accent-(--primary)"
+                      disabled={required}
+                      checked={required || formData.notification_preferences.subscriptions[key]}
+                      onChange={(event) =>
+                        setFormData({
+                          ...formData,
+                          notification_preferences: {
+                            ...formData.notification_preferences,
+                            subscriptions: {
+                              ...formData.notification_preferences.subscriptions,
+                              [key]: event.target.checked,
+                            },
+                          },
+                        })
+                      }
+                    />
+                  </label>
+                ))}
               </div>
             </div>
           </div>
-        </div>
-
-        {/* Submit Actions */}
-        <div className="flex items-center justify-end gap-3 pt-2">
-          <button
-            type="submit"
-            disabled={submitting}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 shadow-sm transition disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            {submitting ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" />
-                <span>Đang lưu...</span>
-              </>
-            ) : (
-              <>
-                <Save className="w-4 h-4" />
-                <span>Lưu thay đổi</span>
-              </>
-            )}
-          </button>
-        </div>
+        </SectionCard>
       </form>
     </div>
   );

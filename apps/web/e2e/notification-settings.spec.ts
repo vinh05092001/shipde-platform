@@ -51,6 +51,8 @@ test('AC-COM-09-02: an unusable email is explained without a resend control', as
   await expect(page.getByLabel('Email đăng nhập')).toHaveValue('Chưa có email');
   await expect(page.getByText('Web Push')).toHaveCount(0);
   await expect(page.locator('input[type=checkbox]:disabled')).toHaveCount(3);
+  await expect(page.getByRole('heading', { level: 1, name: 'Hồ sơ cá nhân' })).toHaveCount(1);
+  await checkState(page, info, 'profile-form', '#personal-profile');
   await checkState(page, info, 'profile-email-unusable', '[data-testid="email-unusable"]');
 
   routes['GET /me'] = (route) => ok(route, profile());
@@ -72,7 +74,8 @@ test('AC-COM-09-03: preferences are saved, reloaded from the server, and refusal
   });
   const routes: Record<string, Handler> = {
     'GET /me': (route) => ok(route, stored),
-    'PATCH /me': (route) => fail(route, 400, 'Không thể tắt thông báo bắt buộc'),
+    'PATCH /me': (route) =>
+      fail(route, 400, 'internal error', { code: 'CANNOT_DISABLE_CRITICAL_NOTIFICATIONS' }),
   };
   const calls = await installApi(page, routes);
   await page.goto('/settings/profile');
@@ -118,8 +121,13 @@ test('a profile that fails to load cannot be saved over real preferences', async
   await expect(page.getByRole('button', { name: 'Lưu thay đổi' })).toHaveCount(0);
   await checkState(page, info, 'profile-error', '[data-testid="state-error"]');
 
-  routes['GET /me'] = (route) => ok(route, profile());
+  routes['GET /me'] = (route) => fail(route, 403, 'private server detail');
   await page.getByTestId('state-error').getByRole('button', { name: 'Thử lại' }).click();
+  await expect(page.getByTestId('state-forbidden')).toContainText('Bạn không có quyền xem hồ sơ');
+  await expect(page.getByText('private server detail')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Lưu thay đổi' })).toHaveCount(0);
+  routes['GET /me'] = (route) => ok(route, profile());
+  await page.getByTestId('state-forbidden').getByRole('button', { name: 'Thử lại' }).click();
   await expect(page.getByRole('button', { name: 'Lưu thay đổi' })).toBeVisible();
 });
 
