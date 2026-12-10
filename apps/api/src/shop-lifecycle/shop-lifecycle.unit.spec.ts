@@ -201,6 +201,8 @@ function serviceFixture({
   assurance = 'MFA',
   shop = { state: 'ACTIVE', version: 0 } as { state: string; version: number } | null,
   failAudit = false,
+  // When MFA was last verified, per session read (L13 needs it within 30 minutes for a change).
+  verifiedAt = (): Date => new Date(),
 } = {}) {
   const calls: string[] = [];
   const audits: Record<string, unknown>[] = [];
@@ -213,7 +215,7 @@ function serviceFixture({
         return {
           merchant_id: sessionMerchant,
           auth_assurance: assurance,
-          mfa_verified_at: assurance === 'MFA' ? new Date() : null,
+          mfa_verified_at: assurance === 'MFA' ? verifiedAt() : null,
           user: { merchant_id: sessionMerchant, role, status: userStatus },
         };
       },
@@ -379,6 +381,45 @@ test('AC-ADM-05-02 a change locks, checks the version and audits in the same tra
   );
   assert.equal(reopened.data!.state, 'ACTIVE');
   assert.equal(updates.at(-1)!.status, 'active');
+});
+
+test('AC-ADM-05-11 a change needs MFA verified in the last 30 minutes; a read does not', async () => {
+  const stale = () => new Date(Date.now() - 31 * 60 * 1000);
+  const old = serviceFixture({ verifiedAt: stale });
+  // Refused at the first operator check: no lock, no body, no update, no audit.
+  assert.deepEqual(await result(() => old.service.execute(SHOP, operator, CID, { raw: valid })), {
+    status: 403,
+    code: 'MFA_FRESH_AUTH_REQUIRED',
+  });
+  assert.deepEqual(old.calls, ['session']);
+  // The body is not read before the refusal, so an invalid one gets the same answer.
+  assert.deepEqual(await result(() => old.service.execute(SHOP, operator, CID, { raw: {} })), {
+    status: 403,
+    code: 'MFA_FRESH_AUTH_REQUIRED',
+  });
+  assert.equal(old.updates.length + old.audits.length, 0);
+  // A read keeps the MFA-session rule only.
+  const read = await result(() => old.service.execute(SHOP, operator, CID));
+  assert.equal(read.status, 200);
+  assert.equal(read.data!.state, 'ACTIVE');
+
+  // MFA that goes stale while the change waits for the shop lock is refused under the lock.
+  let reads = 0;
+  const racing = serviceFixture({
+    verifiedAt: () => (++reads === 1 ? new Date() : stale()),
+  });
+  assert.deepEqual(
+    await result(() => racing.service.execute(SHOP, operator, CID, { raw: valid })),
+    { status: 403, code: 'MFA_FRESH_AUTH_REQUIRED' }
+  );
+  assert.deepEqual(racing.calls, ['session', 'lock', 'lock', 'session']);
+  assert.equal(racing.updates.length + racing.audits.length, 0);
+
+  // 29 minutes is still fresh.
+  const recent = serviceFixture({ verifiedAt: () => new Date(Date.now() - 29 * 60 * 1000) });
+  const changed = await result(() => recent.service.execute(SHOP, operator, CID, { raw: valid }));
+  assert.equal(changed.status, 200);
+  assert.equal(recent.audits.length, 1);
 });
 
 test('AC-ADM-05-02 a failed audit write fails the change as a retryable 503', async () => {

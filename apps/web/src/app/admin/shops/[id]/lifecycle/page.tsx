@@ -23,6 +23,7 @@ import {
   isLifecycleState,
   reasonsFor,
 } from '@/features/shop-lifecycle/lifecycle';
+import { StepUpSignIn, needsStepUp, stepUpMessage } from '@/features/shop-security/StepUp';
 
 /** A refusal the operator can act on; anything else is an unknown outcome. */
 class DecisionError extends Error {
@@ -31,7 +32,9 @@ class DecisionError extends Error {
     /** The shown state is still current (nothing was written). */
     readonly keep = false,
     /** Access is gone for this shop: no further reads from this panel. */
-    readonly lock = false
+    readonly lock = false,
+    /** The session must sign in again with MFA (FEAT-ADM-07 step-up). */
+    readonly stepUp = false
   ) {
     super(message);
   }
@@ -74,11 +77,15 @@ function isRecord(data: ShopLifecycleRecord | undefined, id: string): data is Sh
   );
 }
 
-async function refusal(res: Response): Promise<DecisionError | null> {
+async function refusal(res: Response, write: boolean): Promise<DecisionError | null> {
   const code = res.status === 403 ? (await res.json().catch(() => null))?.error?.code : undefined;
-  if (res.status === 403 && code === 'MFA_REQUIRED')
+  // L13: like shop security, a missing or stale MFA refuses the change (nothing was written) and
+  // offers sign-in again; the panel stops asking the server until then.
+  if (res.status === 403 && needsStepUp(code))
     return new DecisionError(
-      'Cần xác thực hai yếu tố để xem hoặc đổi trạng thái. Chưa có thay đổi nào được lưu.',
+      stepUpMessage(write ? 'đổi trạng thái cửa hàng' : 'xem trạng thái cửa hàng'),
+      false,
+      true,
       true
     );
   if (res.status === 403) return new DecisionError(DENIED, false, true);
@@ -103,6 +110,7 @@ function Panel({ id, token, logout }: { id: string; token: string; logout: () =>
   const [record, setRecord] = useState<ShopLifecycleRecord | null>(null);
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
   const [locked, setLocked] = useState(false);
+  const [stepUp, setStepUp] = useState(false);
   const [pending, setPending] = useState(true);
   const [target, setTarget] = useState<ShopLifecycleState | ''>('');
   const [reason, setReason] = useState<ShopLifecycleReason | ''>('');
@@ -137,7 +145,7 @@ function Panel({ id, token, logout }: { id: string; token: string; logout: () =>
           expire.current();
           return;
         }
-        const refused = await refusal(res);
+        const refused = await refusal(res, !!command);
         if (refused) throw refused;
         if (!res.ok) throw new Error();
         const data: ShopLifecycleRecord | undefined = (await res.json()).data;
@@ -161,6 +169,7 @@ function Panel({ id, token, logout }: { id: string; token: string; logout: () =>
         if (stale()) return;
         const decision = err instanceof DecisionError ? err : null;
         if (decision?.lock) setLocked(true);
+        if (decision?.stepUp) setStepUp(true);
         // Only a refusal that wrote nothing keeps the shown state; anything else needs a reload.
         if (!decision?.keep) setRecord(null);
         setMessage({
@@ -265,16 +274,21 @@ function Panel({ id, token, logout }: { id: string; token: string; logout: () =>
           </div>
         ) : null}
         {message && (
-          <motion.p
+          <motion.div
             key={message.text}
             {...fade}
             role={message.ok ? 'status' : 'alert'}
-            className={`mt-3 text-sm font-medium ${
-              message.ok ? 'text-(--status-ok-text)' : 'text-(--status-risk-text)'
-            }`}
+            className="mt-3 space-y-3"
           >
-            {message.text}
-          </motion.p>
+            <p
+              className={`text-sm font-medium ${
+                message.ok ? 'text-(--status-ok-text)' : 'text-(--status-risk-text)'
+              }`}
+            >
+              {message.text}
+            </p>
+            {stepUp && !message.ok && <StepUpSignIn logout={logout} />}
+          </motion.div>
         )}
         {!pending && !locked && !record && (
           <button
