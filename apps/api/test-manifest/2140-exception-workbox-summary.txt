@@ -1,0 +1,2 @@
+# FEAT-EXC-02 Slice A3: workbox tab groups, waybill search and summary counts
+bun test ./src/exceptions/exceptions-a3.unit.spec.ts && bun test ./src/exceptions/exceptions-a3.supertest.spec.ts

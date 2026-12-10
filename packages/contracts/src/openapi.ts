@@ -5855,8 +5855,42 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description FEAT-EXC-02 A1. The prioritized exception workbox (SCR-EXC-01) for the caller's shop, read-only. Requires shipment:track_exceptions; the session, permission and branch/warehouse grants are re-read in one snapshot. A case is visible tenant-wide (Owner or search:tenant_wide) or when every branch or warehouse it names is granted; a case naming neither is visible tenant-wide only. Without status, finished cases (RESCUED, RETURNED, UNRESOLVED) are left out. Order is earliest deadline first, then higher COD, then older case, then id. due_state is OVERDUE once deadline_at has passed, DUE_SOON within 4 hours, else ON_TRACK, at meta.evaluated_at. Responses are Cache-Control private, no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR. A2 filters (carrier, warehouse, owner, due state, age, COD and failed attempts) only narrow the caller's scope; each key at most once; a min above its max is 400 naming the max field. failed_attempts counts the shipment's carrier events whose raw status the carrier's FEAT-TRK-03 mapping version in force at the event maps to DELIVERY_FAILED; unmapped statuses never count. */
+    /** @description FEAT-EXC-02 A1. The prioritized exception workbox (SCR-EXC-01) for the caller's shop, read-only. Requires shipment:track_exceptions; the session, permission and branch/warehouse grants are re-read in one snapshot. A case is visible tenant-wide (Owner or search:tenant_wide) or when every branch or warehouse it names is granted; a case naming neither is visible tenant-wide only. Without status, finished cases (RESCUED, RETURNED, UNRESOLVED) are left out. Order is earliest deadline first, then higher COD, then older case, then id. due_state is OVERDUE once deadline_at has passed, DUE_SOON within 4 hours, else ON_TRACK, at meta.evaluated_at. Responses are Cache-Control private, no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR. A2 filters (carrier, warehouse, owner, due state, age, COD and failed attempts) only narrow the caller's scope; each key at most once; a min above its max is 400 naming the max field. failed_attempts counts the shipment's carrier events whose raw status the carrier's FEAT-TRK-03 mapping version in force at the event maps to DELIVERY_FAILED; unmapped statuses never count. status_group (the workbox tabs) replaces status; sending both is 400 naming status_group. q searches part of the waybill code literally. */
     get: operations['listExceptionWorkbox'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/exceptions/summary': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-EXC-02 A3. Counts for the workbox cards and tabs. Same permission, session re-read, tenant and branch/warehouse scope as listExceptionWorkbox, in one snapshot, and the same filters except page, page_size, status and status_group (each 400 here). status_groups counts each tab; due_states, unassigned and open_cod_total cover the open (NEEDS_ACTION) cases only. open_cod_total adds each shipment's COD once in integer VND. Private, no-store; a request with a body gets 400 VALIDATION_ERROR. */
+    get: operations['getExceptionWorkboxSummary'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/exceptions/assignees': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-EXC-02 A3 (D27). The people of the caller's shop who may own an exception case, for the workbox owner filter: active users of this shop (never a platform operator) whose role holds shipment:track_exceptions, with their display name only, ordered by name then id, at most 500. Requires shipment:track_exceptions with the list's live session and permission re-read. Takes no parameters (400 VALIDATION_ERROR naming query); a body is 400. Per-case scope is still checked by the assignment command. Private, no-store. */
+    get: operations['listExceptionAssignees'];
     put?: never;
     post?: never;
     delete?: never;
@@ -12821,6 +12855,34 @@ export interface components {
       /** Format: date-time */
       created_at: string;
     };
+    /** @enum {string} */
+    ExceptionStatusGroup: 'NEEDS_ACTION' | 'WAITING_REATTEMPT' | 'RESCUED' | 'RETURNS' | 'ALL';
+    ExceptionSummaryResponse: {
+      data: {
+        status_groups: {
+          NEEDS_ACTION: number;
+          WAITING_REATTEMPT: number;
+          RESCUED: number;
+          RETURNS: number;
+          ALL: number;
+        };
+        /** @description Open cases by due state at meta.evaluated_at. */
+        due_states: {
+          OVERDUE: number;
+          DUE_SOON: number;
+          ON_TRACK: number;
+        };
+        /** @description Open cases nobody owns. */
+        unassigned: number;
+        /** @description COD of the shipments with an open case, each shipment once, integer VND. */
+        open_cod_total: number;
+      };
+      meta: {
+        correlation_id: string;
+        /** Format: date-time */
+        evaluated_at: string;
+      };
+    };
     ExceptionDetailResponse: {
       data: components['schemas']['ExceptionWorkItem'];
       meta: {
@@ -12843,6 +12905,20 @@ export interface components {
         case_versions?: {
           [key: string]: number;
         };
+        /** @description FEAT-EXC-02 A3 (D27). Display names of the page's case owners, keyed by the lowercase user id, from the caller's shop only. An owner without a name (another shop's user, a removed user, a blank name) has no entry. Never an email or phone. */
+        assignee_names?: {
+          [key: string]: string;
+        };
+      };
+    };
+    ExceptionAssigneesResponse: {
+      data: {
+        /** Format: uuid */
+        id: string;
+        display_name: string;
+      }[];
+      meta: {
+        correlation_id: string;
       };
     };
     OutboxEventSummary: {
@@ -15742,6 +15818,8 @@ export interface components {
     /** @description Return record id (UUID); any other value is RESOURCE_NOT_FOUND. */
     ReturnId: string;
     PageSize: number;
+    /** @description Part of the waybill code, 3 to 64 characters after removing whitespace and upper-casing (NFC). Matched literally; %, _ and backslash, and any character a stored code cannot hold, are 400. The value is never echoed. */
+    ExceptionWaybillSearch: string;
   };
   requestBodies: never;
   headers: never;
@@ -27967,6 +28045,10 @@ export interface operations {
         page_size?: components['parameters']['PageSize'];
         type?: components['schemas']['ExceptionType'];
         status?: components['schemas']['ExceptionCaseStatus'];
+        /** @description A workbox tab. NEEDS_ACTION is the default open set (every state but RESCUED, RETURNED and UNRESOLVED); WAITING_REATTEMPT is REATTEMPT_REQUESTED and WAITING_REATTEMPT; RESCUED is RESCUED; RETURNS is RETURNING and RETURNED; ALL is every state. Not with status. */
+        status_group?: components['schemas']['ExceptionStatusGroup'];
+        /** @description Part of the waybill code, 3 to 64 characters after removing whitespace and upper-casing (NFC). Matched literally; %, _ and backslash, and any character a stored code cannot hold, are 400. The value is never echoed. */
+        q?: components['parameters']['ExceptionWaybillSearch'];
         /** @description The shipment's carrier. */
         carrier_code?: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT';
         /** @description Lowercase id of a warehouse row; matches cases storing that id or the row's code (a code equal to another row's id does not match). */
@@ -28000,6 +28082,70 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['ExceptionWorkboxResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getExceptionWorkboxSummary: {
+    parameters: {
+      query?: {
+        type?: components['schemas']['ExceptionType'];
+        /** @description Part of the waybill code, 3 to 64 characters after removing whitespace and upper-casing (NFC). Matched literally; %, _ and backslash, and any character a stored code cannot hold, are 400. The value is never echoed. */
+        q?: components['parameters']['ExceptionWaybillSearch'];
+        carrier_code?: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT';
+        warehouse_id?: string;
+        assigned_to?: string | 'UNASSIGNED';
+        due_state?: 'OVERDUE' | 'DUE_SOON' | 'ON_TRACK';
+        min_age_hours?: number;
+        max_age_hours?: number;
+        cod_min?: number;
+        cod_max?: number;
+        min_attempts?: number;
+        max_attempts?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Workbox counts in the caller's scope */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ExceptionSummaryResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  listExceptionAssignees: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The shop's possible case owners */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ExceptionAssigneesResponse'];
         };
       };
       400: components['responses']['Error'];

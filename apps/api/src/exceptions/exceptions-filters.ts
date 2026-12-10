@@ -6,7 +6,7 @@ const HOUR = 3600 * 1000;
 type Where = Prisma.ExceptionCaseWhereInput;
 
 /** D12 with the D6 bounds: the due state as a deadline range at the snapshot clock `now`. */
-function dueWhere(state: WorkboxFilters['due_state'], now: Date): Where | null {
+export function dueWhere(state: WorkboxFilters['due_state'], now: Date): Where | null {
   const soon = new Date(now.getTime() + DUE_SOON_HOURS * HOUR);
   if (state === 'OVERDUE') return { deadline_at: { lte: now } };
   if (state === 'DUE_SOON') return { deadline_at: { gt: now, lte: soon } };
@@ -21,6 +21,8 @@ function dueWhere(state: WorkboxFilters['due_state'], now: Date): Where | null {
  */
 export function filterWhere(f: WorkboxFilters, now: Date, warehouseRefs: string[] | null): Where[] {
   const where: Where[] = [];
+  // D21: a literal substring of the stored code (validated without wildcards); Prisma binds it.
+  if (f.q) where.push({ tracking_code: { contains: f.q, mode: 'insensitive' } });
   if (f.carrier_code) where.push({ shipment: { carrier_code: f.carrier_code } });
   if (warehouseRefs !== null) where.push({ warehouse_id: { in: warehouseRefs } });
   if (f.assigned_to !== undefined)
