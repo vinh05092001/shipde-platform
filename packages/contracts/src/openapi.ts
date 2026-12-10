@@ -4754,6 +4754,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/claims': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description Requires shipment:track_exceptions. The claim and shipment must be in the session shop and location grants. q matches an exact tracking code or carrier ticket after trimming. Creation dates include both endpoints in the shop time zone. Unknown or repeated keys return 400. Claim ID ascending breaks sort ties. Evidence counts active in-scope claim attachments. */
+    get: operations['listClaims'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/claims/summary': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description Requires shipment:track_exceptions. The claim and shipment must be in the session shop and location grants. q matches an exact tracking code or carrier ticket after trimming. Creation dates include both endpoints in the shop time zone. Unknown or repeated keys return 400. Counts all six states including zeros. Status, paging and sort parameters return 400. */
+    get: operations['getClaimsSummary'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/claims/{id}/tracking-events': {
     parameters: {
       query?: never;
@@ -10724,6 +10758,50 @@ export interface components {
       events: components['schemas']['ClaimTrackingEvent'][];
       events_truncated: boolean;
     };
+    /** @enum {string} */
+    ClaimQueueStatus: 'DRAFT' | 'SUBMITTED' | 'IN_REVIEW' | 'ACCEPTED' | 'REJECTED' | 'CLOSED';
+    ClaimQueueItem: {
+      /** Format: uuid */
+      id: string;
+      tracking_code: string;
+      carrier_code: components['schemas']['ClaimPolicyCarrier'];
+      claim_type: string;
+      status: components['schemas']['ClaimQueueStatus'];
+      carrier_ticket: string | null;
+      requested_amount: number;
+      accepted_amount: number;
+      assignee_display_name: string | null;
+      evidence_count: number;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: date-time */
+      updated_at: string;
+      /** Format: date-time */
+      deadline_at: string;
+    };
+    ClaimQueueListResponse: {
+      meta: components['schemas']['Meta'];
+      data: {
+        total: number;
+        page: number;
+        page_size: number;
+        items: components['schemas']['ClaimQueueItem'][];
+      };
+    };
+    ClaimQueueSummaryResponse: {
+      meta: components['schemas']['Meta'];
+      data: {
+        total: number;
+        by_status: {
+          DRAFT: number;
+          SUBMITTED: number;
+          IN_REVIEW: number;
+          ACCEPTED: number;
+          REJECTED: number;
+          CLOSED: number;
+        };
+      };
+    };
     ClaimTrackingResponse: {
       data: components['schemas']['ClaimTracking'];
       meta: {
@@ -15811,6 +15889,12 @@ export interface components {
     };
   };
   parameters: {
+    ClaimQueueQ: string;
+    ClaimQueueCarrier: components['schemas']['ClaimPolicyCarrier'];
+    ClaimQueueType: components['schemas']['ClaimPolicyCategory'];
+    ClaimQueueAssigneeId: string;
+    ClaimQueueCreatedFrom: string;
+    ClaimQueueCreatedTo: string;
     /** @description List that supports saved views. Any other key returns 404 RESOURCE_NOT_FOUND. */
     SavedViewListKey: 'warehouses' | 'branches' | 'users';
     Id: string;
@@ -25621,6 +25705,74 @@ export interface operations {
       403: components['responses']['Error'];
       404: components['responses']['Error'];
       409: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  listClaims: {
+    parameters: {
+      query?: {
+        q?: components['parameters']['ClaimQueueQ'];
+        carrier?: components['parameters']['ClaimQueueCarrier'];
+        type?: components['parameters']['ClaimQueueType'];
+        assignee_id?: components['parameters']['ClaimQueueAssigneeId'];
+        created_from?: components['parameters']['ClaimQueueCreatedFrom'];
+        created_to?: components['parameters']['ClaimQueueCreatedTo'];
+        status?: components['schemas']['ClaimQueueStatus'];
+        sort?: 'updated_at:desc' | 'created_at:desc' | 'carrier_deadline:asc';
+        page?: number;
+        page_size?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Filtered claim list */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ClaimQueueListResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getClaimsSummary: {
+    parameters: {
+      query?: {
+        q?: components['parameters']['ClaimQueueQ'];
+        carrier?: components['parameters']['ClaimQueueCarrier'];
+        type?: components['parameters']['ClaimQueueType'];
+        assignee_id?: components['parameters']['ClaimQueueAssigneeId'];
+        created_from?: components['parameters']['ClaimQueueCreatedFrom'];
+        created_to?: components['parameters']['ClaimQueueCreatedTo'];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Filtered claim summary */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ClaimQueueSummaryResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
       500: components['responses']['Error'];
       503: components['responses']['Error'];
     };
