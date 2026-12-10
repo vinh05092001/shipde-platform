@@ -232,3 +232,7 @@ Recorded in the PR receipt: elapsed READY→merge, repair rounds, gate time, cle
 
 - Until FEAT-CLP-01 A2 merges, main's CHECK constraint admits only DRAFT, so every request is 422 and the HTTP suite cannot insert an APPROVED row; the 200 path is proven by unit specs only. Owner: Claude. Next action: once A2 is on main, add the HTTP happy-path and cross-tenant 200 rows in A2 of this item.
 - The trigger instant comes from the caller (D1); deriving it from records is A2. Deadline values are shop-entered and sourced; Ship Dễ does not verify their legal correctness (OI-004).
+
+### UI follow-up
+The claim deadline screen uses the shared header, cards, status treatments, and technical reference disclosures.
+The calculator and draft recording retain their requests, permissions, and selectors.

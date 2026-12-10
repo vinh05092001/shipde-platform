@@ -1,7 +1,9 @@
 'use client';
 
 import React from 'react';
-import { SignInPanel } from '@/components/notifications/StatePanels';
+import { FileSpreadsheet } from 'lucide-react';
+import Link from 'next/link';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { PermissionGate } from '@/components/shell/PermissionGate';
 import { useAuth } from '@/context/AuthContext';
 import { CarrierStatementCard } from '@/features/carrier-statements/CarrierStatementCard';
@@ -15,7 +17,9 @@ import { StatementHistory } from '@/features/carrier-statements/StatementHistory
 export default function CarrierStatementsPage() {
   return (
     <PermissionGate
-      title="Nguồn dữ liệu: bảng kê hãng"
+      title="Bảng kê hãng vận chuyển"
+      headerIcon={FileSpreadsheet}
+      description="Nhập bảng kê, kiểm tra số tiền theo lô và xem lại các bản đã nhập."
       permission="reconciliation:import_settlement_bank"
       message="Bạn không có quyền nhập bảng kê hãng. Liên hệ chủ shop để được cấp quyền."
     >
@@ -27,23 +31,22 @@ export default function CarrierStatementsPage() {
 function CarrierStatementsScreen() {
   const { token, isHydrating, logout } = useAuth();
   if (isHydrating) return null;
-  return (
-    <main className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6">
-      <div>
-        <h1 className="text-2xl font-bold">Nguồn dữ liệu: bảng kê hãng</h1>
-        <p className="mt-1 text-sm text-(--text-secondary)">
-          Nhập bảng kê đối soát của một tài khoản hãng và xem ngay từng lô có khớp tổng hãng khai
-          hay không, cùng mọi vấn đề theo dòng.
-        </p>
-      </div>
-      {token ? (
-        <>
-          <CarrierStatementCard key={token} token={token} onSignIn={logout} />
-          <StatementHistory key={`history-${token}`} token={token} onSignIn={logout} />
-        </>
-      ) : (
-        <SignInPanel />
-      )}
-    </main>
+  return token ? (
+    <>
+      <CarrierStatementCard key={token} token={token} onSignIn={logout} />
+      <StatementHistory key={`history-${token}`} token={token} onSignIn={logout} />
+    </>
+  ) : (
+    <EmptyState
+      kind="forbidden"
+      testId="state-unauthenticated"
+      title="Bạn cần đăng nhập lại"
+      description="Đăng nhập để nhập bảng kê và xem lịch sử của cửa hàng."
+      action={
+        <Link href="/" className="btn-secondary">
+          Đăng nhập
+        </Link>
+      }
+    />
   );
 }

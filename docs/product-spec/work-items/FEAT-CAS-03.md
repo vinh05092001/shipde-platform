@@ -210,3 +210,7 @@ git diff --check
 ## Residual limitations
 
 The branch depends on FEAT-CAS-01 A1 and must merge after it. A case can reach ACCEPTED_UNPAID but not a recovered state until A2 records installments. Decisions carry no amount or reason yet. The HTTP + PostgreSQL suite was not executed locally.
+
+### Theo dõi thiết kế màn hình thu hồi
+- Dùng thẻ tiền, trạng thái và thông báo chung; lịch sử chuyển sang danh sách thẻ trên điện thoại.
+- Che mã kỹ thuật mặc định; giữ nguyên quyền, yêu cầu ghi nhận và việc đối chiếu lại sau lỗi.

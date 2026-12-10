@@ -95,6 +95,10 @@ test('submits DRAFT then approves PENDING_REVIEW, and passes axe', async ({ page
   );
 
   await expect(page.getByTestId('claim-policy-submit-panel')).toBeVisible();
+  const detail = page.getByTestId('claim-policy-review-detail');
+  await expect(detail.getByText(AUTHOR_ID, { exact: true })).toBeHidden();
+  await detail.getByText('Chi tiết kỹ thuật người tạo', { exact: true }).click();
+  await expect(detail.getByText(AUTHOR_ID, { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Gửi duyệt phiên bản' }).click();
   await expect(page.getByTestId('claim-policy-action-done')).toContainText('Đã gửi duyệt');
   await expect(page.getByTestId('claim-policy-decision-panel')).toBeVisible();

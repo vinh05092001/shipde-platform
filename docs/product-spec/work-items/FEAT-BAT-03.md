@@ -129,6 +129,7 @@ The period list keeps the account, status and closing time next to each date ran
 
 B3 adds `apps/web/e2e/settlement-periods-fixtures.ts` and `apps/web/e2e/settlement-periods.responsive.spec.ts` to the Slice B and B2 paths. Serial interaction coverage exercises close and reopen, an uncertain outcome and permission denial. Two production-build cases with a synthetic API verify both actions, reason submission, denial, viewport fit, scroll restoration and zero Axe violations at 1440 and 390 px. The list, close dialog, reopen dialog and forbidden state are captured at both widths.
 
+**Design follow-up (AC-BAT-03-08…10).** The summary counts open and closed periods on the current page. Each mobile card pairs the date range with its account label, status badge, close time and named action. Account references and lookup codes expand under “Chi tiết kỹ thuật”. Within the existing B/B2/B3 paths, the screen unit tests and Chromium specs pass for close, reopen and the 403 disclosure, including zero Axe violations at 390 and 1440 px.
 
 ## Slice plan and task breakdown
 

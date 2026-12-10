@@ -66,13 +66,13 @@ const MESSAGES: Record<Exclude<SubmitKind, 'session'>, [SubmitView['tone'], stri
   ],
   forbidden: [
     'risk',
-    'Bạn không có quyền gửi khiếu nại này (403)',
+    'Bạn không có quyền gửi khiếu nại này',
     'Cần quyền xác minh và gửi khiếu nại cho kho hoặc chi nhánh của vận đơn.',
   ],
   'capability-off': ['warn', 'Tính năng gửi khiếu nại đang tắt', capabilityOffMessage('CLAIMS')],
   'not-found': [
     'risk',
-    'Không tìm thấy khiếu nại (404)',
+    'Không tìm thấy khiếu nại',
     'Khiếu nại không tồn tại hoặc nằm ngoài phạm vi bạn được giao.',
   ],
   replaced: [

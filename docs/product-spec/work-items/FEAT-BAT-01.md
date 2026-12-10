@@ -233,3 +233,7 @@ Slice B: read-only (record actions are FEAT-BAT-02 Slice B); the period picker s
 A3: both control flags are derived at read time, not stored or alerted on; member lines come only from statement promotion (no manual add or remove); the A3 HTTP + PostgreSQL suite was not executed locally.
 
 Periods cannot be closed, edited or deleted yet (FEAT-BAT-03), and nothing attaches to them until A2. Non-overlap is enforced by the account row lock, not a database exclusion constraint (D5). The HTTP + PostgreSQL suite and the migration were not executed locally. A carrier account with periods cannot be hard-deleted (FK NO ACTION); carrier accounts are disabled, not deleted, on main.
+
+### Follow-up — SCR-BATCH-01 visual alignment
+- Move the batch and member-waybill views to the shared header, period filter, cards and responsive tables; leave the batch commands and reads unchanged.
+- Present the two batch statuses independently, keep lookup references collapsed, and verify keyboard, 390 px layout, and no exposure of carrier account IDs.

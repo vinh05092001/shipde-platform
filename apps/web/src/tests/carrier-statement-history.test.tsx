@@ -33,11 +33,14 @@ test('AC-IMP-04-22: revisions render newest first with status, counts and an ope
   );
   const rows = html.split('data-testid="history-row"').slice(1);
   assert.equal(rows.length, 2);
-  assert.match(rows[0], /<th scope="row">3<\/th>/);
+  assert.match(rows[0], /<th scope="row"[^>]*><span[^>]*>Bản <\/span>3<\/th>/);
   assert.match(rows[0], /Bị chặn/);
   assert.match(rows[0], /4 \/ 1 \/ 1/);
   assert.match(rows[1], /Đã kiểm tra, hợp lệ/);
   assert.match(html, /Mở bản 3/);
+  assert.match(rows[0], /04\/12\/2026/);
+  assert.match(rows[0], /data-tone="risk"/);
+  assert.match(rows[1], /data-tone="ok"/);
   // The file name is the shop's own text and is escaped, never markup.
   assert.ok(!html.includes('<b>rev3</b>'));
   assert.match(html, /&lt;b&gt;rev3&lt;\/b&gt;\.csv/);

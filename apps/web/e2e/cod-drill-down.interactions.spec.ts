@@ -117,7 +117,15 @@ test('renders SHORT summary, FEAT-COD-01/D5 rule counts, exact vs excluded fuzzy
 
   await expect(page.getByText('GHN123456 · Đơn DH-1001')).toBeVisible();
   await expect(page.getByText('Hãng báo thiếu')).toBeVisible();
-  await expect(page.getByText('FEAT-COD-01/D5', { exact: true })).toBeVisible();
+  await expect(page.getByText('Chỉ tính dòng khớp chính xác', { exact: true })).toBeVisible();
+  await expect(
+    page.getByText('Tính vào tổng: 1 dòng · Loại trừ: 1 dòng', { exact: true })
+  ).toBeVisible();
+  await expect(page.getByText('FEAT-COD-01/D5', { exact: true })).toBeHidden();
+  await expect(page.getByText('MATCHED_EXACT', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('PROCESSED', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Đã xử lý', { exact: true })).toHaveCount(2);
+  await expect(page.getByText('Tiền thu hộ', { exact: true })).toHaveCount(2);
   await expect(page.getByText(/250\.000\s*[₫đ]/).first()).toBeVisible();
   await expect(page.getByText(/-50\.000\s*[₫đ]/).first()).toBeVisible();
   await expect(page.getByText('Đã tính vào tổng')).toBeVisible();
@@ -126,6 +134,12 @@ test('renders SHORT summary, FEAT-COD-01/D5 rule counts, exact vs excluded fuzzy
   const sourceTable = page.getByRole('region', { name: 'Bảng đối chiếu dòng nguồn COD' });
   await expect(sourceTable.getByRole('table')).toBeVisible();
   await page.getByRole('button', { name: 'Tải lại dữ liệu nguồn' }).focus();
+  await page.keyboard.press('Tab');
+  const technical = page.getByText('Chi tiết kỹ thuật', { exact: true });
+  await expect(technical).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('FEAT-COD-01/D5', { exact: true })).toBeVisible();
+  await expect(page.getByText('corr-cod-drill-1', { exact: true })).toBeVisible();
   await page.keyboard.press('Tab');
   await expect(sourceTable).toBeFocused();
   expect(seen).toHaveLength(1);
@@ -165,6 +179,12 @@ test('shows safe 403 forbidden panel without echoing raw server text', async ({ 
   await expect(
     page.getByText('Vai trò của bạn chưa được cấp quyền xem chi tiết truy xuất nguồn sổ COD.')
   ).toBeVisible();
+  const denied = page.getByTestId('state-forbidden');
+  const reference = denied.getByText('corr-403', { exact: true });
+  await expect(reference).toBeAttached();
+  await expect(reference).toBeHidden();
+  await denied.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(reference).toBeVisible();
   await expect(page.getByText(SECRET)).toHaveCount(0);
 });
 
@@ -172,6 +192,12 @@ test('401 ends the session cleanly without echoing raw server text', async ({ pa
   allow(page, 401);
   await serve(page, () => failure(401, 'SESSION_INVALID'), { match: API_MATCH });
 
-  await expect(page.getByTestId('signed-out')).toBeVisible();
+  const signedOut = page.getByTestId('signed-out');
+  await expect(signedOut).toBeVisible();
+  const reference = signedOut.getByText('corr-401', { exact: true });
+  await expect(reference).toBeAttached();
+  await expect(reference).toBeHidden();
+  await signedOut.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(reference).toBeVisible();
   await expect(page.getByText(SECRET)).toHaveCount(0);
 });

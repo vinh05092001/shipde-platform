@@ -671,6 +671,42 @@ test('direct shipment routes respect the current navigation grants', async ({ pa
   await expect(page.getByRole('heading', { name: 'Vận đơn', exact: true })).toHaveCount(0);
 });
 
+test('reconciliation index keeps the permitted destination and carries query filters', async ({
+  page,
+}) => {
+  await session(page, ['reconciliation:run_review_audit'], 200, 'ACCOUNTANT');
+  await page.goto('/reconciliation?view=old&section=old&period=7d&period=14d');
+  await expect(page).toHaveURL(/\/reconciliation\/cod-dashboard\?period=7d&period=14d$/);
+});
+
+test('reconciliation index explains a missing grant at 390px without exposing destinations', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await session(page, ['order:view'], 200, 'ACCOUNTANT');
+  await page.goto('/reconciliation');
+  const main = page.getByRole('main');
+  await expect(main.getByRole('heading', { level: 1, name: 'Đối soát' })).toBeVisible();
+  await expect(main.getByRole('heading', { level: 2, name: 'Thiếu quyền' })).toBeVisible();
+  await expect(main.getByRole('link', { name: 'Mở tổng quan' })).toHaveAttribute('href', '/');
+  await expect(main.getByRole('link')).toHaveCount(1);
+  await expect(page).toHaveURL(/\/reconciliation$/);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  expect((await new AxeBuilder({ page }).include('main').analyze()).violations).toEqual([]);
+});
+
+test('signed-out reconciliation index offers sign-in without redirecting', async ({ page }) => {
+  await page.goto('/reconciliation');
+  const main = page.getByRole('main');
+  await expect(main.getByRole('heading', { level: 1, name: 'Đối soát' })).toBeVisible();
+  await expect(main.getByRole('heading', { level: 2, name: 'Hãy đăng nhập' })).toBeVisible();
+  await expect(main.getByRole('link', { name: 'Đăng nhập', exact: true })).toHaveAttribute(
+    'href',
+    '/'
+  );
+  await expect(page).toHaveURL(/\/reconciliation$/);
+});
+
 test('loading, zero-permission and forbidden shells retain recovery', async ({ page }, info) => {
   await session(page, []);
   let release!: () => void;

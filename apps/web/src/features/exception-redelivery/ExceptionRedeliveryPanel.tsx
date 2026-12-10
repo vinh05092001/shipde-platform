@@ -3,8 +3,22 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import type { ExceptionRedelivery, ExceptionRedeliveryStepInput } from '@shipde/contracts';
-import { AlertTriangle, CheckCircle2, ClipboardList, Lock, Send } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowUpRight,
+  Check,
+  CheckCircle2,
+  ClipboardList,
+  Lock,
+  Send,
+  Truck,
+} from 'lucide-react';
 import { CorrelationId } from '@/components/notifications/StatePanels';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { SectionCard } from '@/components/ui/SectionCard';
+import { StatCard } from '@/components/ui/StatCard';
+import { StatusBadge } from '@/components/ui/StatusBadge';
+import { STATUS_LABEL } from '@/features/exceptions/labels';
 import { clientRequestId } from '@/features/cod-ledger/cod-ledger-api';
 import type { SessionInvalid } from '@/features/cod-ledger/SessionScreen';
 import { beginLedgerSession, isCurrentSession } from '@/features/cod-ledger/session-end';
@@ -202,32 +216,56 @@ export function ExceptionRedeliveryPanel({
     }
   }
 
+  const completedSteps = redelivery?.checklist.filter((step) => step.done).length ?? 0;
   const allStepsDone =
     redelivery !== null &&
     redelivery.checklist.length > 0 &&
     redelivery.checklist.every((item) => item.done);
 
+  const versionAction = feedback && feedback.currentVersion !== null && !redelivery && (
+    <button
+      type="button"
+      className="btn-secondary shrink-0"
+      onClick={() => {
+        setVersionRaw(String(feedback.currentVersion));
+        keyRef.current = clientRequestId();
+        setFeedback(null);
+      }}
+    >
+      Cập nhật sang phiên bản {feedback.currentVersion}
+    </button>
+  );
+
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center gap-3 text-sm">
-        <Link href="/exceptions" className="text-(--text-secondary) underline">
+      <nav aria-label="Điều hướng xử lý giao lại" className="flex flex-wrap gap-2">
+        <Link href="/exceptions" className="btn-secondary">
+          <ArrowLeft size={16} aria-hidden="true" />
           Về hộp việc cứu đơn
         </Link>
-        <Link href="/reports/exception-outcomes" className="text-(--text-secondary) underline">
+        <Link href="/reports/exception-outcomes" className="btn-secondary">
           Xem báo cáo hiệu quả cứu đơn
+          <ArrowUpRight size={16} aria-hidden="true" />
         </Link>
-      </div>
+      </nav>
 
-      {feedback && (
+      {feedback?.tone === 'error' ? (
+        <EmptyState
+          kind="error"
+          testId="redelivery-feedback-error"
+          title="Chưa xử lý được yêu cầu giao lại"
+          description={feedback.message}
+          details={feedback.correlationId}
+          action={versionAction}
+        />
+      ) : feedback ? (
         <section
           role={feedback.tone === 'success' ? 'status' : 'alert'}
           data-testid={`redelivery-feedback-${feedback.tone}`}
           className={
             feedback.tone === 'success'
               ? 'flex flex-wrap items-start justify-between gap-3 rounded-xl border border-(--status-ok-border) bg-(--status-ok-bg) p-4 text-sm'
-              : feedback.tone === 'warn'
-                ? 'flex flex-wrap items-start justify-between gap-3 rounded-xl border border-(--status-warn-border) bg-(--status-warn-bg) p-4 text-sm'
-                : 'flex flex-wrap items-start justify-between gap-3 rounded-xl border border-(--status-risk-border) bg-(--status-risk-bg) p-4 text-sm'
+              : 'flex flex-wrap items-start justify-between gap-3 rounded-xl border border-(--status-warn-border) bg-(--status-warn-bg) p-4 text-sm'
           }
         >
           <div className="flex items-start gap-2.5">
@@ -236,55 +274,32 @@ export function ExceptionRedeliveryPanel({
                 aria-hidden="true"
                 className="mt-0.5 h-5 w-5 shrink-0 text-(--status-ok-text)"
               />
-            ) : feedback.tone === 'warn' ? (
+            ) : (
               <Lock
                 aria-hidden="true"
                 className="mt-0.5 h-5 w-5 shrink-0 text-(--status-warn-text)"
               />
-            ) : (
-              <AlertTriangle
-                aria-hidden="true"
-                className="mt-0.5 h-5 w-5 shrink-0 text-(--status-risk-text)"
-              />
             )}
             <div className="space-y-1">
               <p className="font-semibold">{feedback.message}</p>
-              <CorrelationId value={feedback.correlationId} />
+              <CorrelationId disclosure value={feedback.correlationId} />
             </div>
           </div>
-          {feedback.currentVersion !== null && !redelivery && (
-            <button
-              type="button"
-              className="btn-secondary shrink-0"
-              onClick={() => {
-                setVersionRaw(String(feedback.currentVersion));
-                keyRef.current = clientRequestId();
-                setFeedback(null);
-              }}
-            >
-              Cập nhật sang phiên bản {feedback.currentVersion}
-            </button>
-          )}
+          {versionAction}
         </section>
-      )}
+      ) : null}
 
       {!redelivery && (
-        <form
-          onSubmit={handleRequest}
-          aria-labelledby="redelivery-request-heading"
-          className="modern-card space-y-5 p-4 sm:p-5"
+        <SectionCard
+          title="Xác nhận yêu cầu giao lại"
+          icon={Truck}
+          description="Hệ thống tự động kiểm tra năng lực hãng: gửi lệnh giao lại nếu hãng đã xác nhận hỗ trợ, hoặc mở danh sách xử lý thủ công nếu cần liên hệ tổng đài."
         >
-          <div>
-            <h2 id="redelivery-request-heading" className="font-semibold">
-              Xác nhận yêu cầu giao lại
-            </h2>
-            <p className="mt-0.5 text-sm text-(--text-secondary)">
-              Hệ thống tự động kiểm tra năng lực hãng: gửi lệnh giao lại nếu hãng đã xác nhận hỗ
-              trợ, hoặc mở danh sách xử lý thủ công nếu cần liên hệ tổng đài.
-            </p>
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-2">
+          <form
+            onSubmit={handleRequest}
+            aria-label="Xác nhận yêu cầu giao lại"
+            className="space-y-5"
+          >
             <div className="space-y-1.5">
               <label htmlFor="redelivery-case-version" className="block text-sm font-semibold">
                 Phiên bản ca ngoại lệ hiện thấy
@@ -301,180 +316,187 @@ export function ExceptionRedeliveryPanel({
                   setVersionRaw(e.target.value);
                   keyRef.current = clientRequestId();
                 }}
-                className="w-full rounded-lg border border-(--border-subtle) px-3 py-2 text-sm tabular-nums"
+                className="modern-input w-full max-w-xs tabular-nums"
               />
             </div>
-            <div className="space-y-1.5">
-              <p className="text-sm font-semibold">Mã ca ngoại lệ</p>
-              <p className="rounded-lg border border-(--border-subtle) px-3 py-2 font-mono text-xs text-(--text-secondary) break-all">
-                {caseId}
+            <details className="text-meta text-(--text-secondary)">
+              <summary className="cursor-pointer">Chi tiết kỹ thuật</summary>
+              <p className="mt-1">
+                Mã ca ngoại lệ: <code className="break-all">{caseId}</code>
               </p>
+            </details>
+
+            <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-(--border-subtle) p-4 text-sm">
+              <input
+                type="checkbox"
+                checked={confirmed}
+                disabled={busy}
+                onChange={(e) => setConfirmed(e.target.checked)}
+                className="mt-0.5 h-4 w-4 shrink-0 accent-(--border-focus)"
+              />
+              <span>
+                Tôi xác nhận muốn yêu cầu giao lại cho đơn giao thất bại này và hiểu rằng hệ thống
+                sẽ không tự gửi lại yêu cầu khi chưa xác định kết quả do lỗi kết nối.
+              </span>
+            </label>
+
+            <div className="flex justify-end border-t border-(--border-subtle) pt-4">
+              <button type="submit" className="btn-primary" disabled={!canRequest} aria-busy={busy}>
+                <Send aria-hidden="true" className="mr-1.5 inline h-4 w-4" />
+                {busy ? 'Đang gửi yêu cầu…' : 'Xác nhận yêu cầu giao lại'}
+              </button>
             </div>
-          </div>
-
-          <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-(--border-subtle) p-4 text-sm">
-            <input
-              type="checkbox"
-              checked={confirmed}
-              disabled={busy}
-              onChange={(e) => setConfirmed(e.target.checked)}
-              className="mt-0.5 h-4 w-4 shrink-0 accent-(--border-focus)"
-            />
-            <span>
-              Tôi xác nhận muốn yêu cầu giao lại cho đơn giao thất bại này và hiểu rằng hệ thống sẽ
-              không tự gửi lại mù khi gặp lỗi kết nối (DEC-005).
-            </span>
-          </label>
-
-          <div className="flex justify-end border-t border-(--border-subtle) pt-4">
-            <button type="submit" className="btn-primary" disabled={!canRequest} aria-busy={busy}>
-              <Send aria-hidden="true" className="mr-1.5 inline h-4 w-4" />
-              {busy ? 'Đang gửi yêu cầu…' : 'Xác nhận yêu cầu giao lại'}
-            </button>
-          </div>
-        </form>
+          </form>
+        </SectionCard>
       )}
 
       {redelivery && redelivery.path === 'CARRIER_COMMAND' && (
-        <section
-          aria-labelledby="carrier-command-heading"
-          data-testid="redelivery-carrier-command"
-          className="modern-card space-y-3 p-4 sm:p-5"
+        <SectionCard
+          title="Lệnh giao lại tự động"
+          icon={Truck}
+          testId="redelivery-carrier-command"
+          actions={<StatusBadge tone="warn" label="Chờ gửi hãng" icon="auto" />}
         >
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 id="carrier-command-heading" className="font-semibold">
-              Lệnh giao lại tự động (Chờ gửi hãng)
-            </h2>
-            <span className="inline-flex items-center rounded-full border border-(--status-ok-border) bg-(--status-ok-bg) px-3 py-1 text-xs font-semibold text-(--status-ok-text)">
-              PENDING_DISPATCH
-            </span>
-          </div>
           <p className="text-sm text-(--text-secondary)">
-            Lệnh giao lại đã được ghi nhận an toàn. Trạng thái ca ngoại lệ đã chuyển sang{' '}
-            <strong className="font-semibold">{redelivery.case_status}</strong> (phiên bản ca{' '}
-            <span className="tabular-nums">v{redelivery.case_version}</span>).
+            Lệnh giao lại đã được ghi nhận an toàn. Trạng thái ca ngoại lệ:{' '}
+            <strong className="font-semibold">
+              {STATUS_LABEL[redelivery.case_status] ?? 'Chưa rõ trạng thái'}
+            </strong>{' '}
+            (phiên bản <span className="tabular-nums">{redelivery.case_version}</span>).
           </p>
-        </section>
+        </SectionCard>
       )}
 
       {redelivery && redelivery.path === 'MANUAL_CHECKLIST' && (
-        <section
-          aria-labelledby="manual-checklist-heading"
-          data-testid="redelivery-manual-checklist"
-          className="modern-card space-y-5 p-4 sm:p-5"
-        >
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <h2 id="manual-checklist-heading" className="flex items-center gap-2 font-semibold">
-                <ClipboardList aria-hidden="true" className="h-5 w-5 text-(--status-warn-text)" />
-                Danh sách xử lý giao lại thủ công
-              </h2>
-              {redelivery.capability_outcome && (
-                <p className="mt-0.5 text-sm text-(--text-secondary)">
-                  Lý do chuyển thủ công: {CAPABILITY_REFUSAL_LABELS[redelivery.capability_outcome]}
-                </p>
-              )}
-            </div>
-            <span
-              data-testid="checklist-status-badge"
-              className={
-                redelivery.status === 'CHECKLIST_DONE'
-                  ? 'inline-flex items-center rounded-full border border-(--status-ok-border) bg-(--status-ok-bg) px-3 py-1 text-xs font-semibold text-(--status-ok-text)'
-                  : 'inline-flex items-center rounded-full border border-(--status-warn-border) bg-(--status-warn-bg) px-3 py-1 text-xs font-semibold text-(--status-warn-text)'
-              }
-            >
-              {redelivery.status === 'CHECKLIST_DONE' ? 'Đã hoàn tất & đóng' : 'Đang thực hiện'}
-            </span>
+        <>
+          <div className="max-w-sm">
+            <StatCard
+              label="Bước đã hoàn tất"
+              value={`${completedSteps}/${redelivery.checklist.length}`}
+              tone={allStepsDone ? 'ok' : completedSteps ? 'info' : 'neutral'}
+              icon={ClipboardList}
+            />
           </div>
-
-          <ol className="space-y-3">
-            {redelivery.checklist.map((step) => {
-              const needsRef = step.code === 'RECORD_CARRIER_REFERENCE';
-              return (
-                <li
-                  key={step.code}
-                  data-testid={`checklist-step-${step.code}`}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-(--border-subtle) p-3.5 text-sm"
-                >
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <p className="font-semibold">{step.label || STEP_FALLBACK_LABELS[step.code]}</p>
-                    {needsRef && !step.done && redelivery.status === 'CHECKLIST_OPEN' && (
-                      <div className="pt-1">
-                        <label
-                          htmlFor="carrier-ref-input"
-                          className="block text-xs text-(--text-secondary)"
-                        >
-                          Mã phiếu / tham chiếu hãng (1–64 ký tự)
-                        </label>
-                        <input
-                          id="carrier-ref-input"
-                          type="text"
-                          value={carrierRef}
-                          disabled={busy}
-                          maxLength={64}
-                          onChange={(e) => setCarrierRef(e.target.value)}
-                          placeholder="Ví dụ: CS-20261205-01"
-                          className="mt-1 w-full max-w-xs rounded-lg border border-(--border-subtle) px-2.5 py-1.5 text-xs"
-                        />
-                      </div>
-                    )}
-                    {needsRef && redelivery.carrier_reference && (
-                      <p className="text-xs text-(--text-secondary)">
-                        Mã tham chiếu đã lưu:{' '}
-                        <code className="font-mono">{redelivery.carrier_reference}</code>
+          <SectionCard
+            title="Danh sách xử lý giao lại thủ công"
+            icon={ClipboardList}
+            testId="redelivery-manual-checklist"
+            description={
+              redelivery.capability_outcome
+                ? `Lý do chuyển thủ công: ${CAPABILITY_REFUSAL_LABELS[redelivery.capability_outcome]}`
+                : undefined
+            }
+            actions={
+              <StatusBadge
+                testId="checklist-status-badge"
+                tone={redelivery.status === 'CHECKLIST_DONE' ? 'ok' : 'warn'}
+                label={
+                  redelivery.status === 'CHECKLIST_DONE' ? 'Đã hoàn tất & đóng' : 'Đang thực hiện'
+                }
+                icon="auto"
+              />
+            }
+          >
+            <ol className="divide-y divide-(--border-subtle)">
+              {redelivery.checklist.map((step) => {
+                const needsRef = step.code === 'RECORD_CARRIER_REFERENCE';
+                return (
+                  <li
+                    key={step.code}
+                    data-testid={`checklist-step-${step.code}`}
+                    className="flex flex-col items-start gap-3 py-3 text-sm sm:flex-row sm:justify-between"
+                  >
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <p
+                        className="clamp-2 font-semibold"
+                        title={step.label || STEP_FALLBACK_LABELS[step.code]}
+                      >
+                        {step.label || STEP_FALLBACK_LABELS[step.code]}
                       </p>
+                      {needsRef && !step.done && redelivery.status === 'CHECKLIST_OPEN' && (
+                        <div className="pt-1">
+                          <label
+                            htmlFor="carrier-ref-input"
+                            className="block text-xs text-(--text-secondary)"
+                          >
+                            Mã phiếu / tham chiếu hãng (1–64 ký tự)
+                          </label>
+                          <input
+                            id="carrier-ref-input"
+                            type="text"
+                            value={carrierRef}
+                            disabled={busy}
+                            maxLength={64}
+                            onChange={(e) => setCarrierRef(e.target.value)}
+                            placeholder="Ví dụ: CS-20261205-01"
+                            className="modern-input mt-1 w-full max-w-xs"
+                          />
+                        </div>
+                      )}
+                      {needsRef && redelivery.carrier_reference && (
+                        <p className="text-xs text-(--text-secondary)">
+                          Mã tham chiếu đã lưu:{' '}
+                          <code
+                            className="block truncate font-mono"
+                            title={redelivery.carrier_reference}
+                          >
+                            {redelivery.carrier_reference}
+                          </code>
+                        </p>
+                      )}
+                    </div>
+                    {step.done ? (
+                      <StatusBadge tone="ok" label="Đã xong" />
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn-secondary shrink-0"
+                        disabled={
+                          busy ||
+                          redelivery.status !== 'CHECKLIST_OPEN' ||
+                          (needsRef && carrierRef.trim().length === 0)
+                        }
+                        onClick={() => handleTick(step.code)}
+                      >
+                        <Check size={16} aria-hidden="true" />
+                        Đánh dấu hoàn tất
+                      </button>
                     )}
-                  </div>
-                  {step.done ? (
-                    <span className="text-xs font-semibold text-(--status-ok-text)">Đã xong</span>
-                  ) : (
-                    <button
-                      type="button"
-                      className="btn-secondary shrink-0"
-                      disabled={
-                        busy ||
-                        redelivery.status !== 'CHECKLIST_OPEN' ||
-                        (needsRef && carrierRef.trim().length === 0)
-                      }
-                      onClick={() => handleTick(step.code)}
-                    >
-                      Đánh dấu hoàn tất
-                    </button>
-                  )}
-                </li>
-              );
-            })}
-          </ol>
+                  </li>
+                );
+              })}
+            </ol>
 
-          {redelivery.status === 'CHECKLIST_OPEN' && (
-            <form
-              onSubmit={handleClose}
-              className="space-y-3 border-t border-(--border-subtle) pt-4"
-            >
-              <label className="flex cursor-pointer items-start gap-2.5 text-sm">
-                <input
-                  type="checkbox"
-                  checked={closeConfirmed}
-                  disabled={busy || !allStepsDone}
-                  onChange={(e) => setCloseConfirmed(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 shrink-0 accent-(--border-focus)"
-                />
-                <span>
-                  Xác nhận đã hoàn tất cả 4 bước và chuyển ca ngoại lệ sang trạng thái chờ hãng phát
-                  lại.
-                </span>
-              </label>
-              <button
-                type="submit"
-                className="btn-primary"
-                disabled={busy || !allStepsDone || !closeConfirmed}
-                aria-busy={busy}
+            {redelivery.status === 'CHECKLIST_OPEN' && (
+              <form
+                onSubmit={handleClose}
+                className="mt-4 space-y-3 border-t border-(--border-subtle) pt-4"
               >
-                {busy ? 'Đang đóng danh sách…' : 'Đóng danh sách kiểm tra'}
-              </button>
-            </form>
-          )}
-        </section>
+                <label className="flex cursor-pointer items-start gap-2.5 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={closeConfirmed}
+                    disabled={busy || !allStepsDone}
+                    onChange={(e) => setCloseConfirmed(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 shrink-0 accent-(--border-focus)"
+                  />
+                  <span>
+                    Xác nhận đã hoàn tất cả 4 bước và chuyển ca ngoại lệ sang trạng thái chờ hãng
+                    phát lại.
+                  </span>
+                </label>
+                <button
+                  type="submit"
+                  className="btn-primary"
+                  disabled={busy || !allStepsDone || !closeConfirmed}
+                  aria-busy={busy}
+                >
+                  {busy ? 'Đang đóng danh sách…' : 'Đóng danh sách kiểm tra'}
+                </button>
+              </form>
+            )}
+          </SectionCard>
+        </>
       )}
     </div>
   );
