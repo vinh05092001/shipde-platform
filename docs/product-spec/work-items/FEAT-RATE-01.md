@@ -146,3 +146,7 @@ git diff --check origin/main...HEAD
 ## Residual limitations
 
 No sweeper processes ORPHANED ledger rows yet (shared with attachments). Active-content detection is a heuristic over uncompressed bytes; trusted AV is required before any download.
+
+- **Document detail follow-up (2026-12-10).** The detail route uses the shared page header, separate metadata and PDF cards, and Vietnamese draft and scan badges.
+- Document, account, uploader and support references move behind “Chi tiết kỹ thuật”. The full checksum stays visible, and preliminary screening does not enable PDF download.
+- The detail interaction suite covers desktop and 390 px, keyboard disclosure, metadata, safe error recovery and axe. List, registration, API payloads and permissions are unchanged.
