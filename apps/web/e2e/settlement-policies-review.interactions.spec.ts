@@ -10,6 +10,7 @@ import {
   grant,
   list,
   one,
+  openTechnicalReference,
   policy,
   problems,
   registerSettlementHarness,
@@ -65,7 +66,7 @@ test('AC-SET-01-18: the author submits a draft; one POST, list reloaded with the
   await expect(submit).toBeDisabled();
   await submit.click({ force: true });
   release();
-  await expect(page.getByTestId('review-done')).toContainText('corr-review');
+  await openTechnicalReference(page.getByTestId('review-done'), 'corr-review');
   await expect(page.getByTestId(`policy-row-${draft.id}`)).toContainText('Chờ duyệt');
   expect(calls).toEqual([{ id: draft.id, action: 'submit', body: {} }]);
   expect(reads()).toBe(2);
@@ -154,13 +155,13 @@ test('AC-SET-01-19: overlap, self-review and network failure each show their out
   const approve = page.getByRole('button', { name: 'Duyệt v2' });
 
   await approve.click();
-  await expect(page.getByTestId('review-overlap')).toContainText('corr-409');
+  await openTechnicalReference(page.getByTestId('review-overlap'), 'corr-409');
   // The overlap answer reloads the list; act again only once it has rendered (D17).
   await expect.poll(reads).toBe(2);
   await expect(approve).toBeEnabled();
 
   await approve.click();
-  await expect(page.getByTestId('review-self')).toContainText('corr-403');
+  await openTechnicalReference(page.getByTestId('review-self'), 'corr-403');
   await expect(approve).toBeEnabled();
   expect(reads()).toBe(2);
 

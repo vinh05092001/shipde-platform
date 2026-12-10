@@ -241,3 +241,7 @@ Drafts cannot be edited; approved versions cannot be withdrawn. A3 feeds milesto
 ### Slice B2 mobile acceptance follow-up
 
 AC-SET-01-20 and AC-SET-01-22 keep draft controls visibly labeled and the account table in a named, keyboard-reachable scroll region. The live screen measured 633 px at a 390 px viewport before the fix. The Chromium evidence verifies no document overflow at 390 or 1440 px, keyboard scrolling inside the table, accessible controls and a single draft POST.
+
+### Settlement screen design follow-up
+The settlement tab uses shared headers, cards, page totals, filters, and responsive policy rows.
+Existing requests and permission checks are unchanged; account and actor references are masked and lookup codes are disclosed on demand.
