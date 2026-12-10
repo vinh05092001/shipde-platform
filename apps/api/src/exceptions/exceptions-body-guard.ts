@@ -1,8 +1,8 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { CORRELATION_ID_HEADER, normalizeCorrelationId } from '@shipde/config';
 
-/** The workbox route as Express matches it: case-insensitive, optional trailing slash. */
-const WORKBOX_PATH = /^\/api\/v1\/exceptions\/?$/i;
+/** The list and detail routes as Express matches them. */
+const WORKBOX_PATH = /^\/api\/v1\/exceptions(?:\/[^/]+)?\/?$/i;
 
 type BodyRequest = IncomingMessage & { path?: string };
 
@@ -20,8 +20,18 @@ export function hasBody(headers: IncomingMessage['headers']) {
 export function registerExceptionsBodyGuard(app: { use: (...args: any[]) => unknown }): void {
   app.use(function exceptionsBodyGuard(req: BodyRequest, res: ServerResponse, next: () => void) {
     const pathname = req.path ?? (req.url ?? '').split('?')[0];
-    if (req.method !== 'GET' || !WORKBOX_PATH.test(pathname) || !hasBody(req.headers))
+    if (req.method !== 'GET' || !WORKBOX_PATH.test(pathname)) return next();
+    if (!hasBody(req.headers)) {
+      // Express decodes path parameters before guards. Keep an undecodable ID on the guarded route.
+      if (pathname.includes('%')) {
+        try {
+          decodeURIComponent(pathname);
+        } catch {
+          req.url = req.url?.replace(pathname, '/api/v1/exceptions/invalid');
+        }
+      }
       return next();
+    }
     req.resume();
     const raw = req.headers[CORRELATION_ID_HEADER];
     const correlationId = normalizeCorrelationId(Array.isArray(raw) ? raw[0] : raw);

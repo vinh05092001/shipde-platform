@@ -14420,6 +14420,39 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /exceptions/{id}:
+    get:
+      tags: [Tracking]
+      operationId: getExceptionWorkItem
+      description: >-
+        Reads one workbox case in any state. The list's shipment:track_exceptions permission,
+        shop and branch/warehouse scope rules apply. The row, its assignment version and the
+        clock used for due_state come from the same snapshot. Responses are private, no-store.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: The visible exception case
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExceptionDetailResponse' }
+        '400':
+          description: VALIDATION_ERROR for an invalid case UUID or a request body
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404':
+          description: RESOURCE_NOT_FOUND for a missing case or one outside the caller's shop or scope
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '500': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
   /notifications:
     get:
       tags: [Notifications]
@@ -26966,6 +26999,22 @@ components:
             Carrier events of the shipment mapped to DELIVERY_FAILED by the FEAT-TRK-03 mapping
             version in force at each event; unmapped raw statuses never count.
         created_at: { type: string, format: date-time }
+    ExceptionDetailResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data: { $ref: '#/components/schemas/ExceptionWorkItem' }
+        meta:
+          type: object
+          required: [correlation_id, evaluated_at, version]
+          properties:
+            correlation_id: { type: string }
+            evaluated_at: { type: string, format: date-time }
+            version:
+              type: integer
+              minimum: 1
+              maximum: 2147483647
+              description: Current case version for the assignment command.
     ExceptionWorkboxResponse:
       type: object
       required: [data, meta]

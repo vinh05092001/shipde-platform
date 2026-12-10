@@ -5852,6 +5852,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/exceptions/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description Reads one workbox case in any state. The list's shipment:track_exceptions permission, shop and branch/warehouse scope rules apply. The row, its assignment version and the clock used for due_state come from the same snapshot. Responses are private, no-store. */
+    get: operations['getExceptionWorkItem'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/notifications': {
     parameters: {
       query?: never;
@@ -12790,6 +12807,16 @@ export interface components {
       failed_attempts: number;
       /** Format: date-time */
       created_at: string;
+    };
+    ExceptionDetailResponse: {
+      data: components['schemas']['ExceptionWorkItem'];
+      meta: {
+        correlation_id: string;
+        /** Format: date-time */
+        evaluated_at: string;
+        /** @description Current case version for the assignment command. */
+        version: number;
+      };
     };
     ExceptionWorkboxResponse: {
       data: components['schemas']['ExceptionWorkItem'][];
@@ -27875,6 +27902,50 @@ export interface operations {
       400: components['responses']['Error'];
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getExceptionWorkItem: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The visible exception case */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ExceptionDetailResponse'];
+        };
+      };
+      /** @description VALIDATION_ERROR for an invalid case UUID or a request body */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      /** @description RESOURCE_NOT_FOUND for a missing case or one outside the caller's shop or scope */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ErrorResponse'];
+        };
+      };
       500: components['responses']['Error'];
       503: components['responses']['Error'];
     };

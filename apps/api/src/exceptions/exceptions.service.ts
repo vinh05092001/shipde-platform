@@ -1,6 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import type { ExceptionWorkItem } from '@shipde/contracts';
+import { CanonicalApiException } from '../auth/auth.service';
+import { isUuid } from '../orders/order-input';
 import { inScopeSnapshot, orderScopes } from '../orders/order-scope';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
@@ -71,7 +73,28 @@ export class ExceptionsService {
     }
   }
 
-  private async read(tx: Prisma.TransactionClient, sessionActor: ActorContext, q: WorkboxQuery) {
+  async get(actor: ActorContext, id: string, correlationId: string) {
+    try {
+      return await inScopeSnapshot(this.db, async (tx) => {
+        const { merchant_id, visible, now } = await this.readContext(tx, actor);
+        if (!isUuid(id))
+          throw new CanonicalApiException(400, 'VALIDATION_ERROR', 'Mã ca ngoại lệ không hợp lệ');
+        const row = await tx.exceptionCase.findFirst({ where: { id, ...visible }, select: SELECT });
+        if (!row)
+          throw new CanonicalApiException(404, 'RESOURCE_NOT_FOUND', 'Không tìm thấy ca ngoại lệ');
+        const counts = await failedAttemptCounts(tx, merchant_id, [row.shipment_id]);
+        return {
+          item: toItem(row, now, counts),
+          version: row.version,
+          evaluated_at: now.toISOString(),
+        };
+      });
+    } catch (err) {
+      throw workboxFailure(correlationId, err);
+    }
+  }
+
+  private async readContext(tx: Prisma.TransactionClient, sessionActor: ActorContext) {
     const { actor, permissions } = await readWorkboxActor(
       tx,
       this.rbac,
@@ -81,6 +104,12 @@ export class ExceptionsService {
     const merchant_id = actor.merchantId;
     const scope = await caseScopeWhere(tx, merchant_id, await orderScopes(tx, actor, permissions));
     const [{ now }] = await tx.$queryRaw<{ now: Date }[]>`SELECT now() AS now`;
+    // The joined shipment must belong to this shop too.
+    return { merchant_id, visible: { merchant_id, shipment: { merchant_id }, AND: [scope] }, now };
+  }
+
+  private async read(tx: Prisma.TransactionClient, sessionActor: ActorContext, q: WorkboxQuery) {
+    const { merchant_id, visible, now } = await this.readContext(tx, sessionActor);
     // D12: the warehouse filter resolves like a one-row grant (row id, or its unshadowed code).
     const warehouse = q.warehouse_id
       ? await grantedRefs(tx, 'warehouse', merchant_id, { all: false, ids: [q.warehouse_id] })
@@ -91,9 +120,7 @@ export class ExceptionsService {
     const rows = await tx.exceptionCase.findMany({
       where: {
         AND: [
-          // The joined shipment must be this shop's too, whatever the stored foreign key says.
-          { merchant_id, shipment: { merchant_id } },
-          scope,
+          visible,
           q.status ? { status: q.status } : { status: { notIn: [...CLOSED] } },
           q.type ? { exception_type: q.type } : {},
           ...filterWhere(q, now, warehouse),

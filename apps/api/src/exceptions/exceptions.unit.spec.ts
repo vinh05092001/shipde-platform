@@ -14,10 +14,54 @@ import {
   grantedRefs,
 } from './exceptions-scope';
 import { ExceptionsErrorFilter, workboxFailure } from './exceptions.filter';
+import { ExceptionsService, TRACK_PERMISSION } from './exceptions.service';
 
 const G1 = '11111111-1111-4111-8111-111111111111';
 const G2 = '22222222-2222-4222-8222-222222222222';
 const OTHER = '33333333-3333-4333-8333-333333333333';
+
+test('single read serializes the working case with the snapshot clock and failed attempts', async () => {
+  const now = new Date('2026-12-10T00:00:00Z');
+  const tx = {
+    deviceSession: { findFirst: () => ({ id: G2 }) },
+    user: {
+      findUnique: () => ({ merchant_id: G1, role: 'OWNER', status: 'active' }),
+      findFirst: () => ({ store_scopes: [], warehouse_scopes: [] }),
+    },
+    $queryRaw: (query: unknown) =>
+      Array.isArray(query) ? [{ now }] : [{ shipment_id: OTHER, failed: 3 }],
+    exceptionCase: {
+      findFirst: () => ({
+        id: G2,
+        shipment_id: OTHER,
+        tracking_code: 'EXC-01',
+        exception_type: 'DELIVERY_FAIL',
+        status: 'OPEN',
+        assigned_to: null,
+        warehouse_id: null,
+        branch_id: null,
+        version: 7,
+        priority_score: 0,
+        created_at: now,
+        deadline_at: now,
+        shipment: { carrier_code: 'GHN', current_status: 'OUT_FOR_DELIVERY', cod_amount: 123000n },
+      }),
+    },
+  };
+  const db = { extended: { $transaction: (read: (client: typeof tx) => unknown) => read(tx) } };
+  const service = new ExceptionsService(
+    db as never,
+    { getActorPermissions: () => [TRACK_PERMISSION] } as never
+  );
+  const actor = { merchantId: G1, userId: OTHER, sessionId: G2, role: 'OWNER' } as const;
+  const result = await service.get(actor, G2, OTHER);
+  assert.equal(result.item.id, G2);
+  assert.equal(result.item.cod_amount, 123000);
+  assert.equal(result.item.failed_attempts, 3);
+  assert.equal(result.item.due_state, 'OVERDUE');
+  assert.equal(result.version, 7);
+  assert.equal(result.evaluated_at, now.toISOString());
+});
 
 type Row = { id: string; code: string };
 /** A shop's warehouse/branch rows; findMany honours `id: { in }` like the database. */
