@@ -288,3 +288,7 @@ The 08/12 UI cross-check listed two selects on `/reconciliation/data-sources`. "
 ## Order file access verification
 
 The 09/12 authorization review (P1-3) found that `SOURCE_ORDER` raw files, the shop's order CSVs with recipient name, phone and address, were listed and downloaded with only `reconciliation:import_settlement_bank`, which FINANCE holds without `pii:unmask`. Reading an order file (list, detail, lineage, `/content`, supersede) now also needs `order:view` and `pii:unmask`; without them the rows are left out of the list and every id route answers 404 `RAW_IMPORT_NOT_FOUND` with no download audit row. Storing or superseding an order file also needs `order:view_create` (403 `FORBIDDEN` otherwise), so ACCOUNTANT can read order files but no longer store them. Carrier and bank statement files are unchanged. Raw files carry no branch or warehouse column, so no branch scope can be applied; order files stay shop-wide for callers holding the order and unmask permissions. Raw-import unit specs (19 pass), API typecheck and targeted lint/format passed locally; the new Supertest runs in CI Postgres.
+
+### Data sources UI follow-up
+The source page uses shared header, cards, filters and mobile rows, with references behind technical disclosure.
+Uploads, URL-backed filtering, permissions, downloads and revision commands are unchanged.
