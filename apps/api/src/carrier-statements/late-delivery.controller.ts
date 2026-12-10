@@ -1,3 +1,4 @@
+import { ThrottleBucket } from '../throttle/throttle.policy';
 import { Controller, Inject, Param, Post, Req, Res, UseFilters, UseGuards } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { normalizeCorrelationId } from '@shipde/config';
@@ -21,6 +22,7 @@ export class LateDeliveryController {
 
   /** 201 when this request ran the check, 200 with the stored results when it had already run. */
   @Post('imports/:id/late-delivery-findings')
+  @ThrottleBucket('finance-write')
   @RequirePermissions(RUN_AUDIT_PERMISSION)
   async check(@Req() req: CheckRequest, @Param('id') id: string, @Res() res: Response) {
     const actor = req.actorContext;

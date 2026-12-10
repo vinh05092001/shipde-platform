@@ -1,3 +1,4 @@
+import { ThrottleBucket } from '../throttle/throttle.policy';
 import { Controller, Inject, Post, Req, Res, UseFilters, UseGuards } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { normalizeCorrelationId } from '@shipde/config';
@@ -49,6 +50,7 @@ export class BankStatementsController {
 
   /** 201 for a new import, 200 with the stored import when the same file was already imported. */
   @Post('imports')
+  @ThrottleBucket('finance-write')
   @RequirePermissions(IMPORT_PERMISSION)
   async importStatement(@Req() req: BankRequest, @Res() res: Response) {
     const actor = req.actorContext;

@@ -1,3 +1,4 @@
+import { ThrottleBucket } from '../throttle/throttle.policy';
 import {
   Controller,
   Get,
@@ -63,6 +64,7 @@ export class SettlementBatchesController {
   }
 
   @Post()
+  @ThrottleBucket('finance-write')
   @RequirePermissions(BATCH_CARRIER_PERMISSION)
   async create(
     @Req() req: BatchRequest,
@@ -77,6 +79,7 @@ export class SettlementBatchesController {
   }
 
   @Post(':batchId/carrier-transfer')
+  @ThrottleBucket('finance-write')
   @HttpCode(200)
   @RequirePermissions(BATCH_CARRIER_PERMISSION)
   async carrierTransfer(
@@ -94,6 +97,7 @@ export class SettlementBatchesController {
   }
 
   @Post(':batchId/bank-match')
+  @ThrottleBucket('finance-write')
   @HttpCode(200)
   @RequirePermissions(BATCH_BANK_PERMISSION)
   async bankMatch(

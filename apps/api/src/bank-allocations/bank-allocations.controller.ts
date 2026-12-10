@@ -1,3 +1,4 @@
+import { ThrottleBucket } from '../throttle/throttle.policy';
 import {
   Controller,
   Get,
@@ -83,6 +84,7 @@ export class BankAllocationsController {
 
   /** 201 for a new link, 200 when the same link with the same amount already exists. */
   @Post()
+  @ThrottleBucket('finance-write')
   @RequirePermissions(ALLOCATE_PERMISSION)
   async allocate(@Req() req: AllocationRequest, @Res() res: Response) {
     const actor = shopActor(req);
@@ -105,6 +107,7 @@ export class BankAllocationsController {
 
   /** D12–D15: a Finance approver reverses a link; 200 for a new reversal and for a replay. */
   @Post(':id/reverse')
+  @ThrottleBucket('finance-write')
   @RequirePermissions(...REVERSE_PERMISSIONS)
   async reverse(@Req() req: AllocationRequest, @Res() res: Response, @Param('id') id: unknown) {
     const actor = shopActor(req);
