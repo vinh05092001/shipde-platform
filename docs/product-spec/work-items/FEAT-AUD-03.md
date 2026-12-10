@@ -47,7 +47,7 @@ All decisions were taken by the author (Claude) on 2026-12-03 under the Operator
 3. **D3 — Lines and components.** Lines of the shop's STAGED imports on the shipment's carrier account whose waybill equals the shipment's tracking code (exact; both upper-case), never ERROR lines, ordered by import revision then row number. Each line is compared on its own (a repeated line is FEAT-AUD-05). Components map one-to-one to the statement columns: FREIGHT (`fee_base_vnd`), SURCHARGE, COD_FEE, INSURANCE, RETURN, VAT. COD_FEE is listed so that every charged column is accounted for (BR-AUD-01).
 4. **D4 — Expectations.** FREIGHT expects the D2 amount when FEAT-AUD-01 is CALCULATED, else `UNVERIFIABLE`/`EXPECTED_FEE_UNAVAILABLE` with the FEAT-AUD-01 status and reasons on the line. RETURN expects 0 for a DELIVERED shipment (a delivered parcel was not sent back). Every other component, and RETURN in any other status, has no rule yet: `UNVERIFIABLE`/`NO_RULE`. A null charge is `UNVERIFIABLE`/`NOT_REPORTED`.
 5. **D5 — Outcomes and money.** `difference_vnd` is charged minus expected: 0 `MATCHED`, positive `OVERCHARGED`, negative `UNDERCHARGED`. `suspected_overcharge_vnd` and `suspected_undercharge_vnd` sum positive and negative differences separately, never netted. Integer VND in BigInt; money leaves BigInt only inside the safe range (signed for differences), otherwise a non-retryable 500. `authoritative` is always false (BR-RATE-01).
-6. **D6 — Bounds.** At most 50 lines are returned (`lines_truncated`); counts and sums cover the returned lines. Paging is a later slice.
+6. **D6 — Bounds.** At most 50 historical lines are returned (`lines_truncated`). Counts and sums cover at most 50 effective lines, selected independently of the historical page.
 7. **D7 — HTTP.** As FEAT-AUD-01: `res.end` with `Cache-Control: private, no-store` (no ETag), a GET body gets the canonical 400 unread (the expected-fee body guard now matches both routes), an undecodable id is rewritten before routing (tracking path guard), errors through the `/orders` filter.
 
 ### Slice A2 decisions (2026-12-04)
@@ -167,4 +167,8 @@ git diff --check
 
 ## Residual limitations
 
-Results are never authoritative (D5, D10). A2: VAT is judged only when every approved version covering the shipment's account and date agrees on its VAT terms, because a shipment records no service code (D8). Only freight, and the return fee of a delivered parcel, have an expectation; the other components are reported but not judged (D4). Counts cover at most 50 lines (D6). The branch is stacked on FEAT-AUD-01 and must merge after it. The HTTP + PostgreSQL suite was not executed locally.
+Results are never authoritative (D5, D10). A2: VAT is judged only when every approved version covering the shipment's account and date agrees on its VAT terms, because a shipment records no service code (D8). Only freight, and the return fee of a delivered parcel, have an expectation; the other components are reported but not judged (D4). Counts cover at most 50 effective lines (D6). The branch is stacked on FEAT-AUD-01 and must merge after it. The HTTP + PostgreSQL suite was not executed locally.
+
+### Money audit follow-up (2026-12-10)
+- The discrepancy KPI uses only the newest STAGED version per shop, carrier account and batch reference, even if a newer version removes the waybill. Older rows remain visible as evidence; BLOCKED imports never supersede.
+- FEAT-BIL-01/02 companion fix: billable events use one post-lock PostgreSQL wall-clock instant; the existing usage ledger uses it for the Vietnam month and effective unit price. Historical events are not rewritten.
