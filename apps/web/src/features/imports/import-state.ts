@@ -4,6 +4,7 @@ import type {
   ImportTemplateType,
   UploadImportInput,
 } from '@shipde/contracts';
+import type { CapabilityOff } from '@/features/shop-entitlements/capability-off';
 
 export const IMPORT_TEMPLATE_LABEL: Record<ImportTemplateType, string> = {
   branches: 'chi nhánh',
@@ -19,6 +20,8 @@ export interface ImportRequestError {
   readonly fieldCodes: readonly string[];
   readonly correlationId?: string;
   readonly malformed?: boolean;
+  /** FEAT-ADM-06: a 403 CAPABILITY_DISABLED body (BULK_IMPORT switched off by Ship Dễ). */
+  readonly capability?: CapabilityOff;
 }
 
 type ResultField = 'file_name' | 'status' | 'revision' | 'total_rows' | 'valid_rows';

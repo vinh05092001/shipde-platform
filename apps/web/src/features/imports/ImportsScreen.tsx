@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { useAuth } from '@/context/AuthContext';
+import { CapabilityOffPanel } from '@/features/shop-entitlements/capability-off';
 import { FOCUS_RING, Notice } from './ImportFeedback';
 import { ImportDetail } from './ImportDetail';
 import { ImportHistory } from './ImportHistory';
@@ -39,6 +40,12 @@ export function ImportsScreen() {
               liệu nào bị thay đổi; hãy liên hệ chủ shop để được cấp quyền.
             </p>
           </Notice>
+        )}
+        {lock?.kind === 'capability_off' && (
+          <CapabilityOffPanel
+            capability={lock.capability}
+            correlationId={lock.correlationId ?? null}
+          />
         )}
         {lock?.kind === 'session' && (
           <Notice

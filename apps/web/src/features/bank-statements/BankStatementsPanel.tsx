@@ -22,6 +22,10 @@ import {
   validateBankFileName,
   validateIssueCodeFilter,
 } from './bank-statements-api';
+import {
+  CapabilityOffPanel,
+  type CapabilityOff,
+} from '@/features/shop-entitlements/capability-off';
 
 const PAGE_LINKS = [
   { href: '/reconciliation/bank-allocations', label: 'Phân bổ tiền ngân hàng' },
@@ -30,7 +34,19 @@ const PAGE_LINKS = [
 
 type ScreenError =
   | { kind: 'forbidden'; correlationId: string | null }
+  | { kind: 'capability_off'; capability: CapabilityOff; correlationId: string | null }
   | { kind: 'error'; message: string; correlationId: string | null };
+
+/** A role 403 locks the screen; a capability the platform switched off gets its own state. */
+function deniedError(
+  res:
+    | { kind: 'forbidden'; correlationId: string | null }
+    | { kind: 'capability_off'; capability: CapabilityOff; correlationId: string | null }
+): ScreenError {
+  return res.kind === 'capability_off'
+    ? { kind: 'capability_off', capability: res.capability, correlationId: res.correlationId }
+    : { kind: 'forbidden', correlationId: res.correlationId };
+}
 
 function describeErrorCode(code: string | null, kind: string): string {
   if (kind === 'too_large') {
@@ -140,8 +156,8 @@ function BankStatementsWorkspace({
             onSessionInvalid(session, res.correlationId);
             return;
           }
-          if (res.kind === 'forbidden') {
-            setListError({ kind: 'forbidden', correlationId: res.correlationId });
+          if (res.kind === 'forbidden' || res.kind === 'capability_off') {
+            setListError(deniedError(res));
           } else {
             setListError({
               kind: 'error',
@@ -190,8 +206,8 @@ function BankStatementsWorkspace({
             onSessionInvalid(session, res.correlationId);
             return;
           }
-          if (res.kind === 'forbidden') {
-            setListError({ kind: 'forbidden', correlationId: res.correlationId });
+          if (res.kind === 'forbidden' || res.kind === 'capability_off') {
+            setListError(deniedError(res));
           } else {
             setListError({
               kind: 'error',
@@ -271,8 +287,8 @@ function BankStatementsWorkspace({
           onSessionInvalid(session, res.correlationId);
           return;
         }
-        if (!res.ok && res.kind === 'forbidden') {
-          setListError({ kind: 'forbidden', correlationId: res.correlationId });
+        if (!res.ok && (res.kind === 'forbidden' || res.kind === 'capability_off')) {
+          setListError(deniedError(res));
           return;
         }
         if (!isLatest()) return;
@@ -321,8 +337,8 @@ function BankStatementsWorkspace({
           onSessionInvalid(session, res.correlationId);
           return;
         }
-        if (!res.ok && res.kind === 'forbidden') {
-          setListError({ kind: 'forbidden', correlationId: res.correlationId });
+        if (!res.ok && (res.kind === 'forbidden' || res.kind === 'capability_off')) {
+          setListError(deniedError(res));
           return;
         }
         if (activeSelection.current !== selection) return;
@@ -395,8 +411,8 @@ function BankStatementsWorkspace({
           onSessionInvalid(session, res.correlationId);
           return;
         }
-        if (res.kind === 'forbidden') {
-          setListError({ kind: 'forbidden', correlationId: res.correlationId });
+        if (res.kind === 'forbidden' || res.kind === 'capability_off') {
+          setListError(deniedError(res));
           return;
         }
         setUploadNotice({
@@ -478,8 +494,8 @@ function BankStatementsWorkspace({
           onSessionInvalid(session, res.correlationId);
           return;
         }
-        if (res.kind === 'forbidden') {
-          setListError({ kind: 'forbidden', correlationId: res.correlationId });
+        if (res.kind === 'forbidden' || res.kind === 'capability_off') {
+          setListError(deniedError(res));
           return;
         }
         if (activeSelection.current !== selection) return;
@@ -515,6 +531,16 @@ function BankStatementsWorkspace({
     return (
       <ForbiddenPanel
         message="Tài khoản chưa được cấp quyền nhập hoặc chốt sao kê ngân hàng (reconciliation:import_settlement_bank)."
+        correlationId={listError.correlationId}
+        links={PAGE_LINKS}
+      />
+    );
+  }
+
+  if (listError?.kind === 'capability_off') {
+    return (
+      <CapabilityOffPanel
+        capability={listError.capability}
         correlationId={listError.correlationId}
         links={PAGE_LINKS}
       />

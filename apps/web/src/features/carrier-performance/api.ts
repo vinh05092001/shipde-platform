@@ -1,3 +1,4 @@
+import { capabilityOffOf } from '@/features/shop-entitlements/capability-off';
 import type {
   CarrierPerformance,
   CarrierPerformanceResponse,
@@ -36,7 +37,13 @@ export interface RequestedWindow {
   to?: string;
 }
 
-export type ReportFailureKind = 'expired' | 'forbidden' | 'validation' | 'busy' | 'unavailable';
+export type ReportFailureKind =
+  | 'expired'
+  | 'forbidden'
+  | 'capability_off'
+  | 'validation'
+  | 'busy'
+  | 'unavailable';
 
 /** Carries a canonical failure kind, safe field issue codes, and correlation ID; never raw server text. */
 export class CarrierPerformanceError extends Error {
@@ -313,7 +320,14 @@ export function failureOf(
   body: unknown = null
 ): CarrierPerformanceError {
   if (status === 401) return new CarrierPerformanceError('expired', correlationId);
-  if (status === 403) return new CarrierPerformanceError('forbidden', correlationId);
+  if (status === 403) {
+    // FEAT-ADM-06 (QA 10/12 N1): a capability the platform switched off is not a role refusal.
+    // The report itself keeps FEAT-ADM-04's FORBIDDEN (ADM-06 L1); the panel also reads /me.
+    return new CarrierPerformanceError(
+      capabilityOffOf(body) ? 'capability_off' : 'forbidden',
+      correlationId
+    );
+  }
   if (status === 400) {
     return new CarrierPerformanceError('validation', correlationId, parseValidationIssues(body));
   }

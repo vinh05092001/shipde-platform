@@ -15,6 +15,11 @@ import {
   isUuid,
   isVnd,
 } from '@/features/cod-ledger/cod-ledger-api';
+import {
+  capabilityOffMessage,
+  capabilityOffOf,
+  type CapabilityOff,
+} from '@/features/shop-entitlements/capability-off';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 
@@ -42,6 +47,8 @@ export type BankAllocationFailureKind =
   | 'session'
   | 'stale-session'
   | 'forbidden'
+  /** FEAT-ADM-06: 403 CAPABILITY_DISABLED, the platform switched the capability off (not a role 403). */
+  | 'capability-off'
   | 'not-found'
   | 'line-over-allocated'
   | 'batch-over-allocated'
@@ -57,12 +64,23 @@ export type BankAllocationFailureKind =
 export class BankAllocationError extends Error {
   readonly kind: BankAllocationFailureKind;
   readonly correlationId: string | null;
+  /** Set only for `capability-off`. */
+  readonly capability: CapabilityOff | null;
 
-  constructor(kind: BankAllocationFailureKind, correlationId: string | null) {
-    super(bankAllocationErrorMessage(kind));
+  constructor(
+    kind: BankAllocationFailureKind,
+    correlationId: string | null,
+    capability: CapabilityOff | null = null
+  ) {
+    super(
+      kind === 'capability-off'
+        ? capabilityOffMessage(capability)
+        : bankAllocationErrorMessage(kind)
+    );
     this.name = 'BankAllocationError';
     this.kind = kind;
     this.correlationId = correlationId;
+    this.capability = kind === 'capability-off' ? capability : null;
   }
 }
 
@@ -73,6 +91,8 @@ export function bankAllocationErrorMessage(kind: BankAllocationFailureKind): str
       return 'Phiên làm việc đã hết hiệu lực. Vui lòng đăng nhập lại.';
     case 'forbidden':
       return 'Vai trò của bạn chưa được cấp quyền phân bổ hoặc hoàn tác (cần quyền phê duyệt tài chính để hoàn tác).';
+    case 'capability-off':
+      return capabilityOffMessage(null);
     case 'not-found':
       return 'Không tìm thấy dòng sao kê, tài khoản hãng, đợt đối soát hoặc liên kết phân bổ trong phạm vi được cấp.';
     case 'line-over-allocated':
@@ -417,7 +437,12 @@ function classifyError(status: number, body: unknown, fallbackCid: string): Bank
   if (status === 401) {
     return new BankAllocationError(code === 'SESSION_INVALID' ? 'stale-session' : 'session', cid);
   }
-  if (status === 403) return new BankAllocationError('forbidden', cid);
+  if (status === 403) {
+    const capability = capabilityOffOf(body);
+    return capability
+      ? new BankAllocationError('capability-off', cid, capability)
+      : new BankAllocationError('forbidden', cid);
+  }
   if (status === 404) return new BankAllocationError('not-found', cid);
   if (status === 409) {
     if (code === 'LINE_OVER_ALLOCATED') return new BankAllocationError('line-over-allocated', cid);

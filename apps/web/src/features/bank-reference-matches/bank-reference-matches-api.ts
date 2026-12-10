@@ -1,5 +1,6 @@
 import type { components } from '@shipde/contracts';
 import { closed, isObject, isUuid } from '@/features/cod-ledger/cod-ledger-api';
+import { capabilityOffOf, type CapabilityOff } from '@/features/shop-entitlements/capability-off';
 
 export type BankExactMatchBatch = components['schemas']['BankExactMatchBatch'];
 export type BankExactMatchOutcome = components['schemas']['BankExactMatchOutcome'];
@@ -21,6 +22,8 @@ export type BankMatchApiResult<T> =
   | { ok: true; data: T; correlationId: string | null }
   | { ok: false; kind: 'unauthorized'; correlationId: string | null }
   | { ok: false; kind: 'forbidden'; correlationId: string | null }
+  /** FEAT-ADM-06: 403 CAPABILITY_DISABLED, the platform switched the capability off (not a role 403). */
+  | { ok: false; kind: 'capability_off'; capability: CapabilityOff; correlationId: string | null }
   | { ok: false; kind: 'not_found'; correlationId: string | null }
   | {
       ok: false;
@@ -325,7 +328,12 @@ async function parseEnvelope<T>(
   const retryable = Boolean(err && err.retryable === true);
 
   if (response.status === 401) return { ok: false, kind: 'unauthorized', correlationId };
-  if (response.status === 403) return { ok: false, kind: 'forbidden', correlationId };
+  if (response.status === 403) {
+    const capability = capabilityOffOf(body);
+    return capability
+      ? { ok: false, kind: 'capability_off', capability, correlationId }
+      : { ok: false, kind: 'forbidden', correlationId };
+  }
   if (response.status === 404) return { ok: false, kind: 'not_found', correlationId };
   if (response.status === 409)
     return { ok: false, kind: 'conflict', code, correlationId, retryable };

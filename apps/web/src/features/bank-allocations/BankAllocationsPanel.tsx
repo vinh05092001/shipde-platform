@@ -9,6 +9,10 @@ import {
   LoadingPanel,
 } from '@/components/notifications/StatePanels';
 import { isUuid } from '@/features/cod-ledger/cod-ledger-api';
+import {
+  CapabilityOffPanel,
+  type CapabilityOff,
+} from '@/features/shop-entitlements/capability-off';
 import { type SessionInvalid, SessionScreen } from '@/features/cod-ledger/SessionScreen';
 import { beginLedgerSession, isCurrentSession } from '@/features/cod-ledger/session-end';
 import { formatVnd } from '@/features/finding-cases/case-labels';
@@ -32,6 +36,7 @@ type ListState =
   | { kind: 'idle' }
   | { kind: 'loading' }
   | { kind: 'forbidden'; correlationId: string | null }
+  | { kind: 'capability-off'; capability: CapabilityOff | null; correlationId: string | null }
   | { kind: 'error'; message: string; correlationId: string | null }
   | { kind: 'ready'; list: BankAllocationList; correlationId: string };
 
@@ -119,6 +124,14 @@ function BankAllocationsContent({
           }
           if (err.kind === 'forbidden') {
             setListState({ kind: 'forbidden', correlationId: err.correlationId });
+            return;
+          }
+          if (err.kind === 'capability-off') {
+            setListState({
+              kind: 'capability-off',
+              capability: err.capability,
+              correlationId: err.correlationId,
+            });
             return;
           }
           setListState({ kind: 'error', message: err.message, correlationId: err.correlationId });
@@ -552,6 +565,14 @@ function BankAllocationsContent({
       {listState.kind === 'forbidden' ? (
         <ForbiddenPanel
           message="Vai trò của bạn chưa được cấp quyền xem hoặc phân bổ sao kê ngân hàng."
+          correlationId={listState.correlationId}
+          links={FORBIDDEN_LINKS}
+        />
+      ) : null}
+
+      {listState.kind === 'capability-off' ? (
+        <CapabilityOffPanel
+          capability={listState.capability}
           correlationId={listState.correlationId}
           links={FORBIDDEN_LINKS}
         />

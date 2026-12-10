@@ -130,6 +130,30 @@ test('shows safe 403 panel without echoing raw server text', async ({ page }) =>
   await expect(page.getByText(SECRET)).toHaveCount(0);
 });
 
+test('a switched-off BULK_IMPORT shows the Ship Dễ capability state, not the role text', async ({
+  page,
+}) => {
+  allow(page, 403);
+  await serve(
+    page,
+    () => ({
+      status: 403,
+      json: {
+        error: { code: 'CAPABILITY_DISABLED', message: SECRET, capability: 'BULK_IMPORT' },
+        meta: { correlation_id: 'corr-cap' },
+      },
+    }),
+    { match: API_MATCH }
+  );
+
+  await page.locator('#source-import-csv').fill('source_order_id,expected_cod_vnd\nDH-1,550000');
+  await page.getByRole('button', { name: 'Xem trước' }).click();
+  await expect(page.getByTestId('state-capability-off')).toContainText('Ship Dễ đã tắt tính năng');
+  await expect(page.getByTestId('state-capability-off')).toContainText('Nhập và tạo đơn hàng loạt');
+  await expect(page.getByText(/order:view_create/)).toHaveCount(0);
+  await expect(page.getByText(SECRET)).toHaveCount(0);
+});
+
 test('401 ends the session cleanly without echoing raw server text', async ({ page }) => {
   allow(page, 401);
   await serve(page, () => failure(401, 'SESSION_INVALID'), { match: API_MATCH });

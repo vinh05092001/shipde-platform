@@ -146,6 +146,20 @@ test('403 is a dedicated forbidden state that locks the dialog', async ({ page }
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 });
 
+test('FEAT-ADM-06: a DATA_EXPORT switched off by Ship Dễ shows its own state, not the role text', async ({
+  page,
+}) => {
+  h.allowed.push(403);
+  h.replies.push(failure(403, 'CAPABILITY_DISABLED', { capability: 'DATA_EXPORT' }));
+  await exportButton(page).click();
+  await expect(page.getByTestId('state-capability-off')).toContainText('Ship Dễ đã tắt tính năng');
+  await expect(page.getByTestId('export-forbidden')).toHaveCount(0);
+  await expect(page.getByText('iam:shop_config')).toHaveCount(0);
+  await expect(exportButton(page)).toBeDisabled();
+  expect(posts()).toHaveLength(1);
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+});
+
 test('expired session asks to log in again without a retry', async ({ page }) => {
   h.allowed.push(401);
   h.replies.push(failure(401, 'SESSION_INVALID', { next_action: 'LOGIN' }));

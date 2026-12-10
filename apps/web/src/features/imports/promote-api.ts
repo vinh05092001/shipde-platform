@@ -25,6 +25,7 @@ export interface PromoteImportResult {
 export type PromoteErrorKind =
   | 'session'
   | 'forbidden'
+  | 'capability_off'
   | 'scope_unauthorized'
   | 'already_promoted'
   | 'revision_not_latest'
@@ -111,6 +112,7 @@ function classifyPromoteError(
 ): PromoteErrorKind {
   if (malformed) return 'uncertain';
   if (status === 401) return 'session';
+  if (status === 403 && code === 'CAPABILITY_DISABLED') return 'capability_off';
   if (status === 403) return code === 'SCOPE_UNAUTHORIZED' ? 'scope_unauthorized' : 'forbidden';
   if (status === 400) {
     if (code === 'IMPORT_ALREADY_PROMOTED') return 'already_promoted';
