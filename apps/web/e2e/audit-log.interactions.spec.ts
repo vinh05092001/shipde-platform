@@ -5,6 +5,7 @@ import {
   ORIGIN,
   TOKEN,
   auditHarness,
+  applyAuditStyles,
   event,
   failure,
   hold,
@@ -39,22 +40,34 @@ test('lists newest first, pages with Tải thêm and reloads from the first page
   expect(auth).toBe(`Bearer ${TOKEN}`);
   await expect(row(page, 1)).toContainText('Người dùng 7a2d2c2f…');
   await expect(row(page, 1)).not.toContainText(ACTOR);
-  await expect(row(page, 1)).toContainText('02/12/2026');
+  await expect(page.getByRole('rowheader', { name: '02/12/2026' })).toHaveCount(1);
+  await expect(row(page, 1)).toContainText('Chi nhánh');
+  await expect(row(page, 1)).not.toContainText(event(1).entity_id!);
   await expect(row(page, 1)).toContainText('15:15:30');
-  await expect(row(page, 2)).toContainText('Không hiển thị (mã không chuẩn)');
+  await expect(row(page, 2)).toContainText('Chưa có mã đối tượng');
   await expect(row(page, 2)).toContainText('Hệ thống hoặc không xác định');
   await expect(row(page, 2).getByText('future.action')).toHaveClass(/text-\(--text-muted\)/);
   await expect(page.getByTestId('audit-count')).toHaveText(
     'Đang hiển thị 2 sự kiện, còn sự kiện cũ hơn.'
   );
+  await applyAuditStyles(page);
+  await expect(row(page, 1)).toHaveCSS('display', 'table-row');
+  await expect(page.locator('main').last()).toHaveCSS('padding-left', '24px');
+  expect((await new AxeBuilder({ page }).include('main').analyze()).violations).toEqual([]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator('main').last()).toHaveCSS('padding-left', '16px');
+  await expect(row(page, 1)).toHaveCSS('display', 'grid');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   const axe = await new AxeBuilder({ page }).include('main').analyze();
   expect(axe.violations).toEqual([]);
 
   await page.getByTestId('audit-load-more').click();
-  await expect(row(page, 3)).toContainText('auth/login');
+  await expect(row(page, 3)).toContainText('Phiên đăng nhập');
   // The repeated event 2 is shown once; the final page hides the button.
   await expect(page.locator('[data-testid^="audit-row-"]')).toHaveCount(3);
   await expect(page.getByTestId('audit-load-more')).toHaveCount(0);
+  await expect(page.getByText('get-2')).toBeHidden();
+  await page.getByText('Chi tiết kỹ thuật').click();
   await expect(page.getByText('get-2')).toBeVisible();
 
   await page.getByTestId('audit-refresh').click();
@@ -83,6 +96,9 @@ test('filters apply on submit, reject bad shapes locally and clear back to all',
     entity_type: 'Branch',
     action: 'carrier.connect.accepted',
   });
+  await expect(page.getByRole('list', { name: 'Bộ lọc đang áp dụng' })).toContainText(
+    'Chấp nhận kết nối hãng vận chuyển'
+  );
   await expect(page.getByLabel('Loại đối tượng')).not.toHaveAttribute('aria-invalid', 'true');
 
   await page.getByLabel('Hành động').fill('NONE');
@@ -222,15 +238,20 @@ test('A2 entries show masked before → after and flag withheld changes', async 
     );
   await h.open(page);
   const changes = page.getByTestId(`audit-changes-${id(1)}`);
-  await expect(changes).toContainText('statusACTIVE →thành DISABLED');
-  await expect(changes).toContainText('store_scopes* →thành (danh sách trống)');
-  await expect(changes).toContainText('custom_role_id(trống) →thành —');
-  await expect(changes).toContainText('is_default— →thành false');
+  await expect(changes).toBeHidden();
+  await row(page, 1).getByRole('button', { name: 'Xem thay đổi' }).click();
+  await expect(changes).toContainText('Trạng tháiHoạt độngACTIVE →thành Vô hiệu hóaDISABLED');
+  await expect(changes).toContainText('Phạm vi cửa hàngTất cả* →thành (danh sách trống)');
+  await expect(changes).toContainText('Vai trò tùy chỉnh(trống) →thành —');
+  await expect(changes).toContainText('Chi nhánh mặc định— →thành Khôngfalse');
   await expect(page.getByTestId(`audit-protected-${id(1)}`)).toHaveText('Một số thay đổi được ẩn');
   // Nothing disclosed and nothing withheld: no change block at all.
   await expect(row(page, 2)).toBeVisible();
   await expect(page.getByTestId(`audit-changes-${id(2)}`)).toHaveCount(0);
+  await row(page, 1).getByRole('button', { name: 'Thu gọn' }).click();
+  await expect(changes).toBeHidden();
   // Only withheld fields: the note alone.
+  await row(page, 3).getByRole('button', { name: 'Xem thay đổi' }).click();
   await expect(page.getByTestId(`audit-protected-${id(3)}`)).toBeVisible();
   await expect(page.getByTestId(`audit-changes-${id(3)}`).locator('dl')).toHaveCount(0);
   const axe = await new AxeBuilder({ page }).include('main').analyze();
