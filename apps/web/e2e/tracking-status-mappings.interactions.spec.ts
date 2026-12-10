@@ -97,16 +97,48 @@ test('lists unmapped queue, stages a raw status into a published version, resolv
           },
         };
       }
+      if (url.pathname.endsWith('/status-mappings/resolve') && req.method() === 'GET') {
+        expect(Object.fromEntries(url.searchParams)).toEqual({
+          carrier_code: 'GHTK',
+          raw_status: '13',
+        });
+        return {
+          status: 200,
+          json: {
+            data: {
+              carrier_code: 'GHTK',
+              raw_status: '13',
+              disposition: 'MAPPED',
+              canonical_status: 'DELIVERY_FAILED',
+              reason: null,
+              mapping_version: 'GHTK-2026-12-06',
+              effective_from: '2026-12-06T01:50:00.000Z',
+              resolved_at: '2026-12-06T01:51:00.000Z',
+            },
+            meta: { correlation_id: 'corr-trk03-resolve' },
+          },
+        };
+      }
       return { status: 404, json: {} };
     },
     { match: API_MATCH }
   );
 
-  await expect(page.getByText('UNMAPPED (RAW_STATUS_NOT_MAPPED)')).toBeVisible();
-  await page.getByRole('button', { name: 'Đưa vào bản phát hành' }).click();
+  const table = page.getByRole('table', { name: 'Trạng thái hãng cần đối chiếu' });
+  const queueRow = table.getByRole('row', { name: /GHTK/ });
+  await expect(queueRow.getByText('Chưa ánh xạ', { exact: true })).toHaveAttribute(
+    'data-tone',
+    'warn'
+  );
+  await expect(
+    queueRow.getByRole('cell', { name: 'Chưa có quy tắc cho mã này', exact: true })
+  ).toBeVisible();
+  await expect(queueRow.getByText('13', { exact: true })).toHaveAttribute('title', '13');
+  await expect(queueRow).not.toContainText('RAW_STATUS_NOT_MAPPED');
+  await queueRow.getByRole('button', { name: 'Đưa vào bản phát hành' }).click();
   await page.getByLabel('Nhãn phiên bản (1–40 ký tự)').fill('GHTK-2026-12-06');
-  await page.getByLabel('Nguồn ánh xạ (source)').fill('GHTK Spec');
-  await page.getByLabel('Tham chiếu bằng chứng (evidence_ref)').fill('TICKET-TRK-13');
+  await page.getByLabel('Nguồn ánh xạ').fill('GHTK Spec');
+  await page.getByLabel('Tham chiếu bằng chứng').fill('TICKET-TRK-13');
   await page.getByRole('button', { name: 'Phát hành phiên bản ánh xạ' }).click();
   await expect(page.getByRole('alert')).toContainText('Chọn trạng thái chuẩn cho dòng 1');
   expect(capturedPublishBody).toBeNull();
@@ -117,14 +149,101 @@ test('lists unmapped queue, stages a raw status into a published version, resolv
   await page.getByRole('button', { name: 'Phát hành phiên bản ánh xạ' }).click();
 
   await expect(page.getByText(/Đã phát hành phiên bản GHTK-2026-12-06/)).toBeVisible();
-  await expect(page.getByText('MAPPED → DELIVERY_FAILED (GHTK-2026-12-06)')).toBeVisible();
+  await expect(queueRow.getByText('Giao thất bại', { exact: true })).toHaveAttribute(
+    'data-tone',
+    'risk'
+  );
+  await expect(queueRow.getByText('GHTK-2026-12-06', { exact: true })).toBeVisible();
+  await expect(queueRow).not.toContainText('DELIVERY_FAILED');
   expect(capturedPublishBody).toMatchObject({
     carrier_code: 'GHTK',
     entries: [{ raw_status: '13', canonical_status: 'DELIVERY_FAILED' }],
   });
 
+  const lookup = page.getByRole('region', { name: 'Tra cứu thử ánh xạ theo thời điểm' });
+  await lookup.getByLabel('Hãng', { exact: true }).selectOption('GHTK');
+  await lookup.getByLabel('Mã gốc của hãng', { exact: true }).fill('13');
+  await lookup.getByRole('button', { name: 'Tra cứu trạng thái' }).click();
+  const result = lookup.getByRole('status');
+  await expect(result.getByText('Giao thất bại', { exact: true })).toHaveAttribute(
+    'data-tone',
+    'risk'
+  );
+  await expect(result).toContainText('08:51 06/12/2026');
+  await expect(result).not.toContainText('DELIVERY_FAILED');
+  const support = result.getByText('corr-trk03-resolve', { exact: true });
+  await expect(support).toHaveCount(1);
+  await expect(support).toBeHidden();
+  await result.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(support).toBeVisible();
+  await result.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+
   const axe = await new AxeBuilder({ page }).analyze();
   expect(axe.violations).toEqual([]);
+});
+
+test('390px: filters by the same carrier key and stages from the stacked card without writing', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const requests: [string, string | null][] = [];
+  const raw = 'carrier_code_waiting_at_counter';
+  await serve(
+    page,
+    (url, route) => {
+      requests.push([route.request().method(), url.searchParams.get('carrier_code')]);
+      const carrier = url.searchParams.get('carrier_code');
+      return {
+        status: 200,
+        json: {
+          data: [
+            {
+              carrier_code: 'VIETTEL_POST',
+              raw_status: raw,
+              seen_count: 4,
+              first_seen_at: '2026-12-05T01:00:00.000Z',
+              last_seen_at: '2026-12-06T01:00:00.000Z',
+              last_reason: 'NO_EFFECTIVE_VERSION',
+              current: {
+                carrier_code: 'VIETTEL_POST',
+                raw_status: raw,
+                disposition: 'UNMAPPED',
+                reason: 'NO_EFFECTIVE_VERSION',
+                canonical_status: null,
+                mapping_version: null,
+                effective_from: null,
+                resolved_at: '2026-12-06T01:45:00.000Z',
+              },
+            },
+          ],
+          meta: {
+            correlation_id: 'corr-trk03-mobile',
+            carrier_code: carrier,
+            page: 1,
+            page_size: 50,
+            total: 1,
+          },
+        },
+      };
+    },
+    { match: API_MATCH }
+  );
+
+  const list = page.getByRole('list', { name: 'Trạng thái hãng cần đối chiếu' });
+  const card = list.getByRole('listitem');
+  await expect(card.getByText('Viettel Post', { exact: true })).toBeVisible();
+  await expect(card.getByText(raw, { exact: true })).toHaveAttribute('title', raw);
+  await expect(card.getByText('Chưa ánh xạ', { exact: true })).toHaveAttribute('data-tone', 'warn');
+  await expect(page.getByRole('table', { name: 'Trạng thái hãng cần đối chiếu' })).toHaveCount(0);
+  await page.getByLabel('Lọc hãng vận chuyển', { exact: true }).selectOption('VIETTEL_POST');
+  await expect(page.getByText('Lọc hãng vận chuyển: Viettel Post', { exact: true })).toBeVisible();
+  await card.getByRole('button', { name: 'Đưa vào bản phát hành' }).click();
+  await expect(page.getByLabel('Mã gốc của hãng #1 (giữ nguyên hoa/thường)')).toHaveValue(raw);
+  await expect(page.locator('#trk03-pub-carrier')).toHaveValue('VIETTEL_POST');
+  expect(requests).toEqual([
+    ['GET', null],
+    ['GET', 'VIETTEL_POST'],
+  ]);
 });
 
 test('shows safe 403 panel for non-platform-admin users without echoing raw server text', async ({
@@ -133,7 +252,16 @@ test('shows safe 403 panel for non-platform-admin users without echoing raw serv
   allow(page, 403);
   await serve(page, () => failure(403, 'FORBIDDEN'), { match: API_MATCH });
 
-  await expect(page.getByText(/PLATFORM_ADMIN/i)).toBeVisible();
+  const forbidden = page.getByTestId('state-forbidden');
+  await expect(
+    forbidden.getByRole('heading', { name: 'Chỉ quản trị viên nền tảng mới có quyền xem' })
+  ).toBeVisible();
+  await expect(forbidden).not.toContainText('PLATFORM_ADMIN');
+  const support = forbidden.getByText('corr-403', { exact: true });
+  await expect(support).toHaveCount(1);
+  await expect(support).toBeHidden();
+  await forbidden.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(support).toBeVisible();
   await expect(page.getByText(SECRET)).toHaveCount(0);
 });
 
@@ -182,7 +310,7 @@ test('a rejected publish or lookup marks, describes and focuses the bad field wi
   await expect(version).toHaveAttribute('aria-invalid', 'true');
   await expect(version).toBeFocused();
 
-  const raw = page.getByLabel('Raw status', { exact: true });
+  const raw = page.getByLabel('Mã gốc của hãng', { exact: true });
   await page.getByRole('button', { name: 'Tra cứu trạng thái' }).click();
   await expect(raw).toHaveAttribute('aria-invalid', 'true');
   await expect(raw).toHaveAttribute('aria-describedby', 'trk03-resolve-error');

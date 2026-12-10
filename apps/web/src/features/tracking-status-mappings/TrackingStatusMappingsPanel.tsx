@@ -1,8 +1,27 @@
 'use client';
 
+import {
+  Activity,
+  BookOpen,
+  ClipboardList,
+  GitBranch,
+  Layers,
+  ListChecks,
+  Plus,
+  RefreshCw,
+  Search,
+  Send,
+  Trash2,
+} from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { CorrelationId, ErrorPanel, ForbiddenPanel } from '@/components/notifications/StatePanels';
+import { CorrelationId, LoadingPanel } from '@/components/notifications/StatePanels';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { FilterBar } from '@/components/ui/FilterBar';
+import { SectionCard } from '@/components/ui/SectionCard';
+import { StatCard } from '@/components/ui/StatCard';
+import { CARRIER_LABEL, formatTime } from '@/features/tracking/labels';
+import { CANONICAL_LABELS, MappingQueueRows, MappingResolution } from './MappingQueueRows';
 import { SessionScreen, type SessionInvalid } from '@/features/cod-ledger/SessionScreen';
 import { beginLedgerSession, isCurrentSession } from '@/features/cod-ledger/session-end';
 import {
@@ -32,20 +51,13 @@ interface DraftEntryRow {
   canonicalStatus: TrackingCanonicalStatus | '';
 }
 
-const CANONICAL_LABELS: Record<TrackingCanonicalStatus, string> = {
-  READY_TO_PICK: 'READY_TO_PICK (Chờ lấy hàng)',
-  PICKING: 'PICKING (Đang lấy hàng)',
-  PICKED: 'PICKED (Đã lấy hàng)',
-  IN_TRANSIT: 'IN_TRANSIT (Đang trung chuyển)',
-  OUT_FOR_DELIVERY: 'OUT_FOR_DELIVERY (Đang giao hàng)',
-  DELIVERED: 'DELIVERED (Đã giao)',
-  DELIVERY_FAILED: 'DELIVERY_FAILED (Giao thất bại)',
-  RETURNING: 'RETURNING (Đang hoàn)',
-  RETURNED: 'RETURNED (Đã hoàn)',
-  CANCELLED: 'CANCELLED (Đã hủy)',
-  LOST: 'LOST (Thất lạc)',
-  DAMAGED: 'DAMAGED (Hư hỏng)',
-};
+function lookupCode(value: string | null) {
+  return value ? (
+    <>
+      Mã tra cứu: <code className="break-all">{value}</code>
+    </>
+  ) : undefined;
+}
 
 const PUBLISH_FIELD_IDS = {
   carrier_code: 'trk03-pub-carrier',
@@ -100,9 +112,9 @@ function TrackingStatusMappingsWorkspace({
   >(null);
 
   const navLinks = [
-    { href: '/admin/audit', label: 'Nhật ký kiểm toán nền tảng' },
-    { href: '/admin/jobs', label: 'Tác vụ nền tảng' },
-    { href: '/exceptions', label: 'Hộp công việc ngoại lệ' },
+    { href: '/admin/audit', label: 'Nhật ký kiểm toán nền tảng', icon: BookOpen },
+    { href: '/admin/jobs', label: 'Tác vụ nền tảng', icon: Activity },
+    { href: '/exceptions', label: 'Hộp công việc ngoại lệ', icon: ClipboardList },
   ];
 
   useEffect(() => {
@@ -214,8 +226,7 @@ function TrackingStatusMappingsWorkspace({
         if (res.kind === 'forbidden') {
           setPublishNotice({
             tone: 'error',
-            message:
-              'Chỉ quản trị viên nền tảng (PLATFORM_ADMIN) mới được phát hành phiên bản ánh xạ.',
+            message: 'Chỉ quản trị viên nền tảng mới được phát hành phiên bản ánh xạ.',
             correlationId: res.correlationId,
           });
           return;
@@ -226,7 +237,7 @@ function TrackingStatusMappingsWorkspace({
             res.kind === 'conflict'
               ? 'Phiên bản bị xung đột (trùng nhãn phiên bản hoặc mốc hiệu lực không lớn hơn phiên bản mới nhất của hãng).'
               : res.kind === 'validation'
-                ? 'Dữ liệu phát hành phiên bản không hợp lệ (kiểm tra mốc thời gian không ở quá khứ và không trùng raw_status).'
+                ? 'Dữ liệu phát hành phiên bản không hợp lệ (kiểm tra thời điểm không ở quá khứ và các mã gốc không trùng nhau).'
                 : res.kind === 'too_large'
                   ? 'Nội dung phiên bản vượt quá giới hạn 1 MiB.'
                   : 'Không thể phát hành phiên bản ánh xạ trạng thái lúc này.',
@@ -236,7 +247,7 @@ function TrackingStatusMappingsWorkspace({
       }
       setPublishNotice({
         tone: 'success',
-        message: `Đã phát hành phiên bản ${res.data.version} cho ${res.data.carrier_code} (${res.data.entries.length} trạng thái, hiệu lực từ ${res.data.effective_from}).`,
+        message: `Đã phát hành phiên bản ${res.data.version} cho ${CARRIER_LABEL[res.data.carrier_code]} (${res.data.entries.length} trạng thái, hiệu lực từ ${formatTime(res.data.effective_from)}).`,
         published: res.data,
         correlationId: res.correlationId,
       });
@@ -280,9 +291,9 @@ function TrackingStatusMappingsWorkspace({
           ok: false,
           message:
             res.kind === 'forbidden'
-              ? 'Tra cứu trạng thái yêu cầu phiên cửa hàng có quyền shipment:track_exceptions.'
+              ? 'Cần đăng nhập vào cửa hàng và có quyền theo dõi ngoại lệ giao hàng để tra cứu.'
               : res.kind === 'validation'
-                ? 'Tham số tra cứu không hợp lệ (kiểm tra mã hãng, raw_status hoặc mốc thời gian RFC 3339).'
+                ? 'Tham số tra cứu không hợp lệ (kiểm tra hãng, mã gốc hoặc mốc thời gian RFC 3339).'
                 : 'Không thể tra cứu ánh xạ trạng thái lúc này.',
           correlationId: res.correlationId,
         });
@@ -303,183 +314,151 @@ function TrackingStatusMappingsWorkspace({
     if (pubInvalid === id) setPubInvalid(null);
   };
 
+  const navigation = (
+    <nav aria-label="Trang quản trị liên quan" className="flex flex-wrap gap-2">
+      {navLinks.map(({ href, label, icon: Icon }) => (
+        <Link key={href} href={href} className="btn-secondary">
+          <Icon aria-hidden="true" size={16} /> {label}
+        </Link>
+      ))}
+    </nav>
+  );
+
   if (queueState.kind === 'forbidden') {
     return (
-      <ForbiddenPanel
-        message="Màn hình quản trị ánh xạ trạng thái hãng chỉ dành cho quản trị viên nền tảng (PLATFORM_ADMIN)."
-        correlationId={queueState.correlationId}
-        links={navLinks}
-      />
+      <div role="alert">
+        <EmptyState
+          kind="forbidden"
+          title="Chỉ quản trị viên nền tảng mới có quyền xem"
+          description="Tài khoản này chưa có quyền quản trị ánh xạ trạng thái hãng."
+          testId="state-forbidden"
+          action={navigation}
+          details={lookupCode(queueState.correlationId)}
+        />
+      </div>
     );
   }
 
+  const reloadQueue = () => {
+    setQueueState({ kind: 'loading' });
+    setReloadNonce((n) => n + 1);
+  };
+  const refreshButton = (label: string) => (
+    <button type="button" className="btn-secondary" onClick={reloadQueue}>
+      <RefreshCw size={16} aria-hidden="true" /> {label}
+    </button>
+  );
+  const changeCarrier = (value: string) => {
+    setCarrierFilter(value as CarrierCode | '');
+    setPage(1);
+    setQueueState({ kind: 'loading' });
+  };
+
+  const currentPage = queueState.kind === 'ready' ? queueState.page : null;
+  const mapped =
+    currentPage?.items.filter((row) => row.current.disposition === 'MAPPED').length ?? 0;
+  const unmapped = (currentPage?.items.length ?? 0) - mapped;
+
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-slate-600">
-          Ánh xạ trạng thái theo phiên bản bất biến (append-only, tiến về tương lai). Trạng thái lạ
-          luôn giữ nguyên bản gốc và đánh dấu <span className="font-mono">UNMAPPED</span>, tuyệt đối
-          không suy đoán mặc định (BR-TRK-03, CAR-GAP-06).
-        </p>
-        <div className="flex flex-wrap gap-3 text-sm">
-          {navLinks.map((link) => (
-            <Link
-              key={link.href}
-              href={link.href}
-              className="font-medium text-blue-700 underline-offset-2 hover:underline"
-            >
-              {link.label}
-            </Link>
-          ))}
-        </div>
-      </div>
-
-      {/* Unmapped queue section */}
-      <section
-        aria-labelledby="trk03-queue-heading"
-        className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs space-y-4"
-      >
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h2 id="trk03-queue-heading" className="text-base font-semibold text-slate-900">
-              Hàng đợi trạng thái hãng chưa ánh xạ
-            </h2>
-            <p className="text-xs text-slate-600">
-              Sắp xếp mới xuất hiện nhất trước, kèm kết quả đọc hiện tại (current) theo phiên bản
-              đang có hiệu lực.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-end gap-2">
-            <div>
-              <label
-                htmlFor="trk03-carrier-filter"
-                className="block text-xs font-medium text-slate-700"
-              >
-                Lọc hãng vận chuyển
-              </label>
-              <select
-                id="trk03-carrier-filter"
-                value={carrierFilter}
-                onChange={(e) => {
-                  setCarrierFilter(e.target.value as CarrierCode | '');
-                  setPage(1);
-                  setQueueState({ kind: 'loading' });
-                }}
-                className="mt-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-900"
-              >
-                <option value="">Tất cả hãng</option>
-                {CANONICAL_CARRIERS.map((code) => (
-                  <option key={code} value={code}>
-                    {code}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                setQueueState({ kind: 'loading' });
-                setReloadNonce((n) => n + 1);
-              }}
-              className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-            >
-              Làm mới
-            </button>
-          </div>
-        </div>
-
-        {queueState.kind === 'loading' ? (
-          <p className="text-sm text-slate-600">Đang tải hàng đợi trạng thái chưa ánh xạ...</p>
-        ) : queueState.kind === 'error' ? (
-          <ErrorPanel
-            title="Không thể tải hàng đợi trạng thái chưa ánh xạ"
-            error={{ message: queueState.message, correlationId: queueState.correlationId }}
-            onRetry={() => {
-              setQueueState({ kind: 'loading' });
-              setReloadNonce((n) => n + 1);
-            }}
+      {navigation}
+      {currentPage && (
+        <div className="grid gap-3 sm:grid-cols-3">
+          <StatCard
+            label="Tổng trong hàng đợi"
+            icon={Layers}
+            value={currentPage.total}
+            tone={currentPage.total ? 'brand' : 'neutral'}
           />
-        ) : queueState.page.items.length === 0 ? (
-          <p className="text-sm text-slate-600">
-            Chưa có trạng thái thô chưa ánh xạ nào khớp bộ lọc hiện tại.
-          </p>
-        ) : (
-          <div className="space-y-3">
-            <p className="text-xs text-slate-600">
-              Tổng {queueState.page.total} trạng thái · Trang {queueState.page.page}
-            </p>
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-left text-sm">
-                <thead>
-                  <tr className="border-b border-slate-200 text-xs uppercase text-slate-500">
-                    <th className="py-2 pr-3">Hãng</th>
-                    <th className="py-2 pr-3">Raw status (nguyên văn)</th>
-                    <th className="py-2 pr-3">Số lần gặp</th>
-                    <th className="py-2 pr-3">Lý do gần nhất</th>
-                    <th className="py-2 pr-3">Đọc hiện tại</th>
-                    <th className="py-2">Thao tác</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {queueState.page.items.map((row) => (
-                    <tr key={`${row.carrier_code}:${row.raw_status}`}>
-                      <td className="py-2.5 pr-3 font-mono text-xs font-semibold text-slate-900">
-                        {row.carrier_code}
-                      </td>
-                      <td className="py-2.5 pr-3 font-mono text-xs text-slate-900">
-                        {row.raw_status}
-                      </td>
-                      <td className="py-2.5 pr-3 text-xs text-slate-700">{row.seen_count}</td>
-                      <td className="py-2.5 pr-3 font-mono text-xs text-slate-700">
-                        {row.last_reason}
-                      </td>
-                      <td className="py-2.5 pr-3 text-xs">
-                        {row.current.disposition === 'MAPPED' ? (
-                          <span className="font-mono font-medium text-emerald-800">
-                            MAPPED → {row.current.canonical_status} ({row.current.mapping_version})
-                          </span>
-                        ) : (
-                          <span className="font-mono font-medium text-amber-800">
-                            UNMAPPED ({row.current.reason})
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-2.5">
-                        <button
-                          type="button"
-                          onClick={() => addToPublishDraft(row.carrier_code, row.raw_status)}
-                          className="rounded-md border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                        >
-                          Đưa vào bản phát hành
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            {queueState.correlationId ? <CorrelationId value={queueState.correlationId} /> : null}
-          </div>
-        )}
-      </section>
+          <StatCard
+            label="Đã ánh xạ"
+            icon={ListChecks}
+            value={mapped}
+            hint="Trên trang này"
+            tone={mapped ? 'ok' : 'neutral'}
+          />
+          <StatCard
+            label="Chưa ánh xạ"
+            icon={Activity}
+            value={unmapped}
+            hint="Trên trang này"
+            tone={unmapped ? 'warn' : 'neutral'}
+          />
+        </div>
+      )}
 
-      {/* Publish new mapping version */}
-      <section
-        aria-labelledby="trk03-publish-heading"
-        className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs space-y-4"
+      <SectionCard
+        title="Hàng đợi trạng thái hãng chưa ánh xạ"
+        icon={ClipboardList}
+        description="Mã mới xuất hiện nằm trên cùng. Kết quả dựa trên phiên bản đang có hiệu lực."
       >
-        <h2 id="trk03-publish-heading" className="text-base font-semibold text-slate-900">
-          Phát hành phiên bản ánh xạ trạng thái mới (append-only)
-        </h2>
+        <div className="space-y-3">
+          <FilterBar
+            idPrefix="trk03"
+            label="Lọc hàng đợi trạng thái hãng"
+            fields={[
+              {
+                id: 'carrier-filter',
+                kind: 'select',
+                label: 'Lọc hãng vận chuyển',
+                allLabel: 'Tất cả hãng',
+                value: carrierFilter,
+                options: CANONICAL_CARRIERS.map((code) => ({
+                  value: code,
+                  label: CARRIER_LABEL[code],
+                })),
+              },
+            ]}
+            onChange={(_id, value) => changeCarrier(value)}
+            onClear={() => changeCarrier('')}
+            trailing={refreshButton('Làm mới')}
+          />
+          {queueState.kind === 'loading' ? (
+            <LoadingPanel label="Đang tải hàng đợi trạng thái chưa ánh xạ" />
+          ) : queueState.kind === 'error' ? (
+            <EmptyState
+              kind="error"
+              variant="plain"
+              testId="state-error"
+              title="Không thể tải hàng đợi trạng thái chưa ánh xạ"
+              description={queueState.message}
+              details={lookupCode(queueState.correlationId)}
+              action={refreshButton('Thử lại')}
+            />
+          ) : (
+            <>
+              {queueState.page.items.length === 0 ? (
+                <EmptyState
+                  kind={carrierFilter ? 'filtered' : 'all-clear'}
+                  variant="plain"
+                  title="Không có trạng thái hãng cần đối chiếu"
+                  description={carrierFilter ? 'Thử chọn hãng khác hoặc bỏ bộ lọc.' : undefined}
+                />
+              ) : (
+                <>
+                  <p className="text-meta text-(--text-secondary)">Trang {queueState.page.page}</p>
+                  <MappingQueueRows rows={queueState.page.items} onStage={addToPublishDraft} />
+                </>
+              )}
+              <CorrelationId disclosure value={queueState.correlationId} />
+            </>
+          )}
+        </div>
+      </SectionCard>
 
+      <SectionCard
+        title="Phát hành phiên bản ánh xạ trạng thái mới"
+        icon={GitBranch}
+        description="Phiên bản đã phát hành không chỉnh sửa được. Giữ nguyên mã hãng chưa có quy tắc, không tự đoán trạng thái."
+      >
         <form onSubmit={(e) => void handlePublish(e)} className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
               <label
                 htmlFor="trk03-pub-carrier"
-                className="block text-xs font-medium text-slate-700"
+                className="block text-xs font-medium text-(--text-secondary)"
               >
-                Hãng vận chuyển (mã chuẩn)
+                Hãng vận chuyển
               </label>
               <select
                 id="trk03-pub-carrier"
@@ -489,11 +468,11 @@ function TrackingStatusMappingsWorkspace({
                   clearPub('trk03-pub-carrier');
                   setPubCarrier(e.target.value as 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT');
                 }}
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
+                className="modern-input mt-1 w-full rounded-md px-3 py-2 text-sm"
               >
                 {CANONICAL_CARRIERS.map((code) => (
                   <option key={code} value={code}>
-                    {code}
+                    {CARRIER_LABEL[code]}
                   </option>
                 ))}
               </select>
@@ -501,7 +480,7 @@ function TrackingStatusMappingsWorkspace({
             <div>
               <label
                 htmlFor="trk03-pub-version"
-                className="block text-xs font-medium text-slate-700"
+                className="block text-xs font-medium text-(--text-secondary)"
               >
                 Nhãn phiên bản (1–40 ký tự)
               </label>
@@ -514,16 +493,16 @@ function TrackingStatusMappingsWorkspace({
                   clearPub('trk03-pub-version');
                   setPubVersion(e.target.value);
                 }}
-                placeholder="VD: GHN-2026-12-06-v2"
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
+                placeholder="Ví dụ: GHN-2026-12-06-v2"
+                className="modern-input mt-1 w-full rounded-md px-3 py-2 text-sm"
               />
             </div>
             <div>
               <label
                 htmlFor="trk03-pub-source"
-                className="block text-xs font-medium text-slate-700"
+                className="block text-xs font-medium text-(--text-secondary)"
               >
-                Nguồn ánh xạ (source)
+                Nguồn ánh xạ
               </label>
               <input
                 id="trk03-pub-source"
@@ -534,16 +513,16 @@ function TrackingStatusMappingsWorkspace({
                   clearPub('trk03-pub-source');
                   setPubSource(e.target.value);
                 }}
-                placeholder="VD: GHN API Spec v2.4"
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
+                placeholder="Ví dụ: GHN API Spec v2.4"
+                className="modern-input mt-1 w-full rounded-md px-3 py-2 text-sm"
               />
             </div>
             <div>
               <label
                 htmlFor="trk03-pub-evidence"
-                className="block text-xs font-medium text-slate-700"
+                className="block text-xs font-medium text-(--text-secondary)"
               >
-                Tham chiếu bằng chứng (evidence_ref)
+                Tham chiếu bằng chứng
               </label>
               <input
                 id="trk03-pub-evidence"
@@ -554,14 +533,14 @@ function TrackingStatusMappingsWorkspace({
                   clearPub('trk03-pub-evidence');
                   setPubEvidenceRef(e.target.value);
                 }}
-                placeholder="VD: TICKET-TRK-2026-1206"
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
+                placeholder="Ví dụ: Phiếu xác minh của hãng"
+                className="modern-input mt-1 w-full rounded-md px-3 py-2 text-sm"
               />
             </div>
             <div className="sm:col-span-2">
               <label
                 htmlFor="trk03-pub-effective"
-                className="block text-xs font-medium text-slate-700"
+                className="block text-xs font-medium text-(--text-secondary)"
               >
                 Thời điểm hiệu lực (tùy chọn, RFC 3339 — mặc định thời điểm hiện tại)
               </label>
@@ -575,14 +554,14 @@ function TrackingStatusMappingsWorkspace({
                   setPubEffectiveFrom(e.target.value);
                 }}
                 placeholder="2026-12-07T00:00:00Z"
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs text-slate-900"
+                className="modern-input mt-1 w-full rounded-md px-3 py-2 text-sm"
               />
             </div>
           </div>
 
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-slate-800">
+              <span className="text-xs font-semibold text-(--text-primary)">
                 Danh sách cặp ánh xạ ({draftEntries.length})
               </span>
               <button
@@ -594,17 +573,20 @@ function TrackingStatusMappingsWorkspace({
                   ]);
                   setNextRowId((id) => id + 1);
                 }}
-                className="rounded-md border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                className="btn-secondary"
               >
-                Thêm dòng ánh xạ
+                <Plus size={16} aria-hidden="true" /> Thêm dòng ánh xạ
               </button>
             </div>
 
             {draftEntries.map((row, idx) => (
               <div key={row.id} className="grid gap-2 sm:grid-cols-12 items-end">
                 <div className="sm:col-span-5">
-                  <label htmlFor={`trk03-raw-${row.id}`} className="block text-xs text-slate-600">
-                    Raw status #{idx + 1} (giữ nguyên hoa/thường)
+                  <label
+                    htmlFor={`trk03-raw-${row.id}`}
+                    className="block text-xs text-(--text-secondary)"
+                  >
+                    Mã gốc của hãng #{idx + 1} (giữ nguyên hoa/thường)
                   </label>
                   <input
                     id={`trk03-raw-${row.id}`}
@@ -619,12 +601,14 @@ function TrackingStatusMappingsWorkspace({
                         )
                       );
                     }}
-                    placeholder="VD: delivery_fail"
-                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 font-mono text-xs text-slate-900"
+                    className="modern-input mt-1 w-full rounded-md px-3 py-2 text-sm"
                   />
                 </div>
                 <div className="sm:col-span-5">
-                  <label htmlFor={`trk03-canon-${row.id}`} className="block text-xs text-slate-600">
+                  <label
+                    htmlFor={`trk03-canon-${row.id}`}
+                    className="block text-xs text-(--text-secondary)"
+                  >
                     Trạng thái chuẩn #{idx + 1}
                   </label>
                   <select
@@ -645,7 +629,7 @@ function TrackingStatusMappingsWorkspace({
                         )
                       );
                     }}
-                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs text-slate-900"
+                    className="modern-input mt-1 w-full rounded-md px-3 py-2 text-sm"
                   >
                     <option value="">Chọn trạng thái chuẩn</option>
                     {TRACKING_CANONICAL_STATUSES.map((st) => (
@@ -662,21 +646,18 @@ function TrackingStatusMappingsWorkspace({
                     onClick={() =>
                       setDraftEntries((prev) => prev.filter((item) => item.id !== row.id))
                     }
-                    className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+                    className="btn-secondary w-full"
                   >
-                    Xóa
+                    <Trash2 size={16} aria-hidden="true" /> Xóa
                   </button>
                 </div>
               </div>
             ))}
           </div>
 
-          <button
-            type="submit"
-            disabled={publishing}
-            className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
-          >
-            {publishing ? 'Đang phát hành phiên bản...' : 'Phát hành phiên bản ánh xạ'}
+          <button type="submit" disabled={publishing} className="btn-primary">
+            <Send size={16} aria-hidden="true" />{' '}
+            {publishing ? 'Đang phát hành phiên bản…' : 'Phát hành phiên bản ánh xạ'}
           </button>
 
           {publishNotice ? (
@@ -685,122 +666,128 @@ function TrackingStatusMappingsWorkspace({
               role={publishNotice.tone === 'error' ? 'alert' : 'status'}
               className={`rounded-lg border p-3 text-sm space-y-1 ${
                 publishNotice.tone === 'error'
-                  ? 'border-rose-200 bg-rose-50 text-rose-900'
-                  : 'border-emerald-200 bg-emerald-50 text-emerald-950'
+                  ? 'border-(--status-risk-border) bg-(--status-risk-bg) text-(--status-risk-text)'
+                  : 'border-(--status-ok-border) bg-(--status-ok-bg) text-(--status-ok-text)'
               }`}
             >
               <p className="font-medium">{publishNotice.message}</p>
               {publishNotice.correlationId ? (
-                <CorrelationId value={publishNotice.correlationId} />
+                <CorrelationId disclosure value={publishNotice.correlationId} />
               ) : null}
             </div>
           ) : null}
         </form>
-      </section>
+      </SectionCard>
 
-      {/* Live resolve tester */}
-      <section
-        aria-labelledby="trk03-resolve-heading"
-        className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs space-y-4"
+      <SectionCard
+        title="Tra cứu thử ánh xạ theo thời điểm"
+        icon={Search}
+        description="Chỉ tra cứu, không thay đổi phiên bản đang có hiệu lực."
       >
-        <h2 id="trk03-resolve-heading" className="text-base font-semibold text-slate-900">
-          Tra cứu thử ánh xạ theo thời điểm (read-only)
-        </h2>
-        <form
-          onSubmit={(e) => void handleResolve(e)}
-          className="grid gap-3 sm:grid-cols-4 items-end"
-        >
-          <div>
-            <label htmlFor="trk03-res-carrier" className="block text-xs font-medium text-slate-700">
-              Hãng
-            </label>
-            <select
-              id="trk03-res-carrier"
-              value={resCarrier}
-              onChange={(e) =>
-                setResCarrier(e.target.value as 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT')
-              }
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-900"
-            >
-              {CANONICAL_CARRIERS.map((code) => (
-                <option key={code} value={code}>
-                  {code}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label htmlFor="trk03-res-raw" className="block text-xs font-medium text-slate-700">
-              Raw status
-            </label>
-            <input
-              id="trk03-res-raw"
-              type="text"
-              value={resRawStatus}
-              aria-invalid={resInvalid ? true : undefined}
-              aria-describedby={resInvalid ? 'trk03-resolve-error' : undefined}
-              onChange={(e) => {
-                setResInvalid(false);
-                setResRawStatus(e.target.value);
-              }}
-              placeholder="delivery_fail"
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 font-mono text-xs text-slate-900"
-            />
-          </div>
-          <div>
-            <label htmlFor="trk03-res-at" className="block text-xs font-medium text-slate-700">
-              Mốc thời gian (tùy chọn)
-            </label>
-            <input
-              id="trk03-res-at"
-              type="text"
-              value={resAt}
-              onChange={(e) => setResAt(e.target.value)}
-              placeholder="2026-12-06T01:00:00Z"
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 font-mono text-xs text-slate-900"
-            />
-          </div>
-          <button
-            type="submit"
-            disabled={resolving}
-            className="rounded-lg border border-slate-900 bg-white px-4 py-1.5 text-sm font-medium text-slate-900 hover:bg-slate-50 disabled:opacity-50"
+        <div className="space-y-3">
+          <form
+            onSubmit={(e) => void handleResolve(e)}
+            className="grid gap-3 sm:grid-cols-4 items-end"
           >
-            {resolving ? 'Đang tra cứu...' : 'Tra cứu trạng thái'}
-          </button>
-        </form>
+            <div>
+              <label
+                htmlFor="trk03-res-carrier"
+                className="block text-xs font-medium text-(--text-secondary)"
+              >
+                Hãng
+              </label>
+              <select
+                id="trk03-res-carrier"
+                value={resCarrier}
+                onChange={(e) =>
+                  setResCarrier(e.target.value as 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT')
+                }
+                className="modern-input mt-1 w-full rounded-md px-3 py-2 text-sm"
+              >
+                {CANONICAL_CARRIERS.map((code) => (
+                  <option key={code} value={code}>
+                    {CARRIER_LABEL[code]}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label
+                htmlFor="trk03-res-raw"
+                className="block text-xs font-medium text-(--text-secondary)"
+              >
+                Mã gốc của hãng
+              </label>
+              <input
+                id="trk03-res-raw"
+                type="text"
+                value={resRawStatus}
+                aria-invalid={resInvalid ? true : undefined}
+                aria-describedby={resInvalid ? 'trk03-resolve-error' : undefined}
+                onChange={(e) => {
+                  setResInvalid(false);
+                  setResRawStatus(e.target.value);
+                }}
+                className="modern-input mt-1 w-full rounded-md px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="trk03-res-at"
+                className="block text-xs font-medium text-(--text-secondary)"
+              >
+                Mốc thời gian (tùy chọn)
+              </label>
+              <input
+                id="trk03-res-at"
+                type="text"
+                value={resAt}
+                onChange={(e) => setResAt(e.target.value)}
+                placeholder="2026-12-06T01:00:00Z"
+                className="modern-input mt-1 w-full rounded-md px-3 py-2 text-sm"
+              />
+            </div>
+            <button type="submit" disabled={resolving} className="btn-secondary">
+              <Search size={16} aria-hidden="true" />{' '}
+              {resolving ? 'Đang tra cứu…' : 'Tra cứu trạng thái'}
+            </button>
+          </form>
 
-        {resolveResult ? (
-          resolveResult.ok ? (
-            <div
-              role="status"
-              className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-800 space-y-1"
-            >
-              <p className="font-semibold">
-                {resolveResult.data.disposition === 'MAPPED'
-                  ? `MAPPED → ${resolveResult.data.canonical_status} (phiên bản ${resolveResult.data.mapping_version})`
-                  : `UNMAPPED (${resolveResult.data.reason}) — giữ nguyên "${resolveResult.data.raw_status}"`}
-              </p>
-              <p className="font-mono text-slate-600">
-                resolved_at: {resolveResult.data.resolved_at}
-              </p>
-              {resolveResult.correlationId ? (
-                <CorrelationId value={resolveResult.correlationId} />
-              ) : null}
-            </div>
-          ) : (
-            <div
-              id="trk03-resolve-error"
-              role="alert"
-              className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900 space-y-1"
-            >
-              <p>{resolveResult.message}</p>
-              {resolveResult.correlationId ? (
-                <CorrelationId value={resolveResult.correlationId} />
-              ) : null}
-            </div>
-          )
-        ) : null}
-      </section>
+          {resolveResult ? (
+            resolveResult.ok ? (
+              <div
+                role="status"
+                className="rounded-lg border border-(--border-subtle) bg-(--bg-subtle) p-3 text-xs text-(--text-primary) space-y-1"
+              >
+                <MappingResolution value={resolveResult.data} />
+                {resolveResult.data.disposition === 'UNMAPPED' && (
+                  <p className="text-(--text-secondary)">
+                    Giữ nguyên mã hãng:{' '}
+                    <code className="break-all text-(--text-muted)">
+                      {resolveResult.data.raw_status}
+                    </code>
+                  </p>
+                )}
+                <p className="tabular-nums text-(--text-secondary)">
+                  Thời điểm tra cứu: {formatTime(resolveResult.data.resolved_at)}
+                </p>
+                <CorrelationId disclosure value={resolveResult.correlationId} />
+              </div>
+            ) : (
+              <div
+                id="trk03-resolve-error"
+                role="alert"
+                className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900 space-y-1"
+              >
+                <p>{resolveResult.message}</p>
+                {resolveResult.correlationId ? (
+                  <CorrelationId disclosure value={resolveResult.correlationId} />
+                ) : null}
+              </div>
+            )
+          ) : null}
+        </div>
+      </SectionCard>
     </div>
   );
 }
@@ -809,7 +796,9 @@ export function TrackingStatusMappingsPanel() {
   return (
     <SessionScreen
       title="Quản trị ánh xạ trạng thái hãng vận chuyển"
-      intro="Theo dõi hàng đợi trạng thái thô chưa ánh xạ, phát hành phiên bản ánh xạ mới bất biến có nguồn kiểm chứng và tra cứu ánh xạ theo thời điểm."
+      intro="Đối chiếu mã trạng thái của hãng, phát hành quy tắc mới và tra cứu kết quả theo thời điểm."
+      headerIcon={GitBranch}
+      discloseReference
     >
       {(token, onSessionInvalid) => (
         <TrackingStatusMappingsWorkspace token={token} onSessionInvalid={onSessionInvalid} />
