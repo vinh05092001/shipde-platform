@@ -67,9 +67,7 @@ export function PickupCreateForm(props: {
         />
       </label>
       <p data-testid="pickup-create-count">
-        {ids
-          ? `${ids.length} vận đơn`
-          : 'Danh sách vận đơn chưa hợp lệ: cần 1–100 mã vận đơn (UUID).'}
+        {ids ? `${ids.length} vận đơn` : 'Nhập từ 1 đến 100 mã vận đơn hợp lệ.'}
       </p>
       <div className="flex flex-wrap items-end gap-3">
         <label className="space-y-1">

@@ -13,8 +13,11 @@ const ORDER_1 = '00000000-0000-4000-8000-0000000000c1';
 describe('validateRawImportId (FEAT-SRC-02 Slice B5)', () => {
   it('accepts valid UUID and rejects empty or non-UUID values', () => {
     assert.equal(validateRawImportId(RAW_ID), null);
-    assert.ok(validateRawImportId(''));
-    assert.ok(validateRawImportId('not-a-uuid'));
+    assert.equal(validateRawImportId(''), 'Vui lòng nhập mã tệp nguồn. Chưa gửi gì.');
+    assert.equal(
+      validateRawImportId('not-a-uuid'),
+      'Mã tệp nguồn không đúng định dạng. Chưa gửi gì.'
+    );
   });
 });
 

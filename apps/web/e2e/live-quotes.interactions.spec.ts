@@ -440,10 +440,10 @@ test('AC-QTE-02-16: renders normalized fee components, truthful SEPARATE/INCLUDE
   await expect(saverBreakdown).toContainText('Chưa nêu VAT (không tự giả định)');
   await expect(saverBreakdown).not.toContainText('Tạm tính chưa VAT');
 
-  // Expired VTP_ECO (EXCLUDED VAT) shows BR-QTE-03 notice and refreshes only ACCT_2
+  // Expired VTP_ECO (EXCLUDED VAT) shows the refresh-before-creating-shipment notice and refreshes only ACCT_2
   const expiredNotice = page.getByTestId('quote-expired-notice-VTP_ECO');
   await expect(expiredNotice).toBeVisible();
-  await expect(expiredNotice).toContainText('BR-QTE-03');
+  await expect(expiredNotice).toContainText('trước khi tạo vận đơn.');
   await expect(page.getByTestId('quote-breakdown-VTP_ECO')).toContainText('Chưa gồm VAT');
 
   // Unavailable & Unsupported states stay distinct

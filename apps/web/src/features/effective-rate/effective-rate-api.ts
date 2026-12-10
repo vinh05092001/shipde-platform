@@ -93,7 +93,7 @@ export function buildEffectiveRateQuery(form: {
 }): { query: EffectiveRateQuery } | { error: string } {
   const carrierAccountId = form.carrierAccountId.trim();
   if (!isUuid(carrierAccountId)) {
-    return { error: 'Mã tài khoản hãng vận chuyển phải là UUID hợp lệ.' };
+    return { error: 'Nhập đúng mã tài khoản hãng vận chuyển.' };
   }
   const serviceCode = form.serviceCode.trim().toUpperCase();
   if (!SERVICE_CODE_RE.test(serviceCode)) {

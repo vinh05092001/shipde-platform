@@ -17,16 +17,16 @@ import {
 } from './exception-assignment-api';
 
 const STATUS_LABELS: Record<ExceptionAssignmentStatus, string> = {
-  OPEN: 'Mới phát sinh (OPEN)',
-  ASSIGNED: 'Đã nhận / phân công (ASSIGNED)',
-  CONTACTING: 'Đang liên hệ (CONTACTING)',
-  WAITING_CUSTOMER: 'Chờ khách phản hồi (WAITING_CUSTOMER)',
-  REATTEMPT_REQUESTED: 'Đã yêu cầu giao lại (REATTEMPT_REQUESTED)',
-  WAITING_REATTEMPT: 'Chờ giao lại (WAITING_REATTEMPT)',
-  RESCUED: 'Đã cứu thành công (RESCUED)',
-  RETURNING: 'Đang hoàn (RETURNING)',
-  RETURNED: 'Đã hoàn (RETURNED)',
-  UNRESOLVED: 'Không xử lý được (UNRESOLVED)',
+  OPEN: 'Mới phát sinh',
+  ASSIGNED: 'Đã nhận / phân công',
+  CONTACTING: 'Đang liên hệ',
+  WAITING_CUSTOMER: 'Chờ khách phản hồi',
+  REATTEMPT_REQUESTED: 'Đã yêu cầu giao lại',
+  WAITING_REATTEMPT: 'Chờ giao lại',
+  RESCUED: 'Đã cứu thành công',
+  RETURNING: 'Đang hoàn',
+  RETURNED: 'Đã hoàn',
+  UNRESOLVED: 'Không xử lý được',
 };
 
 interface Feedback {
@@ -219,7 +219,7 @@ export function ExceptionAssignmentPanel({
         <div className="grid gap-4 sm:grid-cols-3">
           <div className="space-y-1.5 sm:col-span-2">
             <label htmlFor="assign-user-id" className="block text-sm font-semibold">
-              Mã nhân sự phụ trách (UUID) *
+              Mã nhân sự phụ trách *
             </label>
             <input
               id="assign-user-id"

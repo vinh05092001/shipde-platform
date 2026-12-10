@@ -39,7 +39,7 @@ const REASON_LABELS: Record<ExpectedFeeReason, string> = {
 };
 
 const WEIGHT_BASIS_LABELS = {
-  CARRIER_CHARGED: 'Khối lượng HVC tính cước (ưu tiên theo BR-AUD-04)',
+  CARRIER_CHARGED: 'Ưu tiên khối lượng hãng vận chuyển dùng để tính cước',
   SHOP_DECLARED: 'Khối lượng shop khai báo',
   VOLUMETRIC: 'Khối lượng quy đổi thể tích',
 } as const;
@@ -53,24 +53,24 @@ const RATE_VERSION_STATUS_LABELS: Record<RateVersionStatus, string> = {
 };
 
 const STATUS_LABELS: Record<ShipmentExpectedFee['status'], string> = {
-  CALCULATED: 'Đã tính cước (CALCULATED)',
-  DATA_INCOMPLETE: 'Thiếu dữ liệu (DATA_INCOMPLETE)',
-  NO_RATE: 'Chưa có biểu phí (NO_RATE)',
-  RATE_AMBIGUOUS: 'Biểu phí mơ hồ (RATE_AMBIGUOUS)',
+  CALCULATED: 'Đã tính cước',
+  DATA_INCOMPLETE: 'Thiếu dữ liệu',
+  NO_RATE: 'Chưa có biểu phí',
+  RATE_AMBIGUOUS: 'Chưa xác định được biểu phí',
 };
 
 const ZONE_LABELS: Record<RateZone, string> = {
-  INTRA_PROVINCE: 'Nội tỉnh (INTRA_PROVINCE)',
-  INTRA_REGION: 'Nội miền (INTRA_REGION)',
-  ADJACENT_REGION: 'Cận miền (ADJACENT_REGION)',
-  INTER_REGION: 'Liên miền (INTER_REGION)',
-  SPECIAL: 'Vùng đặc biệt (SPECIAL)',
+  INTRA_PROVINCE: 'Nội tỉnh',
+  INTRA_REGION: 'Nội miền',
+  ADJACENT_REGION: 'Cận miền',
+  INTER_REGION: 'Liên miền',
+  SPECIAL: 'Vùng đặc biệt',
 };
 
 const VAT_ROUNDING_LABELS = {
-  HALF_UP: 'làm tròn gần nhất (HALF_UP)',
-  UP: 'làm tròn lên (UP)',
-  DOWN: 'làm tròn xuống (DOWN)',
+  HALF_UP: 'làm tròn gần nhất',
+  UP: 'làm tròn lên',
+  DOWN: 'làm tròn xuống',
 } as const;
 
 function formatGrams(value: number | null): string {
@@ -89,6 +89,21 @@ function formatEvaluatedAt(iso: string): string {
     }).format(date);
   } catch {
     return iso;
+  }
+}
+
+function componentLabel(code: string): string {
+  switch (code) {
+    case 'BASE_FREIGHT':
+      return 'Cước cơ bản';
+    case 'VAT':
+      return 'Thuế giá trị gia tăng';
+    case 'SURCHARGE':
+      return 'Phụ phí';
+    case 'COD_FEE':
+      return 'Phí thu hộ';
+    default:
+      return 'Thành phần khác';
   }
 }
 
@@ -185,7 +200,7 @@ function ExpectedFeeContent({
   if (state.kind === 'forbidden') {
     return (
       <ForbiddenPanel
-        message="Cần đủ cả hai quyền kiểm toán đối soát (reconciliation:run_review_audit) và xem biểu phí hợp đồng (reconciliation:view_contract_rates)."
+        message="Cần quyền kiểm toán đối soát và quyền xem biểu phí hợp đồng."
         correlationId={state.correlationId}
         links={navLinks}
       />
@@ -262,7 +277,7 @@ function ExpectedFeeContent({
           >
             {fee.authoritative
               ? 'Có hiệu lực pháp lý đối soát (Biểu phí đã duyệt)'
-              : 'Chỉ mang tính tham khảo (Chưa đủ căn cứ kết luận sai phí — BR-RATE-01/02)'}
+              : 'Chỉ mang tính tham khảo: chưa đủ căn cứ kết luận sai phí'}
           </span>
         </div>
 
@@ -305,9 +320,9 @@ function ExpectedFeeContent({
           <p className="mt-1 text-xs text-slate-600">
             Tuyến:{' '}
             {fee.route_type === 'INTRA_PROVINCE'
-              ? 'Nội tỉnh (INTRA_PROVINCE)'
+              ? 'Nội tỉnh'
               : fee.route_type === 'INTER_PROVINCE'
-                ? 'Liên tỉnh (INTER_PROVINCE)'
+                ? 'Liên tỉnh'
                 : 'Chưa xác định'}
           </p>
         </div>
@@ -368,9 +383,7 @@ function ExpectedFeeContent({
           </h2>
           <ul className="mt-2 list-disc pl-5 space-y-1 text-xs">
             {fee.reasons.map((reason) => (
-              <li key={reason}>
-                <span className="font-mono font-semibold">{reason}</span>: {REASON_LABELS[reason]}
-              </li>
+              <li key={reason}>{REASON_LABELS[reason]}</li>
             ))}
           </ul>
         </section>
@@ -382,7 +395,7 @@ function ExpectedFeeContent({
         className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs"
       >
         <h2 id="expected-fee-weight-heading" className="text-base font-semibold text-slate-900">
-          Chi tiết khối lượng tính cước (BR-AUD-04)
+          Chi tiết khối lượng tính cước
         </h2>
         <p className="mt-1 text-xs text-slate-600">
           Căn cứ áp dụng:{' '}
@@ -433,7 +446,7 @@ function ExpectedFeeContent({
             <table className="w-full border-collapse text-left text-sm">
               <thead>
                 <tr className="border-b border-slate-200 text-xs uppercase text-slate-500">
-                  <th className="py-2 pr-3">Mã thành phần</th>
+                  <th className="py-2 pr-3">Thành phần phí</th>
                   <th className="py-2 pr-3">Diễn giải</th>
                   <th className="py-2 text-right">Số tiền</th>
                 </tr>
@@ -442,7 +455,7 @@ function ExpectedFeeContent({
                 {fee.components.map((component, idx) => (
                   <tr key={`${component.code}-${idx}`}>
                     <td className="py-2.5 pr-3 font-mono text-xs font-semibold text-slate-900">
-                      {component.code}
+                      {componentLabel(component.code)}
                     </td>
                     <td className="py-2.5 pr-3 text-xs text-slate-700">
                       {renderComponentDetail(component)}
@@ -460,7 +473,7 @@ function ExpectedFeeContent({
         {fee.uncovered_components.length > 0 ? (
           <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
             <span className="font-semibold text-slate-900">Thành phần chưa bao phủ:</span>{' '}
-            {fee.uncovered_components.join(', ')}
+            {fee.uncovered_components.map(componentLabel).join(', ')}
           </div>
         ) : null}
 

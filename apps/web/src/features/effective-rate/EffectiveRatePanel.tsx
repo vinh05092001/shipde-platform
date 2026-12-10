@@ -139,12 +139,12 @@ function EffectiveRateContent({
         className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs"
       >
         <h2 id="effective-rate-form-heading" className="text-base font-semibold text-slate-900">
-          Kiểm tra phiên bản bảng giá APPROVED đang có hiệu lực
+          Kiểm tra phiên bản bảng giá đã được phê duyệt đang có hiệu lực
         </h2>
         <p className="mt-1 text-xs text-slate-600">
-          Chỉ phiên bản đã phê duyệt (APPROVED) mới được chọn; bản nháp, chờ duyệt và bị từ chối
-          không bao giờ có hiệu lực. Nếu tra cứu theo thời điểm RFC 3339, hệ thống quy đổi sang ngày
-          lịch Việt Nam (UTC+07:00).
+          Chỉ phiên bản đã phê duyệt mới được chọn; bản nháp, chờ duyệt và bị từ chối không bao giờ
+          có hiệu lực. Nếu tra cứu theo thời điểm RFC 3339, hệ thống quy đổi sang ngày lịch Việt Nam
+          (UTC+07:00).
         </p>
 
         <form onSubmit={handleSubmit} className="mt-4 space-y-4" noValidate>
@@ -166,7 +166,7 @@ function EffectiveRateContent({
                   setCarrierAccountId(value);
                   if (errorField === 'eff-rate-account') setErrorField(null);
                 }}
-                placeholder="11111111-1111-4111-8111-111111111111"
+                placeholder="Nhập mã tài khoản hãng"
                 className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
               />
             </div>
@@ -315,14 +315,14 @@ function EffectiveRateContent({
                   }`}
                 >
                   {view.result.coverage === 'COVERED'
-                    ? 'ĐƯỢC PHỦ (COVERED)'
-                    : 'CHƯA PHỦ (UNCOVERED)'}
+                    ? 'Có bảng giá hiệu lực'
+                    : 'Chưa có bảng giá hiệu lực'}
                 </span>
               </div>
               <p className="mt-1 text-xs text-slate-600">
                 Ngày áp dụng (giờ Việt Nam):{' '}
                 <span className="font-mono font-semibold text-slate-900">{view.result.date}</span> ·
-                Cơ sở: <span className="font-mono">{view.result.basis}</span>
+                Tra theo {view.result.basis === 'DATE' ? 'ngày nghiệp vụ' : 'thời điểm Việt Nam'}
               </p>
             </div>
             <CorrelationId value={view.correlationId} />
@@ -331,12 +331,11 @@ function EffectiveRateContent({
           {view.result.coverage === 'COVERED' && view.result.version ? (
             <div className="grid gap-4 sm:grid-cols-3">
               <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4">
-                <p className="text-xs font-medium text-emerald-800">Phiên bản APPROVED áp dụng</p>
+                <p className="text-xs font-medium text-emerald-800">
+                  Phiên bản đã phê duyệt được áp dụng
+                </p>
                 <p className="mt-1 text-xl font-semibold text-emerald-900">
                   v{view.result.version.version}
-                </p>
-                <p className="mt-1 break-all font-mono text-xs text-emerald-800">
-                  {view.result.version.id}
                 </p>
               </div>
               <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
@@ -357,11 +356,11 @@ function EffectiveRateContent({
               role="note"
               className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
             >
-              Khoảng trống hiệu lực (UNCOVERED — BR-RATE-02): chưa có phiên bản bảng giá APPROVED
-              nào phủ ngày <span className="font-mono font-semibold">{view.result.date}</span> cho
-              dịch vụ <span className="font-mono font-semibold">{view.result.service_code}</span>.
-              Mọi kiểm toán cước trên ngày này sẽ ở trạng thái thiếu dữ liệu/tham khảo cho tới khi
-              có phiên bản được phê duyệt.
+              Chưa có phiên bản bảng giá đã được phê duyệt áp dụng cho ngày{' '}
+              <span className="font-mono font-semibold">{view.result.date}</span> cho dịch vụ{' '}
+              <span className="font-mono font-semibold">{view.result.service_code}</span>. Mọi kiểm
+              toán cước trên ngày này sẽ ở trạng thái thiếu dữ liệu/tham khảo cho tới khi có phiên
+              bản được phê duyệt.
             </div>
           )}
         </section>
@@ -374,7 +373,7 @@ export function EffectiveRatePanel() {
   return (
     <SessionScreen
       title="Tra cứu phiên bản bảng giá hiệu lực"
-      intro="Xác định chính xác một phiên bản bảng giá APPROVED không chồng lấn theo ngày nghiệp vụ hoặc thời điểm Việt Nam."
+      intro="Xác định chính xác một phiên bản bảng giá đã được phê duyệt không chồng lấn theo ngày nghiệp vụ hoặc thời điểm Việt Nam."
       navigation={<RatesTabs current="effective" />}
     >
       {(token, onSessionInvalid) => (

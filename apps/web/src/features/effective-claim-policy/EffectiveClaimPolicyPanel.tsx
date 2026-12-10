@@ -178,9 +178,9 @@ function EffectiveClaimPolicyContent({
           Tra cứu phiên bản chính sách khiếu nại ĐÃ DUYỆT đang có hiệu lực
         </h2>
         <p className="mt-1 text-xs text-slate-600">
-          Chỉ phiên bản đã phê duyệt (APPROVED) mới được dùng để tính hạn và chứng từ khiếu nại; bản
-          nháp, chờ duyệt và bị từ chối không bao giờ được áp dụng. Bỏ trống ngày để kiểm tra theo
-          ngày hôm nay giờ Việt Nam (Asia/Ho_Chi_Minh).
+          Chỉ phiên bản đã phê duyệt mới được dùng để tính hạn và chứng từ khiếu nại; bản nháp, chờ
+          duyệt và bị từ chối không bao giờ được áp dụng. Bỏ trống ngày để kiểm tra theo ngày hôm
+          nay giờ Việt Nam (Asia/Ho_Chi_Minh).
         </p>
 
         <form onSubmit={handleSubmit} className="mt-4 space-y-4" noValidate>
@@ -292,11 +292,11 @@ function EffectiveClaimPolicyContent({
         >
           <h2 className="text-base font-semibold">Chưa có chính sách khiếu nại đã duyệt</h2>
           <p>
-            Không tìm thấy phiên bản <strong>APPROVED</strong> cho{' '}
+            Không tìm thấy phiên bản <strong>đã phê duyệt</strong> cho{' '}
             <strong>{CARRIER_LABEL[view.query.carrierCode]}</strong> —{' '}
             <strong>{CATEGORY_LABEL[view.query.claimCategory]}</strong>
             {view.query.on ? ` vào ngày ${formatDate(view.query.on)}` : ' vào ngày hôm nay'}. Bản
-            nháp, bản chờ duyệt và bản bị từ chối không bao giờ được áp dụng (BR-CLM-01).
+            nháp, bản chờ duyệt và bản bị từ chối không bao giờ được áp dụng.
           </p>
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
             <Link
@@ -318,7 +318,7 @@ function EffectiveClaimPolicyContent({
         >
           <h2 className="text-base font-semibold">Xung đột hiệu lực chính sách khiếu nại</h2>
           <p>
-            Phát hiện nhiều hơn một phiên bản <strong>APPROVED</strong> của{' '}
+            Phát hiện nhiều hơn một phiên bản <strong>đã phê duyệt</strong> của{' '}
             <strong>{CARRIER_LABEL[view.query.carrierCode]}</strong> —{' '}
             <strong>{CATEGORY_LABEL[view.query.claimCategory]}</strong> cùng phủ ngày tra cứu. Hệ
             thống không tự chọn thay để tránh sai hạn khiếu nại.
@@ -354,7 +354,7 @@ function EffectiveClaimPolicyContent({
                   {CATEGORY_LABEL[view.policy.claim_category]} (v{view.policy.version})
                 </h2>
                 <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-800">
-                  ĐÃ DUYỆT (APPROVED)
+                  Đã phê duyệt
                 </span>
               </div>
               <p className="mt-1 text-xs text-slate-600">
@@ -428,7 +428,7 @@ export function EffectiveClaimPolicyPanel() {
   return (
     <SessionScreen
       title="Tra cứu chính sách khiếu nại hiệu lực"
-      intro="Xác định chính xác một phiên bản chính sách khiếu nại APPROVED theo hãng vận chuyển, loại khiếu nại và ngày nghiệp vụ Việt Nam."
+      intro="Xác định chính xác một phiên bản chính sách khiếu nại đã phê duyệt theo hãng vận chuyển, loại khiếu nại và ngày nghiệp vụ Việt Nam."
       navigation={<RatesTabs current="effective-claims" />}
     >
       {(token, onSessionInvalid) => (

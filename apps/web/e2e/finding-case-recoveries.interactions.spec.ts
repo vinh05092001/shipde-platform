@@ -81,11 +81,11 @@ test('loads ACCEPTED_UNPAID case, records bank-proven recovery installment into 
   );
 
   await expect(page.getByText('Chưa có đợt thu hồi nào được ghi nhận.')).toBeVisible();
-  await page.getByLabel('Mã dòng sao kê ngân hàng (bank_line_id UUID)').fill(LINE_ID);
+  await page.getByLabel('Mã dòng sao kê ngân hàng').fill(LINE_ID);
   await page.getByLabel('Số tiền thu hồi (VND nguyên dương)').fill('300000');
   await page.getByRole('button', { name: 'Ghi nhận đợt thu hồi' }).click();
 
-  await expect(page.getByRole('status')).toContainText('Trạng thái hồ sơ: RECOVERED_FULL');
+  await expect(page.getByRole('status')).toContainText('Trạng thái hồ sơ: Đã thu hồi toàn bộ');
   await expect(page.getByText(LINE_ID)).toBeVisible();
 
   const axe = await new AxeBuilder({ page }).analyze();
@@ -96,7 +96,11 @@ test('shows safe 403 panel without echoing raw server text', async ({ page }) =>
   allow(page, 403);
   await serve(page, () => failure(403, 'FORBIDDEN'), { match: API_MATCH });
 
-  await expect(page.getByText(/reconciliation:run_review_audit/i)).toBeVisible();
+  await expect(
+    page.getByText('Tài khoản chưa được cấp quyền xem hoặc đối soát hồ sơ chênh lệch.', {
+      exact: true,
+    })
+  ).toBeVisible();
   await expect(page.getByText(SECRET)).toHaveCount(0);
 });
 
@@ -182,7 +186,7 @@ test('a POST snapshot without the exact amount must be settled by scoped GET', a
     { match: API_MATCH }
   );
 
-  await page.getByLabel('Mã dòng sao kê ngân hàng (bank_line_id UUID)').fill(LINE_ID);
+  await page.getByLabel('Mã dòng sao kê ngân hàng').fill(LINE_ID);
   await page.getByLabel('Số tiền thu hồi (VND nguyên dương)').fill('150000');
   await page.getByRole('button', { name: 'Ghi nhận đợt thu hồi' }).click();
 
@@ -213,7 +217,7 @@ test('keeps retry locked until rechecking the original case has succeeded', asyn
 
   const amount = page.getByLabel('Số tiền thu hồi (VND nguyên dương)');
   const submit = page.getByRole('button', { name: 'Ghi nhận đợt thu hồi' });
-  await page.getByLabel('Mã dòng sao kê ngân hàng (bank_line_id UUID)').fill(LINE_ID);
+  await page.getByLabel('Mã dòng sao kê ngân hàng').fill(LINE_ID);
   await amount.fill('150000');
   await submit.click();
 

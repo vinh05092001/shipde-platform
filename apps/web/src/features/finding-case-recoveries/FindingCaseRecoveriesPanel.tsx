@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { CorrelationId, ErrorPanel, ForbiddenPanel } from '@/components/notifications/StatePanels';
 import { SessionScreen, type SessionInvalid } from '@/features/cod-ledger/SessionScreen';
 import { beginLedgerSession, isCurrentSession } from '@/features/cod-ledger/session-end';
-import { formatVnd } from '@/features/finding-cases/case-labels';
+import { CASE_STATE_LABEL, formatVnd } from '@/features/finding-cases/case-labels';
 import {
   type CaseRecoveriesApiResult,
   type FindingCaseRecoveries,
@@ -27,16 +27,16 @@ type LoadState =
 
 function describeRecoveryFailure(kind: string, code: string | null): string {
   if (code === 'CASE_NOT_RECOVERABLE') {
-    return 'Hồ sơ hiện không ở trạng thái chờ thu hồi (ACCEPTED_UNPAID hoặc PARTIALLY_RECOVERED).';
+    return 'Chỉ ghi nhận đợt thu hồi khi hãng đã chấp nhận nhưng chưa trả, hoặc đã thu hồi một phần.';
   }
   if (code === 'ACCEPTED_AMOUNT_MISSING') {
-    return 'Cần ghi nhận số tiền hãng chấp nhận (accepted_vnd > 0) trước khi hạch toán đợt thu hồi.';
+    return 'Cần ghi nhận số tiền dương mà hãng đã chấp nhận trước khi hạch toán đợt thu hồi.';
   }
   if (code === 'RECOVERY_EXCEEDS_ACCEPTED') {
-    return 'Tổng các đợt thu hồi vượt quá số tiền hãng đã chấp nhận (accepted_vnd).';
+    return 'Tổng các đợt thu hồi vượt quá số tiền hãng đã chấp nhận.';
   }
   if (code === 'LINE_NOT_ELIGIBLE') {
-    return 'Dòng sao kê ngân hàng không đủ điều kiện (phải là dòng CREDIT thuộc tệp STAGED, không lỗi, không trùng).';
+    return 'Chọn dòng tiền vào từ tệp sao kê đã nhập, không có lỗi và không bị trùng.';
   }
   if (code === 'LINE_AMOUNT_EXCEEDED') {
     return 'Số tiền vượt quá hạn mức còn lại của dòng sao kê ngân hàng (tính gộp phân bổ và các đợt thu hồi khác).';
@@ -230,7 +230,7 @@ function FindingCaseRecoveriesWorkspace({
     setAmountText('');
     setNotice({
       tone: 'success',
-      message: `${message} Trạng thái hồ sơ: ${result.data.case.status}.`,
+      message: `${message} Trạng thái hồ sơ: ${CASE_STATE_LABEL[result.data.case.status]}.`,
       correlationId: result.correlationId,
     });
   }
@@ -253,7 +253,7 @@ function FindingCaseRecoveriesWorkspace({
   if (state.kind === 'forbidden') {
     return (
       <ForbiddenPanel
-        message="Tài khoản chưa được cấp quyền xem/đối soát hồ sơ chênh lệch (reconciliation:run_review_audit)."
+        message="Tài khoản chưa được cấp quyền xem hoặc đối soát hồ sơ chênh lệch."
         correlationId={state.correlationId}
         links={navLinks}
       />
@@ -306,8 +306,10 @@ function FindingCaseRecoveriesWorkspace({
             {findingCase.finding.tracking_code}
           </span>{' '}
           · Trạng thái hồ sơ:{' '}
-          <span className="font-mono font-semibold text-slate-900">{findingCase.status}</span>. Mỗi
-          đợt thu hồi bắt buộc gắn chứng từ dòng sao kê ngân hàng (BR-BNK-04).
+          <span className="font-semibold text-slate-900">
+            {CASE_STATE_LABEL[findingCase.status]}
+          </span>
+          . Mỗi đợt thu hồi phải gắn với dòng sao kê ngân hàng làm chứng từ.
         </p>
         <div className="flex flex-wrap gap-3 text-sm">
           {navLinks.map((link) => (
@@ -343,9 +345,7 @@ function FindingCaseRecoveriesWorkspace({
           </dd>
         </div>
         <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 shadow-xs">
-          <dt className="text-xs font-medium text-emerald-900">
-            Đã thực nhận (Received · BR-BNK-04)
-          </dt>
+          <dt className="text-xs font-medium text-emerald-900">Đã thực nhận</dt>
           <dd className="mt-1 font-semibold text-emerald-950">
             {findingCase.received_vnd !== null ? formatVnd(findingCase.received_vnd) : '0 ₫'}
           </dd>
@@ -367,9 +367,8 @@ function FindingCaseRecoveriesWorkspace({
         {!canRecord ? (
           <p className="text-sm text-slate-600">
             Hồ sơ đang ở trạng thái{' '}
-            <span className="font-mono font-semibold">{findingCase.status}</span> — chỉ ghi nhận đợt
-            thu hồi mới khi hồ sơ ở trạng thái <span className="font-mono">ACCEPTED_UNPAID</span>{' '}
-            hoặc <span className="font-mono">PARTIALLY_RECOVERED</span>.
+            <span className="font-semibold">{CASE_STATE_LABEL[findingCase.status]}</span>. Chỉ ghi
+            nhận đợt thu hồi mới khi hãng đã chấp nhận nhưng chưa trả, hoặc đã thu hồi một phần.
           </p>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4">
@@ -379,7 +378,7 @@ function FindingCaseRecoveriesWorkspace({
                   htmlFor="cas03-bank-line-id"
                   className="block text-xs font-medium text-slate-700"
                 >
-                  Mã dòng sao kê ngân hàng (bank_line_id UUID)
+                  Mã dòng sao kê ngân hàng
                 </label>
                 <input
                   id="cas03-bank-line-id"
@@ -466,7 +465,7 @@ function FindingCaseRecoveriesWorkspace({
             <table className="w-full border-collapse text-left text-sm">
               <thead>
                 <tr className="border-b border-slate-200 text-xs uppercase text-slate-500">
-                  <th className="py-2 pr-3">Dòng sao kê (UUID)</th>
+                  <th className="py-2 pr-3">Dòng sao kê</th>
                   <th className="py-2 pr-3">Số tiền thu hồi</th>
                   <th className="py-2 pr-3">Ngày tiền về (sao kê)</th>
                   <th className="py-2">Thời điểm ghi nhận</th>
@@ -475,8 +474,14 @@ function FindingCaseRecoveriesWorkspace({
               <tbody className="divide-y divide-slate-100">
                 {recoveries.map((rec) => (
                   <tr key={rec.id}>
-                    <td className="py-2.5 pr-3 font-mono text-xs text-slate-900">
-                      {rec.bank_line_id}
+                    <td className="py-2.5 pr-3">
+                      <span className="block">Dòng sao kê ngân hàng</span>
+                      <span
+                        className="block truncate font-mono text-xs text-(--text-secondary)"
+                        title={rec.bank_line_id}
+                      >
+                        {rec.bank_line_id}
+                      </span>
                     </td>
                     <td className="py-2.5 pr-3 font-semibold text-slate-900">
                       {formatVnd(rec.amount_vnd)}
