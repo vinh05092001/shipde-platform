@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { SourceOrder } from '@shipde/contracts';
 import { OrderDraftEntry } from '@/features/shipment-drafts/OrderDraftEntry';
 import {
@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { SectionCard } from '@/components/ui/SectionCard';
+import { StatCard } from '@/components/ui/StatCard';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { StatusBadge, shipmentStatusTone } from '@/components/ui/StatusBadge';
 import { SHIPMENT_STATUS_LABEL } from '@/features/exceptions/labels';
@@ -92,7 +93,9 @@ export function SourceOrderDetail({
   warehouse?: WarehouseOption | null;
   onAnother?: () => void;
 }) {
+  const paymentTitle = useId();
   const parcel = order.parcels[0];
+  const cod = formatVnd(order.expected_cod_vnd);
   const address = [
     order.address.line1,
     order.address.ward,
@@ -215,21 +218,35 @@ export function SourceOrderDetail({
             </dl>
           )}
         </SectionCard>
-        <SectionCard
-          title="Thanh toán"
-          icon={Banknote}
-          description="Khoản thu hộ và trách nhiệm trả phí."
-        >
-          <dl>
-            <Row label="Thu hộ COD">
-              <strong>{formatVnd(order.expected_cod_vnd)}</strong>
-            </Row>
-            {parcel && <Row label="Giá trị khai báo">{formatVnd(parcel.declared_value_vnd)}</Row>}
-            <Row label="Bên trả phí">
-              {order.fee_payer ? FEE_PAYER_LABELS[order.fee_payer] : 'Chưa ghi nhận'}
-            </Row>
-          </dl>
-        </SectionCard>
+        <section aria-labelledby={paymentTitle} className="grid min-w-0 gap-3">
+          <div>
+            <h2 className="font-semibold" id={paymentTitle}>
+              Thanh toán
+            </h2>
+            <p className="text-meta text-(--text-secondary)">Khoản thu hộ và trách nhiệm trả phí.</p>
+          </div>
+          <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+            <StatCard
+              label="Thu hộ COD"
+              value={cod}
+              valueText={cod}
+              tone={(order.expected_cod_vnd ?? 0) > 0 ? 'info' : 'neutral'}
+              icon={Banknote}
+            />
+            {parcel && (
+              <StatCard
+                label="Giá trị khai báo"
+                value={formatVnd(parcel.declared_value_vnd)}
+                valueText={formatVnd(parcel.declared_value_vnd)}
+                tone={(parcel.declared_value_vnd ?? 0) > 0 ? 'brand' : 'neutral'}
+                icon={ReceiptText}
+              />
+            )}
+          </div>
+          <SectionCard title="Bên trả phí" headingLevel={3}>
+            {order.fee_payer ? FEE_PAYER_LABELS[order.fee_payer] : 'Chưa ghi nhận'}
+          </SectionCard>
+        </section>
       </div>
       <SectionCard
         title="Lịch sử đơn hàng"

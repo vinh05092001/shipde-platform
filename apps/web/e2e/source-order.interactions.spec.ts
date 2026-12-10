@@ -17,8 +17,12 @@ import {
 registerOrderHarness();
 test('AC-SRC-01-11: an operator saves the form once and the order opens', async ({ page }) => {
   await mount(page);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Tạo đơn');
   const posts = await stubCreate(page, created);
   const form = await fillOrder(page);
+  await expect(form.getByRole('heading', { name: '1 · Người nhận' })).toBeVisible();
+  await expect(form.getByRole('heading', { name: '2 · Kiện hàng' })).toBeVisible();
+  await expect(form.getByRole('heading', { name: '3 · COD' })).toBeVisible();
   await expect(page.getByTestId('order-summary')).toHaveText(
     'DH-1001 · 2 mặt hàng · COD 450.000 ₫'
   );
@@ -55,7 +59,10 @@ test('AC-SRC-01-11: an operator saves the form once and the order opens', async 
   const detail = page.getByTestId('source-order-detail');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Chi tiết đơn hàng');
   await expect(detail.locator('header').getByRole('button', { name: 'Tạo vận đơn' })).toBeVisible();
-  await expect(detail.getByRole('region', { name: 'Thanh toán' })).toContainText('450.000');
+  const payment = detail.getByRole('region', { name: 'Thanh toán' });
+  await expect(payment).toContainText('450.000');
+  await expect(payment.getByRole('group', { name: 'Thu hộ COD: 450.000 ₫' })).toBeVisible();
+  await expect(payment.getByRole('group', { name: 'Giá trị khai báo: 450.000 ₫' })).toBeVisible();
   expect(
     await new AxeBuilder({ page }).include('[data-testid="source-order-detail"]').analyze()
   ).toMatchObject({ violations: [] });
@@ -207,11 +214,14 @@ test('AC-SRC-01-12: API field errors mark their inputs and every value stays', a
   const form = await fillOrder(page);
   await form.getByRole('button', { name: 'Lưu đơn' }).click();
   const feedback = page.getByTestId('order-submit-feedback');
-  await expect(feedback).toContainText('API từ chối 4 trường');
-  await expect(feedback).toContainText('corr-400');
-  await expect(feedback).toContainText('recipient.extra');
+  await expect(feedback).toContainText('Có 4 trường chưa hợp lệ');
+  await expect(feedback).toContainText('Thông tin bổ sung: Giá trị không hợp lệ.');
+  await expect(feedback).not.toContainText('recipient.extra');
+  await expect(feedback.getByText('corr-400', { exact: true })).toBeHidden();
   await expect(form.getByLabel('Số điện thoại')).toHaveAttribute('aria-invalid', 'true');
   await expect(form.getByLabel('Số điện thoại')).toBeFocused();
+  await feedback.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(feedback.getByText('corr-400', { exact: true })).toBeVisible();
   await expect(form.getByLabel('Số lượng').nth(1)).toHaveAttribute('aria-invalid', 'true');
   await expect(form).toContainText('Nhập đủ dài, rộng, cao hoặc bỏ trống cả ba');
   await expect(form).toContainText('bắt đầu bằng 0 hoặc +84');
@@ -285,7 +295,8 @@ test('scope, permission, session and key conflicts each say what to do', async (
   await expect(form.getByLabel('Kho gửi')).toHaveAttribute('aria-invalid', 'true');
   await expect(feedback).toContainText('ngoài phạm vi');
   await save.click();
-  await expect(feedback).toContainText('order:view_create');
+  await expect(feedback).toContainText('Bạn cần quyền tạo đơn hàng.');
+  await expect(feedback).not.toContainText('order:view_create');
   await save.click();
   await expect(feedback).toContainText('Phiên đăng nhập đã hết hạn');
   const popup = page.waitForEvent('popup');
@@ -324,12 +335,23 @@ test('warehouse loading: forbidden, failure with retry, and empty scope', async 
   ];
   await page.route('**/api/v1/warehouses**', (route) => route.fulfill(replies.shift()!));
   await mount(page);
-  await expect(page.getByTestId('order-forbidden')).toContainText('w403');
+  const forbidden = page.getByTestId('order-forbidden');
+  await expect(forbidden.getByText('w403', { exact: true })).toBeHidden();
+  await forbidden.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(forbidden.getByText('w403', { exact: true })).toBeVisible();
+  await expect(forbidden).toContainText('w403');
   await expect(page.getByRole('button', { name: 'Thử lại' })).toHaveCount(0);
   await mount(page);
-  await expect(page.getByTestId('order-load-error')).toContainText('w500');
+  const failure = page.getByTestId('order-load-error');
+  await expect(failure.getByText('w500', { exact: true })).toBeHidden();
+  await failure.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(failure.getByText('w500', { exact: true })).toBeVisible();
+  await expect(failure).toContainText('w500');
   await page.getByRole('button', { name: 'Thử lại' }).click();
   await expect(page.getByTestId('no-warehouse')).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Chưa có kho gửi đang hoạt động.' })
+  ).toBeVisible();
   await expect(page.getByRole('form')).toHaveCount(0);
   await page.getByRole('link', { name: 'Quản lý kho' }).click();
   await expect(page).toHaveURL(`${ORIGIN}/settings/warehouses`);
@@ -449,8 +471,14 @@ test('failures keep a lookup id: header on a non-JSON reply, request id without 
   const form = await fillOrder(page);
   const feedback = page.getByTestId('order-submit-feedback');
   await form.getByRole('button', { name: 'Lưu đơn' }).click();
+  await expect(feedback.getByText('hdr-502', { exact: true })).toBeHidden();
+  await feedback.getByText('Chi tiết kỹ thuật', { exact: true }).click();
   await expect(feedback).toContainText('Mã tra cứu: hdr-502');
+  await expect(feedback.getByText('hdr-502', { exact: true })).toBeVisible();
   await form.getByRole('button', { name: 'Lưu đơn' }).click();
-  await expect(feedback).toContainText(`Mã yêu cầu: ${posts[1].key}`);
   await expect(feedback).toContainText('Chưa nhận được phản hồi');
+  await expect(feedback.getByText(posts[1].key, { exact: true })).toBeHidden();
+  await feedback.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(feedback).toContainText(`Mã yêu cầu: ${posts[1].key}`);
+  await expect(feedback.getByText(posts[1].key, { exact: true })).toBeVisible();
 });

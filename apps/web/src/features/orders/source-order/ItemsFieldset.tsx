@@ -14,8 +14,8 @@ export function ItemsFieldset({ items, errors, onChange }: Props) {
   const update = (index: number, patch: Partial<ItemDraft>) =>
     onChange(items.map((item, i) => (i === index ? { ...item, ...patch } : item)));
   return (
-    <fieldset className="border-t border-[var(--border-subtle)] py-5">
-      <legend className="float-left w-full pb-3 text-sm font-semibold text-[var(--text-primary)]">
+    <fieldset className="min-w-0 pb-4">
+      <legend className="float-left w-full pb-3 text-sm font-semibold text-(--text-primary)">
         Mặt hàng
       </legend>
       <ol className="clear-both flex flex-col gap-3">
@@ -61,7 +61,7 @@ export function ItemsFieldset({ items, errors, onChange }: Props) {
         ))}
       </ol>
       {errors.items && (
-        <p className="pt-2 text-xs text-[var(--status-risk-text)]">{errors.items}</p>
+        <p className="pt-2 text-xs text-(--status-risk-text)">{errors.items}</p>
       )}
       <button
         type="button"

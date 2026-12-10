@@ -231,3 +231,7 @@ git diff --check origin/main...HEAD
 ## Residual limitations
 
 Only one parcel per order until A4. An edit can race the first shipment draft of the same order (D26). The A2 list has no total count, no prefix code search and no caller-chosen sort; a name stored in another Unicode form than NFC may not match the name filter. The B form offers no branch picker or insurance and no quote hand-off (D16, D17, D20); the warehouse picker reads at most 100 active warehouses. A draft survives an expired session only while its tab stays open; recovery after the tab is closed waits for an order entry in the FEAT-COM-08 registry (D23). The leave warning does not cover the browser Back button inside the app. `order_items` is merchant-scoped in every query but not yet under the orders RLS policy.
+
+## Follow-up: order form and detail presentation (2026-12-10)
+- Manual creation uses the shared page header and section cards; warehouse states put lookup references behind a disclosure.
+- The detail uses semantic payment tiles; request data, permissions, focus and form behavior stay unchanged.

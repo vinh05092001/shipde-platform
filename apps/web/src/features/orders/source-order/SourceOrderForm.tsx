@@ -2,6 +2,8 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import type { SourceOrder } from '@shipde/contracts';
+import { Banknote, Package, Save, UserRound } from 'lucide-react';
+import { SectionCard } from '@/components/ui/SectionCard';
 import {
   createSourceOrder,
   newRequestId,
@@ -182,11 +184,11 @@ export function SourceOrderForm({ warehouses, preferredWarehouseId, onCreated }:
       noValidate
       onSubmit={submit}
       aria-label="Tạo đơn nguồn thủ công"
-      className="modern-card max-w-4xl p-4 sm:p-6"
+      className="grid min-w-0 max-w-4xl gap-4"
     >
       {/* Locked while saving, so returned field errors always describe the inputs that were sent. */}
-      <fieldset disabled={saving} className="m-0 min-w-0 border-0 p-0">
-        <Section title="1 · Người nhận">
+      <fieldset disabled={saving} className="m-0 min-w-0 space-y-4 border-0 p-0">
+        <Section title="1 · Người nhận" icon={UserRound}>
           {text({
             path: 'source_order_code',
             label: 'Mã đơn nguồn',
@@ -220,52 +222,54 @@ export function SourceOrderForm({ warehouses, preferredWarehouseId, onCreated }:
                 tabIndex={-1}
                 data-focus-error
                 role="alert"
-                className="mt-2 text-sm text-[var(--status-risk-text)]"
+                className="mt-2 text-sm text-(--status-risk-text)"
               >
                 {errors['address.canonical']}
               </p>
             )}
           </div>
         </Section>
-        <Section title="2 · Kiện hàng">
+        <Section title="2 · Kiện hàng" icon={Package}>
           {PARCEL.map(text)}
           <p
             id={DIMS_MESSAGE_ID}
-            className={`text-xs sm:col-span-2 ${errors['parcels[0]'] ? 'text-[var(--status-risk-text)]' : 'text-[var(--text-muted)]'}`}
+            className={`text-xs sm:col-span-2 ${errors['parcels[0]'] ? 'text-(--status-risk-text)' : 'text-(--text-muted)'}`}
           >
             {errors['parcels[0]'] ?? null}
           </p>
         </Section>
-        <ItemsFieldset
-          items={items}
-          errors={errors}
-          onChange={(next) => {
-            // Line numbers shift on add or remove, so item errors no longer point at the right row.
-            if (next.length !== items.length)
-              setErrors((current) =>
-                Object.fromEntries(Object.entries(current).filter(([k]) => !k.startsWith('items')))
-              );
-            setItems(next);
-          }}
-        />
-        <label className="flex items-start gap-2 pb-2 text-sm">
-          <input
-            type="checkbox"
-            checked={value('prohibited_goods_acknowledged') === 'true'}
-            aria-invalid={!!errors.prohibited_goods_acknowledged}
-            aria-describedby={errors.prohibited_goods_acknowledged ? 'goods-error' : undefined}
-            onChange={(event) =>
-              set('prohibited_goods_acknowledged')(event.target.checked ? 'true' : '')
-            }
+        <SectionCard>
+          <ItemsFieldset
+            items={items}
+            errors={errors}
+            onChange={(next) => {
+              // Line numbers shift on add or remove, so item errors no longer point at the right row.
+              if (next.length !== items.length)
+                setErrors((current) =>
+                  Object.fromEntries(Object.entries(current).filter(([k]) => !k.startsWith('items')))
+                );
+              setItems(next);
+            }}
           />
-          Tôi xác nhận hàng gửi không thuộc danh mục hàng cấm.
-        </label>
-        {errors.prohibited_goods_acknowledged && (
-          <p id="goods-error" className="pb-3 text-sm text-(--status-risk-text)">
-            {errors.prohibited_goods_acknowledged}
-          </p>
-        )}
-        <Section title="3 · COD">
+          <label className="flex items-start gap-2 pb-2 text-sm">
+            <input
+              type="checkbox"
+              checked={value('prohibited_goods_acknowledged') === 'true'}
+              aria-invalid={!!errors.prohibited_goods_acknowledged}
+              aria-describedby={errors.prohibited_goods_acknowledged ? 'goods-error' : undefined}
+              onChange={(event) =>
+                set('prohibited_goods_acknowledged')(event.target.checked ? 'true' : '')
+              }
+            />
+            Tôi xác nhận hàng gửi không thuộc danh mục hàng cấm.
+          </label>
+          {errors.prohibited_goods_acknowledged && (
+            <p id="goods-error" className="pb-3 text-sm text-(--status-risk-text)">
+              {errors.prohibited_goods_acknowledged}
+            </p>
+          )}
+        </SectionCard>
+        <Section title="3 · COD" icon={Banknote}>
           {text(COD)}
           {select('fee_payer', 'Bên trả phí', Object.entries(FEE_PAYER_LABELS), 'Chọn bên trả phí')}
           <Field className="sm:col-span-2" path="note" label="Ghi chú" error={errors.note}>
@@ -281,11 +285,10 @@ export function SourceOrderForm({ warehouses, preferredWarehouseId, onCreated }:
           </Field>
         </Section>
       </fieldset>
-      <div className="border-t border-[var(--border-subtle)] pt-5 flex flex-col gap-3">
-        <SubmitFeedback failure={failure} errors={errors} />
+      <SubmitFeedback failure={failure} errors={errors} />
+      <SectionCard title="4 · Gửi" icon={Save}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
-            <h2 className="font-semibold">4 · Gửi</h2>
             <p data-testid="order-summary" className="break-words text-sm text-(--text-secondary)">
               {value('source_order_code') || 'Đơn mới'} · {itemCount} mặt hàng · COD{' '}
               {cod === null ? '—' : formatVnd(cod)}
@@ -300,7 +303,7 @@ export function SourceOrderForm({ warehouses, preferredWarehouseId, onCreated }:
             {saving ? 'Đang lưu…' : 'Lưu đơn'}
           </button>
         </div>
-      </div>
+      </SectionCard>
       <Sheet open={!!leave.destination} title="Đơn chưa được lưu" onOpenChange={leave.stay}>
         <div className="space-y-4 p-4">
           <p>Rời trang sẽ mất nội dung đơn đã nhập.</p>

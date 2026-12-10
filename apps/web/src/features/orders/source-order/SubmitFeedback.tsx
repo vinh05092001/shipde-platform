@@ -15,7 +15,7 @@ function headline(failure: OrderRequestError | null, count: number): string {
   if (failure.code === 'SCOPE_FORBIDDEN')
     return 'Kho gửi nằm ngoài phạm vi của bạn. Chọn kho khác. Đơn chưa được lưu.';
   if (failure.status === 403)
-    return 'Bạn cần quyền order:view_create để tạo đơn. Liên hệ chủ shop. Đơn chưa được lưu.';
+    return 'Bạn cần quyền tạo đơn hàng. Liên hệ chủ shop. Đơn chưa được lưu.';
   if (failure.code === 'DUPLICATE_ORDER_CODE')
     return 'Mã đơn nguồn đã được dùng. Đơn chưa được lưu.';
   if (failure.code === 'IDEMPOTENCY_CONFLICT')
@@ -23,7 +23,7 @@ function headline(failure: OrderRequestError | null, count: number): string {
   if (failure.status >= 500)
     return 'Hệ thống đang gặp sự cố nên chưa rõ đơn đã lưu hay chưa. Bấm Lưu đơn để thử lại với cùng khóa.';
   if (count > 0)
-    return `API từ chối ${count} trường. Sửa các trường được đánh dấu; thông tin đã nhập được giữ nguyên.`;
+    return `Có ${count} trường chưa hợp lệ. Sửa các trường được đánh dấu; thông tin đã nhập được giữ nguyên.`;
   return 'Đơn chưa được lưu. Kiểm tra lại thông tin rồi thử lại.';
 }
 
@@ -52,14 +52,14 @@ export function SubmitFeedback({
     <div
       role="alert"
       data-testid="order-submit-feedback"
-      className="border border-[var(--status-risk-border)] bg-[var(--status-risk-bg)] text-[var(--status-risk-text)] rounded-md p-3 text-sm flex flex-col gap-1"
+      className="flex flex-col gap-1 rounded-md border border-(--status-risk-border) bg-(--status-risk-bg) p-3 text-sm text-(--status-risk-text)"
     >
       <p>{headline(failure, keys.length)}</p>
       {unbound.length > 0 && (
         <ul className="list-disc pl-5">
           {unbound.map((key) => (
             <li key={key}>
-              <span className="font-mono">{key}</span>: {errors[key]}
+              Thông tin bổ sung: {errors[key]}
             </li>
           ))}
         </ul>
@@ -70,7 +70,12 @@ export function SubmitFeedback({
           Mở trang đăng nhập ở tab mới
         </a>
       )}
-      {failure && <LookupId failure={failure} />}
+      {failure && (failure.correlationId || failure.requestId) && (
+        <details key={failure.correlationId ?? failure.requestId} className="text-(--text-muted)">
+          <summary className="cursor-pointer">Chi tiết kỹ thuật</summary>
+          <LookupId failure={failure} />
+        </details>
+      )}
     </div>
   );
 }

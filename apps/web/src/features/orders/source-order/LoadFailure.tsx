@@ -1,4 +1,5 @@
 import React from 'react';
+import { EmptyState } from '@/components/ui/EmptyState';
 import type { OrderRequestError } from './api';
 import { LookupId } from './SubmitFeedback';
 
@@ -8,10 +9,11 @@ interface Props {
   permission: string;
   notFound: string;
   onRetry: () => void;
+  design?: 'empty-state';
 }
 
 /** Forbidden, not-found and failed reads each say what happened and what to do next. */
-export function LoadFailure({ failure, permission, notFound, onRetry }: Props) {
+export function LoadFailure({ failure, permission, notFound, onRetry, design }: Props) {
   const forbidden = failure.status === 403;
   const message = forbidden
     ? `Bạn cần quyền ${permission}. Liên hệ chủ shop để được cấp quyền.`
@@ -20,6 +22,30 @@ export function LoadFailure({ failure, permission, notFound, onRetry }: Props) {
       : failure.status === 404
         ? notFound
         : 'Không tải được dữ liệu. Chưa có gì thay đổi; bấm Thử lại.';
+  if (design === 'empty-state') {
+    return (
+      <div
+        role={forbidden ? 'alert' : undefined}
+        data-testid={forbidden ? 'order-forbidden' : 'order-load-error'}
+        className="max-w-4xl"
+      >
+        <EmptyState
+          kind={forbidden ? 'forbidden' : 'error'}
+          title={message}
+          action={
+            !forbidden && failure.status !== 401 && (
+              <button type="button" className="btn-secondary" onClick={onRetry}>
+                Thử lại
+              </button>
+            )
+          }
+          details={
+            (failure.correlationId || failure.requestId) && <LookupId failure={failure} />
+          }
+        />
+      </div>
+    );
+  }
   return (
     <div
       role="alert"
