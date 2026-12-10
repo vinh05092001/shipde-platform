@@ -94,9 +94,14 @@ it('resolves section indexes using only destinations permitted by the shell', ()
   ) => sectionDestination(section, getNavigation(permissions));
   assert.equal(destination('orders', 'order:view_create'), '/orders/new');
   assert.equal(destination('orders', 'order:view'), '/orders');
-  assert.equal(destination('shipments', 'order:view'), '/orders');
+  // No shipment list read exists: the shipment section never opens the order list (10/12).
+  assert.equal(destination('shipments', 'order:view'), undefined);
   assert.equal(destination('shipments', 'shipment:print_handover'), '/shipments/labels');
-  assert.equal(destination('shipments', 'shipment:track_exceptions'), undefined);
+  assert.equal(destination('shipments', 'shipment:track_exceptions'), '/tracking');
+  assert.equal(
+    destination('shipments', 'order:view', 'shipment:print_handover', 'shipment:track_exceptions'),
+    '/tracking'
+  );
   assert.equal(destination('returns', 'shipment:receive_return'), '/returns/expected');
   assert.equal(
     destination('reconciliation', 'reconciliation:run_review_audit'),

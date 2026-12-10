@@ -381,9 +381,9 @@ export function runPreservationSmokeTests(customPageSource?: string): {
   // 4. Shipment & Tracking Surface (UI Table + Timeline Modal + Master Data + Viewport + Roles + Modal Opener)
   // --------------------------------------------------------------------------
   try {
-    // 09/12: the sample shipment list and tracking modal were removed; the shipments tab opens the
-    // real source-order list at /orders.
-    const reachResult = verifyRedirectedSurface(shellSpec, 'shipments', '/orders', [
+    // 09/12: the sample shipment list and tracking modal were removed. 10/12: the shipments tab
+    // opens the shipment section index (/shipments), which opens the real waybill lookup.
+    const reachResult = verifyRedirectedSurface(shellSpec, 'shipments', '/shipments', [
       'OPS_CSKH',
       'ACCOUNTANT',
       'WAREHOUSE',
@@ -403,12 +403,12 @@ export function runPreservationSmokeTests(customPageSource?: string): {
 
     recordSmoke(
       'SMOKE-SHP-01',
-      'Danh sách đơn hàng thật (/orders + Role Reachability + dữ liệu lõi vận đơn)',
+      'Mục vận đơn thật (/shipments + Role Reachability + dữ liệu lõi vận đơn)',
       'Shipments',
       'DEMO_MOCK',
       Boolean(shipmentSurfaceValid),
       shipmentSurfaceValid
-        ? `Tab 'shipments' mở màn hình thật /orders (vai trò: ${reachResult.mappedRoles.join(', ')}), dữ liệu lõi ${MASTER_SHIPMENTS.length} vận đơn cho bộ máy nghiệp vụ`
+        ? `Tab 'shipments' mở màn hình thật /shipments (vai trò: ${reachResult.mappedRoles.join(', ')}), dữ liệu lõi ${MASTER_SHIPMENTS.length} vận đơn cho bộ máy nghiệp vụ`
         : `Lỗi: ${reachResult.reason || 'Thiếu dữ liệu lõi vận đơn'}`
     );
   } catch (err: any) {

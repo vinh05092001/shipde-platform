@@ -303,8 +303,8 @@ export function CarrierSwitchPanel({
           Vận đơn không tồn tại hoặc nằm ngoài phạm vi kho/chi nhánh bạn được cấp quyền.
         </p>
         <CorrelationId value={data.correlationId} />
-        <Link href="/?view=shipments" className="btn-secondary">
-          Về danh sách vận đơn
+        <Link href="/shipments" className="btn-secondary">
+          Về tra cứu vận đơn
         </Link>
       </section>
     );
@@ -328,7 +328,7 @@ export function CarrierSwitchPanel({
       <ForbiddenPanel
         message="Vai trò của bạn chưa được cấp quyền kiểm tra hoặc đổi hãng vận chuyển."
         correlationId={failure.correlationId}
-        links={[{ href: '/?view=shipments', label: 'Về danh sách vận đơn' }]}
+        links={[{ href: '/shipments', label: 'Về tra cứu vận đơn' }]}
       />
     );
   }

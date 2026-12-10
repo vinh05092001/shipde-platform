@@ -116,8 +116,9 @@ const targets: NavTarget[] = [
   },
   {
     id: 'shipments',
-    label: 'Quản lý vận đơn',
-    // SCR-ORD-01: the real source-order list (GET /api/v1/orders needs order:view).
+    // SCR-ORD-01: the real source-order list (GET /api/v1/orders needs order:view). Named for what
+    // it lists: no shipment list read exists yet, so it is not offered as a shipment list (10/12).
+    label: 'Danh sách đơn hàng',
     href: '/orders',
     group: 'Đơn hàng',
     icon: Package,
@@ -751,7 +752,9 @@ export type SectionIndex = 'orders' | 'shipments' | 'returns' | 'reconciliation'
 export function sectionDestination(section: SectionIndex, permitted: readonly NavTarget[]) {
   const preferred = {
     orders: ['shipments', 'source-order-new'],
-    shipments: ['shipments', 'shipment-labels'],
+    // No shipment list read exists (FEAT-COM-01, 10/12): the shipment section opens the real
+    // waybill lookup, then label printing, and never the order list.
+    shipments: ['waybill-tracking', 'shipment-labels'],
     returns: ['expected-returns', 'returns'],
     reconciliation: ['cod-dashboard', 'reconciliation'],
   };
