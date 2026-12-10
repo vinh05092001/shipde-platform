@@ -52,6 +52,7 @@ async function suspendHoaAndMinh(page: Page) {
 test('without iam:manage_users there is no selection and no bulk bar', async ({ page }) => {
   h.roles = roles(['iam:view_users']);
   await start(page, script);
+  await page.getByTestId(`row-actions-${HOA}`).click();
   await expect(page.getByTestId(`mfa-reset-btn-${HOA}`)).toBeVisible();
   await expect(page.getByTestId('bulk-bar')).toHaveCount(0);
   await expect(page.getByTestId(`bulk-select-${HOA}`)).toHaveCount(0);
@@ -71,7 +72,7 @@ test('select, confirm and suspend once; a partial failure retries only the faile
   await start(page, script);
   const count = page.getByTestId('bulk-count');
   await expect(count).toContainText('0');
-  await expect(page.getByTestId('bulk-deactivate')).toBeDisabled();
+  await expect(page.getByTestId('bulk-bar')).toHaveCount(0);
   await page.getByTestId('bulk-select-all').check();
   await expect(count).toContainText('3');
   await page.getByRole('button', { name: 'Bỏ chọn' }).click();

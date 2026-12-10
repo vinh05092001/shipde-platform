@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
-import { id, pageFor, reply } from './branch-list-fixtures';
+import { branch, id, pageFor, reply } from './branch-list-fixtures';
+import { addLocationStyles } from './location-list-layout';
 import { branchListHarness } from './branch-list-harness';
 
 const h = branchListHarness();
@@ -39,8 +40,23 @@ test('applies, saves and removes a personal branch view with ordered fields', as
   const columns = page.getByRole('table').getByRole('columnheader');
   const dataColumns = columns.filter({ hasNotText: /^(Chọn|Thao tác)$/ });
   await expect(dataColumns).toHaveText(['Mã chi nhánh', 'Tên chi nhánh']);
+  await addLocationStyles(page);
+  const fixture = branch(1);
+  const row = page.getByTestId(`branch-item-${fixture.id}`);
+  const values = row
+    .locator('td:not(:has(input[type="checkbox"], button))')
+    .locator(':scope > :not([aria-hidden="true"])');
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(row).toHaveCSS('display', width === 390 ? 'grid' : 'table-row');
+    await expect(values).toHaveText([fixture.code, fixture.name]);
+    await expect(row).not.toContainText(fixture.phone);
+    await expect(row).not.toContainText(fixture.address);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByRole('checkbox', { name: 'Tên chi nhánh' }).uncheck();
   await expect(dataColumns).toHaveText(['Mã chi nhánh']);
+  await expect(values).toHaveText([fixture.code]);
   await expect(page.getByRole('checkbox', { name: 'Mã chi nhánh' })).toBeDisabled();
   await page.getByLabel('Tên chế độ xem mới').fill('Xem mã chi nhánh');
   await page.getByRole('button', { name: 'Lưu chế độ xem' }).click();
@@ -49,6 +65,11 @@ test('applies, saves and removes a personal branch view with ordered fields', as
   await expect(page.getByText('Đã xóa chế độ xem đã lưu.')).toBeVisible();
   await page.getByRole('button', { name: 'Hiển thị mặc định' }).click();
   await expect(dataColumns).toHaveText(['Chi nhánh', 'Địa chỉ', 'Điện thoại', 'Trạng thái']);
+  await expect(values.nth(0)).toContainText(fixture.name);
+  await expect(values.nth(0)).toContainText(fixture.code);
+  await expect(values.nth(1)).toHaveText(fixture.address);
+  await expect(values.nth(2)).toHaveText(fixture.phone);
+  await expect(values.nth(3)).toContainText('Đang hoạt động');
   expect(h.writes.map((request) => request.split(' ').slice(0, 2).join(' '))).toEqual([
     `GET ${path}`,
     `GET ${path}/${idOfView}`,

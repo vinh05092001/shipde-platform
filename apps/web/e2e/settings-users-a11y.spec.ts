@@ -301,14 +301,23 @@ for (const viewport of VIEWPORTS) {
 
       await expect(page.getByTestId('users-table')).toBeVisible();
       await expect(page.getByTestId(`user-row-${OWNER_ID}`)).toBeVisible();
-      await expect(page.getByTestId(`user-row-${STAFF_ID}`)).toBeVisible();
+      const staffRow = page.getByTestId(`user-row-${STAFF_ID}`);
+      await expect(staffRow).toBeVisible();
+      const identity = staffRow.getByTitle('Trần Thị Hoa · CSKH / Vận hành', { exact: true });
+      const contact = staffRow.getByTitle('hoa.cskh@example.test', { exact: true });
+      for (const line of [identity, contact]) {
+        await expect(line).toBeVisible();
+        await expect(line).toHaveCSS('white-space', 'nowrap');
+        await expect(line).toHaveCSS('text-overflow', 'ellipsis');
+      }
       await expect(page.getByTestId('user-count')).toHaveText('2');
 
       await captureEvidence(page, testInfo, `users-list-${viewport.name}`);
 
       if (viewport.width === 390) {
-        const staffRow = page.getByTestId(`user-row-${STAFF_ID}`);
-        const staffName = staffRow.getByText('Trần Thị Hoa', { exact: true });
+        const staffName = staffRow
+          .getByText('Trần Thị Hoa', { exact: true })
+          .filter({ visible: true });
         await staffRow.scrollIntoViewIfNeeded();
         // Visibility alone does not catch text covered by the sticky action column.
         await expect
@@ -324,6 +333,7 @@ for (const viewport of VIEWPORTS) {
         await expect(
           staffRow.getByText('CSKH / Vận hành', { exact: true }).filter({ visible: true })
         ).toBeVisible();
+        await staffRow.getByTestId(`row-actions-${STAFF_ID}`).click();
         await staffRow.getByRole('button', { name: 'Phân quyền cho Trần Thị Hoa' }).click();
         await expect(
           page.getByText('Trần Thị Hoa (hoa.cskh@example.test)', { exact: true })
@@ -343,7 +353,7 @@ for (const viewport of VIEWPORTS) {
       await page.getByTestId('user-search-input').fill('khong-ton-tai');
       await page.getByTestId('user-search-submit').click();
       await expect(page.getByTestId('users-empty-state')).toBeVisible();
-      await expect(page.getByTestId('users-empty-text')).toHaveText(
+      await expect(page.getByTestId('users-empty-state').getByRole('heading')).toHaveText(
         'Không tìm thấy người dùng phù hợp với bộ lọc hiện tại.'
       );
       await captureEvidence(page, testInfo, `users-empty-search-${viewport.name}`);
@@ -352,7 +362,7 @@ for (const viewport of VIEWPORTS) {
       await expect(page.getByTestId('user-count')).toHaveText('2');
 
       // Valid FEAT-USR-01 invitation entry action.
-      await page.getByRole('button', { name: '+ Mời Thành Viên Mới' }).click();
+      await page.getByRole('button', { name: 'Mời nhân viên' }).click();
       await expect(page.getByRole('heading', { name: 'Mời thành viên mới' })).toBeVisible();
       await captureEvidence(page, testInfo, `users-invite-modal-${viewport.name}`);
 
@@ -362,11 +372,16 @@ for (const viewport of VIEWPORTS) {
         .getByTestId('invite-warehouse-scopes')
         .getByRole('checkbox', { name: 'Kho số 1 (WH-1)' })
         .check();
-      await page.getByRole('button', { name: 'Gửi Lời Mời', exact: true }).click();
+      await page.getByRole('button', { name: 'Gửi lời mời', exact: true }).click();
 
       await expect(page.getByText('Đã gửi lời mời thành công', { exact: true })).toBeVisible();
       await expect(page.getByText('moi.nhanvien@example.test', { exact: true })).toBeVisible();
-      await expect(page.getByText('Đang chờ xử lý', { exact: false })).toBeVisible();
+      await expect(
+        page
+          .getByRole('row')
+          .filter({ hasText: 'moi.nhanvien@example.test' })
+          .getByText('Đang chờ xử lý', { exact: true })
+      ).toBeVisible();
 
       expect(invitePosts).toHaveLength(1);
       expect(invitePosts[0]).toEqual({
@@ -485,11 +500,9 @@ for (const viewport of VIEWPORTS) {
       expect(response?.ok(), `GET /settings/users returned ${response?.status()}`).toBeTruthy();
 
       await expect(page.getByTestId('users-forbidden-callout')).toBeVisible();
-      await expect(
-        page.getByRole('heading', { name: '403 — Không Có Quyền Truy Cập' })
-      ).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Không có quyền truy cập' })).toBeVisible();
       // The denied page offers no staff-management entry points at all.
-      await expect(page.getByRole('button', { name: '+ Mời Thành Viên Mới' })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Mời nhân viên' })).toHaveCount(0);
       await expect(page.getByRole('tab', { name: /^Lời mời/ })).toHaveCount(0);
       await expect(page.getByTestId('users-table')).toHaveCount(0);
       expect(usersListCalls).toBe(0);

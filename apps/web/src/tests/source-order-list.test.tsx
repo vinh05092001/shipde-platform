@@ -55,9 +55,9 @@ test('SCR-ORD-01: filters mirror the API rules before any request', () => {
   assert.ok(filterErrors({ recipient_name: 'A' }).recipient_name);
   assert.ok(filterErrors({ recipient_name: 'An_1' }).recipient_name);
   assert.ok(filterErrors({ source_order_code: 'x'.repeat(129) }).source_order_code);
-  assert.ok(
+  assert.equal(
     filterErrors({ created_from: '2026-12-09', created_to: '2026-12-01' }).created_to,
-    'an inverted range is rejected'
+    'Ngày kết thúc phải từ ngày bắt đầu trở đi.'
   );
 });
 

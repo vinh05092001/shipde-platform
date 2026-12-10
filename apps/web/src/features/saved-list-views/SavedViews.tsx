@@ -20,6 +20,7 @@ const INPUT =
 export function SavedViews<Query, Column extends string>({
   inline = false,
   config,
+  compact = false,
   token,
   query,
   columns,
@@ -29,6 +30,7 @@ export function SavedViews<Query, Column extends string>({
 }: {
   inline?: boolean;
   config: SavedViewsConfig<Query, Column>;
+  compact?: boolean;
   token: string;
   query: Query;
   columns: Column[] | null;
@@ -36,6 +38,7 @@ export function SavedViews<Query, Column extends string>({
   onApply: (view: ListView<Query, Column>) => void;
   onSessionExpired: () => void;
 }) {
+  const [expanded, setExpanded] = useState(false);
   const [open, setOpen] = useState(false);
   const disclosureId = useId();
   const [views, setViews] = useState<ListView<Query, Column>[] | null>(null);
@@ -263,6 +266,23 @@ export function SavedViews<Query, Column extends string>({
       )}
     </>
   );
+  if (compact)
+    return (
+      <div>
+        <button
+          type="button"
+          className="btn-secondary"
+          aria-expanded={expanded}
+          onClick={() => {
+            if (!expanded && !views && !error) void load();
+            setExpanded(!expanded);
+          }}
+        >
+          Chế độ xem và cột hiển thị
+        </button>
+        {expanded && <div className="section-card p-4">{body}</div>}
+      </div>
+    );
   if (inline)
     return (
       <section

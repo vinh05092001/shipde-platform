@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 import type { SavedListView } from '@shipde/contracts';
 import { failure, id, ORIGIN, pageFor, reply, warehouse } from './warehouse-list-fixtures';
 import { SCREEN, warehouseListHarness } from './warehouse-list-harness';
+import { addLocationStyles } from './location-list-layout';
 
 const harness = warehouseListHarness();
 const viewsPath = '/api/v1/lists/warehouses/views';
@@ -50,8 +51,12 @@ test('AC-COM-02-12: reload and apply a saved warehouse filter and visible column
       meta: { correlation_id: 'apply' },
     });
   });
-  harness.listHandler = (route, q) =>
-    reply(route, 200, pageFor(q, q.status === 'inactive' ? 2 : 45, q.status ?? 'active'));
+  harness.listHandler = (route, q) => {
+    const result = pageFor(q, q.status === 'inactive' ? 2 : 45, q.status ?? 'active');
+    // Distinguish the two date columns, so a created/updated binding swap fails.
+    if (result.data[0]) result.data[0].updated_at = '2026-12-05T00:00:00.000Z';
+    return reply(route, 200, result);
+  };
 
   await harness.open(page);
   await expect(harness.status(page)).toHaveText('Trang 1/3 · 45 kho');
@@ -83,6 +88,28 @@ test('AC-COM-02-12: reload and apply a saved warehouse filter and visible column
       .last()
   ).toHaveText('Ngày tạo');
   await expect(card).toContainText('Kho số 1');
+  await addLocationStyles(page);
+  const fixture = warehouse(1, 'inactive');
+  const values = card
+    .locator('td:not(:has(input[type="checkbox"], button))')
+    .locator(':scope > :not([aria-hidden="true"])');
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(card).toHaveCSS('display', width === 390 ? 'grid' : 'table-row');
+    await expect(values).toHaveText([
+      fixture.name,
+      fixture.code,
+      'Tạm ngưng',
+      'Có',
+      fixture.contact_name,
+      fixture.address_line,
+      fixture.district,
+      fixture.city,
+      '01/12/2026',
+    ]);
+    await expect(card).not.toContainText(fixture.contact_phone);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
   const selectWarehouse = card.getByRole('checkbox', { name: 'Chọn Kho số 1 (WH-1)' });
   await selectWarehouse.check();
   await expect(selectWarehouse).toBeChecked();

@@ -152,7 +152,9 @@ test.beforeEach(async ({ page }) => {
     [SELF]
   );
   await page.addScriptTag({ content: script });
+  await page.getByTestId(`row-actions-${OTHER}`).click();
   await expect(page.getByTestId(`mfa-reset-btn-${OTHER}`)).toBeVisible();
+  await page.keyboard.press('Escape');
 });
 
 test.afterEach(async ({ page }) => {
@@ -168,6 +170,7 @@ const hold = () => {
   return (respond: (route: Route) => Promise<void>) => release(respond);
 };
 async function fillAndSubmit(page: Page, reason = '  Mất điện thoại  ') {
+  await page.getByTestId(`row-actions-${OTHER}`).click();
   await page.getByTestId(`mfa-reset-btn-${OTHER}`).click();
   await page.getByTestId('mfa-reset-reason').fill(reason);
   await page.getByTestId('mfa-reset-confirm').check();
@@ -178,6 +181,14 @@ test('owner resets another user once; Enter is ignored while the request is pend
   page,
 }) => {
   await expect(page.getByTestId(`mfa-reset-btn-${SELF}`)).toHaveCount(0);
+  // The owner's own row menu, when present, must not offer a self-reset either.
+  const selfActions = page.getByTestId(`row-actions-${SELF}`);
+  if ((await selfActions.count()) > 0) {
+    await selfActions.click();
+    await expect(page.getByTestId(`mfa-reset-btn-${SELF}`)).toHaveCount(0);
+    await page.keyboard.press('Escape');
+  }
+  await page.getByTestId(`row-actions-${OTHER}`).click();
   await page.getByTestId(`mfa-reset-btn-${OTHER}`).click();
   const axe = await new AxeBuilder({ page }).include('dialog[open], [role="dialog"]').analyze();
   expect(axe.violations).toEqual([]);
@@ -275,6 +286,7 @@ test('400, 404 and 409 settle without change and the next try gets a new key', a
     [404, 'NOT_FOUND', /Không tìm thấy người dùng/],
     [409, 'IDEMPOTENCY_CONFLICT', /hãy gửi lại/],
   ];
+  await page.getByTestId(`row-actions-${OTHER}`).click();
   await page.getByTestId(`mfa-reset-btn-${OTHER}`).click();
   await page.getByTestId('mfa-reset-reason').fill('Mất máy');
   await page.getByTestId('mfa-reset-confirm').check();

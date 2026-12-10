@@ -239,6 +239,72 @@ test('create, edit, default and status changes reload the same page; an emptied 
   expect(h.lists.map((q) => q.page)).toEqual(['1', '2', '2', '2', '2', '3', '3', '2', '1', '1']);
 });
 
+for (const mode of ['create', 'edit'] as const) {
+  test(`${mode}: duplicate code stays on the field and a corrected request succeeds`, async ({
+    page,
+  }) => {
+    allow(page, 409);
+    h.writeHandler = (route) =>
+      route.request().postDataJSON()?.code === 'BR-1'
+        ? reply(route, 409, failure('BRANCH_CODE_EXISTS'))
+        : reply(route, 200, { success: true, data: {} });
+    await open(page);
+    await expect(status(page)).toHaveText('Trang 1/3 · 45 chi nhánh');
+    if (mode === 'create') {
+      await page.getByTestId('create-branch-button').click();
+    } else {
+      await page.getByTestId(`location-actions-${id(2)}`).click();
+      await page.getByTestId(`edit-branch-button-${id(2)}`).click();
+    }
+    const form = page.getByTestId('branch-form-modal');
+    const name = form.getByTestId('input-branch-name');
+    const code = form.getByTestId('input-branch-code');
+    const submit = form.getByTestId('submit-branch-button');
+    await name.fill('Chi nhánh thử');
+    await code.fill('BR-1');
+    await submit.click();
+    await expect(form.getByTestId('error-branch-code')).toHaveText(
+      'Mã chi nhánh đã được sử dụng. Hãy chọn mã khác.'
+    );
+    await expect(code).toHaveAttribute('aria-invalid', 'true');
+    await expect(code).toHaveAccessibleDescription(/Mã chi nhánh đã được sử dụng/);
+    await expect(code).toHaveValue('BR-1');
+    await expect(name).toHaveValue('Chi nhánh thử');
+    expect(h.lists).toHaveLength(1);
+
+    await code.fill('BR-NEW');
+    await expect(form.getByTestId('error-branch-code')).toHaveCount(0);
+    await submit.click();
+    await expect(form).toHaveCount(0);
+    await expect(page.getByTestId('branch-success-banner')).toBeVisible();
+    await expect.poll(() => h.lists.length).toBe(2);
+    const target = mode === 'create' ? `POST ${LIST}` : `PATCH ${LIST}/${id(2)}`;
+    expect(h.writes.map((write) => write.split(' ').slice(0, 2).join(' '))).toEqual([
+      target,
+      target,
+    ]);
+    expect(h.writes.map((write) => JSON.parse(write.slice(target.length + 1)).code)).toEqual([
+      'BR-1',
+      'BR-NEW',
+    ]);
+  });
+}
+
+test('an unrelated branch write conflict retains the generic message', async ({ page }) => {
+  allow(page, 409);
+  h.writeHandler = (route) => reply(route, 409, failure('CONFLICT'));
+  await open(page);
+  await expect(status(page)).toHaveText('Trang 1/3 · 45 chi nhánh');
+  await page.getByTestId('create-branch-button').click();
+  const form = page.getByTestId('branch-form-modal');
+  await form.getByTestId('input-branch-name').fill('Chi nhánh thử');
+  await form.getByTestId('input-branch-code').fill('BR-NEW');
+  await form.getByTestId('submit-branch-button').click();
+  await expect(form.getByText('Không thể tạo mới chi nhánh', { exact: true })).toBeVisible();
+  await expect(form.getByTestId('error-branch-code')).toHaveCount(0);
+  await expect(form.getByTestId('input-branch-code')).toHaveValue('BR-NEW');
+});
+
 test('shows one accessible row action in the desktop table and the mobile cards', async ({
   page,
 }) => {
