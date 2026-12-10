@@ -100,3 +100,8 @@ Polish P2s from the second review (10/12):
 - Retyping the day or month of a filled date no longer applies twice. A complete date now applies after 400 ms without further keys, or at once on Enter or blur.
 - The staff and invitation sub-tabs on `/settings/users` are now WAI-ARIA tabs: tablist, tab with `aria-selected` and `aria-controls`, and tabpanel. They support Arrow, Home and End keys with a roving tabindex.
 - A disabled primary button keeps a faint brand cue: brand-800 on brand-100, 5.9:1 contrast.
+
+## Follow-up: shipment and order creation-date filters (2026-12-10)
+
+- Decision: use one “Ngày tạo” calendar under “Thêm bộ lọc” on both lists. Keep the two independently removable date chips, including their labels and test IDs. A one-sided shipment link shows “Từ” or “Đến” on the picker.
+- Acceptance: a finished range or preset applies both `created_from` and `created_to` in one request. Dismissing a partial choice keeps the applied filters. Shipments add one history entry per change and restore the previous bounds on Back. Orders keep filters out of the address.
