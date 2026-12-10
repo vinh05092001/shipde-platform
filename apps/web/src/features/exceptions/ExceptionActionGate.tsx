@@ -30,6 +30,12 @@ export function ExceptionActionGate({
 }) {
   const [state, setState] = useState<ReadState>({ kind: 'loading' });
   const [attempt, setAttempt] = useState(0);
+  // A new case id must not keep the previous case's form or version while its read is pending.
+  const [readFor, setReadFor] = useState(caseId);
+  if (readFor !== caseId) {
+    setReadFor(caseId);
+    setState({ kind: 'loading' });
+  }
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
