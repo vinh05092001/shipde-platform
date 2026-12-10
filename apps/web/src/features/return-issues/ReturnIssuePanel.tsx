@@ -7,6 +7,7 @@ import {
   ErrorPanel,
   ForbiddenPanel,
   LoadingPanel,
+  TechnicalDetails,
 } from '@/components/notifications/StatePanels';
 import { loadUploadAccess, type UploadAccess } from '@/features/return-evidence/evidence-api';
 import { formatVietnamTime } from '@/features/tracking/timestamp';
@@ -38,9 +39,11 @@ function FoundNote({ view }: { view: ListState }) {
   return (
     <div data-testid="issue-found" className="space-y-1">
       <p className="text-(--text-secondary)">
-        Vận đơn <code className="font-mono break-all">{found.waybill}</code> · hồ sơ{' '}
-        <code className="font-mono">{view.returnId}</code>
+        Vận đơn <code className="font-mono break-all">{found.waybill}</code>
       </p>
+      <TechnicalDetails>
+        Mã hồ sơ: <code className="font-mono">{view.returnId}</code>
+      </TechnicalDetails>
       {!found.received && (
         <p role="status" data-testid="issue-not-received" className="text-(--status-warn-text)">
           Hàng hoàn này chưa được xác nhận nhận về kho. Xác nhận nhận hàng trước khi mở trường hợp.
@@ -99,20 +102,27 @@ function CaseList({ view, onRetry }: { view: ListState; onRetry: () => void }) {
             <span className="tabular-nums">{vnd(item.discrepancy.amount)}</span>
           </p>
           <p>Bằng chứng trong phạm vi của bạn: {item.evidence.length} ảnh</p>
-          {item.evidence.length > 0 && (
-            <ul className="space-y-1 pl-4 text-(--text-secondary)">
-              {item.evidence.map((file) => (
-                <li key={file.id} className="break-all">
-                  {file.mime_type}, <span className="tabular-nums">{bytes(file.file_size)}</span>,{' '}
-                  {file.status}, tải lúc {formatVietnamTime(file.uploaded_at)} · SHA-256{' '}
-                  <code className="font-mono">{file.checksum_sha256}</code>
-                </li>
-              ))}
-            </ul>
-          )}
-          <p className="text-xs">
-            Mã trường hợp: <code className="font-mono">{item.id}</code>
-          </p>
+          <TechnicalDetails>
+            <p>
+              Mã trường hợp: <code className="font-mono">{item.id}</code>
+            </p>
+            {item.evidence.length > 0 && (
+              <ul className="space-y-1 pl-4 text-(--text-secondary)">
+                {item.evidence.map((file) => (
+                  <li key={file.id} className="break-all">
+                    {file.mime_type}, <span className="tabular-nums">{bytes(file.file_size)}</span>,{' '}
+                    {file.status === 'ACTIVE' ? (
+                      'Đang lưu'
+                    ) : (
+                      <code className="font-mono">{file.status}</code>
+                    )}
+                    , tải lúc {formatVietnamTime(file.uploaded_at)} · SHA-256{' '}
+                    <code className="font-mono">{file.checksum_sha256}</code>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </TechnicalDetails>
         </li>
       ))}
     </ul>
@@ -162,7 +172,7 @@ function IssueStep({ token, onSessionEnded }: { token: string; onSessionEnded: (
     <div className="space-y-4">
       <form onSubmit={onLoad} noValidate className="flex flex-wrap items-end gap-3">
         <label className="block flex-1 space-y-1">
-          <span className="font-semibold">Mã vận đơn hoặc mã hồ sơ hàng hoàn (UUID)</span>
+          <span className="font-semibold">Mã vận đơn hoặc mã hồ sơ hàng hoàn</span>
           <input
             className="modern-input w-full font-mono"
             data-testid="issue-return-id"
@@ -176,8 +186,8 @@ function IssueStep({ token, onSessionEnded }: { token: string; onSessionEnded: (
       </form>
       {invalid && (
         <p role="alert" className="text-(--status-risk-text)">
-          Nhập mã vận đơn (không có khoảng trắng, tối đa 128 ký tự) hoặc mã hồ sơ UUID. Chưa gửi yêu
-          cầu nào.
+          Nhập mã vận đơn (không có khoảng trắng, tối đa 128 ký tự) hoặc mã hồ sơ hợp lệ. Chưa gửi
+          yêu cầu nào.
         </p>
       )}
       {view && <FoundNote view={view} />}
@@ -209,12 +219,20 @@ function IssueStep({ token, onSessionEnded }: { token: string; onSessionEnded: (
         >
           <p className="font-semibold">Chưa rõ trường hợp đã được mở hay chưa</p>
           <p>
-            {open.error ? FAILURE_TEXT[open.error.kind] : ''} Gửi lại đúng yêu cầu này (
-            {ISSUE_LABEL[frozen.issueType]}, hồ sơ{' '}
-            <code className="font-mono">{frozen.returnId}</code>) là an toàn: nếu đã mở, máy chủ trả
-            lại đúng trường hợp đã lưu.
+            {open.error ? FAILURE_TEXT[open.error.kind] : ''} Gửi lại yêu cầu “
+            {ISSUE_LABEL[frozen.issueType]}” để kiểm tra kết quả. Nếu đã mở, hệ thống trả lại trường
+            hợp đã lưu.
           </p>
-          <CorrelationId value={open.error?.correlationId ?? null} />
+          <TechnicalDetails>
+            <p>
+              Mã hồ sơ của yêu cầu: <code className="font-mono">{frozen.returnId}</code>
+            </p>
+            {open.error?.correlationId && (
+              <p>
+                Mã tra cứu: <code className="font-mono">{open.error.correlationId}</code>
+              </p>
+            )}
+          </TechnicalDetails>
         </div>
       )}
       {open.error && !open.uncertain && <ErrorNote error={open.error} testId="issue-open-error" />}
@@ -301,12 +319,12 @@ export function ReturnIssuePanel() {
   }
   return (
     <section data-testid="issue-panel" className="modern-card space-y-4 p-4 text-sm">
-      <h2
-        className="text-base font-semibold"
-        title="Ghi chênh lệch cho vận đơn, giữ ảnh bằng chứng làm căn cứ đối soát và khiếu nại hãng."
-      >
-        Hoàn thiếu / hỏng
-      </h2>
+      <header>
+        <h2 className="text-base font-semibold">Hoàn thiếu hoặc hỏng</h2>
+        <p className="text-meta text-(--text-secondary)">
+          Tra cứu kiện hoàn để xem hoặc ghi nhận chênh lệch.
+        </p>
+      </header>
       <IssueStep key={token} token={token} onSessionEnded={onSessionEnded} />
     </section>
   );

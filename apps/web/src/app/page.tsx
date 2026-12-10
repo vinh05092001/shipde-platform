@@ -238,53 +238,67 @@ export default function ShipDeConsoleApp() {
   // bookmark names nothing. Never a sample screen.
   const movedTarget = legacyDestination(activeTab, new URLSearchParams());
 
-  return (
-    <div className="console-fill bg-(--bg-app) text-(--text-primary) selection:bg-[#c23807] selection:text-white">
-      <div className="console-fill">
-        {/* Top Action Toolbar (no duplicate brand logo — AppShell owns topbar chrome) */}
-        <section
-          aria-label="Thao tác vận hành"
-          className="console-toolbar border-b border-(--border-subtle) bg-(--bg-card)"
+  const isReturns = activeTab === 'returns' && !viewForbiddenNotice;
+  const toolbar = (
+    <section
+      aria-label="Thao tác vận hành"
+      className={
+        isReturns
+          ? 'flex flex-wrap gap-2'
+          : 'console-toolbar border-b border-(--border-subtle) bg-(--bg-card)'
+      }
+    >
+      {/* Existing entity search: Ctrl/Cmd+Shift+K */}
+      <button
+        type="button"
+        aria-label="Tìm vận đơn và đơn hàng"
+        aria-keyshortcuts="Control+Shift+K Meta+Shift+K"
+        title="Tìm vận đơn và đơn hàng (Ctrl hoặc Command Shift K)"
+        onClick={() => setGlobalSearchOpen(true)}
+        className="btn-secondary"
+      >
+        <Search className="size-4" aria-hidden="true" />
+        <span>Tìm vận đơn</span>
+      </button>
+
+      {/* Scoped FEAT-SRC-02 handoff to /orders/ingestions (order:view_create) */}
+      <OrderIngestionHandoffLink />
+
+      {/* Manual orders are created on the real source-order form (order:view_create). */}
+      {canCreateOrder && (
+        <Link
+          href="/orders/new"
+          className={isReturns ? 'btn-secondary' : 'btn-primary'}
+          title="Tạo đơn hàng thủ công"
         >
-          {/* Existing entity search: Ctrl/Cmd+Shift+K */}
-          <button
-            type="button"
-            aria-label="Tìm vận đơn và đơn hàng"
-            aria-keyshortcuts="Control+Shift+K Meta+Shift+K"
-            title="Tìm vận đơn và đơn hàng (Ctrl hoặc Command Shift K)"
-            onClick={() => setGlobalSearchOpen(true)}
-            className="btn-secondary"
-          >
-            <Search className="w-3.5 h-3.5 text-slate-500" />
-            <span>Tìm vận đơn</span>
-          </button>
+          <span>+ Tạo đơn hàng</span>
+        </Link>
+      )}
 
-          {/* Scoped FEAT-SRC-02 handoff to /orders/ingestions (order:view_create) */}
-          <OrderIngestionHandoffLink />
+      {/* Settings (Full-Page View) */}
+      {currentRole === 'OWNER' && activeTab !== 'settings' && (
+        <button
+          type="button"
+          onClick={() => setActiveTab('settings')}
+          className="btn-secondary"
+          title="Cài đặt cửa hàng, nhân sự, kết nối hãng và bảo mật"
+        >
+          <Settings className="w-3.5 h-3.5" />
+          <span>Cài đặt cửa hàng</span>
+        </button>
+      )}
+    </section>
+  );
 
-          {/* Manual orders are created on the real source-order form (order:view_create). */}
-          {canCreateOrder && (
-            <Link href="/orders/new" className="btn-primary" title="Tạo đơn hàng thủ công">
-              <span>+ Tạo đơn hàng</span>
-            </Link>
-          )}
-
-          {/* Settings (Full-Page View) */}
-          {currentRole === 'OWNER' && activeTab !== 'settings' && (
-            <button
-              type="button"
-              onClick={() => setActiveTab('settings')}
-              className="btn-secondary"
-              title="Cài đặt cửa hàng, nhân sự, kết nối hãng và bảo mật"
-            >
-              <Settings className="w-3.5 h-3.5" />
-              <span>Cài đặt cửa hàng</span>
-            </button>
-          )}
-        </section>
+  return (
+    <div className="console-fill bg-(--bg-app) text-(--text-primary) selection:bg-(--primary) selection:text-white">
+      <div className="console-fill">
+        {!isReturns && toolbar}
 
         {/* Main Viewport */}
-        <main className="console-page console-fill">
+        <main
+          className={isReturns ? 'console-page console-fill md:px-6!' : 'console-page console-fill'}
+        >
           {viewForbiddenNotice ? (
             <div
               role="alert"
@@ -294,7 +308,7 @@ export default function ShipDeConsoleApp() {
               <p className="text-xs text-slate-600">{viewForbiddenNotice.body}</p>
             </div>
           ) : activeTab === 'returns' ? (
-            <ReturnScanTab focusKey={searchParams.toString()} />
+            <ReturnScanTab focusKey={searchParams.toString()} secondaryActions={toolbar} />
           ) : movedTarget && !grantsLoaded ? (
             <div
               role="status"
@@ -316,25 +330,27 @@ export default function ShipDeConsoleApp() {
       </div>
 
       {/* Modern Footer */}
-      <footer className="border-t border-[#EAE7E4] bg-white text-slate-500 text-xs py-4 px-4 sm:px-6">
-        <div className="max-w-[1600px] mx-auto flex flex-col sm:flex-row justify-between items-center gap-2">
-          <div className="flex flex-wrap justify-center items-center gap-2">
-            <span className="font-bold text-slate-900">Ship Dễ Platform</span>
-            <span>· Hệ thống điều hành & kiểm soát vận tải sau bán</span>
-            <span className="text-slate-300">|</span>
-            <span className="text-emerald-700 font-semibold flex items-center gap-1">
-              <ShieldCheck className="w-4 h-4 text-emerald-600" />
-              Tiền COD chuyển thẳng về tài khoản ngân hàng của Shop
-            </span>
-          </div>
+      {!isReturns && (
+        <footer className="border-t border-[#EAE7E4] bg-white text-slate-500 text-xs py-4 px-4 sm:px-6">
+          <div className="max-w-[1600px] mx-auto flex flex-col sm:flex-row justify-between items-center gap-2">
+            <div className="flex flex-wrap justify-center items-center gap-2">
+              <span className="font-bold text-slate-900">Ship Dễ Platform</span>
+              <span>· Hệ thống điều hành & kiểm soát vận tải sau bán</span>
+              <span className="text-slate-300">|</span>
+              <span className="text-emerald-700 font-semibold flex items-center gap-1">
+                <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                Tiền COD chuyển thẳng về tài khoản ngân hàng của Shop
+              </span>
+            </div>
 
-          <div className="flex items-center gap-4 text-xs font-semibold text-slate-600">
-            <span>Bảo mật dữ liệu khách hàng</span>
-            <span>Phê duyệt tài chính 2 lớp</span>
-            <span>Quét hoàn chống trùng</span>
+            <div className="flex items-center gap-4 text-xs font-semibold text-slate-600">
+              <span>Bảo mật dữ liệu khách hàng</span>
+              <span>Phê duyệt tài chính 2 lớp</span>
+              <span>Quét hoàn chống trùng</span>
+            </div>
           </div>
-        </div>
-      </footer>
+        </footer>
+      )}
 
       {/* Global Search Modal ⌘K (FEAT-COM-01) */}
       <GlobalSearchModal
