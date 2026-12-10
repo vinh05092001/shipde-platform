@@ -76,16 +76,14 @@ async function runTest() {
     'Must display full name in populated profile'
   );
   assert.ok(populatedHtml.includes('0901234567'), 'Must display phone number in populated profile');
-  assert.ok(
-    populatedHtml.includes('Thông tin cá nhân &amp; Liên hệ') ||
-      populatedHtml.includes('Thông tin cá nhân & Liên hệ'),
-    'Must display section heading'
-  );
+  assert.ok(populatedHtml.includes('Thông tin liên hệ'), 'Must display section heading');
   assert.ok(
     populatedHtml.includes('Giờ Việt Nam (Asia/Ho_Chi_Minh, UTC+7)'),
     'Must display timezone options'
   );
   assert.ok(populatedHtml.includes('Bắt buộc'), 'Critical alerts must display "Bắt buộc" tag');
+  assert.ok(populatedHtml.includes('section-card-header'), 'Profile sections use shared cards');
+  assert.ok(populatedHtml.includes('btn-primary'), 'Save uses the primary action');
   console.log('PASS: Populated profile and preferences rendered accurately');
 
   // 3. Form Validation Unit Tests
@@ -140,8 +138,7 @@ async function runTest() {
   // 4. Critical Notifications Inviolability Contract
   console.log('4. Testing Critical Notifications Inviolability...');
   assert.ok(
-    populatedHtml.includes('Cảnh báo bảo mật &amp; tài khoản') ||
-      populatedHtml.includes('Cảnh báo bảo mật & tài khoản'),
+    populatedHtml.includes('Cảnh báo bảo mật và tài khoản'),
     'Must display Security Alerts row'
   );
   assert.ok(

@@ -234,5 +234,9 @@ test('AC-DASH-01-06 a section whose read the role lacks is null, the rest unchan
   const accountant = await read(tokens.accountant);
   assert.equal(accountant.exceptions, null);
   assert.equal(accountant.returns, null);
-  assert.deepEqual(accountant.orders, { created_today: 0, created_last_7_days: 0 });
+  assert.deepEqual(accountant.orders, {
+    created_today: 0,
+    created_last_7_days: 0,
+    created_by_day: [0, 0, 0, 0, 0, 0, 0],
+  });
 });

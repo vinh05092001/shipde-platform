@@ -46,12 +46,7 @@ const FORBIDDEN_LINKS = [
 ];
 
 function technicalDetails(value: string | null) {
-  return value ? (
-    <details className="text-xs text-(--text-secondary)">
-      <summary className="cursor-pointer">Chi tiết kỹ thuật</summary>
-      <CorrelationId value={value} />
-    </details>
-  ) : null;
+  return <CorrelationId disclosure value={value} />;
 }
 
 const REASONS = {
@@ -645,8 +640,8 @@ export function BankAllocationsPanel() {
   return (
     <SessionScreen
       title="Phân bổ sao kê ngân hàng"
-      icon={Wallet}
-      renderReference={technicalDetails}
+      headerIcon={Wallet}
+      discloseReference
       intro="Phân bổ tiền ngân hàng đã nhận cho các đợt đối soát của hãng vận chuyển."
     >
       {(token, onSessionInvalid) => (

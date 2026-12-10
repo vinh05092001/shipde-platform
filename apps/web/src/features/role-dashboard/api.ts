@@ -40,7 +40,10 @@ const isCount = (v: unknown): v is number => Number.isSafeInteger(v) && (v as nu
 
 const DATA_KEYS = ['business_date', 'time_zone', 'scope', 'orders', 'exceptions', 'returns'];
 const META_KEYS = ['correlation_id', 'evaluated_at'];
-const ORDER_KEYS = ['created_today', 'created_last_7_days'];
+const ORDER_KEYS = ['created_today', 'created_last_7_days', 'created_by_day'];
+const COUNT_KEYS = ['created_today', 'created_last_7_days'];
+/** D21: one count per calendar day, oldest first, ending with business_date. */
+export const DAYS_IN_SERIES = 7;
 const EXCEPTION_KEYS = ['open', 'overdue', 'due_soon', 'opened_today'];
 const RETURN_KEYS = ['expected', 'received_today'];
 
@@ -50,9 +53,14 @@ export function businessDateOf(evaluatedAtMs: number): string {
 }
 
 function validOrders(v: unknown): boolean {
-  if (!hasExactly(v, ORDER_KEYS) || !ORDER_KEYS.every((k) => isCount(v[k]))) return false;
+  if (!hasExactly(v, ORDER_KEYS) || !COUNT_KEYS.every((k) => isCount(v[k]))) return false;
   // Today's window lies inside the seven-day window, so it can never count more.
-  return (v.created_today as number) <= (v.created_last_7_days as number);
+  if ((v.created_today as number) > (v.created_last_7_days as number)) return false;
+  // D21: seven daily counts that end with today and add up to the seven-day count.
+  const days = v.created_by_day;
+  if (!Array.isArray(days) || days.length !== DAYS_IN_SERIES || !days.every(isCount)) return false;
+  const sum = days.reduce((total: number, n: number) => total + n, 0);
+  return days[DAYS_IN_SERIES - 1] === v.created_today && sum === v.created_last_7_days;
 }
 
 function validExceptions(v: unknown): boolean {

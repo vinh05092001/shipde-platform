@@ -209,7 +209,7 @@ interface AuthContextType {
   }>;
   logout: () => void;
   switchRole: (role: Role) => void;
-  getProfile: () => Promise<{ success: boolean; data?: any; error?: string }>;
+  getProfile: () => Promise<{ success: boolean; data?: any; error?: string; status?: number }>;
   updateProfile: (payload: any) => Promise<{
     success: boolean;
     data?: any;
@@ -912,7 +912,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       const data = await res.json();
       if (!res.ok) {
-        return { success: false, error: data?.error?.message || 'Không thể tải thông tin hồ sơ' };
+        return {
+          success: false,
+          status: res.status,
+          error: data?.error?.message || 'Không thể tải thông tin hồ sơ',
+        };
       }
       return { success: true, data: data.data };
     } catch (err: any) {

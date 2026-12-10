@@ -3,28 +3,28 @@
 import React, { useContext } from 'react';
 import Link from 'next/link';
 import {
-  AlertTriangle,
-  ArrowRight,
   Clock,
   FileSpreadsheet,
   LayoutDashboard,
   Package,
   RotateCcw,
-  ListChecks,
   Plus,
   RefreshCw,
+  Siren,
   Truck,
   UserPlus,
 } from 'lucide-react';
 import { ShellPermissions } from '@/components/shell/AppShell';
 import { CorrelationId, ForbiddenPanel } from '@/components/notifications/StatePanels';
-import { EmptyState } from '@/components/ui/EmptyState';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { StatTile, type StatTileProps } from '@/components/ui/StatTile';
 import { isQuietDay, type RoleDashboardError, type RoleDashboardPayload } from './api';
 import { FAILURE_TEXT, FAILURE_TITLE, formatClock, formatCount, SCOPE_TEXT } from './labels';
 import { DEFAULT_PERIOD, PERIODS, type Period, usePeriodParam } from './period';
+import { LatestShipments, OrdersChart, TodoCard } from './DashboardSections';
+import { buildTodos, chartDays } from './todo';
+import { type DashboardExtras, useDashboardExtras } from './useDashboardExtras';
 import { type DashboardView, useRoleDashboard } from './useRoleDashboard';
 
 export interface RoleDashboardBodyProps {
@@ -33,7 +33,17 @@ export interface RoleDashboardBodyProps {
   period?: Period;
   onPeriodChange?: (next: Period) => void;
   permissions?: readonly string[];
+  /** The companion reads (D22); absent ones are treated as not permitted. */
+  extras?: DashboardExtras;
+  retryExtras?: { shipments: () => void; todo: () => void };
 }
+
+const NO_EXTRAS: DashboardExtras = {
+  shipments: { phase: 'off' },
+  pickups: { phase: 'off' },
+  cod: { phase: 'off' },
+};
+const NO_RETRY = { shipments: () => undefined, todo: () => undefined };
 
 const PERIOD_LABEL: Record<Period, string> = { today: 'Hôm nay', '7d': '7 ngày' };
 
@@ -93,24 +103,34 @@ function FailurePanel({ error, onReload }: { error: RoleDashboardError; onReload
   );
 }
 
+type Tile = StatTileProps & { key: string };
+
+/** D25: a left stripe in the tile's tone, so urgency reads before the number. */
+const STRIPE: Record<NonNullable<StatTileProps['tone']>, string> = {
+  neutral: '[&_.kpi-tile]:border-l-4 [&_.kpi-tile]:border-l-(--border-strong)',
+  ok: '[&_.kpi-tile]:border-l-4 [&_.kpi-tile]:border-l-(--status-ok-text)',
+  warn: '[&_.kpi-tile]:border-l-4 [&_.kpi-tile]:border-l-(--status-warn-text)',
+  risk: '[&_.kpi-tile]:border-l-4 [&_.kpi-tile]:border-l-(--status-risk-text)',
+  info: '[&_.kpi-tile]:border-l-4 [&_.kpi-tile]:border-l-(--status-info-text)',
+  brand: '[&_.kpi-tile]:border-l-4 [&_.kpi-tile]:border-l-(--brand-500)',
+};
+
 /**
- * The four KPI tiles in reading order Đơn → Ngoại lệ → Hoàn; null sections are omitted (D13).
- * Orders do not link: no real source-order list (SCR-ORD-01) exists yet, and `/?view=shipments`
- * is a prototype on mock data, so linking it would fabricate a drill-down.
+ * D25: Đơn → Quá hạn → Sắp đến hạn → Hoàn chờ nhận; null sections are omitted (D12). Each tile
+ * opens its list, pre-filtered where the list reads a filter from the address (`due_state`).
+ * All eight figures stay visible as tile numbers or footnotes.
  */
-function tilesOf(
-  { data }: RoleDashboardPayload,
-  period: Period
-): (StatTileProps & { key: string })[] {
+function tilesOf({ data }: RoleDashboardPayload, period: Period): Tile[] {
   const { orders, exceptions, returns } = data;
   const today = period === 'today';
-  const tiles: (StatTileProps & { key: string })[] = [
+  const tiles: Tile[] = [
     {
       key: 'orders',
       label: today ? 'Đơn hôm nay' : 'Đơn 7 ngày',
       icon: Package,
       tone: 'brand',
       value: today ? orders.created_today : orders.created_last_7_days,
+      href: '/orders',
       footnote: today
         ? `7 ngày: ${formatCount(orders.created_last_7_days)}`
         : `Hôm nay: ${formatCount(orders.created_today)}`,
@@ -120,26 +140,25 @@ function tilesOf(
   if (exceptions) {
     tiles.push(
       {
-        key: 'exceptions-open',
-        label: 'Ngoại lệ mở',
-        icon: AlertTriangle,
-        // Tone follows the figure: open cases need work (warn), none is the good state (ok).
-        tone: exceptions.open > 0 ? 'warn' : 'ok',
-        value: exceptions.open,
-        href: '/exceptions',
-        footnote: `Mới hôm nay: ${formatCount(exceptions.opened_today)}`,
-        valueTestId: 'role-dashboard-exceptions-open',
+        key: 'exceptions-overdue',
+        label: 'Ngoại lệ quá hạn',
+        icon: Siren,
+        // Any overdue case is a risk; zero stays neutral (no colour without a reason).
+        tone: exceptions.overdue > 0 ? 'risk' : 'neutral',
+        value: exceptions.overdue,
+        href: '/exceptions?due_state=OVERDUE',
+        footnote: `Đang mở: ${formatCount(exceptions.open)}`,
+        valueTestId: 'role-dashboard-exceptions-overdue',
       },
       {
-        key: 'exceptions-overdue',
-        label: 'Quá hạn',
+        key: 'exceptions-due-soon',
+        label: 'Sắp đến hạn (< 4 giờ)',
         icon: Clock,
-        value: exceptions.overdue,
-        href: '/exceptions',
-        tone: exceptions.overdue > 0 ? 'risk' : exceptions.due_soon > 0 ? 'warn' : 'neutral',
-        footnote: `Hạn < 4 giờ: ${formatCount(exceptions.due_soon)}`,
-        footnoteTone: exceptions.due_soon > 0 ? 'warn' : 'neutral',
-        valueTestId: 'role-dashboard-exceptions-overdue',
+        tone: exceptions.due_soon > 0 ? 'warn' : 'neutral',
+        value: exceptions.due_soon,
+        href: '/exceptions?due_state=DUE_SOON',
+        footnote: `Mới hôm nay: ${formatCount(exceptions.opened_today)}`,
+        valueTestId: 'role-dashboard-exceptions-due-soon',
       }
     );
   }
@@ -148,8 +167,7 @@ function tilesOf(
       key: 'returns',
       label: 'Hoàn chờ nhận',
       icon: RotateCcw,
-      // Returns waiting to be received are pending work; none waiting stays neutral.
-      tone: returns.expected > 0 ? 'warn' : 'neutral',
+      tone: returns.expected > 0 ? 'info' : 'neutral',
       value: returns.expected,
       href: '/returns/expected',
       footnote: `Nhận hôm nay: ${formatCount(returns.received_today)}`,
@@ -166,9 +184,13 @@ const createOrder = (
   </Link>
 );
 
+/** Names of the companion reads, for the to-do card's one retry line. */
+const EXTRA_NAME = { pickups: 'lịch lấy hàng', cod: 'đối soát COD' } as const;
+
 /**
- * Pure SCR-DASH-01 body (D12–D16): one header row, then KPI tiles for the authorized sections
- * only (a null section is omitted, never zero, never a 403). The lookup id shows on errors only.
+ * Pure SCR-DASH-01 body (D12–D16, D21–D25): one header row, the KPI tiles for the authorized
+ * sections, then "Việc cần làm ngay" beside "Đơn 7 ngày qua", then "Vận đơn mới nhất". A section
+ * or card the role may not read is omitted, never zero, never a 403. The lookup id shows on errors.
  */
 export function RoleDashboardBody({
   view,
@@ -176,6 +198,8 @@ export function RoleDashboardBody({
   period = DEFAULT_PERIOD,
   onPeriodChange,
   permissions = [],
+  extras = NO_EXTRAS,
+  retryExtras = NO_RETRY,
 }: RoleDashboardBodyProps) {
   const canCreateOrder = permissions.includes('order:view_create');
   const canConnectCarrier = permissions.includes('iam:connect_observe_token');
@@ -188,14 +212,13 @@ export function RoleDashboardBody({
     onReload();
   };
   const loading = view.phase === 'loading';
-  const quiet = ready !== null && isQuietDay(ready.data);
   const scope = ready ? SCOPE_TEXT[ready.data.scope] : null;
 
   const header = (
     <PageHeader
       title="Tổng quan"
       icon={LayoutDashboard}
-      description="Việc cần theo dõi trong phạm vi bạn được xem."
+      description="Việc cần theo dõi hôm nay trong phạm vi bạn được xem."
       filters={
         <>
           <PeriodChips period={period} onChange={onPeriodChange} />
@@ -239,8 +262,7 @@ export function RoleDashboardBody({
           </button>
         </>
       }
-      // On a quiet day the empty state carries the one primary "Tạo đơn".
-      actions={canCreateOrder && !quiet ? createOrder : undefined}
+      primaryAction={canCreateOrder ? createOrder : undefined}
     />
   );
 
@@ -254,6 +276,10 @@ export function RoleDashboardBody({
             {[0, 1, 2, 3].map((i) => (
               <Skeleton key={i} className="h-30" />
             ))}
+          </div>
+          <div className="grid gap-4 lg:grid-cols-5">
+            <Skeleton className="h-60 lg:col-span-3" />
+            <Skeleton className="h-60 lg:col-span-2" />
           </div>
         </div>
       </div>
@@ -269,82 +295,88 @@ export function RoleDashboardBody({
   }
 
   const { data } = view.dashboard;
-  const openExceptions = data.exceptions?.open ?? 0;
+  const quiet = isQuietDay(data);
+  const todos = buildTodos({
+    data,
+    pickups: extras.pickups.phase === 'ready' ? extras.pickups.value : null,
+    cod: extras.cod.phase === 'ready' ? extras.cod.value : null,
+  });
+  const todoLoading = extras.pickups.phase === 'loading' || extras.cod.phase === 'loading';
+  const todoFailed = (['pickups', 'cod'] as const)
+    .filter((k) => extras[k].phase === 'failed')
+    .map((k) => EXTRA_NAME[k]);
+  // A new shop's quiet day offers its first steps where the work would be.
+  const setup =
+    quiet && hasSetupSteps ? (
+      <div role="status" className="space-y-3 px-4 py-5" data-testid="role-dashboard-empty">
+        <div>
+          <h3 className="font-semibold text-(--text-primary)">Chưa có việc cần xử lý</h3>
+          <p className="text-meta text-(--text-muted)">
+            Chọn một bước để bắt đầu vận hành cửa hàng.
+          </p>
+        </div>
+        <ul aria-label="Các bước bắt đầu" className="flex flex-wrap gap-2">
+          {canConnectCarrier && (
+            <li>
+              <Link href="/settings/carriers" className="btn-secondary">
+                <Truck size={16} aria-hidden="true" />
+                Kết nối hãng vận chuyển
+              </Link>
+            </li>
+          )}
+          {canCreateOrder && (
+            <li>
+              <Link href="/orders/source-imports" className="btn-secondary">
+                <FileSpreadsheet size={16} aria-hidden="true" />
+                Nhập Excel
+              </Link>
+            </li>
+          )}
+          {canInviteStaff && (
+            <li>
+              <Link href="/settings/users" className="btn-secondary">
+                <UserPlus size={16} aria-hidden="true" />
+                Mời nhân viên
+              </Link>
+            </li>
+          )}
+        </ul>
+      </div>
+    ) : undefined;
+  const tiles = tilesOf(view.dashboard, period);
   return (
     <div className="console-stack">
       {header}
       <section
         aria-label="Số liệu chính"
-        className="console-stack role-dashboard-figures"
+        className="role-dashboard-figures"
         data-testid="role-dashboard-ready"
       >
-        <div className={`grid grid-cols-2 gap-3 lg:grid-cols-4 ${firstLoad ? 'kpi-intro' : ''}`}>
-          {tilesOf(view.dashboard, period).map(({ key, ...tile }, index) => (
-            <StatTile key={key} {...tile} index={index} testId={`role-dashboard-tile-${key}`} />
+        <div
+          className={`grid grid-cols-2 gap-3 ${tiles.length > 2 ? 'lg:grid-cols-4' : ''} ${firstLoad ? 'kpi-intro' : ''}`}
+        >
+          {tiles.map(({ key, ...tile }, index) => (
+            <div key={key} className={`min-w-0 ${STRIPE[tile.tone ?? 'neutral']}`}>
+              <StatTile {...tile} index={index} testId={`role-dashboard-tile-${key}`} />
+            </div>
           ))}
         </div>
-        {quiet ? (
-          <EmptyState
-            icon={ListChecks}
-            title="Chưa có việc cần xử lý"
-            description={
-              hasSetupSteps
-                ? 'Chọn một bước để bắt đầu vận hành cửa hàng.'
-                : 'Tải lại để kiểm tra số liệu mới trong phạm vi của bạn.'
-            }
-            testId="role-dashboard-empty"
-          >
-            {hasSetupSteps ? (
-              <ul aria-label="Các bước bắt đầu" className="console-setup">
-                {canConnectCarrier && (
-                  <li>
-                    <Link href="/settings/carriers" className="btn-secondary">
-                      <Truck size={16} aria-hidden="true" />
-                      Kết nối hãng vận chuyển
-                    </Link>
-                  </li>
-                )}
-                {canCreateOrder && (
-                  <>
-                    <li>{createOrder}</li>
-                    <li>
-                      <Link href="/orders/source-imports" className="btn-secondary">
-                        <FileSpreadsheet size={16} aria-hidden="true" />
-                        Nhập Excel
-                      </Link>
-                    </li>
-                  </>
-                )}
-                {canInviteStaff && (
-                  <li>
-                    <Link href="/settings/users" className="btn-secondary">
-                      <UserPlus size={16} aria-hidden="true" />
-                      Mời nhân viên
-                    </Link>
-                  </li>
-                )}
-              </ul>
-            ) : (
-              <button type="button" className="btn-primary" onClick={reload}>
-                Tải lại số liệu
-              </button>
-            )}
-          </EmptyState>
-        ) : (
-          openExceptions > 0 && (
-            <div className="flex justify-end">
-              <Link
-                href="/exceptions"
-                className="btn-primary"
-                data-testid="role-dashboard-exceptions-drill-down"
-              >
-                Xử lý ngoại lệ
-                <ArrowRight aria-hidden="true" className="h-4 w-4" />
-              </Link>
-            </div>
-          )
-        )}
       </section>
+      <div className="grid items-stretch gap-4 lg:grid-cols-5">
+        <TodoCard
+          className="lg:col-span-3"
+          items={todos}
+          loading={todoLoading}
+          failed={todoFailed}
+          onRetry={retryExtras.todo}
+          setup={setup}
+        />
+        <OrdersChart
+          className="lg:col-span-2"
+          days={chartDays(data.business_date, data.orders.created_by_day)}
+        />
+      </div>
+      <LatestShipments state={extras.shipments} onRetry={retryExtras.shipments} />
     </div>
   );
 }
@@ -353,7 +385,14 @@ export function RoleDashboardBody({
 export function RoleDashboardPanel({ token, onExpired }: { token: string; onExpired: () => void }) {
   const { view, reload } = useRoleDashboard(token, onExpired);
   const [period, setPeriod] = usePeriodParam();
-  const permissions = useContext(ShellPermissions) ?? [];
+  const permissions = useContext(ShellPermissions) ?? NO_PERMISSIONS;
+  const ready = view.phase === 'ready' ? view.dashboard : null;
+  const { extras, retry } = useDashboardExtras(
+    token,
+    permissions,
+    ready?.data.business_date ?? null,
+    ready?.evaluatedAt ?? null
+  );
   return (
     <RoleDashboardBody
       view={view}
@@ -361,6 +400,10 @@ export function RoleDashboardPanel({ token, onExpired }: { token: string; onExpi
       period={period}
       onPeriodChange={setPeriod}
       permissions={permissions}
+      extras={extras}
+      retryExtras={retry}
     />
   );
 }
+
+const NO_PERMISSIONS: readonly string[] = [];

@@ -4,7 +4,10 @@ import React from 'react';
 import Link from 'next/link';
 import { AlertTriangle, Lock, RefreshCw } from 'lucide-react';
 import { CorrelationId } from '@/components/notifications/StatePanels';
-import { AuditRow, COLUMNS } from './AuditRow';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { SectionCard } from '@/components/ui/SectionCard';
+import { AuditEmpty } from './AuditFeedback';
+import { AuditTable } from './AuditRow';
 import { AuditFilterForm } from './AuditFilterForm';
 import type { AuditLogError } from './api';
 import { useAuditLog } from './useAuditLog';
@@ -14,29 +17,34 @@ const BUTTON = 'inline-flex h-10 items-center gap-2 rounded-md px-4';
 function Locked({ error, onSignIn }: { error: AuditLogError; onSignIn: () => void }) {
   const session = error.kind === 'session';
   return (
-    <section role="alert" data-testid={`audit-${error.kind}`} className="modern-card space-y-2 p-5">
-      <h2 className="flex items-center gap-2 font-semibold">
-        <Lock aria-hidden="true" className="h-4 w-4 text-(--status-warn-text)" />
-        {session
-          ? 'Phiên đăng nhập không còn hiệu lực'
-          : 'Bạn không có quyền xem nhật ký kiểm toán'}
-      </h2>
-      <p className="text-sm text-(--text-secondary)">
-        {session
-          ? 'Nhật ký đã được ẩn. Hãy đăng nhập lại để xem tiếp.'
-          : 'Cần quyền xem nhật ký (audit:view) trên toàn bộ cửa hàng. Nhật ký đã được ẩn; liên hệ chủ shop nếu bạn cần quyền này.'}
-      </p>
-      <CorrelationId value={error.correlationId} />
-      {session ? (
-        <Link href="/" className={`btn-primary ${BUTTON}`} onClick={onSignIn}>
-          Đăng nhập lại
-        </Link>
-      ) : (
-        <Link href="/" className={`btn-secondary ${BUTTON}`}>
-          Về bàn điều khiển
-        </Link>
-      )}
-    </section>
+    <div role="alert" data-testid={`audit-${error.kind}`}>
+      <EmptyState
+        icon={Lock}
+        title={
+          session
+            ? 'Phiên đăng nhập không còn hiệu lực'
+            : 'Bạn không có quyền xem nhật ký kiểm toán'
+        }
+        description={
+          session
+            ? 'Đăng nhập lại để tiếp tục xem nhật ký cửa hàng.'
+            : 'Liên hệ chủ cửa hàng để được cấp quyền xem nhật ký trên toàn bộ cửa hàng.'
+        }
+        action={
+          session ? (
+            <Link href="/" className={`btn-primary ${BUTTON}`} onClick={onSignIn}>
+              Đăng nhập lại
+            </Link>
+          ) : (
+            <Link href="/" className={`btn-secondary ${BUTTON}`}>
+              Về bàn điều khiển
+            </Link>
+          )
+        }
+      >
+        <CorrelationId disclosure value={error.correlationId} />
+      </EmptyState>
+    </div>
   );
 }
 
@@ -56,26 +64,42 @@ export function AuditLogScreen({ token, onSignIn }: AuditLogScreenProps) {
   let body: React.ReactNode;
   if (view.error?.kind === 'invalid_filter') {
     body = (
-      <div role="alert" data-testid="audit-invalid-filter" className="space-y-1 text-sm">
-        <p className="font-semibold">Bộ lọc không được chấp nhận</p>
-        <p className="text-(--text-secondary)">Sửa giá trị lọc rồi lọc lại, hoặc xóa bộ lọc.</p>
-        <CorrelationId value={view.error.correlationId} />
+      <div role="alert" data-testid="audit-invalid-filter">
+        <EmptyState
+          variant="plain"
+          icon={AlertTriangle}
+          title="Bộ lọc không được chấp nhận"
+          description="Kiểm tra mã đã nhập hoặc xóa lọc để xem lại nhật ký."
+          action={
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => apply({ entityType: null, action: null })}
+            >
+              Xóa lọc
+            </button>
+          }
+        >
+          <CorrelationId disclosure value={view.error.correlationId} />
+        </EmptyState>
       </div>
     );
   } else if (view.error) {
     body = (
-      <div role="alert" data-testid="audit-error" className="space-y-2">
-        <p className="flex items-center gap-2 font-semibold">
-          <AlertTriangle aria-hidden="true" className="h-4 w-4 text-(--status-risk-text)" />
-          Không tải được nhật ký kiểm toán
-        </p>
-        <p className="text-sm text-(--text-secondary)">
-          Máy chủ chưa trả lời được. Nhật ký chỉ đọc nên không có dữ liệu nào bị thay đổi.
-        </p>
-        <CorrelationId value={view.error.correlationId} />
-        <button type="button" className={`btn-secondary ${BUTTON}`} onClick={refresh}>
-          Thử lại
-        </button>
+      <div role="alert" data-testid="audit-error">
+        <EmptyState
+          variant="plain"
+          icon={AlertTriangle}
+          title="Không tải được nhật ký kiểm toán"
+          description="Dữ liệu cửa hàng vẫn nguyên vẹn, bạn có thể thử tải lại nhật ký."
+          action={
+            <button type="button" className="btn-secondary" onClick={refresh}>
+              Thử lại
+            </button>
+          }
+        >
+          <CorrelationId disclosure value={view.error.correlationId} />
+        </EmptyState>
       </div>
     );
   } else if (!view.items) {
@@ -92,47 +116,24 @@ export function AuditLogScreen({ token, onSignIn }: AuditLogScreenProps) {
       </div>
     );
   } else if (view.items.length === 0) {
-    body = filtered ? (
-      <div data-testid="audit-filtered-empty" className="space-y-2 text-sm">
-        <p>Không có sự kiện nào khớp bộ lọc.</p>
-        <p className="text-(--text-secondary)">
-          Bộ lọc so khớp chính xác tên đã ghi. Kiểm tra lại chữ hoa, chữ thường hoặc xóa bộ lọc.
-        </p>
-      </div>
-    ) : (
-      <p data-testid="audit-empty" className="text-sm text-(--text-secondary)">
-        Cửa hàng chưa có sự kiện nào được ghi nhận. Các thao tác như tạo, sửa hoặc tạm ngưng chi
-        nhánh sẽ xuất hiện tại đây.
-      </p>
+    body = (
+      <AuditEmpty
+        prefix="audit"
+        filtered={filtered}
+        clear={() => apply({ entityType: null, action: null })}
+        refresh={refresh}
+      />
     );
   } else {
     body = (
       <>
-        <div className="overflow-x-auto">
-          <table data-testid="audit-table" className="w-full text-left text-sm">
-            <caption className="sr-only">Sự kiện của cửa hàng, mới nhất trước</caption>
-            <thead className="text-xs text-(--text-secondary)">
-              <tr>
-                {COLUMNS.map((column) => (
-                  <th key={column} scope="col" className="px-3 py-2 font-medium">
-                    {column}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {view.items.map((item) => (
-                <AuditRow key={item.id} item={item} testId={`audit-row-${item.id}`} />
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <AuditTable items={view.items} prefix="audit" />
         {view.moreError && (
           <p role="alert" data-testid="audit-more-error" className="text-sm">
             Không tải thêm được sự kiện. Các sự kiện đã hiển thị vẫn giữ nguyên.
           </p>
         )}
-        {view.moreError && <CorrelationId value={view.moreError.correlationId} />}
+        {view.moreError && <CorrelationId disclosure value={view.moreError.correlationId} />}
         {view.nextCursor && (
           <button
             type="button"
@@ -147,28 +148,16 @@ export function AuditLogScreen({ token, onSignIn }: AuditLogScreenProps) {
         <p data-testid="audit-count" className="text-xs text-(--text-secondary)">
           Đang hiển thị {view.items.length} sự kiện{view.nextCursor ? ', còn sự kiện cũ hơn' : ''}.
         </p>
-        <CorrelationId value={view.correlationId} />
+        <CorrelationId disclosure value={view.correlationId} />
       </>
     );
   }
 
   return (
-    <section aria-label="Nhật ký kiểm toán" className="modern-card space-y-4 p-5">
-      {/* Keyed by the applied filters so Back, Forward and Xóa bộ lọc refill the inputs. */}
-      <AuditFilterForm
-        key={JSON.stringify([filters.entityType, filters.action])}
-        applied={filters}
-        pending={loading || view.loadingMore}
-        onApply={apply}
-      />
-      <div className="flex items-center justify-between gap-3">
-        {view.restarted && view.items ? (
-          <p role="status" className="text-sm text-(--status-warn-text)">
-            Vị trí tải thêm không còn hợp lệ, nhật ký đã được tải lại từ sự kiện mới nhất.
-          </p>
-        ) : (
-          <span />
-        )}
+    <SectionCard
+      title="Sự kiện cửa hàng"
+      description="Mới nhất trước · Giờ Việt Nam"
+      actions={
         <button
           type="button"
           data-testid="audit-refresh"
@@ -179,8 +168,22 @@ export function AuditLogScreen({ token, onSignIn }: AuditLogScreenProps) {
           <RefreshCw aria-hidden="true" className="h-4 w-4" />
           Tải lại
         </button>
+      }
+    >
+      <div className="space-y-4">
+        <AuditFilterForm
+          key={JSON.stringify([filters.entityType, filters.action])}
+          applied={filters}
+          pending={loading || view.loadingMore}
+          onApply={apply}
+        />
+        {view.restarted && view.items && (
+          <p role="status" className="text-sm text-(--status-warn-text)">
+            Vị trí tải thêm không còn hợp lệ, nhật ký đã được tải lại từ sự kiện mới nhất.
+          </p>
+        )}
+        {body}
       </div>
-      {body}
-    </section>
+    </SectionCard>
   );
 }

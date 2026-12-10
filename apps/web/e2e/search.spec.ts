@@ -255,6 +255,7 @@ for (const viewport of [
     const search = page.getByTestId('search-input');
     await expect(search).toHaveValue('');
     await search.fill(CLAIM_RESULT.code);
+    await search.press('Enter');
     await expect(page.getByTestId(`search-item-${CLAIM_RESULT.id}`)).toBeVisible();
     const query = seen.at(-1)?.searchParams;
     expect(query?.get('type')).toBe('CASE');
@@ -330,15 +331,14 @@ test('1440x900: normal results, scope filters without duplicate requests, PII ma
     return okSearch(q, [...SAMPLE_ITEMS.slice(0, 4), CLAIM_RESULT, SAMPLE_ITEMS[4], ...additional]);
   });
 
-  await expect(
-    page.getByRole('heading', { name: 'Tìm Kiếm Toàn Hệ Thống', exact: true })
-  ).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Tìm kiếm', exact: true })).toBeVisible();
   await expect(page.getByText('FEAT-COM-01')).toHaveCount(0);
   await expect(page.getByTestId('search-empty-state')).toBeVisible();
   await expectAccessibleAndNoOverflow(page, 1440);
 
   const input = page.getByTestId('search-input');
   await input.fill('2026');
+  await input.press('Enter');
 
   await expect(page.getByTestId('search-success-state')).toBeVisible();
   await expect(page.getByTestId('search-partial-state')).toContainText('Hiển thị 20/21 kết quả');
@@ -409,12 +409,14 @@ test('1440x900: short-query validation, no-results state, recovery, no overflow 
 
   const input = page.getByTestId('search-input');
   await input.fill('a');
+  await input.press('Enter');
   await expect(page.getByTestId('search-validation-error')).toBeVisible();
   await expect(input).toHaveAttribute('aria-invalid', 'true');
   expect(seen).toHaveLength(0);
   await expectAccessibleAndNoOverflow(page, 1440);
 
   await input.fill('KHONG_TON_TAI_999');
+  await input.press('Enter');
   await expect(page.getByTestId('search-no-results-state')).toBeVisible();
   await expect(page.getByTestId('search-no-results-state')).toContainText('KHONG_TON_TAI_999');
   expect(seen).toHaveLength(1);
@@ -439,6 +441,7 @@ test('1440x900: keyboard navigation, Tab focus order and actual Next.js route na
 
   const input = page.getByTestId('search-input');
   await input.fill('2026');
+  await input.press('Enter');
   await expect(page.getByTestId('search-results-list')).toBeVisible();
 
   const firstItem = page.getByTestId(`search-item-${ORDER_ID}`);
@@ -450,13 +453,14 @@ test('1440x900: keyboard navigation, Tab focus order and actual Next.js route na
   await page.keyboard.press('Tab');
   await expect(page.getByTestId('search-clear-button')).toBeFocused();
   await page.keyboard.press('Tab');
-  await expect(page.getByTestId('type-filter-ALL')).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Tìm kiếm', exact: true })).toBeFocused();
 
   await page.getByTestId('search-clear-button').press('Enter');
   await expect(input).toHaveValue('');
   await expect(input).toBeFocused();
   await expect(page).toHaveURL(/\/search$/);
   await input.fill('2026');
+  await input.press('Enter');
   await expect(firstItem).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.press('ArrowDown');
   await expect(firstItem).toHaveAttribute('aria-selected', 'false');
@@ -474,7 +478,10 @@ test('1440x900: keyboard navigation, Tab focus order and actual Next.js route na
 
   await page.goBack();
   await expect(page).toHaveURL(/\/search$/);
-  await page.getByRole('button', { name: '← Trở về Bảng Điều Khiển' }).click();
+  await page
+    .getByRole('navigation', { name: 'Đường dẫn trang' })
+    .getByRole('link', { name: 'Ship Dễ' })
+    .click();
   await expect(page).toHaveURL(/\/$/);
 
   expect(problems).toEqual([]);
@@ -525,10 +532,17 @@ test('1440x900: synthetic 503 API error retry and 403 forbidden scope recovery w
   );
 
   await page.getByTestId('search-input').fill('2026');
+  await page.getByTestId('search-input').press('Enter');
   await expect(page.getByTestId('search-error-state')).toBeVisible();
-  await expect(page.getByTestId('search-error-state')).toContainText('Lỗi Truy Vấn Dữ Liệu');
+  await expect(page.getByTestId('search-error-state')).toContainText('Chưa tải được kết quả');
   await expectAccessibleAndNoOverflow(page, 1440);
 
+  await expect(page.getByText('corr-search-503')).toBeHidden();
+  await page.getByText('Chi tiết kỹ thuật').click();
+  await expect(page.getByText('corr-search-503')).toBeVisible();
+  await expect(
+    page.getByText('Dịch vụ tìm kiếm tạm thời gián đoạn.', { exact: false })
+  ).toHaveCount(0);
   await page.getByTestId('search-retry-button').click();
   await expect(page.getByTestId('search-success-state')).toBeVisible();
   await expect(page.getByTestId(`search-item-${ORDER_ID}`)).toBeVisible();
@@ -536,7 +550,7 @@ test('1440x900: synthetic 503 API error retry and 403 forbidden scope recovery w
   await page.getByTestId('type-filter-BATCH').click();
   await expect(page.getByTestId('search-forbidden-state')).toBeVisible();
   await expect(page.getByTestId('search-forbidden-state')).toContainText(
-    'Quyền Truy Cập Bị Từ Chối (403)'
+    'Bạn chưa có quyền tra cứu'
   );
   await expectAccessibleAndNoOverflow(page, 1440);
 
@@ -581,10 +595,12 @@ test('390x844: mobile normal results, no-results, synthetic API error, no horizo
   );
 
   await expect(page.getByTestId('search-empty-state')).toBeVisible();
+  await expect(page.getByText('↑ ↓ chọn kết quả', { exact: false })).toBeHidden();
   await expectAccessibleAndNoOverflow(page, 390);
 
   const input = page.getByTestId('search-input');
   await input.fill('2026');
+  await input.press('Enter');
   await expect(page.getByTestId('search-success-state')).toBeVisible();
   await expectAccessibleAndNoOverflow(page, 390);
   const filters = page.locator('button[data-testid^="type-filter-"]');
@@ -594,7 +610,9 @@ test('390x844: mobile normal results, no-results, synthetic API error, no horizo
   }
   for (const item of SAMPLE_ITEMS.slice(0, 2)) {
     const row = page.getByTestId(`search-item-${item.id}`);
-    const title = row.getByText(item.title, { exact: true });
+    const title = row.getByTitle(`${item.type === 'ORDER' ? 'Đơn hàng' : 'Vận đơn'} ${item.code}`, {
+      exact: true,
+    });
     await expect(title).toBeInViewport({ ratio: 1 });
     const titleFits = await title.evaluate((element) => {
       const text = document.createRange();
@@ -609,10 +627,12 @@ test('390x844: mobile normal results, no-results, synthetic API error, no horizo
   await captureSearchResults(page, 390);
 
   await input.fill('KHONG_CO_390');
+  await input.press('Enter');
   await expect(page.getByTestId('search-no-results-state')).toBeVisible();
   await expectAccessibleAndNoOverflow(page, 390);
 
   await input.fill('ERR_MOBILE');
+  await input.press('Enter');
   await expect(page.getByTestId('search-error-state')).toBeVisible();
   await expectAccessibleAndNoOverflow(page, 390);
 

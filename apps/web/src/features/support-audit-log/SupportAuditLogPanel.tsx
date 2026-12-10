@@ -2,9 +2,17 @@
 
 import React, { useEffect, useEffectEvent, useState } from 'react';
 import Link from 'next/link';
-import { AlertTriangle, Filter, Lock, RefreshCw, ShieldCheck, X } from 'lucide-react';
+import { AlertTriangle, History, Lock, RefreshCw, ShieldCheck } from 'lucide-react';
 import { CorrelationId } from '@/components/notifications/StatePanels';
-import { AuditRow, COLUMNS } from '@/features/audit-log/AuditRow';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { SectionCard } from '@/components/ui/SectionCard';
+import { AuditEmpty } from '@/features/audit-log/AuditFeedback';
+import {
+  AuditFilterControls,
+  type AuditFilterField,
+} from '@/features/audit-log/AuditFilterControls';
+import { auditActionLabel, auditEntityLabels } from '@/features/audit-log/labels';
+import { AuditTable } from '@/features/audit-log/AuditRow';
 import { SessionScreen, type SessionInvalid } from '@/features/cod-ledger/SessionScreen';
 import { beginLedgerSession, isCurrentSession } from '@/features/cod-ledger/session-end';
 import {
@@ -44,28 +52,39 @@ type ViewState =
 function LockedNotice({ lock }: { lock: LockState }) {
   const isConsent = lock.kind === 'consent_required';
   return (
-    <section
+    <div
       role="alert"
       data-testid={isConsent ? 'support-audit-consent-required' : 'support-audit-forbidden'}
-      className="modern-card space-y-2 p-5"
     >
-      <h2 className="flex items-center gap-2 font-semibold">
-        <Lock aria-hidden="true" className="h-4 w-4 text-(--status-warn-text)" />
-        {isConsent
-          ? 'Cửa hàng chưa cấp quyền truy cập hỗ trợ còn hiệu lực'
-          : 'Tài khoản không có quyền vận hành nền tảng'}
-      </h2>
-      <p className="text-sm text-(--text-secondary)">
-        {isConsent
-          ? 'Cửa hàng này chưa bật quyền truy cập hỗ trợ, quyền đã hết hạn/đã thu hồi hoặc mã cửa hàng không hợp lệ. Nhật ký chỉ mở khi có chấp thuận hỗ trợ đang hiệu lực.'
-          : 'Màn hình này chỉ dành cho quản trị viên nền tảng (PLATFORM_ADMIN) không gắn với cửa hàng.'}
-      </p>
-      <CorrelationId value={lock.correlationId} />
-      <Link href="/admin/jobs" className={`btn-secondary ${BUTTON}`}>
-        Về quản trị hệ thống
-      </Link>
-    </section>
+      <EmptyState
+        icon={Lock}
+        title={
+          isConsent
+            ? 'Cửa hàng chưa cấp quyền truy cập hỗ trợ còn hiệu lực'
+            : 'Tài khoản không có quyền vận hành nền tảng'
+        }
+        description={
+          isConsent
+            ? 'Liên hệ chủ cửa hàng để có chấp thuận hỗ trợ còn hiệu lực.'
+            : 'Nhật ký hỗ trợ chỉ dành cho quản trị viên nền tảng.'
+        }
+        action={
+          <Link href="/admin/jobs" className="btn-secondary">
+            Về quản trị hệ thống
+          </Link>
+        }
+      >
+        <CorrelationId disclosure value={lock.correlationId} />
+      </EmptyState>
+    </div>
   );
+}
+
+// Validated bounds are in Vietnam time, with an explicit +07:00 offset.
+function formatFilterTime(value: string | null) {
+  if (!value) return null;
+  const [year, month, day] = value.slice(0, 10).split('-');
+  return `${day}/${month}/${year} ${value.slice(11, 19)}`;
 }
 
 interface InnerProps {
@@ -264,37 +283,54 @@ function SupportAuditLogContent({ token, merchantId, onSessionInvalid }: InnerPr
   let body: React.ReactNode;
   if (view.status === 'invalid_shop') {
     body = (
-      <div role="alert" data-testid="support-audit-invalid-shop" className="space-y-1 text-sm">
-        <p className="font-semibold">Mã cửa hàng không đúng định dạng UUID</p>
-        <p className="text-(--text-secondary)">
-          Kiểm tra lại đường dẫn cửa hàng trước khi tra cứu nhật ký hỗ trợ.
-        </p>
+      <div role="alert" data-testid="support-audit-invalid-shop">
+        <EmptyState
+          variant="plain"
+          icon={AlertTriangle}
+          title="Đường dẫn cửa hàng không hợp lệ"
+          description="Chọn lại cửa hàng trong danh sách để mở nhật ký hỗ trợ."
+          action={
+            <Link href="/admin/shops" className="btn-secondary">
+              Chọn cửa hàng
+            </Link>
+          }
+        />
       </div>
     );
   } else if (view.status === 'invalid_filter') {
     body = (
-      <div role="alert" data-testid="support-audit-invalid-filter" className="space-y-1 text-sm">
-        <p className="font-semibold">Bộ lọc không được máy chủ chấp nhận</p>
-        <p className="text-(--text-secondary)">
-          Kiểm tra lại loại đối tượng, hành động hoặc khoảng thời gian rồi thử lại.
-        </p>
-        <CorrelationId value={view.correlationId} />
+      <div role="alert" data-testid="support-audit-invalid-filter">
+        <EmptyState
+          variant="plain"
+          icon={AlertTriangle}
+          title="Bộ lọc không được chấp nhận"
+          description="Kiểm tra lại mã đã nhập và khoảng thời gian cần tra cứu."
+          action={
+            <button type="button" className="btn-secondary" onClick={handleClear}>
+              Xóa lọc
+            </button>
+          }
+        >
+          <CorrelationId disclosure value={view.correlationId} />
+        </EmptyState>
       </div>
     );
   } else if (view.status === 'unavailable') {
     body = (
-      <div role="alert" data-testid="support-audit-error" className="space-y-2">
-        <p className="flex items-center gap-2 font-semibold">
-          <AlertTriangle aria-hidden="true" className="h-4 w-4 text-(--status-risk-text)" />
-          Không tải được nhật ký hỗ trợ của cửa hàng
-        </p>
-        <p className="text-sm text-(--text-secondary)">
-          Máy chủ chưa trả lời hợp lệ. Chưa có thay đổi nào đối với dữ liệu cửa hàng.
-        </p>
-        <CorrelationId value={view.correlationId} />
-        <button type="button" className={`btn-secondary ${BUTTON}`} onClick={handleRefresh}>
-          Thử lại
-        </button>
+      <div role="alert" data-testid="support-audit-error">
+        <EmptyState
+          variant="plain"
+          icon={AlertTriangle}
+          title="Không tải được nhật ký hỗ trợ"
+          description="Dữ liệu cửa hàng vẫn nguyên vẹn, bạn có thể thử tải lại nhật ký."
+          action={
+            <button type="button" className="btn-secondary" onClick={handleRefresh}>
+              Thử lại
+            </button>
+          }
+        >
+          <CorrelationId disclosure value={view.correlationId} />
+        </EmptyState>
       </div>
     );
   } else if (view.status === 'loading') {
@@ -311,46 +347,22 @@ function SupportAuditLogContent({ token, merchantId, onSessionInvalid }: InnerPr
       </div>
     );
   } else if (view.items.length === 0) {
-    body = filtered ? (
-      <div data-testid="support-audit-filtered-empty" className="space-y-1 text-sm">
-        <p className="font-medium">Không có sự kiện nào khớp bộ lọc.</p>
-        <p className="text-(--text-secondary)">
-          Bộ lọc so khớp chính xác tên đã ghi và khoảng thời gian [từ, đến).
-        </p>
-      </div>
-    ) : (
-      <p data-testid="support-audit-empty" className="text-sm text-(--text-secondary)">
-        Cửa hàng chưa có sự kiện kiểm toán nào được ghi nhận.
-      </p>
+    body = (
+      <AuditEmpty
+        prefix="support-audit"
+        filtered={filtered}
+        clear={handleClear}
+        refresh={handleRefresh}
+      />
     );
   } else {
     body = (
       <>
-        <div className="overflow-x-auto">
-          <table data-testid="support-audit-table" className="w-full text-left text-sm">
-            <caption className="sr-only">
-              Nhật ký kiểm toán của cửa hàng dưới quyền hỗ trợ, mới nhất trước
-            </caption>
-            <thead className="text-xs text-(--text-secondary)">
-              <tr>
-                {COLUMNS.map((column) => (
-                  <th key={column} scope="col" className="px-3 py-2 font-medium">
-                    {column}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {view.items.map((item) => (
-                <AuditRow key={item.id} item={item} testId={`support-audit-row-${item.id}`} />
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <AuditTable items={view.items} prefix="support-audit" />
         {view.moreError && (
           <div role="alert" data-testid="support-audit-more-error" className="space-y-1 text-sm">
             <p>{view.moreError}</p>
-            <CorrelationId value={view.moreCorrelationId} />
+            <CorrelationId disclosure value={view.moreCorrelationId} />
           </div>
         )}
         {view.nextCursor && (
@@ -367,163 +379,98 @@ function SupportAuditLogContent({ token, merchantId, onSessionInvalid }: InnerPr
         <p data-testid="support-audit-count" className="text-xs text-(--text-secondary)">
           Đang hiển thị {view.items.length} sự kiện{view.nextCursor ? ', còn sự kiện cũ hơn' : ''}.
         </p>
-        <CorrelationId value={view.correlationId} />
+        <CorrelationId disclosure value={view.correlationId} />
       </>
     );
   }
 
+  const filterField = (
+    key: SupportAuditFilterField,
+    label: string,
+    applied?: string | null
+  ): AuditFilterField => ({
+    key,
+    label,
+    applied,
+    value: draft[key],
+    invalid: invalidFields.includes(key),
+    onChange: (value) => setDraft((prev) => ({ ...prev, [key]: value })),
+  });
   return (
     <div className="space-y-4">
-      <section
-        data-testid="support-audit-governance-notice"
-        aria-label="Thông báo kiểm soát truy cập hỗ trợ"
-        className="modern-card flex items-start gap-3 p-4 text-sm"
+      <SectionCard
+        testId="support-audit-governance-notice"
+        icon={ShieldCheck}
+        title="Quyền truy cập hỗ trợ"
       >
-        <ShieldCheck
-          aria-hidden="true"
-          className="mt-0.5 h-5 w-5 shrink-0 text-(--status-ok-text)"
-        />
-        <div className="space-y-1">
-          <p className="font-semibold">
-            Đọc nhật ký trong phạm vi chấp thuận hỗ trợ của cửa hàng{' '}
-            <span className="font-mono text-xs">{merchantId}</span>
-          </p>
-          <p className="text-(--text-secondary)">
-            Mỗi trang dữ liệu được trả về đều tự động ghi nhận sự kiện{' '}
-            <code className="font-mono text-xs">support_access.audit_log_read</code> vào nhật ký
-            riêng của cửa hàng kèm mã chấp thuận. Các trường nhạy cảm vẫn được che theo quy tắc ẩn
-            dữ liệu.
-          </p>
-        </div>
-      </section>
+        <p className="text-sm">
+          Mỗi lần tải một trang nhật ký đều được ghi lại theo chấp thuận của cửa hàng. Các trường
+          nhạy cảm được ẩn.
+        </p>
+        <p className="mt-1 text-xs text-(--text-secondary)">
+          Sự kiện đọc nhật ký hỗ trợ{' '}
+          <code className="font-mono break-all">support_access.audit_log_read</code>
+        </p>
+      </SectionCard>
+      <SectionCard
+        title="Sự kiện cửa hàng"
+        description="Mới nhất trước · Giờ Việt Nam"
+        actions={
+          <button
+            type="button"
+            className="btn-secondary"
+            data-testid="support-audit-refresh"
+            disabled={busy}
+            onClick={handleRefresh}
+          >
+            <RefreshCw aria-hidden="true" size={16} />
+            Tải lại
+          </button>
+        }
+      >
+        <div className="space-y-4">
+          <AuditFilterControls
+            prefix="support-audit"
+            label="Lọc nhật ký hỗ trợ"
+            pending={busy}
+            onSubmit={handleSubmit}
+            onClear={handleClear}
+            error={
+              invalidFields.length
+                ? rangeInverted
+                  ? 'Mốc kết thúc phải sau mốc bắt đầu.'
+                  : 'Kiểm tra lại mã đối tượng, mã hành động và thời gian đã chọn.'
+                : undefined
+            }
+            fields={[
+              filterField(
+                'entity_type',
+                'Loại đối tượng',
+                auditEntityLabels.get(filters.entityType ?? '') ?? filters.entityType
+              ),
+              filterField(
+                'action',
+                'Hành động',
+                auditActionLabel(filters.action ?? '') ?? filters.action
+              ),
+              filterField('from', 'Từ thời điểm', formatFilterTime(filters.from)),
+              filterField('to', 'Đến trước thời điểm', formatFilterTime(filters.to)),
+            ]}
+          />
 
-      <section aria-label="Nhật ký kiểm toán hỗ trợ" className="modern-card space-y-4 p-5">
-        <form onSubmit={handleSubmit} aria-label="Lọc nhật ký hỗ trợ" className="space-y-3">
-          <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
-            <div className="space-y-1">
-              <label htmlFor="support-audit-entity-type" className="block text-xs font-medium">
-                Loại đối tượng
-              </label>
-              <input
-                id="support-audit-entity-type"
-                name="entity_type"
-                type="text"
-                value={draft.entity_type}
-                onChange={(e) => setDraft((prev) => ({ ...prev, entity_type: e.target.value }))}
-                placeholder="Branch hoặc auth/login"
-                aria-invalid={invalidFields.includes('entity_type')}
-                className="w-full rounded-md border border-(--border-subtle) bg-(--bg-surface) px-3 py-2 text-sm"
-              />
-            </div>
-            <div className="space-y-1">
-              <label htmlFor="support-audit-action" className="block text-xs font-medium">
-                Hành động
-              </label>
-              <input
-                id="support-audit-action"
-                name="action"
-                type="text"
-                value={draft.action}
-                onChange={(e) => setDraft((prev) => ({ ...prev, action: e.target.value }))}
-                placeholder="BRANCH_DEACTIVATED"
-                aria-invalid={invalidFields.includes('action')}
-                className="w-full rounded-md border border-(--border-subtle) bg-(--bg-surface) px-3 py-2 text-sm"
-              />
-            </div>
-            <div className="space-y-1">
-              <label htmlFor="support-audit-from" className="block text-xs font-medium">
-                Từ thời điểm (giờ Việt Nam)
-              </label>
-              <input
-                id="support-audit-from"
-                name="from"
-                type="datetime-local"
-                step="1"
-                value={draft.from}
-                onChange={(e) => setDraft((prev) => ({ ...prev, from: e.target.value }))}
-                aria-invalid={invalidFields.includes('from')}
-                className="w-full rounded-md border border-(--border-subtle) bg-(--bg-surface) px-3 py-2 text-sm"
-              />
-            </div>
-            <div className="space-y-1">
-              <label htmlFor="support-audit-to" className="block text-xs font-medium">
-                Đến trước thời điểm (giờ Việt Nam)
-              </label>
-              <input
-                id="support-audit-to"
-                name="to"
-                type="datetime-local"
-                step="1"
-                value={draft.to}
-                onChange={(e) => setDraft((prev) => ({ ...prev, to: e.target.value }))}
-                aria-invalid={invalidFields.includes('to')}
-                className="w-full rounded-md border border-(--border-subtle) bg-(--bg-surface) px-3 py-2 text-sm"
-              />
-            </div>
-          </div>
-
-          {invalidFields.length > 0 && (
+          {view.status === 'ready' && view.restarted && (
             <p
-              role="alert"
-              data-testid="support-audit-validation-error"
-              className="text-sm text-(--status-risk-text)"
+              role="status"
+              data-testid="support-audit-restarted"
+              className="text-sm text-(--status-warn-text)"
             >
-              {rangeInverted
-                ? 'Mốc "Đến trước thời điểm" phải lớn hơn mốc "Từ thời điểm".'
-                : 'Kiểm tra lại loại đối tượng, mã hành động và thời gian đã chọn.'}
+              Vị trí tải thêm không còn hợp lệ, nhật ký đã được tải lại từ sự kiện mới nhất.
             </p>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="submit"
-                data-testid="support-audit-apply"
-                className={`btn-primary ${BUTTON}`}
-                disabled={busy}
-              >
-                <Filter aria-hidden="true" className="h-4 w-4" />
-                Lọc
-              </button>
-              <button
-                type="button"
-                data-testid="support-audit-clear"
-                className={`btn-secondary ${BUTTON}`}
-                disabled={
-                  busy ||
-                  (!filtered && !draft.entity_type && !draft.action && !draft.from && !draft.to)
-                }
-                onClick={handleClear}
-              >
-                <X aria-hidden="true" className="h-4 w-4" />
-                Xóa bộ lọc
-              </button>
-            </div>
-            <button
-              type="button"
-              data-testid="support-audit-refresh"
-              className={`btn-secondary ${BUTTON}`}
-              disabled={busy}
-              onClick={handleRefresh}
-            >
-              <RefreshCw aria-hidden="true" className="h-4 w-4" />
-              Tải lại
-            </button>
-          </div>
-        </form>
-
-        {view.status === 'ready' && view.restarted && (
-          <p
-            role="status"
-            data-testid="support-audit-restarted"
-            className="text-sm text-(--status-warn-text)"
-          >
-            Vị trí tải thêm không còn hợp lệ, nhật ký đã được tải lại từ sự kiện mới nhất.
-          </p>
-        )}
-
-        {body}
-      </section>
+          {body}
+        </div>
+      </SectionCard>
     </div>
   );
 }
@@ -531,8 +478,10 @@ function SupportAuditLogContent({ token, merchantId, onSessionInvalid }: InnerPr
 export function SupportAuditLogPanel({ merchantId }: { merchantId: string }) {
   return (
     <SessionScreen
+      headerIcon={History}
+      discloseReference
       title="Nhật ký kiểm toán hỗ trợ theo cửa hàng"
-      intro="Vận hành viên nền tảng xem nhật ký chỉ đọc trong phạm vi chấp thuận hỗ trợ còn hiệu lực của cửa hàng."
+      intro="Tra cứu thay đổi của cửa hàng trong thời hạn được cấp quyền hỗ trợ."
     >
       {(token, onSessionInvalid) => (
         <SupportAuditLogContent
