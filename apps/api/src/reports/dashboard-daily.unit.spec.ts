@@ -15,7 +15,11 @@ test('D21 the six earlier days are whole Ho Chi Minh days, oldest first, ending 
 });
 
 test('D21 the earlier days and today partition the last-7-days window with no gap or overlap', () => {
-  for (const iso of ['2026-12-09T16:59:59.999Z', '2026-12-09T17:00:00.000Z', '2026-12-10T12:34:56Z']) {
+  for (const iso of [
+    '2026-12-09T16:59:59.999Z',
+    '2026-12-09T17:00:00.000Z',
+    '2026-12-10T12:34:56Z',
+  ]) {
     const now = new Date(iso);
     const w = businessWindows(now);
     const days = pastDayWindows(now);
