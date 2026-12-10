@@ -71,3 +71,19 @@ UI QA found small console inconsistencies outside the original three screens. Fi
 - The account menu shows the Vietnamese role label. The mobile breadcrumb no longer starts with a bare separator.
 
 Verification: web `bunx tsgo --noEmit`, `bun run test` (245 files passed), oxlint and biome on changed files.
+
+## Follow-up: design foundation (2026-12-10)
+
+Source: owner feedback on 10/12 that every screen looks plain white and monotonous. The owner delegated the visual decisions to Claude; the choices below are recorded as delegated decisions.
+
+Root cause: `--bg-app` (#fdfcfb) and `--bg-card` (#fff) were nearly identical, so a page read as one white sheet, and screens rarely used the brand palette or status tokens for emphasis.
+
+Decisions (delegated, 10/12):
+
+- Canvas `--bg-app` becomes the warm grey #f4f2ef. Cards stay white with `--border-card` #e4e0da and `--shadow-card`. Table stripes move to `--bg-stripe` #faf9f7. New tokens: `--shadow-card-hover`, `--section-header-bg`/`-text`/`-border`, and a light brand surface (`--surface-brand` = brand-50, `--surface-brand-strong`, `--surface-brand-border`, `--surface-brand-text` = brand-800) for highlights.
+- Contrast on the new canvas: text-muted 5.6:1, primary (brand-700) 4.9:1, status texts at least 6.3:1, control border 3.4:1. A unit test recomputes these from `globals.css`.
+- Shared building blocks live in `apps/web/src/components/ui` (where PageHeader, EmptyState and StatTile already were). PageHeader gains description, icon, breadcrumb, secondary and primary action slots. New: SectionCard, StatCard (tones ok/warn/risk/info/brand, icon, link or pressed toggle), FilterBar, StatusBadge (tone-based, with shipment and staff status maps). EmptyState gains `action` and a `plain` variant for use inside a SectionCard. StatTile gains `icon` and the info/brand tones. Every API change is additive.
+- FilterBar applies every change on its own, with no separate "Lọc" step. Selects and dates apply on change. Search and text fields apply on Enter or blur. Rarely used filters sit behind "Thêm bộ lọc". The filters in force show as removable chips, with "Xóa lọc" to clear them all. A refused value stays in the browser with its message.
+- First screens adopted: `/dashboard` (page icon and description, KPI icons and tones), `/orders` and `/shipments` (PageHeader, FilterBar, SectionCard and tone badges for shipment status; the filtered-empty state offers "Xóa lọc"), and `/settings/users` (PageHeader, brand sub-tabs and StatusBadge). `/exceptions` is untouched because another agent is redesigning it.
+
+Verification: web `bunx tsgo --noEmit`, `bun run test` (257 files passed), the new `src/tests/design-foundation.test.tsx` (9 tests), `bun tools/factory/style-money-guard.mjs` (0 violations), and biome and oxlint on the changed files. Interaction suites for shipment-list (11, rewritten for apply-on-change), role-dashboard, source-order, the user list, invite, export, bulk status, saved views, ui-colors, permission-gate and related suites: 129 passed. After `next build`, the default Playwright config ran a11y, app-shell, settings-users-a11y, order-ingestion handoff and source-order address responsive, the FEAT-DASH-01 production suite and notification-center: 75 passed, all with zero Axe findings.

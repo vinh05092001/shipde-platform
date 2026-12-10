@@ -7,12 +7,20 @@ import type { ShipmentListItem } from '@shipde/contracts';
 import { ShellTargets } from '@/components/shell/AppShell';
 import { CorrelationId } from '@/components/notifications/StatePanels';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { SectionCard } from '@/components/ui/SectionCard';
+import { StatusBadge, shipmentStatusTone } from '@/components/ui/StatusBadge';
 import { MAX_PRINT_IDS } from '@/features/labels/label-print-api';
 import { formatVnd } from '@/features/orders/source-order/form-model';
 import { CARRIER_LABEL, STATUS_LABEL } from '@/features/tracking/labels';
 import { formatVietnamTime } from '@/features/tracking/timestamp';
 import { ShipmentFilterForm } from './ShipmentFilterForm';
-import { hasFilters, shortId, type ShipmentListError, type WarehouseOption } from './api';
+import {
+  NO_FILTERS,
+  hasFilters,
+  shortId,
+  type ShipmentListError,
+  type WarehouseOption,
+} from './api';
 import { useShipmentList } from './useShipmentList';
 
 const BUTTON = 'inline-flex h-10 items-center gap-2 rounded-md px-4';
@@ -65,7 +73,11 @@ function Row({
       </td>
       <td className={`${CELL} whitespace-nowrap`}>{CARRIER_LABEL[item.carrier_code]}</td>
       <td className={`${CELL} whitespace-nowrap`}>
-        <span data-status={item.status}>{STATUS_LABEL[item.status]}</span>
+        <StatusBadge
+          status={item.status}
+          tone={shipmentStatusTone(item.status)}
+          label={STATUS_LABEL[item.status]}
+        />
       </td>
       <td className={`${CELL} font-mono text-xs break-all`}>
         {item.order_code || <span className="text-(--text-muted)">—</span>}
@@ -194,6 +206,17 @@ export function ShipmentListScreen({ token, onSignIn }: ShipmentListScreenProps)
         testId="shipment-list-filtered-empty"
         title="Không có vận đơn khớp bộ lọc"
         description="Thử bỏ bớt điều kiện lọc hoặc đổi khoảng ngày."
+        variant="plain"
+        action={
+          <button
+            type="button"
+            data-testid="shipment-list-empty-clear"
+            className={`btn-secondary ${BUTTON}`}
+            onClick={() => apply(NO_FILTERS)}
+          >
+            Xóa lọc
+          </button>
+        }
       >
         <CorrelationId value={view.correlationId} />
       </EmptyState>
@@ -203,6 +226,7 @@ export function ShipmentListScreen({ token, onSignIn }: ShipmentListScreenProps)
         testId="shipment-list-empty"
         title="Chưa có vận đơn"
         description="Vận đơn tạo từ đơn hàng trong phạm vi bạn được xem sẽ hiện ở đây, mới nhất trước."
+        variant="plain"
       >
         <CorrelationId value={view.correlationId} />
       </EmptyState>
@@ -281,57 +305,65 @@ export function ShipmentListScreen({ token, onSignIn }: ShipmentListScreenProps)
   }
 
   const printable = chosen.slice(0, MAX_PRINT_IDS);
-  return (
-    <section aria-label="Danh sách vận đơn" className="modern-card min-w-0 space-y-4 p-4 sm:p-5">
-      <ShipmentFilterForm
-        key={JSON.stringify(filters)}
-        applied={filters}
-        warehouses={warehouses}
-        pending={loading || view.loadingMore}
-        onApply={apply}
-      />
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        {view.restarted && view.items ? (
-          <p
-            role="status"
-            data-testid="shipment-list-restarted"
-            className="text-sm text-(--status-warn-text)"
-          >
-            Vị trí tải thêm không còn hợp lệ, danh sách đã được tải lại từ vận đơn mới nhất.
-          </p>
-        ) : (
-          <span />
-        )}
-        <div className="flex flex-wrap gap-2">
-          {canPrint && chosen.length > 0 && (
-            <Link
-              data-testid="shipment-list-print"
-              href={`/shipments/labels?ids=${printable.join(',')}`}
-              className={`btn-primary ${BUTTON}`}
-            >
-              <Printer aria-hidden="true" className="h-4 w-4" />
-              In nhãn {printable.length} vận đơn
-            </Link>
-          )}
-          <button
-            type="button"
-            data-testid="shipment-list-refresh"
-            className={`btn-secondary ${BUTTON}`}
-            disabled={loading || view.loadingMore}
-            onClick={refresh}
-          >
-            <RefreshCw aria-hidden="true" className="h-4 w-4" />
-            Tải lại
-          </button>
-        </div>
-      </div>
-      {canPrint && chosen.length > MAX_PRINT_IDS && (
-        <p role="status" className="text-xs text-(--status-warn-text)">
-          Mỗi lần in tối đa {MAX_PRINT_IDS} vận đơn; chỉ {MAX_PRINT_IDS} vận đơn chọn đầu tiên được
-          in.
-        </p>
+  const actions = (
+    <>
+      {canPrint && chosen.length > 0 && (
+        <Link
+          data-testid="shipment-list-print"
+          href={`/shipments/labels?ids=${printable.join(',')}`}
+          className={`btn-primary ${BUTTON}`}
+        >
+          <Printer aria-hidden="true" className="h-4 w-4" />
+          In nhãn {printable.length} vận đơn
+        </Link>
       )}
-      {body}
-    </section>
+      <button
+        type="button"
+        data-testid="shipment-list-refresh"
+        className={`btn-secondary ${BUTTON}`}
+        disabled={loading || view.loadingMore}
+        onClick={refresh}
+      >
+        <RefreshCw aria-hidden="true" className="h-4 w-4" />
+        Tải lại
+      </button>
+    </>
+  );
+  return (
+    <div className="console-stack min-w-0">
+      <SectionCard ariaLabel="Bộ lọc vận đơn">
+        <ShipmentFilterForm
+          applied={filters}
+          warehouses={warehouses}
+          pending={loading || view.loadingMore}
+          onApply={apply}
+        />
+      </SectionCard>
+      <SectionCard
+        title="Vận đơn"
+        description={filtered ? 'Theo bộ lọc đang áp dụng' : 'Tất cả vận đơn trong phạm vi của bạn'}
+        actions={actions}
+        testId="shipment-list-card"
+      >
+        <div className="min-w-0 space-y-4">
+          {view.restarted && view.items && (
+            <p
+              role="status"
+              data-testid="shipment-list-restarted"
+              className="text-sm text-(--status-warn-text)"
+            >
+              Vị trí tải thêm không còn hợp lệ, danh sách đã được tải lại từ vận đơn mới nhất.
+            </p>
+          )}
+          {canPrint && chosen.length > MAX_PRINT_IDS && (
+            <p role="status" className="text-xs text-(--status-warn-text)">
+              Mỗi lần in tối đa {MAX_PRINT_IDS} vận đơn; chỉ {MAX_PRINT_IDS} vận đơn chọn đầu tiên
+              được in.
+            </p>
+          )}
+          {body}
+        </div>
+      </SectionCard>
+    </div>
   );
 }

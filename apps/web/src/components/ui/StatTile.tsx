@@ -2,10 +2,11 @@
 
 import React from 'react';
 import Link from 'next/link';
+import type { LucideIcon } from 'lucide-react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { EASE_OUT, MOTION, useCountUp } from './motion';
 
-export type StatTone = 'neutral' | 'ok' | 'warn' | 'risk';
+export type StatTone = 'neutral' | 'ok' | 'warn' | 'risk' | 'info' | 'brand';
 
 const TONE: Record<StatTone, { border: string; dot: string; text: string }> = {
   neutral: { border: 'border-(--border-subtle)', dot: '', text: 'text-(--text-secondary)' },
@@ -23,6 +24,16 @@ const TONE: Record<StatTone, { border: string; dot: string; text: string }> = {
     border: 'border-(--status-risk-border)',
     dot: 'bg-(--status-risk-text)',
     text: 'font-medium text-(--status-risk-text)',
+  },
+  info: {
+    border: 'border-(--border-card)',
+    dot: 'bg-(--status-info-text)',
+    text: 'font-medium text-(--status-info-text)',
+  },
+  brand: {
+    border: 'border-(--surface-brand-border)',
+    dot: 'bg-(--primary)',
+    text: 'font-medium text-(--surface-brand-text)',
   },
 };
 
@@ -47,6 +58,8 @@ export interface StatTileProps {
   /** One short line under the number (comparison or companion figure). */
   footnote?: string;
   footnoteTone?: StatTone;
+  /** Tone-coloured icon chip in place of the tone dot. */
+  icon?: LucideIcon;
   /** Position in its row, used to stagger the entrance. */
   index?: number;
   testId?: string;
@@ -61,6 +74,7 @@ export function StatTile({
   tone = 'neutral',
   footnote,
   footnoteTone = 'neutral',
+  icon: Icon,
   index = 0,
   testId,
   valueTestId,
@@ -73,12 +87,22 @@ export function StatTile({
   const toneClass = TONE[tone];
   const body = (
     <>
-      <span className="flex items-center justify-between gap-2 console-label text-(--text-secondary)">
-        {label}
-        {toneClass.dot && (
-          <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${toneClass.dot}`} />
-        )}
-      </span>
+      {Icon ? (
+        // Icon chip leads the label, so the label still ends right before the figure.
+        <span className="flex items-center gap-2 console-label text-(--text-secondary)">
+          <span aria-hidden="true" className="stat-card-chip" data-tone={tone}>
+            <Icon size={16} />
+          </span>
+          {label}
+        </span>
+      ) : (
+        <span className="flex items-center justify-between gap-2 console-label text-(--text-secondary)">
+          {label}
+          {toneClass.dot && (
+            <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${toneClass.dot}`} />
+          )}
+        </span>
+      )}
       {/* Assistive tech reads the final figure; the counting one is visual only. */}
       <span className="sr-only"> {formatted}. </span>
       <span
@@ -95,7 +119,7 @@ export function StatTile({
       )}
     </>
   );
-  const shell = `kpi-tile kpi-accent @container block h-full rounded-xl border bg-(--bg-card) console-card-pad ${toneClass.border}`;
+  const shell = `kpi-tile kpi-accent @container block h-full rounded-xl border bg-(--bg-card) shadow-(--shadow-card) console-card-pad ${toneClass.border}`;
   return (
     <motion.div
       initial={reduce ? false : { opacity: 0, y: 8 }}

@@ -14,7 +14,7 @@ export default function Page() {
   const canList = useContext(ShellTargets).some((target) => target.id === 'shipments');
   if (grantsKnown && canList)
     return (
-      <main className="p-6">
+      <main className="console-page">
         <SourceOrderList />
       </main>
     );

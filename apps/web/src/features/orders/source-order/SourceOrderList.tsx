@@ -2,10 +2,13 @@
 
 import React, { useContext, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { PackageSearch } from 'lucide-react';
+import { ClipboardList, PackageSearch, Plus } from 'lucide-react';
 import type { SourceOrderListResponse } from '@shipde/contracts';
 import { ShellTargets } from '@/components/shell/AppShell';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { FilterBar } from '@/components/ui/FilterBar';
+import { PageHeader } from '@/components/ui/PageHeader';
+import { SectionCard } from '@/components/ui/SectionCard';
 import { OrderIngestionHandoffLink } from '@/features/order-ingestion/OrderIngestionHandoffLink';
 import {
   listSourceOrders,
@@ -102,13 +105,15 @@ export function SourceOrderList() {
   const loading = state.kind === 'loading' || state.key !== requestKey;
   const filtered = hasFilters(applied);
 
-  const apply = (event: React.FormEvent) => {
-    event.preventDefault();
-    const found = filterErrors(draft);
+  // Every committed filter change applies on its own (FilterBar); a refused value stays local.
+  const change = (id: string, value: string) => {
+    const next = { ...draft, [id]: value };
+    setDraft(next);
+    const found = filterErrors(next);
     setErrors(found);
     if (Object.keys(found).length) return;
     setPage(1);
-    setApplied({ ...draft });
+    setApplied(next);
   };
   const clear = () => {
     setErrors({});
@@ -116,65 +121,44 @@ export function SourceOrderList() {
     setApplied(EMPTY_FILTERS);
     setPage(1);
   };
-  const field = (key: keyof SourceOrderListFilters, label: string, type = 'text') => (
-    <label className="flex min-w-0 flex-col gap-1 text-xs text-(--text-secondary)">
-      {label}
-      <input
-        type={type}
-        name={key}
-        value={draft[key] ?? ''}
-        aria-invalid={errors[key] ? true : undefined}
-        aria-describedby={errors[key] ? `order-filter-${key}-error` : undefined}
-        onChange={(event) => setDraft((prev) => ({ ...prev, [key]: event.target.value }))}
-        className="modern-input rounded-md px-3 py-2"
-      />
-      {errors[key] && (
-        <span id={`order-filter-${key}-error`} className="text-(--status-risk-text)">
-          {errors[key]}
-        </span>
-      )}
-    </label>
-  );
+  const field = (key: keyof SourceOrderListFilters) => ({
+    id: key,
+    name: key,
+    value: draft[key] ?? '',
+    appliedValue: applied[key] ?? '',
+    error: errors[key],
+  });
+  const createLink = canCreate ? (
+    <Link href="/orders/new" className="btn-primary">
+      <Plus aria-hidden="true" className="h-4 w-4" />
+      Tạo đơn thủ công
+    </Link>
+  ) : undefined;
 
   return (
-    <section className="space-y-4" data-testid="source-order-list">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold text-(--text-primary)">Đơn hàng</h1>
-          <p className="text-sm text-(--text-secondary)">
-            Đơn nguồn của shop trong phạm vi bạn được xem, mới nhất trước.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <OrderIngestionHandoffLink />
-          {canCreate && (
-            <Link href="/orders/new" className="btn-primary">
-              Tạo đơn thủ công
-            </Link>
-          )}
-        </div>
-      </header>
+    <section className="console-stack" data-testid="source-order-list">
+      <PageHeader
+        icon={ClipboardList}
+        title="Đơn hàng"
+        description="Đơn nguồn của shop trong phạm vi bạn được xem, mới nhất trước."
+        secondaryActions={<OrderIngestionHandoffLink />}
+        primaryAction={createLink}
+      />
 
-      <form
-        onSubmit={apply}
-        aria-label="Lọc đơn hàng"
-        className="modern-card grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-5"
-      >
-        {field('source_order_code', 'Mã đơn nguồn')}
-        {field('recipient_name', 'Tên người nhận')}
-        {field('created_from', 'Tạo từ ngày', 'date')}
-        {field('created_to', 'Đến ngày', 'date')}
-        <div className="flex items-end gap-2">
-          <button type="submit" className="btn-primary">
-            Lọc
-          </button>
-          {(filtered || hasFilters(draft)) && (
-            <button type="button" className="btn-secondary" onClick={clear}>
-              Xóa bộ lọc
-            </button>
-          )}
-        </div>
-      </form>
+      <SectionCard ariaLabel="Bộ lọc đơn hàng">
+        <FilterBar
+          label="Lọc đơn hàng"
+          idPrefix="order-filter"
+          onChange={change}
+          onClear={clear}
+          fields={[
+            { ...field('source_order_code'), kind: 'search', label: 'Mã đơn nguồn', mono: true },
+            { ...field('recipient_name'), kind: 'text', label: 'Tên người nhận' },
+            { ...field('created_from'), kind: 'date', label: 'Tạo từ ngày', advanced: true },
+            { ...field('created_to'), kind: 'date', label: 'Đến ngày', advanced: true },
+          ]}
+        />
+      </SectionCard>
 
       {loading && (
         <p role="status" data-testid="source-order-list-loading" className="text-sm">
@@ -221,100 +205,101 @@ export function SourceOrderList() {
                 Về trang đầu
               </button>
             )}
-            {!filtered && page === 1 && canCreate && (
-              <Link href="/orders/new" className="btn-primary">
-                Tạo đơn thủ công
-              </Link>
-            )}
+            {!filtered && page === 1 && createLink}
           </div>
         </EmptyState>
       )}
 
       {!loading && state.kind === 'ready' && state.data.data.length > 0 && (
-        <div className="modern-card space-y-3 p-4">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm" data-testid="source-order-table">
-              <caption className="sr-only">Danh sách đơn hàng, trang {page}</caption>
-              <thead>
-                <tr className="border-b border-(--border-subtle) text-xs text-(--text-secondary)">
-                  <th scope="col" className="py-2 pr-3">
-                    Mã đơn nguồn
-                  </th>
-                  <th scope="col" className="py-2 pr-3">
-                    Người nhận
-                  </th>
-                  <th scope="col" className="py-2 pr-3">
-                    Khu vực
-                  </th>
-                  <th scope="col" className="py-2 pr-3 text-right">
-                    COD
-                  </th>
-                  <th scope="col" className="py-2">
-                    Ngày tạo
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {state.data.data.map((order) => (
-                  <tr
-                    key={order.id}
-                    data-testid={`source-order-row-${order.id}`}
-                    className="border-b border-(--border-subtle) last:border-0"
-                  >
-                    <td className="py-2 pr-3">
-                      <Link
-                        href={`/orders/${encodeURIComponent(order.id)}`}
-                        className="font-mono text-(--primary) underline-offset-2 hover:underline"
-                      >
-                        {order.source_order_code}
-                      </Link>
-                      <span className="block text-xs text-(--text-secondary)">
-                        {order.source_system === 'MANUAL' ? 'Nhập tay' : order.source_system}
-                      </span>
-                    </td>
-                    <td className="py-2 pr-3">
-                      {order.recipient.name}
-                      <span className="block font-mono text-xs text-(--text-secondary)">
-                        {order.recipient.phone}
-                      </span>
-                    </td>
-                    <td className="py-2 pr-3">
-                      {[order.district, order.province].filter(Boolean).join(', ')}
-                    </td>
-                    <td className="py-2 pr-3 text-right tabular-nums">
-                      {formatVnd(order.expected_cod_vnd)}
-                    </td>
-                    <td className="py-2 tabular-nums">{formatCreatedAt(order.created_at)}</td>
+        <SectionCard
+          title="Đơn nguồn"
+          description={filtered ? 'Theo bộ lọc đang áp dụng' : `Trang ${page}, mới nhất trước`}
+        >
+          <div className="space-y-3">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm" data-testid="source-order-table">
+                <caption className="sr-only">Danh sách đơn hàng, trang {page}</caption>
+                <thead>
+                  <tr className="border-b border-(--border-subtle) text-xs text-(--text-secondary)">
+                    <th scope="col" className="py-2 pr-3">
+                      Mã đơn nguồn
+                    </th>
+                    <th scope="col" className="py-2 pr-3">
+                      Người nhận
+                    </th>
+                    <th scope="col" className="py-2 pr-3">
+                      Khu vực
+                    </th>
+                    <th scope="col" className="py-2 pr-3 text-right">
+                      COD
+                    </th>
+                    <th scope="col" className="py-2">
+                      Ngày tạo
+                    </th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <nav
-            aria-label="Phân trang đơn hàng"
-            className="flex flex-wrap items-center justify-between gap-2 text-sm"
-          >
-            <span className="text-(--text-secondary)">Trang {page}</span>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                className="btn-secondary"
-                disabled={page <= 1}
-                onClick={() => setPage((current) => Math.max(1, current - 1))}
-              >
-                Trang trước
-              </button>
-              <button
-                type="button"
-                className="btn-secondary"
-                disabled={!state.data.meta.has_more}
-                onClick={() => setPage((current) => current + 1)}
-              >
-                Trang sau
-              </button>
+                </thead>
+                <tbody>
+                  {state.data.data.map((order) => (
+                    <tr
+                      key={order.id}
+                      data-testid={`source-order-row-${order.id}`}
+                      className="border-b border-(--border-subtle) last:border-0"
+                    >
+                      <td className="py-2 pr-3">
+                        <Link
+                          href={`/orders/${encodeURIComponent(order.id)}`}
+                          className="font-mono text-(--primary) underline-offset-2 hover:underline"
+                        >
+                          {order.source_order_code}
+                        </Link>
+                        <span className="block text-xs text-(--text-secondary)">
+                          {order.source_system === 'MANUAL' ? 'Nhập tay' : order.source_system}
+                        </span>
+                      </td>
+                      <td className="py-2 pr-3">
+                        {order.recipient.name}
+                        <span className="block font-mono text-xs text-(--text-secondary)">
+                          {order.recipient.phone}
+                        </span>
+                      </td>
+                      <td className="py-2 pr-3">
+                        {[order.district, order.province].filter(Boolean).join(', ')}
+                      </td>
+                      <td className="py-2 pr-3 text-right tabular-nums">
+                        {formatVnd(order.expected_cod_vnd)}
+                      </td>
+                      <td className="py-2 tabular-nums">{formatCreatedAt(order.created_at)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
-          </nav>
-        </div>
+            <nav
+              aria-label="Phân trang đơn hàng"
+              className="flex flex-wrap items-center justify-between gap-2 text-sm"
+            >
+              <span className="text-(--text-secondary)">Trang {page}</span>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  disabled={page <= 1}
+                  onClick={() => setPage((current) => Math.max(1, current - 1))}
+                >
+                  Trang trước
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  disabled={!state.data.meta.has_more}
+                  onClick={() => setPage((current) => current + 1)}
+                >
+                  Trang sau
+                </button>
+              </div>
+            </nav>
+          </div>
+        </SectionCard>
       )}
     </section>
   );

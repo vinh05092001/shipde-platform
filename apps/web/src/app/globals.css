@@ -46,14 +46,30 @@
   --text-secondary: #3b4352;
   --text-muted: #566174;
   --text-dim: var(--text-muted);
-  --bg-app: #fdfcfb;
+  /* Design foundation (FEAT-COM-11, 10/12; owner delegated the visual decisions): the canvas is a
+     visibly tinted warm grey so white cards read as separate surfaces instead of one white sheet.
+     Every text token keeps WCAG AA on it (muted 5.6:1, brand-700 4.9:1, status texts >= 6.3:1). */
+  --bg-app: #f4f2ef;
   --bg-card: #fff;
+  --bg-stripe: #faf9f7;
   --bg-subtle: #f6f5f3;
   --bg-hover: #eeebe8;
   --border-subtle: #eae7e4;
   --border-strong: #d5d1cb;
   --control-border: #7c8490;
   --border-focus: var(--primary);
+  --border-card: #e4e0da;
+  --shadow-card: 0 1px 2px rgba(12, 20, 33, 0.06), 0 1px 3px rgba(12, 20, 33, 0.05);
+  --shadow-card-hover:
+    0 4px 10px -2px rgba(12, 20, 33, 0.08), 0 2px 4px -2px rgba(12, 20, 33, 0.05);
+  --section-header-bg: var(--bg-stripe);
+  --section-header-text: var(--text-primary);
+  --section-header-border: var(--border-subtle);
+  /* Light brand-tinted surface for highlights (selected stat, active filter chip, brand icons). */
+  --surface-brand: var(--brand-50);
+  --surface-brand-strong: var(--brand-100);
+  --surface-brand-border: var(--brand-200);
+  --surface-brand-text: var(--brand-800);
 
   --sidebar-bg: var(--bg-card);
   --sidebar-border: var(--border-subtle);
@@ -429,10 +445,8 @@ th {
 /* Card Primitive */
 .modern-card {
   background: var(--bg-card);
-  border: 1px solid var(--border-subtle);
-  box-shadow:
-    0 1px 3px 0 rgba(15, 23, 42, 0.05),
-    0 4px 12px -2px rgba(15, 23, 42, 0.04);
+  border: 1px solid var(--border-card);
+  box-shadow: var(--shadow-card);
   transition:
     box-shadow 0.2s cubic-bezier(0.16, 1, 0.3, 1),
     border-color 0.2s ease,
@@ -440,9 +454,7 @@ th {
 }
 .modern-card:hover {
   border-color: var(--border-strong);
-  box-shadow:
-    0 4px 10px -2px rgba(15, 23, 42, 0.07),
-    0 8px 20px -4px rgba(15, 23, 42, 0.05);
+  box-shadow: var(--shadow-card-hover);
 }
 
 /* Button Primitives (Min 40px touch targets, 14px text) */
@@ -607,7 +619,7 @@ th {
 }
 .modern-table tbody tr:nth-child(even),
 #shell-content table tbody tr:nth-child(even) {
-  background-color: var(--bg-app);
+  background-color: var(--bg-stripe);
 }
 .modern-table tbody tr:hover,
 #shell-content table tbody tr:hover {
@@ -1289,4 +1301,266 @@ button[title$='chép mã']::before {
     opacity: 0.45;
     transform: scale(1.015);
   }
+}
+
+/* ============================================================================
+   Design foundation building blocks (FEAT-COM-11, 10/12): PageHeader, SectionCard, StatCard,
+   FilterBar, EmptyState and StatusBadge in components/ui. White cards with a hairline border and
+   a soft shadow sit on the tinted canvas; brand orange marks the page icon, the highlighted stat
+   and active filter chips. Geometry stays on the 4/8/12/16/24/32px scale.
+   ============================================================================ */
+.page-header-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  border: 1px solid var(--surface-brand-border);
+  background: var(--surface-brand);
+  color: var(--primary);
+}
+.page-header-description {
+  margin-top: 2px;
+  color: var(--text-secondary);
+}
+
+.section-card {
+  min-width: 0;
+  border: 1px solid var(--border-card);
+  border-radius: 12px;
+  background: var(--bg-card);
+  box-shadow: var(--shadow-card);
+}
+.section-card-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 12px var(--console-pad);
+  border-bottom: 1px solid var(--section-header-border);
+  border-radius: 12px 12px 0 0;
+  background: var(--section-header-bg);
+  color: var(--section-header-text);
+}
+.section-card-description {
+  color: var(--text-muted);
+}
+.section-card-body {
+  padding: var(--console-pad);
+}
+
+.stat-card,
+.stat-card-chip {
+  --stat-accent: transparent;
+  --stat-chip-bg: var(--bg-subtle);
+  --stat-chip-text: var(--text-secondary);
+}
+.stat-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  overflow: hidden;
+  padding: var(--console-pad);
+  border: 1px solid var(--border-card);
+  border-radius: 12px;
+  background: var(--bg-card);
+  box-shadow: var(--shadow-card);
+  color: var(--text-primary);
+  text-align: left;
+}
+.stat-card::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3px;
+  background: var(--stat-accent);
+}
+:is(.stat-card, .stat-card-chip)[data-tone='ok'] {
+  --stat-accent: var(--status-ok-text);
+  --stat-chip-bg: var(--status-ok-bg);
+  --stat-chip-text: var(--status-ok-text);
+}
+:is(.stat-card, .stat-card-chip)[data-tone='warn'] {
+  --stat-accent: var(--status-warn-text);
+  --stat-chip-bg: var(--status-warn-bg);
+  --stat-chip-text: var(--status-warn-text);
+}
+:is(.stat-card, .stat-card-chip)[data-tone='risk'] {
+  --stat-accent: var(--status-risk-text);
+  --stat-chip-bg: var(--status-risk-bg);
+  --stat-chip-text: var(--status-risk-text);
+}
+:is(.stat-card, .stat-card-chip)[data-tone='info'] {
+  --stat-accent: var(--status-info-text);
+  --stat-chip-bg: var(--status-info-bg);
+  --stat-chip-text: var(--status-info-text);
+}
+:is(.stat-card, .stat-card-chip)[data-tone='brand'] {
+  --stat-accent: var(--brand-600);
+  --stat-chip-bg: var(--surface-brand);
+  --stat-chip-text: var(--primary);
+}
+.stat-card-chip {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  border-radius: 8px;
+  background: var(--stat-chip-bg);
+  color: var(--stat-chip-text);
+}
+:is(a, button).stat-card {
+  cursor: pointer;
+  transition:
+    border-color var(--motion-fast) ease,
+    box-shadow var(--motion-fast) ease,
+    background-color var(--motion-fast) ease;
+}
+:is(a, button).stat-card:hover {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-card-hover);
+}
+.stat-card[aria-pressed='true'] {
+  border-color: var(--primary);
+  background: var(--surface-brand);
+  box-shadow: 0 0 0 1px var(--primary);
+}
+:is(a, button).stat-card:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+.filter-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.filter-bar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 12px;
+}
+.filter-bar-field {
+  display: flex;
+  flex: 1 1 10rem;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.filter-bar-search {
+  flex: 2 1 16rem;
+}
+.filter-bar-search-box {
+  position: relative;
+}
+.filter-bar-search-box svg {
+  position: absolute;
+  top: 50%;
+  left: 12px;
+  transform: translateY(-50%);
+  color: var(--text-muted);
+  pointer-events: none;
+}
+#shell-content .filter-bar-search-box input,
+.filter-bar-search-box input {
+  padding-left: 36px;
+}
+.filter-bar-advanced {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+  gap: 8px 12px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--border-strong);
+}
+.filter-bar-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 2px 2px 2px 10px;
+  border: 1px solid var(--surface-brand-border);
+  border-radius: 999px;
+  background: var(--surface-brand);
+  color: var(--surface-brand-text);
+  font-size: var(--text-meta);
+  font-weight: var(--console-medium);
+}
+.filter-chip button {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.filter-chip button:hover {
+  background: var(--surface-brand-strong);
+}
+.filter-chip button:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 1px;
+}
+.filter-toggle-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--primary);
+  color: var(--bg-card);
+  font-size: 12px;
+  font-weight: var(--console-semibold);
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 640px), (pointer: coarse) {
+  .filter-chip button {
+    width: 32px;
+    height: 32px;
+  }
+}
+
+.empty-state-icon {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  border: 1px solid var(--surface-brand-border);
+  background: var(--surface-brand);
+  color: var(--primary);
+}
+
+.badge-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--surface-brand-border);
+  background: var(--surface-brand);
+  color: var(--surface-brand-text);
+  font-size: var(--text-meta);
+  font-weight: var(--console-medium);
+}
+.status-dot {
+  width: 6px;
+  height: 6px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  background: currentColor;
 }

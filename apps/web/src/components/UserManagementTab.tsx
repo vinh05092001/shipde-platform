@@ -20,9 +20,13 @@ import {
   RefreshCw,
   Loader2,
   Clock,
+  UsersRound,
   Warehouse,
   X,
 } from 'lucide-react';
+import { PageHeader } from '@/components/ui/PageHeader';
+import { StatusBadge, userStatusTone } from '@/components/ui/StatusBadge';
+
 import { RoleItem, UserListItem } from '@shipde/contracts';
 import { StaffScopePicker } from '@/app/settings/users/StaffScopePicker';
 import { CustomRolePicker } from '@/app/settings/users/CustomRolePicker';
@@ -70,6 +74,14 @@ import { UserBulkStatusBar, UserBulkStatusDialog } from './users/bulk-status/Use
 import { useUserBulkStatus } from './users/bulk-status/useUserBulkStatus';
 import { useLimitMessage } from '@/features/shop-entitlements/shop-entitlements';
 import { LimitNotice } from '@/features/shop-entitlements/LimitNotice';
+
+const USER_STATUS_LABEL: Record<string, string> = {
+  ACTIVE: 'Hoạt động',
+  SUSPENDED: 'Tạm ngưng',
+  DISABLED: 'Vô hiệu hóa',
+  PENDING_VERIFICATION: 'Chờ xác thực',
+  INVITED: 'Đã mời',
+};
 
 // Available Stores in the system
 export const INVITE_SUCCESS_TOAST = 'Đã gửi lời mời thành công';
@@ -831,30 +843,31 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
         </div>
       )}
 
-      {/* Header Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold text-slate-900">Nhân viên</h1>
-
-        {!isUsersForbidden && (
-          <div className="flex flex-wrap items-center gap-2.5">
-            {props.headerActions}
+      {/* Header Bar (FEAT-COM-11 design foundation) */}
+      <PageHeader
+        icon={UsersRound}
+        title="Nhân viên"
+        description="Mời nhân viên, gán vai trò và phạm vi kho, chi nhánh mà họ được làm việc."
+        secondaryActions={isUsersForbidden ? undefined : props.headerActions}
+        primaryAction={
+          isUsersForbidden ? undefined : (
             <button
               type="button"
               onClick={() => setIsInviteOpen(true)}
               disabled={!!limitMsg}
               aria-describedby={limitMsg ? 'shop-limit-max_active_users' : undefined}
-              className="btn-primary text-xs"
+              className="btn-primary"
             >
-              <UserPlus className="w-3.5 h-3.5" />
+              <UserPlus className="w-4 h-4" aria-hidden="true" />
               <span>+ Mời Thành Viên Mới</span>
             </button>
-          </div>
-        )}
-      </div>
+          )
+        }
+      />
       <LimitNotice limitKey="max_active_users" message={limitMsg} />
 
       {/* Sub-tab navigation */}
-      <div className="flex border-b border-slate-200 space-x-2 text-xs font-bold overflow-x-auto">
+      <div className="flex border-b border-(--border-strong) gap-2 overflow-x-auto">
         {[
           {
             id: 'members',
@@ -879,17 +892,18 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveSubTab(tab.id as any)}
-                className={`px-4 py-2.5 border-b-2 flex items-center gap-2 transition cursor-pointer whitespace-nowrap shrink-0 ${
+                aria-pressed={isActive}
+                className={`console-label px-4 py-2.5 border-b-2 flex items-center gap-2 transition cursor-pointer whitespace-nowrap shrink-0 rounded-t-lg ${
                   isActive
-                    ? 'border-blue-600 text-blue-600 bg-blue-50/50 rounded-t-lg'
-                    : 'border-transparent text-slate-600 hover:text-slate-800'
+                    ? 'border-(--primary) text-(--surface-brand-text) bg-(--surface-brand)'
+                    : 'border-transparent text-(--text-secondary) hover:text-(--text-primary) hover:bg-(--bg-hover)'
                 }`}
               >
-                <Icon className="w-4 h-4 shrink-0" />
+                <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span>{tab.label}</span>
                 {tab.count !== undefined && (
                   <span
-                    className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold tabular-nums ${isActive ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600'}`}
+                    className={`text-xs px-1.5 rounded-full font-semibold tabular-nums ${isActive ? 'bg-(--primary) text-white' : 'bg-(--bg-subtle) text-(--text-secondary)'}`}
                   >
                     {tab.count}
                   </span>
@@ -924,7 +938,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
           )}
           {/* Search, Filter and Actions Toolbar */}
           {!isUsersForbidden && (
-            <div className="modern-card p-4 bg-slate-50/60 space-y-2">
+            <div className="section-card p-4 space-y-2">
               <div className="flex flex-wrap gap-3 items-center justify-between">
                 <div className="flex flex-wrap items-center gap-2 flex-1">
                   <form
@@ -1120,12 +1134,11 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
             </div>
           ) : users.length === 0 ? (
             /* Empty State */
-            <div
-              className="modern-card p-12 text-center bg-slate-50 border border-slate-200 rounded-xl space-y-3"
-              data-testid="users-empty-state"
-            >
-              <UserCheck className="w-8 h-8 text-slate-400 mx-auto" />
-              <p className="text-xs text-slate-600 font-medium" data-testid="users-empty-text">
+            <div className="modern-card console-empty space-y-3" data-testid="users-empty-state">
+              <span aria-hidden="true" className="empty-state-icon">
+                <UserCheck className="w-6 h-6" />
+              </span>
+              <p className="text-(--text-secondary) font-medium" data-testid="users-empty-text">
                 {!isFixtureMode && hasActiveUserFilters(usersList.query)
                   ? 'Không tìm thấy người dùng phù hợp với bộ lọc hiện tại.'
                   : USERS_EMPTY_STATE_TEXT}
@@ -1356,49 +1369,13 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                         ),
                         status: (
                           <td key="status" className="py-3 px-3 whitespace-nowrap">
-                            {normalizedStatus === 'ACTIVE' ? (
-                              <span
-                                className="badge-ok inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap bg-emerald-50 text-emerald-700 border border-emerald-200"
-                                data-testid={`status-badge-${u.id}`}
-                              >
-                                Hoạt động
-                              </span>
-                            ) : normalizedStatus === 'SUSPENDED' ? (
-                              <span
-                                className="badge-warn inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap bg-amber-50 text-amber-700 border border-amber-200"
-                                data-testid={`status-badge-${u.id}`}
-                              >
-                                Tạm ngưng
-                              </span>
-                            ) : normalizedStatus === 'DISABLED' ? (
-                              <span
-                                className="badge-danger inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap bg-rose-50 text-rose-700 border border-rose-200"
-                                data-testid={`status-badge-${u.id}`}
-                              >
-                                Vô hiệu hóa
-                              </span>
-                            ) : normalizedStatus === 'PENDING_VERIFICATION' ? (
-                              <span
-                                className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap bg-slate-100 text-slate-600 border border-slate-200"
-                                data-testid={`status-badge-${u.id}`}
-                              >
-                                Chờ xác thực
-                              </span>
-                            ) : normalizedStatus === 'INVITED' ? (
-                              <span
-                                className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap bg-sky-50 text-sky-700 border border-sky-200"
-                                data-testid={`status-badge-${u.id}`}
-                              >
-                                Đã mời
-                              </span>
-                            ) : (
-                              <span
-                                className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap bg-slate-100 text-slate-600 border border-slate-200"
-                                data-testid={`status-badge-${u.id}`}
-                              >
-                                {normalizedStatus}
-                              </span>
-                            )}
+                            <StatusBadge
+                              tone={userStatusTone(normalizedStatus)}
+                              status={normalizedStatus}
+                              label={USER_STATUS_LABEL[normalizedStatus] ?? normalizedStatus}
+                              className="rounded-full"
+                              testId={`status-badge-${u.id}`}
+                            />
                           </td>
                         ),
                         full_name: (

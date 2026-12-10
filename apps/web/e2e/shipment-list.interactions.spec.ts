@@ -219,30 +219,47 @@ test('lists shipments with Vietnamese labels, links, VND and Vietnam time', asyn
   expect(axe.violations).toEqual([]);
 });
 
-test('filters go to the API and the address; bad values stay in the browser', async ({ page }) => {
+test('filters apply on change, go to the API and the address; bad values stay in the browser', async ({
+  page,
+}) => {
   handler = (route, q) => route.fulfill(q.q === 'none' ? list([], null) : list([item(1)], null));
   await open(page, `${SCREEN}?period=7d`);
   await expect(row(page, 1)).toBeVisible();
+  // Chips name their filter too ("Bỏ lọc Trạng thái: …"), so fields are found by exact label.
+  const field = (name: string) => page.getByLabel(name, { exact: true });
+  const search = field('Tìm mã vận đơn hoặc mã đơn');
 
-  await page.getByLabel('Tìm mã vận đơn hoặc mã đơn').fill('ab');
-  await page.getByLabel('Tạo từ ngày').fill('2026-12-09');
-  await page.getByLabel('Đến ngày').fill('2026-12-01');
-  await page.getByTestId('shipment-filter-apply').click();
-  await expect(page.getByLabel('Tìm mã vận đơn hoặc mã đơn')).toHaveAttribute(
-    'aria-invalid',
-    'true'
-  );
+  // FEAT-COM-11 FilterBar: no "Lọc" step. Search commits on Enter; dates sit behind "Thêm bộ lọc".
+  await search.fill('ab');
+  await search.press('Enter');
+  await expect(search).toHaveAttribute('aria-invalid', 'true');
   await expect(page.getByText('Nhập từ 3 đến 64 ký tự.')).toBeVisible();
+  await page.getByTestId('shipment-filter-more').click();
+  await expect(page.getByTestId('shipment-filter-more')).toHaveAttribute('aria-expanded', 'true');
+  await field('Tạo từ ngày').fill('2026-12-09');
+  await field('Đến ngày').fill('2026-12-01');
   await expect(page.getByText('Ngày kết thúc phải từ ngày bắt đầu trở đi.')).toBeVisible();
   expect(queries).toHaveLength(1);
 
-  await page.getByLabel('Tìm mã vận đơn hoặc mã đơn').fill(' ghn 001 ');
-  await page.getByLabel('Đến ngày').fill('2026-12-10');
-  await page.getByLabel('Trạng thái').selectOption({ label: 'Đã giao' });
-  await page.getByLabel('Hãng vận chuyển').selectOption({ label: 'GHTK' });
-  await page.getByLabel('Kho', { exact: true }).selectOption({ label: 'Kho Sài Gòn' });
-  await page.getByTestId('shipment-filter-apply').click();
+  await search.fill(' ghn 001 ');
+  await search.press('Enter');
+  // Still refused: the date range is backwards, so nothing leaves the browser.
+  await expect(page.getByText('Ngày kết thúc phải từ ngày bắt đầu trở đi.')).toBeVisible();
+  expect(queries).toHaveLength(1);
+  await field('Đến ngày').fill('2026-12-10');
   await expect.poll(() => queries.length).toBe(2);
+  expect(queries[1]).toEqual({
+    limit: '20',
+    created_from: '2026-12-09',
+    created_to: '2026-12-10',
+    q: 'ghn 001',
+  });
+  await field('Trạng thái').selectOption({ label: 'Đã giao' });
+  await expect.poll(() => queries.length).toBe(3);
+  await field('Hãng vận chuyển').selectOption({ label: 'GHTK' });
+  await expect.poll(() => queries.length).toBe(4);
+  await field('Kho').selectOption({ label: 'Kho Sài Gòn' });
+  await expect.poll(() => queries.length).toBe(5);
   const applied = {
     status: 'DELIVERED',
     carrier_code: 'GHTK',
@@ -251,30 +268,54 @@ test('filters go to the API and the address; bad values stay in the browser', as
     warehouse_id: WH_B,
     q: 'ghn 001',
   };
-  expect(queries[1]).toEqual({ limit: '20', ...applied });
+  expect(queries[4]).toEqual({ limit: '20', ...applied });
   const url = new URL(page.url());
   expect(Object.fromEntries(url.searchParams)).toEqual({ period: '7d', ...applied });
+  await expect(page.getByTestId('shipment-filter-chip-status')).toHaveText('Trạng thái: Đã giao');
+  await expect(page.getByTestId('shipment-filter-chip-warehouseId')).toHaveText('Kho: Kho Sài Gòn');
 
   // Reload opens the same filtered list; Back returns to the unfiltered one.
   await page.goto(`${ORIGIN}${SCREEN}`);
   await open(page, url.pathname + url.search);
-  await expect.poll(() => queries.length).toBe(3);
-  expect(queries[2]).toEqual({ limit: '20', ...applied });
-  await expect(page.getByLabel('Trạng thái')).toHaveValue('DELIVERED');
-  await expect(page.getByLabel('Tìm mã vận đơn hoặc mã đơn')).toHaveValue('ghn 001');
+  await expect.poll(() => queries.length).toBe(6);
+  expect(queries[5]).toEqual({ limit: '20', ...applied });
+  await expect(field('Trạng thái')).toHaveValue('DELIVERED');
+  await expect(search).toHaveValue('ghn 001');
+  // Filters in force behind the disclosure keep it open, with their count on the toggle.
+  await expect(page.getByTestId('shipment-filter-more')).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByTestId('shipment-filter-more')).toContainText('3');
 
-  await page.getByLabel('Tìm mã vận đơn hoặc mã đơn').fill('none');
-  await page.getByTestId('shipment-filter-apply').click();
+  await search.fill('none');
+  await search.press('Enter');
   await expect(page.getByTestId('shipment-list-filtered-empty')).toBeVisible();
   await page.goBack();
-  await expect.poll(() => queries.length).toBe(5);
-  expect(queries[4]).toEqual({ limit: '20', ...applied });
-  await expect(page.getByLabel('Tìm mã vận đơn hoặc mã đơn')).toHaveValue('ghn 001');
+  await expect.poll(() => queries.length).toBe(8);
+  expect(queries[7]).toEqual({ limit: '20', ...applied });
+  await expect(search).toHaveValue('ghn 001');
+
+  // Removing one chip drops just that filter.
+  await page.getByRole('button', { name: 'Bỏ lọc Hãng vận chuyển: GHTK' }).click();
+  await expect.poll(() => queries.length).toBe(9);
+  const { carrier_code: _carrier, ...withoutCarrier } = applied;
+  expect(queries[8]).toEqual({ limit: '20', ...withoutCarrier });
+
   await page.getByTestId('shipment-filter-clear').click();
-  await expect.poll(() => queries.length).toBe(6);
-  expect(queries[5]).toEqual({ limit: '20' });
+  await expect.poll(() => queries.length).toBe(10);
+  expect(queries[9]).toEqual({ limit: '20' });
   expect(new URL(page.url()).search).toBe('?period=7d');
   await expect(row(page, 1)).toBeVisible();
+  await expect(page.getByTestId('shipment-filter-clear')).toHaveCount(0);
+});
+
+test('an empty filtered list offers Xóa lọc as its next action', async ({ page }) => {
+  handler = (route, q) => route.fulfill(q.status ? list([], null) : list([item(1)], null));
+  await open(page, `${SCREEN}?status=LOST`);
+  await expect(page.getByTestId('shipment-list-filtered-empty')).toBeVisible();
+  await page.getByTestId('shipment-list-empty-clear').click();
+  await expect(row(page, 1)).toBeVisible();
+  expect(queries.at(-1)).toEqual({ limit: '20' });
+  const axe = await new AxeBuilder({ page }).include('main').analyze();
+  expect(axe.violations).toEqual([]);
 });
 
 test('Tải thêm appends; a failed load keeps rows with retry; INVALID_CURSOR restarts', async ({
@@ -426,5 +467,5 @@ test('390px: the table scrolls inside its card and the page does not overflow', 
   expect(await scroller.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
   await page.getByTestId('shipment-list-load-more').scrollIntoViewIfNeeded();
   await expect(page.getByTestId('shipment-list-load-more')).toBeInViewport();
-  await expect(page.getByTestId('shipment-filter-apply')).toBeVisible();
+  await expect(page.getByLabel('Tìm mã vận đơn hoặc mã đơn', { exact: true })).toBeVisible();
 });
