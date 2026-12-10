@@ -3,6 +3,9 @@
 import Link from 'next/link';
 import React, { useCallback, useContext, useEffect, useState } from 'react';
 import type { SourceOrder } from '@shipde/contracts';
+import { ClipboardPlus } from 'lucide-react';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { ShellPermissions } from '@/components/shell/AppShell';
 import {
   fetchPreferredWarehouseId,
@@ -58,13 +61,11 @@ export function NewSourceOrder() {
   };
 
   return (
-    <main
-      className={saved ? 'console-page flex flex-col gap-4 md:p-6!' : 'flex flex-col gap-4 p-6'}
-    >
-      {!saved && <h1 className="text-2xl font-bold text-[var(--text-primary)]">Tạo đơn</h1>}
+    <main className="console-page flex min-w-0 flex-col gap-4 md:p-6!">
+      {!saved && <PageHeader title="Tạo đơn" icon={ClipboardPlus} />}
       {saved ? (
         <>
-          <p role="status" className="text-sm text-[var(--status-ok-text)]">
+          <p role="status" className="text-sm text-(--status-ok-text)">
             Đã lưu đơn {saved.source_order_code}.
           </p>
           <SourceOrderDetail
@@ -76,6 +77,7 @@ export function NewSourceOrder() {
       ) : failure ? (
         <LoadFailure
           failure={failure}
+          design="empty-state"
           permission="xem kho hàng"
           notFound="Không tìm thấy danh sách kho."
           onRetry={load}
@@ -110,17 +112,23 @@ export function NoSenderWarehouse() {
   const shellPermissions = useContext(ShellPermissions);
   const canManageWarehouses = shellPermissions?.includes('iam:shop_config') ?? true;
   return (
-    <div data-testid="no-warehouse" className="max-w-4xl text-sm flex flex-col gap-2">
-      <p>Chưa có kho gửi đang hoạt động.</p>
-      {canManageWarehouses ? (
-        <Link className="btn-secondary self-start" href="/settings/warehouses">
-          Quản lý kho
-        </Link>
-      ) : (
+    <EmptyState
+      title="Chưa có kho gửi đang hoạt động."
+      testId="no-warehouse"
+      className="max-w-4xl"
+      action={
+        canManageWarehouses && (
+          <Link className="btn-secondary" href="/settings/warehouses">
+            Quản lý kho
+          </Link>
+        )
+      }
+    >
+      {!canManageWarehouses && (
         <p data-testid="no-warehouse-ask-owner" className="text-(--text-secondary)">
           Nhờ chủ shop thêm kho gửi.
         </p>
       )}
-    </div>
+    </EmptyState>
   );
 }

@@ -1,4 +1,6 @@
 import React from 'react';
+import type { LucideIcon } from 'lucide-react';
+import { SectionCard } from '@/components/ui/SectionCard';
 
 export function fieldId(path: string): string {
   return `so-${path.replace(/[^a-z0-9]+/gi, '-')}`;
@@ -36,17 +38,17 @@ export function Field({
   const invalid = !!error || !!groupError?.active;
   return (
     <div className={`flex flex-col gap-1 ${className}`}>
-      <label htmlFor={id} className="text-sm font-medium text-[var(--text-secondary)]">
+      <label htmlFor={id} className="text-sm font-medium text-(--text-secondary)">
         {label}
       </label>
       {children({ id, 'aria-invalid': invalid, 'aria-describedby': describedBy || undefined })}
       {hint && (
-        <p id={`${id}-hint`} className="text-xs text-[var(--text-muted)]">
+        <p id={`${id}-hint`} className="text-xs text-(--text-muted)">
           {hint}
         </p>
       )}
       {error && (
-        <p id={`${id}-error`} className="text-xs text-[var(--status-risk-text)]">
+        <p id={`${id}-error`} className="text-xs text-(--status-risk-text)">
           {error}
         </p>
       )}
@@ -83,13 +85,21 @@ export function TextField({ value, onChange, inputMode = 'text', ...field }: Tex
   );
 }
 
-export function Section({ title, children }: { title: string; children: React.ReactNode }) {
+export function Section({
+  title,
+  icon,
+  children,
+}: {
+  title: string;
+  icon?: LucideIcon;
+  children: React.ReactNode;
+}) {
   return (
-    <fieldset className="border-t border-[var(--border-subtle)] py-5">
-      <legend className="float-left w-full pb-3 text-sm font-semibold text-[var(--text-primary)]">
-        {title}
-      </legend>
-      <div className="clear-both grid gap-4 sm:grid-cols-2">{children}</div>
-    </fieldset>
+    <SectionCard title={title} icon={icon}>
+      <fieldset className="m-0 min-w-0 border-0 p-0">
+        <legend className="sr-only">{title}</legend>
+        <div className="grid min-w-0 gap-4 sm:grid-cols-2">{children}</div>
+      </fieldset>
+    </SectionCard>
   );
 }

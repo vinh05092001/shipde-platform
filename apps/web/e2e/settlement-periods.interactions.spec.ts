@@ -125,7 +125,11 @@ test('lists open & closed periods, closes an open period with Idempotency-Key, p
   await expect(page.getByRole('button', { name: 'Quay lại' })).toBeDisabled();
   releaseClose();
 
-  await expect(page.getByTestId('period-notice')).toContainText('corr-period-close');
+  const notice = page.getByTestId('period-notice');
+  const reference = notice.getByText('corr-period-close', { exact: true });
+  await expect(reference).toBeHidden();
+  await notice.getByText('Chi tiết kỹ thuật').click();
+  await expect(reference).toBeVisible();
   expect(closeKey).toBeTruthy();
 });
 
@@ -148,6 +152,10 @@ test('renders closed 403 forbidden error state without leaking server messages',
   await page.addScriptTag({ content: script });
   await page.evaluate(() => (window as unknown as { mountPeriods: () => void }).mountPeriods());
 
-  await expect(page.locator('body')).toContainText('corr-periods-403');
+  const forbidden = page.getByTestId('state-forbidden');
+  const reference = forbidden.getByText('corr-periods-403', { exact: true });
+  await expect(reference).toBeHidden();
+  await forbidden.getByText('Chi tiết kỹ thuật').click();
+  await expect(reference).toBeVisible();
   await expect(page.locator('body')).not.toContainText(SECRET);
 });

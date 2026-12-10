@@ -19,17 +19,17 @@ export const RATE_STATUSES = ['DRAFT', 'PENDING_REVIEW', 'APPROVED', 'REJECTED']
 export type RateVersionStatus = (typeof RATE_STATUSES)[number];
 
 export const ZONE_LABELS: Record<RateZoneCode, string> = {
-  INTRA_PROVINCE: 'Nội tỉnh (INTRA_PROVINCE)',
-  INTRA_REGION: 'Nội miền (INTRA_REGION)',
-  ADJACENT_REGION: 'Cận miền (ADJACENT_REGION)',
-  INTER_REGION: 'Liên miền (INTER_REGION)',
-  SPECIAL: 'Tuyến đặc biệt (SPECIAL)',
+  INTRA_PROVINCE: 'Nội tỉnh',
+  INTRA_REGION: 'Nội miền',
+  ADJACENT_REGION: 'Cận miền',
+  INTER_REGION: 'Liên miền',
+  SPECIAL: 'Tuyến đặc biệt',
 };
 
 export const VAT_ROUNDING_LABELS: Record<VatRoundingMode, string> = {
-  HALF_UP: 'Làm tròn chuẩn (HALF_UP)',
-  UP: 'Làm tròn lên (UP)',
-  DOWN: 'Làm tròn xuống (DOWN)',
+  HALF_UP: 'Làm tròn chuẩn',
+  UP: 'Làm tròn lên',
+  DOWN: 'Làm tròn xuống',
 };
 
 export const MAX_FEE_VND = 1_000_000_000;
@@ -187,7 +187,7 @@ export function validateRateVersionDraft(
 
   const carrierAccountId = draft.carrier_account_id.trim();
   if (!isUuid(carrierAccountId)) {
-    errors.push('Mã tài khoản hãng vận chuyển phải là UUID hợp lệ.');
+    errors.push('Hãy chọn tài khoản hãng vận chuyển hoặc nhập mã tài khoản hợp lệ.');
     fields.push('rate-carrier-account');
   }
 

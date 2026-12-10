@@ -204,3 +204,7 @@ From `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/rate-version
 ## Form error verification
 
 On `/reconciliation/rates/versions/new`, a draft rejected by the browser checks marks each failing input `aria-invalid="true"` with `aria-describedby` pointing at the `role="alert"` error list, and moves keyboard focus to the first failing input in form order; editing an input clears its mark. A malformed lookup id marks and focuses the lookup field and points it at the error banner. Neither case sends a request. The validator now also returns the ids of the failing inputs; the unit test checks them and a new interactions test asserts mark, focus, clearing and no request. Typecheck, targeted lint, format and unit tests passed locally; Playwright runs in hosted CI.
+
+### Follow-up — Visual alignment of the structured rate author
+- Use the shared header, cards, lookup and state components; keep the draft, validation, scope and API contracts unchanged.
+- Test Vietnamese read-back and private references, keyboard errors and stacked tariff rows at 390 px.

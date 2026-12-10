@@ -169,3 +169,9 @@ A1 audits one shipment per run with the FEAT-AUD-01 base-freight rule only; resu
 ## Form error verification
 
 A rejected run or lookup submit now marks the field the message is about with `aria-invalid="true"` and `aria-describedby` pointing at the `role="alert"` message, and moves focus to it (the shipment UUID first, then the Idempotency-Key). Editing the field clears the mark. The base build showed the message but left focus on the button and the field unmarked. Chromium passed all 6 audit run interaction tests including the new one, which also asserts no request is sent; typecheck, targeted lint, format and the audit run unit tests passed.
+
+- The audit workspace uses shared icon headers, white sections, a lookup bar, semantic totals and compact status pills.
+- Keep the run controls, idempotency, immutable links and scope checks unchanged; place snapshot and record references behind technical disclosures.
+- Extend the interaction assertions for the non-authoritative warning, disclosed rate-card reference and stacked tiers at 390 px.
+- 2026-12-10 (AC-AUD-08-07): Removed a duplicate closing row tag from the captured-tier table. The 390 px interaction test now loads the app stylesheet to verify the stacked rows, viewport width and accessibility.
+- Verification: web typecheck, all 261 web unit-test files, repository lint and the style/VND guard passed. All 6 audit-run Chromium interactions passed, with zero axe violations on desktop and at 390 px.

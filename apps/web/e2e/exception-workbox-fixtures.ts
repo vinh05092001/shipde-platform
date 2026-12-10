@@ -158,7 +158,10 @@ export function registerWorkboxHarness() {
     page.on('request', (r) => {
       if (new URL(r.url()).origin !== ORIGIN) state.list.push(`foreign: ${r.url()}`);
     });
-    page.on('requestfailed', (r) => state.list.push(`failed: ${r.url()}`));
+    page.on('requestfailed', (r) => {
+      // The workbox aborts a superseded list read when the tab or a filter changes.
+      if (r.failure()?.errorText !== 'net::ERR_ABORTED') state.list.push(`failed: ${r.url()}`);
+    });
     page.on('response', (r) => {
       if (r.status() >= 400 && !state.allowed.includes(r.status()))
         state.list.push(`HTTP ${r.status()}: ${r.url()}`);

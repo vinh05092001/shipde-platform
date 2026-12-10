@@ -154,7 +154,7 @@ export function DialogBody(props: {
               <label className="block text-sm">
                 Lý do
                 <select
-                  className="mt-1 block w-full rounded border px-2 py-1"
+                  className="modern-input mt-1 block h-10 w-full rounded-md px-3"
                   value={props.reason}
                   disabled={busy}
                   onChange={(e) => props.onReason(e.target.value as ReopenReason | '')}
@@ -170,7 +170,7 @@ export function DialogBody(props: {
               <label className="block text-sm">
                 Ghi chú (tối đa 500 ký tự)
                 <textarea
-                  className="mt-1 block w-full rounded border px-2 py-1"
+                  className="modern-input mt-1 block w-full rounded-md p-3"
                   rows={3}
                   value={props.note}
                   disabled={busy}

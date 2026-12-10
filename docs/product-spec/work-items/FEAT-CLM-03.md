@@ -212,3 +212,7 @@ git diff --check
 ## Residual limitations
 
 From Slice A2 a manual submission requires an approved effective policy and complete visible evidence. Evidence codes with no source on main (packing photo or video, invoice, correspondence; CLM-02 D3) can never be met, so a policy requiring one refuses every submission until those uploads exist (FEAT-CLM-02 A3). Automatic submission exists only as the decision function and cannot be enabled. The HTTP + PostgreSQL suite was not executed locally.
+
+### Theo dõi thiết kế màn hình gửi khiếu nại
+- Dùng tiêu đề, thẻ nội dung và trạng thái chung; đặt mã tra cứu trong phần chi tiết kỹ thuật.
+- Giữ nguyên xác nhận, quyền gửi, khóa chống trùng và quy trình nộp khiếu nại thủ công.

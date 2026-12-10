@@ -180,8 +180,8 @@ test.describe('AC-COM-09-12: notification center states', () => {
 
     // No reload happens from here on, so nothing clears the app's memory.
     await page.evaluate(() => Object.assign(window, { sameDocument: true }));
-    await page.locator('summary').filter({ hasText: 'Menu tài khoản' }).click();
-    await page.getByRole('button', { name: 'Đăng xuất' }).click();
+    await page.getByTestId('account-menu-trigger').click();
+    await page.getByRole('menuitem', { name: 'Đăng xuất' }).click();
     // An explicit sign-out lands on the login screen in the same document.
     await expect(page).toHaveURL('/');
     await expect(page.getByText('Dữ liệu shop A')).toHaveCount(0);

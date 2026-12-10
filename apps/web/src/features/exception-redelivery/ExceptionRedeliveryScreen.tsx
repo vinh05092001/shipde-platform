@@ -1,5 +1,6 @@
 'use client';
 
+import { Truck } from 'lucide-react';
 import { SessionScreen } from '@/features/cod-ledger/SessionScreen';
 import { ExceptionActionGate } from '@/features/exceptions/ExceptionActionGate';
 import { ExceptionRedeliveryPanel } from './ExceptionRedeliveryPanel';
@@ -13,6 +14,8 @@ export function ExceptionRedeliveryScreen({
 }) {
   return (
     <SessionScreen
+      headerIcon={Truck}
+      discloseReference
       title="Yêu cầu giao lại đơn ngoại lệ"
       intro="Gửi lệnh giao lại có xác nhận hoặc hoàn tất quy trình kiểm tra thủ công cho ca giao thất bại."
     >

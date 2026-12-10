@@ -12,7 +12,7 @@
 | Assigned author | Claude, assigned by the operator after the owner approved shadcn/ui on 10/12 |
 | Reviewer | Independent cross-family reviewer |
 | Difficulty | L2 |
-| Reuse Decision | OSS_PINNED — shadcn/ui component sources copied in (MIT), Radix UI primitives `radix-ui` 1.8.4 (MIT), `cmdk` 1.1.1 (MIT), `react-day-picker` 10.0.2 (MIT), `date-fns` 4.4.0 (MIT), `class-variance-authority` 0.7.1 (Apache-2.0), `clsx` 2.1.1 (MIT), `tailwind-merge` 3.7.3 (MIT), `get-nonce` 1.0.1 (MIT, already used by Radix's scroll lock; pinned to set the CSP nonce) |
+| Reuse Decision | EXTERNAL_OSS https://www.npmjs.com/package/radix-ui pin:1.8.4 SPDX:MIT — shadcn/ui component sources copied in (MIT), Radix UI primitives `radix-ui` 1.8.4 (MIT), `cmdk` 1.1.1 (MIT), `react-day-picker` 10.0.2 (MIT), `date-fns` 4.4.0 (MIT), `class-variance-authority` 0.7.1 (Apache-2.0), `clsx` 2.1.1 (MIT), `tailwind-merge` 3.7.3 (MIT), `get-nonce` 1.0.1 (MIT, already used by Radix's scroll lock; pinned to set the CSP nonce) |
 | Risk | LOW — presentation layer only, no API, data or permission change |
 | Branch | feat/1210-shadcn-primitives |
 | Base | main at 7f723108d (FEAT-COM-11 design foundation, #1478); started from the #1478 head 316bc986a |
@@ -63,3 +63,13 @@ CI's accessibility gate caught a production CSP violation at 390px on `/returns/
 
 - D6 / AC-COM-14-02–03: use the shared shadcn Dialog for shipment cancellation, pickup cancellation, handover, settlement period transitions, shop security and entitlements. A backdrop click keeps the decision open. Escape or the back button dismisses an idle decision without submitting. In-flight forms stay locked. Destructive confirmations use the solid danger variant.
 - Verification: the shipment regression first found the old primary button. All 56 interactions across the six affected suites pass, including focus return, cancellation and pending Escape. Web typecheck, 261 unit-test files, production build, UI audit and style guard pass. Both production settlement scenarios pass at 390px and 1440px with zero Axe findings.
+
+## WHERE
+
+Follow-up (10/12) in `apps/web/src/components/shell/AppShell.tsx:474`.
+
+- D10: AppShell now uses AccountMenu with the existing role-filtered destinations and current-session logout handler. The trigger and menu retain `account-menu-trigger` and `account-menu`.
+
+## Verify & RED
+
+From `apps/web`, `bun run test` checks the shell units. With the old production build, `bunx playwright test e2e/app-shell.spec.ts -g "explicit logout revokes only"` failed at the missing `account-menu-trigger`. AC-COM-14-03: `e2e/app-shell.spec.ts` covers keyboard focus on the profile item, Escape returning focus to the trigger, mobile profile navigation for a platform admin, and disabled logout while session revocation is pending.

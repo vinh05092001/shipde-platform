@@ -1,14 +1,16 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
+import { Banknote, CircleCheck, ClipboardCheck, Landmark, Search } from 'lucide-react';
 import { useSearchParams } from 'next/navigation';
 import type { AuditDashboard } from '@shipde/contracts';
-import {
-  CorrelationId,
-  ErrorPanel,
-  ForbiddenPanel,
-  LoadingPanel,
-} from '@/components/notifications/StatePanels';
+import { CorrelationId, LoadingPanel } from '@/components/notifications/StatePanels';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { FilterBar } from '@/components/ui/FilterBar';
+import { SectionCard } from '@/components/ui/SectionCard';
+import { StatCard, type StatCardTone } from '@/components/ui/StatCard';
+import { StatusBadge, shipmentStatusTone } from '@/components/ui/StatusBadge';
 import { formatVnd } from '@/features/audit-findings/labels';
 import { CARRIERS } from '@/features/cod-ledger/cod-ledger-api';
 import { CARRIER_LABEL } from '@/features/cod-ledger/labels';
@@ -44,10 +46,7 @@ function Quality({ data }: { data: AuditDashboard['data_quality'] }) {
   const rows = data?.statement_rows;
   const lines = data?.import_lines;
   return (
-    <section aria-labelledby="quality-heading" className="modern-card space-y-3 p-4 sm:p-5">
-      <h2 id="quality-heading" className="font-semibold">
-        Chất lượng dữ liệu
-      </h2>
+    <SectionCard title="Chất lượng dữ liệu" icon={ClipboardCheck}>
       {rows && lines ? (
         <div className="grid gap-4 sm:grid-cols-2">
           <CountList
@@ -69,11 +68,14 @@ function Quality({ data }: { data: AuditDashboard['data_quality'] }) {
           />
         </div>
       ) : (
-        <p className="text-sm text-(--text-secondary)">
-          Chỉ hiển thị dữ liệu bảng kê khi bạn có quyền trên toàn cửa hàng.
-        </p>
+        <EmptyState
+          variant="plain"
+          kind="forbidden"
+          title="Dữ liệu bảng kê giới hạn"
+          description="Chỉ hiển thị dữ liệu bảng kê khi bạn có quyền trên toàn cửa hàng."
+        />
       )}
-    </section>
+    </SectionCard>
   );
 }
 
@@ -93,94 +95,140 @@ function CountList({ title, pairs }: { title: string; pairs: [string, number][] 
   );
 }
 
+const MONEY_TONE: Record<(typeof MONEY_LEVELS)[number], StatCardTone> = {
+  suspected: 'warn',
+  verified: 'info',
+  carrier_accepted: 'brand',
+  bank_received: 'ok',
+};
+const MONEY_ICONS = {
+  suspected: Search,
+  verified: CircleCheck,
+  carrier_accepted: Banknote,
+  bank_received: Landmark,
+};
+
+function CountTable({
+  title,
+  firstColumn,
+  columns,
+  rows,
+}: {
+  title: string;
+  firstColumn: string;
+  columns: string[];
+  rows: { key: string; label: string; status?: string; values: number[] }[];
+}) {
+  return (
+    <SectionCard title={title} className="min-w-0">
+      <table aria-label={title} role="table" className="block w-full text-sm sm:table">
+        <thead role="rowgroup" className="sr-only sm:not-sr-only sm:table-header-group">
+          <tr role="row">
+            <th role="columnheader" scope="col" className="pb-2 text-left">
+              {firstColumn}
+            </th>
+            {columns.map((label) => (
+              <th key={label} role="columnheader" scope="col" className="pb-2 pl-2 text-right">
+                {label}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody role="rowgroup" className="grid gap-2 sm:table-row-group">
+          {rows.map(({ key, label, status, values }) => (
+            <tr
+              key={key}
+              role="row"
+              className="grid min-w-0 gap-1 rounded-lg border border-(--border-subtle) p-3 sm:table-row sm:rounded-none sm:border-x-0 sm:border-b-0 sm:p-0"
+            >
+              <th
+                role="rowheader"
+                scope="row"
+                className="min-w-0 text-left font-normal sm:py-2 sm:pr-2"
+              >
+                <span className="line-clamp-2" title={label}>
+                  {status ? (
+                    <StatusBadge label={label} status={status} tone={shipmentStatusTone(status)} />
+                  ) : (
+                    label
+                  )}
+                </span>
+              </th>
+              {values.map((count, index) => (
+                <td
+                  key={columns[index]}
+                  role="cell"
+                  className="flex justify-between gap-2 text-right tabular-nums sm:table-cell sm:py-2 sm:pl-2"
+                >
+                  <span aria-hidden="true" className="text-(--text-secondary) sm:hidden">
+                    {columns[index]}
+                  </span>
+                  <span title={formatCount(count)} className="line-clamp-2">
+                    {formatCount(count)}
+                  </span>
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </SectionCard>
+  );
+}
+
 function Figures({ data }: { data: AuditDashboard }) {
   return (
     <>
       <section aria-labelledby="evidence-heading" className="space-y-3">
-        <h2 id="evidence-heading" className="font-semibold">
+        <h2 id="evidence-heading" className="console-card-title">
           Tiền theo mức chứng cứ
         </h2>
         <p className="text-sm text-(--text-secondary)">
           Theo dõi từng mức riêng vì một khoản có thể xuất hiện ở nhiều mức.
         </p>
-        <dl className="grid gap-3 min-[360px]:grid-cols-2 xl:grid-cols-4">
+        <div className="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-4">
           {MONEY_LEVELS.map((level) => {
             const { count, amount_vnd } = data.money_levels[level];
+            const unit =
+              level === 'suspected' || level === 'verified' ? 'sai lệch' : 'yêu cầu bồi hoàn';
+            const value = formatVnd(amount_vnd);
             return (
-              <div key={level} className="modern-card min-w-0 space-y-1 p-4">
-                <dt className="text-sm text-(--text-secondary)">{MONEY_LABELS[level]}</dt>
-                <dd className="break-words text-xl font-bold tabular-nums sm:text-2xl">
-                  {formatVnd(amount_vnd)}
-                </dd>
-                <dd className="text-sm tabular-nums text-(--text-secondary)">
-                  {formatCount(count)}{' '}
-                  {level === 'suspected' || level === 'verified' ? 'sai lệch' : 'yêu cầu bồi hoàn'}
-                </dd>
-              </div>
+              <StatCard
+                key={level}
+                label={MONEY_LABELS[level]}
+                value={<span className="block text-right tabular-nums">{value}</span>}
+                valueText={value}
+                tone={amount_vnd === 0 ? 'neutral' : MONEY_TONE[level]}
+                icon={MONEY_ICONS[level]}
+                hint={`${formatCount(count)} ${unit}`}
+              />
             );
           })}
-        </dl>
+        </div>
       </section>
       <Quality data={data.data_quality} />
-      <div className="grid gap-4 xl:grid-cols-2">
-        <section aria-labelledby="shipments-heading" className="modern-card min-w-0 p-4 sm:p-5">
-          <h2 id="shipments-heading" className="mb-3 font-semibold">
-            Trạng thái vận đơn
-          </h2>
-          <table aria-labelledby="shipments-heading" className="w-full text-sm">
-            <thead className="text-(--text-secondary)">
-              <tr>
-                <th scope="col" className="pb-2 text-left">
-                  Trạng thái
-                </th>
-                <th scope="col" className="pb-2 text-right">
-                  Số vận đơn
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.shipment_statuses.map(({ status, count }) => (
-                <tr key={status} className="border-t border-(--border-subtle)">
-                  <th scope="row" className="py-2 pr-2 text-left font-normal">
-                    {SHIPMENT_STATUS_LABEL[status]}
-                  </th>
-                  <td className="py-2 text-right tabular-nums">{formatCount(count)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
-        <section aria-labelledby="findings-heading" className="modern-card min-w-0 p-4 sm:p-5">
-          <h2 id="findings-heading" className="mb-3 font-semibold">
-            Sai lệch theo loại
-          </h2>
-          <table aria-labelledby="findings-heading" className="w-full text-sm">
-            <thead className="text-(--text-secondary)">
-              <tr>
-                <th scope="col" className="pb-2 text-left">
-                  Loại sai lệch
-                </th>
-                <th scope="col" className="pb-2 pl-2 text-right">
-                  Đang mở
-                </th>
-                <th scope="col" className="pb-2 pl-2 text-right">
-                  Đã đóng
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.findings.map(({ type, open_count, closed_count }) => (
-                <tr key={type} className="border-t border-(--border-subtle)">
-                  <th scope="row" className="py-2 text-left font-normal">
-                    {FINDING_LABEL[type]}
-                  </th>
-                  <td className="py-2 pl-2 text-right tabular-nums">{formatCount(open_count)}</td>
-                  <td className="py-2 pl-2 text-right tabular-nums">{formatCount(closed_count)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
+      <div className="grid min-w-0 gap-4 xl:grid-cols-2">
+        <CountTable
+          title="Trạng thái vận đơn"
+          firstColumn="Trạng thái"
+          columns={['Số vận đơn']}
+          rows={data.shipment_statuses.map(({ status, count }) => ({
+            key: status,
+            status,
+            label: SHIPMENT_STATUS_LABEL[status],
+            values: [count],
+          }))}
+        />
+        <CountTable
+          title="Sai lệch theo loại"
+          firstColumn="Loại sai lệch"
+          columns={['Đang mở', 'Đã đóng']}
+          rows={data.findings.map(({ type, open_count, closed_count }) => ({
+            key: type,
+            label: FINDING_LABEL[type],
+            values: [open_count, closed_count],
+          }))}
+        />
       </div>
     </>
   );
@@ -240,11 +288,20 @@ export function AuditSummary({
   };
   if (failure?.error.kind === 'forbidden') {
     return (
-      <ForbiddenPanel
-        message="Vai trò của bạn chưa được cấp quyền xem bảng kiểm tra đối soát."
-        correlationId={failure.correlationId}
-        links={[{ href: '/', label: 'Về bảng điều khiển' }]}
-      />
+      <SectionCard testId="state-forbidden">
+        <EmptyState
+          variant="plain"
+          kind="forbidden"
+          title="Bạn không có quyền xem nội dung này (403)"
+          description="Vai trò của bạn chưa được cấp quyền xem bảng kiểm tra đối soát."
+          action={
+            <Link href="/" className="btn-secondary">
+              Về bảng điều khiển
+            </Link>
+          }
+        />
+        <CorrelationId disclosure value={failure.correlationId} />
+      </SectionCard>
     );
   }
   const canReset = Boolean(
@@ -252,24 +309,27 @@ export function AuditSummary({
   );
   return (
     <>
-      <form
-        aria-label="Lọc số liệu đối soát"
-        aria-describedby="audit-filter-help"
-        className="modern-card space-y-3 p-4 sm:p-5"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (!loading) apply({ ...draft });
-        }}
-      >
-        <p id="audit-filter-help" className="text-sm text-(--text-secondary)">
+      <SectionCard>
+        <p id="audit-filter-help" className="mb-3 text-sm text-(--text-secondary)">
           Chọn khoảng ngày theo giờ Việt Nam. Để trống cả hai ngày để xem toàn bộ thời gian.
         </p>
-        <div className="flex flex-wrap items-end gap-3">
+        <FilterBar
+          label="Lọc số liệu đối soát"
+          idPrefix="audit-summary-filters"
+          fields={[]}
+          onChange={() => {}}
+          onClear={() => {}}
+          showClear={false}
+          onSubmit={() => {
+            if (!loading) apply({ ...draft });
+          }}
+        >
           <label className="flex min-w-0 flex-col gap-1 text-sm font-medium">
             Từ ngày
             <input
               type="date"
-              className="modern-input"
+              aria-describedby="audit-filter-help"
+              className="modern-input w-full"
               value={draft.from}
               onChange={(event) => setDraft({ ...draft, from: event.target.value })}
             />
@@ -278,7 +338,8 @@ export function AuditSummary({
             Đến ngày
             <input
               type="date"
-              className="modern-input"
+              aria-describedby="audit-filter-help"
+              className="modern-input w-full"
               value={draft.to}
               onChange={(event) => setDraft({ ...draft, to: event.target.value })}
             />
@@ -317,8 +378,8 @@ export function AuditSummary({
           >
             Xóa bộ lọc
           </button>
-        </div>
-      </form>
+        </FilterBar>
+      </SectionCard>
       {loading && <LoadingPanel label="Đang tải số liệu kiểm tra đối soát…" />}
       {data && (
         <>
@@ -339,19 +400,30 @@ export function AuditSummary({
         </>
       )}
       {failure?.error.kind === 'validation' ? (
-        <section role="alert" className="modern-card space-y-2 p-4 sm:p-5">
-          <h2 className="font-semibold">Không áp dụng được bộ lọc</h2>
-          <p className="text-sm text-(--text-secondary)">
-            Ngày bắt đầu phải không sau ngày kết thúc hoặc hôm nay. Mỗi lần xem tối đa 92 ngày.
-          </p>
-          <CorrelationId value={failure.correlationId} />
-        </section>
+        <SectionCard>
+          <EmptyState
+            variant="plain"
+            kind="error"
+            title="Không áp dụng được bộ lọc"
+            description="Ngày bắt đầu phải không sau ngày kết thúc hoặc hôm nay. Mỗi lần xem tối đa 92 ngày."
+          />
+          <CorrelationId disclosure value={failure.correlationId} />
+        </SectionCard>
       ) : failure ? (
-        <ErrorPanel
-          title="Chưa tải được số liệu kiểm tra đối soát"
-          error={{ message: 'Hãy thử tải lại số liệu.', correlationId: failure.correlationId }}
-          onRetry={retry}
-        />
+        <SectionCard testId="state-error">
+          <EmptyState
+            variant="plain"
+            kind="error"
+            title="Chưa tải được số liệu kiểm tra đối soát"
+            description="Hãy thử tải lại số liệu."
+            action={
+              <button type="button" className="btn-secondary" onClick={retry}>
+                Thử lại
+              </button>
+            }
+          />
+          <CorrelationId disclosure value={failure.correlationId} />
+        </SectionCard>
       ) : null}
     </>
   );
