@@ -1,17 +1,37 @@
 'use client';
 
 import {
+  locationMutationError,
+  LocationHeader,
+  LocationStatus,
+  LocationFilters,
+  LocationTable,
+  CellText,
+  LocationActions,
+  type LocationAction,
+  type LocationColumn,
+  type LocationControls,
+} from './LocationList';
+import { SectionCard } from './ui/SectionCard';
+import { EmptyState } from './ui/EmptyState';
+import { StatusBadge } from './ui/StatusBadge';
+
+import {
   BRANCH_COLUMN_LABELS,
   branchColumnValue,
   type BranchColumn,
 } from '@/features/branch-list/branch-saved-views';
 
-import { ShopBulkToolbar, ShopBulkCheckbox } from '@/features/shop-bulk-status/ShopBulkStatus';
+import {
+  ShopBulkToolbar,
+  ShopBulkCheckbox,
+  useShopBulkEnabled,
+} from '@/features/shop-bulk-status/ShopBulkStatus';
 
+import Link from 'next/link';
 import React, { useState, useMemo } from 'react';
 import { useDialogFocus } from '@/features/carriers/catalog/useDialogFocus';
 import {
-  GitBranch,
   Building2,
   Plus,
   Edit3,
@@ -23,14 +43,13 @@ import {
   Save,
   Star,
   Phone,
-  MapPin,
   Search,
   Power,
   Info,
   History,
 } from 'lucide-react';
 import type { Branch, CreateBranchInput, UpdateBranchInput } from '@shipde/contracts';
-import { type BranchFormState, validateBranchForm, isValidBranchCode } from '@shipde/contracts';
+import { type BranchFormState, validateBranchForm } from '@shipde/contracts';
 import { useLimitMessage } from '@/features/shop-entitlements/shop-entitlements';
 import { LimitNotice } from '@/features/shop-entitlements/LimitNotice';
 
@@ -55,6 +74,7 @@ export interface BranchManagementViewProps {
    * caller, rows are shown as received, and the client-only search and per-page counts are hidden.
    */
   visibleColumns?: BranchColumn[] | null;
+  controls?: LocationControls;
   serverList?: {
     status: 'ALL' | 'ACTIVE' | 'INACTIVE';
     /** Matching branches across all pages; null until the server has answered. */
@@ -82,6 +102,7 @@ export function BranchManagementView({
   onActivate,
   onDeactivate,
   visibleColumns,
+  controls,
   serverList,
   onViewActivity,
 }: BranchManagementViewProps) {
@@ -152,15 +173,6 @@ export function BranchManagementView({
       return true;
     });
   }, [branches, statusFilter, searchQuery, serverList]);
-
-  const activeCount = useMemo(
-    () => branches.filter((b) => b.status === 'ACTIVE').length,
-    [branches]
-  );
-  const inactiveCount = useMemo(
-    () => branches.filter((b) => b.status === 'INACTIVE').length,
-    [branches]
-  );
 
   const isRestrictedScope = useMemo(() => {
     return Array.isArray(scopedStores) && scopedStores.length > 0 && !scopedStores.includes('*');
@@ -265,8 +277,10 @@ export function BranchManagementView({
         }
       }
       handleCloseForm();
-    } catch (err: any) {
-      setModalError(err?.message || 'Có lỗi xảy ra khi lưu chi nhánh. Vui lòng kiểm tra lại.');
+    } catch (err) {
+      setModalError(
+        locationMutationError(err, 'Có lỗi xảy ra khi lưu chi nhánh. Vui lòng kiểm tra lại.')
+      );
     } finally {
       setSubmitting(false);
     }
@@ -290,8 +304,8 @@ export function BranchManagementView({
           await onDeactivate(branch.id);
           setViewSuccess(`Đã tạm ngưng hoạt động chi nhánh "${branch.name}"`);
         }
-      } catch (err: any) {
-        setViewError(err?.message || 'Không thể tạm ngưng chi nhánh');
+      } catch (err) {
+        setViewError(locationMutationError(err, 'Không thể tạm ngưng chi nhánh'));
       } finally {
         setActionLoadingId(null);
       }
@@ -303,8 +317,8 @@ export function BranchManagementView({
           await onActivate(branch.id);
           setViewSuccess(`Đã kích hoạt hoạt động chi nhánh "${branch.name}"`);
         }
-      } catch (err: any) {
-        setViewError(err?.message || 'Không thể kích hoạt chi nhánh');
+      } catch (err) {
+        setViewError(locationMutationError(err, 'Không thể kích hoạt chi nhánh'));
       } finally {
         setActionLoadingId(null);
       }
@@ -321,103 +335,157 @@ export function BranchManagementView({
         await onUpdate(branch.id, { is_default: true });
         setViewSuccess(`Đã đặt chi nhánh "${branch.name}" làm mặc định`);
       }
-    } catch (err: any) {
-      setViewError(err?.message || 'Không thể đặt chi nhánh làm mặc định');
+    } catch (err) {
+      setViewError(locationMutationError(err, 'Không thể đặt chi nhánh làm mặc định'));
     } finally {
       setActionLoadingId(null);
     }
   };
 
-  // 1. Loading State
-  if (loading) {
-    return (
-      <div className="space-y-6 animate-pulse" data-testid="branch-loading-state">
-        <div className="h-24 bg-slate-200 rounded-2xl w-full" />
-        <div className="h-12 bg-slate-200 rounded-xl w-72" />
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          <div className="h-48 bg-slate-200 rounded-2xl" />
-          <div className="h-48 bg-slate-200 rounded-2xl" />
-          <div className="h-48 bg-slate-200 rounded-2xl" />
-        </div>
-        <div className="text-center text-xs font-semibold text-slate-400">
-          Đang tải danh sách chi nhánh...
-        </div>
-      </div>
-    );
-  }
+  const actions = (branch: Branch): LocationAction[] => {
+    const active = branch.status === 'ACTIVE';
+    const busy = actionLoadingId === branch.id;
+    return [
+      ...(onViewActivity
+        ? [
+            {
+              label: 'Lịch sử hoạt động',
+              icon: History,
+              testId: 'view-activity-button-' + branch.id,
+              run: () => onViewActivity(branch),
+            },
+          ]
+        : []),
+      ...(canEdit
+        ? [
+            {
+              label: 'Chỉnh sửa',
+              icon: Edit3,
+              testId: 'edit-branch-button-' + branch.id,
+              run: () => handleOpenEdit(branch),
+            },
+            ...(!branch.is_default && active
+              ? [
+                  {
+                    label: 'Đặt mặc định',
+                    icon: Star,
+                    testId: 'set-default-button-' + branch.id,
+                    disabled: busy,
+                    run: () => handleSetDefault(branch),
+                  },
+                ]
+              : []),
+            {
+              label: active ? 'Tạm ngưng' : 'Kích hoạt lại',
+              icon: Power,
+              testId: (active ? 'deactivate' : 'activate') + '-branch-button-' + branch.id,
+              disabled: busy || (active && branch.is_default),
+              hint:
+                active && branch.is_default
+                  ? 'Chi nhánh mặc định không thể tạm ngưng hoạt động'
+                  : undefined,
+              run: () => handleToggleStatus(branch),
+            },
+          ]
+        : []),
+    ];
+  };
+  const statusBadge = (row: Branch) => (
+    <LocationStatus active={row.status === 'ACTIVE'} testId={'status-badge-' + row.id} />
+  );
+  const columns: LocationColumn<Branch>[] = visibleColumns
+    ? visibleColumns.map((column) => ({
+        label: BRANCH_COLUMN_LABELS[column],
+        width: column === 'status' ? 'w-40' : undefined,
+        render: (row) =>
+          column === 'status' ? (
+            statusBadge(row)
+          ) : (
+            <CellText primary={branchColumnValue(row, column)} mono={column === 'code'} />
+          ),
+      }))
+    : [
+        {
+          label: 'Chi nhánh',
+          render: (row) => <CellText primary={row.name} secondary={row.code} secondaryMono />,
+        },
+        {
+          label: 'Địa chỉ',
+          render: (row) => <CellText primary={row.address || 'Chưa cập nhật địa chỉ'} />,
+        },
+        {
+          label: 'Điện thoại',
+          render: (row) => <CellText primary={row.phone || 'Chưa cập nhật'} />,
+        },
+        {
+          label: 'Trạng thái',
+          width: 'w-40',
+          render: (row) => (
+            <div className="flex flex-col items-start gap-1">
+              {statusBadge(row)}
+              {row.is_default && (
+                <StatusBadge
+                  className="rounded-full!"
+                  testId={'default-badge-' + row.id}
+                  tone="brand"
+                  icon={Star}
+                  label="Mặc định"
+                />
+              )}
+            </div>
+          ),
+        },
+      ];
+  const bulkEnabled = useShopBulkEnabled();
+  if (bulkEnabled)
+    columns.unshift({
+      label: 'Chọn',
+      width: 'w-14',
+      render: (row) => <ShopBulkCheckbox row={row} />,
+    });
+  if (canEdit || onViewActivity)
+    columns.push({
+      label: 'Thao tác',
+      action: true,
+      width: 'w-20',
+      render: (row) => <LocationActions name={row.name} rowId={row.id} actions={actions(row)} />,
+    });
+  const filtered = statusFilter !== 'ALL' || !!searchQuery;
+  const changeStatus = (value: string) => {
+    const next = value as typeof statusFilter;
+    setStatusFilter(next);
+  };
+  const clearFilters = () => {
+    if (controls) controls.clear();
+    else {
+      changeStatus('ALL');
+      setSearchQuery('');
+    }
+  };
 
   return (
-    <div className="space-y-6" data-testid="branch-management-container">
-      {/* Top Header Banner */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-        <div className="flex items-center gap-4">
-          <div className="w-12 h-12 rounded-xl bg-orange-50 text-orange-600 flex items-center justify-center font-bold">
-            <GitBranch className="w-6 h-6" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-lg font-bold text-slate-900" data-testid="branch-header-title">
-                Quản lý Chi nhánh &amp; Điểm gửi hàng
-              </h1>
-              <span
-                data-testid="branch-header-count"
-                className="text-xs font-semibold bg-orange-50 text-orange-700 border border-orange-200 px-2 py-0.5 rounded-md"
-              >
-                {serverList?.total ?? branches.length} chi nhánh
-              </span>
-            </div>
-            <p className="text-xs text-slate-500 mt-1">
-              Quản lý danh sách chi nhánh, kho gửi hàng, mã định danh và phạm vi vận hành của từng
-              đơn vị.
-            </p>
-          </div>
-        </div>
-
-        {/* Action Controls */}
-        <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
-          {onRefresh && (
-            <button
-              type="button"
-              onClick={onRefresh}
-              data-testid="refresh-branches-button"
-              aria-label="Làm mới danh sách"
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl transition cursor-pointer"
-              title="Làm mới danh sách"
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Làm mới</span>
-            </button>
-          )}
-
-          {canEdit && (
-            <button
-              type="button"
-              onClick={handleOpenCreate}
-              data-testid="create-branch-button"
-              disabled={!!limitMsg}
-              aria-describedby={limitMsg ? 'shop-limit-max_branches' : undefined}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold bg-orange-600 hover:bg-orange-700 text-white rounded-xl shadow-xs transition cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Thêm chi nhánh</span>
-            </button>
-          )}
-        </div>
-      </div>
+    <div className="space-y-4">
+      <LocationHeader
+        kind="branch"
+        loading={loading}
+        onRefresh={onRefresh}
+        onCreate={canEdit ? handleOpenCreate : undefined}
+        limit={limitMsg}
+      />
       {canEdit && <LimitNotice limitKey="max_branches" message={limitMsg} />}
 
       {/* Forbidden Warning Banner */}
-      {!canEdit && (
+      {!loading && !canEdit && (
         <div
           className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex items-start gap-3"
           data-testid="branch-forbidden-banner"
         >
           <ShieldAlert className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
           <div>
-            <h4 className="text-xs font-bold text-amber-900">Giới hạn quyền cấu hình chi nhánh</h4>
+            <p className="text-xs font-bold text-amber-900">Giới hạn quyền cấu hình chi nhánh</p>
             <p className="text-xs text-amber-700 mt-0.5">
-              Tài khoản của bạn chỉ có quyền xem danh sách chi nhánh. Cần quyền cấu hình cửa hàng
-              (iam:shop_config) để thêm hoặc chỉnh sửa chi nhánh.
+              Tài khoản của bạn chỉ có quyền xem danh sách chi nhánh. Cần quyền cấu hình cửa hàng để
+              thêm hoặc chỉnh sửa chi nhánh.
             </p>
           </div>
         </div>
@@ -426,15 +494,14 @@ export function BranchManagementView({
       {/* Store Scoped Info Banner */}
       {isRestrictedScope && (
         <div
-          className="bg-blue-50 border border-blue-200 rounded-xl p-4 flex items-start gap-3"
+          className="bg-teal-50 border border-teal-200 rounded-xl p-4 flex items-start gap-3"
           data-testid="branch-scoped-banner"
         >
-          <Info className="w-5 h-5 text-blue-600 shrink-0 mt-0.5" />
+          <Info className="w-5 h-5 text-teal-600 shrink-0 mt-0.5" />
           <div>
-            <h4 className="text-xs font-bold text-blue-900">Phạm vi truy cập theo phân quyền</h4>
-            <p className="text-xs text-blue-700 mt-0.5">
-              Bạn đang xem các chi nhánh được phân quyền theo tài khoản ({scopedStores?.join(', ')}
-              ). Các chi nhánh ngoài danh sách phân quyền đã được ẩn server-side.
+            <p className="text-xs font-bold text-teal-900">Phạm vi truy cập theo phân quyền</p>
+            <p className="text-xs text-teal-700 mt-0.5">
+              Bạn được phân quyền tại {scopedStores?.length} chi nhánh.
             </p>
           </div>
         </div>
@@ -449,7 +516,7 @@ export function BranchManagementView({
           <div className="flex items-center gap-3">
             <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0" />
             <div>
-              <h4 className="text-xs font-bold text-rose-900">Thông báo lỗi</h4>
+              <p className="text-xs font-bold text-rose-900">Thông báo lỗi</p>
               <p className="text-xs text-rose-700 mt-0.5">{viewError}</p>
             </div>
           </div>
@@ -502,284 +569,88 @@ export function BranchManagementView({
         </div>
       )}
 
-      {/* Filter and Search Bar */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-white p-3 rounded-2xl border border-slate-200 shadow-xs">
-        {/* Status Tabs */}
-        <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
-          <button
-            type="button"
-            onClick={() => setStatusFilter('ALL')}
-            data-testid="filter-tab-all"
-            className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition cursor-pointer ${
-              statusFilter === 'ALL'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Tất cả{serverList ? '' : ` (${branches.length})`}
-          </button>
-          <button
-            type="button"
-            onClick={() => setStatusFilter('ACTIVE')}
-            data-testid="filter-tab-active"
-            className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition cursor-pointer ${
-              statusFilter === 'ACTIVE'
-                ? 'bg-white text-emerald-700 shadow-xs font-bold'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Đang hoạt động{serverList ? '' : ` (${activeCount})`}
-          </button>
-          <button
-            type="button"
-            onClick={() => setStatusFilter('INACTIVE')}
-            data-testid="filter-tab-inactive"
-            className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition cursor-pointer ${
-              statusFilter === 'INACTIVE'
-                ? 'bg-white text-slate-700 shadow-xs font-bold'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Tạm ngưng{serverList ? '' : ` (${inactiveCount})`}
-          </button>
-        </div>
-
-        {/* Free-text search is FEAT-COM-01; a server-paged list must not filter only this page. */}
-        {!serverList && (
-          <div className="relative w-full sm:w-72">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              id="branch-search-input"
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Tìm theo tên, mã, SĐT..."
-              aria-label="Tìm kiếm chi nhánh theo tên, mã hoặc số điện thoại"
-              data-testid="branch-search-input"
-              className="w-full pl-9 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 transition"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery('')}
-                aria-label="Xóa từ khóa tìm kiếm"
-                title="Xóa từ khóa tìm kiếm"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
+      <SectionCard
+        flush
+        title="Danh sách chi nhánh"
+        description="Điểm gửi hàng và trạng thái hoạt động trong phạm vi của bạn."
+        actions={
+          !loading && (
+            <span data-testid="branch-header-count" className="text-sm tabular-nums">
+              {serverList?.total ?? branches.length} chi nhánh
+            </span>
+          )
+        }
+      >
+        <LocationFilters
+          kind="branch"
+          status={statusFilter}
+          setStatus={changeStatus}
+          search={searchQuery}
+          setSearch={setSearchQuery}
+          controls={controls}
+        />
+        {controls?.savedViews}
+        {bulkEnabled && (
+          <div className="px-4">
+            <ShopBulkToolbar />
           </div>
         )}
-      </div>
-
-      {/* Branch List or Empty State */}
-      <ShopBulkToolbar />
-      {filteredBranches.length === 0 ? (
-        <div
-          className="bg-white border border-slate-200 rounded-2xl p-12 text-center shadow-xs space-y-4"
-          data-testid="branch-empty-state"
-        >
-          <div className="w-16 h-16 rounded-2xl bg-orange-50 text-orange-600 mx-auto flex items-center justify-center">
-            <Building2 className="w-8 h-8" />
-          </div>
-          <div className="max-w-md mx-auto">
-            <h3 className="text-sm font-bold text-slate-900">
-              {searchQuery || statusFilter !== 'ALL'
-                ? 'Không tìm thấy chi nhánh phù hợp'
-                : 'Chưa có chi nhánh nào'}
-            </h3>
-            <p className="text-xs text-slate-500 mt-1">
-              {searchQuery || statusFilter !== 'ALL'
-                ? 'Thử thay đổi bộ lọc trạng thái hoặc từ khóa tìm kiếm để tìm chi nhánh cần thiết.'
-                : 'Tạo chi nhánh đầu tiên để thiết lập điểm lấy hàng, kho lưu trữ và giới hạn quyền vận hành.'}
-            </p>
-          </div>
-          {canEdit && (
-            <div>
-              <button
-                type="button"
-                onClick={handleOpenCreate}
-                data-testid="empty-create-branch-button"
-                disabled={!!limitMsg}
-                aria-describedby={limitMsg ? 'shop-limit-max_branches' : undefined}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold bg-orange-600 hover:bg-orange-700 text-white rounded-xl shadow-xs transition cursor-pointer"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Tạo chi nhánh đầu tiên</span>
-              </button>
-            </div>
-          )}
-        </div>
-      ) : (
-        <div
-          className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"
-          data-testid="branch-list-grid"
-        >
-          {filteredBranches.map((branch) => {
-            const isDefault = branch.is_default;
-            const isActive = branch.status === 'ACTIVE';
-            const isOperating = actionLoadingId === branch.id;
-
-            return (
-              <div
-                key={branch.id}
-                data-testid={`branch-item-${branch.id}`}
-                className={`bg-white border rounded-2xl p-5 shadow-xs transition flex flex-col justify-between ${
-                  isDefault
-                    ? 'border-orange-300 ring-1 ring-orange-400/30'
-                    : 'border-slate-200 hover:border-slate-300'
-                }`}
-              >
-                <div className="space-y-3">
-                  {visibleColumns ? (
-                    <>
-                      <ShopBulkCheckbox row={branch} />
-                      <dl className="space-y-2 text-sm">
-                        {visibleColumns.map((column) => (
-                          <div key={column}>
-                            <dt className="text-xs text-(--text-secondary)">
-                              {BRANCH_COLUMN_LABELS[column]}
-                            </dt>
-                            <dd className="wrap-break-word font-medium">
-                              {branchColumnValue(branch, column)}
-                            </dd>
-                          </div>
-                        ))}
-                      </dl>
-                    </>
-                  ) : (
-                    <>
-                      {/* Card Header: Badges & Code */}
-                      <div className="flex items-center justify-between gap-2">
-                        <ShopBulkCheckbox row={branch} />
-                        <span className="font-mono text-xs font-bold bg-slate-100 text-slate-700 border border-slate-200 px-2 py-0.5 rounded-md">
-                          {branch.code}
-                        </span>
-                        <div className="flex items-center gap-1.5">
-                          {isDefault && (
-                            <span
-                              data-testid={`default-badge-${branch.id}`}
-                              className="inline-flex items-center gap-1 text-[11px] font-bold bg-orange-100 text-orange-800 border border-orange-200 px-2 py-0.5 rounded-md"
-                            >
-                              <Star className="w-3 h-3 fill-orange-500 text-orange-500" />
-                              Mặc định
-                            </span>
-                          )}
-                          <span
-                            data-testid={`status-badge-${branch.id}`}
-                            className={`text-[11px] font-semibold px-2 py-0.5 rounded-md border ${
-                              isActive
-                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                : 'bg-slate-100 text-slate-600 border-slate-200'
-                            }`}
-                          >
-                            {isActive ? 'Đang hoạt động' : 'Tạm ngưng'}
-                          </span>
-                        </div>
-                      </div>
-
-                      {/* Branch Name */}
-                      <h3
-                        className="text-sm font-bold text-slate-900 line-clamp-1"
-                        title={branch.name}
-                      >
-                        {branch.name}
-                      </h3>
-
-                      {/* Details: Phone & Address */}
-                      <div className="space-y-1.5 text-xs text-slate-600">
-                        <div className="flex items-center gap-2 text-slate-500">
-                          <Phone className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                          <span className="truncate">{branch.phone || 'Chưa cập nhật SĐT'}</span>
-                        </div>
-                        <div className="flex items-start gap-2 text-slate-500">
-                          <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
-                          <span className="line-clamp-2 text-[11px] leading-relaxed">
-                            {branch.address || 'Chưa có địa chỉ chi tiết'}
-                          </span>
-                        </div>
-                      </div>
-                    </>
-                  )}
-                  {onViewActivity && (
-                    <button
-                      type="button"
-                      onClick={() => onViewActivity(branch)}
-                      data-testid={`view-activity-button-${branch.id}`}
-                      aria-label={`Lịch sử hoạt động ${branch.name}`}
-                      className="btn-secondary"
-                    >
-                      <History className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Lịch sử hoạt động</span>
-                    </button>
-                  )}
-                </div>
-
-                {/* Card Actions Footer */}
-                {canEdit && (
-                  <div className="pt-4 mt-4 border-t border-slate-100 flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleOpenEdit(branch)}
-                        data-testid={`edit-branch-button-${branch.id}`}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition cursor-pointer"
-                      >
-                        <Edit3 className="w-3 h-3" />
-                        <span>Sửa</span>
-                      </button>
-
-                      {!isDefault && isActive && (
-                        <button
-                          type="button"
-                          onClick={() => handleSetDefault(branch)}
-                          data-testid={`set-default-button-${branch.id}`}
-                          disabled={isOperating}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-amber-700 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-lg transition cursor-pointer disabled:opacity-50"
-                        >
-                          <Star className="w-3 h-3" />
-                          <span>Đặt mặc định</span>
-                        </button>
-                      )}
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => handleToggleStatus(branch)}
-                      data-testid={
-                        isActive
-                          ? `deactivate-branch-button-${branch.id}`
-                          : `activate-branch-button-${branch.id}`
-                      }
-                      disabled={isOperating || (isActive && isDefault)}
-                      title={
-                        isActive && isDefault
-                          ? 'Chi nhánh mặc định không thể tạm ngưng hoạt động'
-                          : isActive
-                            ? 'Tạm ngưng hoạt động'
-                            : 'Kích hoạt lại'
-                      }
-                      className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-lg transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
-                        isActive
-                          ? 'text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200'
-                          : 'text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200'
-                      }`}
-                    >
-                      {isOperating ? (
-                        <RefreshCw className="w-3 h-3 animate-spin" />
-                      ) : (
-                        <Power className="w-3 h-3" />
-                      )}
-                      <span>{isActive ? 'Ngưng' : 'Kích hoạt'}</span>
-                    </button>
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
+        {loading ? (
+          <p
+            role="status"
+            data-testid="branch-loading-state"
+            className="flex items-center gap-2 p-5 text-sm"
+          >
+            <RefreshCw aria-hidden size={16} className="animate-spin" />
+            Đang tải danh sách chi nhánh...
+          </p>
+        ) : filteredBranches.length ? (
+          <LocationTable
+            rows={filteredBranches}
+            columns={columns}
+            testId="branch-list-grid"
+            rowPrefix="branch-item-"
+            label="Danh sách chi nhánh"
+          />
+        ) : (
+          <EmptyState
+            variant="plain"
+            testId="branch-empty-state"
+            icon={Building2}
+            title={filtered ? 'Không tìm thấy chi nhánh phù hợp' : 'Chưa có chi nhánh nào'}
+            description={
+              filtered
+                ? 'Xóa bộ lọc để xem lại danh sách.'
+                : canEdit
+                  ? 'Thêm chi nhánh đầu tiên để thiết lập điểm lấy hàng.'
+                  : 'Liên hệ chủ shop để thêm chi nhánh đầu tiên.'
+            }
+            action={
+              filtered ? (
+                <button type="button" className="btn-secondary" onClick={clearFilters}>
+                  Xóa lọc
+                </button>
+              ) : canEdit ? (
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  data-testid="empty-create-branch-button"
+                  disabled={!!limitMsg}
+                  onClick={handleOpenCreate}
+                >
+                  <Plus size={16} aria-hidden />
+                  Tạo chi nhánh đầu tiên
+                </button>
+              ) : (
+                <Link href="/" className="btn-secondary">
+                  Về tổng quan
+                </Link>
+              )
+            }
+          />
+        )}
+        {controls?.pager}
+      </SectionCard>
 
       {/* Modal / Form for Create & Edit */}
       {isFormOpen && (
@@ -792,7 +663,7 @@ export function BranchManagementView({
           ref={formDialogRef}
           tabIndex={-1}
         >
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-5 animate-in zoom-in-95 duration-150">
+          <div className="bg-white rounded-2xl max-h-full overflow-y-auto max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-5 animate-in zoom-in-95 duration-150">
             {/* Modal Header */}
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2.5">
@@ -800,14 +671,14 @@ export function BranchManagementView({
                   <Building2 className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3
+                  <h2
                     className="text-sm font-bold text-slate-900"
                     id="modal-title"
                     data-testid="modal-title"
                   >
                     {editingBranch ? 'Chỉnh sửa thông tin chi nhánh' : 'Thêm chi nhánh mới'}
-                  </h3>
-                  <p className="text-[11px] text-slate-500">
+                  </h2>
+                  <p className="text-meta text-slate-500">
                     {editingBranch
                       ? `Cập nhật thông tin chi nhánh ${editingBranch.name}`
                       : 'Thiết lập địa điểm kho bãi hoặc điểm bán hàng trực tiếp'}
@@ -861,7 +732,7 @@ export function BranchManagementView({
                 />
                 {validationErrors.name && (
                   <p
-                    className="text-[11px] font-semibold text-rose-600 mt-1"
+                    className="text-meta font-semibold text-rose-600 mt-1"
                     data-testid="error-branch-name"
                   >
                     {validationErrors.name}
@@ -888,12 +759,12 @@ export function BranchManagementView({
                     validationErrors.code ? 'border-rose-400 bg-rose-50/20' : 'border-slate-300'
                   }`}
                 />
-                <p className="text-[10px] text-slate-400 mt-0.5">
+                <p className="text-meta text-slate-400 mt-0.5">
                   Tối thiểu 2 ký tự, chỉ gồm chữ cái viết hoa, số, gạch nối (-) hoặc gạch dưới (_).
                 </p>
                 {validationErrors.code && (
                   <p
-                    className="text-[11px] font-semibold text-rose-600 mt-1"
+                    className="text-meta font-semibold text-rose-600 mt-1"
                     data-testid="error-branch-code"
                   >
                     {validationErrors.code}
@@ -922,7 +793,7 @@ export function BranchManagementView({
                 />
                 {validationErrors.phone && (
                   <p
-                    className="text-[11px] font-semibold text-rose-600 mt-1"
+                    className="text-meta font-semibold text-rose-600 mt-1"
                     data-testid="error-branch-phone"
                   >
                     {validationErrors.phone}
@@ -951,7 +822,7 @@ export function BranchManagementView({
                 />
                 {validationErrors.address && (
                   <p
-                    className="text-[11px] font-semibold text-rose-600 mt-1"
+                    className="text-meta font-semibold text-rose-600 mt-1"
                     data-testid="error-branch-address"
                   >
                     {validationErrors.address}
@@ -977,7 +848,7 @@ export function BranchManagementView({
                     <span className="text-xs font-bold text-slate-800">
                       Đặt làm chi nhánh mặc định
                     </span>
-                    <p className="text-[10px] text-slate-500">
+                    <p className="text-meta text-slate-500">
                       Chi nhánh mặc định sẽ được chọn tự động khi tạo đơn hàng mới nếu không chỉ
                       định.
                     </p>
@@ -1000,8 +871,8 @@ export function BranchManagementView({
                     data-testid="input-branch-status"
                     className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl focus:outline-hidden focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 transition"
                   >
-                    <option value="ACTIVE">Đang hoạt động (ACTIVE)</option>
-                    <option value="INACTIVE">Tạm ngưng (INACTIVE)</option>
+                    <option value="ACTIVE">Đang hoạt động</option>
+                    <option value="INACTIVE">Tạm ngưng</option>
                   </select>
                 </div>
               </div>

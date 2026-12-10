@@ -14,8 +14,10 @@ test('a read-only answer after a reload closes an open edit form for good', asyn
   await expect(status(page)).toHaveText('Trang 1/3 · 45 chi nhánh');
   const write = hold();
   h.writeHandler = write.handler;
+  await page.getByTestId(`location-actions-${id(2)}`).click();
   await page.getByTestId(`deactivate-branch-button-${id(2)}`).click();
   await expect.poll(() => write.count()).toBe(1);
+  await page.getByTestId(`location-actions-${id(3)}`).click();
   await page.getByTestId(`edit-branch-button-${id(3)}`).click();
   await expect(page.getByTestId(modal)).toBeVisible();
 
@@ -150,6 +152,9 @@ test('a failed refresh after a committed write keeps the success and retries the
   const error = page.getByTestId('branch-list-error');
   await expect(page.getByTestId('branch-list-saved')).toHaveText('Thay đổi chi nhánh đã được lưu.');
   await expect(error).not.toContainText('không bị thay đổi');
+  await expect(error.locator('details span')).toBeHidden();
+  await error.getByText('Chi tiết kỹ thuật').click();
+  await expect(error.locator('details span')).toBeVisible();
   await expect(error).toContainText('corr-SERVICE_UNAVAILABLE');
   // A retry that fails again still reports the saved change.
   await page.getByTestId('branch-list-retry').click();

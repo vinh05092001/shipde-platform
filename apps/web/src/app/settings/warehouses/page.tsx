@@ -1,21 +1,13 @@
 'use client';
 
-import React from 'react';
-import Link from 'next/link';
-import {
-  ArrowLeft,
-  Store,
-  GitBranch,
-  Users,
-  Shield,
-  Warehouse as WarehouseIcon,
-} from 'lucide-react';
+import React, { useState } from 'react';
+import { WarehouseExportDialog } from '@/features/exports/WarehouseExportDialog';
 import { WarehouseManagementView } from '@/components/WarehouseManagementView';
 import { warehouseSaveError } from './pickup-error';
 import { WarehouseListPanel } from '@/features/warehouse-list/WarehouseListPanel';
 import { useAuth } from '@/context/AuthContext';
 import {
-  WarehouseExportButton,
+  WarehouseExportTrigger,
   useShopConfigPermission,
 } from '@/features/exports/WarehouseExportLauncher';
 import type { Warehouse, CreateWarehouseInput, UpdateWarehouseInput } from '@shipde/contracts';
@@ -38,6 +30,7 @@ export default function WarehousesSettingsPage({
   initialScopedWarehouses = null,
 }: WarehousesSettingsPageProps) {
   const { user } = useAuth();
+  const [exportToken, setExportToken] = useState<string | null>(null);
   const canBulkEdit = useShopConfigPermission();
   const token = typeof window !== 'undefined' ? localStorage.getItem('shipde_token') : null;
 
@@ -110,8 +103,7 @@ export default function WarehousesSettingsPage({
     });
 
     if (!res.ok) {
-      const errJson = await res.json().catch(() => null);
-      throw new Error(errJson?.error?.message || 'Không thể đặt kho mặc định');
+      throw new Error('Không thể đặt kho mặc định');
     }
   };
 
@@ -130,8 +122,7 @@ export default function WarehousesSettingsPage({
     });
 
     if (!res.ok) {
-      const errJson = await res.json().catch(() => null);
-      throw new Error(errJson?.error?.message || 'Không thể tạm ngưng kho hàng');
+      throw new Error('Không thể tạm ngưng kho hàng');
     }
   };
 
@@ -151,85 +142,43 @@ export default function WarehousesSettingsPage({
     });
 
     if (!res.ok) {
-      const errJson = await res.json().catch(() => null);
-      throw new Error(errJson?.error?.message || 'Không thể kích hoạt lại kho hàng');
+      throw new Error('Không thể kích hoạt lại kho hàng');
     }
   };
 
+  const exportAction = canBulkEdit && (
+    <WarehouseExportTrigger onOpen={() => setExportToken(token)} />
+  );
   return (
-    <main className="min-h-screen bg-slate-50 py-8 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-7xl mx-auto space-y-6">
-        {/* Navigation Breadcrumb and Sub-nav */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <Link
-              href="/"
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-800 transition"
-            >
-              <ArrowLeft className="w-4 h-4" />
-              <span>Quay lại Bảng Điều Khiển</span>
-            </Link>
-            <span className="text-slate-300">/</span>
-            <span className="text-xs font-bold text-slate-700">Chi nhánh &amp; kho hàng</span>
-          </div>
-
-          {/* Quick Settings Switcher Tabs */}
-          <div className="flex items-center gap-2 text-xs">
-            <Link
-              href="/settings/shop"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 bg-white border border-slate-200 hover:border-slate-300 transition font-medium"
-            >
-              <Store className="w-3.5 h-3.5 text-slate-500" />
-              <span>Hồ sơ Shop</span>
-            </Link>
-            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-orange-50 border border-orange-200 text-orange-700 font-bold">
-              <WarehouseIcon className="w-3.5 h-3.5 text-orange-600" />
-              <span>Kho hàng</span>
-            </span>
-            <Link
-              href="/settings/users"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 bg-white border border-slate-200 hover:border-slate-300 transition font-medium"
-            >
-              <Users className="w-3.5 h-3.5 text-slate-500" />
-              <span>Nhân sự</span>
-            </Link>
-            <Link
-              href="/settings/roles"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 bg-white border border-slate-200 hover:border-slate-300 transition font-medium"
-            >
-              <Shield className="w-3.5 h-3.5 text-slate-500" />
-              <span>Phân quyền</span>
-            </Link>
-          </div>
-        </div>
-
-        {/* FEAT-COM-05 B1: scoped warehouse CSV export, gated on the role's iam:shop_config */}
-        {canBulkEdit && <WarehouseExportButton />}
-
-        {/* Fixture props render a fixed list; otherwise the server pages it (FEAT-COM-02 B1). */}
-        {initialWarehouses || initialError || initialLoading ? (
-          <WarehouseManagementView
-            warehouses={initialWarehouses ?? []}
-            loading={!initialWarehouses && initialLoading}
-            canEdit={derivedCanEdit}
-            scopedWarehouses={derivedScopedWarehouses}
-            error={initialError}
-          />
-        ) : (
-          <WarehouseListPanel
-            canBulkEdit={canBulkEdit}
-            canEdit={derivedCanEdit}
-            scopedWarehouses={derivedScopedWarehouses}
-            mutations={{
-              onCreate: handleCreate,
-              onUpdate: handleUpdate,
-              onSetDefault: handleSetDefault,
-              onActivate: handleActivate,
-              onDeactivate: handleDeactivate,
-            }}
-          />
-        )}
-      </div>
+    <main className="console-page space-y-4 md:p-6!">
+      {/* Fixture props render a fixed list; otherwise the server pages it (FEAT-COM-02 B1). */}
+      {initialWarehouses || initialError || initialLoading ? (
+        <WarehouseManagementView
+          headerExtra={exportAction}
+          warehouses={initialWarehouses ?? []}
+          loading={!initialWarehouses && initialLoading}
+          canEdit={derivedCanEdit}
+          scopedWarehouses={derivedScopedWarehouses}
+          error={initialError}
+        />
+      ) : (
+        <WarehouseListPanel
+          headerExtra={exportAction}
+          canBulkEdit={canBulkEdit}
+          canEdit={derivedCanEdit}
+          scopedWarehouses={derivedScopedWarehouses}
+          mutations={{
+            onCreate: handleCreate,
+            onUpdate: handleUpdate,
+            onSetDefault: handleSetDefault,
+            onActivate: handleActivate,
+            onDeactivate: handleDeactivate,
+          }}
+        />
+      )}
+      {canBulkEdit && token && exportToken === token && (
+        <WarehouseExportDialog onClose={() => setExportToken(null)} />
+      )}
     </main>
   );
 }

@@ -28,6 +28,7 @@ export interface FilterField {
   options?: FilterOption[];
   /** First select option, meaning "any" (value ''). */
   allLabel?: string;
+  disabled?: boolean;
   /** Lives behind the "Thêm bộ lọc" disclosure. */
   advanced?: boolean;
   error?: string;
@@ -252,6 +253,7 @@ export function FilterBar({
       input = (
         <select
           id={inputId}
+          disabled={field.disabled}
           name={field.name ?? field.id}
           className="modern-input h-10 w-full rounded-md px-3"
           value={field.value}

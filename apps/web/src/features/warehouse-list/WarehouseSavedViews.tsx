@@ -32,5 +32,5 @@ export function WarehouseSavedViews(props: {
   onApply: (view: WarehouseSavedView) => void;
   onSessionExpired: () => void;
 }) {
-  return <SavedViews config={config} {...props} />;
+  return <SavedViews inline config={config} {...props} />;
 }

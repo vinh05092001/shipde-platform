@@ -36,10 +36,11 @@ test('applies, saves and removes a personal branch view with ordered fields', as
   await page.getByRole('button', { name: 'Áp dụng', exact: true }).click();
   await expect(h.status(page)).toHaveText('Trang 1/2 · 12 chi nhánh');
   expect(h.lists.at(-1)).toEqual(saved.query);
-  const card = page.getByTestId(`branch-item-${id(1)}`);
-  await expect(card.locator('dt')).toHaveText(['Mã chi nhánh', 'Tên chi nhánh']);
+  const columns = page.getByRole('table').getByRole('columnheader');
+  const dataColumns = columns.filter({ hasNotText: /^(Chọn|Thao tác)$/ });
+  await expect(dataColumns).toHaveText(['Mã chi nhánh', 'Tên chi nhánh']);
   await page.getByRole('checkbox', { name: 'Tên chi nhánh' }).uncheck();
-  await expect(card.locator('dt')).toHaveText(['Mã chi nhánh']);
+  await expect(dataColumns).toHaveText(['Mã chi nhánh']);
   await expect(page.getByRole('checkbox', { name: 'Mã chi nhánh' })).toBeDisabled();
   await page.getByLabel('Tên chế độ xem mới').fill('Xem mã chi nhánh');
   await page.getByRole('button', { name: 'Lưu chế độ xem' }).click();
@@ -47,7 +48,7 @@ test('applies, saves and removes a personal branch view with ordered fields', as
   await page.getByRole('button', { name: 'Xóa chế độ xem' }).click();
   await expect(page.getByText('Đã xóa chế độ xem đã lưu.')).toBeVisible();
   await page.getByRole('button', { name: 'Hiển thị mặc định' }).click();
-  await expect(card.locator('dt')).toHaveCount(0);
+  await expect(dataColumns).toHaveText(['Chi nhánh', 'Địa chỉ', 'Điện thoại', 'Trạng thái']);
   expect(h.writes.map((request) => request.split(' ').slice(0, 2).join(' '))).toEqual([
     `GET ${path}`,
     `GET ${path}/${idOfView}`,
@@ -74,5 +75,10 @@ test('rejects the response for another list and preserves the active branch disp
   await page.getByRole('button', { name: 'Áp dụng', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('Không áp dụng được chế độ xem.');
   expect(h.lists).toEqual([{ page: '1', limit: '20' }]);
-  await expect(page.getByTestId(`branch-item-${id(1)}`).locator('dt')).toHaveCount(0);
+  await expect(
+    page
+      .getByRole('table')
+      .getByRole('columnheader')
+      .filter({ hasNotText: /^(Chọn|Thao tác)$/ })
+  ).toHaveText(['Chi nhánh', 'Địa chỉ', 'Điện thoại', 'Trạng thái']);
 });
