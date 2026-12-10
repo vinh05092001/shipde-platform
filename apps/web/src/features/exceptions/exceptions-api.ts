@@ -1,5 +1,14 @@
 import type { ExceptionAssignmentInput, ExceptionWorkItem } from '@shipde/contracts';
-import { CARRIERS, DUE_STATES, FINISHED, SHIPMENT_STATUSES, STATUSES, TYPES } from './labels';
+import {
+  CARRIERS,
+  DUE_STATES,
+  FINISHED,
+  SHIPMENT_STATUSES,
+  STATUS_GROUPS,
+  STATUSES,
+  type StatusGroup,
+  TYPES,
+} from './labels';
 import { type RangeKey, matchesFilters, workboxParams } from './filter-query';
 import { isTimestamp } from './timestamp';
 
@@ -14,6 +23,10 @@ export const PAGE_SIZE = 50;
 export interface WorkboxFilters extends Partial<Record<RangeKey, number>> {
   type: '' | ExceptionWorkItem['exception_type'];
   status: '' | ExceptionWorkItem['status'];
+  /** A workbox tab other than the default NEEDS_ACTION (D20); never with `status`. */
+  status_group?: Exclude<StatusGroup, 'NEEDS_ACTION'>;
+  /** Part of a waybill code in the stored form (D21). */
+  q?: string;
   carrier_code?: ExceptionWorkItem['carrier_code'];
   /** Lowercase warehouse row UUID (Slice B3, D12). */
   warehouse_id?: string;
@@ -56,6 +69,8 @@ export interface WorkboxPage {
   page: number;
   evaluatedAt: string;
   correlationId: string;
+  /** D27: owner display names by lowercase user id (`meta.assignee_names`); may be empty. */
+  assigneeNames: Record<string, string>;
 }
 
 /** A v4 UUID for support when neither body nor header carries one (randomUUID needs HTTPS). */
@@ -93,6 +108,14 @@ const ITEM_KEYS = (
   'assigned_to warehouse_id branch_id priority_score deadline_at due_state failed_attempts ' +
   'created_at'
 ).split(' ');
+
+/** D3, D20: the row's state belongs to the asked state, tab, or the open default. */
+function inState(status: ExceptionWorkItem['status'], filters: WorkboxFilters): boolean {
+  if (filters.status !== '') return status === filters.status;
+  if (filters.status_group === 'ALL') return true;
+  const states = filters.status_group ? STATUS_GROUPS[filters.status_group].states : null;
+  return states ? states.includes(status) : !FINISHED.includes(status);
+}
 
 /**
  * ExceptionWorkItem exactly as OpenAPI publishes it (D11): closed (`additionalProperties: false`),
@@ -150,9 +173,7 @@ export function decodeWorkbox(
     !data.every(
       (item) =>
         (filters.type === '' || item.exception_type === filters.type) &&
-        (filters.status === ''
-          ? !FINISHED.includes(item.status)
-          : item.status === filters.status) &&
+        inState(item.status, filters) &&
         matchesFilters(item, filters)
     )
   )
@@ -170,11 +191,30 @@ export function decodeWorkbox(
       items.push({ ...row, version });
     }
   }
+  const assigneeNames = decodeNames(meta.assignee_names);
+  if (!assigneeNames) return null;
   return {
     items,
+    assigneeNames,
     evaluatedAt: meta.evaluated_at,
     correlationId: meta.correlation_id,
   };
+}
+
+/**
+ * D27: `meta.assignee_names` as published: absent (older producers) is no names; present, it is a
+ * map of uuid keys to 1–255 character names, anything else refuses the whole page.
+ */
+function decodeNames(v: unknown): Record<string, string> | null {
+  if (v === undefined) return {};
+  if (!isRecord(v)) return null;
+  const names: Record<string, string> = {};
+  for (const [id, name] of Object.entries(v)) {
+    if (!isUuid(id) || typeof name !== 'string' || name.length < 1 || name.length > 255)
+      return null;
+    names[id.toLowerCase()] = name;
+  }
+  return names;
 }
 
 /** Decided from the status line alone, before the body is read. */

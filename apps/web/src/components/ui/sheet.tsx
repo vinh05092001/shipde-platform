@@ -1,11 +1,23 @@
 'use client';
 
-import React, { useEffect, useRef } from 'react';
-import { X } from 'lucide-react';
+import * as React from 'react';
+import { Dialog as SheetPrimitive } from 'radix-ui';
+import { cva, type VariantProps } from 'class-variance-authority';
 
-// Native modal dialog supplies an inert background and Escape handling.
-// This narrow sheet primitive uses the existing brand tokens without new runtime dependencies.
-export function Sheet({
+import { cn } from '@/lib/utils';
+import { DialogCloseButton, useReturnFocus } from '@/components/ui/dialog';
+
+/*
+ * Two layers:
+ * - `Sheet` keeps its original props ({ open, onOpenChange, title, children, variant }) for the
+ *   feature dialogs, the mobile navigation drawer and the command palette. It is now a Radix
+ *   dialog: focus trap, Escape, outside click, scroll lock and focus return come from Radix
+ *   instead of hand-written handlers. The default `sheet` variant slides up as a bottom sheet on a
+ *   phone and is a centred dialog that fits its content from 640px.
+ * - The shadcn parts (`SheetRoot`, `SheetContent side=…`, header, footer…) build new side panels.
+ */
+
+function Sheet({
   open,
   onOpenChange,
   title,
@@ -16,72 +28,155 @@ export function Sheet({
   onOpenChange: (open: boolean) => void;
   title: string;
   children: React.ReactNode;
-  variant?: 'sheet' | 'command';
+  /** `sheet`: form dialog; `drawer`: left navigation panel; `command`: palette near the top. */
+  variant?: 'sheet' | 'drawer' | 'command';
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const dialog = ref.current;
-    if (!open || !dialog) return;
-    const previousFocus = document.activeElement;
-    dialog.showModal();
-    return () => {
-      dialog.close();
-      if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus();
-    };
-  }, [open]);
+  const returnFocus = useReturnFocus({});
   return (
-    <dialog
-      ref={ref}
-      className={'shell-modal shell-modal-' + variant}
-      aria-label={title}
-      onKeyDown={(event) => {
-        if (event.key !== 'Tab') return;
-        const controls = Array.from(
-          event.currentTarget.querySelectorAll<HTMLElement>(
-            'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), [tabindex="0"]'
-          )
-        ).filter((element) => element.getClientRects().length > 0);
-        const first = controls[0];
-        const last = controls.at(-1);
-        // Keep the loop inside the sheet instead of allowing focus into browser chrome.
-        if (event.shiftKey && document.activeElement === first) {
-          event.preventDefault();
-          last?.focus();
-        } else if (!event.shiftKey && document.activeElement === last) {
-          event.preventDefault();
-          first?.focus();
-        }
-      }}
-      onCancel={(event) => {
-        event.preventDefault();
-        onOpenChange(false);
-      }}
-      onClick={(event) => {
-        if (event.target === event.currentTarget) {
-          const rect = event.currentTarget.getBoundingClientRect();
-          if (
-            event.clientX < rect.left ||
-            event.clientX > rect.right ||
-            event.clientY < rect.top ||
-            event.clientY > rect.bottom
-          )
-            onOpenChange(false);
-        }
-      }}
-    >
-      <div className="flex items-center justify-between gap-2 border-b border-(--border-subtle) p-4">
-        <h2 className="font-semibold">{title}</h2>
-        <button
-          type="button"
-          className="shell-icon-button"
-          aria-label={'Đóng ' + title}
-          title={'Đóng ' + title}
-          onClick={() => onOpenChange(false)}
+    <SheetPrimitive.Root open={open} onOpenChange={onOpenChange}>
+      <SheetPrimitive.Portal>
+        <SheetOverlay />
+        <SheetPrimitive.Content
+          data-slot="sheet-content"
+          data-variant={variant}
+          aria-describedby={undefined}
+          {...returnFocus}
+          className="shell-modal sheet-dialog outline-hidden"
         >
-          <X aria-hidden="true" size={18} />
-        </button>
-      </div>
-      {children}
-    </dialog>
+          <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border py-2 pr-2 pl-5">
+            <SheetPrimitive.Title className="console-card-title leading-snug">
+              {title}
+            </SheetPrimitive.Title>
+            <DialogCloseButton label={'Đóng ' + title} />
+          </div>
+          {/* A sectioning element keeps a <header> inside the sheet from becoming a page banner
+              now that the dialog is portalled to the end of <body>. */}
+          <section className="min-h-0 flex-1 overflow-y-auto">{children}</section>
+        </SheetPrimitive.Content>
+      </SheetPrimitive.Portal>
+    </SheetPrimitive.Root>
   );
 }
+
+function SheetRoot(props: React.ComponentProps<typeof SheetPrimitive.Root>) {
+  return <SheetPrimitive.Root data-slot="sheet" {...props} />;
+}
+
+function SheetTrigger(props: React.ComponentProps<typeof SheetPrimitive.Trigger>) {
+  return <SheetPrimitive.Trigger data-slot="sheet-trigger" {...props} />;
+}
+
+function SheetClose(props: React.ComponentProps<typeof SheetPrimitive.Close>) {
+  return <SheetPrimitive.Close data-slot="sheet-close" {...props} />;
+}
+
+function SheetOverlay({
+  className,
+  ...props
+}: React.ComponentProps<typeof SheetPrimitive.Overlay>) {
+  return (
+    <SheetPrimitive.Overlay
+      data-slot="sheet-overlay"
+      className={cn('fixed inset-0 z-50 bg-overlay', className)}
+      {...props}
+    />
+  );
+}
+
+const sheetContentVariants = cva(
+  'fixed z-50 flex flex-col bg-card text-card-foreground shadow-popover outline-hidden',
+  {
+    variants: {
+      side: {
+        right: 'inset-y-0 right-0 h-full w-3/4 border-l border-border sm:max-w-sm',
+        left: 'inset-y-0 left-0 h-full w-3/4 border-r border-border sm:max-w-sm',
+        top: 'inset-x-0 top-0 h-auto border-b border-border',
+        bottom: 'inset-x-0 bottom-0 h-auto max-h-dvh rounded-t-2xl border-t border-border',
+      },
+    },
+    defaultVariants: { side: 'right' },
+  }
+);
+
+function SheetContent({
+  className,
+  children,
+  side,
+  closeLabel = 'Đóng',
+  onOpenAutoFocus,
+  onCloseAutoFocus,
+  ...props
+}: React.ComponentProps<typeof SheetPrimitive.Content> &
+  VariantProps<typeof sheetContentVariants> & { closeLabel?: string }) {
+  const returnFocus = useReturnFocus({ onOpenAutoFocus, onCloseAutoFocus });
+  return (
+    <SheetPrimitive.Portal>
+      <SheetOverlay />
+      <SheetPrimitive.Content
+        data-slot="sheet-content"
+        className={cn(sheetContentVariants({ side }), className)}
+        {...returnFocus}
+        {...props}
+      >
+        {children}
+        <DialogCloseButton label={closeLabel} className="absolute top-3 right-3" />
+      </SheetPrimitive.Content>
+    </SheetPrimitive.Portal>
+  );
+}
+
+function SheetHeader({ className, ...props }: React.ComponentProps<'div'>) {
+  return (
+    <div
+      data-slot="sheet-header"
+      className={cn('flex flex-col gap-1 border-b border-border p-4 pr-14', className)}
+      {...props}
+    />
+  );
+}
+
+function SheetFooter({ className, ...props }: React.ComponentProps<'div'>) {
+  return (
+    <div
+      data-slot="sheet-footer"
+      className={cn('mt-auto flex flex-col gap-2 border-t border-border p-4', className)}
+      {...props}
+    />
+  );
+}
+
+function SheetTitle({ className, ...props }: React.ComponentProps<typeof SheetPrimitive.Title>) {
+  return (
+    <SheetPrimitive.Title
+      data-slot="sheet-title"
+      className={cn('console-card-title text-foreground', className)}
+      {...props}
+    />
+  );
+}
+
+function SheetDescription({
+  className,
+  ...props
+}: React.ComponentProps<typeof SheetPrimitive.Description>) {
+  return (
+    <SheetPrimitive.Description
+      data-slot="sheet-description"
+      className={cn('text-meta text-muted-foreground', className)}
+      {...props}
+    />
+  );
+}
+
+export {
+  Sheet,
+  SheetClose,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetOverlay,
+  SheetRoot,
+  SheetTitle,
+  SheetTrigger,
+};

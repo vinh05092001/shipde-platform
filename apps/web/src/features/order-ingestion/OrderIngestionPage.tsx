@@ -4,6 +4,7 @@ import Link from 'next/link';
 import React, { useState } from 'react';
 import { ShellPermissions } from '@/components/shell/AppShell';
 import { useAuth } from '@/context/AuthContext';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { OrderFileIngestionPanel } from './OrderFileIngestionPanel';
 import { OrderIngestionHistoryPanel } from './OrderIngestionHistoryPanel';
 import { OrderIngestionPanel } from './OrderIngestionPanel';
@@ -21,7 +22,6 @@ export function OrderIngestionWorkspace({
   const shellPermissions = React.useContext(ShellPermissions);
   const canSubmit = shellPermissions === null || shellPermissions.includes('order:view_create');
   const [activeTab, setActiveTab] = useState<IngestionTab>('send');
-  const effectiveTab: IngestionTab = canSubmit ? activeTab : 'history';
   return (
     <main className="mx-auto max-w-5xl space-y-4 px-4 py-8 sm:px-6">
       <header className="space-y-1">
@@ -33,61 +33,36 @@ export function OrderIngestionWorkspace({
         </p>
       </header>
       {token ? (
-        <div className="space-y-4">
-          {canSubmit && (
-            <div
-              role="tablist"
-              aria-label="Chế độ nhận đơn"
-              className="flex flex-wrap gap-2 border-b border-(--border-subtle) pb-2"
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={effectiveTab === 'send'}
-                data-testid="ingest-tab-send"
-                className={
-                  effectiveTab === 'send' ? 'btn-primary text-sm' : 'btn-secondary text-sm'
-                }
-                onClick={() => setActiveTab('send')}
-              >
+        canSubmit ? (
+          <Tabs
+            value={activeTab}
+            onValueChange={(value) => setActiveTab(value as IngestionTab)}
+            className="gap-4"
+          >
+            <TabsList aria-label="Chế độ nhận đơn">
+              <TabsTrigger value="send" data-testid="ingest-tab-send">
                 Gửi lô đơn
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={effectiveTab === 'file'}
-                data-testid="ingest-tab-file"
-                className={
-                  effectiveTab === 'file' ? 'btn-primary text-sm' : 'btn-secondary text-sm'
-                }
-                onClick={() => setActiveTab('file')}
-              >
+              </TabsTrigger>
+              <TabsTrigger value="file" data-testid="ingest-tab-file">
                 Nhận từ tệp nguồn
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={effectiveTab === 'history'}
-                data-testid="ingest-tab-history"
-                className={
-                  effectiveTab === 'history' ? 'btn-primary text-sm' : 'btn-secondary text-sm'
-                }
-                onClick={() => setActiveTab('history')}
-              >
+              </TabsTrigger>
+              <TabsTrigger value="history" data-testid="ingest-tab-history">
                 Lịch sử lô đã nhận
-              </button>
-            </div>
-          )}
-          {effectiveTab === 'send' && (
-            <OrderIngestionPanel key={token} token={token} onSignedOut={onSignedOut} />
-          )}
-          {effectiveTab === 'file' && (
-            <OrderFileIngestionPanel key={token} token={token} onSignedOut={onSignedOut} />
-          )}
-          {effectiveTab === 'history' && (
-            <OrderIngestionHistoryPanel key={token} token={token} onSignedOut={onSignedOut} />
-          )}
-        </div>
+              </TabsTrigger>
+            </TabsList>
+            <TabsContent value="send">
+              <OrderIngestionPanel key={token} token={token} onSignedOut={onSignedOut} />
+            </TabsContent>
+            <TabsContent value="file">
+              <OrderFileIngestionPanel key={token} token={token} onSignedOut={onSignedOut} />
+            </TabsContent>
+            <TabsContent value="history">
+              <OrderIngestionHistoryPanel key={token} token={token} onSignedOut={onSignedOut} />
+            </TabsContent>
+          </Tabs>
+        ) : (
+          <OrderIngestionHistoryPanel key={token} token={token} onSignedOut={onSignedOut} />
+        )
       ) : (
         <div
           role="alert"

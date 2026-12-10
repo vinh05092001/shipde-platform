@@ -51,13 +51,39 @@ test('lists open cases by urgency with COD, age and owner; filters and pages', a
   await expect(second).toContainText('Sắp đến hạn');
   await expect(second).toContainText('Viettel Post');
   await expect(second).toContainText('0 ₫');
-  await expect(second).toContainText('22222222-2222-4222-8222-222222222222');
+  // D27: a colleague shows by name, never by id.
+  await expect(second).toContainText('Lan Kho');
+  await expect(second).not.toContainText('22222222-2222');
   await expect(page.getByText(SECRET)).toHaveCount(0);
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   expect(seen[0].searchParams.toString()).toBe('page=1&page_size=50');
-  await expect(page.getByRole('button', { name: 'Trang sau' })).toBeDisabled();
+  await expect(first).toContainText('Quá hạn 1 giờ');
+  await expect(first.getByRole('link', { name: 'Phân công GHN000000001' })).toHaveAttribute(
+    'href',
+    `/exceptions/${item(1).id}/assignment`
+  );
+  // One primary action by state; the others sit in an accessible row menu.
+  await expect(first.getByRole('link', { name: 'Giao lại GHN000000001' })).toHaveCount(0);
+  const menuButton = first.getByRole('button', { name: 'Thao tác khác cho GHN000000001' });
+  await menuButton.click();
+  const menu = page.getByRole('menu', { name: 'Thao tác khác cho GHN000000001' });
+  await expect(menu.getByRole('menuitem')).toHaveText(['Giao lại', 'Hành trình']);
+  await expect(menu.getByRole('menuitem', { name: 'Giao lại' })).toBeFocused();
+  await expect(menu.getByRole('menuitem', { name: 'Giao lại' })).toHaveAttribute(
+    'href',
+    `/exceptions/${item(1).id}/redelivery`
+  );
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await page.keyboard.press('ArrowDown');
+  await expect(menu.getByRole('menuitem', { name: 'Hành trình' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  await expect(menuButton).toBeFocused();
+  await expect(second.getByRole('link', { name: 'Giao lại GHN000000002' })).toBeVisible();
+  // One page and no more: no paging controls at all.
+  await expect(page.getByRole('navigation', { name: 'Phân trang' })).toHaveCount(0);
 
-  await page.getByLabel('Loại ngoại lệ').selectOption('DELIVERY_FAIL');
+  await page.getByLabel('Loại ngoại lệ', { exact: true }).selectOption('DELIVERY_FAIL');
   await expect(page.getByTestId('exception-table').locator('tbody tr')).toHaveCount(50);
   expect(seen.at(-1)?.searchParams.get('type')).toBe('DELIVERY_FAIL');
   await page.getByRole('button', { name: 'Trang sau' }).click();
@@ -66,15 +92,23 @@ test('lists open cases by urgency with COD, age and owner; filters and pages', a
   await page.getByRole('button', { name: 'Trang trước' }).click();
   await expect(page.getByTestId('exception-table').locator('tbody tr')).toHaveCount(50);
 
-  await page.getByLabel('Loại ngoại lệ').selectOption({ value: '' });
+  await page.getByLabel('Loại ngoại lệ', { exact: true }).selectOption({ value: '' });
   await expect(first).toBeVisible();
-  await page.getByLabel('Trạng thái xử lý').selectOption('RESCUED');
+  // An old single-state link still lists that state, shown as a removable chip.
+  await page.evaluate(() => {
+    window.history.pushState(null, '', '/exceptions?status=RESCUED');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  });
   await expect(page.getByTestId(`exception-row-${item(7).id}`)).toContainText('Đã cứu đơn');
   expect(seen.at(-1)?.searchParams.get('status')).toBe('RESCUED');
   expect(seen.at(-1)?.searchParams.has('type')).toBe(false);
-  await page.getByRole('button', { name: 'Xoá bộ lọc' }).click();
+  await expect(page.getByTestId('exception-filter-chip-status')).toHaveText(
+    'Trạng thái: Đã cứu đơn'
+  );
+  await page.getByRole('button', { name: 'Xóa lọc', exact: true }).click();
   await expect(first).toBeVisible();
   expect(seen.at(-1)?.searchParams.toString()).toBe('page=1&page_size=50');
+  await expect(page.getByRole('list', { name: 'Bộ lọc đang áp dụng' })).toHaveCount(0);
 });
 
 test('a role without shipment:track_exceptions is forbidden before any list request', async ({
@@ -91,7 +125,7 @@ test('a list 403 locks the screen; nothing else is requested', async ({ page }) 
   const panel = page.getByTestId('state-forbidden');
   await expect(panel).toContainText('corr-403');
   await expect(page.getByText(SECRET)).toHaveCount(0);
-  await expect(page.getByLabel('Loại ngoại lệ')).toHaveCount(0);
+  await expect(page.getByLabel('Loại ngoại lệ', { exact: true })).toHaveCount(0);
   await panel.getByRole('link', { name: 'Về bảng điều khiển' }).focus();
   expect(seen).toHaveLength(1);
 });
@@ -114,7 +148,8 @@ test('inside the real AppShell a 401 signs out at its status line and keeps the 
     const w = window as unknown as { releaseBody: (text: string) => void; listCalls: number };
     w.listCalls = 0;
     window.fetch = (input, init) => {
-      if (!String(input).startsWith(`${origin}/api/v1/exceptions`)) return real(input, init);
+      // Only the list request (the summary is served by its route stub).
+      if (!String(input).startsWith(`${origin}/api/v1/exceptions?`)) return real(input, init);
       w.listCalls += 1;
       const body = new ReadableStream<Uint8Array>({
         start(controller) {
@@ -164,7 +199,8 @@ test("an older session's late 401 body cannot erase the newer session's correlat
     w.release = [];
     w.listAuth = [];
     window.fetch = (input, init) => {
-      if (!String(input).startsWith(`${origin}/api/v1/exceptions`)) return real(input, init);
+      // Only the list request (the summary is served by its route stub).
+      if (!String(input).startsWith(`${origin}/api/v1/exceptions?`)) return real(input, init);
       w.listAuth.push(new Headers(init?.headers).get('Authorization') ?? '');
       const body = new ReadableStream<Uint8Array>({
         start(controller) {
@@ -264,7 +300,7 @@ test('400 offers clearing the filters; empty state names the next step', async (
   await empty.getByRole('button', { name: 'Tải lại hộp việc' }).click();
   await expect.poll(() => seen.length).toBe(2);
   await expect(page.getByTestId('state-empty')).toBeVisible();
-  await page.getByLabel('Loại ngoại lệ').selectOption('STATUS_MISMATCH');
+  await page.getByLabel('Loại ngoại lệ', { exact: true }).selectOption('STATUS_MISMATCH');
   const panel = page.getByTestId('state-validation');
   await expect(panel).toContainText('corr-400');
   await panel.getByRole('button', { name: 'Xoá bộ lọc và tải lại' }).click();

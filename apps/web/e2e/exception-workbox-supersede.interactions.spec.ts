@@ -30,13 +30,13 @@ for (const status of [403, 401] as const) {
       },
     });
     await expect.poll(() => seen.length).toBe(1);
-    await page.getByLabel('Loại ngoại lệ').selectOption('DELIVERY_FAIL');
+    await page.getByLabel('Loại ngoại lệ', { exact: true }).selectOption('DELIVERY_FAIL');
     await expect(page.getByTestId(`exception-row-${item(1).id}`)).toBeVisible();
     releaseFirst?.();
     if (status === 403) {
       await expect(page.getByTestId('state-forbidden')).toContainText('corr-403');
       await expect(page.getByTestId('exception-table')).toHaveCount(0);
-      await expect(page.getByLabel('Loại ngoại lệ')).toHaveCount(0);
+      await expect(page.getByLabel('Loại ngoại lệ', { exact: true })).toHaveCount(0);
     } else {
       await expect(page.getByTestId('state-unauthenticated')).toBeVisible();
       await expect(page.getByTestId('signed-out')).toContainText('corr-401');

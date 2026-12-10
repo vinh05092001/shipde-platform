@@ -278,6 +278,8 @@ test('launcher follows live iam:manage_users from /me + /roles, not stored login
   browser,
   page,
 }) => {
+  // The open modal hides the page from assistive tech; close it to find the launcher again.
+  await page.keyboard.press('Escape');
   await expect(launcher(page)).toBeVisible();
   const other = await browser.newPage();
   const g = await openHarness(other, 'WAREHOUSE', false);

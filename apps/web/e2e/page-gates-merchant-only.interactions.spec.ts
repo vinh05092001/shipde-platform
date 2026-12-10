@@ -1,6 +1,6 @@
 import { ok as trackingOk, tracking } from './shipment-tracking-harness';
 import { ME_BODY, rolesBody } from '../src/tests/exception-access-fixtures';
-import { detail, item, list } from './exception-workbox-fixtures';
+import { assignees, detail, item, list, summary } from './exception-workbox-fixtures';
 import { dashboardOk } from './role-dashboard-harness';
 import { reportOk } from './carrier-performance-harness';
 import { pageFor } from './user-list-fixtures';
@@ -253,6 +253,12 @@ for (const { at, ready, role } of merchantScreens) {
             return trackingOk(tracking({ shipment_id: recordId }));
           case '/api/v1/exceptions':
             return list([item(1, { id: recordId })]);
+          case '/api/v1/exceptions/summary':
+            return summary();
+          case '/api/v1/exceptions/assignees':
+            return assignees();
+          case '/api/v1/warehouses':
+            return { json: { data: [] } };
           case `/api/v1/exceptions/${recordId}`:
             return detail(item(1, { id: recordId }), 1);
           case '/api/v1/reports/dashboard':

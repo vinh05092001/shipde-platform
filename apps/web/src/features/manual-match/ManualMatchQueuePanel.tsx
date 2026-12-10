@@ -20,6 +20,9 @@ import {
   ManualMatchError,
   unlinkStatementLineMatch,
 } from './manual-match-api';
+import { tabsTriggerVariants } from '@/components/ui/tabs';
+
+const SEGMENT_TAB = tabsTriggerVariants({ variant: 'segmented' });
 
 const FORBIDDEN_LINKS = [
   { href: '/reconciliation/carrier-statements', label: 'Về bảng kê hãng vận chuyển' },
@@ -240,7 +243,11 @@ function ManualMatchQueueContent({
           ← Quay lại bảng kê hãng vận chuyển
         </Link>
 
-        <div className="flex items-center gap-2" role="tablist" aria-label="Chế độ hàng đợi">
+        <div
+          className="inline-flex w-fit max-w-full items-center gap-1 overflow-x-auto rounded-lg border border-border bg-(--bg-subtle) p-1"
+          role="tablist"
+          aria-label="Chế độ hàng đợi"
+        >
           <button
             ref={openTabRef}
             type="button"
@@ -258,11 +265,8 @@ function ManualMatchQueueContent({
                 openTabRef.current?.focus();
               }
             }}
-            className={`rounded-lg px-3 py-1.5 text-xs font-medium ${
-              queueState === 'OPEN'
-                ? 'bg-slate-900 text-white'
-                : 'border border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
-            }`}
+            data-state={queueState === 'OPEN' ? 'active' : 'inactive'}
+            className={SEGMENT_TAB}
           >
             Chờ khớp (OPEN)
           </button>
@@ -283,11 +287,8 @@ function ManualMatchQueueContent({
                 linkedTabRef.current?.focus();
               }
             }}
-            className={`rounded-lg px-3 py-1.5 text-xs font-medium ${
-              queueState === 'LINKED'
-                ? 'bg-slate-900 text-white'
-                : 'border border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
-            }`}
+            data-state={queueState === 'LINKED' ? 'active' : 'inactive'}
+            className={SEGMENT_TAB}
           >
             Đã khớp thủ công (LINKED)
           </button>

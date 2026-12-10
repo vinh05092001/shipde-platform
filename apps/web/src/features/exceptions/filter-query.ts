@@ -1,6 +1,6 @@
 import type { ExceptionWorkItem } from '@shipde/contracts';
 import type { WorkboxFilters } from './exceptions-api';
-import { CARRIERS, DUE_STATES, STATUSES, TYPES } from './labels';
+import { CARRIERS, DUE_STATES, STATUS_GROUPS, STATUSES, TYPES, type StatusGroup } from './labels';
 
 /** `assigned_to` for cases nobody owns (D12). */
 export const UNASSIGNED = 'UNASSIGNED';
@@ -69,9 +69,31 @@ export function draftOf(filters: WorkboxFilters): RangeDraft {
   return draft;
 }
 
-/** True when any filter beyond the API's defaults is in force. */
+/** A waybill search the API accepts (D21): 3..64 of [A-Z0-9.-] once NFC, unspaced, upper case. */
+const WAYBILL_PART = /^[A-Z0-9.-]{3,64}$/;
+
+/**
+ * D21 in the browser: blank is no search, a value the API accepts is sent normalised, a 1–2
+ * character value is still being typed (`SHORT`) and anything else is refused (`INVALID`).
+ */
+export function parseWaybillSearch(raw: string): string | null | 'SHORT' | 'INVALID' {
+  const code = raw.normalize('NFC').replace(/\s+/gu, '').toUpperCase();
+  if (code === '') return null;
+  if (/^[A-Z0-9.-]{1,2}$/.test(code)) return 'SHORT';
+  return WAYBILL_PART.test(code) ? code : 'INVALID';
+}
+
+/** "Xóa lọc": every filter off; the tab stays (it is not a filter). */
+export function clearFilters(filters: WorkboxFilters): WorkboxFilters {
+  return filters.status_group
+    ? { type: '', status: '', status_group: filters.status_group }
+    : { type: '', status: '' };
+}
+
+/** True when any filter beyond the API's defaults is in force (a tab is not a filter). */
 export function isFiltered(filters: WorkboxFilters): boolean {
   return (
+    filters.q !== undefined ||
     filters.type !== '' ||
     filters.status !== '' ||
     filters.carrier_code !== undefined ||
@@ -87,6 +109,8 @@ export function workboxParams(filters: WorkboxFilters, page: number, pageSize: n
   const query = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
   if (filters.type) query.set('type', filters.type);
   if (filters.status) query.set('status', filters.status);
+  if (filters.status_group) query.set('status_group', filters.status_group);
+  if (filters.q) query.set('q', filters.q);
   if (filters.carrier_code) query.set('carrier_code', filters.carrier_code);
   if (filters.warehouse_id) query.set('warehouse_id', filters.warehouse_id);
   if (filters.assigned_to) query.set('assigned_to', filters.assigned_to);
@@ -98,9 +122,18 @@ export function workboxParams(filters: WorkboxFilters, page: number, pageSize: n
   return query;
 }
 
+/** D22: the summary takes the list filters without paging or the state choice. */
+export function summaryParams(filters: WorkboxFilters) {
+  const query = workboxParams(filters, 1, 1);
+  for (const key of ['page', 'page_size', 'status', 'status_group']) query.delete(key);
+  return query;
+}
+
 const FILTER_KEYS = [
   'type',
   'status',
+  'status_group',
+  'q',
   'carrier_code',
   'warehouse_id',
   'assigned_to',
@@ -109,6 +142,8 @@ const FILTER_KEYS = [
 ] as const;
 /** Inclusive pagination limit declared by listExceptionWorkbox. */
 export const MAX_WORKBOX_PAGE = 100000;
+
+const GROUP_KEYS = Object.keys(STATUS_GROUPS) as StatusGroup[];
 
 function readOption<T extends string>(options: readonly T[], value: string | null): T | undefined {
   return options.find((option) => option === value);
@@ -130,6 +165,11 @@ export function readWorkboxQuery(search: string): { filters: WorkboxFilters; pag
   const warehouse = parseOptionalUuidFilter(one('warehouse_id') ?? '');
   const owner = one('assigned_to');
   const ownerId = owner === UNASSIGNED ? owner : parseOptionalUuidFilter(owner ?? '');
+  // A tab group replaces the single state; with both in the address the old `status` wins (D20).
+  const group = readOption(GROUP_KEYS, one('status_group'));
+  if (group && group !== 'NEEDS_ACTION' && filters.status === '') filters.status_group = group;
+  const typed = parseWaybillSearch(one('q') ?? '');
+  if (typed && typed !== 'SHORT' && typed !== 'INVALID') filters.q = typed;
   if (carrier) filters.carrier_code = carrier;
   if (dueState) filters.due_state = dueState;
   if (warehouse && warehouse !== 'INVALID') filters.warehouse_id = warehouse;
@@ -171,7 +211,9 @@ const within = (value: number, low: number | undefined, high: number | undefined
  */
 export function matchesFilters(item: ExceptionWorkItem, filters: WorkboxFilters): boolean {
   const owner = filters.assigned_to;
+  const code = item.tracking_code.normalize('NFC').toUpperCase();
   return (
+    (filters.q === undefined || code.includes(filters.q)) &&
     (filters.carrier_code === undefined || item.carrier_code === filters.carrier_code) &&
     (filters.due_state === undefined || item.due_state === filters.due_state) &&
     (owner === undefined ||

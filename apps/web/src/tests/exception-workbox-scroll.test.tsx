@@ -102,14 +102,14 @@ test('FEAT-EXC-02: ExceptionWorkboxTable wraps the table in a named keyboard-foc
     /<caption class="sr-only">Ngoại lệ giao hàng, hạn gần nhất trước, trang 1<\/caption>/
   );
   for (const heading of [
-    'Mức gấp',
-    'Mã vận đơn',
-    'Loại',
+    'Hạn xử lý',
+    'Vận đơn',
+    'Sự cố',
     'Trạng thái',
-    'Tuổi',
     'COD',
-    'Giao thất bại',
+    'Thất bại',
     'Người xử lý',
+    'Thao tác',
   ]) {
     assert.match(html, new RegExp(`<th[^>]*scope="col"[^>]*>${heading}</th>`));
   }
