@@ -1,10 +1,13 @@
 'use client';
 
 import type { ClaimDeadline, ClaimDeadlineRecord } from '@shipde/contracts';
-import { AlertTriangle, CalendarClock, CheckCircle2, FileCheck2, Lock } from 'lucide-react';
+import { CalendarClock, CheckCircle2, FileCheck2 } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { CorrelationId } from '@/components/notifications/StatePanels';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { SectionCard } from '@/components/ui/SectionCard';
+import { StatCard } from '@/components/ui/StatCard';
 import { isUuid } from '@/features/cod-ledger/cod-ledger-api';
 import type { SessionInvalid } from '@/features/cod-ledger/SessionScreen';
 import { beginLedgerSession, isCurrentSession } from '@/features/cod-ledger/session-end';
@@ -94,110 +97,103 @@ function DeadlineSummaryCard({
     <section
       aria-labelledby="deadline-result-heading"
       data-testid="claim-deadline-result"
-      className="modern-card space-y-4 border-(--status-ok-border) p-4 sm:p-5"
+      className="space-y-4"
     >
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 id="deadline-result-heading" className="flex items-center gap-2 font-semibold">
-            <CheckCircle2 aria-hidden="true" className="h-5 w-5 text-(--status-ok-text)" />
-            Hạn nộp khiếu nại theo chính sách đã phê duyệt
-          </h2>
-          <p className="mt-0.5 text-sm text-(--text-secondary)">
-            {CARRIER_LABELS[deadline.carrier_code]} · {CATEGORY_LABELS[deadline.claim_category]} ·{' '}
-            {TRIGGER_LABELS[deadline.trigger_event]}
-          </p>
-        </div>
+      <SectionCard>
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 id="deadline-result-heading" className="flex items-center gap-2 font-semibold">
+                <CheckCircle2 aria-hidden="true" className="h-5 w-5 text-(--status-ok-text)" />
+                Hạn nộp khiếu nại theo chính sách đã phê duyệt
+              </h2>
+              <p className="mt-0.5 text-sm text-(--text-secondary)">
+                {CARRIER_LABELS[deadline.carrier_code]} · {CATEGORY_LABELS[deadline.claim_category]}{' '}
+                · {TRIGGER_LABELS[deadline.trigger_event]}
+              </p>
+            </div>
+            {recordMeta && (
+              <span
+                data-testid="claim-deadline-expiry-badge"
+                className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-semibold ${
+                  recordMeta.record.expired
+                    ? 'border-(--status-risk-border) bg-(--status-risk-bg) text-(--status-risk-text)'
+                    : 'border-(--status-ok-border) bg-(--status-ok-bg) text-(--status-ok-text)'
+                }`}
+              >
+                {recordMeta.record.expired ? 'Đã quá hạn nộp khiếu nại' : 'Còn hạn nộp khiếu nại'}
+              </span>
+            )}
+          </div>
+          <div className="text-xs text-(--text-secondary)">
+            Hạn chót chính xác (23:59:59.999 giờ Việt Nam):{' '}
+            <span className="font-mono font-semibold">{formatDateTime(deadline.deadline_at)}</span>{' '}
+            (UTC: <span className="font-mono">{deadline.deadline_at}</span>)
+          </div>
 
-        {recordMeta && (
-          <span
-            data-testid="claim-deadline-expiry-badge"
-            className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-semibold ${
-              recordMeta.record.expired
-                ? 'border-(--status-risk-border) bg-(--status-risk-bg) text-(--status-risk-text)'
-                : 'border-(--status-ok-border) bg-(--status-ok-bg) text-(--status-ok-text)'
-            }`}
-          >
-            {recordMeta.record.expired ? 'Đã quá hạn nộp khiếu nại' : 'Còn hạn nộp khiếu nại'}
-          </span>
-        )}
-      </div>
+          {recordMeta && (
+            <div className="rounded-lg border border-(--border-subtle) p-3 text-xs text-(--text-secondary)">
+              Nguồn xác định mốc thời gian:{' '}
+              <span className="font-semibold">
+                {TRIGGER_SOURCE_LABELS[recordMeta.record.trigger_source]}
+              </span>{' '}
+              · Đánh giá lúc{' '}
+              <span className="font-mono">{formatDateTime(recordMeta.record.evaluated_at)}</span> ·{' '}
+              {recordMeta.changed
+                ? 'Đã lưu hạn mới vào hồ sơ khiếu nại.'
+                : 'Hạn trên hồ sơ khiếu nại không thay đổi.'}
+            </div>
+          )}
+
+          <div className="space-y-2">
+            <h3 className="text-sm font-semibold">
+              Danh mục chứng từ bắt buộc ({deadline.evidence_requirements.length})
+            </h3>
+            {deadline.evidence_requirements.length === 0 ? (
+              <p className="text-sm text-(--text-secondary)">
+                Chính sách không yêu cầu thêm chứng từ đính kèm cố định.
+              </p>
+            ) : (
+              <ul className="grid gap-1.5 sm:grid-cols-2">
+                {deadline.evidence_requirements.map((item) => (
+                  <li
+                    key={item}
+                    className="flex items-center gap-2 rounded-lg border border-(--border-subtle) px-3 py-2 text-sm"
+                  >
+                    <FileCheck2
+                      aria-hidden="true"
+                      className="h-4 w-4 shrink-0 text-(--status-ok-text)"
+                    />
+                    <span>{EVIDENCE_LABELS[item]}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          <CorrelationId disclosure value={correlationId} />
+        </div>
+      </SectionCard>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-lg border border-(--border-subtle) p-3">
-          <p className="text-xs text-(--text-secondary)">Ngày mốc (VN)</p>
-          <p className="mt-1 font-mono text-base font-semibold">{deadline.trigger_local_date}</p>
-        </div>
-        <div className="rounded-lg border border-(--border-subtle) p-3">
-          <p className="text-xs text-(--text-secondary)">Thời hạn quy định</p>
-          <p className="mt-1 text-base font-semibold tabular-nums">
-            {deadline.deadline_days} ngày lịch
-          </p>
-        </div>
-        <div className="rounded-lg border border-(--border-subtle) p-3">
-          <p className="text-xs text-(--text-secondary)">Ngày cuối được nộp (VN)</p>
-          <p
-            data-testid="claim-deadline-local-date"
-            className="mt-1 font-mono text-base font-bold text-(--status-ok-text)"
-          >
-            {deadline.deadline_local_date}
-          </p>
-        </div>
-        <div className="rounded-lg border border-(--border-subtle) p-3">
-          <p className="text-xs text-(--text-secondary)">Chính sách áp dụng</p>
-          <p className="mt-1 text-sm font-semibold">Phiên bản v{deadline.policy.version}</p>
-          <p className="text-xs text-(--text-secondary)">
-            {deadline.policy.effective_from} → {deadline.policy.effective_to ?? 'Không giới hạn'}
-          </p>
-        </div>
+        <StatCard label="Ngày mốc (VN)" value={deadline.trigger_local_date} tone="info" />
+        <StatCard
+          label="Thời hạn quy định"
+          value={`${deadline.deadline_days} ngày lịch`}
+          tone="brand"
+        />
+        <StatCard
+          label="Ngày cuối được nộp (VN)"
+          value={deadline.deadline_local_date}
+          valueTestId="claim-deadline-local-date"
+          tone={recordMeta?.record.expired ? 'risk' : 'ok'}
+        />
+        <StatCard
+          label="Chính sách áp dụng"
+          value={`Phiên bản v${deadline.policy.version}`}
+          hint={`${deadline.policy.effective_from} → ${deadline.policy.effective_to ?? 'Không giới hạn'}`}
+          tone="info"
+        />
       </div>
-
-      <div className="text-xs text-(--text-secondary)">
-        Hạn chót chính xác (23:59:59.999 giờ Việt Nam):{' '}
-        <span className="font-mono font-semibold">{formatDateTime(deadline.deadline_at)}</span>{' '}
-        (UTC: <span className="font-mono">{deadline.deadline_at}</span>)
-      </div>
-
-      {recordMeta && (
-        <div className="rounded-lg border border-(--border-subtle) p-3 text-xs text-(--text-secondary)">
-          Nguồn xác định mốc thời gian:{' '}
-          <span className="font-semibold">
-            {TRIGGER_SOURCE_LABELS[recordMeta.record.trigger_source]}
-          </span>{' '}
-          · Đánh giá lúc{' '}
-          <span className="font-mono">{formatDateTime(recordMeta.record.evaluated_at)}</span> ·{' '}
-          {recordMeta.changed
-            ? 'Đã lưu hạn mới vào hồ sơ khiếu nại.'
-            : 'Hạn trên hồ sơ khiếu nại không thay đổi.'}
-        </div>
-      )}
-
-      <div className="space-y-2">
-        <h3 className="text-sm font-semibold">
-          Danh mục chứng từ bắt buộc ({deadline.evidence_requirements.length})
-        </h3>
-        {deadline.evidence_requirements.length === 0 ? (
-          <p className="text-sm text-(--text-secondary)">
-            Chính sách không yêu cầu thêm chứng từ đính kèm cố định.
-          </p>
-        ) : (
-          <ul className="grid gap-1.5 sm:grid-cols-2">
-            {deadline.evidence_requirements.map((item) => (
-              <li
-                key={item}
-                className="flex items-center gap-2 rounded-lg border border-(--border-subtle) px-3 py-2 text-sm"
-              >
-                <FileCheck2
-                  aria-hidden="true"
-                  className="h-4 w-4 shrink-0 text-(--status-ok-text)"
-                />
-                <span>{EVIDENCE_LABELS[item]}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-
-      <CorrelationId value={correlationId} />
     </section>
   );
 }
@@ -360,185 +356,190 @@ export function ClaimDeadlinePanel({
       </div>
 
       {feedback && (
-        <section
-          role="alert"
+        <div
+          role={feedback.tone === 'warn' ? 'alert' : undefined}
           data-testid={`claim-deadline-feedback-${feedback.tone}`}
-          className={
-            feedback.tone === 'warn'
-              ? 'flex flex-wrap items-start justify-between gap-3 rounded-xl border border-(--status-warn-border) bg-(--status-warn-bg) p-4 text-sm'
-              : 'flex flex-wrap items-start justify-between gap-3 rounded-xl border border-(--status-risk-border) bg-(--status-risk-bg) p-4 text-sm'
-          }
         >
-          <div className="flex items-start gap-2.5">
-            {feedback.tone === 'warn' ? (
-              <Lock
-                aria-hidden="true"
-                className="mt-0.5 h-5 w-5 shrink-0 text-(--status-warn-text)"
-              />
-            ) : (
-              <AlertTriangle
-                aria-hidden="true"
-                className="mt-0.5 h-5 w-5 shrink-0 text-(--status-risk-text)"
-              />
-            )}
-            <div className="space-y-1">
-              <p className="font-semibold">{feedback.message}</p>
-              <CorrelationId value={feedback.correlationId} />
-            </div>
-          </div>
-          {feedback.kind === 'rule-not-approved' && (
-            <Link href="/reconciliation/rates/claims" className="btn-secondary shrink-0 text-xs">
-              Mở chính sách khiếu nại
-            </Link>
-          )}
-        </section>
+          <EmptyState
+            kind={feedback.kind === 'forbidden' ? 'forbidden' : 'error'}
+            title={
+              feedback.tone === 'warn'
+                ? 'Chưa thể xác định hạn khiếu nại'
+                : 'Không thể tính hạn khiếu nại'
+            }
+            description={feedback.message}
+            action={
+              feedback.kind === 'rule-not-approved' ? (
+                <Link
+                  href="/reconciliation/rates/claims"
+                  className="btn-secondary shrink-0 text-xs"
+                >
+                  Mở chính sách khiếu nại
+                </Link>
+              ) : undefined
+            }
+          >
+            <CorrelationId disclosure value={feedback.correlationId} />
+          </EmptyState>
+        </div>
       )}
 
       <div className="grid gap-6 lg:grid-cols-3">
-        <form
-          onSubmit={handleCalculate}
-          aria-labelledby="calc-deadline-heading"
-          className="modern-card space-y-4 p-4 sm:p-5 lg:col-span-2"
-        >
-          <div>
-            <h2 id="calc-deadline-heading" className="flex items-center gap-2 font-semibold">
-              <CalendarClock aria-hidden="true" className="h-5 w-5 text-(--status-ok-text)" />
-              Tra cứu hạn khiếu nại từ chính sách đã phê duyệt
-            </h2>
-            <p className="mt-0.5 text-sm text-(--text-secondary)">
-              Chỉ dùng phiên bản chính sách APPROVED có hiệu lực vào ngày sự kiện theo lịch Việt Nam
-              (UTC+07:00). Không bao giờ tự đoán hạn mặc định.
-            </p>
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <label htmlFor="deadline-carrier" className="block text-sm font-semibold">
-                Hãng vận chuyển
-              </label>
-              <select
-                id="deadline-carrier"
-                value={carrier}
-                disabled={busyAction !== null}
-                onChange={(event) => setCarrier(event.target.value as ClaimCarrier)}
-                className="w-full rounded-lg border border-(--border-subtle) px-3 py-2 text-sm focus:border-(--border-focus) focus:outline-none"
-              >
-                {CLAIM_CARRIERS.map((code) => (
-                  <option key={code} value={code}>
-                    {CARRIER_LABELS[code]}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="space-y-1.5">
-              <label htmlFor="deadline-category" className="block text-sm font-semibold">
-                Loại khiếu nại
-              </label>
-              <select
-                id="deadline-category"
-                value={category}
-                disabled={busyAction !== null}
-                onChange={(event) => setCategory(event.target.value as ClaimCategory)}
-                className="w-full rounded-lg border border-(--border-subtle) px-3 py-2 text-sm focus:border-(--border-focus) focus:outline-none"
-              >
-                {CLAIM_CATEGORIES.map((code) => (
-                  <option key={code} value={code}>
-                    {CATEGORY_LABELS[code]}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="space-y-1.5">
-              <label htmlFor="deadline-trigger" className="block text-sm font-semibold">
-                Sự kiện mốc tính hạn
-              </label>
-              <select
-                id="deadline-trigger"
-                value={trigger}
-                disabled={busyAction !== null}
-                onChange={(event) => setTrigger(event.target.value as ClaimTrigger)}
-                className="w-full rounded-lg border border-(--border-subtle) px-3 py-2 text-sm focus:border-(--border-focus) focus:outline-none"
-              >
-                {CLAIM_TRIGGERS.map((code) => (
-                  <option key={code} value={code}>
-                    {TRIGGER_LABELS[code]}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="space-y-1.5">
-              <label htmlFor="deadline-occurred-at" className="block text-sm font-semibold">
-                Thời điểm sự kiện (giờ Việt Nam)
-              </label>
-              <input
-                id="deadline-occurred-at"
-                type="datetime-local"
-                value={triggerLocal}
-                disabled={busyAction !== null}
-                onChange={(event) => setTriggerLocal(event.target.value)}
-                className="w-full rounded-lg border border-(--border-subtle) px-3 py-2 font-mono text-sm focus:border-(--border-focus) focus:outline-none"
-              />
-            </div>
-          </div>
-
-          <div className="flex justify-end">
-            <button
-              type="submit"
-              className="btn-primary"
-              disabled={busyAction !== null || !triggerRfc3339}
-              aria-busy={busyAction === 'calc'}
-            >
-              {busyAction === 'calc' ? 'Đang tính hạn…' : 'Tính hạn khiếu nại'}
-            </button>
-          </div>
-        </form>
-
-        <form
-          onSubmit={handleRecord}
-          aria-labelledby="record-deadline-heading"
-          className="modern-card flex flex-col justify-between space-y-4 p-4 sm:p-5"
-        >
-          <div className="space-y-3">
+        <SectionCard className="lg:col-span-2">
+          <form
+            onSubmit={handleCalculate}
+            aria-labelledby="calc-deadline-heading"
+            className="space-y-4"
+          >
             <div>
-              <h2 id="record-deadline-heading" className="font-semibold">
-                Ghi nhận hạn lên hồ sơ DRAFT
+              <h2 id="calc-deadline-heading" className="flex items-center gap-2 font-semibold">
+                <CalendarClock aria-hidden="true" className="h-5 w-5 text-(--status-ok-text)" />
+                Tra cứu hạn khiếu nại từ chính sách đã phê duyệt
               </h2>
               <p className="mt-0.5 text-sm text-(--text-secondary)">
-                Tự lấy mốc thời gian từ hành trình vận đơn, phiếu hoàn hoặc bảng kê và gắn phiên bản
-                chính sách vào hồ sơ khiếu nại.
+                Chỉ dùng phiên bản chính sách đã phê duyệt có hiệu lực vào ngày sự kiện theo lịch
+                Việt Nam (UTC+07:00). Không bao giờ tự đoán hạn mặc định.
               </p>
             </div>
 
-            <div className="space-y-1.5">
-              <label htmlFor="record-claim-id" className="block text-sm font-semibold">
-                Mã hồ sơ khiếu nại
-              </label>
-              <input
-                id="record-claim-id"
-                type="text"
-                value={claimIdInput}
-                disabled={busyAction !== null}
-                autoComplete="off"
-                placeholder="xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx"
-                onChange={(event) => setClaimIdInput(event.target.value)}
-                className="w-full rounded-lg border border-(--border-subtle) px-3 py-2 font-mono text-sm focus:border-(--border-focus) focus:outline-none"
-              />
-            </div>
-          </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <label htmlFor="deadline-carrier" className="block text-sm font-semibold">
+                  Hãng vận chuyển
+                </label>
+                <select
+                  id="deadline-carrier"
+                  value={carrier}
+                  disabled={busyAction !== null}
+                  onChange={(event) => setCarrier(event.target.value as ClaimCarrier)}
+                  className="w-full rounded-lg border border-(--border-subtle) px-3 py-2 text-sm focus:border-(--border-focus) focus:outline-none"
+                >
+                  {CLAIM_CARRIERS.map((code) => (
+                    <option key={code} value={code}>
+                      {CARRIER_LABELS[code]}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-          <button
-            type="submit"
-            className="btn-secondary w-full"
-            disabled={busyAction !== null || !claimIdValid}
-            aria-busy={busyAction === 'record'}
+              <div className="space-y-1.5">
+                <label htmlFor="deadline-category" className="block text-sm font-semibold">
+                  Loại khiếu nại
+                </label>
+                <select
+                  id="deadline-category"
+                  value={category}
+                  disabled={busyAction !== null}
+                  onChange={(event) => setCategory(event.target.value as ClaimCategory)}
+                  className="w-full rounded-lg border border-(--border-subtle) px-3 py-2 text-sm focus:border-(--border-focus) focus:outline-none"
+                >
+                  {CLAIM_CATEGORIES.map((code) => (
+                    <option key={code} value={code}>
+                      {CATEGORY_LABELS[code]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="deadline-trigger" className="block text-sm font-semibold">
+                  Sự kiện mốc tính hạn
+                </label>
+                <select
+                  id="deadline-trigger"
+                  value={trigger}
+                  disabled={busyAction !== null}
+                  onChange={(event) => setTrigger(event.target.value as ClaimTrigger)}
+                  className="w-full rounded-lg border border-(--border-subtle) px-3 py-2 text-sm focus:border-(--border-focus) focus:outline-none"
+                >
+                  {CLAIM_TRIGGERS.map((code) => (
+                    <option key={code} value={code}>
+                      {TRIGGER_LABELS[code]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="deadline-occurred-at" className="block text-sm font-semibold">
+                  Thời điểm sự kiện (giờ Việt Nam)
+                </label>
+                <input
+                  id="deadline-occurred-at"
+                  type="datetime-local"
+                  value={triggerLocal}
+                  disabled={busyAction !== null}
+                  onChange={(event) => setTriggerLocal(event.target.value)}
+                  className="w-full rounded-lg border border-(--border-subtle) px-3 py-2 font-mono text-sm focus:border-(--border-focus) focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                className="btn-primary"
+                disabled={busyAction !== null || !triggerRfc3339}
+                aria-busy={busyAction === 'calc'}
+              >
+                {busyAction === 'calc' ? 'Đang tính hạn…' : 'Tính hạn khiếu nại'}
+              </button>
+            </div>
+          </form>
+        </SectionCard>
+
+        <SectionCard>
+          <form
+            onSubmit={handleRecord}
+            aria-labelledby="record-deadline-heading"
+            className="flex flex-col justify-between space-y-4"
           >
-            {busyAction === 'record' ? 'Đang ghi nhận…' : 'Tính & lưu vào hồ sơ'}
-          </button>
-        </form>
+            <div className="space-y-3">
+              <div>
+                <h2 id="record-deadline-heading" className="font-semibold">
+                  Ghi nhận hạn vào hồ sơ nháp
+                </h2>
+                <p className="mt-0.5 text-sm text-(--text-secondary)">
+                  Tự lấy mốc thời gian từ hành trình vận đơn, phiếu hoàn hoặc bảng kê và gắn phiên
+                  bản chính sách vào hồ sơ khiếu nại.
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="record-claim-id" className="block text-sm font-semibold">
+                  Mã hồ sơ khiếu nại
+                </label>
+                <input
+                  id="record-claim-id"
+                  type="text"
+                  value={claimIdInput}
+                  disabled={busyAction !== null}
+                  autoComplete="off"
+                  placeholder="Nhập mã hồ sơ khiếu nại"
+                  onChange={(event) => setClaimIdInput(event.target.value)}
+                  className="w-full rounded-lg border border-(--border-subtle) px-3 py-2 font-mono text-sm focus:border-(--border-focus) focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              className="btn-secondary w-full"
+              disabled={busyAction !== null || !claimIdValid}
+              aria-busy={busyAction === 'record'}
+            >
+              {busyAction === 'record' ? 'Đang ghi nhận…' : 'Tính & lưu vào hồ sơ'}
+            </button>
+          </form>
+        </SectionCard>
       </div>
+
+      {!calcResult && !recordResult && !feedback && !busyAction && (
+        <EmptyState
+          title="Chưa có kết quả tính hạn"
+          description="Tính hạn theo chính sách hoặc ghi nhận hạn vào hồ sơ nháp để xem kết quả."
+        />
+      )}
 
       {calcResult && (
         <DeadlineSummaryCard

@@ -96,10 +96,12 @@ test('calculates deadline from approved policy, records on DRAFT claim without b
   await expect(page.getByTestId('claim-deadline-local-date')).toHaveText('2026-12-31');
   await expect(page.getByText('Phiên bản v3')).toBeVisible();
   await expect(page.getByText('Ảnh đóng gói hàng hóa')).toBeVisible();
+  await expect(page.getByTestId('claim-deadline-result')).not.toContainText(/DELIVERED|APPROVED/);
+  await expect(page.getByText('corr-clm-calc-01')).toBeHidden();
   expect(capturedQuery).toContain('carrier_code=GHN');
   expect(capturedQuery).toContain('trigger_occurred_at=2026-12-01T10%3A00%3A00%2B07%3A00');
 
-  await page.getByLabel('Mã hồ sơ khiếu nại').fill(CLAIM_ID);
+  await page.getByLabel('Mã hồ sơ khiếu nại', { exact: true }).fill(CLAIM_ID);
   await page.getByRole('button', { name: 'Tính & lưu vào hồ sơ' }).click();
   await expect(page.getByTestId('claim-deadline-expiry-badge')).toHaveText(
     'Đã quá hạn nộp khiếu nại'
@@ -125,9 +127,11 @@ test('shows safe warning with policy link on 422 RULE_NOT_APPROVED without leaki
 
   await page.getByRole('button', { name: 'Tính hạn khiếu nại' }).click();
   const warn = page.getByTestId('claim-deadline-feedback-warn');
-  await expect(warn).toContainText('Chưa có chính sách khiếu nại được phê duyệt');
+  await expect(warn).toContainText('Chưa có chính sách khiếu nại đã phê duyệt');
   await expect(warn).not.toContainText('APPROVED');
-  await expect(warn).toContainText('corr-clm-422');
+  await expect(warn.getByText('corr-clm-422')).toBeHidden();
+  await warn.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(warn.getByText('corr-clm-422')).toBeVisible();
   await expect(warn.getByRole('link', { name: 'Mở chính sách khiếu nại' })).toHaveAttribute(
     'href',
     '/reconciliation/rates/claims'
@@ -139,7 +143,10 @@ test('shows forbidden banner on 403 and ends session on 401', async ({ page }) =
   allow(page, 403);
   await serve(page, () => failure(403, 'FORBIDDEN'), options);
   await page.getByRole('button', { name: 'Tính hạn khiếu nại' }).click();
-  await expect(page.getByTestId('claim-deadline-feedback-warn')).toContainText('corr-403');
+  const warn = page.getByTestId('claim-deadline-feedback-warn');
+  await expect(warn.getByText('corr-403')).toBeHidden();
+  await warn.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(warn.getByText('corr-403')).toBeVisible();
 });
 
 test('401 on calculate ends session cleanly', async ({ page }) => {
@@ -147,5 +154,8 @@ test('401 on calculate ends session cleanly', async ({ page }) => {
   await serve(page, () => failure(401, 'SESSION_INVALID'), options);
   await page.getByRole('button', { name: 'Tính hạn khiếu nại' }).click();
   await expect(page.getByTestId('signed-out')).toBeVisible();
-  await expect(page.getByText('corr-401')).toBeVisible();
+  const signedOut = page.getByTestId('signed-out');
+  await expect(signedOut.getByText('corr-401')).toBeHidden();
+  await signedOut.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(signedOut.getByText('corr-401')).toBeVisible();
 });

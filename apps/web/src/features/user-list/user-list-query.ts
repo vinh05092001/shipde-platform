@@ -53,7 +53,7 @@ export const DEFAULT_QUERY: UserListQuery = {
 /** Canonical API roles for filtering; legacy STORE_MANAGER is not a stored RoleEnum value. */
 export const ROLE_FILTER_OPTIONS: readonly { value: UserRoleFilter; label: string }[] = [
   { value: 'ALL', label: 'Tất cả vai trò' },
-  { value: 'OWNER', label: 'Chủ Shop (Owner)' },
+  { value: 'OWNER', label: 'Chủ cửa hàng' },
   { value: 'OPS_CSKH', label: 'CSKH / Vận hành' },
   { value: 'ACCOUNTANT', label: 'Kế toán' },
   { value: 'WAREHOUSE', label: 'Thủ kho' },
@@ -67,7 +67,7 @@ export const EDIT_ROLE_OPTIONS: readonly { value: UserRoleValue; label: string }
 ];
 
 export const USER_ROLE_LABELS: Readonly<Record<string, string>> = {
-  OWNER: 'Chủ Shop (Owner)',
+  OWNER: 'Chủ cửa hàng',
   OPS_CSKH: 'CSKH / Vận hành',
   ACCOUNTANT: 'Kế toán',
   WAREHOUSE: 'Thủ kho',

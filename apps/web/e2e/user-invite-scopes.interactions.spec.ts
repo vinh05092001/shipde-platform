@@ -9,7 +9,7 @@ const harness = userListHarness();
 
 async function openInvite(page: Page) {
   await harness.open(page);
-  await page.getByRole('button', { name: '+ Mời Thành Viên Mới' }).first().click();
+  await page.getByRole('button', { name: 'Mời nhân viên' }).first().click();
   await expect(page.getByRole('heading', { name: 'Mời thành viên mới' })).toBeVisible();
 }
 
@@ -43,7 +43,7 @@ test('an owner invites with warehouses picked from the live list, never typed', 
     .getByTestId('invite-store-scopes')
     .getByRole('checkbox', { name: `${branch.name} (${branch.code})` })
     .check();
-  await page.getByRole('button', { name: 'Gửi Lời Mời', exact: true }).click();
+  await page.getByRole('button', { name: 'Gửi lời mời', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Mời thành viên mới' })).toHaveCount(0);
   expect(posts).toEqual([
     {
@@ -99,4 +99,26 @@ test('a delegated inviter sees only the warehouses it holds; a failed list can b
   await expect(pickers.getByRole('checkbox', { name: 'Kho số 1 (WH-1)' })).toHaveCount(0);
   await expect(pickers.getByRole('checkbox', { name: 'Kho số 3 (WH-3)' })).toHaveCount(0);
   await expect(pickers.getByRole('checkbox', { name: 'Tất cả kho' })).toBeDisabled();
+});
+
+test('a refused invitation preserves the draft and shows local guidance', async ({ page }) => {
+  harness.allow(page, 403);
+  harness.writeHandler = (route) =>
+    reply(route, 403, {
+      error: {
+        code: 'FORBIDDEN',
+        message: 'SERVER-ONLY-TEXT',
+        fields: [{ field: 'store_scopes', message: 'SERVER-FIELD-TEXT' }],
+      },
+    });
+  await openInvite(page);
+  await page.locator('#invite-email').fill('nhanvien@example.test');
+  await page.getByRole('button', { name: 'Gửi lời mời', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Mời thành viên mới' });
+  await expect(dialog.getByTestId('invite-store-scopes')).toContainText(
+    'Bạn không thể cấp vai trò hoặc phạm vi đã chọn.'
+  );
+  await expect(dialog).not.toContainText('SERVER-');
+  await expect(dialog.locator('#invite-email')).toHaveValue('nhanvien@example.test');
+  await expect(dialog.getByRole('button', { name: 'Thử lại' })).toBeEnabled();
 });

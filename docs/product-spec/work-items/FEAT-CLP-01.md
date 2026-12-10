@@ -265,3 +265,7 @@ The 08/12 UI cross-check found the "Hãng vận chuyển" and "Loại khiếu n�
 ## Form error verification
 
 When the effective claim policy lookup rejects an impossible date before sending, the date field now carries `aria-invalid="true"` and `aria-describedby` pointing at the error, which keeps `role="alert"`, and keyboard focus moves to that field. Editing the field clears the mark. The carrier and claim category selects follow the same rule if the validator ever rejects them. The server 422 `RULE_NOT_APPROVED` answer is a lookup result, not a field error, so it does not mark a field. The interactions spec asserts the mark, the description link and the focus; typecheck, targeted lint and format passed locally.
+
+- B1/B3/B4 use icon headers, shared white cards and status treatments; the list keeps the existing stacked mobile rows.
+- Claim-policy record and actor identifiers are folded into technical disclosures; filters and review actions keep their existing request and permission paths.
+- Web regression checks cover retained technical references, known policy status labels and the existing lookup, review and pagination flows.

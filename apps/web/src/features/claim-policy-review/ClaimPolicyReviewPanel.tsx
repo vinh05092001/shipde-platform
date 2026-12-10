@@ -2,6 +2,9 @@
 
 import type { ClaimPolicy } from '@shipde/contracts';
 import Link from 'next/link';
+import { ClipboardCheck } from 'lucide-react';
+import { SectionCard } from '@/components/ui/SectionCard';
+import { StatusBadge } from '@/components/ui/StatusBadge';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   CorrelationId,
@@ -31,6 +34,13 @@ import {
   submitClaimPolicy,
   validateRejectReason,
 } from './claim-policy-review-api';
+
+const POLICY_TONE = {
+  DRAFT: 'neutral',
+  PENDING_REVIEW: 'warn',
+  APPROVED: 'ok',
+  REJECTED: 'risk',
+} as const;
 
 const FORBIDDEN_LINKS = [
   { href: '/reconciliation/rates/claims', label: 'Về danh sách chính sách khiếu nại' },
@@ -189,13 +199,13 @@ function ClaimPolicyReviewContent({
         <div className="flex flex-wrap items-center gap-4 text-sm">
           <Link
             href="/reconciliation/rates/claims"
-            className="font-medium text-sky-700 underline hover:text-sky-900"
+            className="font-medium text-(--text-primary) underline hover:text-(--text-primary)"
           >
             ← Danh sách chính sách khiếu nại
           </Link>
           <Link
             href="/reconciliation/rates/claims/effective"
-            className="font-medium text-sky-700 underline hover:text-sky-900"
+            className="font-medium text-(--text-primary) underline hover:text-(--text-primary)"
           >
             Tra cứu chính sách hiệu lực →
           </Link>
@@ -205,7 +215,7 @@ function ClaimPolicyReviewContent({
             type="button"
             onClick={handleReload}
             disabled={view.kind === 'loading' || busyAction !== null}
-            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50"
+            className="btn-secondary"
           >
             Tải lại
           </button>
@@ -216,7 +226,7 @@ function ClaimPolicyReviewContent({
         <section
           role="alert"
           data-testid="claim-policy-invalid-id"
-          className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950"
+          className="rounded-xl border border-(--status-warn-text) bg-(--bg-subtle) p-5 text-sm text-(--status-warn-text)"
         >
           <h2 className="font-semibold">Mã phiên bản chính sách không hợp lệ</h2>
           <p className="mt-1">Mã phiên bản phải gồm 36 ký tự đúng định dạng.</p>
@@ -239,11 +249,11 @@ function ClaimPolicyReviewContent({
         <section
           role="alert"
           data-testid="claim-policy-not-found"
-          className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950"
+          className="space-y-2 rounded-xl border border-(--status-warn-text) bg-(--bg-subtle) p-5 text-sm text-(--status-warn-text)"
         >
           <h2 className="text-base font-semibold">Không tìm thấy phiên bản chính sách</h2>
           <p>Phiên bản không tồn tại hoặc không thuộc cửa hàng hiện tại.</p>
-          <CorrelationId value={view.correlationId} />
+          <CorrelationId disclosure value={view.correlationId} />
         </section>
       ) : null}
 
@@ -265,231 +275,271 @@ function ClaimPolicyReviewContent({
           }
           className={`space-y-1 rounded-xl border p-4 text-sm ${
             outcome.kind === 'done'
-              ? 'border-emerald-200 bg-emerald-50 text-emerald-950'
-              : 'border-rose-200 bg-rose-50 text-rose-950'
+              ? 'border-(--status-ok-text) bg-(--bg-subtle) text-(--status-ok-text)'
+              : 'border-(--status-risk-text) bg-(--bg-subtle) text-(--status-risk-text)'
           }`}
         >
           <p className="font-medium">{outcome.message}</p>
-          <CorrelationId value={outcome.correlationId} />
+          <CorrelationId disclosure value={outcome.correlationId} />
         </section>
       ) : null}
 
       {view.kind === 'ready' ? (
         <div className="space-y-6">
-          <section
-            aria-labelledby="claim-policy-detail-heading"
-            data-testid="claim-policy-review-detail"
-            className="space-y-5 rounded-xl border border-slate-200 bg-white p-5 shadow-xs"
-          >
-            <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200 pb-4">
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <h2
-                    id="claim-policy-detail-heading"
-                    className="text-lg font-semibold text-slate-900"
-                  >
-                    {CARRIER_LABEL[view.policy.carrier_code]} —{' '}
-                    {CATEGORY_LABEL[view.policy.claim_category]} (v{view.policy.version})
-                  </h2>
-                  <span
-                    data-testid="claim-policy-status-badge"
-                    className={`${STATUS_BADGE[view.policy.status].className} rounded px-2 py-0.5 text-xs`}
-                  >
-                    {STATUS_BADGE[view.policy.status].label}
-                  </span>
+          <SectionCard testId="claim-policy-review-detail" flush>
+            <div
+              role="region"
+              aria-labelledby="claim-policy-detail-heading"
+              className="space-y-5 p-5"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-4 border-b border-(--border-subtle) pb-4">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2
+                      id="claim-policy-detail-heading"
+                      className="text-lg font-semibold text-(--text-primary)"
+                    >
+                      {CARRIER_LABEL[view.policy.carrier_code]} —{' '}
+                      {CATEGORY_LABEL[view.policy.claim_category]} (v{view.policy.version})
+                    </h2>
+                    <StatusBadge
+                      testId="claim-policy-status-badge"
+                      tone={POLICY_TONE[view.policy.status]}
+                      label={STATUS_BADGE[view.policy.status].label}
+                    />
+                  </div>
+                  <details className="mt-1 text-meta text-(--text-secondary)">
+                    <summary className="cursor-pointer">Mã phiên bản (chi tiết kỹ thuật)</summary>
+                    <code className="break-all">{view.policy.id}</code>
+                  </details>
                 </div>
-                <p className="mt-1 font-mono text-xs text-slate-600">{view.policy.id}</p>
-              </div>
-              <CorrelationId value={view.correlationId} />
-            </div>
-
-            <dl className="grid gap-4 sm:grid-cols-3">
-              <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
-                <dt className="text-xs font-medium text-slate-500">Hạn nộp khiếu nại</dt>
-                <dd className="mt-1 text-sm font-semibold text-slate-900">
-                  {view.policy.deadline_days} ngày lịch sau mốc{' '}
-                  {TRIGGER_LABEL[view.policy.trigger_event]}
-                </dd>
+                <CorrelationId disclosure value={view.correlationId} />
               </div>
 
-              <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
-                <dt className="text-xs font-medium text-slate-500">Khoảng hiệu lực (bao gồm)</dt>
-                <dd className="mt-1 font-mono text-sm font-semibold text-slate-900">
-                  {formatDate(view.policy.effective_from)} –{' '}
-                  {view.policy.effective_to
-                    ? formatDate(view.policy.effective_to)
-                    : 'Không giới hạn'}
-                </dd>
-              </div>
-
-              <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
-                <dt className="text-xs font-medium text-slate-500">Nguồn căn cứ</dt>
-                <dd className="mt-1 break-words text-sm text-slate-900">
-                  {view.policy.source_reference}
-                </dd>
-              </div>
-            </dl>
-
-            <div className="space-y-2">
-              <h3 className="text-sm font-semibold text-slate-900">Chứng từ yêu cầu</h3>
-              <ul className="flex flex-wrap gap-2">
-                {view.policy.evidence_requirements.map((code) => (
-                  <li
-                    key={code}
-                    className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-800"
-                  >
-                    {EVIDENCE_LABEL[code]}
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            <dl className="grid gap-3 border-t border-slate-200 pt-4 text-xs text-slate-700 sm:grid-cols-3">
-              <div>
-                <dt className="font-medium text-slate-500">Người tạo</dt>
-                <dd className="mt-0.5 break-all font-mono text-slate-900">
-                  {view.policy.created_by}
-                </dd>
-                <dd className="text-slate-500">{formatTimestamp(view.policy.created_at)}</dd>
-              </div>
-              <div>
-                <dt className="font-medium text-slate-500">Người gửi duyệt</dt>
-                <dd className="mt-0.5 break-all font-mono text-slate-900">
-                  {view.policy.submitted_by ?? 'Chưa gửi duyệt'}
-                </dd>
-                {view.policy.submitted_at ? (
-                  <dd className="text-slate-500">{formatTimestamp(view.policy.submitted_at)}</dd>
-                ) : null}
-              </div>
-              <div>
-                <dt className="font-medium text-slate-500">Người duyệt / từ chối</dt>
-                <dd className="mt-0.5 break-all font-mono text-slate-900">
-                  {view.policy.reviewed_by ?? NO_REVIEWER[view.policy.status]}
-                </dd>
-                {view.policy.reviewed_at ? (
-                  <dd className="text-slate-500">{formatTimestamp(view.policy.reviewed_at)}</dd>
-                ) : null}
-                {view.policy.review_note ? (
-                  <dd
-                    data-testid="claim-policy-review-note"
-                    className="mt-1 font-sans text-rose-800"
-                  >
-                    Lý do từ chối: {view.policy.review_note}
+              <dl className="grid gap-4 sm:grid-cols-3">
+                <div className="rounded-lg border border-(--border-subtle) bg-(--bg-subtle) p-4">
+                  <dt className="text-xs font-medium text-(--text-secondary)">Hạn nộp khiếu nại</dt>
+                  <dd className="mt-1 text-sm font-semibold text-(--text-primary)">
+                    {view.policy.deadline_days} ngày lịch sau mốc{' '}
+                    {TRIGGER_LABEL[view.policy.trigger_event]}
                   </dd>
-                ) : null}
+                </div>
+
+                <div className="rounded-lg border border-(--border-subtle) bg-(--bg-subtle) p-4">
+                  <dt className="text-xs font-medium text-(--text-secondary)">
+                    Khoảng hiệu lực (bao gồm)
+                  </dt>
+                  <dd className="mt-1 font-mono text-sm font-semibold text-(--text-primary)">
+                    {formatDate(view.policy.effective_from)} –{' '}
+                    {view.policy.effective_to
+                      ? formatDate(view.policy.effective_to)
+                      : 'Không giới hạn'}
+                  </dd>
+                </div>
+
+                <div className="rounded-lg border border-(--border-subtle) bg-(--bg-subtle) p-4">
+                  <dt className="text-xs font-medium text-(--text-secondary)">Nguồn căn cứ</dt>
+                  <dd className="mt-1 break-words text-sm text-(--text-primary)">
+                    {view.policy.source_reference}
+                  </dd>
+                </div>
+              </dl>
+
+              <div className="space-y-2">
+                <h3 className="text-sm font-semibold text-(--text-primary)">Chứng từ yêu cầu</h3>
+                <ul className="flex flex-wrap gap-2">
+                  {view.policy.evidence_requirements.map((code) => (
+                    <li
+                      key={code}
+                      className="rounded-md border border-(--border-subtle) bg-(--bg-subtle) px-2.5 py-1 text-xs font-medium text-(--text-primary)"
+                    >
+                      {EVIDENCE_LABEL[code]}
+                    </li>
+                  ))}
+                </ul>
               </div>
-            </dl>
-          </section>
+
+              <dl className="grid gap-3 border-t border-(--border-subtle) pt-4 text-xs text-(--text-secondary) sm:grid-cols-3">
+                <div>
+                  <dt className="font-medium text-(--text-secondary)">Người tạo</dt>
+                  <dd className="mt-0.5 break-all font-mono text-(--text-primary)">
+                    {view.policy.created_by ? (
+                      <details>
+                        <summary className="cursor-pointer">Chi tiết kỹ thuật người tạo</summary>
+                        <code className="break-all">{view.policy.created_by}</code>
+                      </details>
+                    ) : null}
+                  </dd>
+                  <dd className="text-(--text-secondary)">
+                    {formatTimestamp(view.policy.created_at)}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="font-medium text-(--text-secondary)">Người gửi duyệt</dt>
+                  <dd className="mt-0.5 break-all font-mono text-(--text-primary)">
+                    {view.policy.submitted_by ? (
+                      <details>
+                        <summary className="cursor-pointer">
+                          Chi tiết kỹ thuật người gửi duyệt
+                        </summary>
+                        <code className="break-all">{view.policy.submitted_by}</code>
+                      </details>
+                    ) : (
+                      'Chưa gửi duyệt'
+                    )}
+                  </dd>
+                  {view.policy.submitted_at ? (
+                    <dd className="text-(--text-secondary)">
+                      {formatTimestamp(view.policy.submitted_at)}
+                    </dd>
+                  ) : null}
+                </div>
+                <div>
+                  <dt className="font-medium text-(--text-secondary)">Người duyệt / từ chối</dt>
+                  <dd className="mt-0.5 break-all font-mono text-(--text-primary)">
+                    {view.policy.reviewed_by ? (
+                      <details>
+                        <summary className="cursor-pointer">Chi tiết kỹ thuật người duyệt</summary>
+                        <code className="break-all">{view.policy.reviewed_by}</code>
+                      </details>
+                    ) : (
+                      NO_REVIEWER[view.policy.status]
+                    )}
+                  </dd>
+                  {view.policy.reviewed_at ? (
+                    <dd className="text-(--text-secondary)">
+                      {formatTimestamp(view.policy.reviewed_at)}
+                    </dd>
+                  ) : null}
+                  {view.policy.review_note ? (
+                    <dd
+                      data-testid="claim-policy-review-note"
+                      className="mt-1 font-sans text-(--status-risk-text)"
+                    >
+                      Lý do từ chối: {view.policy.review_note}
+                    </dd>
+                  ) : null}
+                </div>
+              </dl>
+            </div>
+          </SectionCard>
 
           {view.policy.status === 'DRAFT' ? (
-            <section
-              aria-labelledby="claim-policy-submit-heading"
-              data-testid="claim-policy-submit-panel"
-              className="space-y-3 rounded-xl border border-slate-200 bg-white p-5 shadow-xs"
-            >
-              <h3 id="claim-policy-submit-heading" className="text-sm font-semibold text-slate-900">
-                Gửi duyệt bản nháp
-              </h3>
-              <p className="text-xs text-slate-600">
-                Chuyển phiên bản sang trạng thái Chờ duyệt để người có quyền phê duyệt (khác người
-                soạn và người gửi duyệt) kiểm tra.
-              </p>
-              <button
-                type="button"
-                disabled={busyAction !== null}
-                onClick={() =>
-                  void runAction(
-                    'submit',
-                    (signal) => submitClaimPolicy(policyId, signal),
-                    'Đã gửi duyệt phiên bản chính sách khiếu nại.'
-                  )
-                }
-                className="inline-flex items-center justify-center rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+            <SectionCard testId="claim-policy-submit-panel" flush>
+              <div
+                role="region"
+                aria-labelledby="claim-policy-submit-heading"
+                className="space-y-3 p-5"
               >
-                {busyAction === 'submit' ? 'Đang gửi duyệt…' : 'Gửi duyệt phiên bản'}
-              </button>
-            </section>
-          ) : null}
-
-          {view.policy.status === 'PENDING_REVIEW' ? (
-            <section
-              aria-labelledby="claim-policy-decision-heading"
-              data-testid="claim-policy-decision-panel"
-              className="space-y-5 rounded-xl border border-slate-200 bg-white p-5 shadow-xs"
-            >
-              <div>
                 <h3
-                  id="claim-policy-decision-heading"
-                  className="text-sm font-semibold text-slate-900"
+                  id="claim-policy-submit-heading"
+                  className="text-sm font-semibold text-(--text-primary)"
                 >
-                  Phê duyệt hoặc từ chối phiên bản
+                  Gửi duyệt bản nháp
                 </h3>
-                <p className="mt-1 text-xs text-slate-600">
-                  Cần quyền phê duyệt biểu giá/chính sách và người duyệt phải khác người tạo và
-                  người gửi duyệt. Hệ thống kiểm tra không chồng lấn ngày hiệu lực với các bản ĐÃ
-                  DUYỆT trước khi kích hoạt.
+                <p className="text-xs text-(--text-secondary)">
+                  Chuyển phiên bản sang trạng thái Chờ duyệt để người có quyền phê duyệt (khác người
+                  soạn và người gửi duyệt) kiểm tra.
                 </p>
-              </div>
-
-              <div>
                 <button
                   type="button"
                   disabled={busyAction !== null}
                   onClick={() =>
                     void runAction(
-                      'approve',
-                      (signal) => approveClaimPolicy(policyId, signal),
-                      'Đã phê duyệt phiên bản chính sách khiếu nại.'
+                      'submit',
+                      (signal) => submitClaimPolicy(policyId, signal),
+                      'Đã gửi duyệt phiên bản chính sách khiếu nại.'
                     )
                   }
-                  className="inline-flex items-center justify-center rounded-lg bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-50"
+                  className="btn-primary"
                 >
-                  {busyAction === 'approve' ? 'Đang phê duyệt…' : 'Phê duyệt phiên bản'}
+                  {busyAction === 'submit' ? 'Đang gửi duyệt…' : 'Gửi duyệt phiên bản'}
                 </button>
               </div>
+            </SectionCard>
+          ) : null}
 
-              <form
-                onSubmit={handleRejectSubmit}
-                noValidate
-                className="space-y-3 border-t border-slate-200 pt-4"
+          {view.policy.status === 'PENDING_REVIEW' ? (
+            <SectionCard testId="claim-policy-decision-panel" flush>
+              <div
+                role="region"
+                aria-labelledby="claim-policy-decision-heading"
+                className="space-y-3 p-5"
               >
-                <label
-                  htmlFor="claim-policy-reject-reason"
-                  className="block text-sm font-medium text-slate-800"
-                >
-                  Lý do từ chối (bắt buộc khi từ chối, tối đa {REJECT_REASON_MAX} ký tự)
-                </label>
-                <textarea
-                  id="claim-policy-reject-reason"
-                  rows={3}
-                  value={rejectReason}
-                  disabled={busyAction !== null}
-                  onChange={(e) => {
-                    setRejectReason(e.target.value);
-                    if (reasonError) setReasonError(null);
-                  }}
-                  className="block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
-                />
-                {reasonError ? (
-                  <p role="alert" className="text-sm font-medium text-rose-700">
-                    {reasonError}
+                <div>
+                  <h3
+                    id="claim-policy-decision-heading"
+                    className="text-sm font-semibold text-(--text-primary)"
+                  >
+                    Phê duyệt hoặc từ chối phiên bản
+                  </h3>
+                  <p className="mt-1 text-xs text-(--text-secondary)">
+                    Cần quyền phê duyệt biểu giá/chính sách và người duyệt phải khác người tạo và
+                    người gửi duyệt. Hệ thống kiểm tra không chồng lấn ngày hiệu lực với các bản ĐÃ
+                    DUYỆT trước khi kích hoạt.
                   </p>
-                ) : null}
-                <button
-                  type="submit"
-                  disabled={busyAction !== null}
-                  className="inline-flex items-center justify-center rounded-lg border border-rose-300 bg-rose-50 px-4 py-2 text-sm font-medium text-rose-900 hover:bg-rose-100 disabled:opacity-50"
+                </div>
+
+                <div>
+                  <button
+                    type="button"
+                    disabled={busyAction !== null}
+                    onClick={() =>
+                      void runAction(
+                        'approve',
+                        (signal) => approveClaimPolicy(policyId, signal),
+                        'Đã phê duyệt phiên bản chính sách khiếu nại.'
+                      )
+                    }
+                    className="btn-primary"
+                  >
+                    {busyAction === 'approve' ? 'Đang phê duyệt…' : 'Phê duyệt phiên bản'}
+                  </button>
+                </div>
+
+                <form
+                  onSubmit={handleRejectSubmit}
+                  noValidate
+                  className="space-y-3 border-t border-(--border-subtle) pt-4"
                 >
-                  {busyAction === 'reject' ? 'Đang từ chối…' : 'Từ chối phiên bản'}
-                </button>
-              </form>
-            </section>
+                  <label
+                    htmlFor="claim-policy-reject-reason"
+                    className="block text-sm font-medium text-(--text-primary)"
+                  >
+                    Lý do từ chối (bắt buộc khi từ chối, tối đa {REJECT_REASON_MAX} ký tự)
+                  </label>
+                  <textarea
+                    id="claim-policy-reject-reason"
+                    rows={3}
+                    value={rejectReason}
+                    disabled={busyAction !== null}
+                    onChange={(e) => {
+                      setRejectReason(e.target.value);
+                      if (reasonError) setReasonError(null);
+                    }}
+                    className="modern-input block w-full"
+                  />
+                  {reasonError ? (
+                    <p role="alert" className="text-sm font-medium text-(--status-risk-text)">
+                      {reasonError}
+                    </p>
+                  ) : null}
+                  <button
+                    type="submit"
+                    disabled={busyAction !== null}
+                    className="btn-secondary text-(--status-risk-text)"
+                  >
+                    {busyAction === 'reject' ? 'Đang từ chối…' : 'Từ chối phiên bản'}
+                  </button>
+                </form>
+              </div>
+            </SectionCard>
           ) : null}
 
           {view.policy.status === 'APPROVED' || view.policy.status === 'REJECTED' ? (
             <section
               data-testid="claim-policy-terminal-note"
-              className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700"
+              className="rounded-xl border border-(--border-subtle) bg-(--bg-subtle) p-4 text-sm text-(--text-secondary)"
             >
               Phiên bản này đã ở trạng thái cuối ({STATUS_BADGE[view.policy.status].label}). Để thay
               đổi quy định, hãy tạo một bản nháp phiên bản mới trong danh sách chính sách khiếu nại.
@@ -505,6 +555,8 @@ export function ClaimPolicyReviewPanel({ policyId }: { policyId: string }) {
   return (
     <SessionScreen
       title="Xét duyệt phiên bản chính sách khiếu nại"
+      headerIcon={ClipboardCheck}
+      discloseReference
       intro="Gửi duyệt bản nháp, phê duyệt hoặc từ chối phiên bản chính sách khiếu nại theo nguyên tắc tách bạch nhiệm vụ."
     >
       {(token, onSessionInvalid) => (

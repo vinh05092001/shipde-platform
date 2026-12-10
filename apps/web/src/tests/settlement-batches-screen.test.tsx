@@ -40,11 +40,27 @@ test('AC-BAT-01-16: both statuses are separate badges next to the amount and sta
       renderActions={(b) => <span data-testid={`action-${b.id}`} />}
     />
   );
-  assert.match(out, new RegExp(`data-testid="transfer-${BATCH_ID}"[^>]*>Hãng báo đã chuyển<`));
-  assert.match(out, new RegExp(`data-testid="bank-${BATCH_ID}"[^>]*>Ngân hàng nhận thiếu<`));
+  assert.match(
+    out,
+    new RegExp(
+      `data-testid="transfer-${BATCH_ID}"[^>]*><span aria-hidden="true" class="status-dot"></span>Hãng báo đã chuyển<`
+    )
+  );
+  assert.match(
+    out,
+    new RegExp(
+      `data-testid="bank-${BATCH_ID}"[^>]*><span aria-hidden="true" class="status-dot"></span>Ngân hàng nhận thiếu<`
+    )
+  );
   // Money before the carrier report: bank full while the carrier has not reported (BR-BAT-01).
-  assert.match(out, /data-testid="transfer-6666[^"]*"[^>]*>Hãng chưa báo chuyển</);
-  assert.match(out, /data-testid="bank-6666[^"]*"[^>]*>Ngân hàng nhận đủ</);
+  assert.match(
+    out,
+    /data-testid="transfer-6666[^"]*"[^>]*><span aria-hidden="true" class="status-dot"><\/span>Hãng chưa báo chuyển</
+  );
+  assert.match(
+    out,
+    /data-testid="bank-6666[^"]*"[^>]*><span aria-hidden="true" class="status-dot"><\/span>Ngân hàng nhận đủ</
+  );
   assert.match(out, /GHN-LOT-7/);
   assert.match(out, /20\/11\/2026/);
   assert.match(out, /Không khai/);
@@ -53,8 +69,8 @@ test('AC-BAT-01-16: both statuses are separate badges next to the amount and sta
   const totals = html(
     <PeriodTotals totals={periodTotals() as unknown as SettlementBatchPeriodTotals} />
   );
-  assert.match(totals, /Số lô<\/dt><dd[^>]*>2</);
-  assert.match(totals, /Lô chưa có dữ liệu ngân hàng<\/dt><dd[^>]*>1</);
+  assert.match(totals, /aria-label="Số lô: 2"[^>]*data-tone="brand"/);
+  assert.match(totals, /aria-label="Lô chưa có dữ liệu ngân hàng: 1"[^>]*data-tone="warn"/);
 
   assert.match(html(<BatchTable batches={[]} openId={null} onOpen={noop} />), /batches-empty/);
   const zero = html(
@@ -71,7 +87,7 @@ test('AC-BAT-01-16: both statuses are separate badges next to the amount and sta
       }
     />
   );
-  assert.match(zero, /Số lô<\/dt><dd[^>]*>0</);
+  assert.match(zero, /aria-label="Số lô: 0"[^>]*data-tone="neutral"/);
 });
 
 test('AC-BAT-01-17: member waybills with net, the signed difference and both control flags', () => {
@@ -81,13 +97,19 @@ test('AC-BAT-01-17: member waybills with net, the signed difference and both con
   ];
   const table = html(<WaybillTable lines={lines as unknown as SettlementBatchWaybill[]} />);
   assert.match(table, /GHN123/);
-  assert.match(table, /- 20\.000 đ/);
+  assert.match(table, />- 20\.000 đ</);
   const mismatch = html(
     <WaybillTotals totals={lineTotals() as unknown as SettlementBatchWaybillTotals} />
   );
-  assert.match(mismatch, /data-testid="control-status"[^>]*>Tổng dòng lệch số tiền lô</);
-  assert.match(mismatch, /data-testid="count-status"[^>]*>Số vận đơn khớp số hãng khai</);
-  assert.match(mismatch, /data-testid="difference".*- 90\.000 đ/);
+  assert.match(
+    mismatch,
+    /data-testid="control-status"[^>]*><span aria-hidden="true" class="status-dot"><\/span>Tổng dòng lệch số tiền lô</
+  );
+  assert.match(
+    mismatch,
+    /data-testid="count-status"[^>]*><span aria-hidden="true" class="status-dot"><\/span>Số vận đơn khớp số hãng khai</
+  );
+  assert.match(mismatch, /data-testid="difference"><span[^>]*>- 90\.000 đ</);
   const empty = html(
     <WaybillTotals
       totals={
@@ -122,14 +144,14 @@ test('AC-BAT-01-18: each failure kind has its own state with the lookup code', (
   assert.match(render('session'), /state-unauthenticated/);
   const forbidden = render('forbidden');
   assert.match(forbidden, /state-forbidden/);
-  assert.match(forbidden, /corr-9/);
+  assert.match(forbidden, /<details[^>]*><summary>Chi tiết kỹ thuật<\/summary>.*corr-9/);
   const notFound = render('not-found', noop);
   assert.match(notFound, /state-not-found/);
   assert.match(notFound, /Chọn lại kỳ/);
   const down = render('unavailable');
   assert.match(down, /state-unavailable/);
   assert.match(down, /Thử lại/);
-  assert.match(down, /corr-9/);
+  assert.match(down, /<details[^>]*><summary>Chi tiết kỹ thuật<\/summary>.*corr-9/);
   assert.match(render('invalid'), /state-invalid/);
 });
 

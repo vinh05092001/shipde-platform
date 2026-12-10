@@ -11,7 +11,6 @@ import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
   Search,
-  LogOut,
   ChevronRight,
   LayoutDashboard,
   Package,
@@ -32,6 +31,7 @@ import {
   SidebarTrigger,
   useSidebar,
 } from '../ui/sidebar';
+import { AccountMenu } from './AccountMenu';
 import { CommandPalette } from './CommandPalette';
 import {
   currentHref,
@@ -52,7 +52,7 @@ import {
 } from '@/features/shop-entitlements/shop-entitlements';
 import type { ShopLifecycleState } from '@shipde/contracts';
 import { ShopLifecycleBanner, stateOf } from '@/features/shop-lifecycle/lifecycle';
-import { userRoleLabel } from '@/features/user-list/user-list-query';
+import { USER_ROLE_LABELS } from '@/features/user-list/user-list-query';
 
 export const ShellTargets = React.createContext<readonly NavTarget[]>([]);
 export const ShellPermissions = React.createContext<readonly string[] | null>(null);
@@ -394,6 +394,13 @@ export function ShellBreadcrumbs({ crumbs }: { crumbs: Crumb[] }) {
     </nav>
   );
 }
+
+const accountRoleLabels: Readonly<Record<string, string>> = {
+  ...USER_ROLE_LABELS,
+  OWNER: 'Chủ shop',
+  PLATFORM_ADMIN: 'Quản trị nền tảng',
+};
+
 function ShellChrome({
   targets,
   role,
@@ -411,6 +418,7 @@ function ShellChrome({
   onRefreshGrants: () => void;
 }) {
   const { user } = useAuth();
+  const accountRole = role ?? user?.role;
   const pathname = usePathname();
   const query = useSearchParams().toString();
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -463,53 +471,17 @@ function ShellChrome({
                 ⌘K
               </kbd>
             </button>
-            <details
-              className="shell-user-menu"
-              onKeyDown={(event) => {
-                if (event.key === 'Escape') {
-                  event.currentTarget.open = false;
-                  event.currentTarget.querySelector('summary')?.focus();
-                }
-              }}
-            >
-              <summary className="shell-icon-button" title="Menu tài khoản">
-                <span className="sr-only">Menu tài khoản</span>
-                <span className="shell-avatar">{user?.full_name?.charAt(0) || 'U'}</span>
-                <span className="hidden lg:inline max-w-32 truncate">{user?.full_name}</span>
-              </summary>
-              <div className="shell-user-content">
-                <p className="px-3 py-2 font-semibold">{user?.full_name}</p>
-                <p className="px-3 pb-2 text-xs text-(--text-secondary)">
-                  {String(user?.role) === 'PLATFORM_ADMIN'
-                    ? 'Quản trị nền tảng'
-                    : user?.role && userRoleLabel(String(user.role))}
-                </p>
-                {getAccountTargets(role ?? (user?.role ? String(user.role) : undefined)).map(
-                  (target) => (
-                    <Link
-                      key={target.href}
-                      href={target.href}
-                      className="shell-nav-link"
-                      onClick={(event) => {
-                        event.currentTarget.closest('details')?.removeAttribute('open');
-                      }}
-                    >
-                      <target.icon size={16} aria-hidden="true" />
-                      {target.label}
-                    </Link>
-                  )
-                )}
-                <button
-                  type="button"
-                  className="shell-nav-link w-full text-(--status-risk-text)"
-                  onClick={onLogout}
-                  disabled={logoutPending}
-                >
-                  <LogOut size={16} aria-hidden="true" />
-                  {logoutPending ? 'Đang đăng xuất' : 'Đăng xuất'}
-                </button>
-              </div>
-            </details>
+            <AccountMenu
+              fullName={user?.full_name}
+              roleLabel={
+                accountRole && Object.hasOwn(accountRoleLabels, accountRole)
+                  ? accountRoleLabels[accountRole]
+                  : undefined
+              }
+              targets={getAccountTargets(accountRole)}
+              onLogout={onLogout}
+              logoutPending={logoutPending}
+            />
           </div>
         </header>
         <ShellSectionTabs targets={targets} activeHref={currentHref(pathname, query)} />

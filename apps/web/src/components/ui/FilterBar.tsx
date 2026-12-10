@@ -46,6 +46,8 @@ export interface FilterField {
   toId?: string;
   toValue?: string;
   appliedToValue?: string;
+  /** Preserve independently removable bounds for lists that also support one-sided filters. */
+  rangeChipLabels?: { from: string; to: string };
 }
 
 export interface FilterBarProps {
@@ -69,7 +71,9 @@ export interface FilterBarProps {
   onClear: () => void;
   /** Extra controls at the end of the main row (refresh, saved views). */
   trailing?: React.ReactNode;
-  onSubmit?: () => void;
+  /** Custom controls for screens with their own search validation or external status tabs. */
+  children?: React.ReactNode;
+  onSubmit?: (event: React.FormEvent<HTMLFormElement>) => void;
   showClear?: boolean;
   className?: string;
 }
@@ -228,16 +232,36 @@ export function FilterBar({
   onRangeChange,
   onClear,
   trailing,
+  children,
   onSubmit,
   showClear,
   className = '',
 }: FilterBarProps) {
   const advanced = fields.filter((field) => field.advanced && field.kind !== 'segments');
-  const advancedActive = advanced.filter((field) => appliedOf(field) !== '');
+  const active = fields
+    .flatMap((field): FilterField[] => {
+      if (field.kind !== 'date-range' || !field.rangeChipLabels || !field.toId) return [field];
+      const bound = { kind: 'date' as const, advanced: field.advanced };
+      return [
+        {
+          ...bound,
+          id: field.id,
+          label: field.rangeChipLabels.from,
+          value: field.appliedValue ?? field.value,
+        },
+        {
+          ...bound,
+          id: field.toId,
+          label: field.rangeChipLabels.to,
+          value: field.appliedToValue ?? field.toValue ?? '',
+        },
+      ];
+    })
+    .filter((field) => appliedOf(field) !== '');
+  const advancedActive = active.filter((field) => field.advanced && field.kind !== 'segments');
   const advancedError = advanced.some((field) => field.error);
   const [open, setOpen] = useState(advancedActive.length > 0);
   const showAdvanced = open || advancedError;
-  const active = fields.filter((field) => appliedOf(field) !== '');
   const anyValue =
     active.length > 0 || fields.some((field) => field.value !== '' || Boolean(field.toValue));
   const changeRange = (field: FilterField, from: string, to: string) =>
@@ -334,7 +358,7 @@ export function FilterBar({
       className={`filter-bar ${className}`.trim()}
       onSubmit={(event) => {
         event.preventDefault();
-        onSubmit?.();
+        onSubmit?.(event);
       }}
     >
       {fields
@@ -367,9 +391,10 @@ export function FilterBar({
           </fieldset>
         ))}
       <div className="filter-bar-row">
-        {fields
-          .filter((field) => !field.advanced && !field.chipOnly && field.kind !== 'segments')
-          .map(control)}
+        {children ??
+          fields
+            .filter((field) => !field.advanced && !field.chipOnly && field.kind !== 'segments')
+            .map(control)}
         {advanced.length > 0 && (
           <button
             type="button"

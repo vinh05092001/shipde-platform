@@ -48,7 +48,8 @@ test('replaces only the chosen dimension, replays an unknown outcome and shows p
   };
   await harness.open(page);
   const open = page.getByRole('button', { name: 'Gán phạm vi', exact: true });
-  await expect(open).toBeDisabled();
+  await expect(page.getByTestId('users-table')).toBeVisible();
+  await expect(open).toHaveCount(0);
   for (const id of targets) await page.getByTestId(`user-row-${id}`).getByRole('checkbox').check();
   await open.click();
   const dialog = page.getByRole('dialog', { name: 'Gán phạm vi người dùng' });

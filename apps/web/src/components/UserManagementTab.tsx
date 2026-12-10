@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   UserCheck,
@@ -8,22 +9,21 @@ import {
   Key,
   CheckCircle2,
   ShieldAlert,
-  Store,
   Sliders,
-  Check,
   RotateCcw,
   Building2,
   Filter,
   Mail,
-  Phone,
   AlertCircle,
   RefreshCw,
   Loader2,
-  Clock,
   UsersRound,
-  Warehouse,
+  Ellipsis,
   X,
 } from 'lucide-react';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { SectionCard } from '@/components/ui/SectionCard';
+import { FilterBar } from '@/components/ui/FilterBar';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { StatusBadge, userStatusTone } from '@/components/ui/StatusBadge';
 
@@ -44,7 +44,6 @@ import {
   isSearchTooLong,
   userRoleLabel,
   type UserRoleFilter,
-  type UserStatusFilter,
 } from '@/features/user-list/user-list-query';
 import { SavedViews } from '@/features/saved-list-views/SavedViews';
 import {
@@ -83,7 +82,17 @@ const USER_STATUS_LABEL: Record<string, string> = {
   INVITED: 'Đã mời',
 };
 
-// Available Stores in the system
+function scopeSummary(scopes: readonly string[] | undefined, unit: string) {
+  if (scopes?.includes('*')) return 'Tất cả ' + unit;
+  return scopes?.length ? scopes.length + ' ' + unit : 'Chưa gán';
+}
+
+const INVITATION_STATUSES = [
+  { value: 'PENDING', label: 'Đang chờ xử lý', tone: 'warn' },
+  { value: 'ACCEPTED', label: 'Đã chấp nhận', tone: 'ok' },
+  { value: 'EXPIRED', label: 'Đã hết hạn', tone: 'risk' },
+  { value: 'CANCELLED', label: 'Đã hủy', tone: 'neutral' },
+] as const;
 export const INVITE_SUCCESS_TOAST = 'Đã gửi lời mời thành công';
 export const INVITATIONS_EMPTY_STATE_TEXT = 'Chưa có lời mời nào đang chờ xử lý';
 export const INVITATIONS_FORBIDDEN_TEXT = '403 — Không Có Quyền Truy Cập';
@@ -98,14 +107,16 @@ const DEFAULT_USER_COLUMNS = [
   'last_active_at',
   'status',
 ] as const;
-const USER_TABLE_LABELS = { identity: 'Nhân Viên / Email', ...USER_COLUMN_LABELS };
+const USER_TABLE_LABELS = { identity: 'Nhân viên', ...USER_COLUMN_LABELS };
 const USER_COLUMN_DATE = new Intl.DateTimeFormat('vi-VN', {
-  dateStyle: 'medium',
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
   timeZone: 'Asia/Ho_Chi_Minh',
 });
 
 export const USERS_EMPTY_STATE_TEXT = 'Chưa có nhân viên nào trong cửa hàng';
-export const USERS_FORBIDDEN_TEXT = '403 — Không Có Quyền Truy Cập';
+export const USERS_FORBIDDEN_TEXT = 'Không có quyền truy cập';
 export const USERS_RETRY_LABEL = 'Thử lại';
 export const USERS_SCOPE_SUCCESS_TOAST = 'Đã cập nhật phạm vi quyền hạn thành công';
 export const USER_SUSPEND_SUCCESS_TOAST = 'Đã tạm dừng người dùng thành công';
@@ -340,12 +351,12 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
       });
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error?.message || 'Không thể tải danh sách lời mời');
+        throw new Error('Không thể tải danh sách lời mời');
       }
       setInvitations(data.data || []);
       void fetchPendingInviteCount();
-    } catch (err: any) {
-      setInvitationsError(err.message || 'Lỗi kết nối khi tải lời mời');
+    } catch {
+      setInvitationsError('Lỗi kết nối khi tải lời mời');
     } finally {
       setInvitationsLoading(false);
     }
@@ -370,14 +381,13 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
       });
-      const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error?.message || 'Không thể gửi lại lời mời');
+        throw new Error('Không thể gửi lại lời mời');
       }
       setToastMessage('Đã cấp lại lời mời thành công và gia hạn 7 ngày');
       void fetchInvitations();
-    } catch (err: any) {
-      setInvitationsError(err.message || 'Thao tác gửi lại lời mời thất bại. Vui lòng thử lại.');
+    } catch {
+      setInvitationsError('Thao tác gửi lại lời mời thất bại. Vui lòng thử lại.');
     } finally {
       setActionLoadingId(null);
     }
@@ -395,14 +405,13 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
       });
-      const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error?.message || 'Không thể hủy lời mời');
+        throw new Error('Không thể hủy lời mời');
       }
       setToastMessage('Đã hủy lời mời thành công');
       void fetchInvitations();
-    } catch (err: any) {
-      setInvitationsError(err.message || 'Thao tác hủy lời mời thất bại. Vui lòng thử lại.');
+    } catch {
+      setInvitationsError('Thao tác hủy lời mời thất bại. Vui lòng thử lại.');
     } finally {
       setActionLoadingId(null);
     }
@@ -546,7 +555,9 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
   const bulkOn = bulk.enabled && !isUsersForbidden;
   const bulkTargets = users
     .filter((u) => isUuid(u.id))
-    .map((u) => ({ id: u.id, name: String(u.full_name || u.email || u.id) }));
+    .map((u) => ({ id: u.id, name: String(u.full_name || u.email || 'Nhân viên') }));
+  // A paginated response only supplies a total for the active query.
+  const completeStatusList = usersList.query.status === 'ALL' && serverTotal === users.length;
   const allBulkSelected =
     bulkTargets.length > 0 && bulkTargets.every((t) => bulk.selected.includes(t.id));
 
@@ -740,16 +751,16 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
           reason: suspensionReason.trim(),
         }),
       });
-      const data = await res.json();
+      await res.json();
       if (!res.ok) {
-        throw new Error(data.error?.message || 'Không thể tạm dừng người dùng');
+        throw new Error('Không thể tạm dừng người dùng');
       }
       setToastMessage(USER_SUSPEND_SUCCESS_TOAST);
       setSuspendingUser(null);
       refreshUsers(true);
       setTimeout(() => setToastMessage(null), 4000);
-    } catch (err: any) {
-      setSuspensionError(err.message || 'Lỗi khi tạm dừng người dùng');
+    } catch {
+      setSuspensionError('Lỗi khi tạm dừng người dùng');
     } finally {
       setMutationLoading(false);
     }
@@ -771,16 +782,16 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
       });
-      const data = await res.json();
+      await res.json();
       if (!res.ok) {
-        throw new Error(data.error?.message || 'Không thể kích hoạt lại người dùng');
+        throw new Error('Không thể kích hoạt lại người dùng');
       }
       setToastMessage(USER_ACTIVATE_SUCCESS_TOAST);
       setActivatingUser(null);
       refreshUsers(true);
       setTimeout(() => setToastMessage(null), 4000);
-    } catch (err: any) {
-      setToastMessage(err.message || 'Lỗi khi kích hoạt lại người dùng');
+    } catch {
+      setToastMessage('Lỗi khi kích hoạt lại người dùng');
       setTimeout(() => setToastMessage(null), 5000);
     } finally {
       setMutationLoading(false);
@@ -807,16 +818,16 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
           reason: deactivationReason.trim() || undefined,
         }),
       });
-      const data = await res.json();
+      await res.json();
       if (!res.ok) {
-        throw new Error(data.error?.message || 'Không thể vô hiệu hóa tài khoản');
+        throw new Error('Không thể vô hiệu hóa tài khoản');
       }
       setToastMessage(USER_DEACTIVATE_SUCCESS_TOAST);
       setDeactivatingUser(null);
       refreshUsers(true);
       setTimeout(() => setToastMessage(null), 4000);
-    } catch (err: any) {
-      setToastMessage(err.message || 'Lỗi khi vô hiệu hóa tài khoản');
+    } catch {
+      setToastMessage('Lỗi khi vô hiệu hóa tài khoản');
       setTimeout(() => setToastMessage(null), 5000);
     } finally {
       setMutationLoading(false);
@@ -824,7 +835,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
   };
 
   return (
-    <div className="w-full space-y-5">
+    <div className="min-w-0 w-full space-y-4">
       {/* Toast Feedback */}
       {toastMessage && (
         <div className="p-3.5 bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-xl text-xs font-semibold flex items-center justify-between shadow-sm animate-in fade-in">
@@ -847,7 +858,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
       <PageHeader
         icon={UsersRound}
         title="Nhân viên"
-        description="Mời nhân viên, gán vai trò và phạm vi kho, chi nhánh mà họ được làm việc."
+        description="Quản lý vai trò và phạm vi làm việc của nhân viên theo chi nhánh, kho và tài khoản vận chuyển."
         secondaryActions={isUsersForbidden ? undefined : props.headerActions}
         primaryAction={
           isUsersForbidden ? undefined : (
@@ -859,7 +870,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
               className="btn-primary"
             >
               <UserPlus className="w-4 h-4" aria-hidden="true" />
-              <span>+ Mời Thành Viên Mới</span>
+              <span>Mời nhân viên</span>
             </button>
           )
         }
@@ -952,6 +963,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
           {!isUsersForbidden && <UserBulkStatusBar bulk={bulk} users={bulkTargets} />}
           {!isFixtureMode && !isUsersForbidden && token && (
             <SavedViews
+              compact
               key={token}
               config={userSavedViews}
               token={token}
@@ -970,115 +982,152 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
           )}
           {/* Search, Filter and Actions Toolbar */}
           {!isUsersForbidden && (
-            <div className="section-card p-4 space-y-2">
-              <div className="flex flex-wrap gap-3 items-center justify-between">
-                <div className="flex flex-wrap items-center gap-2 flex-1">
-                  <form
-                    onSubmit={handleSearchSubmit}
-                    className="flex flex-wrap items-center gap-1.5 flex-1 min-w-52 max-w-md"
-                  >
-                    <div className="relative flex-1 min-w-44">
-                      <input
-                        type="text"
-                        aria-label="Tìm kiếm người dùng theo tên, email hoặc số điện thoại"
-                        placeholder="Tìm kiếm theo tên, email, sđt..."
-                        value={searchInput}
-                        aria-invalid={searchError ? true : undefined}
-                        aria-describedby={
-                          searchError
-                            ? 'user-search-error'
-                            : showSearchHint
-                              ? 'user-search-hint'
-                              : undefined
-                        }
-                        onChange={(e) => {
-                          const next = e.target.value;
-                          setSearchInput(next);
-                          setShowSearchHint(false);
-                          if (searchError && !isSearchTooLong(next)) {
-                            setSearchError(null);
-                          }
-                        }}
-                        className="modern-input w-full pl-8 pr-3 py-1.5 text-xs"
-                        data-testid="user-search-input"
-                      />
-                      <Filter className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5 pointer-events-none" />
-                    </div>
+            <SectionCard title="Bộ lọc nhân viên" flush>
+              <div
+                role="group"
+                aria-label="Lọc theo trạng thái"
+                className="flex gap-1 overflow-x-auto border-b border-(--border-subtle) px-4"
+              >
+                {STATUS_FILTER_OPTIONS.map(({ value, label }) => {
+                  const active = usersList.query.status === value;
+                  const count = active
+                    ? serverTotal
+                    : completeStatusList
+                      ? users.filter((u) => u.status?.toUpperCase() === value).length
+                      : null;
+                  return (
                     <button
-                      type="submit"
-                      className="btn-secondary text-xs py-1.5 px-3"
-                      data-testid="user-search-submit"
+                      type="button"
+                      key={value}
+                      aria-pressed={active}
+                      data-testid={`user-status-${value}`}
+                      onClick={() => !isFixtureMode && usersList.setQuery({ status: value })}
+                      className={`shrink-0 border-b-2 px-2 py-2 text-sm font-medium ${active ? 'border-(--primary) text-(--surface-brand-text)' : 'border-transparent text-(--text-secondary)'}`}
                     >
-                      Tìm
+                      {value === 'ALL' ? 'Tất cả' : label}{' '}
+                      {count !== null && (
+                        <span className="rounded-full bg-(--bg-subtle) px-1.5 text-xs tabular-nums">
+                          {count}
+                        </span>
+                      )}
                     </button>
-                    {(searchInput.length > 0 || usersList.query.search.length > 0) && (
-                      <button
-                        type="button"
-                        onClick={handleClearSearch}
-                        className="btn-secondary text-xs py-1.5 px-2.5"
-                        data-testid="user-search-clear"
-                      >
-                        Xóa
-                      </button>
-                    )}
-                  </form>
-
-                  <select
-                    aria-label="Lọc theo vai trò"
-                    value={usersList.query.role}
-                    onChange={(e) => {
-                      if (!isFixtureMode) {
-                        usersList.setQuery({ role: e.target.value as UserRoleFilter });
-                      }
-                    }}
-                    className="modern-input w-full sm:w-auto text-xs py-1.5 font-medium"
-                    data-testid="user-role-filter"
-                  >
-                    {ROLE_FILTER_OPTIONS.map((opt) => (
-                      <option key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
-
-                  <select
-                    aria-label="Lọc theo trạng thái"
-                    value={usersList.query.status}
-                    onChange={(e) => {
-                      if (!isFixtureMode) {
-                        usersList.setQuery({ status: e.target.value as UserStatusFilter });
-                      }
-                    }}
-                    className="modern-input w-full sm:w-auto text-xs py-1.5 font-medium"
-                    data-testid="user-status-filter"
-                  >
-                    {STATUS_FILTER_OPTIONS.map((opt) => (
-                      <option key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
-
-                  <button
-                    type="button"
-                    onClick={() => refreshUsers(false)}
-                    disabled={usersLoading}
-                    className="btn-secondary text-xs py-1.5 px-3 flex items-center gap-1.5"
-                    data-testid="user-refresh-btn"
-                  >
-                    <RefreshCw className={`w-3.5 h-3.5 ${usersLoading ? 'animate-spin' : ''}`} />
-                    <span>Làm mới</span>
-                  </button>
-                </div>
-
-                <div className="text-xs text-slate-600 font-medium tabular-nums">
-                  Tổng số{' '}
-                  <strong data-testid="user-count">
-                    {serverTotal !== null ? serverTotal : '—'}
-                  </strong>{' '}
-                  nhân sự trong hệ thống
-                </div>
+                  );
+                })}
               </div>
+              <FilterBar
+                label="Lọc nhân viên"
+                idPrefix="staff"
+                className="p-4"
+                fields={[
+                  {
+                    id: 'search',
+                    label: 'Từ khóa',
+                    kind: 'search',
+                    value: searchInput,
+                    appliedValue: usersList.query.search,
+                  },
+                  {
+                    id: 'role',
+                    label: 'Vai trò',
+                    kind: 'select',
+                    value: usersList.query.role === 'ALL' ? '' : usersList.query.role,
+                    options: [...ROLE_FILTER_OPTIONS],
+                  },
+                  {
+                    id: 'status',
+                    label: 'Trạng thái',
+                    kind: 'select',
+                    value: usersList.query.status === 'ALL' ? '' : usersList.query.status,
+                    options: [...STATUS_FILTER_OPTIONS],
+                  },
+                ]}
+                onSubmit={handleSearchSubmit}
+                onClear={handleResetFilters}
+                onChange={(id) => {
+                  if (id === 'search') handleClearSearch();
+                  else if (!isFixtureMode && (id === 'role' || id === 'status'))
+                    usersList.setQuery({ [id]: 'ALL' });
+                }}
+              >
+                <div className="flex min-w-0 flex-1 items-center gap-2 max-sm:basis-full">
+                  <div className="relative min-w-0 flex-1">
+                    <input
+                      type="text"
+                      aria-label="Tìm kiếm người dùng theo tên, email hoặc số điện thoại"
+                      placeholder="Tên, email hoặc số điện thoại"
+                      value={searchInput}
+                      aria-invalid={searchError ? true : undefined}
+                      aria-describedby={
+                        searchError
+                          ? 'user-search-error'
+                          : showSearchHint
+                            ? 'user-search-hint'
+                            : undefined
+                      }
+                      onChange={(e) => {
+                        const next = e.target.value;
+                        setSearchInput(next);
+                        setShowSearchHint(false);
+                        if (searchError && !isSearchTooLong(next)) {
+                          setSearchError(null);
+                        }
+                      }}
+                      className="modern-input w-full pl-8 pr-3 py-1.5 text-xs"
+                      data-testid="user-search-input"
+                    />
+                    <Filter className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5 pointer-events-none" />
+                  </div>
+                  <button
+                    type="submit"
+                    className="btn-secondary text-xs py-1.5 px-3"
+                    data-testid="user-search-submit"
+                  >
+                    Tìm
+                  </button>
+                  {(searchInput.length > 0 || usersList.query.search.length > 0) && (
+                    <button
+                      type="button"
+                      onClick={handleClearSearch}
+                      className="btn-secondary text-xs py-1.5 px-2.5"
+                      data-testid="user-search-clear"
+                    >
+                      Xóa
+                    </button>
+                  )}
+                </div>
+
+                <select
+                  aria-label="Lọc theo vai trò"
+                  value={usersList.query.role}
+                  onChange={(e) => {
+                    if (!isFixtureMode) {
+                      usersList.setQuery({ role: e.target.value as UserRoleFilter });
+                    }
+                  }}
+                  className="modern-input w-auto text-sm"
+                  data-testid="user-role-filter"
+                >
+                  {ROLE_FILTER_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+
+                <button
+                  type="button"
+                  onClick={() => refreshUsers(false)}
+                  disabled={usersLoading}
+                  className="btn-secondary text-xs py-1.5 px-3 flex items-center gap-1.5"
+                  data-testid="user-refresh-btn"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${usersLoading ? 'animate-spin' : ''}`} />
+                  <span>Làm mới</span>
+                </button>
+              </FilterBar>
+              <span className="sr-only">
+                Tổng số <strong data-testid="user-count">{serverTotal ?? '—'}</strong> nhân viên
+              </span>
               <p
                 id="user-search-hint"
                 role="status"
@@ -1097,7 +1146,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                   {searchError}
                 </p>
               )}
-            </div>
+            </SectionCard>
           )}
 
           {/* Forbidden State */}
@@ -1109,18 +1158,18 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                 saved={usersList.view.saved}
               />
             ) : (
-              <div
-                className="p-8 text-center bg-amber-50/60 border border-amber-200 rounded-2xl space-y-2 animate-in fade-in"
-                data-testid="users-forbidden-callout"
-              >
+              <div data-testid="users-forbidden-callout">
                 <div data-testid="users-forbidden-state">
-                  <ShieldAlert className="w-10 h-10 text-amber-600 mx-auto" />
-                  <h4
-                    className="font-bold text-sm text-slate-800"
-                    title="Cần quyền iam:manage_users"
-                  >
-                    {USERS_FORBIDDEN_TEXT}
-                  </h4>
+                  <EmptyState
+                    icon={ShieldAlert}
+                    title={USERS_FORBIDDEN_TEXT}
+                    description="Liên hệ chủ cửa hàng để được cấp quyền quản lý nhân viên."
+                    action={
+                      <Link href="/" className="btn-secondary">
+                        Về tổng quan
+                      </Link>
+                    }
+                  />
                 </div>
               </div>
             )
@@ -1166,42 +1215,64 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
             </div>
           ) : users.length === 0 ? (
             /* Empty State */
-            <div className="modern-card console-empty space-y-3" data-testid="users-empty-state">
-              <span aria-hidden="true" className="empty-state-icon">
-                <UserCheck className="w-6 h-6" />
-              </span>
-              <p className="text-(--text-secondary) font-medium" data-testid="users-empty-text">
-                {!isFixtureMode && hasActiveUserFilters(usersList.query)
-                  ? 'Không tìm thấy người dùng phù hợp với bộ lọc hiện tại.'
-                  : USERS_EMPTY_STATE_TEXT}
-              </p>
-              {!isFixtureMode && hasActiveUserFilters(usersList.query) && (
-                <button
-                  type="button"
-                  onClick={handleResetFilters}
-                  data-testid="users-clear-filters"
-                  className="btn-secondary text-xs py-1.5 px-3"
-                >
-                  Xóa bộ lọc
-                </button>
-              )}
+            <div>
+              <EmptyState
+                testId="users-empty-state"
+                icon={UsersRound}
+                title={
+                  hasActiveUserFilters(usersList.query)
+                    ? 'Không tìm thấy người dùng phù hợp với bộ lọc hiện tại.'
+                    : USERS_EMPTY_STATE_TEXT
+                }
+                description={
+                  hasActiveUserFilters(usersList.query)
+                    ? 'Xóa bộ lọc để xem lại danh sách nhân viên.'
+                    : 'Mời nhân viên để cấp vai trò và phạm vi làm việc.'
+                }
+                action={
+                  hasActiveUserFilters(usersList.query) ? (
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      data-testid="users-clear-filters"
+                      onClick={handleResetFilters}
+                    >
+                      Xóa lọc
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      disabled={!!limitMsg}
+                      onClick={() => setIsInviteOpen(true)}
+                    >
+                      Mời nhân viên
+                    </button>
+                  )
+                }
+              />
             </div>
           ) : (
             /* Populated Table State */
-            <div className="modern-card overflow-hidden">
-              <div className="overflow-x-auto">
+            <SectionCard
+              title="Danh sách nhân viên"
+              description="Vai trò, phạm vi làm việc và trạng thái tài khoản."
+              flush
+            >
+              <div className="min-w-0 overflow-x-auto">
                 <table
-                  className="modern-table w-full text-left border-collapse text-xs"
+                  className="w-full text-left text-sm max-lg:block max-lg:[&_tbody]:block max-lg:[&_td]:min-w-0 max-lg:[&_td]:border-0! max-lg:[&_td]:p-0"
                   data-testid="users-table"
                 >
-                  <thead>
-                    <tr className="bg-slate-100/90 border-b border-slate-300 text-slate-700 font-semibold text-xs">
+                  <thead className={bulkOn ? 'max-lg:block' : 'max-lg:sr-only'}>
+                    <tr className="bg-(--bg-subtle) border-b border-(--border-subtle) text-(--text-secondary) text-xs">
                       {bulkOn && (
-                        <th className="py-3 px-3.5 w-10 text-center">
+                        <th className="py-3 px-3.5 lg:w-10 whitespace-nowrap text-left">
                           <input
                             type="checkbox"
                             className="h-4 w-4"
                             aria-label="Chọn tất cả người dùng"
+                            id="staff-select-page"
                             data-testid="bulk-select-all"
                             checked={allBulkSelected}
                             disabled={bulk.frozen || !bulkTargets.length}
@@ -1212,18 +1283,17 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                               )
                             }
                           />
+                          <label htmlFor="staff-select-page" className="ml-2 lg:hidden">
+                            Chọn cả trang
+                          </label>
                         </th>
                       )}
                       {tableColumns.map((column) => (
                         <th
                           key={column}
                           scope="col"
-                          className={`py-3 px-3 align-bottom whitespace-normal! ${
-                            column === 'identity'
-                              ? 'sticky left-0 z-20 bg-slate-100 border-r border-slate-200'
-                              : column === 'role'
-                                ? roleColumnClass
-                                : ''
+                          className={`max-lg:sr-only py-3 px-3 align-bottom whitespace-normal! ${
+                            column === 'role' ? roleColumnClass : ''
                           }`}
                         >
                           <span className="clamp-2" title={USER_TABLE_LABELS[column]}>
@@ -1231,7 +1301,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                           </span>
                         </th>
                       ))}
-                      <th className="py-3 px-3 text-left whitespace-nowrap sticky right-0 z-20 bg-slate-100 border-l border-slate-200">
+                      <th className="max-lg:sr-only py-3 px-3 text-left whitespace-nowrap">
                         Thao tác
                       </th>
                     </tr>
@@ -1241,10 +1311,6 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                       const userStores: string[] = u.store_scopes || u.assigned_stores || [];
                       const userWarehouses: string[] = u.warehouse_scopes || [];
                       const userCarriers: string[] = u.carrier_account_scopes || [];
-                      const isAllStores = userStores.includes('*');
-                      const isAllWarehouses = userWarehouses.includes('*');
-                      const isAllCarriers = userCarriers.includes('*');
-
                       const activeOwnersCount = users.filter(
                         (x) => x.role === 'OWNER' && x.status?.toUpperCase() === 'ACTIVE'
                       ).length;
@@ -1267,40 +1333,40 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                         identity: (
                           <td
                             key="identity"
-                            className="py-3 px-3 sticky left-0 z-10 bg-white group-hover:bg-orange-50 border-r border-slate-200"
+                            className="max-lg:col-span-2 max-lg:order-first py-3 px-3"
                           >
-                            <div className="flex w-32 items-center gap-2.5 md:w-auto md:min-w-40 md:max-w-56">
-                              <div className="hidden w-8 h-8 rounded-full bg-orange-50 border border-orange-200 text-orange-700 items-center justify-center font-bold text-xs shrink-0 md:flex">
+                            <div className="flex min-w-40 items-center gap-2">
+                              <div className="flex size-8 rounded-full bg-(--surface-brand) text-(--surface-brand-text) items-center justify-center font-bold text-sm shrink-0">
                                 {u.full_name ? u.full_name.charAt(0).toUpperCase() : '?'}
                               </div>
                               {/* Two lines at most (DESIGN.md): name and role, then the contact,
                                   each truncated with the full text in a tooltip. */}
                               <div className="min-w-0">
                                 <span
-                                  className="block truncate text-xs"
+                                  className="block truncate text-sm"
                                   title={
                                     showRoleWithIdentity
                                       ? `${u.full_name} · ${roleLabel}`
                                       : u.full_name
                                   }
                                 >
-                                  <strong className="text-slate-900 font-semibold">
+                                  <strong className="text-(--text-primary) font-semibold">
                                     {u.full_name}
                                   </strong>
                                   {showRoleWithIdentity && (
                                     <span className="2xl:hidden">
-                                      <span aria-hidden="true" className="text-slate-500">
+                                      <span aria-hidden="true" className="text-(--text-secondary)">
                                         {' · '}
                                       </span>
-                                      <span className="font-medium text-slate-700">
+                                      <span className="font-medium text-(--text-secondary)">
                                         {roleLabel}
                                       </span>
                                     </span>
                                   )}
                                 </span>
                                 <span
-                                  className="block truncate font-mono text-xs text-slate-500"
-                                  title={u.email || u.phone || undefined}
+                                  className="block truncate text-xs text-(--text-secondary)"
+                                  title={u.email || u.phone || 'Chưa cập nhật'}
                                 >
                                   {u.email || u.phone || 'Chưa cập nhật'}
                                 </span>
@@ -1311,97 +1377,33 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                         role: (
                           <td
                             key="role"
-                            className={`py-3 px-3 whitespace-nowrap ${roleColumnClass}`}
+                            className={`py-3 px-3 whitespace-nowrap ${showRoleWithIdentity ? 'max-lg:hidden!' : ''} ${roleColumnClass}`}
                           >
-                            <span
-                              className={`inline-flex items-center px-2.5 py-1 rounded-full border text-xs font-semibold whitespace-nowrap ${
-                                String(u.role) === 'OWNER'
-                                  ? 'bg-purple-50 text-purple-700 border-purple-200'
-                                  : String(u.role) === 'ACCOUNTANT'
-                                    ? 'bg-blue-50 text-blue-700 border-blue-200'
-                                    : String(u.role) === 'OPS_CSKH'
-                                      ? 'bg-amber-50 text-amber-700 border-amber-200'
-                                      : 'bg-slate-100 text-slate-700 border-slate-200'
-                              }`}
-                            >
-                              {roleLabel}
-                            </span>
+                            <span className="text-sm font-medium">{roleLabel}</span>
                           </td>
                         ),
                         store_scopes: (
-                          <td key="store_scopes" className="py-3 px-3">
-                            <div className="flex min-w-28 max-w-48 flex-wrap gap-1">
-                              {isAllStores ? (
-                                <span className="px-2 py-0.5 rounded-md bg-indigo-50 border border-indigo-200 text-indigo-700 font-semibold text-xs inline-flex items-center gap-1">
-                                  <Building2 className="w-3 h-3" />
-                                  <span>Toàn Hệ Thống (*)</span>
-                                </span>
-                              ) : !userStores.length ? (
-                                <span className="text-xs text-slate-500 italic whitespace-nowrap">
-                                  không gán phạm vi
-                                </span>
-                              ) : (
-                                userStores.map((s) => (
-                                  <span
-                                    key={s}
-                                    className="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-slate-700 font-medium text-xs inline-flex items-center gap-1 whitespace-nowrap"
-                                  >
-                                    <Store className="w-3 h-3 text-slate-400" />
-                                    <span>{s}</span>
-                                  </span>
-                                ))
-                              )}
-                            </div>
+                          <td key="store_scopes" className="px-3 py-3">
+                            <span className="block text-xs text-(--text-secondary) lg:hidden">
+                              {USER_TABLE_LABELS.store_scopes}
+                            </span>
+                            {scopeSummary(userStores, 'chi nhánh')}
                           </td>
                         ),
                         warehouse_scopes: (
-                          <td key="warehouse_scopes" className="py-3 px-3">
-                            <div className="flex min-w-28 max-w-48 flex-wrap gap-1">
-                              {isAllWarehouses ? (
-                                <span className="px-2 py-0.5 rounded-md bg-purple-50 border border-purple-200 text-purple-700 font-semibold text-xs inline-flex items-center gap-1">
-                                  <Warehouse className="w-3 h-3" />
-                                  <span>Tất Cả Kho (*)</span>
-                                </span>
-                              ) : !userWarehouses.length ? (
-                                <span className="text-xs text-slate-500 italic whitespace-nowrap">
-                                  không gán phạm vi
-                                </span>
-                              ) : (
-                                userWarehouses.map((w) => (
-                                  <span
-                                    key={w}
-                                    className="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-slate-700 font-medium text-xs inline-flex items-center gap-1 whitespace-nowrap"
-                                  >
-                                    <Warehouse className="w-3 h-3 text-slate-400" />
-                                    <span>{w}</span>
-                                  </span>
-                                ))
-                              )}
-                            </div>
+                          <td key="warehouse_scopes" className="px-3 py-3">
+                            <span className="block text-xs text-(--text-secondary) lg:hidden">
+                              {USER_TABLE_LABELS.warehouse_scopes}
+                            </span>
+                            {scopeSummary(userWarehouses, 'kho')}
                           </td>
                         ),
                         carrier_account_scopes: (
-                          <td key="carrier_account_scopes" className="py-3 px-3">
-                            <div className="flex min-w-28 max-w-48 flex-wrap gap-1">
-                              {isAllCarriers ? (
-                                <span className="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 font-semibold text-xs inline-flex items-center gap-1">
-                                  <span>Tất Cả TK Vận Chuyển (*)</span>
-                                </span>
-                              ) : !userCarriers.length ? (
-                                <span className="text-xs text-slate-500 italic whitespace-nowrap">
-                                  không gán phạm vi
-                                </span>
-                              ) : (
-                                userCarriers.map((c) => (
-                                  <span
-                                    key={c}
-                                    className="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-slate-700 font-medium text-xs inline-flex items-center gap-1 whitespace-nowrap"
-                                  >
-                                    <span>{c}</span>
-                                  </span>
-                                ))
-                              )}
-                            </div>
+                          <td key="carrier_account_scopes" className="px-3 py-3">
+                            <span className="block text-xs text-(--text-secondary) lg:hidden">
+                              {USER_TABLE_LABELS.carrier_account_scopes}
+                            </span>
+                            {scopeSummary(userCarriers, 'tài khoản')}
                           </td>
                         ),
                         last_active_at: (
@@ -1409,9 +1411,19 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                             key="last_active_at"
                             className="py-3 px-3 font-mono text-xs text-slate-600"
                           >
+                            <span className="block text-xs font-sans text-(--text-secondary) lg:hidden">
+                              Đăng nhập gần nhất
+                            </span>
                             {u.last_active_at ? (
                               <span className="block min-w-20">
-                                {new Date(u.last_active_at).toLocaleString('vi-VN')}
+                                {new Date(u.last_active_at).toLocaleString('vi-VN', {
+                                  day: '2-digit',
+                                  month: '2-digit',
+                                  year: 'numeric',
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                  timeZone: 'Asia/Ho_Chi_Minh',
+                                })}
                               </span>
                             ) : (
                               <span className="font-sans text-slate-500 italic whitespace-nowrap">
@@ -1426,7 +1438,11 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                               tone={userStatusTone(normalizedStatus)}
                               status={normalizedStatus}
                               label={USER_STATUS_LABEL[normalizedStatus] ?? normalizedStatus}
-                              className="rounded-full"
+                              className={
+                                Object.hasOwn(USER_STATUS_LABEL, normalizedStatus)
+                                  ? 'rounded-full'
+                                  : 'font-mono text-xs text-(--text-secondary)'
+                              }
                               testId={`status-badge-${u.id}`}
                             />
                           </td>
@@ -1437,12 +1453,15 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                           </td>
                         ),
                         email: (
-                          <td key="email" className="py-3.5 px-4 font-mono">
+                          <td key="email" className="wrap-anywhere py-3.5 px-4">
                             {u.email || 'Chưa cập nhật'}
                           </td>
                         ),
                         created_at: (
                           <td key="created_at" className="py-3.5 px-4 tabular-nums">
+                            <span className="block text-xs text-(--text-secondary) lg:hidden">
+                              Ngày tạo
+                            </span>
                             {u.created_at
                               ? USER_COLUMN_DATE.format(new Date(u.created_at))
                               : 'Chưa cập nhật'}
@@ -1453,16 +1472,16 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                       return (
                         <tr
                           key={u.id}
-                          className="group hover:bg-orange-50/60 transition"
+                          className="border-b border-(--border-subtle) hover:bg-(--bg-subtle) max-lg:grid max-lg:grid-cols-2 max-lg:items-start max-lg:gap-3 max-lg:p-4"
                           data-testid={`user-row-${u.id}`}
                         >
                           {bulkOn && (
-                            <td className="py-3.5 px-4">
+                            <td className="max-lg:order-last max-lg:self-center py-3.5 px-4">
                               {isUuid(u.id) && (
                                 <input
                                   type="checkbox"
                                   className="h-4 w-4"
-                                  aria-label={`Chọn ${u.full_name || u.email || u.id}`}
+                                  aria-label={`Chọn ${u.full_name || u.email || 'nhân viên'}`}
                                   data-testid={`bulk-select-${u.id}`}
                                   checked={bulk.selected.includes(u.id)}
                                   disabled={bulk.frozen}
@@ -1473,36 +1492,62 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                           )}
                           {tableColumns.map((column) => cells[column])}
 
-                          <td className="py-2.5 px-3 text-left whitespace-nowrap sticky right-0 z-10 bg-white group-hover:bg-orange-50 border-l border-slate-200">
-                            <div className="grid w-32 grid-cols-4 items-center gap-0.5 [&>button]:max-w-full md:inline-flex md:w-auto md:gap-1">
+                          <td className="max-lg:order-last max-lg:justify-self-end py-2 px-3">
+                            <button
+                              type="button"
+                              popoverTarget={`staff-actions-${u.id}`}
+                              aria-label={`Thao tác với ${u.full_name || u.email || 'nhân viên'}`}
+                              data-testid={`row-actions-${u.id}`}
+                              className="btn-secondary"
+                            >
+                              <Ellipsis size={16} aria-hidden="true" />
+                              <span className="lg:sr-only">Thao tác</span>
+                            </button>
+                            <div
+                              popover="auto"
+                              id={`staff-actions-${u.id}`}
+                              style={{
+                                positionArea: 'block-end span-inline-start',
+                                positionTryFallbacks: 'flip-block, flip-inline',
+                              }}
+                              className="fixed inset-auto w-64 max-w-full rounded-xl border border-(--border-subtle) bg-(--bg-card) p-2 shadow-lg"
+                            >
+                              <p className="border-b border-(--border-subtle) px-2 py-2 font-semibold">
+                                {u.full_name || u.email || 'Nhân viên'}
+                              </p>
                               <button
                                 type="button"
                                 onClick={() => handleOpenEdit(u)}
-                                className="col-span-full inline-flex min-h-8 items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap bg-orange-50 hover:bg-orange-100 text-orange-700 border border-orange-200 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-700 md:min-h-0 md:justify-start"
-                                aria-label={`Phân quyền cho ${u.full_name || u.email || u.id}`}
+                                popoverTarget={`staff-actions-${u.id}`}
+                                popoverTargetAction="hide"
+                                className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-(--bg-subtle) disabled:cursor-not-allowed disabled:text-(--text-muted)"
+                                aria-label={`Phân quyền cho ${u.full_name || u.email || 'nhân viên'}`}
                                 title="Chỉnh sửa thông tin & phân quyền"
                                 data-testid={`edit-btn-${u.id}`}
                               >
                                 <Sliders className="w-3.5 h-3.5 shrink-0" />
-                                <span className="md:sr-only">Phân quyền</span>
+                                Sửa thông tin và vai trò
                               </button>
 
                               <button
                                 type="button"
                                 data-testid={`edit-scopes-btn-${u.id}`}
                                 onClick={() => handleOpenEdit(u)}
-                                aria-label={`Gán phạm vi cho ${u.full_name || u.email || u.id}`}
+                                aria-label={`Gán phạm vi cho ${u.full_name || u.email || 'nhân viên'}`}
                                 title="Gán phạm vi chi nhánh, kho & hãng vận chuyển"
-                                className="w-8 h-8 rounded-lg inline-flex items-center justify-center border border-transparent text-indigo-600 hover:bg-indigo-50 hover:border-indigo-200 transition-colors cursor-pointer"
+                                popoverTarget={`staff-actions-${u.id}`}
+                                popoverTargetAction="hide"
+                                className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-(--bg-subtle) disabled:cursor-not-allowed disabled:text-(--text-muted)"
                               >
                                 <Building2 className="w-4 h-4 shrink-0" />
+                                Gán phạm vi
                               </button>
 
                               {normalizedStatus === 'ACTIVE' && (
                                 <button
                                   type="button"
                                   disabled={isCurrentActor || isSoleActiveOwner}
-                                  aria-label={`Tạm dừng ${u.full_name || u.email || u.id}`}
+                                  aria-label={`Tạm dừng ${u.full_name || u.email || 'nhân viên'}`}
                                   title={
                                     isCurrentActor
                                       ? 'Bạn không thể tự tạm dừng tài khoản của chính mình'
@@ -1511,14 +1556,13 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                                         : 'Tạm dừng tài khoản người dùng'
                                   }
                                   onClick={() => handleOpenSuspend(u)}
-                                  className={`w-8 h-8 rounded-lg inline-flex items-center justify-center border border-transparent text-amber-600 hover:bg-amber-50 hover:border-amber-200 transition-colors ${
-                                    isCurrentActor || isSoleActiveOwner
-                                      ? 'opacity-35 cursor-not-allowed hover:bg-transparent hover:border-transparent'
-                                      : 'cursor-pointer'
-                                  }`}
+                                  popoverTarget={`staff-actions-${u.id}`}
+                                  popoverTargetAction="hide"
+                                  className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-(--bg-subtle) disabled:cursor-not-allowed disabled:text-(--text-muted)"
                                   data-testid={`suspend-btn-${u.id}`}
                                 >
                                   <ShieldAlert className="w-4 h-4 shrink-0" />
+                                  Tạm dừng
                                 </button>
                               )}
 
@@ -1526,12 +1570,15 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                                 <button
                                   type="button"
                                   onClick={() => handleOpenActivate(u)}
-                                  aria-label={`Kích hoạt ${u.full_name || u.email || u.id}`}
-                                  className="w-8 h-8 rounded-lg inline-flex items-center justify-center border border-transparent text-emerald-600 hover:bg-emerald-50 hover:border-emerald-200 transition-colors cursor-pointer"
+                                  aria-label={`Kích hoạt ${u.full_name || u.email || 'nhân viên'}`}
+                                  popoverTarget={`staff-actions-${u.id}`}
+                                  popoverTargetAction="hide"
+                                  className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-(--bg-subtle) disabled:cursor-not-allowed disabled:text-(--text-muted)"
                                   title="Kích hoạt lại tài khoản người dùng"
                                   data-testid={`activate-btn-${u.id}`}
                                 >
                                   <RotateCcw className="w-4 h-4 shrink-0" />
+                                  Kích hoạt lại
                                 </button>
                               )}
 
@@ -1539,7 +1586,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                                 <button
                                   type="button"
                                   disabled={isCurrentActor || isSoleActiveOwner}
-                                  aria-label={`Vô hiệu hóa ${u.full_name || u.email || u.id}`}
+                                  aria-label={`Vô hiệu hóa ${u.full_name || u.email || 'nhân viên'}`}
                                   title={
                                     isCurrentActor
                                       ? 'Bạn không thể tự vô hiệu hóa tài khoản của chính mình'
@@ -1548,14 +1595,13 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                                         : 'Vô hiệu hóa vĩnh viễn tài khoản người dùng'
                                   }
                                   onClick={() => handleOpenDeactivate(u)}
-                                  className={`w-8 h-8 rounded-lg inline-flex items-center justify-center border border-transparent text-rose-600 hover:bg-rose-50 hover:border-rose-200 transition-colors ${
-                                    isCurrentActor || isSoleActiveOwner
-                                      ? 'opacity-35 cursor-not-allowed hover:bg-transparent hover:border-transparent'
-                                      : 'cursor-pointer'
-                                  }`}
+                                  popoverTarget={`staff-actions-${u.id}`}
+                                  popoverTargetAction="hide"
+                                  className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-(--bg-subtle) disabled:cursor-not-allowed disabled:text-(--text-muted)"
                                   data-testid={`deactivate-btn-${u.id}`}
                                 >
                                   <Trash2 className="w-4 h-4 shrink-0" />
+                                  Vô hiệu hóa
                                 </button>
                               )}
 
@@ -1563,7 +1609,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                                 <button
                                   type="button"
                                   disabled={!!mfaReset.locked}
-                                  aria-label={`Đặt lại MFA cho ${u.full_name || u.email || u.id}`}
+                                  aria-label={`Đặt lại MFA cho ${u.full_name || u.email || 'nhân viên'}`}
                                   title={
                                     mfaReset.locked
                                       ? 'Đặt lại MFA đã bị khóa trong phiên này'
@@ -1572,17 +1618,16 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                                   onClick={() =>
                                     mfaReset.open({
                                       id: u.id,
-                                      name: String(u.full_name || u.email || u.id),
+                                      name: String(u.full_name || u.email || 'Nhân viên'),
                                     })
                                   }
-                                  className={`w-8 h-8 rounded-lg inline-flex items-center justify-center border border-transparent text-slate-600 hover:bg-slate-100 hover:border-slate-200 transition-colors ${
-                                    mfaReset.locked
-                                      ? 'opacity-35 cursor-not-allowed'
-                                      : 'cursor-pointer'
-                                  }`}
+                                  popoverTarget={`staff-actions-${u.id}`}
+                                  popoverTargetAction="hide"
+                                  className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-(--bg-subtle) disabled:cursor-not-allowed disabled:text-(--text-muted)"
                                   data-testid={`mfa-reset-btn-${u.id}`}
                                 >
                                   <Key className="w-4 h-4 shrink-0" />
+                                  Đặt lại xác thực hai yếu tố
                                 </button>
                               )}
                             </div>
@@ -1593,16 +1638,17 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                   </tbody>
                 </table>
               </div>
-            </div>
-          )}
-
-          {!isFixtureMode && !isUsersForbidden && !serverUsersError && (
-            <UserListPager
-              query={usersList.query}
-              total={serverTotal}
-              busy={usersLoading}
-              onChange={usersList.setQuery}
-            />
+              {!isFixtureMode && (
+                <div className="px-4 pb-3">
+                  <UserListPager
+                    query={usersList.query}
+                    total={serverTotal}
+                    busy={usersLoading}
+                    onChange={usersList.setQuery}
+                  />
+                </div>
+              )}
+            </SectionCard>
           )}
         </div>
       )}
@@ -1615,295 +1661,230 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
           id="users-panel-invitations"
           aria-labelledby="users-tab-invitations"
         >
-          {isForbidden ? (
-            <div className="p-8 text-center bg-amber-50/60 border border-amber-200 rounded-2xl space-y-2 animate-in fade-in">
-              <ShieldAlert className="w-10 h-10 text-amber-600 mx-auto" />
-              <h4 className="font-bold text-sm text-slate-800">{INVITATIONS_FORBIDDEN_TEXT}</h4>
-              <p className="text-xs text-slate-600 max-w-md mx-auto">
-                Tài khoản của bạn ({user?.role || 'Người dùng'}) không có quyền Quản lý người dùng
-                và vai trò (Manage users/roles). Vui lòng liên hệ Chủ cửa hàng (OWNER) để được cấp
-                quyền.
-              </p>
-            </div>
+          {isUsersForbidden ? (
+            <UserListForbiddenPanel
+              heading={USERS_FORBIDDEN_TEXT}
+              saved={false}
+              correlationId={null}
+            />
           ) : (
             <>
-              {/* Error banner with retry */}
-              {invitationsError && (
-                <div className="p-3.5 bg-red-50 border border-red-200 text-red-700 rounded-xl flex items-center justify-between text-xs">
-                  <div className="flex items-center gap-2">
-                    <AlertCircle className="w-4 h-4 shrink-0" />
-                    <span>{invitationsError}</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => void fetchInvitations()}
-                      className="px-2.5 py-1 bg-red-100 hover:bg-red-200 text-red-800 rounded font-semibold transition"
-                    >
-                      {INVITATIONS_RETRY_LABEL}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setInvitationsError(null)}
-                      className="text-red-500 hover:text-red-700 font-bold ml-1"
-                    >
-                      <X className="size-4" aria-hidden="true" />
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* Filter and stats bar */}
-              <div className="modern-card p-4 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 bg-slate-50/60">
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-bold text-slate-700">Lọc theo trạng thái:</span>
-                  <div className="flex flex-wrap gap-1">
-                    {[
-                      { key: 'ALL', label: 'Tất cả' },
-                      { key: 'PENDING', label: 'Đang chờ' },
-                      { key: 'EXPIRED', label: 'Hết hạn' },
-                      { key: 'ACCEPTED', label: 'Đã chấp nhận' },
-                      { key: 'CANCELLED', label: 'Đã hủy' },
-                    ].map((f) => (
-                      <button
-                        key={f.key}
-                        type="button"
-                        onClick={() => setInvitationsStatusFilter(f.key)}
-                        className={`px-2.5 py-1 rounded-md text-xs font-semibold transition ${
-                          invitationsStatusFilter === f.key
-                            ? 'bg-blue-600 text-white shadow-sm'
-                            : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
-                        }`}
-                      >
-                        {f.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2">
+              <SectionCard
+                title="Lời mời nhân viên"
+                description="Theo dõi và quản lý lời mời vào cửa hàng."
+                actions={
                   <button
                     type="button"
-                    onClick={() => void fetchInvitations()}
+                    className="btn-secondary"
                     disabled={invitationsLoading}
+                    onClick={() => void fetchInvitations()}
                     aria-label="Làm mới danh sách lời mời"
-                    className="p-1.5 border border-slate-200 bg-white hover:bg-slate-50 rounded-lg text-slate-600 text-xs transition"
-                    title="Làm mới danh sách"
                   >
-                    <RefreshCw
-                      className={`w-3.5 h-3.5 ${invitationsLoading ? 'animate-spin' : ''}`}
-                    />
+                    <RefreshCw size={16} aria-hidden="true" />
+                    Làm mới
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setIsInviteOpen(true)}
-                    disabled={!!limitMsg}
-                    className="btn-primary text-xs"
-                  >
-                    <UserPlus className="w-3.5 h-3.5" />
-                    <span>+ Gửi Lời Mời Mới</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Table / List: dismissible retry alert only on error with zero rows; keep last successful rows on refresh failure */}
-              {!(invitationsError && invitations.length === 0) && (
-                <div className="modern-card overflow-hidden">
-                  {invitationsLoading ? (
-                    <div className="p-6 space-y-3 animate-pulse">
-                      <div className="h-4 bg-slate-200 rounded w-1/4" />
-                      <div className="h-10 bg-slate-100 rounded" />
-                      <div className="h-10 bg-slate-100 rounded" />
-                      <div className="h-10 bg-slate-100 rounded" />
-                    </div>
-                  ) : invitations.length === 0 ? (
-                    <div className="text-center py-12 px-4">
-                      <Mail className="w-12 h-12 text-slate-300 mx-auto mb-3" />
-                      <h4 className="font-bold text-sm text-slate-700">
-                        {INVITATIONS_EMPTY_STATE_TEXT}
-                      </h4>
-                      <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
-                        Hiện không có lời mời nào trong mục này. Bạn có thể nhấn &quot;Gửi Lời Mời
-                        Mới&quot; để mời thêm nhân sự vào cửa hàng.
-                      </p>
+                }
+                flush
+              >
+                <div
+                  role="group"
+                  aria-label="Lọc lời mời theo trạng thái"
+                  className="flex gap-1 overflow-x-auto border-b border-(--border-subtle) px-4"
+                >
+                  {[{ value: 'ALL', label: 'Tất cả' }, ...INVITATION_STATUSES].map(
+                    ({ value, label }) => (
                       <button
+                        key={value}
                         type="button"
-                        onClick={() => setIsInviteOpen(true)}
-                        disabled={!!limitMsg}
-                        className="btn-primary text-xs mt-4 inline-flex items-center gap-1.5"
+                        aria-pressed={invitationsStatusFilter === value}
+                        onClick={() => setInvitationsStatusFilter(value)}
+                        className="shrink-0 border-b-2 border-transparent px-2 py-2 text-sm text-(--text-secondary) aria-pressed:border-(--primary) aria-pressed:text-(--surface-brand-text)"
                       >
-                        <UserPlus className="w-3.5 h-3.5" /> Gửi Lời Mời Mới
+                        {label}
+                        {value === 'PENDING' && pendingInviteCount !== null && (
+                          <span className="ml-1 rounded-full bg-(--bg-subtle) px-1.5 text-xs tabular-nums">
+                            {pendingInviteCount}
+                          </span>
+                        )}
                       </button>
-                    </div>
-                  ) : (
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-left border-collapse text-xs">
-                        <thead>
-                          <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold uppercase tracking-wider text-[10px]">
-                            <th className="py-3 px-4">Người Nhận</th>
-                            <th className="py-3 px-4">Vai Trò Chỉ Định</th>
-                            <th className="py-3 px-4">Phạm Vi Chi Nhánh / Kho</th>
-                            <th className="py-3 px-4">Trạng Thái</th>
-                            <th className="py-3 px-4">Thời Gian Hết Hạn</th>
-                            <th className="py-3 px-4 text-right">Thao Tác</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100">
-                          {invitations.map((inv) => {
-                            const isExpired = inv.status === 'EXPIRED';
-                            const isPending = inv.status === 'PENDING';
-                            const isAccepted = inv.status === 'ACCEPTED';
-                            const isCancelled = inv.status === 'CANCELLED';
-                            const isLoadingAction = actionLoadingId === inv.id;
-
-                            return (
-                              <tr key={inv.id} className="hover:bg-slate-50/80 transition">
-                                <td className="py-3 px-4">
-                                  <div className="font-bold text-slate-900 flex items-center gap-1.5">
-                                    {inv.email ? (
-                                      <>
-                                        <Mail className="w-3.5 h-3.5 text-blue-500 shrink-0" />
-                                        <span>{inv.email}</span>
-                                      </>
-                                    ) : (
-                                      <>
-                                        <Phone className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                                        <span>{inv.phone}</span>
-                                      </>
-                                    )}
-                                  </div>
-                                  <div className="text-[11px] text-slate-600 mt-0.5">
-                                    Tạo ngày: {new Date(inv.created_at).toLocaleDateString('vi-VN')}
-                                  </div>
-                                </td>
-
-                                <td className="py-3 px-4">
-                                  <span className="inline-block px-2 py-0.5 rounded text-[11px] font-bold bg-slate-100 text-slate-700">
-                                    {inv.role === 'OWNER' && 'Chủ Cửa Hàng'}
-                                    {inv.role === 'OPS_CSKH' && 'CSKH / Vận Hành'}
-                                    {inv.role === 'WAREHOUSE' && 'Thủ Kho'}
-                                    {inv.role === 'ACCOUNTANT' && 'Kế Toán'}
-                                  </span>
-                                </td>
-
-                                <td className="py-3 px-4">
-                                  <div className="space-y-1">
-                                    <div className="flex flex-wrap gap-1">
-                                      {inv.store_scopes?.length > 0 ? (
-                                        inv.store_scopes.map((sc: string) => (
-                                          <span
-                                            key={sc}
-                                            className="text-[10px] bg-blue-50 text-blue-700 px-1.5 py-0.2 rounded font-medium"
-                                          >
-                                            {sc}
-                                          </span>
-                                        ))
-                                      ) : (
-                                        <span className="text-[10px] text-slate-600">
-                                          không gán phạm vi
-                                        </span>
-                                      )}
-                                    </div>
-                                    <div className="flex flex-wrap gap-1">
-                                      {inv.warehouse_scopes?.length > 0 &&
-                                        inv.warehouse_scopes.map((wh: string) => (
-                                          <span
-                                            key={wh}
-                                            className="text-[10px] bg-indigo-50 text-indigo-700 px-1.5 py-0.2 rounded font-medium"
-                                          >
-                                            {wh}
-                                          </span>
-                                        ))}
-                                    </div>
-                                  </div>
-                                </td>
-
-                                <td className="py-3 px-4">
-                                  {isPending && (
-                                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">
-                                      <Clock className="w-3 h-3" /> Đang chờ xử lý
-                                    </span>
-                                  )}
-                                  {isAccepted && (
-                                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                                      <Check className="w-3 h-3" /> Đã chấp nhận
-                                    </span>
-                                  )}
-                                  {isExpired && (
-                                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-red-50 text-red-700 border border-red-200">
-                                      <AlertCircle className="w-3 h-3" /> Đã hết hạn
-                                    </span>
-                                  )}
-                                  {isCancelled && (
-                                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600 border border-slate-200">
-                                      Đã hủy
-                                    </span>
-                                  )}
-                                </td>
-
-                                <td className="py-3 px-4 text-slate-600">
-                                  <div>{new Date(inv.expires_at).toLocaleDateString('vi-VN')}</div>
-                                  <div className="text-[10px] text-slate-600">
-                                    {new Date(inv.expires_at).toLocaleTimeString('vi-VN')}
-                                  </div>
-                                </td>
-
-                                <td className="py-3 px-4 text-right">
-                                  <div className="flex items-center justify-end gap-1.5">
-                                    {/* Recovery: Resend button for unconsumed PENDING and EXPIRED (Finding 5) */}
-                                    {isInvitationResendable(inv.status, inv.consumed_at) && (
-                                      <button
-                                        type="button"
-                                        onClick={() => void handleResendInvite(inv.id)}
-                                        disabled={isLoadingAction}
-                                        className="px-2.5 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded font-semibold text-xs flex items-center gap-1 transition"
-                                      >
-                                        {isLoadingAction ? (
-                                          <Loader2 className="w-3 h-3 animate-spin" />
-                                        ) : (
-                                          <RefreshCw className="w-3 h-3" />
-                                        )}
-                                        <span>Gửi lại</span>
-                                      </button>
-                                    )}
-
-                                    {/* Cancel button for PENDING */}
-                                    {isPending && (
-                                      <button
-                                        type="button"
-                                        onClick={() => setCancelInviteId(inv.id)}
-                                        disabled={isLoadingAction}
-                                        className="px-2.5 py-1 bg-slate-100 hover:bg-red-50 hover:text-red-700 hover:border-red-200 text-slate-600 border border-slate-200 rounded font-semibold text-xs flex items-center gap-1 transition"
-                                      >
-                                        {isLoadingAction ? (
-                                          <Loader2 className="w-3 h-3 animate-spin" />
-                                        ) : (
-                                          <span>Hủy lời mời</span>
-                                        )}
-                                      </button>
-                                    )}
-
-                                    {isAccepted && (
-                                      <span className="text-[11px] text-slate-400 italic">
-                                        Đã kích hoạt
-                                      </span>
-                                    )}
-                                    {isCancelled && (
-                                      <span className="text-[11px] text-slate-400 italic">
-                                        Đã hủy bỏ
-                                      </span>
-                                    )}
-                                  </div>
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
+                    )
                   )}
                 </div>
-              )}
+                {invitationsError && (
+                  <div role="alert">
+                    <EmptyState
+                      variant="plain"
+                      icon={AlertCircle}
+                      title="Không thể hoàn tất thao tác"
+                      description={invitationsError}
+                      action={
+                        <button
+                          type="button"
+                          className="btn-secondary"
+                          onClick={() => void fetchInvitations()}
+                        >
+                          {INVITATIONS_RETRY_LABEL}
+                        </button>
+                      }
+                    >
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => setInvitationsError(null)}
+                      >
+                        Đóng thông báo
+                      </button>
+                    </EmptyState>
+                  </div>
+                )}
+                {invitationsLoading ? (
+                  <div role="status" className="space-y-3 p-4">
+                    <span>Đang tải lời mời…</span>
+                    <div className="h-12 animate-pulse rounded bg-(--bg-subtle)" />
+                  </div>
+                ) : invitations.length > 0 ? (
+                  <table className="w-full text-left text-sm max-lg:block max-lg:[&_tbody]:block max-lg:[&_tr]:block max-lg:[&_td]:block max-lg:[&_td]:border-0! max-lg:[&_td]:px-4 max-lg:[&_td]:py-1">
+                    <thead className="bg-(--bg-subtle) text-xs text-(--text-secondary) max-lg:sr-only">
+                      <tr>
+                        {[
+                          'Người nhận',
+                          'Vai trò',
+                          'Phạm vi',
+                          'Trạng thái',
+                          'Hết hạn',
+                          'Thao tác',
+                        ].map((label) => (
+                          <th scope="col" key={label} className="px-3 py-3">
+                            {label}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {invitations.map((inv) => {
+                        const status = INVITATION_STATUSES.find(
+                          (option) => option.value === inv.status
+                        );
+                        const pending = inv.status === 'PENDING';
+                        const resend = isInvitationResendable(inv.status, inv.consumed_at);
+                        const actionsId = 'invitation-actions-' + inv.id;
+                        return (
+                          <tr
+                            key={inv.id}
+                            className="border-b border-(--border-subtle) max-lg:py-3"
+                          >
+                            <td className="wrap-anywhere px-3 py-3">
+                              <strong>{inv.email || inv.phone}</strong>
+                              <div className="text-xs text-(--text-secondary)">
+                                Ngày tạo {USER_COLUMN_DATE.format(new Date(inv.created_at))}
+                              </div>
+                            </td>
+                            <td className="px-3 py-3">{userRoleLabel(inv.role)}</td>
+                            <td className="px-3 py-3">
+                              <div>Chi nhánh · {scopeSummary(inv.store_scopes, 'chi nhánh')}</div>
+                              <div>Kho · {scopeSummary(inv.warehouse_scopes, 'kho')}</div>
+                            </td>
+                            <td className="px-3 py-3">
+                              {status ? (
+                                <StatusBadge label={status.label} tone={status.tone} />
+                              ) : (
+                                <code className="text-xs text-(--text-secondary)">
+                                  {inv.status}
+                                </code>
+                              )}
+                            </td>
+                            <td className="px-3 py-3 tabular-nums">
+                              <span className="lg:sr-only">Hết hạn </span>
+                              {USER_COLUMN_DATE.format(new Date(inv.expires_at))}
+                              <div className="text-xs text-(--text-secondary)">
+                                {new Date(inv.expires_at).toLocaleTimeString('vi-VN', {
+                                  timeZone: 'Asia/Ho_Chi_Minh',
+                                })}
+                              </div>
+                            </td>
+                            <td className="px-3 py-3">
+                              {(resend || pending) && (
+                                <>
+                                  <button
+                                    type="button"
+                                    className="btn-secondary"
+                                    disabled={actionLoadingId === inv.id}
+                                    popoverTarget={actionsId}
+                                    aria-label={'Thao tác với lời mời ' + (inv.email || inv.phone)}
+                                  >
+                                    <Ellipsis size={16} aria-hidden="true" />
+                                  </button>
+                                  <div
+                                    popover="auto"
+                                    id={actionsId}
+                                    className="fixed inset-0 m-auto w-56 rounded-xl border border-(--border-subtle) bg-(--bg-card) p-2 shadow-lg"
+                                  >
+                                    {resend && (
+                                      <button
+                                        type="button"
+                                        className="block w-full rounded-md p-2 text-left hover:bg-(--bg-subtle)"
+                                        popoverTarget={actionsId}
+                                        popoverTargetAction="hide"
+                                        onClick={() => void handleResendInvite(inv.id)}
+                                      >
+                                        Gửi lại
+                                      </button>
+                                    )}
+                                    {pending && (
+                                      <button
+                                        type="button"
+                                        className="block w-full rounded-md p-2 text-left text-(--status-risk-text) hover:bg-(--bg-subtle)"
+                                        popoverTarget={actionsId}
+                                        popoverTargetAction="hide"
+                                        onClick={() => setCancelInviteId(inv.id)}
+                                      >
+                                        Hủy lời mời
+                                      </button>
+                                    )}
+                                  </div>
+                                </>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                ) : (
+                  !invitationsError && (
+                    <EmptyState
+                      variant="plain"
+                      icon={Mail}
+                      title={
+                        invitationsStatusFilter === 'PENDING'
+                          ? INVITATIONS_EMPTY_STATE_TEXT
+                          : 'Chưa có lời mời trong danh sách này'
+                      }
+                      description="Mời nhân viên vào cửa hàng hoặc chọn trạng thái khác để xem lời mời đã gửi."
+                      action={
+                        invitationsStatusFilter !== 'ALL' ? (
+                          <button
+                            type="button"
+                            className="btn-secondary"
+                            onClick={() => setInvitationsStatusFilter('ALL')}
+                          >
+                            Xóa lọc
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn-secondary"
+                            disabled={!!limitMsg}
+                            onClick={() => setIsInviteOpen(true)}
+                          >
+                            Mời nhân viên
+                          </button>
+                        )
+                      }
+                    />
+                  )
+                )}
+              </SectionCard>
             </>
           )}
         </div>
@@ -1918,14 +1899,14 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
           <div className="bg-white rounded-2xl border border-slate-200 max-w-lg max-h-full overflow-y-auto w-full p-6 space-y-4 shadow-2xl text-xs animate-in zoom-in-95">
             <div className="flex justify-between items-center pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
+                <div className="w-9 h-9 rounded-xl bg-(--status-info-bg) text-(--status-info-text) flex items-center justify-center">
                   <Sliders className="w-5 h-5" />
                 </div>
                 <div>
                   <h3 className="font-bold text-sm text-slate-900">
-                    Phân Quyền & Gán Phạm Vi Cho Nhân Viên
+                    Phân quyền và gán phạm vi cho nhân viên
                   </h3>
-                  <p className="text-[11px] text-slate-500 font-mono">
+                  <p className="text-xs text-slate-500 font-mono">
                     {editingUser.full_name} ({editingUser.email || editingUser.phone})
                   </p>
                 </div>
@@ -1954,7 +1935,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
             <form onSubmit={handleSaveUserPermissions} className="space-y-4">
               <div>
                 <label htmlFor="staff-edit-name" className="font-bold text-slate-700 block mb-1">
-                  Họ và Tên Nhân Viên <span className="text-rose-500">*</span>:
+                  Họ tên nhân viên <span className="text-rose-500">*</span>:
                 </label>
                 <input
                   type="text"
@@ -1986,7 +1967,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                       className="modern-input w-full text-xs font-semibold bg-slate-50 text-slate-600"
                       data-testid="edit-role-readonly"
                     />
-                    <p className="mt-1 text-[11px] text-slate-500">
+                    <p className="mt-1 text-xs text-slate-500">
                       Vai trò này không đổi được tại đây. Lưu hộp thoại chỉ cập nhật họ tên và phạm
                       vi; vai trò được giữ nguyên.
                     </p>
@@ -2072,7 +2053,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
               {/* 3. Carrier Account Scopes */}
               <div>
                 <label className="font-bold text-slate-700 block mb-1.5">
-                  Phạm Vi Tài Khoản Vận Chuyển (Carrier Accounts):
+                  Phạm vi tài khoản vận chuyển
                 </label>
                 <div className="space-y-2 p-3 bg-slate-50 rounded-xl border border-slate-200">
                   <label className="flex items-center gap-2 cursor-pointer font-bold text-slate-900 pb-1.5 border-b border-slate-200">
@@ -2087,9 +2068,9 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                           setEditCarrierScopes([]);
                         }
                       }}
-                      className="rounded text-blue-600"
+                      className="rounded text-(--status-info-text)"
                     />
-                    <span>Tất Cả Tài Khoản Vận Chuyển (*)</span>
+                    <span>Tất cả tài khoản vận chuyển</span>
                   </label>
 
                   {!editCarrierScopes.includes('*') && (
@@ -2109,8 +2090,8 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                         }}
                         className="modern-input w-full text-xs font-mono"
                       />
-                      <span className="text-[10px] text-slate-400 block">
-                        Nhập mã tài khoản vận chuyển (ví dụ: c0000000-0000-0000-0000-000000000001)
+                      <span className="text-xs text-slate-400 block">
+                        Phân cách các mã bằng dấu phẩy.
                       </span>
                     </div>
                   )}
@@ -2146,7 +2127,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                     <strong id="owner-removal-title" className="block text-xs font-bold">
                       {notice.title}
                     </strong>
-                    <p id="owner-removal-body" className="text-[11px] leading-relaxed">
+                    <p id="owner-removal-body" className="text-xs leading-relaxed">
                       {notice.body}
                     </p>
                     <div className="flex flex-wrap justify-end gap-2">
@@ -2193,7 +2174,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                   {(mutationLoading || scopeSaveLoading) && (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
                   )}
-                  <span>Lưu Phân Quyền &amp; Phạm Vi</span>
+                  <span>Lưu vai trò và phạm vi</span>
                 </button>
               </div>
             </form>
@@ -2222,9 +2203,9 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                 </div>
                 <div>
                   <h3 id="suspend-user-title" className="font-bold text-sm text-slate-900">
-                    Tạm Dừng Người Dùng
+                    Tạm dừng người dùng
                   </h3>
-                  <p className="text-[11px] text-slate-500 font-mono">
+                  <p className="text-xs text-slate-500 font-mono">
                     {suspendingUser.full_name} ({suspendingUser.email || suspendingUser.phone})
                   </p>
                 </div>
@@ -2256,7 +2237,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
 
             <div>
               <label className="font-bold text-slate-700 block mb-1">
-                Lý Do Tạm Dừng <span className="text-rose-500">*</span>:
+                Lý do tạm dừng <span className="text-rose-500">*</span>:
               </label>
               <textarea
                 value={suspensionReason}
@@ -2281,11 +2262,11 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                 type="button"
                 onClick={() => void handleConfirmSuspend()}
                 disabled={mutationLoading}
-                className="btn-primary text-xs bg-amber-600 hover:bg-amber-700 text-white flex items-center gap-1.5"
+                className="btn-danger text-sm flex items-center gap-1.5"
                 data-testid="confirm-suspend-btn"
               >
                 {mutationLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                <span>Xác Nhận Tạm Dừng</span>
+                <span>Tạm dừng tài khoản</span>
               </button>
             </div>
           </div>
@@ -2313,9 +2294,9 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                 </div>
                 <div>
                   <h3 id="activate-user-title" className="font-bold text-sm text-slate-900">
-                    Kích Hoạt Lại Người Dùng
+                    Kích hoạt lại người dùng
                   </h3>
-                  <p className="text-[11px] text-slate-500 font-mono">
+                  <p className="text-xs text-slate-500 font-mono">
                     {activatingUser.full_name} ({activatingUser.email || activatingUser.phone})
                   </p>
                 </div>
@@ -2348,11 +2329,11 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                 type="button"
                 onClick={() => void handleConfirmActivate()}
                 disabled={mutationLoading}
-                className="btn-primary text-xs bg-emerald-600 hover:bg-emerald-700 text-white flex items-center gap-1.5"
+                className="btn-primary text-sm flex items-center gap-1.5"
                 data-testid="confirm-activate-btn"
               >
                 {mutationLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                <span>Xác Nhận Kích Hoạt</span>
+                <span>Kích hoạt tài khoản</span>
               </button>
             </div>
           </div>
@@ -2414,9 +2395,9 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                 </div>
                 <div>
                   <h3 id="deactivate-user-title" className="font-bold text-sm text-slate-900">
-                    Vô Hiệu Hóa Vĩnh Viễn Tài Khoản
+                    Vô hiệu hóa tài khoản
                   </h3>
-                  <p className="text-[11px] text-slate-500 font-mono">
+                  <p className="text-xs text-slate-500 font-mono">
                     {deactivatingUser.full_name} ({deactivatingUser.email || deactivatingUser.phone}
                     )
                   </p>
@@ -2432,16 +2413,16 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
             </div>
 
             <div className="p-3 bg-amber-50 border border-amber-200 text-amber-900 rounded-xl space-y-1">
-              <strong className="block text-[11px] font-bold">Lưu ý quan trọng:</strong>
-              <p className="text-[11px] leading-relaxed">
-                Tài khoản sẽ được chuyển sang trạng thái <strong>Vô hiệu hóa (DISABLED)</strong>.
-                Toàn bộ các phiên làm việc sẽ bị thu hồi và tài khoản sẽ không thể đăng nhập lại.
+              <strong className="block text-xs font-bold">Lưu ý quan trọng:</strong>
+              <p className="text-xs leading-relaxed">
+                Tài khoản sẽ được chuyển sang trạng thái <strong>Vô hiệu hóa</strong>. Toàn bộ các
+                phiên làm việc sẽ bị thu hồi và tài khoản sẽ không thể đăng nhập lại.
               </p>
             </div>
 
             <div>
               <label className="font-bold text-slate-700 block mb-1">
-                Lý Do Vô Hiệu Hóa (tùy chọn):
+                Lý do vô hiệu hóa (tùy chọn):
               </label>
               <textarea
                 value={deactivationReason}
@@ -2466,11 +2447,11 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                 type="button"
                 onClick={() => void handleConfirmDeactivate()}
                 disabled={mutationLoading}
-                className="btn-primary text-xs bg-rose-600 hover:bg-rose-700 text-white flex items-center gap-1.5"
+                className="btn-danger text-sm flex items-center gap-1.5"
                 data-testid="confirm-deactivate-btn"
               >
                 {mutationLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                <span>Xác Nhận Vô Hiệu Hóa</span>
+                <span>Vô hiệu hóa tài khoản</span>
               </button>
             </div>
           </div>

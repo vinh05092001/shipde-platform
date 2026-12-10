@@ -3,11 +3,17 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  CorrelationId,
-  ErrorPanel,
-  ForbiddenPanel,
-  LoadingPanel,
-} from '@/components/notifications/StatePanels';
+  ArrowLeft,
+  FilePenLine,
+  FileQuestion,
+  FileText,
+  RefreshCw,
+  ShieldAlert,
+} from 'lucide-react';
+import { CorrelationId, LoadingPanel } from '@/components/notifications/StatePanels';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { SectionCard } from '@/components/ui/SectionCard';
+import { StatusBadge } from '@/components/ui/StatusBadge';
 import { formatDate, formatTimestamp } from '@/features/claim-policies/labels';
 import { isUuid } from '@/features/cod-ledger/cod-ledger-api';
 import { type SessionInvalid, SessionScreen } from '@/features/cod-ledger/SessionScreen';
@@ -97,175 +103,195 @@ function RateContractDocumentDetailContent({
   }, [validId]);
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-4 text-sm">
-          <Link
-            href="/reconciliation/rates/documents"
-            className="font-medium text-sky-700 underline hover:text-sky-900"
-          >
-            ← Danh sách tài liệu hợp đồng cước
-          </Link>
-          <Link
-            href="/reconciliation/rates/versions/new"
-            className="font-medium text-sky-700 underline hover:text-sky-900"
-          >
-            Soạn phiên bản biểu giá từ hợp đồng →
-          </Link>
-        </div>
-        {validId ? (
+    <div className="grid min-w-0 gap-4">
+      <nav
+        aria-label="Thao tác tài liệu hợp đồng"
+        className="flex min-w-0 flex-wrap items-center gap-2"
+      >
+        <Link href="/reconciliation/rates/documents" className="btn-secondary">
+          <ArrowLeft size={16} aria-hidden="true" /> Danh sách tài liệu hợp đồng cước
+        </Link>
+        {validId && (
           <button
             type="button"
             onClick={handleReload}
             disabled={view.kind === 'loading'}
-            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50"
+            className="btn-secondary"
           >
-            Tải lại
+            <RefreshCw size={16} aria-hidden="true" /> Tải lại
           </button>
-        ) : null}
-      </div>
+        )}
+        <Link href="/reconciliation/rates/versions/new" className="btn-primary sm:ms-auto">
+          <FilePenLine size={16} aria-hidden="true" /> Soạn phiên bản biểu giá từ hợp đồng
+        </Link>
+      </nav>
 
-      {view.kind === 'invalid-id' ? (
-        <section
-          role="alert"
-          data-testid="rate-contract-invalid-id"
-          className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950"
-        >
-          <h2 className="font-semibold">Mã tài liệu hợp đồng không hợp lệ</h2>
-          <p className="mt-1">Mã tài liệu phải là UUID gồm 36 ký tự hợp lệ.</p>
-        </section>
-      ) : null}
+      {view.kind === 'invalid-id' && (
+        <div role="alert" data-testid="rate-contract-invalid-id">
+          <EmptyState
+            icon={FileQuestion}
+            title="Mã tài liệu hợp đồng không hợp lệ"
+            description="Hãy mở lại tài liệu từ danh sách hợp đồng cước."
+          />
+        </div>
+      )}
 
-      {view.kind === 'loading' ? (
+      {view.kind === 'loading' && (
         <LoadingPanel label="Đang tải chi tiết tài liệu hợp đồng cước..." />
-      ) : null}
+      )}
 
-      {view.kind === 'forbidden' ? (
-        <ForbiddenPanel
-          message="Bạn không có quyền xem tài liệu hợp đồng cước vận chuyển."
-          correlationId={view.correlationId}
-          links={FORBIDDEN_LINKS}
-        />
-      ) : null}
-
-      {view.kind === 'not-found' ? (
-        <section
-          role="alert"
-          data-testid="rate-contract-not-found"
-          className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950"
-        >
-          <h2 className="text-base font-semibold">Không tìm thấy tài liệu hợp đồng</h2>
-          <p>
-            Tài liệu không tồn tại, không thuộc cửa hàng hiện tại hoặc nằm ngoài phạm vi tài khoản
-            hãng vận chuyển bạn được cấp quyền.
-          </p>
-          <CorrelationId value={view.correlationId} />
-        </section>
-      ) : null}
-
-      {view.kind === 'error' ? (
-        <ErrorPanel
-          title="Không tải được chi tiết tài liệu hợp đồng"
-          error={{ message: view.message, correlationId: view.correlationId }}
-          onRetry={handleReload}
-        />
-      ) : null}
-
-      {view.kind === 'ready' ? (
-        <section
-          aria-labelledby="rate-contract-detail-heading"
-          data-testid="rate-contract-detail-card"
-          className="space-y-5 rounded-xl border border-slate-200 bg-white p-5 shadow-xs"
-        >
-          <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200 pb-4">
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h2
-                  id="rate-contract-detail-heading"
-                  className="text-lg font-semibold text-slate-900"
-                >
-                  {view.document.title}
-                </h2>
-                <span className="badge-warn rounded px-2 py-0.5 text-xs">
-                  Bản nháp ({view.document.status})
-                </span>
+      {view.kind === 'forbidden' && (
+        <div role="alert" data-testid="state-forbidden">
+          <EmptyState
+            kind="forbidden"
+            title="Bạn chưa có quyền xem tài liệu này"
+            description="Bạn không có quyền xem tài liệu hợp đồng cước vận chuyển."
+            action={
+              <div className="flex flex-wrap justify-center gap-2">
+                {FORBIDDEN_LINKS.map((link) => (
+                  <Link key={link.href} href={link.href} className="btn-secondary">
+                    {link.label}
+                  </Link>
+                ))}
               </div>
-              <p className="mt-1 font-mono text-xs text-slate-600">
-                Phiên bản: {view.document.version} · ID: {view.document.id}
-              </p>
-            </div>
-            <CorrelationId value={view.correlationId} />
-          </div>
+            }
+          >
+            <CorrelationId disclosure value={view.correlationId} />
+          </EmptyState>
+        </div>
+      )}
 
-          <dl className="grid gap-4 sm:grid-cols-3">
-            <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
-              <dt className="text-xs font-medium text-slate-500">Tài khoản hãng vận chuyển</dt>
-              <dd className="mt-1 break-all font-mono text-xs font-semibold text-slate-900">
-                {view.document.carrier_account_id}
-              </dd>
-            </div>
+      {view.kind === 'not-found' && (
+        <div role="alert" data-testid="rate-contract-not-found">
+          <EmptyState
+            icon={FileQuestion}
+            title="Không tìm thấy tài liệu hợp đồng"
+            description="Tài liệu không tồn tại, không thuộc cửa hàng hiện tại hoặc nằm ngoài phạm vi tài khoản hãng vận chuyển bạn được cấp quyền."
+          >
+            <CorrelationId disclosure value={view.correlationId} />
+          </EmptyState>
+        </div>
+      )}
 
-            <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
-              <dt className="text-xs font-medium text-slate-500">Hiệu lực hợp đồng (bao gồm)</dt>
-              <dd className="mt-1 font-mono text-sm font-semibold text-slate-900">
-                {formatDate(view.document.effective_from)} –{' '}
-                {view.document.effective_to
-                  ? formatDate(view.document.effective_to)
-                  : 'Không giới hạn'}
-              </dd>
-            </div>
+      {view.kind === 'error' && (
+        <EmptyState
+          kind="error"
+          testId="state-error"
+          title="Không tải được chi tiết tài liệu hợp đồng"
+          description={view.message}
+          action={
+            <button type="button" className="btn-secondary" onClick={handleReload}>
+              <RefreshCw size={16} aria-hidden="true" /> Thử lại
+            </button>
+          }
+        >
+          <CorrelationId disclosure value={view.correlationId} />
+        </EmptyState>
+      )}
 
-            <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
-              <dt className="text-xs font-medium text-slate-500">Người tải lên & thời điểm</dt>
-              <dd className="mt-1 break-all font-mono text-xs text-slate-900">
-                {view.document.uploaded_by}
-              </dd>
-              <dd className="text-xs text-slate-600">
-                {formatTimestamp(view.document.created_at)}
-              </dd>
-            </div>
-          </dl>
+      {view.kind === 'ready' && (
+        <div className="grid min-w-0 gap-4">
+          <SectionCard
+            title={view.document.title}
+            icon={FileText}
+            testId="rate-contract-detail-card"
+            className="wrap-anywhere"
+            actions={<StatusBadge tone="warn" label="Bản nháp" />}
+          >
+            <dl className="grid min-w-0 gap-4 sm:grid-cols-3">
+              <div className="min-w-0">
+                <dt className="text-meta text-(--text-secondary)">Phiên bản</dt>
+                <dd
+                  className="mt-1 truncate font-semibold tabular-nums"
+                  title={view.document.version}
+                >
+                  {view.document.version}
+                </dd>
+              </div>
+              <div className="min-w-0">
+                <dt className="text-meta text-(--text-secondary)">Hiệu lực hợp đồng (bao gồm)</dt>
+                <dd className="mt-1 font-semibold tabular-nums">
+                  {formatDate(view.document.effective_from)} –{' '}
+                  {view.document.effective_to
+                    ? formatDate(view.document.effective_to)
+                    : 'Không giới hạn'}
+                </dd>
+              </div>
+              <div className="min-w-0">
+                <dt className="text-meta text-(--text-secondary)">Thời điểm tải lên</dt>
+                <dd className="mt-1 font-semibold tabular-nums">
+                  {formatTimestamp(view.document.created_at)}
+                </dd>
+              </div>
+            </dl>
+            <details className="mt-4 border-t border-(--border-subtle) pt-3 text-meta text-(--text-secondary)">
+              <summary className="cursor-pointer font-medium">Chi tiết kỹ thuật</summary>
+              <dl className="mt-2 grid min-w-0 gap-2 sm:grid-cols-3">
+                <div className="min-w-0">
+                  <dt>Mã tài liệu</dt>
+                  <dd className="break-all font-mono">{view.document.id}</dd>
+                </div>
+                <div className="min-w-0">
+                  <dt>Mã tài khoản hãng vận chuyển</dt>
+                  <dd className="break-all font-mono">{view.document.carrier_account_id}</dd>
+                </div>
+                <div className="min-w-0">
+                  <dt>Mã người tải lên</dt>
+                  <dd className="break-all font-mono">{view.document.uploaded_by}</dd>
+                </div>
+              </dl>
+              <div className="mt-2">
+                <CorrelationId value={view.correlationId} />
+              </div>
+            </details>
+          </SectionCard>
 
-          <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-sm font-semibold text-slate-900">Thông tin tệp PDF gốc</h3>
-              <span
-                data-testid="rate-contract-scan-status"
-                className="badge-ok rounded px-2 py-0.5 text-xs"
-              >
-                {view.document.file.scan_status}
-              </span>
-            </div>
-            <dl className="grid gap-3 text-xs sm:grid-cols-2">
-              <div>
-                <dt className="font-medium text-slate-500">Tên tệp</dt>
-                <dd className="mt-0.5 break-all font-mono text-slate-900">
+          <SectionCard
+            title="Tệp hợp đồng gốc"
+            icon={FileText}
+            actions={
+              <StatusBadge
+                tone="info"
+                label="Đã qua kiểm tra sơ bộ"
+                testId="rate-contract-scan-status"
+              />
+            }
+          >
+            <dl className="grid min-w-0 gap-4 sm:grid-cols-2">
+              <div className="min-w-0">
+                <dt className="text-meta text-(--text-secondary)">Tên tệp</dt>
+                <dd className="mt-1 truncate font-medium" title={view.document.file.file_name}>
                   {view.document.file.file_name}
                 </dd>
               </div>
               <div>
-                <dt className="font-medium text-slate-500">Định dạng & dung lượng</dt>
-                <dd className="mt-0.5 font-mono text-slate-900">
-                  {view.document.file.mime_type} · {formatBytes(view.document.file.size_bytes)}
+                <dt className="text-meta text-(--text-secondary)">Định dạng và dung lượng</dt>
+                <dd className="mt-1 font-medium tabular-nums">
+                  PDF · {formatBytes(view.document.file.size_bytes)}
                 </dd>
               </div>
-              <div className="sm:col-span-2">
-                <dt className="font-medium text-slate-500">Mã kiểm tra toàn vẹn (SHA-256)</dt>
+              <div className="min-w-0 sm:col-span-2">
+                <dt className="text-meta text-(--text-secondary)">
+                  Mã kiểm tra toàn vẹn (SHA-256)
+                </dt>
                 <dd
                   data-testid="rate-contract-checksum"
-                  className="mt-0.5 break-all font-mono text-slate-900"
+                  className="mt-1 break-all font-mono text-sm text-(--text-primary)"
                 >
                   {view.document.file.checksum_sha256}
                 </dd>
               </div>
             </dl>
-            <p className="text-xs text-slate-600">
-              Tệp gốc được lưu riêng tư trong kho đối tượng của cửa hàng (không lộ đường dẫn lưu
-              trữ). Tải xuống trực tiếp chỉ mở sau khi hoàn tất quét chống mã độc tin cậy (D5).
-            </p>
-          </div>
-        </section>
-      ) : null}
+            <div className="mt-4 flex items-start gap-2 rounded-lg border border-(--status-warn-border) bg-(--status-warn-bg) p-3 text-sm text-(--status-warn-text)">
+              <ShieldAlert size={16} aria-hidden="true" className="mt-0.5 shrink-0" />
+              <p>
+                Tệp gốc được lưu riêng tư và chưa thể tải xuống. Chỉ có thể tải sau khi tệp vượt qua
+                bước quét mã độc đáng tin cậy.
+              </p>
+            </div>
+          </SectionCard>
+        </div>
+      )}
     </div>
   );
 }
@@ -274,7 +300,9 @@ export function RateContractDocumentDetailPanel({ documentId }: { documentId: st
   return (
     <SessionScreen
       title="Chi tiết tài liệu hợp đồng cước"
-      intro="Xem siêu dữ liệu, mã kiểm tra toàn vẹn SHA-256 và trạng thái kiểm duyệt tệp PDF hợp đồng gốc dùng để trích dẫn biểu giá."
+      intro="Xem thời hạn hiệu lực, thông tin tệp PDF gốc và trạng thái kiểm tra của hợp đồng."
+      headerIcon={FileText}
+      discloseReference
     >
       {(token, onSessionInvalid) => (
         <RateContractDocumentDetailContent

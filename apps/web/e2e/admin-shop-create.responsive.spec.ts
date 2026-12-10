@@ -72,7 +72,7 @@ async function openCreate(page: Page, baseURL: string, role: 'PLATFORM_ADMIN' | 
   });
   await page.goto(createPath);
   // The signed-out route also shows a denial. Require the authenticated shell in both cases.
-  await expect(page.locator('.shell-user-menu summary')).toContainText(user.full_name);
+  await expect(page.getByTestId('account-menu-trigger')).toContainText(user.full_name);
   return { posts, problems };
 }
 

@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { resolve } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import { allow, failure, registerLedgerHarness, SECRET, serve } from './cod-ledger-harness';
@@ -25,6 +28,16 @@ window.mountLedger = () => {
 };`;
 
 registerLedgerHarness(APP);
+
+let styles: string;
+test.beforeAll(async () => {
+  const require = createRequire(resolve('package.json'));
+  const tailwind = require('@tailwindcss/postcss');
+  const postcss = createRequire(require.resolve('@tailwindcss/postcss'))('postcss');
+  const from = resolve('src/app/globals.css');
+  const source = readFileSync(from, 'utf8').replace(/^@import url\([^)]*\);/m, '');
+  styles = (await postcss([tailwind({ base: process.cwd() })]).process(source, { from })).css;
+});
 
 const OTHER_ACCOUNT_ID = '88888888-8888-4888-8888-888888888888';
 const OTHER_IMPORT_ID = '99999999-9999-4999-8999-999999999999';
@@ -96,6 +109,8 @@ test('distinguishes two accounts with the same batch and confirms only the expli
   const first = page.getByRole('row').filter({ hasText: ACCOUNT_ID });
   const second = page.getByRole('row').filter({ hasText: OTHER_ACCOUNT_ID });
   await expect(first.getByText('GHN · GHN-B01')).toBeVisible();
+  await expect(first.getByText('Cao', { exact: true })).toBeVisible();
+  await expect(first.getByText('HIGH', { exact: true })).toHaveCount(0);
   await expect(
     second.getByRole('cell', { name: 'Khớp viết tắt người chuyển', exact: true })
   ).toBeVisible();
@@ -113,7 +128,7 @@ test('distinguishes two accounts with the same batch and confirms only the expli
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 
   await dialog.getByRole('button', { name: 'Xác nhận ghép', exact: true }).click();
-  await expect(page.getByText(/Đã xác nhận ghép giao dịch TXN-001/)).toBeVisible();
+  await expect(page.getByText('Đã xác nhận ghép dòng 1 với bảng kê GHN-B01.')).toBeVisible();
   await expect(page.getByText(emptyMessage)).toBeVisible();
   expect(decisions).toEqual([
     {
@@ -124,6 +139,44 @@ test('distinguishes two accounts with the same batch and confirms only the expli
     },
   ]);
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+});
+
+test('stacks candidates on mobile and filters without another request', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addStyleTag({ content: styles });
+  const calls: string[] = [];
+  await serve(
+    page,
+    (_url, route) => {
+      calls.push(route.request().method());
+      return ok(
+        list([
+          {
+            ...line,
+            candidates: [
+              candidate,
+              { ...candidate, carrier_account_id: OTHER_ACCOUNT_ID, confidence: 'MEDIUM' },
+            ],
+          },
+        ])
+      );
+    },
+    { match: API_MATCH }
+  );
+
+  const first = page.getByRole('row').filter({ hasText: ACCOUNT_ID });
+  const second = page.getByRole('row').filter({ hasText: OTHER_ACCOUNT_ID });
+  await expect(first).toHaveCSS('display', 'grid');
+  await expect(second.getByRole('button', { name: 'Kiểm tra ghép' })).toBeVisible();
+  await expect(second.getByText('Trung bình', { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+
+  await page.getByLabel('Độ tin cậy', { exact: true }).selectOption('HIGH');
+  await expect(first).toBeVisible();
+  await expect(second).toHaveCount(0);
+  await page.getByRole('button', { name: 'Xóa lọc', exact: true }).click();
+  await expect(second).toBeVisible();
+  expect(calls).toEqual(['GET']);
 });
 
 test('does not render well-formed suggestions for a different bank import', async ({ page }) => {
@@ -157,7 +210,7 @@ test('refreshes the scoped list once after a mismatched confirmation without rep
     .click();
   await expect(page.getByText(emptyMessage)).toBeVisible();
   await expect(page.getByText(/Chưa xác định quyết định đã được ghi nhận hay chưa/)).toBeVisible();
-  await expect(page.getByText(/Đã xác nhận ghép giao dịch TXN-001/)).toHaveCount(0);
+  await expect(page.getByText('Đã xác nhận ghép dòng 1 với bảng kê GHN-B01.')).toHaveCount(0);
   expect(calls).toEqual(['GET', 'POST', 'GET']);
 });
 
@@ -187,7 +240,9 @@ test('rejects the identified account with the selected reason and keeps the othe
   await row.getByRole('button', { name: 'Từ chối', exact: true }).click();
   await row.getByLabel('Lý do từ chối').selectOption('OTHER');
   await row.getByRole('button', { name: 'Gửi từ chối' }).click();
-  await expect(page.getByText(/Đã từ chối gợi ý bảng kê GHN-B01/)).toBeVisible();
+  await expect(
+    page.getByText('Đã từ chối gợi ý bảng kê GHN-B01 cho dòng 1. Lý do: Lý do khác.')
+  ).toBeVisible();
   await expect(row).toHaveCount(0);
   await expect(page.getByRole('row').filter({ hasText: ACCOUNT_ID })).toBeVisible();
   expect(decisions).toEqual([
@@ -204,7 +259,11 @@ test('shows safe 403 panel without echoing raw server text', async ({ page }) =>
   allow(page, 403);
   await serve(page, () => failure(403, 'FORBIDDEN'), { match: API_MATCH });
 
-  await expect(page.getByText(/reconciliation:allocate_bank_receipt/i)).toBeVisible();
+  const denied = page.getByTestId('state-forbidden');
+  await expect(
+    denied.getByRole('heading', { name: 'Bạn chưa có quyền phân bổ tiền ngân hàng' })
+  ).toBeVisible();
+  await expect(denied).not.toContainText('reconciliation:allocate_bank_receipt');
   await expect(page.getByText(SECRET)).toHaveCount(0);
 });
 

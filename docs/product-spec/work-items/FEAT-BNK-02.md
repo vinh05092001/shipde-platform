@@ -199,3 +199,8 @@ Recorded in the PR receipt after merge: READY-to-merge time, repair rounds, gate
 ## Residual limitations
 
 Suggestions read staged lines until both promotions exist (A3, needs the promoted sources of #961; not built in A2). From A2 a suggestion is confirmed into a `SUGGESTED` link or rejected with a reason; a rejection cannot be withdrawn in A2 (a later slice may add it), and a confirmed link is undone with FEAT-BNK-01's unlink. Payer names are matched by initials only, because FEAT-IMP-05 stores nothing more; the v1 table is code, not per-shop data. Amounts must be equal: partial or combined payments are not suggested (FEAT-BNK-03). Suggestions are recomputed on every read, bounded by one import's lines and the shop's in-scope batches with a matching amount. The HTTP + PostgreSQL suite was not executed locally. The PR diff includes FEAT-IMP-05 until that branch merges.
+
+## Gợi ý ghép: cập nhật giao diện (2026-12-10)
+- Reuse the console header, stat cards, filter bar and stacked candidate rows; the confidence filter only narrows the received list.
+- Keep D18’s full account references and the explicit transaction, batch, account and credit amount check before confirmation.
+- Localize status and rejection copy; preserve permission, request and acknowledgement contracts and cover mobile filtering in the existing interaction spec.

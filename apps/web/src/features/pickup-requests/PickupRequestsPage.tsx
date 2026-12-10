@@ -1,7 +1,12 @@
 'use client';
 
+import { PackagePlus, Truck, X } from 'lucide-react';
 import Link from 'next/link';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { FilterBar } from '@/components/ui/FilterBar';
+import { PageHeader } from '@/components/ui/PageHeader';
+import { SectionCard } from '@/components/ui/SectionCard';
 import { useAuth } from '@/context/AuthContext';
 import { PickupListPanel } from './PickupListPanel';
 import { STATUS_LABEL } from './list-labels';
@@ -115,92 +120,111 @@ function PickupFilters({
   const awaitingDirectory = filters.warehouseId !== null && warehouses.phase === 'loading';
   return (
     <>
-      <div className="flex flex-wrap items-end gap-3 text-sm">
-        <label className="space-y-1">
-          <span className="block font-medium">Ngày lấy hàng</span>
-          <input
-            type="date"
-            className="modern-input"
-            value={date}
-            data-testid="pickup-date"
-            onChange={(e) => {
-              if (isDate(e.target.value)) apply({ date: e.target.value });
-            }}
-          />
-        </label>
-        <label className="space-y-1">
-          <span className="block font-medium">Trạng thái</span>
-          <select
-            className="modern-input"
-            value={status ?? ''}
-            data-testid="pickup-status-filter"
-            onChange={(e) => apply({ status: (e.target.value || null) as PickupStatus | null })}
-          >
-            <option value="">Tất cả</option>
-            {STATUSES.map((s) => (
-              <option key={s} value={s}>
-                {STATUS_LABEL[s]}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="min-w-0 max-w-full space-y-1">
-          <span className="block font-medium">Kho lấy hàng</span>
-          <select
-            className="modern-input w-full sm:max-w-88"
-            value={warehouseId ?? ''}
-            disabled={options.length === 0}
-            onChange={(event) => apply({ warehouseId: event.target.value || null })}
-          >
-            <option value="">
-              {warehouses.phase === 'loading' ? 'Đang tải danh sách kho…' : 'Tất cả kho'}
-            </option>
-            {options.map(({ id, name, code }) => (
-              <option key={id} value={id}>
-                {name} · {code}
-              </option>
-            ))}
-          </select>
-        </label>
-        {filtered && (
-          <button
-            type="button"
-            className="btn-secondary"
-            data-testid="pickup-clear-filters"
-            onClick={() => apply({ date: today, status: null, warehouseId: null })}
-          >
-            Xóa bộ lọc
-          </button>
+      <SectionCard ariaLabel="Bộ lọc yêu cầu lấy hàng">
+        <FilterBar
+          idPrefix="pickup"
+          label="Lọc yêu cầu lấy hàng"
+          fields={[
+            {
+              id: 'date',
+              kind: 'date',
+              label: 'Ngày lấy hàng',
+              value: date,
+              renderControl: (id) => (
+                <input
+                  id={id}
+                  type="date"
+                  className="modern-input h-10 w-full rounded-md px-3"
+                  value={date}
+                  data-testid="pickup-date"
+                  onChange={(event) => {
+                    if (isDate(event.target.value)) apply({ date: event.target.value });
+                  }}
+                />
+              ),
+            },
+            {
+              id: 'status',
+              kind: 'select',
+              label: 'Trạng thái',
+              value: status ?? '',
+              renderControl: (id) => (
+                <select
+                  id={id}
+                  className="modern-input h-10 w-full rounded-md px-3"
+                  value={status ?? ''}
+                  data-testid="pickup-status-filter"
+                  onChange={(event) =>
+                    apply({ status: (event.target.value || null) as PickupStatus | null })
+                  }
+                >
+                  <option value="">Tất cả</option>
+                  {STATUSES.map((value) => (
+                    <option key={value} value={value}>
+                      {STATUS_LABEL[value]}
+                    </option>
+                  ))}
+                </select>
+              ),
+            },
+            {
+              id: 'warehouse',
+              kind: 'select',
+              label: 'Kho lấy hàng',
+              value: warehouseId ?? '',
+              disabled: options.length === 0,
+              allLabel: warehouses.phase === 'loading' ? 'Đang tải danh sách kho…' : 'Tất cả kho',
+              options: options.map(({ id, name, code }) => ({
+                value: id,
+                label: name + ' · ' + code,
+              })),
+            },
+          ]}
+          onChange={(id, value) => {
+            if (id === 'warehouse') apply({ warehouseId: value || null });
+          }}
+          onClear={() => apply({ date: today, status: null, warehouseId: null })}
+          showClear={false}
+          trailing={
+            filtered && (
+              <button
+                type="button"
+                className="btn-secondary"
+                data-testid="pickup-clear-filters"
+                onClick={() => apply({ date: today, status: null, warehouseId: null })}
+              >
+                <X aria-hidden="true" size={16} />
+                Xóa bộ lọc
+              </button>
+            )
+          }
+        />
+        {warehouses.phase === 'ready' && options.length === 0 && (
+          <p role="status" className="text-(--text-secondary) text-sm">
+            Không có kho để lọc. Bạn vẫn có thể xem yêu cầu theo ngày và trạng thái.
+          </p>
         )}
-        <Link className="btn-primary" href="/pickups/new" data-testid="pickup-create-link">
-          Tạo yêu cầu lấy hàng
-        </Link>
-      </div>
-      {warehouses.phase === 'ready' && options.length === 0 && (
-        <p role="status" className="text-(--text-secondary) text-sm">
-          Không có kho để lọc. Bạn vẫn có thể xem yêu cầu theo ngày và trạng thái.
-        </p>
-      )}
-      {warehouses.phase === 'forbidden' && (
-        <p role="alert" className="text-(--text-secondary) text-sm">
-          Bạn chưa có quyền xem danh sách kho. Bạn vẫn có thể xem yêu cầu theo ngày và trạng thái.
-        </p>
-      )}
-      {warehouses.phase === 'failed' && (
-        <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
-          <p>Không tải được kho lấy hàng. Bạn vẫn có thể xem danh sách yêu cầu.</p>
-          <button
-            type="button"
-            className="btn-secondary"
-            onClick={() => {
-              setWarehouses({ phase: 'loading' });
-              setWarehouseAttempt((attempt) => attempt + 1);
-            }}
-          >
-            Thử tải lại kho
-          </button>
-        </div>
-      )}
+        {warehouses.phase === 'forbidden' && (
+          <p role="alert" className="text-(--text-secondary) text-sm">
+            Bạn chưa có quyền xem danh sách kho. Bạn vẫn có thể xem yêu cầu theo ngày và trạng thái.
+          </p>
+        )}
+        {warehouses.phase === 'failed' && (
+          <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
+            <p>Không tải được kho lấy hàng. Bạn vẫn có thể xem danh sách yêu cầu.</p>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => {
+                setWarehouses({ phase: 'loading' });
+                setWarehouseAttempt((attempt) => attempt + 1);
+              }}
+            >
+              Thử tải lại kho
+            </button>
+          </div>
+        )}
+      </SectionCard>
       {awaitingDirectory ? (
         <p
           role="status"
@@ -235,8 +259,19 @@ export function PickupRequestsPage() {
   if (isHydrating) return null;
   const merchantId = merchant?.id ?? null;
   return (
-    <main className="mx-auto max-w-5xl space-y-4 px-4 py-8 sm:px-6">
-      <h1 className="text-2xl font-bold">Yêu cầu lấy hàng</h1>
+    <main className="console-page mx-auto max-w-5xl space-y-4">
+      <PageHeader
+        title="Yêu cầu lấy hàng"
+        icon={Truck}
+        primaryAction={
+          token && (
+            <Link className="btn-primary" href="/pickups/new" data-testid="pickup-create-link">
+              <PackagePlus aria-hidden="true" size={16} />
+              Tạo yêu cầu lấy hàng
+            </Link>
+          )
+        }
+      />
       {token ? (
         <PickupFilters
           key={JSON.stringify([token, merchantId])}
@@ -245,16 +280,21 @@ export function PickupRequestsPage() {
           onSignedOut={signOut}
         />
       ) : (
-        <div
-          role="alert"
-          data-testid="pickup-signed-out"
-          className="modern-card max-w-3xl space-y-2 p-5 text-sm"
-        >
-          <p>Phiên đăng nhập đã hết hạn hoặc bạn chưa đăng nhập. Không có gì bị hủy.</p>
-          <Link className="btn-secondary" href="/">
-            Đăng nhập
-          </Link>
-        </div>
+        <SectionCard ariaLabel="Phiên đăng nhập">
+          <div role="alert" data-testid="pickup-signed-out">
+            <EmptyState
+              variant="plain"
+              kind="forbidden"
+              title="Bạn cần đăng nhập lại"
+              description="Phiên đăng nhập đã hết hạn hoặc bạn chưa đăng nhập. Không có gì bị hủy."
+              action={
+                <Link className="btn-secondary" href="/">
+                  Đăng nhập
+                </Link>
+              }
+            />
+          </div>
+        </SectionCard>
       )}
     </main>
   );

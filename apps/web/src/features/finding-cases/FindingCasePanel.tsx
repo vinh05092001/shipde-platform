@@ -1,15 +1,15 @@
 'use client';
 
 import React from 'react';
-import {
-  CorrelationId,
-  ErrorPanel,
-  ForbiddenPanel,
-  LoadingPanel,
-} from '@/components/notifications/StatePanels';
+import Link from 'next/link';
+import { FileCheck2, SearchX } from 'lucide-react';
+import { CorrelationId, LoadingPanel } from '@/components/notifications/StatePanels';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { SectionCard } from '@/components/ui/SectionCard';
+import { StatusBadge } from '@/components/ui/StatusBadge';
 import { useAuth } from '@/context/AuthContext';
 import { ScopedEvidenceList } from '../return-evidence/ScopedEvidenceList';
-import { CASE_STATE_LABEL, TONE, type Tone } from './case-labels';
+import { CASE_STATE_LABEL, CASE_STATE_TONE, TONE, type Tone } from './case-labels';
 import { canOpen, openUnsettled, type PanelState } from './case-panel-state';
 import { CASE_SECTIONS } from './case-sections';
 import type { CaseOutcome } from './finding-case-api';
@@ -71,7 +71,7 @@ function OpenNotice({ open }: { open: CaseOutcome | null }) {
     >
       <p className="font-semibold">{title}</p>
       <p>{detail}</p>
-      <CorrelationId value={open.correlationId} />
+      <CorrelationId key={open.correlationId} value={open.correlationId} disclosure />
     </div>
   );
 }
@@ -88,22 +88,24 @@ function Notice({
   read: CaseOutcome;
 }) {
   return (
-    <section role="alert" data-testid={testId} className="modern-card space-y-2 p-6">
-      <h2 className="font-semibold">{title}</h2>
-      <p className="text-sm text-(--text-secondary)">{detail}</p>
-      <CorrelationId value={read.correlationId} />
-    </section>
+    <EmptyState
+      kind="error"
+      testId={testId}
+      icon={testId === 'case-not-found' ? SearchX : undefined}
+      title={title}
+      description={detail}
+      details={read.correlationId && <CorrelationId value={read.correlationId} />}
+    />
   );
 }
 
-function EmptyState({ state, onOpen }: { state: PanelState; onOpen: () => void }) {
+function NotOpened({ state, onOpen }: { state: PanelState; onOpen: () => void }) {
   return (
-    <section data-testid="case-empty" className="modern-card space-y-3 p-5 text-sm">
-      <h2 className="text-lg font-semibold">Phát hiện này chưa có hồ sơ</h2>
-      <p className="text-(--text-secondary)">
-        Mở hồ sơ để theo dõi khoản tiền này ở một nơi. Mỗi phát hiện chỉ có một hồ sơ; mở lại sẽ trả
-        về đúng hồ sơ đó.
-      </p>
+    <EmptyState
+      testId="case-empty"
+      title="Phát hiện này chưa có hồ sơ"
+      description="Mở hồ sơ để theo dõi khoản tiền này ở một nơi. Mỗi phát hiện chỉ có một hồ sơ; mở lại sẽ trả về đúng hồ sơ đó."
+    >
       {state.opening && (
         <p role="status" className="text-(--status-warn-text)">
           Đang mở hồ sơ…
@@ -120,7 +122,7 @@ function EmptyState({ state, onOpen }: { state: PanelState; onOpen: () => void }
           {state.opening ? 'Đang mở…' : openUnsettled(state) ? 'Thử lại' : 'Mở hồ sơ'}
         </button>
       )}
-    </section>
+    </EmptyState>
   );
 }
 
@@ -146,11 +148,20 @@ export function FindingCasePanel({
   switch (read.kind) {
     case 'forbidden':
       return (
-        <ForbiddenPanel
-          message="Cần quyền xem xét kết quả kiểm toán đối soát của cửa hàng này."
-          correlationId={read.correlationId}
-          links={[{ href: '/', label: 'Về trang chính' }]}
-        />
+        <div role="alert">
+          <EmptyState
+            kind="forbidden"
+            testId="state-forbidden"
+            title="Bạn không có quyền xem nội dung này (403)"
+            description="Cần quyền xem xét kết quả kiểm toán đối soát của cửa hàng này."
+            details={read.correlationId && <CorrelationId value={read.correlationId} />}
+            action={
+              <Link href="/" className="btn-secondary">
+                Về trang chính
+              </Link>
+            }
+          />
+        </div>
       );
     case 'not-found':
       return (
@@ -175,7 +186,7 @@ export function FindingCasePanel({
     case 'not-opened':
       return (
         <div className="space-y-4">
-          <EmptyState state={state} onOpen={open} />
+          <NotOpened state={state} onOpen={open} />
           {state.open?.kind !== 'not-found' && (
             <ScopedEvidenceList
               entityType="DISCREPANCY"
@@ -190,41 +201,47 @@ export function FindingCasePanel({
       break;
     default:
       return (
-        <ErrorPanel
+        <EmptyState
+          kind="error"
+          key={read.correlationId}
+          testId="state-error"
           title="Không tải được hồ sơ"
-          error={{
-            message:
-              'Hệ thống chưa trả lời được hoặc trả lời không đúng định dạng. Thử lại sau ít phút.',
-            correlationId: read.correlationId,
-          }}
-          onRetry={reload}
+          description="Hệ thống chưa trả lời được hoặc trả lời không đúng định dạng. Thử lại sau ít phút."
+          details={read.correlationId && <CorrelationId value={read.correlationId} />}
+          action={
+            <button type="button" className="btn-secondary" onClick={reload}>
+              Thử lại
+            </button>
+          }
         />
       );
   }
   const findingCase = read.findingCase;
   if (!findingCase) return null;
   return (
-    <div className="space-y-4 text-sm" data-testid="case-ready">
+    <div className="console-stack min-w-0 text-sm" data-testid="case-ready">
       <OpenNotice open={state.open} />
-      <section className="modern-card flex flex-wrap items-center gap-3 p-5">
-        <h2 className="text-lg font-semibold">Hồ sơ</h2>
-        <span data-testid="case-state" className="rounded-full border px-3 py-1 font-medium">
-          {CASE_STATE_LABEL[findingCase.status]}
-        </span>
-        <CorrelationId value={read.correlationId} />
-      </section>
-      {CASE_SECTIONS.map(({ id, title, Body }) => (
-        <section
-          key={id}
-          aria-labelledby={`case-section-${id}`}
-          className="modern-card space-y-3 p-5"
-        >
-          <h3 id={`case-section-${id}`} className="font-semibold">
-            {title}
-          </h3>
-          <Body findingCase={findingCase} actions={{ recordMoney }} />
-        </section>
-      ))}
+      <SectionCard title="Hồ sơ" icon={FileCheck2}>
+        <div className="flex flex-wrap items-center gap-3">
+          <StatusBadge
+            testId="case-state"
+            tone={CASE_STATE_TONE[findingCase.status]}
+            label={CASE_STATE_LABEL[findingCase.status]}
+          />
+          {state.open?.correlationId !== read.correlationId && (
+            <CorrelationId value={read.correlationId} disclosure />
+          )}
+        </div>
+      </SectionCard>
+      {CASE_SECTIONS.map(({ id, title, icon, standalone, Body }) =>
+        standalone ? (
+          <Body key={id} findingCase={findingCase} actions={{ recordMoney }} />
+        ) : (
+          <SectionCard key={id} title={title} icon={icon} headingLevel={3}>
+            <Body findingCase={findingCase} actions={{ recordMoney }} />
+          </SectionCard>
+        )
+      )}
       <ScopedEvidenceList
         entityType="DISCREPANCY"
         entityId={findingCase.finding_id}

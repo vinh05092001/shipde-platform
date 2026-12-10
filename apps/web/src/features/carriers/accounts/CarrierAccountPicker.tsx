@@ -20,13 +20,16 @@ export const toChoice = (o: CarrierAccountOption): AccountChoice => ({
   label: accountLabel(o.carrier_code, o.alias, o.id),
 });
 
+const defaultChoices = (options: CarrierAccountOption[]) => options.map(toChoice);
+
 /**
  * Loads the safe options list for `token` (several pickers share one request). A 401 is reported
  * once through `onExpired`; the picker itself then falls back to the typed id.
  */
 export function useCarrierAccountOptions(
   token: string | null,
-  onExpired?: (correlationId: string | null) => void
+  onExpired?: (correlationId: string | null) => void,
+  formatChoices: (options: CarrierAccountOption[]) => AccountChoice[] = defaultChoices
 ): AccountOptionsState {
   const [state, setState] = useState<{ token: string | null; value: AccountOptionsState }>({
     token,
@@ -45,14 +48,14 @@ export function useCarrierAccountOptions(
         token,
         value:
           result.kind === 'ok'
-            ? { kind: 'ok', options: result.options.map(toChoice) }
+            ? { kind: 'ok', options: formatChoices(result.options) }
             : { kind: result.kind, correlationId: result.correlationId },
       });
     });
     return () => {
       live = false;
     };
-  }, [token]);
+  }, [token, formatChoices]);
   return state.token === token ? state.value : { kind: 'loading' };
 }
 

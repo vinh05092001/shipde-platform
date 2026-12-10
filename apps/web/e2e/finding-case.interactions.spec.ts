@@ -1,7 +1,7 @@
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
-import { test, expect, type Page, type Route } from '@playwright/test';
+import { test, expect, type Locator, type Page, type Route } from '@playwright/test';
 
 // FEAT-CAS-01 Slice B: the real finding case screen, AuthProvider and fetch decoding run in
 // Chromium; only HTTP answers are stubbed through page.route (no app server or database).
@@ -164,6 +164,14 @@ async function mountInShell(page: Page, reads: Answer[]) {
 const openButton = (page: Page, name: string | RegExp = 'Mở hồ sơ') =>
   page.getByRole('button', { name, exact: typeof name === 'string' });
 
+async function expectLookup(panel: Locator, value: string | RegExp) {
+  const reference = panel.getByText(value, { exact: typeof value === 'string' });
+  await expect(reference).toHaveCount(1);
+  await expect(reference).toBeHidden();
+  await panel.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(reference).toBeVisible();
+}
+
 test('AC-CAS-01-07: loading, then the case with its finding and four money levels', async ({
   page,
 }) => {
@@ -173,13 +181,22 @@ test('AC-CAS-01-07: loading, then the case with its finding and four money level
   await expect(page.getByRole('status')).toContainText('Đang tải hồ sơ');
   release();
   await expect(page.getByTestId('case-ready')).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Hồ sơ phát hiện đối soát');
+  await expect(page.getByText(FINDING, { exact: true })).toHaveCount(0);
   await expect(page.getByTestId('case-state')).toHaveText('Nghi ngờ');
+  await expect(page.getByTestId('case-state')).toHaveAttribute('data-tone', 'warn');
   await expect(page.getByTestId('case-finding-type')).toHaveText('Lệch khối lượng');
   await expect(page.getByTestId('case-waybill')).toHaveText('GHN123456');
   await expect(page.getByTestId('case-suspected')).toHaveText('1.250.000 đ');
   await expect(page.getByTestId('case-verified')).toHaveText('Chưa ghi nhận');
   await expect(page.getByTestId('case-accepted')).toHaveText('300.000 đ');
   await expect(page.getByTestId('case-opened-at')).toHaveText('10:15 04/12/2026');
+  const amounts = page.getByRole('region', { name: 'Số tiền' });
+  await expect(amounts.getByRole('group', { name: 'Nghi ngờ: 1.250.000 đ' })).toBeVisible();
+  await expect(
+    amounts.getByRole('group', { name: 'Đã xác minh nội bộ: Chưa ghi nhận' })
+  ).toHaveAttribute('data-tone', 'neutral');
+  await expectLookup(page.getByTestId('case-opened-by'), '33333333-3333-4333-8333-333333333333');
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   expect(requests).toEqual([{ method: 'GET', body: null, auth: 'Bearer session-token' }]);
 });
@@ -201,7 +218,7 @@ test('AC-CAS-01-08: no case is the empty state; one POST without body opens it',
   await expect(busy).toHaveAttribute('aria-disabled', 'true');
   await busy.click({ force: true });
   release();
-  await expect(page.getByTestId('case-created')).toContainText('corr-opened');
+  await expectLookup(page.getByTestId('case-created'), 'corr-opened');
   await expect(page.getByTestId('case-state')).toHaveText('Nghi ngờ');
   expect(requests.filter((r) => r.method === 'POST')).toEqual([
     { method: 'POST', body: null, auth: 'Bearer session-token' },
@@ -216,13 +233,13 @@ test('AC-CAS-01-08: a 200 open says the finding already had this case', async ({
 
 test('AC-CAS-01-09: 403 is the forbidden state, 404 the not-found state', async ({ page }) => {
   await mount(page, [() => failure(403, 'FORBIDDEN')]);
-  await expect(page.getByTestId('state-forbidden')).toContainText('corr-FORBIDDEN');
+  await expectLookup(page.getByTestId('state-forbidden'), 'corr-FORBIDDEN');
   await expect(page.getByText(SECRET)).toHaveCount(0);
 });
 
 test('AC-CAS-01-09: an unknown finding is not found, with no open action', async ({ page }) => {
   await mount(page, [() => failure(404, 'RESOURCE_NOT_FOUND')]);
-  await expect(page.getByTestId('case-not-found')).toContainText('corr-RESOURCE_NOT_FOUND');
+  await expectLookup(page.getByTestId('case-not-found'), 'corr-RESOURCE_NOT_FOUND');
   await expect(openButton(page)).toHaveCount(0);
 });
 
@@ -234,7 +251,8 @@ test('AC-CAS-01-09: a 404 on the open says this account cannot open it', async (
   );
   await openButton(page).click();
   await expect(page.getByTestId('case-open-not-found')).toContainText('không mở được');
-  await expect(page.getByRole('button')).toHaveCount(0);
+  // The native technical disclosure is not an open/retry action.
+  await expect(page.locator('button, [role="button"]')).toHaveCount(0);
   await expect(page.getByText(SECRET)).toHaveCount(0);
 });
 
@@ -242,7 +260,7 @@ test('AC-CAS-01-10: a 401 signs out and shows sign-in with its lookup code', asy
   await mount(page, [() => failure(401, 'SESSION_INVALID')]);
   const signedOut = page.getByTestId('signed-out');
   await expect(signedOut).toContainText('Bạn cần đăng nhập lại');
-  await expect(signedOut).toContainText('corr-SESSION_INVALID');
+  await expectLookup(signedOut, 'corr-SESSION_INVALID');
   expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
 });
 
@@ -259,7 +277,7 @@ test('AC-CAS-01-10: under AppShell a 401 open keeps its lookup code across the r
   await expect(frame).toHaveCount(0);
   const signedOut = page.getByTestId('signed-out');
   await expect(signedOut).toContainText('Bạn cần đăng nhập lại');
-  await expect(signedOut).toContainText('corr-SESSION_INVALID');
+  await expectLookup(signedOut, 'corr-SESSION_INVALID');
   expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
   // A later signed-out mount of the finding cannot replay the ended session's code.
   await page.evaluate(() => (window as unknown as { unmountCase: () => void }).unmountCase());
@@ -290,9 +308,9 @@ test('AC-CAS-01-11: a failed or off-contract read shows the error state; retry r
     () => ({ status: 200, json: { data: { id: 'x' }, meta: { correlation_id: 'corr-bad' } } }),
     () => theCase(200),
   ]);
-  await expect(page.getByTestId('state-error')).toContainText('corr-SERVICE_UNAVAILABLE');
+  await expectLookup(page.getByTestId('state-error'), 'corr-SERVICE_UNAVAILABLE');
   await page.getByRole('button', { name: 'Thử lại' }).click();
-  await expect(page.getByTestId('state-error')).toContainText('corr-bad');
+  await expectLookup(page.getByTestId('state-error'), 'corr-bad');
   await page.getByRole('button', { name: 'Thử lại' }).click();
   await expect(page.getByTestId('case-ready')).toBeVisible();
   expect(requests.map((r) => r.method)).toEqual(['GET', 'GET', 'GET']);
@@ -312,11 +330,12 @@ test('AC-CAS-01-11: 409, then a network error, then retry of the same open settl
   );
   await openButton(page).click();
   const unknown = page.getByTestId('case-open-unknown');
-  await expect(unknown).toContainText('corr-CONFLICT');
+  await expectLookup(unknown, 'corr-CONFLICT');
   await openButton(page, 'Thử lại').click();
+  await expectLookup(unknown, /^[0-9a-f-]{36}$/);
   await expect(unknown).toContainText(/Mã tra cứu: [0-9a-f-]{36}/);
   await openButton(page, 'Thử lại').click();
-  await expect(page.getByTestId('case-existing')).toContainText('corr-retry');
+  await expectLookup(page.getByTestId('case-existing'), 'corr-retry');
   const posts = requests.filter((r) => r.method === 'POST');
   expect(posts).toHaveLength(3);
   expect(posts.every((r) => r.body === null)).toBe(true);

@@ -85,7 +85,7 @@ export function claimDeadlineErrorMessage(kind: ClaimDeadlineFailureKind): strin
     case 'not-found':
       return 'Không tìm thấy hồ sơ khiếu nại trong phạm vi cửa hàng của bạn.';
     case 'rule-not-approved':
-      return 'Chưa có chính sách khiếu nại được phê duyệt bao phủ hãng vận chuyển, loại khiếu nại và ngày phát sinh này.';
+      return 'Chưa có chính sách khiếu nại đã phê duyệt bao phủ hãng vận chuyển, loại khiếu nại và ngày phát sinh này.';
     case 'trigger-mismatch':
       return 'Sự kiện mốc tính hạn bạn chọn không khớp với sự kiện quy định trong chính sách đã phê duyệt.';
     case 'trigger-not-recorded':

@@ -137,27 +137,52 @@ test('search and text filters apply on Enter, chips remove them, Xóa lọc clea
   expect(axe.violations).toEqual([]);
 });
 
-test('typing a date digit by digit sends exactly one request', async ({ page }) => {
+test('choosing a range backwards sends both dates in order in one request', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-10T12:00:00Z'));
   await page.getByTestId('order-filter-more').click();
-  const from = field(page, 'Tạo từ ngày');
-  // Chromium reports 0002-12-01, 0020-12-01 and 0202-12-01 before the year is complete.
-  await from.focus();
-  await from.pressSequentially('12012026', { delay: 30 });
+  const picker = page.getByTestId('order-filter-created_from');
+  await picker.click();
+  await page.locator('button[data-day="9/12/2026"]').click();
+  expect(queries).toEqual([{ page: '1', page_size: '20' }]);
+  await page.locator('button[data-day="1/12/2026"]').click();
   await expect.poll(() => queries.length).toBe(2);
-  expect(queries[1]).toEqual({ page: '1', page_size: '20', created_from: '2026-12-01' });
-  await from.blur();
-  await page.waitForTimeout(300);
-  expect(queries).toHaveLength(2);
+  expect(queries[1]).toEqual({
+    page: '1',
+    page_size: '20',
+    created_from: '2026-12-01',
+    created_to: '2026-12-09',
+  });
+  await expect(picker).toHaveText('01/12/2026 – 09/12/2026');
+  await expect(page).toHaveURL(`${ORIGIN}/orders`);
+  await expect(page.getByTestId('order-filter-more')).toContainText('2');
+  const endChip = page.getByTestId('order-filter-chip-created_to');
+  await expect(endChip).toHaveText('Đến ngày: 2026-12-09');
+  await endChip.getByRole('button').click();
+  await expect.poll(() => queries.length).toBe(3);
+  expect(queries[2]).toEqual({ page: '1', page_size: '20', created_from: '2026-12-01' });
+  await expect(picker).toHaveText('Từ 01/12/2026');
+  await expect(page.getByTestId('order-filter-chip-created_from')).toHaveText(
+    'Tạo từ ngày: 2026-12-01'
+  );
   await expect(page.getByTestId('order-filter-more')).toContainText('1');
 });
 
-test('a backwards date range is refused in the browser', async ({ page }) => {
+test('dismissing an unfinished range keeps the applied dates and sends no request', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(new Date('2026-12-10T12:00:00Z'));
   await page.getByTestId('order-filter-more').click();
-  await field(page, 'Tạo từ ngày').fill('2026-12-09');
+  const picker = page.getByTestId('order-filter-created_from');
+  await picker.click();
+  await page.getByRole('button', { name: '7 ngày', exact: true }).click();
   await expect.poll(() => queries.length).toBe(2);
-  await field(page, 'Đến ngày').fill('2026-12-01');
-  await expect(page.getByText('Ngày kết thúc phải từ ngày bắt đầu trở đi.')).toBeVisible();
-  await expect(field(page, 'Đến ngày')).toHaveAttribute('aria-invalid', 'true');
-  await page.waitForTimeout(300);
-  expect(queries).toHaveLength(2);
+  await picker.click();
+  await page.locator('button[data-day="1/12/2026"]').click();
+  await page.keyboard.press('Escape');
+  await expect(picker).toBeFocused();
+  await expect(picker).toHaveText('04/12/2026 – 10/12/2026');
+  expect(queries).toEqual([
+    { page: '1', page_size: '20' },
+    { page: '1', page_size: '20', created_from: '2026-12-04', created_to: '2026-12-10' },
+  ]);
 });

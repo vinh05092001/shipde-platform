@@ -127,7 +127,7 @@ test('closing the dialog returns focus to the bar when the opener is disabled or
   await expect(page.getByTestId('bulk-result')).toContainText('2 thành công, 0 lỗi.');
   await page.getByRole('button', { name: 'Đóng', exact: true }).click();
   await expect(page.locator('dialog[open], [role="dialog"]')).toHaveCount(0);
-  await expect(page.getByTestId('bulk-deactivate')).toBeDisabled();
+  await expect(page.getByTestId('bulk-bar')).toHaveCount(0);
   await expect(page.getByTestId('bulk-count')).toBeFocused();
   h.bulk = (route) => reply(route, 403, 'not json', { 'x-correlation-id': 'corr-403' });
   await suspendHoaAndMinh(page);
