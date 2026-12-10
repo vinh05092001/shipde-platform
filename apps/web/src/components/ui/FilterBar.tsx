@@ -28,6 +28,8 @@ export interface FilterField {
   /** Form field name (URL/query key) for autofill and tests. */
   name?: string;
   mono?: boolean;
+  /** A screen with explicitly submitted dates can own its draft and native date input. */
+  renderControl?: (inputId: string) => React.ReactNode;
 }
 
 export interface FilterBarProps {
@@ -46,6 +48,8 @@ export interface FilterBarProps {
   onClear: () => void;
   /** Extra controls at the end of the main row (refresh, saved views). */
   trailing?: React.ReactNode;
+  onSubmit?: () => void;
+  showClear?: boolean;
   className?: string;
 }
 
@@ -187,6 +191,8 @@ export function FilterBar({
   onChange,
   onClear,
   trailing,
+  onSubmit,
+  showClear,
   className = '',
 }: FilterBarProps) {
   const advanced = fields.filter((field) => field.advanced);
@@ -205,7 +211,9 @@ export function FilterBar({
       'aria-describedby': field.error ? errorId : undefined,
     };
     let input: React.ReactNode;
-    if (field.kind === 'select') {
+    if (field.renderControl) {
+      input = field.renderControl(inputId);
+    } else if (field.kind === 'select') {
       input = (
         <select
           id={inputId}
@@ -272,7 +280,10 @@ export function FilterBar({
       aria-label={label}
       data-testid={`${idPrefix}-form`}
       className={`filter-bar ${className}`.trim()}
-      onSubmit={(event) => event.preventDefault()}
+      onSubmit={(event) => {
+        event.preventDefault();
+        onSubmit?.();
+      }}
     >
       <div className="filter-bar-row">
         {fields.filter((field) => !field.advanced).map(control)}
@@ -302,7 +313,7 @@ export function FilterBar({
           {advanced.map(control)}
         </div>
       )}
-      {anyValue && (
+      {(showClear ?? anyValue) && (
         <div className="filter-bar-chips">
           {active.length > 0 && (
             <ul aria-label="Bộ lọc đang áp dụng" className="filter-bar-chips">
