@@ -10,7 +10,7 @@ import type { PrismaService } from '../prisma/prisma.service';
 import { hashPassword } from '../auth/password.util';
 import { resolveAccessTokenSecret, signAccessToken } from '../auth/token.util';
 
-const shops = [randomUUID(), randomUUID()];
+const shops = [randomUUID(), randomUUID(), randomUUID()];
 const users: string[] = [];
 let app: NestExpressApplication;
 let db: PrismaService;
@@ -27,7 +27,12 @@ const put = (shop: string, body: unknown, token = admin) =>
     .set('Authorization', 'Bearer ' + token)
     .send(body as object);
 
-async function login(role: RoleEnum, merchant_id: string | null, mfa = false) {
+async function login(
+  role: RoleEnum,
+  merchant_id: string | null,
+  mfa = false,
+  verifiedAt = new Date()
+) {
   const user = await db.user.create({
     data: { merchant_id, role, status: 'active', full_name: 'Fixture', password_hash: 'unused' },
   });
@@ -40,7 +45,7 @@ async function login(role: RoleEnum, merchant_id: string | null, mfa = false) {
       mid: merchant_id,
       role,
       st: 'ACTIVE',
-      ...(mfa && { auth_assurance: 'MFA', mfa_verified_at: new Date().toISOString() }),
+      ...(mfa && { auth_assurance: 'MFA', mfa_verified_at: verifiedAt.toISOString() }),
     },
     resolveAccessTokenSecret(process.env.AUTH_TOKEN_SECRET),
     3600
@@ -54,7 +59,7 @@ async function login(role: RoleEnum, merchant_id: string | null, mfa = false) {
       status: 'ACTIVE',
       expires_at: new Date(Date.now() + 3600000),
       session_token_hash: createHash('sha256').update(token).digest('hex'),
-      ...(mfa && { auth_assurance: 'MFA', mfa_verified_at: new Date() }),
+      ...(mfa && { auth_assurance: 'MFA', mfa_verified_at: verifiedAt }),
     },
   });
   return token;
@@ -136,6 +141,41 @@ test('AC-ADM-05-01 only an active shopless PLATFORM_ADMIN with MFA can read or c
   assert.equal(read.headers['cache-control'], 'private, no-store');
   await get(randomUUID()).expect(404);
   await get('not-a-uuid').expect(404);
+});
+
+test('AC-ADM-05-11 a change needs MFA verified in the last 30 minutes; nothing is written otherwise', async () => {
+  const shop = shops[2];
+  const history = () =>
+    db.auditLog.count({ where: { action: 'shop.lifecycle_changed', entity_id: shop } });
+  const stale = await login('PLATFORM_ADMIN', null, true, new Date(Date.now() - 31 * 60 * 1000));
+  // A read keeps the MFA-session rule only.
+  assert.equal((await get(shop, stale).expect(200)).body.data.state, 'ACTIVE');
+  for (const body of [change('SUSPENDED', 0), change('CLOSED', 0, 'OTHER')]) {
+    const refused = await put(shop, body, stale).expect(403);
+    assert.equal(refused.body.error.code, 'MFA_FRESH_AUTH_REQUIRED');
+  }
+  const unchanged = await db.merchant.findUniqueOrThrow({ where: { id: shop } });
+  assert.equal(unchanged.lifecycle_state, 'ACTIVE');
+  assert.equal(unchanged.lifecycle_version, 0);
+  assert.equal(unchanged.status.toLowerCase(), 'active');
+  assert.equal(await history(), 0);
+
+  // No MFA at all keeps the existing MFA_REQUIRED answer.
+  const noMfa = await login('PLATFORM_ADMIN', null);
+  const refused = await put(shop, change('SUSPENDED', 0), noMfa).expect(403);
+  assert.equal(refused.body.error.code, 'MFA_REQUIRED');
+
+  const fresh = await login('PLATFORM_ADMIN', null, true, new Date(Date.now() - 29 * 60 * 1000));
+  const changed = await put(shop, change('RESTRICTED', 0), fresh).expect(200);
+  assert.equal(changed.body.data.state, 'RESTRICTED');
+  assert.equal(changed.body.data.version, 1);
+  assert.equal(await history(), 1);
+  const reopened = await put(
+    shop,
+    { state: 'ACTIVE', expected_version: 1, reason: 'REOPEN', note: 'Đã rà soát xong' },
+    fresh
+  ).expect(200);
+  assert.equal(reopened.body.data.state, 'ACTIVE');
 });
 
 test('AC-ADM-05-02 a change is versioned, audited in the same transaction and immutable', async () => {
