@@ -241,13 +241,16 @@ export function ReturnScanPanel({
         {receipts.length === 0 ? (
           <p className="text-sm text-(--text-secondary)">Chưa quét kiện nào.</p>
         ) : (
-           <div className="min-w-0 sm:overflow-x-auto">
-             <table
-               role="table"
-               aria-labelledby="recent-scans-heading"
-               className="block w-full text-sm sm:table"
-             >
-               <thead role="rowgroup" className="sr-only text-(--text-secondary) sm:not-sr-only sm:table-header-group">
+          <div className="min-w-0 sm:overflow-x-auto">
+            <table
+              role="table"
+              aria-labelledby="recent-scans-heading"
+              className="block w-full text-sm sm:table"
+            >
+              <thead
+                role="rowgroup"
+                className="sr-only text-(--text-secondary) sm:not-sr-only sm:table-header-group"
+              >
                 <tr role="row">
                   <th role="columnheader" scope="col" className="pb-2 pr-3 text-left">
                     Mã vận đơn
@@ -263,20 +266,35 @@ export function ReturnScanPanel({
                   </th>
                 </tr>
               </thead>
-               <tbody role="rowgroup" className="block sm:table-row-group">
-                 {receipts.map((receipt) => (
-                   <tr role="row" key={receipt.id} className="grid min-w-0 grid-cols-2 gap-2 border-t border-(--border-subtle) py-3 sm:table-row">
-                     <th role="rowheader" scope="row" className="col-span-2 min-w-0 text-left font-mono font-semibold sm:py-2.5 sm:pr-3">
-                       <span className="block truncate" title={receipt.waybill}>{receipt.waybill}</span>
-                     </th>
-                     <td role="cell" className="min-w-0 font-semibold sm:px-2 sm:py-2.5">
-                       <span className="block truncate" title={receipt.carrier_code}>{receipt.carrier_code}</span>
-                     </td>
-                     <td role="cell" className="min-w-0 text-right tabular-nums text-(--text-secondary) sm:px-2 sm:py-2.5 sm:text-left">
+              <tbody role="rowgroup" className="block sm:table-row-group">
+                {receipts.map((receipt) => (
+                  <tr
+                    role="row"
+                    key={receipt.id}
+                    className="grid min-w-0 grid-cols-2 gap-2 border-t border-(--border-subtle) py-3 sm:table-row"
+                  >
+                    <th
+                      role="rowheader"
+                      scope="row"
+                      className="col-span-2 min-w-0 text-left font-mono font-semibold sm:py-2.5 sm:pr-3"
+                    >
+                      <span className="block truncate" title={receipt.waybill}>
+                        {receipt.waybill}
+                      </span>
+                    </th>
+                    <td role="cell" className="min-w-0 font-semibold sm:px-2 sm:py-2.5">
+                      <span className="block truncate" title={receipt.carrier_code}>
+                        {receipt.carrier_code}
+                      </span>
+                    </td>
+                    <td
+                      role="cell"
+                      className="min-w-0 text-right tabular-nums text-(--text-secondary) sm:px-2 sm:py-2.5 sm:text-left"
+                    >
                       {formatTime(receipt.received_at)}
                     </td>
-                     <td role="cell" className="col-span-2 min-w-0 sm:py-2.5 sm:pl-2 sm:text-right">
-                       <div className="flex flex-wrap gap-3 text-xs font-semibold sm:inline-flex">
+                    <td role="cell" className="col-span-2 min-w-0 sm:py-2.5 sm:pl-2 sm:text-right">
+                      <div className="flex flex-wrap gap-3 text-xs font-semibold sm:inline-flex">
                         <Link
                           href={`/returns/scans/${encodeURIComponent(receipt.id)}/condition`}
                           className="underline"

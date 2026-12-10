@@ -76,17 +76,17 @@ test('scans waybill with Idempotency-Key, lists receipt with next-step links and
   expect(calls.length).toBe(1);
   expect((calls[0].body as { waybill: string }).waybill).toBe('GHN001234');
   expect(calls[0].key?.length).toBeGreaterThanOrEqual(16);
-   await page.setViewportSize({ width: 390, height: 844 });
-   const receiptRow = page.getByRole('row', { name: /GHN001234/ });
-   await expect(receiptRow.getByRole('link', { name: 'Kiểm tra tình trạng' })).toHaveAttribute(
-     'href',
-     `/returns/scans/${REC_ID}/condition`
-   );
-   const custody = receiptRow.getByRole('link', { name: 'Chuỗi lưu giữ' });
-   await expect(custody).toHaveAttribute('href', `/returns/${REC_ID}/custody`);
-   await custody.focus();
-   await expect(custody).toBeFocused();
-   expect(calls).toHaveLength(1);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const receiptRow = page.getByRole('row', { name: /GHN001234/ });
+  await expect(receiptRow.getByRole('link', { name: 'Kiểm tra tình trạng' })).toHaveAttribute(
+    'href',
+    `/returns/scans/${REC_ID}/condition`
+  );
+  const custody = receiptRow.getByRole('link', { name: 'Chuỗi lưu giữ' });
+  await expect(custody).toHaveAttribute('href', `/returns/${REC_ID}/custody`);
+  await custody.focus();
+  await expect(custody).toBeFocused();
+  expect(calls).toHaveLength(1);
 });
 
 test('shows duplicate-scan warning with existing receipt links on 409 RETURN_ALREADY_RECEIVED', async ({
