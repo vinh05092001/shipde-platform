@@ -108,3 +108,4 @@ Polish P2s from the second review (10/12):
 
 - Presets and the calendar highlight resolve the current Vietnam civil day each time the picker opens; manually picked dates keep their original calendar values.
 - Either open-ended action applies one bound and clears the other in one request (and one shipment history entry); dismissing an unfinished choice still changes nothing.
+- The first click announces “Đã chọn … · chọn ngày thứ hai” because the selected day can become either bound. `e2e/shadcn-primitives.interactions.spec.ts` checks the exact announcement, zero callbacks after the first click and one callback with both dates after the second.
