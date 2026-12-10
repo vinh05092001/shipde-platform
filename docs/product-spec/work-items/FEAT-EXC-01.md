@@ -147,3 +147,7 @@ git diff --check
 ## Residual limitations
 
 Nothing calls detection automatically until A2 (sweep or ingestion hook), and production has no events until FEAT-TRK-01/02. Delivery failure and return risk are not detected yet (D2). The thresholds are author decisions (D2) open to product review. The HTTP + PostgreSQL suite was not executed locally.
+
+## Exception detection design follow-up (2026-12-10)
+- Use the shared icon header, section cards, outcome stat and status chips; put case and support references behind the technical disclosure.
+- Keep the tracking gate and body-free detection request unchanged; cover repeat runs, 390 px layout, access states and retry in the Chromium interaction spec.
