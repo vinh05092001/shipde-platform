@@ -1,11 +1,14 @@
 'use client';
 
 import React, { useId } from 'react';
-import {
-  CorrelationId,
-  ForbiddenPanel,
-  LoadingPanel,
-} from '@/components/notifications/StatePanels';
+import Link from 'next/link';
+import { CalendarDays, RefreshCw, Search, Truck, X } from 'lucide-react';
+import { CorrelationId, LoadingPanel } from '@/components/notifications/StatePanels';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { FilterBar } from '@/components/ui/FilterBar';
+import { SectionCard } from '@/components/ui/SectionCard';
+import { StatCard } from '@/components/ui/StatCard';
+import { StatusBadge } from '@/components/ui/StatusBadge';
 import { formatDateTime } from '../shipment-drafts/date-time';
 import { RISK, WARN } from '../shipment-drafts/DraftOutcome';
 import {
@@ -55,7 +58,7 @@ function ValidationAlert({
       ) : (
         <p>{FAILURE_TEXT.validation}</p>
       )}
-      <CorrelationId value={correlationId} />
+      <CorrelationId disclosure value={correlationId} />
     </section>
   );
 }
@@ -85,12 +88,32 @@ function FailurePanel({
   }
   if (error.kind === 'forbidden') {
     return (
-      <ForbiddenPanel
-        message={FAILURE_TEXT.forbidden}
-        correlationId={error.correlationId}
-        links={[{ href: '/', label: 'Về trang tổng quan' }]}
-        onRetry={onRetry}
-      />
+      <EmptyState
+        kind="forbidden"
+        testId="state-forbidden"
+        title="Bạn không có quyền xem nội dung này (403)"
+        description={FAILURE_TEXT.forbidden}
+      >
+        <div className="flex flex-wrap justify-center gap-2">
+          <Link href="/" className="btn-secondary">
+            Về trang tổng quan
+          </Link>
+          <button type="button" className="btn-secondary" onClick={onRetry}>
+            Kiểm tra lại quyền
+          </button>
+        </div>
+        <details className="text-meta text-(--text-secondary)">
+          <summary className="cursor-pointer">Chi tiết kỹ thuật</summary>
+          <p>
+            Quyền cần có: <code>shipment:track_exceptions</code>
+          </p>
+          {error.correlationId && (
+            <p>
+              Mã tra cứu: <code>{error.correlationId}</code>
+            </p>
+          )}
+        </details>
+      </EmptyState>
     );
   }
   if (error.kind === 'validation') {
@@ -111,7 +134,7 @@ function FailurePanel({
         ) : (
           <p className="text-sm text-(--text-secondary)">{FAILURE_TEXT.validation}</p>
         )}
-        <CorrelationId value={error.correlationId} />
+        <CorrelationId disclosure value={error.correlationId} />
         <div className="flex flex-wrap gap-2">
           <button type="button" className="btn-secondary" onClick={onResetDefault}>
             Về mặc định 30 ngày
@@ -121,20 +144,19 @@ function FailurePanel({
     );
   }
   return (
-    <section
-      role="alert"
-      data-testid={`carrier-performance-error-${error.kind}`}
-      className="modern-card space-y-3 p-5"
-    >
-      <h2 className="font-semibold text-(--text-primary)">
-        {error.kind === 'expired'
+    <EmptyState
+      kind="error"
+      testId={`carrier-performance-error-${error.kind}`}
+      title={
+        error.kind === 'expired'
           ? 'Phiên làm việc đã thay đổi'
           : error.kind === 'busy'
             ? 'Hệ thống báo cáo đang bận'
-            : 'Chưa tải được báo cáo hiệu suất hãng'}
-      </h2>
-      <p className="text-sm text-(--text-secondary)">{FAILURE_TEXT[error.kind]}</p>
-      <CorrelationId value={error.correlationId} />
+            : 'Chưa tải được báo cáo hiệu suất hãng'
+      }
+      description={FAILURE_TEXT[error.kind]}
+    >
+      <CorrelationId disclosure value={error.correlationId} />
       {error.kind !== 'expired' && (
         <div className="flex flex-wrap gap-2">
           <button type="button" className="btn-secondary" onClick={onRetry}>
@@ -142,7 +164,7 @@ function FailurePanel({
           </button>
         </div>
       )}
-    </section>
+    </EmptyState>
   );
 }
 
@@ -181,94 +203,114 @@ export function CarrierPerformanceBody({
 
   return (
     <div className="space-y-4">
-      <form
-        noValidate
-        onSubmit={handleSubmit}
-        aria-label="Lọc khoảng thời gian báo cáo hiệu suất hãng"
-        className="modern-card space-y-3 p-4 sm:p-5"
-        data-testid="carrier-performance-filters"
-      >
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:flex lg:flex-wrap lg:items-end">
-          <div className="space-y-1 lg:w-48">
-            <label htmlFor={fromId} className="block text-xs font-semibold text-(--text-secondary)">
-              Từ ngày (UTC+7)
-            </label>
-            <input
-              id={fromId}
-              name="from"
-              type="date"
-              min={REPORT_FLOOR_DATE}
-              value={draftFrom}
-              onChange={(event) => onFromChange(event.target.value)}
-              aria-invalid={fromInvalid || undefined}
-              aria-describedby={fromInvalid ? validationId : undefined}
-              className="modern-input min-h-10 tabular-nums"
-              data-testid="carrier-performance-from"
-            />
-          </div>
+      <SectionCard testId="carrier-performance-filters">
+        <FilterBar
+          label="Lọc khoảng thời gian báo cáo hiệu suất hãng"
+          idPrefix="carrier-performance"
+          fields={[]}
+          onChange={() => undefined}
+          onClear={onResetDefault}
+          onSubmit={handleSubmit}
+        >
+          <div className="min-w-0 w-full space-y-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:flex lg:flex-wrap lg:items-end">
+              <div className="space-y-1 lg:w-48">
+                <label
+                  htmlFor={fromId}
+                  className="block text-xs font-semibold text-(--text-secondary)"
+                >
+                  Từ ngày (UTC+7)
+                </label>
+                <input
+                  id={fromId}
+                  name="from"
+                  type="date"
+                  min={REPORT_FLOOR_DATE}
+                  value={draftFrom}
+                  onChange={(event) => onFromChange(event.target.value)}
+                  aria-invalid={fromInvalid || undefined}
+                  aria-describedby={fromInvalid ? validationId : undefined}
+                  className="modern-input min-h-10 tabular-nums"
+                  data-testid="carrier-performance-from"
+                />
+              </div>
 
-          <div className="space-y-1 lg:w-48">
-            <label htmlFor={toId} className="block text-xs font-semibold text-(--text-secondary)">
-              Đến ngày (UTC+7)
-            </label>
-            <input
-              id={toId}
-              name="to"
-              type="date"
-              min={REPORT_FLOOR_DATE}
-              value={draftTo}
-              onChange={(event) => onToChange(event.target.value)}
-              aria-invalid={toInvalid || undefined}
-              aria-describedby={toInvalid ? validationId : undefined}
-              className="modern-input min-h-10 tabular-nums"
-              data-testid="carrier-performance-to"
-            />
-          </div>
+              <div className="space-y-1 lg:w-48">
+                <label
+                  htmlFor={toId}
+                  className="block text-xs font-semibold text-(--text-secondary)"
+                >
+                  Đến ngày (UTC+7)
+                </label>
+                <input
+                  id={toId}
+                  name="to"
+                  type="date"
+                  min={REPORT_FLOOR_DATE}
+                  value={draftTo}
+                  onChange={(event) => onToChange(event.target.value)}
+                  aria-invalid={toInvalid || undefined}
+                  aria-describedby={toInvalid ? validationId : undefined}
+                  className="modern-input min-h-10 tabular-nums"
+                  data-testid="carrier-performance-to"
+                />
+              </div>
 
-          <div className="flex flex-wrap items-center gap-2 sm:col-span-2 lg:col-span-1">
-            <button type="submit" className="btn-primary" data-testid="carrier-performance-apply">
-              Xem báo cáo
-            </button>
-            <button
-              type="button"
-              className="btn-secondary"
-              onClick={onResetDefault}
-              data-testid="carrier-performance-default"
-            >
-              Mặc định 30 ngày
-            </button>
-            {requestedWindow && (
-              <button
-                type="button"
-                className="btn-secondary"
-                onClick={onResetDefault}
-                data-testid="carrier-performance-clear"
-              >
-                Xóa bộ lọc
-              </button>
+              <div className="flex flex-wrap items-center gap-2 sm:col-span-2 lg:col-span-1">
+                <button
+                  type="submit"
+                  formNoValidate
+                  className="btn-primary"
+                  data-testid="carrier-performance-apply"
+                >
+                  <Search size={16} aria-hidden="true" />
+                  Xem báo cáo
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={onResetDefault}
+                  data-testid="carrier-performance-default"
+                >
+                  <CalendarDays size={16} aria-hidden="true" />
+                  Mặc định 30 ngày
+                </button>
+                {requestedWindow && (
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={onResetDefault}
+                    data-testid="carrier-performance-clear"
+                  >
+                    <X size={16} aria-hidden="true" />
+                    Xóa bộ lọc
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  disabled={isLoading}
+                  aria-busy={isLoading || undefined}
+                  onClick={onRetry}
+                  data-testid="carrier-performance-reload"
+                >
+                  <RefreshCw size={16} aria-hidden="true" />
+                  Tải lại
+                </button>
+              </div>
+            </div>
+
+            <p className="text-xs text-(--text-secondary)">
+              Tính vận đơn không phải bản nháp theo ngày tạo (Asia/Ho_Chi_Minh, tối đa 92 ngày, từ
+              01/01/1970).
+            </p>
+
+            {clientIssues.length > 0 && (
+              <ValidationAlert issues={clientIssues} correlationId={null} id={validationId} />
             )}
-            <button
-              type="button"
-              className="btn-secondary"
-              disabled={isLoading}
-              aria-busy={isLoading || undefined}
-              onClick={onRetry}
-              data-testid="carrier-performance-reload"
-            >
-              Tải lại
-            </button>
           </div>
-        </div>
-
-        <p className="text-xs text-(--text-secondary)">
-          Tính vận đơn không phải bản nháp theo ngày tạo (Asia/Ho_Chi_Minh, tối đa 92 ngày, từ
-          01/01/1970).
-        </p>
-
-        {clientIssues.length > 0 && (
-          <ValidationAlert issues={clientIssues} correlationId={null} id={validationId} />
-        )}
-      </form>
+        </FilterBar>
+      </SectionCard>
 
       {staleDraft && view.phase === 'ready' && (
         <div role="status" className={WARN} data-testid="carrier-performance-stale-window">
@@ -299,50 +341,63 @@ export function CarrierPerformanceBody({
           className="space-y-4"
           data-testid="carrier-performance-ready"
         >
-          <div className="modern-card flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm">
-            <div className="space-y-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <span
-                  className="font-semibold text-(--text-primary) tabular-nums"
-                  data-testid="carrier-performance-window"
-                >
-                  Kỳ báo cáo: {formatDate(view.report.data.from)} –{' '}
-                  {formatDate(view.report.data.to)}
-                </span>
-                <span
-                  className={SCOPE_META[view.report.data.scope].badgeClass}
-                  data-testid="carrier-performance-scope"
-                >
-                  {SCOPE_META[view.report.data.scope].label}
-                </span>
+          <SectionCard>
+            <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className="font-semibold text-(--text-primary) tabular-nums"
+                    data-testid="carrier-performance-window"
+                  >
+                    Kỳ báo cáo: {formatDate(view.report.data.from)} –{' '}
+                    {formatDate(view.report.data.to)}
+                  </span>
+                  <StatusBadge
+                    tone={view.report.data.scope === 'SHOP' ? 'info' : 'warn'}
+                    label={SCOPE_META[view.report.data.scope].label}
+                    testId="carrier-performance-scope"
+                  />
+                </div>
+                <p className="text-xs text-(--text-secondary)">
+                  {SCOPE_META[view.report.data.scope].description}
+                </p>
               </div>
-              <p className="text-xs text-(--text-secondary)">
-                {SCOPE_META[view.report.data.scope].description}
-              </p>
+              <div
+                className="text-xs text-(--text-secondary) tabular-nums"
+                data-testid="carrier-performance-evaluated-at"
+              >
+                Tính lúc: {formatDateTime(view.report.evaluatedAt) ?? view.report.evaluatedAt} (giờ
+                Việt Nam)
+              </div>
             </div>
-            <div
-              className="text-xs text-(--text-secondary) tabular-nums"
-              data-testid="carrier-performance-evaluated-at"
-            >
-              Tính lúc: {formatDateTime(view.report.evaluatedAt) ?? view.report.evaluatedAt} (
-              {view.report.data.time_zone})
-            </div>
-          </div>
+          </SectionCard>
+
+          <StatCard
+            label="Số hãng trong kỳ"
+            value={view.report.data.carriers.length}
+            icon={Truck}
+            tone={view.report.data.carriers.length ? 'info' : 'neutral'}
+          />
 
           {view.report.data.carriers.length === 0 ? (
-            <section className="modern-card space-y-3 p-6" data-testid="carrier-performance-empty">
-              <h2 className="text-base font-semibold text-(--text-primary)">
-                Chưa có vận đơn nào trong kỳ này
-              </h2>
-              <p className="text-sm text-(--text-secondary)">
-                Không có vận đơn (ngoài bản nháp) được tạo từ{' '}
-                <span className="font-medium tabular-nums">
-                  {formatDate(view.report.data.from)}
-                </span>{' '}
-                đến{' '}
-                <span className="font-medium tabular-nums">{formatDate(view.report.data.to)}</span>{' '}
-                trong phạm vi bạn được xem. Thử chọn khoảng ngày khác hoặc quay về mặc định 30 ngày.
-              </p>
+            <EmptyState
+              testId="carrier-performance-empty"
+              title="Chưa có vận đơn nào trong kỳ này"
+              description={
+                <>
+                  Không có vận đơn (ngoài bản nháp) được tạo từ{' '}
+                  <span className="font-medium tabular-nums">
+                    {formatDate(view.report.data.from)}
+                  </span>{' '}
+                  đến{' '}
+                  <span className="font-medium tabular-nums">
+                    {formatDate(view.report.data.to)}
+                  </span>{' '}
+                  trong phạm vi bạn được xem. Thử chọn khoảng ngày khác hoặc quay về mặc định 30
+                  ngày.
+                </>
+              }
+            >
               {requestedWindow !== null && (
                 <div>
                   <button
@@ -355,7 +410,7 @@ export function CarrierPerformanceBody({
                   </button>
                 </div>
               )}
-            </section>
+            </EmptyState>
           ) : (
             <CarrierPerformanceTable rows={view.report.data.carriers} />
           )}
@@ -366,7 +421,13 @@ export function CarrierPerformanceBody({
               Thất lạc / hư hỏng); hiển thị «—» khi chưa có vận đơn kết thúc. Chi phí và chênh lệch
               (VND nguyên) chỉ tính trên vận đơn đã có cước hãng thực tính.
             </p>
-            <CorrelationId value={view.report.correlationId} />
+            <details className="text-meta text-(--text-secondary)">
+              <summary className="cursor-pointer">Chi tiết kỹ thuật</summary>
+              <p>
+                Múi giờ: <code>{view.report.data.time_zone}</code>
+              </p>
+              <CorrelationId value={view.report.correlationId} />
+            </details>
           </div>
         </section>
       )}
