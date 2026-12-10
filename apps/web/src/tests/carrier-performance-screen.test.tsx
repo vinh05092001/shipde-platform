@@ -181,7 +181,10 @@ test('AC-DASH-02-10: 403 renders ForbiddenPanel and 401 only signs out the still
   });
   assert.match(forbiddenHtml, /data-testid="state-forbidden".*?corr-403/);
   assert.match(forbiddenHtml, /shipment:track_exceptions/);
-   assert.match(forbiddenHtml, /<details[^>]*>.*?<summary[^>]*>Chi tiết kỹ thuật<\/summary>.*?shipment:track_exceptions/);
+  assert.match(
+    forbiddenHtml,
+    /<details[^>]*>.*?<summary[^>]*>Chi tiết kỹ thuật<\/summary>.*?shipment:track_exceptions/
+  );
 
   const expiredHtml = renderBody({
     view: { phase: 'failed', error: new CarrierPerformanceError('expired', 'corr-401') },
