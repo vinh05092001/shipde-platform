@@ -212,3 +212,7 @@ git -c safe.directory=* diff --check
 The 08/12 UI cross-check found that choosing a carrier on `/reconciliation/audit-dashboard` had no effect until the user pressed "Áp dụng bộ lọc". Choosing a carrier now sends one read with the last accepted dates and the existing `carrier_code` parameter (D10). Date edits stay in the form until the user presses "Áp dụng bộ lọc". A successful retry records a submitted filter in the URL. Retrying a restored browser entry preserves its forward history.
 
 Local Chromium reproduced both failures on the original code. It sent the draft start date with the carrier and kept the old URL after a successful retry. All 10 `audit-dashboard.interactions.spec.ts` cases passed with the fix, including an invalid draft, Back/Forward and clearing filters.
+
+### Audit dashboard design follow-up
+The dashboard uses shared headers, filters, evidence tiles, cards, and responsive count tables.
+The same scoped reads, filter timing, and drill-down actions remain in place; references are masked or disclosed on demand.

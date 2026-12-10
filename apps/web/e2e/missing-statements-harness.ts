@@ -137,7 +137,7 @@ export async function openPage(page: Page, script: string, h: Harness) {
     (route) =>
       route.fulfill({
         contentType: 'text/html',
-        body: `<!doctype html><html lang="vi"><head><title>Vận đơn chưa có bảng kê</title><style>${css}</style></head><body><main id="root"></main></body></html>`,
+        body: `<!doctype html><html lang="vi"><head><meta name="viewport" content="width=device-width, initial-scale=1"><title>Vận đơn chưa có bảng kê</title><style>${css}</style></head><body><div id="root"></div></body></html>`,
       })
   );
   await page.route(`${ORIGIN}/api/v1/**`, async (route) => {

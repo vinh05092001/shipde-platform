@@ -75,14 +75,23 @@ test('resolves COVERED version by date, resolves UNCOVERED gap by Vietnam instan
   await page.getByLabel('Tài khoản hãng', { exact: true }).selectOption(ACCOUNT_ID);
   await page.getByRole('button', { name: 'Kiểm tra bảng giá hiệu lực' }).click();
 
-  await expect(page.getByText('ĐƯỢC PHỦ (COVERED)')).toBeVisible();
+  await expect(page.getByText('Có bảng giá hiệu lực', { exact: true })).toBeVisible();
+  await expect(page.getByText(/\bCOVERED\b/)).toHaveCount(0);
+  await expect(page.getByText(VERSION_ID, { exact: true })).toBeHidden();
+  const details = page.getByText('Chi tiết kỹ thuật', { exact: true });
+  await details.click();
+  await expect(page.getByText(VERSION_ID, { exact: true })).toBeVisible();
+  await details.click();
   await expect(page.getByText('v3')).toBeVisible();
   await expect(page.getByText('2026-07-01')).toBeVisible();
 
-  await page.getByLabel(/Thời điểm RFC 3339 \(`at`/).check();
+  await page.getByRole('radio', { name: 'Thời điểm theo giờ Việt Nam', exact: true }).check();
   await page.getByRole('button', { name: 'Kiểm tra bảng giá hiệu lực' }).click();
-  await expect(page.getByText('CHƯA PHỦ (UNCOVERED)')).toBeVisible();
-  await expect(page.getByText(/BR-RATE-02/)).toBeVisible();
+  await expect(page.getByText('Chưa có bảng giá hiệu lực', { exact: true })).toBeVisible();
+  await expect(
+    page.getByText(/Kiểm toán cước chỉ mang tính tham khảo hoặc báo thiếu dữ liệu/)
+  ).toBeVisible();
+  await expect(page.getByText(/\bUNCOVERED\b|BR-RATE-02/)).toHaveCount(0);
 
   const a11y = await new AxeBuilder({ page }).analyze();
   expect(a11y.violations).toEqual([]);
@@ -104,7 +113,9 @@ test('an empty account marks and focuses the field, and editing clears the mark'
   await page.getByRole('button', { name: 'Kiểm tra bảng giá hiệu lực' }).click();
 
   const account = page.getByLabel('Tài khoản hãng', { exact: true });
-  await expect(page.getByRole('alert')).toContainText('UUID hợp lệ');
+  await expect(page.getByRole('alert')).toContainText(
+    'Mã tài khoản hãng vận chuyển không đúng định dạng.'
+  );
   await expect(account).toHaveAttribute('aria-invalid', 'true');
   await expect(account).toHaveAttribute('aria-describedby', 'eff-rate-form-error');
   await expect(account).toBeFocused();

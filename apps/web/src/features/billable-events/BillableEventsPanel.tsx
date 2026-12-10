@@ -1,8 +1,13 @@
 'use client';
 
+import { ClipboardCheck, ReceiptText } from 'lucide-react';
 import Link from 'next/link';
 import { useRef, useState } from 'react';
-import { CorrelationId, ErrorPanel, ForbiddenPanel } from '@/components/notifications/StatePanels';
+import { CorrelationId } from '@/components/notifications/StatePanels';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { SectionCard } from '@/components/ui/SectionCard';
+import { StatCard } from '@/components/ui/StatCard';
+import { StatusBadge } from '@/components/ui/StatusBadge';
 import { SessionScreen, type SessionInvalid } from '@/features/cod-ledger/SessionScreen';
 import { beginLedgerSession, isCurrentSession } from '@/features/cod-ledger/session-end';
 import {
@@ -81,7 +86,7 @@ function BillableEventsWorkspace({
           setNotice({
             tone: 'warning',
             message:
-              'Bảng kê vẫn đang ở trạng thái DRAFT. Chỉ bảng kê đã hoàn tất đối soát (RECONCILED hoặc CLOSED) mới được ghi nhận sự kiện tính phí.',
+              'Bảng kê vẫn là bản nháp. Chỉ bảng kê đã đối soát hoặc đã đóng mới được ghi nhận sự kiện tính phí.',
             correlationId: res.correlationId,
           });
           return;
@@ -108,150 +113,169 @@ function BillableEventsWorkspace({
 
   if (forbiddenCid !== undefined) {
     return (
-      <ForbiddenPanel
-        message="Tài khoản chưa được cấp quyền hoàn tất đối soát và ghi nhận sự kiện tính phí (reconciliation:run_review_audit)."
-        correlationId={forbiddenCid}
-        links={NAV_LINKS}
-      />
+      <SectionCard ariaLabel="Quyền ghi nhận sự kiện tính phí">
+        <div role="alert" data-testid="state-forbidden">
+          <EmptyState
+            kind="forbidden"
+            variant="plain"
+            title="Bạn không có quyền xem nội dung này (403)"
+            description="Tài khoản chưa được cấp quyền hoàn tất đối soát và ghi nhận sự kiện tính phí."
+            action={
+              <div className="flex flex-wrap justify-center gap-2">
+                {NAV_LINKS.map(({ href, label }) => (
+                  <Link key={href} href={href} className="btn-secondary">
+                    {label}
+                  </Link>
+                ))}
+              </div>
+            }
+          >
+            <CorrelationId value={forbiddenCid} disclosure />
+          </EmptyState>
+        </div>
+      </SectionCard>
     );
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-slate-600">
-          Theo DEC-012 & BR-BIL-01…03: mỗi vận đơn chỉ phát sinh đúng 1 sự kiện tính phí trên mỗi
-          tài khoản HVC ở lần đối soát kết luận đầu tiên. Chạy lại hoặc sửa đổi bảng kê không tính
-          phí trùng.
-        </p>
-        <div className="flex flex-wrap gap-3 text-sm">
-          {NAV_LINKS.map((link) => (
-            <Link
-              key={link.href}
-              href={link.href}
-              className="font-medium text-blue-700 underline-offset-2 hover:underline"
-            >
-              {link.label}
-            </Link>
-          ))}
-        </div>
-      </div>
-
-      <section
-        aria-labelledby="billable-events-form-heading"
-        className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs"
+    <div className="console-stack">
+      <SectionCard
+        title="Ghi nhận sự kiện tính phí từ bảng kê đã kết luận"
+        description="Mỗi vận đơn chỉ được tính phí một lần trên mỗi tài khoản hãng vận chuyển. Chạy lại hoặc sửa bảng kê không tính phí trùng."
+        icon={ReceiptText}
       >
-        <h2 id="billable-events-form-heading" className="text-base font-semibold text-slate-900">
-          Ghi nhận sự kiện tính phí từ bảng kê đã kết luận
-        </h2>
-        <form onSubmit={handleSubmit} className="mt-4 space-y-4">
-          <div>
-            <label
-              htmlFor="billable-statement-id"
-              className="block text-sm font-medium text-slate-700"
-            >
-              Mã bảng kê HVC (UUID — trạng thái RECONCILED hoặc CLOSED)
-            </label>
-            <input
-              ref={statementIdRef}
-              id="billable-statement-id"
-              type="text"
-              aria-invalid={clientError ? true : undefined}
-              aria-describedby={clientError ? 'billable-statement-id-error' : undefined}
-              placeholder="11111111-1111-4111-8111-111111111111"
-              value={statementId}
-              onChange={(e) => {
-                setStatementId(e.target.value);
-                setClientError(null);
-              }}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm text-slate-900"
-            />
+        <div className="space-y-4">
+          <div className="flex flex-wrap gap-2">
+            {NAV_LINKS.map(({ href, label }) => (
+              <Link key={href} href={href} className="btn-secondary">
+                {label}
+              </Link>
+            ))}
           </div>
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div className="max-w-xl space-y-1">
+              <label htmlFor="billable-statement-id" className="block text-sm font-medium">
+                Mã bảng kê HVC
+              </label>
+              <p id="billable-statement-id-help" className="text-sm text-(--text-secondary)">
+                Dán mã từ bảng kê đã đối soát hoặc đã đóng.
+              </p>
+              <input
+                ref={statementIdRef}
+                id="billable-statement-id"
+                type="text"
+                aria-invalid={clientError ? true : undefined}
+                aria-describedby={
+                  clientError
+                    ? 'billable-statement-id-help billable-statement-id-error'
+                    : 'billable-statement-id-help'
+                }
+                placeholder="Dán mã bảng kê"
+                value={statementId}
+                onChange={(event) => {
+                  setStatementId(event.target.value);
+                  setClientError(null);
+                }}
+                className="modern-input w-full"
+              />
+            </div>
 
-          {clientError ? (
-            <p
-              id="billable-statement-id-error"
-              role="alert"
-              className="text-sm font-medium text-rose-700"
-            >
-              {clientError}
-            </p>
-          ) : null}
+            {clientError && (
+              <p
+                id="billable-statement-id-error"
+                role="alert"
+                className="text-sm font-medium text-(--status-risk-text)"
+              >
+                {clientError}
+              </p>
+            )}
 
-          <button
-            type="submit"
-            disabled={submitting}
-            className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
-          >
-            {submitting ? 'Đang ghi nhận...' : 'Ghi nhận sự kiện tính phí'}
-          </button>
-        </form>
-      </section>
-
-      {notice ? (
-        <div
-          role="alert"
-          className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950 space-y-1"
-        >
-          <p className="font-medium">{notice.message}</p>
-          {notice.correlationId ? <CorrelationId value={notice.correlationId} /> : null}
+            <button type="submit" disabled={submitting} className="btn-primary">
+              <ClipboardCheck aria-hidden="true" size={16} />
+              {submitting ? 'Đang ghi nhận...' : 'Ghi nhận sự kiện tính phí'}
+            </button>
+          </form>
         </div>
-      ) : null}
+      </SectionCard>
 
-      {serverError ? (
-        <ErrorPanel
-          title="Không thể ghi nhận sự kiện tính phí"
-          error={serverError}
-          onRetry={() => void executeRecord()}
-        />
-      ) : null}
+      {notice && (
+        <SectionCard ariaLabel="Bảng kê chưa đủ điều kiện">
+          <div
+            role="alert"
+            className="space-y-2 rounded-lg border border-(--status-warn-border) bg-(--status-warn-bg) p-3 text-sm text-(--status-warn-text)"
+          >
+            <p className="font-medium">{notice.message}</p>
+            <CorrelationId value={notice.correlationId} disclosure />
+          </div>
+        </SectionCard>
+      )}
 
-      {result ? (
-        <section
+      {serverError && (
+        <SectionCard ariaLabel="Lỗi ghi nhận sự kiện tính phí">
+          <EmptyState
+            kind="error"
+            variant="plain"
+            title="Không thể ghi nhận sự kiện tính phí"
+            description={serverError.message}
+            testId="state-error"
+            action={
+              <button type="button" className="btn-secondary" onClick={() => void executeRecord()}>
+                Thử lại
+              </button>
+            }
+          >
+            <CorrelationId value={serverError.correlationId} disclosure />
+          </EmptyState>
+        </SectionCard>
+      )}
+
+      {result && (
+        <div
+          className="console-stack"
           role="status"
           aria-labelledby="billable-events-result-heading"
-          className="rounded-xl border border-emerald-200 bg-white p-5 shadow-xs space-y-4"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2
-              id="billable-events-result-heading"
-              className="text-base font-semibold text-slate-900"
-            >
-              {result.data.recorded > 0
-                ? `Đã ghi nhận ${result.data.recorded} sự kiện tính phí mới`
-                : 'Lệnh chạy lặp lại an toàn — không phát sinh sự kiện tính phí mới (recorded: 0)'}
-            </h2>
-            <span className="font-mono text-xs text-slate-600">{result.data.statement_id}</span>
+          <SectionCard ariaLabel="Kết quả ghi nhận">
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 id="billable-events-result-heading" className="console-card-title">
+                  {result.data.recorded > 0
+                    ? 'Đã ghi nhận ' + result.data.recorded + ' sự kiện tính phí mới'
+                    : 'Lệnh chạy lặp lại an toàn — không phát sinh sự kiện tính phí mới'}
+                </h2>
+                <StatusBadge
+                  tone={result.data.recorded ? 'ok' : 'neutral'}
+                  label={result.data.recorded ? 'Ghi nhận thành công' : 'Không phát sinh'}
+                />
+              </div>
+              <CorrelationId value={result.correlationId} disclosure />
+            </div>
+          </SectionCard>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <StatCard
+              label="Mới ghi nhận lần này"
+              value={result.data.recorded}
+              valueText={String(result.data.recorded)}
+              tone={result.data.recorded ? 'ok' : 'neutral'}
+            />
+            <StatCard
+              label="Vận đơn tính phí từ bảng kê này"
+              value={result.data.billed_waybills}
+              tone={result.data.billed_waybills ? 'info' : 'neutral'}
+            />
+            <StatCard
+              label="Đã tính phí ở bảng kê khác"
+              value={result.data.already_billed_waybills}
+              tone={result.data.already_billed_waybills ? 'info' : 'neutral'}
+            />
+            <StatCard
+              label="Dòng không đủ điều kiện tính phí"
+              value={result.data.not_billable_rows}
+              tone={result.data.not_billable_rows ? 'warn' : 'neutral'}
+            />
           </div>
-
-          <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-lg bg-emerald-50 p-3">
-              <dt className="text-xs text-emerald-800">Mới ghi nhận lần này</dt>
-              <dd className="mt-1 text-2xl font-bold text-emerald-950">{result.data.recorded}</dd>
-            </div>
-            <div className="rounded-lg bg-slate-50 p-3">
-              <dt className="text-xs text-slate-600">Vận đơn tính phí từ bảng kê này</dt>
-              <dd className="mt-1 text-2xl font-bold text-slate-900">
-                {result.data.billed_waybills}
-              </dd>
-            </div>
-            <div className="rounded-lg bg-slate-50 p-3">
-              <dt className="text-xs text-slate-600">Đã tính phí ở bảng kê khác</dt>
-              <dd className="mt-1 text-2xl font-bold text-slate-900">
-                {result.data.already_billed_waybills}
-              </dd>
-            </div>
-            <div className="rounded-lg bg-slate-50 p-3">
-              <dt className="text-xs text-slate-600">Dòng không đủ điều kiện tính phí</dt>
-              <dd className="mt-1 text-2xl font-bold text-slate-900">
-                {result.data.not_billable_rows}
-              </dd>
-            </div>
-          </dl>
-
-          {result.correlationId ? <CorrelationId value={result.correlationId} /> : null}
-        </section>
-      ) : null}
+        </div>
+      )}
     </div>
   );
 }
@@ -260,7 +284,9 @@ export function BillableEventsPanel() {
   return (
     <SessionScreen
       title="Ghi nhận sự kiện tính phí theo vận đơn"
-      intro="Chốt sự kiện tính phí (idempotent, một lần duy nhất cho mỗi vận đơn trên mỗi tài khoản HVC) từ bảng kê hãng vận chuyển đã hoàn tất đối soát."
+      intro="Ghi nhận từ bảng kê hãng vận chuyển đã hoàn tất đối soát, không tính phí trùng khi chạy lại."
+      headerIcon={ReceiptText}
+      discloseReference
     >
       {(token, onSessionInvalid) => (
         <BillableEventsWorkspace token={token} onSessionInvalid={onSessionInvalid} />

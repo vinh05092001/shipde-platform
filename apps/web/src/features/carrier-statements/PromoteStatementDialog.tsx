@@ -101,11 +101,6 @@ export function PromoteStatementDialogBody({
   const isUnknownRetry = frozenPeriodId !== null && promotionOutcome?.kind === 'unknown';
   const sessionReplaced =
     periodsOutcome?.kind === 'replaced' || promotionOutcome?.kind === 'replaced';
-  const periodDisplay = selectedPeriod
-    ? `${formatPeriodRange(selectedPeriod)} (${selectedPeriod.id})`
-    : activePeriodId
-      ? activePeriodId
-      : 'Chưa chọn kỳ đối soát mở';
   const manualInvalid = manualMode && manualPeriodId.trim() !== '' && !isAccountId(manualPeriodId);
 
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
@@ -151,10 +146,15 @@ export function PromoteStatementDialogBody({
               >
                 <p className="font-semibold">{periodFailure.title}</p>
                 <p>{periodFailure.detail}</p>
-                <CorrelationId value={periodsOutcome.correlationId} />
+                {periodFailure.permissions && (
+                  <code className="block break-all font-mono text-xs text-(--text-secondary)">
+                    {periodFailure.permissions}
+                  </code>
+                )}
+                <CorrelationId disclosure value={periodsOutcome.correlationId} />
                 {periodsOutcome.kind === 'session' && (
                   <div className="pt-1">
-                    <Link href="/" className="btn-primary" onClick={onSignIn}>
+                    <Link href="/" className="btn-secondary" onClick={onSignIn}>
                       Đăng nhập lại
                     </Link>
                   </div>
@@ -165,7 +165,7 @@ export function PromoteStatementDialogBody({
             {periodsOutcome?.kind === 'loaded' && openPeriods.length > 0 && (
               <div className="space-y-1.5">
                 <label htmlFor={periodSelectId} className="block font-medium">
-                  Kỳ đối soát đang mở (OPEN)
+                  Kỳ đối soát đang mở
                 </label>
                 <select
                   id={periodSelectId}
@@ -179,7 +179,7 @@ export function PromoteStatementDialogBody({
                   <option value="">Chọn một kỳ đối soát đang mở…</option>
                   {openPeriods.map((period) => (
                     <option key={period.id} value={period.id}>
-                      {formatPeriodRange(period)} · Đang mở ({period.id.slice(0, 8)}…)
+                      {formatPeriodRange(period)} · Đang mở
                     </option>
                   ))}
                 </select>
@@ -190,7 +190,7 @@ export function PromoteStatementDialogBody({
                   >
                     Tài khoản này còn{' '}
                     <span className="tabular-nums font-medium">{closedPeriodsCount}</span> kỳ đã
-                    đóng (CLOSED) và không được phép chọn để chuyển bảng kê.
+                    đóng và không được phép chọn để chuyển bảng kê.
                   </p>
                 )}
                 {hasMorePeriods && !isUnknownRetry && (
@@ -215,8 +215,8 @@ export function PromoteStatementDialogBody({
               >
                 <p className="font-medium">
                   {closedPeriodsCount > 0
-                    ? `Tài khoản hãng này chỉ có ${closedPeriodsCount} kỳ đã đóng (CLOSED), chưa có kỳ nào đang mở.`
-                    : 'Tài khoản hãng này chưa có kỳ đối soát đang mở (OPEN).'}
+                    ? `Tài khoản hãng này chỉ có ${closedPeriodsCount} kỳ đã đóng, chưa có kỳ nào đang mở.`
+                    : 'Tài khoản hãng này chưa có kỳ đối soát đang mở.'}
                 </p>
                 <p className="text-xs text-(--text-secondary)">
                   Chỉ có thể chuyển bảng kê vào kỳ đang mở thuộc đúng tài khoản hãng này. Hãy mở kỳ
@@ -234,7 +234,7 @@ export function PromoteStatementDialogBody({
             {manualMode && !sessionReplaced && (
               <div className="space-y-1.5">
                 <label htmlFor={manualInputId} className="block font-medium">
-                  Mã kỳ đối soát mở (UUID) — nhập thủ công
+                  Mã kỳ đối soát đang mở (nhập thủ công)
                 </label>
                 <input
                   id={manualInputId}
@@ -254,7 +254,7 @@ export function PromoteStatementDialogBody({
                     data-testid="promotion-manual-period-invalid"
                     className="text-xs text-(--status-risk-text)"
                   >
-                    Mã kỳ đối soát phải là UUID hợp lệ.
+                    Mã kỳ đối soát không đúng định dạng.
                   </p>
                 )}
               </div>
@@ -295,7 +295,7 @@ export function PromoteStatementDialogBody({
                 <dt className="text-xs text-(--text-secondary)">Tài khoản hãng</dt>
                 <dd
                   data-testid="promotion-summary-account"
-                  className="break-all font-mono text-xs font-medium"
+                  className="break-all font-mono text-xs text-(--text-secondary)"
                 >
                   {statement.carrier_account_id}
                 </dd>
@@ -341,7 +341,7 @@ export function PromoteStatementDialogBody({
                 <p>
                   Có lô có tổng phí lớn hơn COD (
                   <span className="font-mono">{net.negativeBatchRefs.join(', ')}</span>). Máy chủ từ
-                  chối giá trị ròng âm (BATCH_NET_NEGATIVE) và sẽ không ghi lô nào.
+                  chối giá trị ròng âm và sẽ không ghi lô nào.
                 </p>
               </div>
             )}
@@ -360,22 +360,18 @@ export function PromoteStatementDialogBody({
                   chuyển.
                 </li>
                 <li>
-                  <strong className="text-(--text-primary)">
-                    Thay thế bản cũ hơn (Supersede):
-                  </strong>{' '}
-                  Mã lô đã chuyển từ bản cũ hơn trong cùng kỳ mở sẽ được cập nhật dòng mới, số tiền
-                  đối soát và tính lại trạng thái ngân hàng; dòng bản cũ vẫn được lưu làm bằng
-                  chứng.
+                  <strong className="text-(--text-primary)">Thay thế bản cũ hơn:</strong> Mã lô đã
+                  chuyển từ bản cũ hơn trong cùng kỳ mở sẽ được cập nhật dòng mới, số tiền đối soát
+                  và tính lại trạng thái ngân hàng; dòng bản cũ vẫn được lưu làm bằng chứng.
                 </li>
                 <li>
                   <strong className="text-(--text-primary)">Liên kết tệp gốc tự động:</strong> Máy
-                  chủ tự gắn tệp gốc khớp SHA-256 (nếu có) và chỉ nhận trường{' '}
-                  <code className="font-mono">period_id</code>.
+                  chủ tự gắn tệp gốc có mã kiểm tra trùng khớp (nếu có). Bạn chỉ cần chọn hoặc nhập
+                  mã kỳ đối soát.
                 </li>
                 <li>
                   <strong className="text-(--text-primary)">Chống trùng lặp:</strong> Gửi lại đúng
-                  cùng bảng kê và cùng kỳ đối soát trả về kết quả đã lưu (HTTP 200), không ghi
-                  trùng.
+                  cùng bảng kê và cùng kỳ đối soát trả về kết quả đã lưu, không ghi trùng.
                 </li>
               </ul>
             </div>
@@ -392,10 +388,8 @@ export function PromoteStatementDialogBody({
                 onChange={(event) => onConfirmChange(event.target.checked)}
               />
               <span>
-                Tôi xác nhận chuyển <strong>Bảng kê bản {statement.revision}</strong> của tài khoản{' '}
-                <code className="break-all font-mono text-xs">{statement.carrier_account_id}</code>{' '}
-                vào kỳ đối soát <span className="font-medium">{periodDisplay}</span> theo đúng các
-                quy tắc trên.
+                Tôi xác nhận chuyển <strong>Bảng kê bản {statement.revision}</strong> vào kỳ đối
+                soát đã chọn theo tài khoản, số tiền và quy tắc nêu trên.
               </span>
             </label>
 
@@ -422,10 +416,15 @@ export function PromoteStatementDialogBody({
             >
               <p className="font-semibold">{promoteFailure.title}</p>
               <p>{promoteFailure.detail}</p>
-              <CorrelationId value={promotionOutcome.correlationId} />
+              {promoteFailure.permissions && (
+                <code className="block break-all font-mono text-xs text-(--text-secondary)">
+                  {promoteFailure.permissions}
+                </code>
+              )}
+              <CorrelationId disclosure value={promotionOutcome.correlationId} />
               {promotionOutcome.kind === 'session' && (
                 <div className="pt-1">
-                  <Link href="/" className="btn-primary" onClick={onSignIn}>
+                  <Link href="/" className="btn-secondary" onClick={onSignIn}>
                     Đăng nhập lại
                   </Link>
                 </div>

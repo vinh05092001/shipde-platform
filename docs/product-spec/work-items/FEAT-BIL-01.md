@@ -153,3 +153,7 @@ Billing reads the statement-level audit outcome until audit runs exist (A2). The
 ## Form error verification
 
 An empty or invalid statement id on `/reconciliation/billing/events` now marks the field with `aria-invalid="true"`, links it to the `role="alert"` message through `aria-describedby`, moves keyboard focus to the field and sends no request. Editing the field clears the mark. The new Chromium interaction case covers the empty submit; typecheck, targeted lint, format and the billable-events unit tests ran locally.
+
+- UI follow-up: the billing-event screen uses an icon page header, white sections, one primary action and responsive semantic count tiles.
+- Vietnamese copy replaces raw states and internal references; the response no longer echoes the statement ID, and lookup references are behind technical details.
+- Body-free recording, identifier validation, role checks, retry and replay semantics are unchanged.

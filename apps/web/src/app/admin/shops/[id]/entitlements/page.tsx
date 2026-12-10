@@ -16,6 +16,15 @@ import type {
   ShopLimitValues,
 } from '@shipde/contracts';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { Button } from '@/components/ui/button';
+import {
+  DecisionDialog,
+  DialogBody,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { EASE_OUT, MOTION } from '@/components/ui/motion';
 import { useAuth } from '@/context/AuthContext';
 import { storedToken } from '@/features/admin-jobs/outbox-api';
@@ -209,7 +218,6 @@ function Control({ id, token, logout }: { id: string; token: string; logout: () 
   const [limitReason, setLimitReason] = useState<Reason | ''>('');
   const [limitNote, setLimitNote] = useState('');
   const [limitErrors, setLimitErrors] = useState<Errors>({});
-  const dialog = useRef<HTMLDialogElement>(null);
   const flight = useRef<AbortController | null>(null);
   const expire = useRef(logout);
   useEffect(() => {
@@ -299,7 +307,7 @@ function Control({ id, token, logout }: { id: string; token: string; logout: () 
         if (!controller.signal.aborted) {
           flight.current = null;
           setPending(false);
-          dialog.current?.close();
+          setTarget(null);
         }
       }
     },
@@ -359,7 +367,6 @@ function Control({ id, token, logout }: { id: string; token: string; logout: () 
     setNote('');
     setUntil('');
     setErrors({});
-    dialog.current?.showModal();
   }
 
   function decide(e: React.FormEvent) {
@@ -650,58 +657,56 @@ function Control({ id, token, logout }: { id: string; token: string; logout: () 
           </form>
         </section>
       )}
-      <dialog
-        ref={dialog}
-        aria-labelledby="decision-title"
-        onCancel={(e) => {
-          if (pending) e.preventDefault();
-        }}
-        className="m-auto w-11/12 max-w-md rounded-xl border border-(--border-subtle) bg-(--bg-card) p-6 text-(--text-primary) shadow-lg backdrop:bg-black/40"
-      >
-        <form noValidate className="space-y-4" onSubmit={decide}>
-          <h2 id="decision-title" className="text-xl font-bold">
-            {target ? `${action} ${CAPABILITY_LABEL[target.capability_id]}` : ''}
-          </h2>
-          <p className="break-words text-(--text-secondary)">{catalog?.shop_name}</p>
-          <ReasonNote
-            prefix="decision"
-            reason={reason}
-            note={note}
-            setReason={setReason}
-            setNote={setNote}
-            errors={errors}
-            disabled={pending}
-          />
-          <div className="flex min-w-0 flex-col gap-1">
-            <label htmlFor="decision-until" className="text-sm font-medium">
-              Hết hạn (không bắt buộc)
-            </label>
-            <input
-              id="decision-until"
-              type="datetime-local"
+      <DecisionDialog open={!!target} busy={pending} onCancel={() => setTarget(null)}>
+        <form noValidate onSubmit={decide}>
+          <DialogHeader>
+            <DialogTitle>
+              {target ? `${action} ${CAPABILITY_LABEL[target.capability_id]}` : ''}
+            </DialogTitle>
+            <DialogDescription className="break-words">{catalog?.shop_name}</DialogDescription>
+          </DialogHeader>
+          <DialogBody className="space-y-4">
+            <ReasonNote
+              prefix="decision"
+              reason={reason}
+              note={note}
+              setReason={setReason}
+              setNote={setNote}
+              errors={errors}
               disabled={pending}
-              value={until}
-              onChange={(e) => setUntil(e.target.value)}
-              className="input h-10 w-full rounded-lg px-3"
-              {...invalidProps('decision-until', errors)}
             />
-            <FieldError id="decision-until" errors={errors} />
-            <p className="text-xs text-(--text-secondary)">Sau thời hạn, quyền về mặc định.</p>
-          </div>
-          <div className="flex justify-end gap-2">
-            <button
+            <div className="flex min-w-0 flex-col gap-1">
+              <label htmlFor="decision-until" className="text-sm font-medium">
+                Hết hạn (không bắt buộc)
+              </label>
+              <input
+                id="decision-until"
+                type="datetime-local"
+                disabled={pending}
+                value={until}
+                onChange={(e) => setUntil(e.target.value)}
+                className="input h-10 w-full rounded-lg px-3"
+                {...invalidProps('decision-until', errors)}
+              />
+              <FieldError id="decision-until" errors={errors} />
+              <p className="text-xs text-(--text-secondary)">Sau thời hạn, quyền về mặc định.</p>
+            </div>
+          </DialogBody>
+          <DialogFooter>
+            <Button
               type="button"
               disabled={pending}
-              onClick={() => dialog.current?.close()}
-              className="btn-secondary inline-flex h-10 items-center rounded-lg px-4 disabled:cursor-not-allowed disabled:opacity-50"
+              onClick={() => setTarget(null)}
+              variant="secondary"
             >
               Giữ nguyên
-            </button>
-            <button
+            </Button>
+            <Button
               type="submit"
               disabled={pending}
               aria-busy={pending || undefined}
-              className={`${target?.enabled ? 'btn-danger' : 'btn-primary'} relative inline-flex h-10 items-center rounded-lg px-4 disabled:cursor-not-allowed disabled:opacity-50`}
+              variant={target?.enabled ? 'destructive-solid' : 'default'}
+              className="relative"
             >
               <span className={pending ? 'opacity-0' : undefined}>{action}</span>
               {pending && (
@@ -712,10 +717,10 @@ function Control({ id, token, logout }: { id: string; token: string; logout: () 
                   <Loader2 className="h-4 w-4 motion-safe:animate-spin" />
                 </span>
               )}
-            </button>
-          </div>
+            </Button>
+          </DialogFooter>
         </form>
-      </dialog>
+      </DecisionDialog>
     </main>
   );
 }

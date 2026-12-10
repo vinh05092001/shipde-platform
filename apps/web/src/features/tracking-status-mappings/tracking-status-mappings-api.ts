@@ -108,7 +108,7 @@ export function publishInputProblem(
   if (!isCarrierCode(input.carrier_code)) {
     return {
       field: 'carrier_code',
-      message: 'Mã hãng vận chuyển phải là mã chuẩn (GHN, GHTK, VIETTEL_POST hoặc JT).',
+      message: 'Chọn một trong các hãng vận chuyển được hỗ trợ.',
     };
   }
   const versionLen = codePointLength(input.version);
@@ -120,7 +120,7 @@ export function publishInputProblem(
   }
   const sourceLen = codePointLength(input.source);
   if (!input.source.trim() || sourceLen < 1 || sourceLen > 200 || hasControlChar(input.source)) {
-    return { field: 'source', message: 'Nguồn ánh xạ (source) phải từ 1–200 ký tự hợp lệ.' };
+    return { field: 'source', message: 'Nguồn ánh xạ phải từ 1–200 ký tự hợp lệ.' };
   }
   const evidenceLen = codePointLength(input.evidence_ref);
   if (
@@ -131,14 +131,13 @@ export function publishInputProblem(
   ) {
     return {
       field: 'evidence_ref',
-      message: 'Tham chiếu bằng chứng (evidence_ref) phải từ 1–200 ký tự hợp lệ.',
+      message: 'Tham chiếu bằng chứng phải từ 1–200 ký tự hợp lệ.',
     };
   }
   if (input.effective_from !== undefined && !isIsoDateTime(input.effective_from)) {
     return {
       field: 'effective_from',
-      message:
-        'Thời điểm hiệu lực (effective_from) phải theo định dạng RFC 3339 (ví dụ 2026-12-07T00:00:00Z).',
+      message: 'Thời điểm hiệu lực phải theo định dạng RFC 3339 (ví dụ 2026-12-07T00:00:00Z).',
     };
   }
   if (!Array.isArray(input.entries) || input.entries.length < 1 || input.entries.length > 500) {
@@ -155,7 +154,8 @@ export function publishInputProblem(
     ) {
       return {
         field: 'entries',
-        message: 'Mỗi raw_status phải từ 1–100 ký tự, không trống và không chứa ký tự điều khiển.',
+        message:
+          'Mỗi mã gốc của hãng phải từ 1–100 ký tự, không trống và không chứa ký tự điều khiển.',
         entry: index,
         part: 'raw_status',
       };
@@ -163,7 +163,7 @@ export function publishInputProblem(
     if (seenRaw.has(entry.raw_status)) {
       return {
         field: 'entries',
-        message: `Trùng raw_status "${entry.raw_status}" trong cùng một phiên bản ánh xạ.`,
+        message: `Trùng mã gốc của hãng "${entry.raw_status}" trong cùng một phiên bản ánh xạ.`,
         entry: index,
         part: 'raw_status',
       };
@@ -172,7 +172,7 @@ export function publishInputProblem(
     if (!isTrackingCanonicalStatus(entry.canonical_status)) {
       return {
         field: 'entries',
-        message: 'Trạng thái chuẩn phải thuộc 12 trạng thái vận hành hợp lệ (không dùng DRAFT).',
+        message: 'Trạng thái chuẩn phải thuộc 12 trạng thái vận hành hợp lệ.',
         entry: index,
         part: 'canonical_status',
       };

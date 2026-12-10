@@ -65,8 +65,7 @@ export const FAILURE_TITLE: Record<FailureKind, string> = {
 
 export const FAILURE_TEXT: Record<Exclude<FailureKind, 'invalid'>, string> = {
   session: 'Đăng nhập lại để tiếp tục. Tệp chưa được ghi nhận.',
-  forbidden:
-    'Vai trò của bạn cần quyền reconciliation:import_settlement_bank (Chủ shop, Kế toán, Tài chính). Không có dữ liệu nào bị thay đổi.',
+  forbidden: 'Liên hệ chủ cửa hàng để được cấp quyền nhập bảng kê hãng.',
   'too-large': 'Tệp vượt giới hạn dung lượng nhập. Hãy tách bảng kê thành các tệp nhỏ hơn.',
   unknown:
     'Máy chủ chưa trả lời rõ ràng. Thử lại an toàn: cùng tệp cho cùng tài khoản luôn trả về đúng bản đã nhập, không tạo bản trùng.',
@@ -79,7 +78,7 @@ const FIELD_CODES: Record<string, string> = {
   'body:INVALID_JSON': 'Yêu cầu tải lên bị hỏng khi gửi. Tải lại trang rồi thử lại.',
   'carrier_account_id:NOT_FOUND':
     'Không tìm thấy tài khoản hãng này trong phạm vi của bạn (hoặc tài khoản chưa kết nối).',
-  'carrier_account_id:INVALID_FORMAT': 'Mã tài khoản hãng phải là UUID.',
+  'carrier_account_id:INVALID_FORMAT': 'Mã tài khoản hãng không đúng định dạng.',
   'file_name:INVALID_FORMAT': 'Tên tệp phải kết thúc bằng .csv, tối đa 255 ký tự.',
   'content:REQUIRED': 'Tệp không có nội dung.',
   'content:INVALID_CONTENT': 'Nội dung tệp có ký tự không hợp lệ.',

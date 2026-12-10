@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Calendar } from '@/components/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 
-/** A committed range as calendar days (yyyy-MM-dd, local time), the same shape FilterBar uses. */
+/** A committed range as civil days (yyyy-MM-dd, without a time or offset), the same shape FilterBar uses. */
 export interface DayRange {
   from: string;
   to: string;
@@ -39,6 +39,21 @@ export function parseIsoDay(value: string | null | undefined): Date | undefined 
   return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day
     ? date
     : undefined;
+}
+
+const vietnamDay = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Asia/Ho_Chi_Minh',
+  year: 'numeric',
+  month: 'numeric',
+  day: 'numeric',
+});
+
+/** Project an instant onto the Vietnam civil day, then represent that day in the calendar grid. */
+export function vietnamCalendarToday(instant: Date): Date {
+  const parts = vietnamDay.formatToParts(instant);
+  const part = (type: 'year' | 'month' | 'day') =>
+    Number(parts.find((item) => item.type === type)?.value);
+  return new Date(part('year'), part('month') - 1, part('day'));
 }
 
 /** dd/MM/yyyy, the console's one date format. */
@@ -107,7 +122,7 @@ const wideOnServer = () => true;
 export interface DateRangePickerProps {
   /** Committed bounds. A single bound is an open-ended filter. */
   value?: Partial<DayRange> | null;
-  /** Called once per finished choice (two days, a preset, or Xóa with null). */
+  /** Called once per finished choice; a missing bound is "", and Xóa sends null. */
   onChange: (range: DayRange | null) => void;
   /** Visible name of the control, read with its value ("Khoảng ngày: 01/12/2026 – 10/12/2026"). */
   label?: string;
@@ -119,7 +134,9 @@ export interface DateRangePickerProps {
   max?: string;
   /** Hide "Xóa" when a range is mandatory. */
   clearable?: boolean;
-  /** Overrides "today" for presets and the calendar highlight (tests, fixed reporting days). */
+  /** Allow explicitly applying one bound. Defaults to true for optional list filters. */
+  allowSingleBound?: boolean;
+  /** Overrides Vietnam "today" for presets and the calendar highlight (tests, fixed reporting days). */
   today?: Date;
   align?: 'start' | 'center' | 'end';
   className?: string;
@@ -142,6 +159,7 @@ export function DateRangePicker({
   min,
   max,
   clearable = true,
+  allowSingleBound = clearable,
   today: todayProp,
   align = 'start',
   className,
@@ -150,9 +168,9 @@ export function DateRangePicker({
   const [open, setOpen] = React.useState(false);
   const [draft, setDraft] = React.useState<RangeDraft>({});
   const wide = React.useSyncExternalStore(subscribeWide, wideNow, wideOnServer);
-  // "Today" is read when the picker mounts and again on every opening, never during render.
-  const [now, setNow] = React.useState(() => new Date());
-  const today = todayProp ?? now;
+  // Both list APIs interpret the date filters as Vietnam civil days, not browser-local days.
+  const [calendarToday, setCalendarToday] = React.useState(() => vietnamCalendarToday(new Date()));
+  const today = todayProp ?? calendarToday;
   const singleBound = value?.from && value.to ? undefined : parseIsoDay(value?.from || value?.to);
   const display = singleBound
     ? `${value?.from ? 'Từ' : 'Đến'} ${formatDay(singleBound)}`
@@ -163,7 +181,7 @@ export function DateRangePicker({
   const openChange = (next: boolean) => {
     // Every opening starts from the committed value; closing half-way drops the draft.
     setDraft(next && value?.from && value.to ? { from: value.from, to: value.to } : {});
-    if (next) setNow(new Date());
+    if (next) setCalendarToday(vietnamCalendarToday(new Date()));
     setOpen(next);
   };
   const commit = (range: DayRange | null) => {
@@ -174,6 +192,7 @@ export function DateRangePicker({
     onChange(range);
   };
 
+  const pendingDay = draft.from && !draft.to ? draft.from : undefined;
   const fromDate = parseIsoDay(draft.from);
   const toDate = parseIsoDay(draft.to);
   const minDate = parseIsoDay(min);
@@ -205,7 +224,7 @@ export function DateRangePicker({
       </PopoverTrigger>
       <PopoverContent
         align={align}
-        className="w-auto p-0"
+        className="max-h-(--radix-popover-content-available-height) w-auto overflow-y-auto p-0"
         aria-labelledby={titleId}
         data-testid={testId ? `${testId}-popover` : undefined}
       >
@@ -233,6 +252,32 @@ export function DateRangePicker({
             ))}
           </div>
           <div className="flex flex-col">
+            {allowSingleBound && (
+              <div
+                role="group"
+                aria-label="Lọc một mốc ngày"
+                className="flex flex-wrap gap-1 px-3 pt-2"
+              >
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={!pendingDay}
+                  onClick={() => pendingDay && commit({ from: pendingDay, to: '' })}
+                >
+                  Chỉ từ ngày này
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={!pendingDay}
+                  onClick={() => pendingDay && commit({ from: '', to: pendingDay })}
+                >
+                  Chỉ đến ngày này
+                </Button>
+              </div>
+            )}
             <Calendar
               mode="range"
               numberOfMonths={wide ? 2 : 1}
@@ -250,10 +295,10 @@ export function DateRangePicker({
               }}
               disabled={disabledDays.length ? disabledDays : undefined}
             />
-            <div className="flex min-h-12 items-center justify-between gap-3 border-t border-border px-3 py-2">
+            <div className="flex min-h-12 flex-wrap items-center justify-between gap-2 border-t border-border px-3 py-2">
               <p aria-live="polite" className="text-meta text-(--text-secondary)">
-                {draft.from && !draft.to
-                  ? `Từ ${formatDay(parseIsoDay(draft.from) as Date)} · chọn ngày kết thúc`
+                {pendingDay && fromDate
+                  ? `Đã chọn ${formatDay(fromDate)} · chọn ngày thứ hai`
                   : display
                     ? `Đang lọc: ${display}`
                     : 'Chọn ngày bắt đầu và ngày kết thúc'}

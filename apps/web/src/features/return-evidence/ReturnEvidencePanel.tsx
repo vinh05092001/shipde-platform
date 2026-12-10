@@ -69,7 +69,12 @@ function ErrorNote({ error }: { error: EvidenceError }) {
 
 const sizeText = (bytes: number) => `${bytes.toLocaleString('vi-VN')} byte`;
 const dateText = (iso: string) =>
-  new Date(iso).toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
+  new Date(iso).toLocaleDateString('vi-VN', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    timeZone: 'Asia/Ho_Chi_Minh',
+  });
 
 export function ReturnEvidencePanel() {
   const { user, merchant, token, logout, isHydrating } = useAuth();
@@ -161,12 +166,12 @@ export function ReturnEvidencePanel() {
 
   return (
     <section data-testid="evidence-panel" className="modern-card space-y-4 p-4 text-sm">
-      <h2
-        className="text-base font-semibold"
-        title="PNG, JPEG, WebP hoặc PDF tĩnh, tối đa 10 MB. Lưu riêng tư, có SHA-256 để đối chiếu."
-      >
-        Tải bằng chứng
-      </h2>
+      <header>
+        <h2 className="text-base font-semibold">Tải bằng chứng</h2>
+        <p className="text-meta text-(--text-secondary)">
+          Lưu ảnh hoặc tài liệu vào hồ sơ của kiện hoàn.
+        </p>
+      </header>
       <form onSubmit={onSubmit} noValidate className="space-y-3">
         <fieldset disabled={!editable} className="grid gap-3 md:grid-cols-2">
           <label className="block space-y-1">

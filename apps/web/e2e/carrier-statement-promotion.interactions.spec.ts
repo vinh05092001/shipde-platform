@@ -64,6 +64,7 @@ interface SeenPromotion {
 }
 
 interface Harness {
+  optionsFailure?: StubReply;
   uploads: Answer[];
   listImports: Answer[];
   getImports: Answer[];
@@ -418,7 +419,10 @@ async function openPage(page: Page, h: Harness): Promise<void> {
       return;
     }
     if (url.pathname === '/api/v1/carrier-accounts/options' && method === 'GET') {
-      // The upload card's carrier account picker (safe options list).
+      if (h.optionsFailure) {
+        await fulfillAnswer(route, [h.optionsFailure], 'listCarrierAccountOptions', h.problems);
+        return;
+      }
       await route.fulfill({
         json: {
           data: [
@@ -642,8 +646,7 @@ test('AC-IMP-04-27: History reopened STAGED revision promotes with 200 duplicate
 
   await openPage(page, h);
   const hist = historyRegion(page);
-  await hist.getByLabel('Mã tài khoản hãng (UUID)').fill(ACCOUNT);
-  await hist.getByRole('button', { name: 'Xem lịch sử' }).click();
+  await hist.getByRole('combobox', { name: 'Tài khoản hãng' }).selectOption(ACCOUNT);
   await expect(hist.getByTestId('history-row')).toHaveCount(1);
 
   await hist.getByRole('button', { name: 'Mở bản 2' }).click();
@@ -817,15 +820,18 @@ test('AC-IMP-04-28/29: 403 on period list enables manual UUID fallback; 403 on p
 
   await openPage(page, h);
   const hist = historyRegion(page);
-  await hist.getByLabel('Mã tài khoản hãng (UUID)').fill(ACCOUNT);
-  await hist.getByRole('button', { name: 'Xem lịch sử' }).click();
+  await hist.getByRole('combobox', { name: 'Tài khoản hãng' }).selectOption(ACCOUNT);
 
   // Open rev 3: GET /audit-periods returns 403 -> manual UUID input shown -> POST returns 403 -> locked.
   await hist.getByRole('button', { name: 'Mở bản 3' }).click();
   await hist.getByTestId('promotion-open-dialog').click();
   const dialog = page.getByTestId('statement-promotion-dialog');
-  await expect(dialog.getByTestId('promotion-periods-forbidden')).toContainText(
-    'reconciliation:run_review_audit'
+  const deniedPeriods = dialog.getByTestId('promotion-periods-forbidden');
+  await expect(deniedPeriods).toContainText(
+    'Bạn cần quyền xem danh sách kỳ đối soát. Nếu có quyền nhập bảng kê đối soát, bạn vẫn có thể nhập mã kỳ đang mở của tài khoản hãng này.'
+  );
+  await expect(deniedPeriods).not.toContainText(
+    /reconciliation:(?:run_review_audit|import_settlement_bank)/
   );
   await dialog.getByTestId('promotion-manual-period-input').fill(PERIOD_OPEN_1);
   await dialog.getByTestId('promotion-confirm-checkbox').check();
@@ -926,6 +932,13 @@ test('AC-IMP-04-26: StatementResult batches and row issues stay readable at 390p
 
   const result = page.getByTestId('statement-result');
   await expect(result).toBeVisible();
+  const reference = result.getByText('corr-responsive-blocked', { exact: true });
+  await expect(reference).toBeHidden();
+  await result.getByText('Chi tiết kỹ thuật').click();
+  await expect(reference).toBeVisible();
+  await expect(
+    uploadRegion(page).getByText('bang-ke-responsive.csv', { exact: true })
+  ).toBeVisible();
 
   // Mobile 390px: stacked cards replace the wide tables with unambiguous VND labels and zero overflow.
   const mobileBatches = result.getByTestId('statement-batches-mobile');
@@ -947,6 +960,7 @@ test('AC-IMP-04-26: StatementResult batches and row issues stay readable at 390p
   await expect(mobileIssues.getByTestId('statement-issue-card')).toHaveCount(1);
   await expect(mobileIssues).toContainText('Dòng');
   await expect(mobileIssues).toContainText('Cột');
+  await expect(mobileIssues).toContainText('Tiền thu hộ (COD)');
   await expect(mobileIssues).toContainText('cod_vnd');
   await expect(mobileIssues).toContainText('Số tiền không phải số nguyên VND hợp lệ');
   await expect(mobileIssues).toContainText('Chặn');
@@ -1031,6 +1045,33 @@ test('AC-IMP-04-26: StatementResult batches and row issues stay readable at 390p
   expect(desktopAxe.violations).toEqual([]);
 });
 
+test('History accepts a typed account on Enter when the scoped picker is unavailable', async ({
+  page,
+}) => {
+  h.allowedStatuses.push(403);
+  h.optionsFailure = errorReply(403, 'FORBIDDEN', 'corr-picker');
+  h.listImports = [
+    async (route) => {
+      expect(new URL(route.request().url()).searchParams.get('carrier_account_id')).toBe(ACCOUNT);
+      await route.fulfill({
+        json: { data: { items: [], next_cursor: null }, meta: { correlation_id: 'corr-empty' } },
+      });
+    },
+  ];
+  await openPage(page, h);
+  const history = historyRegion(page);
+  await expect(history.getByText('corr-picker', { exact: true })).toBeHidden();
+  await history.getByText('Chi tiết kỹ thuật').click();
+  await expect(history.getByText('corr-picker', { exact: true })).toBeVisible();
+  const input = history.getByRole('textbox', { name: 'Tài khoản hãng' });
+  await input.fill(ACCOUNT);
+  await input.press('Enter');
+  await expect(history.getByTestId('history-empty')).toBeVisible();
+  await history.getByRole('button', { name: 'Xóa lọc' }).click();
+  await expect(history.getByTestId('history-empty')).toHaveCount(0);
+  await expect(input).toHaveValue('');
+});
+
 test('event audit 08/12: a double activation of "Mở bản" and "Xem thêm" sends one read each', async ({
   page,
 }) => {
@@ -1041,7 +1082,7 @@ test('event audit 08/12: a double activation of "Mở bản" and "Xem thêm" sen
     next_cursor: 'cursor-2',
   };
   const page2 = {
-    items: [makeSummaryPayload('STAGED', { id: IMPORT_2, revision: 1 })],
+    items: [makeSummaryPayload('BLOCKED', { id: IMPORT_2, revision: 1 })],
     next_cursor: null,
   };
   h.listImports = [
@@ -1066,14 +1107,28 @@ test('event audit 08/12: a double activation of "Mở bản" and "Xem thêm" sen
   ];
   await openPage(page, h);
   const hist = historyRegion(page);
-  await hist.getByLabel('Mã tài khoản hãng (UUID)').fill(ACCOUNT);
-  await hist.getByRole('button', { name: 'Xem lịch sử' }).click();
+  await hist.getByRole('combobox', { name: 'Tài khoản hãng' }).selectOption(ACCOUNT);
   await expect(hist.getByTestId('history-row')).toHaveCount(1);
   const twice = (button: HTMLButtonElement) => {
     button.click();
     button.click();
   };
   await hist.getByTestId('history-more').evaluate(twice);
+  await expect(hist.getByTestId('history-row')).toHaveCount(2);
+  expect(listReads).toBe(2);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await hist.getByRole('radio', { name: 'Bị chặn 1' }).check();
+  await expect(hist.getByTestId('history-row')).toHaveCount(1);
+  await expect(hist.getByRole('button', { name: 'Mở bản 1' })).toBeVisible();
+  expect(
+    await hist.getByTestId('history-row').evaluate((row) => getComputedStyle(row).display)
+  ).toBe('grid');
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth
+    )
+  ).toBeLessThanOrEqual(1);
+  await hist.getByRole('button', { name: 'Bỏ lọc Trạng thái các bản đã tải: Bị chặn' }).click();
   await expect(hist.getByTestId('history-row')).toHaveCount(2);
   expect(listReads).toBe(2);
   await hist.getByRole('button', { name: 'Mở bản 2' }).evaluate(twice);

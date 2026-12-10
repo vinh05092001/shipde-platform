@@ -1,10 +1,16 @@
 'use client';
 
 import type { RecipientTracking, RecipientTrackingResponse } from '@shipde/contracts';
+import { motion, useReducedMotion } from 'framer-motion';
+import { History, Link2Off, Package, RefreshCw, Truck } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { PageHeader } from '@/components/ui/PageHeader';
+import { SectionCard } from '@/components/ui/SectionCard';
+import { StatCard } from '@/components/ui/StatCard';
+import { StatusBadge, type StatusTone } from '@/components/ui/StatusBadge';
 import { CARRIER_LABEL, FRESHNESS_BADGE, STATUS_LABEL, formatTime } from '../tracking/labels';
-import { DeliveryTimeline, DeliverySkeleton } from '../tracking/DeliveryTimeline';
-import { RefreshCw } from 'lucide-react';
+import { DeliverySkeleton } from '../tracking/DeliveryTimeline';
 import { RecipientActionForm } from './RecipientActionForm';
 
 const api = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
@@ -60,6 +66,13 @@ const message = {
   error: ['Chưa thể tải hành trình', 'Kiểm tra kết nối và thử lại.'],
 };
 
+const FRESHNESS_TONE: Record<RecipientTracking['freshness'], StatusTone> = {
+  FRESH: 'ok',
+  STALE: 'warn',
+  FINAL: 'info',
+  NO_EVENTS: 'warn',
+};
+
 function Overview({
   tracking,
   refresh,
@@ -69,56 +82,113 @@ function Overview({
   refresh: () => void;
   busy: boolean;
 }) {
-  const badge = FRESHNESS_BADGE[tracking.freshness];
   return (
     <>
-      <section
-        className="modern-card border-t-4 border-t-(--primary) p-5 sm:p-7"
-        aria-labelledby="recipient-current"
-      >
-        <div className="flex items-center justify-between gap-2">
-          <span className={badge.className}>{badge.label}</span>
+      <SectionCard
+        title={STATUS_LABEL[tracking.current_status]}
+        icon={Package}
+        actions={
           <button
             type="button"
             className="btn-secondary"
             aria-label="Cập nhật đơn"
+            title="Cập nhật đơn"
             disabled={busy}
             onClick={refresh}
           >
-            <RefreshCw size={16} />
+            <RefreshCw aria-hidden="true" size={16} />
           </button>
+        }
+      >
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <StatusBadge
+            tone={FRESHNESS_TONE[tracking.freshness]}
+            label={FRESHNESS_BADGE[tracking.freshness].label}
+          />
+          {tracking.current_status_at && (
+            <time
+              className="text-sm tabular-nums text-(--text-secondary)"
+              dateTime={tracking.current_status_at}
+            >
+              {formatTime(tracking.current_status_at)}
+            </time>
+          )}
         </div>
-        <h2 id="recipient-current" className="mt-3 text-3xl font-bold tracking-tight sm:text-4xl">
-          {STATUS_LABEL[tracking.current_status]}
-        </h2>
-        {tracking.current_status_at && (
-          <time
-            className="mt-1 block text-sm text-(--text-secondary)"
-            dateTime={tracking.current_status_at}
-          >
-            {formatTime(tracking.current_status_at)}
-          </time>
-        )}
-        <div className="mt-4 flex flex-wrap gap-2 border-t border-(--border-subtle) pt-3 text-sm">
+        <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-(--border-subtle) pt-3 text-sm">
           <strong>{CARRIER_LABEL[tracking.carrier_code]}</strong>
           <span className="font-mono" aria-label="Mã vận đơn">
             {tracking.tracking_code_masked || '—'}
           </span>
         </div>
-      </section>
-      <DeliveryTimeline
-        events={tracking.events.map((event, index) => ({ ...event, id: String(index) }))}
-        empty="Chưa có mốc vận chuyển."
-      >
-        {tracking.events_truncated && (
-          <p className="mt-3 text-xs text-(--text-secondary)">Chỉ hiện các mốc gần nhất.</p>
-        )}
-      </DeliveryTimeline>
+      </SectionCard>
+      <StatCard
+        label="Mốc vận chuyển hiển thị"
+        value={tracking.events.length}
+        tone={tracking.events.length ? 'info' : 'neutral'}
+        icon={History}
+        hint={tracking.events_truncated ? 'Chỉ hiện các mốc gần nhất.' : undefined}
+      />
+      <RecipientTimeline events={tracking.events} />
       <p className="text-sm text-(--text-secondary)">
         Liên kết hết hạn lúc{' '}
-        <time dateTime={tracking.link_expires_at}>{formatTime(tracking.link_expires_at)}</time>.
+        <time className="tabular-nums" dateTime={tracking.link_expires_at}>
+          {formatTime(tracking.link_expires_at)}
+        </time>
+        .
       </p>
     </>
+  );
+}
+
+function RecipientTimeline({ events }: { events: RecipientTracking['events'] }) {
+  const reduced = useReducedMotion();
+  return (
+    <SectionCard title="Hành trình" icon={History}>
+      {events.length ? (
+        <ol aria-label="Hành trình" data-testid="tracking-events">
+          {events.map((event, index) => (
+            <motion.li
+              key={index}
+              aria-current={index === 0 ? 'step' : undefined}
+              data-testid={'tracking-event-' + index}
+              initial={reduced || index === 0 ? false : { y: 4 }}
+              animate={{ y: 0 }}
+              transition={{ duration: reduced ? 0 : 0.2, ease: 'easeOut' }}
+              className="relative flex items-start gap-4 pb-5 last:pb-0 before:absolute before:top-4 before:bottom-0 before:left-2 before:border-l before:border-(--border-strong) last:before:hidden"
+            >
+              <span
+                aria-hidden="true"
+                className={
+                  'z-1 mt-1 size-4 shrink-0 rounded-full border-4 ' +
+                  (index === 0
+                    ? 'border-(--primary-subtle) bg-(--primary)'
+                    : 'border-(--bg-card) bg-(--text-muted)')
+                }
+              />
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                  <strong>{STATUS_LABEL[event.status]}</strong>
+                  {index === 0 && <StatusBadge tone="info" label="Mới nhất" />}
+                </div>
+                <time
+                  dateTime={event.occurred_at}
+                  className="text-sm tabular-nums text-(--text-secondary)"
+                >
+                  {formatTime(event.occurred_at)}
+                </time>
+              </div>
+            </motion.li>
+          ))}
+        </ol>
+      ) : (
+        <EmptyState
+          kind="first-use"
+          variant="plain"
+          title="Chưa có mốc vận chuyển."
+          testId="tracking-empty"
+        />
+      )}
+    </SectionCard>
   );
 }
 
@@ -161,16 +231,19 @@ export function RecipientTrackingPage({ token }: { token: string | null }) {
   }
 
   return (
-    <main className="mx-auto grid max-w-2xl gap-5 px-4 py-8 sm:px-6 sm:py-8">
-      <header>
-        <h1 className="text-2xl font-bold">Theo dõi đơn</h1>
-      </header>
+    <main className="console-page console-stack mx-auto max-w-2xl">
+      <PageHeader title="Theo dõi đơn" icon={Truck} />
       {state.kind === 'ready' ? (
         <>
           {state.refreshError && (
-            <p role="alert" className="text-sm text-(--status-warn-text)">
-              {state.refreshError}
-            </p>
+            <SectionCard ariaLabel="Lỗi cập nhật đơn">
+              <EmptyState
+                variant="plain"
+                kind="error"
+                title="Chưa thể cập nhật đơn"
+                description={state.refreshError}
+              />
+            </SectionCard>
           )}
           <Overview tracking={state.tracking} refresh={retry} busy={refreshing} />
           {token &&
@@ -186,17 +259,29 @@ export function RecipientTrackingPage({ token }: { token: string | null }) {
       ) : state.kind === 'loading' ? (
         <DeliverySkeleton />
       ) : (
-        <section className="modern-card p-5">
-          <div role="status">
-            <h2 className="text-lg font-semibold">{message[state.kind][0]}</h2>
-            <p className="mt-2 text-sm text-(--text-secondary)">{message[state.kind][1]}</p>
-          </div>
-          {(state.kind === 'error' || state.kind === 'limited') && (
-            <button type="button" className="btn-primary mt-4" onClick={retry}>
-              Thử lại
-            </button>
-          )}
-        </section>
+        <SectionCard ariaLabel="Trạng thái liên kết theo dõi">
+          <EmptyState
+            variant="plain"
+            kind={
+              state.kind === 'forbidden'
+                ? 'forbidden'
+                : state.kind === 'unavailable'
+                  ? 'first-use'
+                  : 'error'
+            }
+            icon={state.kind === 'unavailable' ? Link2Off : undefined}
+            title={message[state.kind][0]}
+            description={message[state.kind][1]}
+            action={
+              (state.kind === 'error' || state.kind === 'limited') && (
+                <button type="button" className="btn-secondary" onClick={retry}>
+                  <RefreshCw aria-hidden="true" size={16} />
+                  Thử lại
+                </button>
+              )
+            }
+          />
+        </SectionCard>
       )}
     </main>
   );

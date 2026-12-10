@@ -30,6 +30,7 @@ export interface StatusCopy {
   readonly tone: 'warn' | 'risk';
   readonly title: string;
   readonly detail: string;
+  readonly permissions?: string;
 }
 
 /** Fixed operational copy for GET /audit-periods failures; never echoes server error text. */
@@ -55,7 +56,7 @@ export function periodListFailureCopy(
         tone: 'warn',
         title: 'Vai trò hiện tại không có quyền xem danh sách kỳ đối soát',
         detail:
-          'Danh sách kỳ đối soát yêu cầu quyền reconciliation:run_review_audit. Nếu tài khoản của bạn có quyền reconciliation:import_settlement_bank, bạn vẫn có thể nhập trực tiếp mã UUID của kỳ đối soát đang mở thuộc đúng tài khoản hãng này bên dưới.',
+          'Bạn cần quyền xem danh sách kỳ đối soát. Nếu có quyền nhập bảng kê đối soát, bạn vẫn có thể nhập mã kỳ đang mở của tài khoản hãng này.',
       };
     case 'invalid':
       return {
@@ -90,7 +91,7 @@ const CONFLICT_COPY: Record<PromotionConflictCode, StatusCopy> = {
     tone: 'risk',
     title: 'Bảng kê đang bị chặn, không thể chuyển đối soát',
     detail:
-      'Chỉ bảng kê ở trạng thái Đã kiểm tra, hợp lệ (STAGED) mới được chuyển thành lô đối soát. Không có dữ liệu nào được ghi.',
+      'Chỉ bảng kê ở trạng thái Đã kiểm tra, hợp lệ mới được chuyển thành lô đối soát. Không có dữ liệu nào được ghi.',
   },
   REVISION_SUPERSEDED: {
     tone: 'risk',
@@ -121,7 +122,7 @@ const CONFLICT_COPY: Record<PromotionConflictCode, StatusCopy> = {
 const PROMOTION_FIELD_COPY: Record<string, string> = {
   'period_id:NOT_FOUND':
     'Không tìm thấy kỳ đối soát này cho đúng tài khoản hãng trong phạm vi cửa hàng của bạn. Không có dữ liệu nào thay đổi.',
-  'period_id:INVALID_FORMAT': 'Mã kỳ đối soát phải là UUID hợp lệ.',
+  'period_id:INVALID_FORMAT': 'Mã kỳ đối soát không đúng định dạng.',
   'body:INVALID_TYPE': 'Nội dung yêu cầu chuyển bảng kê không đúng định dạng JSON.',
   'body:UNKNOWN_FIELD': 'Yêu cầu chuyển bảng kê chứa trường không được hỗ trợ.',
   'body:INVALID_JSON': 'Nội dung yêu cầu chuyển bảng kê không đọc được. Tải lại trang rồi thử lại.',
@@ -161,7 +162,8 @@ export function promotionFailureCopy(
         tone: 'risk',
         title: 'Không có quyền chuyển bảng kê thành lô đối soát (403)',
         detail:
-          'Quyền reconciliation:import_settlement_bank (Chủ shop, Kế toán, Tài chính) đã bị thu hồi hoặc chưa được cấp. Không có dữ liệu nào thay đổi.',
+          'Bạn cần quyền nhập bảng kê để chuyển dữ liệu. Liên hệ chủ cửa hàng để kiểm tra quyền.',
+        permissions: 'reconciliation:import_settlement_bank',
       };
     case 'not-found':
       return {
@@ -196,7 +198,7 @@ export function promotionFailureCopy(
         tone: 'warn',
         title: 'Chưa rõ kết quả chuyển bảng kê',
         detail:
-          'Kết nối gián đoạn, xung đột đồng thời hoặc phản hồi máy chủ không hợp lệ. Hệ thống không tự gửi lại; bảng kê có thể đã được chuyển hoặc chưa thay đổi. Bạn có thể kiểm tra lại thủ công bằng cách gửi lại đúng cùng kỳ đối soát này (A3 trả về bản đã lưu nếu đã chuyển).',
+          'Kết nối gián đoạn, xung đột đồng thời hoặc phản hồi máy chủ không hợp lệ. Hệ thống không tự gửi lại; bảng kê có thể đã được chuyển hoặc chưa thay đổi. Bạn có thể kiểm tra lại thủ công bằng cách gửi lại đúng cùng kỳ đối soát này.',
       };
   }
 }

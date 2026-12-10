@@ -44,7 +44,7 @@ test('views a return, opens DAMAGED once while clicks are ignored, then shows th
   await loadReturn(page, 'GHN 123456');
   await expect(
     page.getByText(
-      'Nhập mã vận đơn (không có khoảng trắng, tối đa 128 ký tự) hoặc mã hồ sơ UUID. Chưa gửi yêu cầu nào.'
+      'Nhập mã vận đơn (không có khoảng trắng, tối đa 128 ký tự) hoặc mã hồ sơ hợp lệ. Chưa gửi yêu cầu nào.'
     )
   ).toBeVisible();
   expect(stub.sent).toHaveLength(0);
@@ -74,6 +74,9 @@ test('views a return, opens DAMAGED once while clicks are ignored, then shows th
   await expect(done).toContainText('corr-open');
   const cases = page.getByTestId('issue-cases');
   await expect(cases).toContainText('GHN123456');
+  await expect(cases.getByText(CASE_ID, { exact: true })).toBeHidden();
+  await cases.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(cases.getByText(CASE_ID, { exact: true })).toBeVisible();
   await expect(cases).toContainText(SHA);
   await expect(cases).toContainText(CASE_ID);
   expect(lists()).toHaveLength(2);

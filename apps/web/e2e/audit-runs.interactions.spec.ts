@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
+import { applyAuditStyles } from './audit-log-fixtures';
 import { allow, failure, registerLedgerHarness, SECRET, serve } from './cod-ledger-harness';
 
 test.describe.configure({ mode: 'serial' });
@@ -152,14 +153,19 @@ test('creates run #1, creates linked rerun #2 with fresh key, walks back to immu
     { match: API_MATCH }
   );
 
-  await page.getByLabel('Mã vận đơn (UUID)').fill(SHIPMENT_ID);
+  await page.getByLabel('Mã vận đơn cần kiểm toán').fill(SHIPMENT_ID);
   await page.getByRole('button', { name: 'Chạy kiểm toán' }).click();
 
   await expect(page.getByText('Lần chạy #1 — GHN888999')).toBeVisible();
-  await expect(page.getByText('Tạo mới (201)')).toBeVisible();
+  await expect(page.getByText('Tạo mới', { exact: true })).toBeVisible();
   await expect(page.getByText(/28\.000\s*[₫đ]/).first()).toBeVisible();
-  await expect(page.getByText(/BR-RATE-02/)).toBeVisible();
-  await expect(page.getByText(RATE_CARD_ID)).toBeVisible();
+  const note = page.getByRole('note');
+  await expect(note).toContainText('chưa phải căn cứ đối soát chính thức');
+  await expect(note).not.toContainText('BR-RATE-02');
+  const rateCardReference = page.getByText(RATE_CARD_ID, { exact: true });
+  await expect(rateCardReference).toBeHidden();
+  await page.getByText('Mã bảng giá', { exact: true }).click();
+  await expect(rateCardReference).toBeVisible();
   await expect(page.getByText('Phiên bản v1')).toBeVisible();
   await expect(page.getByText('2026-01-01')).toBeVisible();
 
@@ -205,7 +211,7 @@ test('shows safe Vietnamese warnings on 409 IDEMPOTENCY_CONFLICT and 403 without
     { match: API_MATCH }
   );
 
-  await page.getByLabel('Mã vận đơn (UUID)').fill(SHIPMENT_ID);
+  await page.getByLabel('Mã vận đơn cần kiểm toán').fill(SHIPMENT_ID);
   await page.getByRole('button', { name: 'Chạy kiểm toán' }).click();
 
   await expect(
@@ -213,7 +219,7 @@ test('shows safe Vietnamese warnings on 409 IDEMPOTENCY_CONFLICT and 403 without
   ).toBeVisible();
   await expect(page.getByText(SECRET)).toHaveCount(0);
 
-  await page.getByLabel('Mã lần chạy kiểm toán (Run UUID)').fill(RUN_1_ID);
+  await page.getByLabel('Mã lần chạy kiểm toán').fill(RUN_1_ID);
   await page.getByRole('button', { name: 'Xem bản ghi' }).click();
 
   await expect(
@@ -227,7 +233,7 @@ test('401 ends the session cleanly without echoing raw server details', async ({
 
   await serve(page, () => failure(401, 'SESSION_INVALID'), { match: API_MATCH });
 
-  await page.getByLabel('Mã lần chạy kiểm toán (Run UUID)').fill(RUN_1_ID);
+  await page.getByLabel('Mã lần chạy kiểm toán').fill(RUN_1_ID);
   await page.getByRole('button', { name: 'Xem bản ghi' }).click();
 
   await expect(page.getByTestId('signed-out')).toBeVisible();
@@ -247,16 +253,16 @@ test('marks and focuses the rejected field on an invalid submit, then clears the
     { match: API_MATCH }
   );
 
-  const shipment = page.getByLabel('Mã vận đơn (UUID)');
+  const shipment = page.getByLabel('Mã vận đơn cần kiểm toán');
   await page.getByRole('button', { name: 'Chạy kiểm toán' }).click();
-  await expect(page.getByText('Mã vận đơn phải là UUID hợp lệ.')).toBeVisible();
+  await expect(page.getByText('Mã vận đơn cần kiểm toán không đúng định dạng.')).toBeVisible();
   await expect(shipment).toHaveAttribute('aria-invalid', 'true');
   await expect(shipment).toHaveAttribute('aria-describedby', 'audit-run-form-error');
   await expect(shipment).toBeFocused();
   await shipment.fill(SHIPMENT_ID);
   await expect(shipment).not.toHaveAttribute('aria-invalid', 'true');
 
-  const runId = page.getByLabel('Mã lần chạy kiểm toán (Run UUID)');
+  const runId = page.getByLabel('Mã lần chạy kiểm toán');
   await page.getByRole('button', { name: 'Xem bản ghi' }).click();
   await expect(runId).toHaveAttribute('aria-invalid', 'true');
   await expect(runId).toHaveAttribute('aria-describedby', 'audit-run-lookup-error');
@@ -291,7 +297,7 @@ test('uses the active screen session token even if localStorage token changes in
     window.localStorage.setItem('shipde_token', 'other-tab-account-token');
   });
 
-  await page.getByLabel('Mã vận đơn (UUID)').fill(SHIPMENT_ID);
+  await page.getByLabel('Mã vận đơn cần kiểm toán').fill(SHIPMENT_ID);
   await page.getByRole('button', { name: 'Chạy kiểm toán' }).click();
 
   await expect.poll(() => authHeaders).toEqual([`Bearer ${originalToken}`]);
@@ -299,6 +305,7 @@ test('uses the active screen session token even if localStorage token changes in
 
 test('runs the audit and passes axe at 390px', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
+  await applyAuditStyles(page);
   await serve(
     page,
     (url, route) => {
@@ -316,9 +323,12 @@ test('runs the audit and passes axe at 390px', async ({ page }) => {
     { match: API_MATCH }
   );
 
-  await page.getByLabel('Mã vận đơn (UUID)').fill(SHIPMENT_ID);
+  await page.getByLabel('Mã vận đơn cần kiểm toán').fill(SHIPMENT_ID);
   await page.getByRole('button', { name: 'Chạy kiểm toán' }).click();
   await expect(page.getByText('Lần chạy #2 — GHN888999')).toBeVisible();
+  const tiers = page.getByRole('region', { name: 'Bậc cước đã chụp' });
+  await expect(tiers.getByRole('row').nth(1)).toHaveCSS('display', 'grid');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 
   const a11y = await new AxeBuilder({ page }).analyze();
   expect(a11y.violations).toEqual([]);

@@ -21,6 +21,7 @@ import {
   pickDay,
   presetRange,
   toIsoDay,
+  vietnamCalendarToday,
 } from '@/components/ui/date-range-picker';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { FilterBar } from '@/components/ui/FilterBar';
@@ -207,6 +208,21 @@ test('presets count back from today, inclusive, and are recognised in a value', 
   });
   assert.equal(matchingPreset({ from: '2026-12-04', to: '2026-12-10' }, TODAY), 'last7');
   assert.equal(matchingPreset({ from: '2026-12-05', to: '2026-12-10' }, TODAY), undefined);
+});
+
+test('Vietnam presets use the next civil day while the browser calendar is still on UTC', () => {
+  const previousTimezone = process.env.TZ;
+  process.env.TZ = 'UTC';
+  try {
+    const instant = new Date('2026-12-10T18:30:00Z');
+    assert.equal(toIsoDay(instant), '2026-12-10');
+    const today = vietnamCalendarToday(instant);
+    assert.deepEqual(presetRange('today', today), { from: '2026-12-11', to: '2026-12-11' });
+    assert.deepEqual(presetRange('last7', today), { from: '2026-12-05', to: '2026-12-11' });
+  } finally {
+    if (previousTimezone === undefined) delete process.env.TZ;
+    else process.env.TZ = previousTimezone;
+  }
 });
 
 test('picking days commits exactly once per finished range, never on the first click', () => {

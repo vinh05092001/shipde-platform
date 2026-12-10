@@ -3,8 +3,22 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import type { ReturnScanReceipt } from '@shipde/contracts';
-import { AlertTriangle, CheckCircle2, Lock, ScanBarcode } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ClipboardCheck,
+  Ellipsis,
+  History,
+  PackageCheck,
+  ScanBarcode,
+  Truck,
+} from 'lucide-react';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { SectionCard } from '@/components/ui/SectionCard';
+import { StatCard } from '@/components/ui/StatCard';
+import { Sheet } from '@/components/ui/sheet';
 import { CorrelationId } from '@/components/notifications/StatePanels';
+import { CARRIER_LABEL } from '@/features/carriers/fallback/labels';
 import { clientRequestId } from '@/features/cod-ledger/cod-ledger-api';
 import type { SessionInvalid } from '@/features/cod-ledger/SessionScreen';
 import { beginLedgerSession, isCurrentSession } from '@/features/cod-ledger/session-end';
@@ -16,8 +30,13 @@ import {
 } from './return-scan-api';
 
 const dateTimeFmt = new Intl.DateTimeFormat('vi-VN', {
-  dateStyle: 'short',
-  timeStyle: 'medium',
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  timeZone: 'Asia/Ho_Chi_Minh',
 });
 
 function formatTime(iso: string): string {
@@ -27,9 +46,40 @@ function formatTime(iso: string): string {
 
 interface ScanFeedback {
   tone: 'success' | 'warn' | 'error';
+  failure?: ReturnScanFailureKind;
   message: string;
   correlationId: string | null;
   existingReceiptId: string | null;
+}
+
+function ReceiptCarrier({ code }: { code: string }) {
+  const label = Object.hasOwn(CARRIER_LABEL, code) ? CARRIER_LABEL[code] : 'Hãng vận chuyển';
+  return (
+    <span
+      className="inline-flex max-w-full items-center gap-2 rounded-lg bg-(--bg-subtle) px-2 py-1"
+      title={label + ' · ' + code}
+    >
+      <Truck size={16} aria-hidden="true" className="shrink-0 text-(--text-secondary)" />
+      <span className="min-w-0">
+        <span className="block truncate text-sm">{label}</span>
+        <code className="block truncate font-mono text-xs text-(--text-secondary)">{code}</code>
+      </span>
+    </span>
+  );
+}
+
+function ReceiptLinks({ id }: { id: string }) {
+  const receiptId = encodeURIComponent(id);
+  return (
+    <div className="flex flex-wrap gap-2">
+      <Link href={`/returns/scans/${receiptId}/condition`} className="btn-secondary">
+        <ClipboardCheck aria-hidden="true" size={16} /> Kiểm tra tình trạng
+      </Link>
+      <Link href={`/returns/${receiptId}/custody`} className="btn-secondary">
+        <History aria-hidden="true" size={16} /> Chuỗi lưu giữ
+      </Link>
+    </div>
+  );
 }
 
 export function ReturnScanPanel({
@@ -43,6 +93,11 @@ export function ReturnScanPanel({
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<ScanFeedback | null>(null);
   const [receipts, setReceipts] = useState<ReturnScanReceipt[]>([]);
+  const [failedAttempts, setFailedAttempts] = useState<
+    { attempt: number; waybill: string; message: string }[]
+  >([]);
+  const [showFailures, setShowFailures] = useState(false);
+  const [selectedReceipt, setSelectedReceipt] = useState<ReturnScanReceipt | null>(null);
 
   const keyRef = useRef<string>(clientRequestId());
   const scannedAtRef = useRef<string | null>(null);
@@ -84,13 +139,14 @@ export function ReturnScanPanel({
       keyRef.current = clientRequestId();
       scannedAtRef.current = null;
       setWaybillRaw('');
+      setShowFailures(false);
       setReceipts((prev) => [
         res.receipt,
         ...prev.filter((existing) => existing.id !== res.receipt.id),
       ]);
       setFeedback({
         tone: 'success',
-        message: `Đã ghi nhận phiếu hoàn cho mã vận đơn ${res.receipt.waybill} (${res.receipt.carrier_code}).`,
+        message: `Đã ghi nhận phiếu hoàn cho mã vận đơn ${res.receipt.waybill}.`,
         correlationId: res.correlationId,
         existingReceiptId: res.receipt.id,
       });
@@ -106,6 +162,10 @@ export function ReturnScanPanel({
       if (controller.signal.aborted) return;
       const err =
         caught instanceof ReturnScanError ? caught : new ReturnScanError('unavailable', null);
+      setFailedAttempts((previous) => [
+        { attempt: previous.length + 1, waybill: normalized, message: err.message },
+        ...previous,
+      ]);
       const warnKinds: ReturnScanFailureKind[] = [
         'forbidden',
         'not-found',
@@ -115,6 +175,7 @@ export function ReturnScanPanel({
       ];
       setFeedback({
         tone: warnKinds.includes(err.kind) ? 'warn' : 'error',
+        failure: err.kind,
         message: err.message,
         correlationId: err.correlationId,
         existingReceiptId: err.existingReceiptId,
@@ -127,195 +188,283 @@ export function ReturnScanPanel({
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center gap-3 text-sm">
-        <Link href="/returns/expected" className="btn-secondary">
-          Xem hoàn chờ nhập
-        </Link>
-      </div>
-
+    <div className="min-w-0 space-y-4">
+      <SectionCard
+        title="Quét vận đơn"
+        description="Dùng máy quét hoặc nhập mã rồi nhấn Enter."
+        icon={ScanBarcode}
+      >
+        <form id="return-scan-form" onSubmit={handleScan} aria-label="Quét vận đơn">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <label htmlFor="return-scan-waybill" className="block text-sm font-semibold">
+                Mã vận đơn hoàn
+              </label>
+              <input
+                ref={inputRef}
+                id="return-scan-waybill"
+                type="text"
+                value={waybillRaw}
+                disabled={submitting}
+                autoComplete="off"
+                placeholder="Quét hoặc nhập mã vận đơn"
+                onChange={(event) => {
+                  setWaybillRaw(event.target.value);
+                  if (feedback?.failure === 'unavailable') setFeedback(null);
+                  keyRef.current = clientRequestId();
+                  scannedAtRef.current = new Date().toISOString();
+                }}
+                className="modern-input h-14 w-full px-4 font-mono text-lg uppercase placeholder:normal-case"
+              />
+            </div>
+            <button
+              type="submit"
+              className="btn-primary min-h-14 shrink-0"
+              disabled={!canSubmit}
+              aria-busy={submitting}
+            >
+              <ScanBarcode aria-hidden="true" size={18} />
+              {submitting ? 'Đang ghi nhận…' : 'Xác nhận nhập hoàn'}
+            </button>
+          </div>
+        </form>
+      </SectionCard>
       {feedback && (
         <section
           role={feedback.tone === 'success' ? 'status' : 'alert'}
           data-testid={`scan-feedback-${feedback.tone}`}
-          className={
-            feedback.tone === 'success'
-              ? 'flex flex-wrap items-start justify-between gap-3 rounded-xl border border-(--status-ok-border) bg-(--status-ok-bg) p-4 text-sm'
-              : feedback.tone === 'warn'
-                ? 'flex flex-wrap items-start justify-between gap-3 rounded-xl border border-(--status-warn-border) bg-(--status-warn-bg) p-4 text-sm'
-                : 'flex flex-wrap items-start justify-between gap-3 rounded-xl border border-(--status-risk-border) bg-(--status-risk-bg) p-4 text-sm'
-          }
+          className={`rounded-xl border text-sm ${
+            {
+              success: 'border-(--status-ok-border) bg-(--status-ok-bg)',
+              warn: 'border-(--status-warn-border) bg-(--status-warn-bg)',
+              error: 'border-(--status-risk-border) bg-(--status-risk-bg)',
+            }[feedback.tone]
+          }`}
         >
-          <div className="flex items-start gap-2.5">
-            {feedback.tone === 'success' ? (
-              <CheckCircle2
-                aria-hidden="true"
-                className="mt-0.5 h-5 w-5 shrink-0 text-(--status-ok-text)"
-              />
-            ) : feedback.tone === 'warn' ? (
-              <Lock
-                aria-hidden="true"
-                className="mt-0.5 h-5 w-5 shrink-0 text-(--status-warn-text)"
-              />
-            ) : (
-              <AlertTriangle
-                aria-hidden="true"
-                className="mt-0.5 h-5 w-5 shrink-0 text-(--status-risk-text)"
-              />
-            )}
-            <div className="space-y-1">
-              <p className="font-semibold">{feedback.message}</p>
+          {feedback.existingReceiptId ? (
+            <div className="flex flex-wrap items-start justify-between gap-3 p-4">
+              <div className="flex min-w-0 max-w-full items-start gap-2">
+                {feedback.tone === 'success' ? (
+                  <CheckCircle2
+                    aria-hidden="true"
+                    className="size-5 shrink-0 text-(--status-ok-text)"
+                  />
+                ) : (
+                  <AlertTriangle
+                    aria-hidden="true"
+                    className="size-5 shrink-0 text-(--status-warn-text)"
+                  />
+                )}
+                <div className="min-w-0">
+                  <p title={feedback.message} className="line-clamp-2 wrap-anywhere font-semibold">
+                    {feedback.message}
+                  </p>
+                  <CorrelationId value={feedback.correlationId} />
+                </div>
+              </div>
+              <ReceiptLinks id={feedback.existingReceiptId} />
+            </div>
+          ) : (
+            <EmptyState
+              variant="plain"
+              icon={AlertTriangle}
+              title={
+                feedback.failure === 'forbidden'
+                  ? 'Chưa có quyền nhận kiện này'
+                  : 'Chưa thể ghi nhận kiện hoàn'
+              }
+              description={feedback.message}
+              action={
+                feedback.failure === 'unavailable' ? (
+                  <button
+                    type="submit"
+                    form="return-scan-form"
+                    className="btn-secondary"
+                    disabled={!canSubmit}
+                  >
+                    Gửi lại lượt quét
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => inputRef.current?.select()}
+                  >
+                    Kiểm tra mã vận đơn
+                  </button>
+                )
+              }
+            >
               <CorrelationId value={feedback.correlationId} />
-            </div>
-          </div>
-
-          {feedback.existingReceiptId && (
-            <div className="flex flex-wrap gap-2">
-              <Link
-                href={`/returns/scans/${encodeURIComponent(feedback.existingReceiptId)}/condition`}
-                className="btn-secondary shrink-0"
-              >
-                Kiểm tra tình trạng
-              </Link>
-              <Link
-                href={`/returns/${encodeURIComponent(feedback.existingReceiptId)}/custody`}
-                className="btn-secondary shrink-0"
-              >
-                Chuỗi lưu giữ
-              </Link>
-            </div>
+            </EmptyState>
           )}
         </section>
       )}
 
-      <form
-        onSubmit={handleScan}
-        aria-labelledby="return-scan-heading"
-        className="modern-card space-y-4 p-4 sm:p-5"
+      <div
+        role="group"
+        aria-label="Kết quả quét trong phiên"
+        className="grid grid-cols-2 gap-3 *:before:inset-y-0! *:before:right-auto! *:before:h-auto! *:before:w-1!"
       >
-        <h2
-          id="return-scan-heading"
-          title="Kiểm tra quyền kho, chặn quét trùng, đóng dấu giờ máy chủ."
-          className="flex items-center gap-2 font-semibold"
+        <StatCard
+          label="Phiếu đã nhận"
+          value={receipts.length}
+          icon={PackageCheck}
+          tone={receipts.length ? 'ok' : 'neutral'}
+          pressed={!showFailures}
+          onClick={() => setShowFailures(false)}
+        />
+        <StatCard
+          label="Lượt quét lỗi"
+          value={failedAttempts.length}
+          icon={AlertTriangle}
+          tone={failedAttempts.length ? 'risk' : 'neutral'}
+          pressed={showFailures}
+          onClick={() => setShowFailures(true)}
+        />
+      </div>
+      {showFailures ? (
+        <SectionCard
+          title={`Lượt quét lỗi trong phiên (${failedAttempts.length})`}
+          icon={AlertTriangle}
+          description="Lượt quét gần nhất ở đầu danh sách."
+          flush
         >
-          <ScanBarcode aria-hidden="true" className="h-5 w-5 text-(--status-ok-text)" />
-          Quét vận đơn
-        </h2>
-
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-          <div className="min-w-0 flex-1 space-y-1.5">
-            <label htmlFor="return-scan-waybill" className="block text-sm font-semibold">
-              Mã vận đơn hoàn
-            </label>
-            <input
-              ref={inputRef}
-              id="return-scan-waybill"
-              type="text"
-              value={waybillRaw}
-              disabled={submitting}
-              autoComplete="off"
-              placeholder="Ví dụ: GHN001234"
-              onChange={(event) => {
-                setWaybillRaw(event.target.value);
-                keyRef.current = clientRequestId();
-                scannedAtRef.current = new Date().toISOString();
-              }}
-              className="w-full rounded-lg border border-(--border-subtle) px-3 py-2 font-mono text-sm uppercase focus:border-(--border-focus) focus:outline-none"
+          {failedAttempts.length ? (
+            <ul className="divide-y divide-(--border-subtle)">
+              {failedAttempts.map(({ attempt, waybill, message }) => (
+                <li key={attempt} className="px-4 py-3 text-sm">
+                  <span title={waybill} className="block truncate font-mono font-semibold">
+                    {waybill}
+                  </span>
+                  <span title={message} className="block truncate text-(--text-secondary)">
+                    {message}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <EmptyState
+              variant="plain"
+              icon={CheckCircle2}
+              title="Chưa có lượt quét lỗi"
+              description="Các lượt quét chưa tạo được phiếu sẽ xuất hiện ở đây."
+              action={
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => inputRef.current?.focus()}
+                >
+                  Tiếp tục quét
+                </button>
+              }
             />
-          </div>
-          <button
-            type="submit"
-            className="btn-primary shrink-0"
-            disabled={!canSubmit}
-            aria-busy={submitting}
-          >
-            {submitting ? 'Đang ghi nhận…' : 'Xác nhận nhập hoàn'}
-          </button>
-        </div>
-      </form>
-
-      <section aria-labelledby="recent-scans-heading" className="modern-card space-y-3 p-4 sm:p-5">
-        <h2 id="recent-scans-heading" className="font-semibold">
-          Phiếu đã quét trong phiên ({receipts.length})
-        </h2>
-        {receipts.length === 0 ? (
-          <p className="text-sm text-(--text-secondary)">Chưa quét kiện nào.</p>
-        ) : (
-          <div className="min-w-0 sm:overflow-x-auto">
+          )}
+        </SectionCard>
+      ) : (
+        <SectionCard
+          title={`Phiếu đã quét trong phiên (${receipts.length})`}
+          icon={PackageCheck}
+          description="Phiếu mới nhất ở đầu danh sách."
+          flush
+        >
+          {receipts.length === 0 ? (
+            <EmptyState
+              variant="plain"
+              icon={PackageCheck}
+              title="Chưa quét kiện nào"
+              description="Phiếu nhận sẽ xuất hiện ở đây khi kho ghi nhận kiện đầu tiên."
+              action={
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => inputRef.current?.focus()}
+                >
+                  Nhập mã vận đơn
+                </button>
+              }
+            />
+          ) : (
             <table
-              role="table"
-              aria-labelledby="recent-scans-heading"
-              className="block w-full text-sm sm:table"
+              aria-label="Phiếu đã quét trong phiên"
+              className="block w-full text-left text-sm sm:table sm:table-fixed"
             >
-              <thead
-                role="rowgroup"
-                className="sr-only text-(--text-secondary) sm:not-sr-only sm:table-header-group"
-              >
-                <tr role="row">
-                  <th role="columnheader" scope="col" className="pb-2 pr-3 text-left">
-                    Mã vận đơn
-                  </th>
-                  <th role="columnheader" scope="col" className="pb-2 px-2 text-left">
-                    Hãng
-                  </th>
-                  <th role="columnheader" scope="col" className="pb-2 px-2 text-left">
-                    Giờ nhận
-                  </th>
-                  <th role="columnheader" scope="col" className="pb-2 pl-2 text-right">
-                    Bước tiếp theo
-                  </th>
+              <thead className="sr-only bg-(--bg-subtle) text-(--text-secondary) sm:not-sr-only sm:table-header-group">
+                <tr>
+                  {['Mã vận đơn', 'Hãng vận chuyển', 'Giờ nhận tại kho', 'Thao tác'].map(
+                    (column) => (
+                      <th
+                        key={column}
+                        scope="col"
+                        className="px-4 py-2 font-medium last:w-24 last:text-right"
+                      >
+                        {column}
+                      </th>
+                    )
+                  )}
                 </tr>
               </thead>
-              <tbody role="rowgroup" className="block sm:table-row-group">
+              <tbody className="block divide-y divide-(--border-subtle) sm:table-row-group">
                 {receipts.map((receipt) => (
                   <tr
-                    role="row"
                     key={receipt.id}
-                    className="grid min-w-0 grid-cols-2 gap-2 border-t border-(--border-subtle) py-3 sm:table-row"
+                    className="grid grid-cols-2 items-center gap-2 p-4 sm:table-row"
                   >
-                    <th
-                      role="rowheader"
-                      scope="row"
-                      className="col-span-2 min-w-0 text-left font-mono font-semibold sm:py-2.5 sm:pr-3"
-                    >
-                      <span className="block truncate" title={receipt.waybill}>
+                    <th scope="row" className="col-span-2 min-w-0 sm:px-4 sm:py-3">
+                      <span
+                        title={receipt.waybill}
+                        className="block truncate font-mono font-semibold"
+                      >
                         {receipt.waybill}
                       </span>
                     </th>
-                    <td role="cell" className="min-w-0 font-semibold sm:px-2 sm:py-2.5">
-                      <span className="block truncate" title={receipt.carrier_code}>
-                        {receipt.carrier_code}
-                      </span>
+                    <td className="min-w-0 sm:px-4 sm:py-3">
+                      <ReceiptCarrier code={receipt.carrier_code} />
                     </td>
-                    <td
-                      role="cell"
-                      className="min-w-0 text-right tabular-nums text-(--text-secondary) sm:px-2 sm:py-2.5 sm:text-left"
-                    >
-                      {formatTime(receipt.received_at)}
+                    <td className="row-start-3 col-span-2 text-(--text-secondary) sm:px-4 sm:py-3">
+                      <span className="sm:hidden">Giờ nhận · </span>
+                      <time
+                        className="whitespace-nowrap tabular-nums"
+                        dateTime={receipt.received_at}
+                      >
+                        {formatTime(receipt.received_at)}
+                      </time>
                     </td>
-                    <td role="cell" className="col-span-2 min-w-0 sm:py-2.5 sm:pl-2 sm:text-right">
-                      <div className="flex flex-wrap gap-3 text-xs font-semibold sm:inline-flex">
-                        <Link
-                          href={`/returns/scans/${encodeURIComponent(receipt.id)}/condition`}
-                          className="underline"
-                        >
-                          Kiểm tra tình trạng
-                        </Link>
-                        <Link
-                          href={`/returns/${encodeURIComponent(receipt.id)}/custody`}
-                          className="underline"
-                        >
-                          Chuỗi lưu giữ
-                        </Link>
-                      </div>
+                    <td className="col-start-2 row-start-2 text-right sm:px-4 sm:py-3">
+                      <button
+                        type="button"
+                        className="btn-secondary min-h-10 min-w-10"
+                        aria-label={`Thao tác với vận đơn ${receipt.waybill}`}
+                        title="Mở thao tác với phiếu nhận"
+                        aria-haspopup="dialog"
+                        onClick={() => setSelectedReceipt(receipt)}
+                      >
+                        <Ellipsis aria-hidden="true" size={18} />
+                      </button>
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
+          )}
+        </SectionCard>
+      )}
+      <Sheet
+        open={selectedReceipt !== null}
+        onOpenChange={(open) => {
+          if (!open) setSelectedReceipt(null);
+        }}
+        title="Thao tác với phiếu nhận"
+      >
+        {selectedReceipt && (
+          <div className="space-y-3 p-4">
+            <p className="truncate font-mono" title={selectedReceipt.waybill}>
+              {selectedReceipt.waybill}
+            </p>
+            <ReceiptLinks id={selectedReceipt.id} />
           </div>
         )}
-      </section>
+      </Sheet>
     </div>
   );
 }

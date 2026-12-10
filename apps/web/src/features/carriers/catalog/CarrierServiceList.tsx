@@ -74,9 +74,8 @@ export const CarrierServiceList: React.FC<CarrierServiceListProps> = ({
                 <div className="text-xs text-amber-800">
                   <span className="font-bold">Cần xác nhận đối tác: </span>
                   <span>
-                    Hãng vận chuyển này đang ở mức bằng chứng <strong>CONFIRMATION_REQUIRED</strong>
-                    . Việc kết nối tài khoản và sử dụng dịch vụ thực tế cần xác nhận từ đối tác
-                    (OI-001/OI-002). Danh mục này chỉ mang tính tham khảo.
+                    Cần xác nhận với hãng trước khi kết nối tài khoản hoặc sử dụng dịch vụ. Danh mục
+                    này chỉ mang tính tham khảo.
                   </span>
                 </div>
               </div>

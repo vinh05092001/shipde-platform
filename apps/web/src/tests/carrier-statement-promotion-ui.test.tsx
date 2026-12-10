@@ -129,7 +129,7 @@ test('AC-IMP-04-26: BLOCKED statement renders read-only notice with zero write c
   assert.match(stagedHtml, /data-testid="statement-promotion-section"/);
   assert.match(stagedHtml, /data-testid="promotion-open-dialog"/);
   assert.match(stagedHtml, /Bản 4|bản 4/);
-  assert.ok(stagedHtml.includes(ACCOUNT));
+  assert.ok(!stagedHtml.includes(ACCOUNT), 'the exact account appears in the confirmation dialog');
 });
 
 test('AC-IMP-04-26/28: confirmation dialog renders period, account, revision, net VND, supersede options, and 403 manual fallback', () => {
@@ -177,11 +177,11 @@ test('AC-IMP-04-26/28: confirmation dialog renders period, account, revision, ne
   assert.ok(loadedHtml.includes(IMPORT_ID));
   assert.match(loadedHtml, /Bản 4/);
   assert.match(loadedHtml, /promotion-options-summary/);
-  assert.match(loadedHtml, /Thay thế bản cũ hơn \(Supersede\)/);
+  assert.match(loadedHtml, /Thay thế bản cũ hơn/);
   assert.match(loadedHtml, /promotion-confirm-checkbox/);
   assert.match(loadedHtml, /promotion-closed-periods-note/);
 
-  // 403 on period list -> explains reconciliation:run_review_audit and exposes manual UUID fallback
+  // A denied period list explains the permissions and retains manual entry.
   const forbiddenPeriodsHtml = renderToStaticMarkup(
     <PromoteStatementDialogBody
       statement={statementFixture('STAGED')}
@@ -214,8 +214,15 @@ test('AC-IMP-04-26/28: confirmation dialog renders period, account, revision, ne
       onSignIn={noop}
     />
   );
-  assert.match(forbiddenPeriodsHtml, /reconciliation:run_review_audit/);
-  assert.match(forbiddenPeriodsHtml, /reconciliation:import_settlement_bank/);
+  assert.match(forbiddenPeriodsHtml, /Bạn cần quyền xem danh sách kỳ đối soát\./);
+  assert.match(
+    forbiddenPeriodsHtml,
+    /Nếu có quyền nhập bảng kê đối soát, bạn vẫn có thể nhập mã kỳ đang mở của tài khoản hãng này\./
+  );
+  assert.doesNotMatch(
+    forbiddenPeriodsHtml,
+    /reconciliation:(?:run_review_audit|import_settlement_bank)/
+  );
   assert.match(forbiddenPeriodsHtml, /promotion-manual-period-input/);
   assert.match(forbiddenPeriodsHtml, /corr-p403/);
 });

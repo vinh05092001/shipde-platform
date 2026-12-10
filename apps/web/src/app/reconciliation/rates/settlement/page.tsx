@@ -1,8 +1,10 @@
 'use client';
 
 import React, { useCallback, useState } from 'react';
+import { CalendarRange } from 'lucide-react';
 import { RatesTabs } from '@/components/rates/RatesTabs';
 import { CorrelationId, SignInPanel } from '@/components/notifications/StatePanels';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { useAuth } from '@/context/AuthContext';
 import { SettlementPolicyList } from '@/features/settlement-policies/SettlementPolicyList';
 
@@ -19,21 +21,19 @@ export default function SettlementPoliciesPage() {
   );
   if (isHydrating) return null;
   return (
-    <main className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6">
-      <header>
-        <h1 className="text-2xl font-bold">Chính sách đối soát</h1>
-        <p className="mt-1 text-sm text-(--text-secondary)">
-          Các phiên bản lịch đối soát COD theo tài khoản hãng. Chỉ phiên bản đã duyệt mới dùng để dự
-          tính mốc đối soát.
-        </p>
-      </header>
+    <main className="console-page space-y-4">
+      <PageHeader
+        icon={CalendarRange}
+        title="Chính sách đối soát"
+        description="Các phiên bản lịch đối soát COD theo tài khoản hãng. Chỉ phiên bản đã duyệt mới dùng để dự tính mốc đối soát."
+      />
       <RatesTabs current="settlement" />
       {token ? (
         <SettlementPolicyList key={token} token={token} onSessionInvalid={onSessionInvalid} />
       ) : (
         <div className="space-y-2" data-testid="signed-out">
           <SignInPanel />
-          <CorrelationId value={sessionCorrelation} />
+          <CorrelationId disclosure value={sessionCorrelation} />
         </div>
       )}
     </main>

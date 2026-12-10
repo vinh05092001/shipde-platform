@@ -167,6 +167,68 @@ test('choosing a range backwards sends both dates in order in one request', asyn
   await expect(page.getByTestId('order-filter-more')).toContainText('1');
 });
 
+test('choosing either single bound directly applies only that date in one request', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(new Date('2026-12-10T12:00:00Z'));
+  await page.getByTestId('order-filter-more').click();
+  const picker = page.getByTestId('order-filter-created_from');
+  await picker.click();
+  const from = page.getByRole('button', { name: 'Chỉ từ ngày này', exact: true });
+  await expect(from).toBeDisabled();
+  await page.locator('button[data-day="1/12/2026"]').click();
+  expect(queries).toEqual([{ page: '1', page_size: '20' }]);
+  await from.click();
+  await expect.poll(() => queries.length).toBe(2);
+  await expect(page.getByTestId(`source-order-row-${ID(1)}`)).toBeVisible();
+  await expect(picker).toHaveText('Từ 01/12/2026');
+  await expect(page.getByTestId('order-filter-chip-created_from')).toHaveText(
+    'Tạo từ ngày: 2026-12-01'
+  );
+  await expect(page.getByTestId('order-filter-chip-created_to')).toHaveCount(0);
+  expect(queries).toEqual([
+    { page: '1', page_size: '20' },
+    { page: '1', page_size: '20', created_from: '2026-12-01' },
+  ]);
+
+  await picker.click();
+  await page.locator('button[data-day="9/12/2026"]').click();
+  expect(queries).toHaveLength(2);
+  await page.getByRole('button', { name: 'Chỉ đến ngày này', exact: true }).click();
+  await expect.poll(() => queries.length).toBe(3);
+  await expect(page.getByTestId(`source-order-row-${ID(1)}`)).toBeVisible();
+  await expect(picker).toHaveText('Đến 09/12/2026');
+  await expect(page.getByTestId('order-filter-chip-created_from')).toHaveCount(0);
+  await expect(page.getByTestId('order-filter-chip-created_to')).toHaveText('Đến ngày: 2026-12-09');
+  expect(queries.slice(2)).toEqual([{ page: '1', page_size: '20', created_to: '2026-12-09' }]);
+  await expect(page).toHaveURL(`${ORIGIN}/orders`);
+});
+
+test.describe('UTC browser', () => {
+  test.use({ timezoneId: 'UTC' });
+
+  test('today preset and calendar highlight refresh at Vietnam midnight', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-12-10T16:30:00Z'));
+    await page.getByTestId('order-filter-more').click();
+    const picker = page.getByTestId('order-filter-created_from');
+    const highlighted = page.getByRole('button', { name: /^Hôm nay,/ });
+    await picker.click();
+    await expect(highlighted).toHaveAttribute('data-day', '10/12/2026');
+    await page.keyboard.press('Escape');
+    await page.clock.setFixedTime(new Date('2026-12-10T18:30:00Z'));
+    await picker.click();
+    await expect(highlighted).toHaveAttribute('data-day', '11/12/2026');
+    await page.getByRole('button', { name: 'Hôm nay', exact: true }).click();
+    await expect.poll(() => queries.length).toBe(2);
+    await expect(page.getByTestId(`source-order-row-${ID(1)}`)).toBeVisible();
+    expect(queries).toEqual([
+      { page: '1', page_size: '20' },
+      { page: '1', page_size: '20', created_from: '2026-12-11', created_to: '2026-12-11' },
+    ]);
+    await expect(picker).toHaveText('11/12/2026');
+  });
+});
+
 test('dismissing an unfinished range keeps the applied dates and sends no request', async ({
   page,
 }) => {

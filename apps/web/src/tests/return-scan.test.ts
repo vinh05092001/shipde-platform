@@ -68,6 +68,7 @@ for (const { grants, canScan } of [
     )
   );
   assert.equal(html.includes('href="/returns/scan"'), canScan);
+  assert.match(html, /aria-pressed="true"[^>]*>[\s\S]*?Bằng chứng đã lưu/);
   assert.equal(html.includes('Quét hàng hoàn'), canScan);
   assert.doesNotMatch(html, /photo_proof\.jpg|Xác Nhận Nhập Kiện Vào Kho/);
 }

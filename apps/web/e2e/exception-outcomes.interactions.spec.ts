@@ -1,3 +1,6 @@
+import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { resolve } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import type { ExceptionOutcomeMetrics } from '@shipde/contracts';
@@ -21,6 +24,15 @@ registerLedgerHarness(`
       <AuthProvider><AppShell defaultOpen><ExceptionOutcomesPage /></AppShell></AuthProvider>);
   };
 `);
+
+let css: string;
+test.beforeAll(async () => {
+  const require = createRequire(resolve('package.json'));
+  const from = resolve('src/app/globals.css');
+  const tailwind = require('@tailwindcss/postcss');
+  const postcss = createRequire(require.resolve('@tailwindcss/postcss'))('postcss');
+  css = (await postcss([tailwind()]).process(await readFile(from, 'utf8'), { from })).css;
+});
 
 function populatedMetrics(): ExceptionOutcomeMetrics {
   return {
@@ -133,6 +145,14 @@ test('shows KPIs, per-type table, switches period presets and passes a11y', asyn
     options
   );
 
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.addStyleTag({ content: css });
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Báo cáo xử lý đơn giao lỗi' })
+  ).toHaveCount(1);
+  const table = page.getByRole('table', { name: 'Chi tiết theo loại ngoại lệ' });
+  await expect(table.getByRole('row', { name: /Giao thất bại/ })).toHaveCSS('display', 'table-row');
+  await expect(table).not.toContainText(/DELIVERY_FAIL|STUCK_IN_TRANSIT/);
   await expect(page.getByTestId('kpi-rescue-rate')).toHaveText('60,0%');
   await expect(page.getByTestId('kpi-prevented-returns')).toHaveText('4');
   await expect(page.getByTestId('kpi-avg-duration')).toHaveText('1 giờ 30 phút');
@@ -147,7 +167,12 @@ test('shows KPIs, per-type table, switches period presets and passes a11y', asyn
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 
   await page.getByRole('button', { name: '7 ngày gần nhất' }).click();
-  await expect(page.getByTestId('outcomes-empty')).toBeVisible();
+  await expect(page.getByTestId('outcomes-empty').getByRole('status')).toContainText(
+    'Chưa có ca ngoại lệ trong khoảng thời gian này'
+  );
+  await expect(
+    page.locator('[data-tone="neutral"]').filter({ has: page.getByTestId('kpi-total-cases') })
+  ).toHaveCount(1);
   await expect(page.getByTestId('kpi-rescue-rate')).toHaveText('Chưa có dữ liệu');
   await expect(page.getByRole('button', { name: '7 ngày gần nhất' })).toHaveAttribute(
     'aria-pressed',
@@ -203,20 +228,12 @@ test('shows KPIs, per-type table, switches period presets and passes a11y', asyn
   expect(seen[4].search).toBe('');
 });
 
-test('390px populated outcomes table is keyboard-focusable, horizontally scrollable and passes axe', async ({
+test('390px breakdown stacks all data in keyboard-reachable cards without overflow and passes axe', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.addStyleTag({
-    content: [
-      'body { margin: 0; max-width: 390px; }',
-      '.overflow-x-auto { overflow-x: auto; max-width: 100%; }',
-      '.min-w-max { min-width: max-content; }',
-      'th, td { white-space: nowrap; padding: 8px 12px; }',
-    ].join('\n'),
-  });
-
   await serve(page, () => reply(populatedMetrics()), options);
+  await page.addStyleTag({ content: css });
   await expect(page.getByTestId('kpi-rescue-rate')).toHaveText('60,0%');
 
   const scrollRegion = page.getByTestId('outcomes-by-type-scroll');
@@ -225,33 +242,40 @@ test('390px populated outcomes table is keyboard-focusable, horizontally scrolla
   await expect(scrollRegion).toHaveAttribute('role', 'region');
   await expect(scrollRegion).toHaveAttribute('aria-label', 'Bảng chi tiết theo loại ngoại lệ');
 
+  const table = scrollRegion.getByRole('table', { name: 'Chi tiết theo loại ngoại lệ' });
+  const first = table.getByRole('row', { name: /Chậm lấy hàng/ });
+  const last = table.getByRole('row', { name: /Lệch trạng thái/ });
+  await expect(table.getByRole('row')).toHaveCount(5);
+  for (const row of [first, last]) {
+    await expect(row).toHaveCSS('display', 'block');
+    await expect(row.getByRole('cell')).toHaveCount(7);
+    await expect(row.getByText('Thời gian TB', { exact: true })).toBeVisible();
+  }
+  await expect(last.getByRole('cell').last()).toContainText('Chưa có dữ liệu');
+  expect(await first.evaluate((el) => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(
+    await last.evaluate((el) => el.getBoundingClientRect().top)
+  );
+
   const dimensions = await scrollRegion.evaluate((el) => ({
     scrollWidth: el.scrollWidth,
     clientWidth: el.clientWidth,
   }));
-  expect(dimensions.scrollWidth).toBeGreaterThan(dimensions.clientWidth);
+  expect(dimensions.scrollWidth).toBeLessThanOrEqual(dimensions.clientWidth);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 
   const axe = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
     .analyze();
   expect(axe.violations).toEqual([]);
 
-  await scrollRegion.scrollIntoViewIfNeeded();
-  await scrollRegion.focus();
+  const refresh = page.getByRole('button', { name: 'Làm mới' });
+  await refresh.focus();
+  await page.keyboard.press('Tab');
   await expect(scrollRegion).toBeFocused();
-  const initialLeft = await scrollRegion.evaluate((el) => el.scrollLeft);
-  expect(initialLeft).toBe(0);
-
-  for (let i = 0; i < 6; i++) {
-    await page.keyboard.press('ArrowRight');
-  }
-  await expect.poll(() => scrollRegion.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
-  const scrolledLeft = await scrollRegion.evaluate((el) => el.scrollLeft);
-
-  for (let i = 0; i < 6; i++) {
-    await page.keyboard.press('ArrowLeft');
-  }
-  await expect.poll(() => scrollRegion.evaluate((el) => el.scrollLeft)).toBeLessThan(scrolledLeft);
+  await expect(scrollRegion).toHaveCSS('outline-style', 'solid');
+  await page.keyboard.press('ArrowRight');
+  await expect(scrollRegion).toBeFocused();
+  expect(await scrollRegion.evaluate((el) => el.scrollLeft)).toBe(0);
 });
 
 test('400 shows validation hint without leaking server text and recovers on retry', async ({
@@ -276,7 +300,10 @@ test('400 shows validation hint without leaking server text and recovers on retr
   await expect(panel).toContainText(
     'Khoảng thời gian quá rộng hoặc không hợp lệ. Hãy chọn khoảng ngắn hơn (tối đa 92 ngày).'
   );
-  await expect(panel).toContainText('corr-400');
+  const support = panel.getByText('corr-400', { exact: true });
+  await expect(support).toBeHidden();
+  await panel.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(support).toBeVisible();
   await expect(panel).not.toContainText(SECRET);
   await expect(page.getByTestId('kpi-rescue-rate')).toHaveCount(0);
 
@@ -309,6 +336,13 @@ test('403 shows forbidden panel and hides report data', async ({ page }) => {
   await serve(page, () => failure(403, 'FORBIDDEN'), options);
   const panel = page.getByTestId('state-forbidden');
   await expect(panel).toBeVisible();
+  await expect(panel.getByRole('status')).toContainText(
+    'Vai trò của bạn chưa được cấp quyền xem báo cáo hiệu quả xử lý ngoại lệ.'
+  );
+  const support = panel.getByText('corr-403', { exact: true });
+  await expect(support).toBeHidden();
+  await panel.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(support).toBeVisible();
   await expect(panel).not.toContainText(SECRET);
   await expect(page.getByTestId('kpi-rescue-rate')).toHaveCount(0);
 });
@@ -317,5 +351,9 @@ test('401 ends session and displays sign-in recovery', async ({ page }) => {
   allow(page, 401);
   await serve(page, () => failure(401, 'UNAUTHORIZED'), options);
   await expect(page.getByTestId('signed-out')).toBeVisible();
-  await expect(page.getByText('corr-401')).toBeVisible();
+  const signedOut = page.getByTestId('signed-out');
+  const support = signedOut.getByText('corr-401', { exact: true });
+  await expect(support).toBeHidden();
+  await signedOut.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(support).toBeVisible();
 });

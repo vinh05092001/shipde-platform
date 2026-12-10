@@ -68,11 +68,17 @@ test('renders VERIFIED masked snapshot with SHA-256 digests, PII mask notice, an
     { match: API_MATCH }
   );
 
-  await expect(page.getByText('GHN · STANDARD')).toBeVisible();
-  await expect(page.getByText(/Toàn vẹn bằng chứng đã xác minh \(VERIFIED/)).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'GHN · Giao tiêu chuẩn' })).toBeVisible();
+  await expect(page.getByText(/Toàn vẹn bằng chứng đã xác minh:/)).toBeVisible();
   await expect(page.getByText(/28\.000\s*[₫đ]/).first()).toBeVisible();
   await expect(page.getByText(`SHA-256: ${REQ_SHA}`)).toBeVisible();
-  await expect(page.getByText(/pii:unmask/).first()).toBeVisible();
+  await expect(page.getByRole('note')).toContainText('chưa có quyền xem thông tin người nhận');
+  await expect(page.getByText('Đã ẩn nội dung', { exact: true })).toHaveCount(2);
+  await expect(page.getByText(`SHA-256: ${RES_SHA}`)).toBeVisible();
+  await expect(page.getByText(SNAPSHOT_ID, { exact: true })).toBeHidden();
+  await page.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(page.getByText(SNAPSHOT_ID, { exact: true })).toBeVisible();
+  await expect(page.getByText('corr-qsnap-1', { exact: true })).toBeVisible();
 
   const a11y = await new AxeBuilder({ page }).analyze();
   expect(a11y.violations).toEqual([]);
@@ -109,7 +115,19 @@ test('shows MISMATCH integrity alert when hashes do not match', async ({ page })
     { match: API_MATCH }
   );
 
-  await expect(page.getByText(/Cảnh báo sai lệch toàn vẹn \(MISMATCH\)/)).toBeVisible();
+  const alert = page.getByRole('alert');
+  await expect(alert).toContainText('Cảnh báo sai lệch toàn vẹn');
+  await expect(alert).toContainText('Không dùng bản ghi này làm căn cứ tranh chấp cước phí.');
+  const exchange = page.getByRole('region', { name: 'Bằng chứng trao đổi với hãng' });
+  await expect(exchange.getByText('{"weight":1000}', { exact: true })).toBeHidden();
+  await exchange.getByText('Xem nội dung gốc', { exact: true }).first().click();
+  await expect(exchange.getByText('{"weight":1000}', { exact: true })).toBeVisible();
+  await exchange.getByText('Xem nội dung gốc', { exact: true }).nth(1).click();
+  await expect(exchange.getByText('{"fee":28000}', { exact: true })).toBeVisible();
+  await page.getByText('Xem bản dữ liệu chuẩn hóa', { exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Dữ liệu báo giá chuẩn hóa' })).toContainText(
+    '"total_payable_vnd": 28000'
+  );
 });
 
 test('401 ends the session cleanly without echoing raw server text', async ({ page }) => {

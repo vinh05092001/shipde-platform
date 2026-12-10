@@ -74,7 +74,7 @@ export function buildDecisionPayload(input: {
 }): BankMatchSuggestionDecisionRequest | { error: string } {
   if (!input.transactionId.trim()) return { error: 'Thiếu mã giao dịch ngân hàng.' };
   if (!isUuidString(input.carrierAccountId)) {
-    return { error: 'Mã tài khoản hãng vận chuyển không đúng định dạng UUID.' };
+    return { error: 'Mã tài khoản hãng vận chuyển không đúng định dạng.' };
   }
   if (!input.batchRef.trim()) return { error: 'Thiếu mã bảng kê đối soát của hãng.' };
   if (input.decision === 'CONFIRM') {
