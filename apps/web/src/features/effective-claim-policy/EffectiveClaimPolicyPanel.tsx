@@ -181,9 +181,9 @@ function EffectiveClaimPolicyContent({
           Tra cứu phiên bản chính sách khiếu nại ĐÃ DUYỆT đang có hiệu lực
         </h2>
         <p className="mt-1 text-xs text-(--text-secondary)">
-          Chỉ phiên bản đã phê duyệt mới được dùng để tính hạn và chứng từ khiếu nại; bản
-          nháp, chờ duyệt và bị từ chối không bao giờ được áp dụng. Bỏ trống ngày để kiểm tra theo
-          ngày hôm nay giờ Việt Nam (Asia/Ho_Chi_Minh).
+          Chỉ phiên bản đã phê duyệt mới được dùng để tính hạn và chứng từ khiếu nại; bản nháp, chờ
+          duyệt và bị từ chối không bao giờ được áp dụng. Bỏ trống ngày để kiểm tra theo ngày hôm
+          nay giờ Việt Nam (Asia/Ho_Chi_Minh).
         </p>
 
         <FilterBar
@@ -196,91 +196,94 @@ function EffectiveClaimPolicyContent({
           className="mt-4"
         >
           <div className="w-full space-y-4">
-          <div className="grid gap-4 sm:grid-cols-3">
-            <div>
-              <label
-                htmlFor="eff-claim-carrier"
-                className="block text-sm font-medium text-(--text-secondary)"
-              >
-                Hãng vận chuyển
-              </label>
-              <select
-                id="eff-claim-carrier"
-                {...invalidProps('eff-claim-carrier')}
-                value={carrierCode}
-                onChange={(e) => {
-                  setCarrierCode(e.target.value as ClaimPolicyCarrier);
-                  if (errorField === 'eff-claim-carrier') setErrorField(null);
-                }}
-                className="mt-1 block w-full rounded-lg border border-(--border-subtle) bg-(--bg-card) px-3 py-2 text-sm text-(--text-primary)"
-              >
-                {CARRIERS.map((code) => (
-                  <option key={code} value={code}>
-                    {CARRIER_LABEL[code]}
-                  </option>
-                ))}
-              </select>
+            <div className="grid gap-4 sm:grid-cols-3">
+              <div>
+                <label
+                  htmlFor="eff-claim-carrier"
+                  className="block text-sm font-medium text-(--text-secondary)"
+                >
+                  Hãng vận chuyển
+                </label>
+                <select
+                  id="eff-claim-carrier"
+                  {...invalidProps('eff-claim-carrier')}
+                  value={carrierCode}
+                  onChange={(e) => {
+                    setCarrierCode(e.target.value as ClaimPolicyCarrier);
+                    if (errorField === 'eff-claim-carrier') setErrorField(null);
+                  }}
+                  className="mt-1 block w-full rounded-lg border border-(--border-subtle) bg-(--bg-card) px-3 py-2 text-sm text-(--text-primary)"
+                >
+                  {CARRIERS.map((code) => (
+                    <option key={code} value={code}>
+                      {CARRIER_LABEL[code]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="eff-claim-category"
+                  className="block text-sm font-medium text-(--text-secondary)"
+                >
+                  Loại khiếu nại
+                </label>
+                <select
+                  id="eff-claim-category"
+                  {...invalidProps('eff-claim-category')}
+                  value={claimCategory}
+                  onChange={(e) => {
+                    setClaimCategory(e.target.value as ClaimPolicyCategory);
+                    if (errorField === 'eff-claim-category') setErrorField(null);
+                  }}
+                  className="mt-1 block w-full rounded-lg border border-(--border-subtle) bg-(--bg-card) px-3 py-2 text-sm text-(--text-primary)"
+                >
+                  {CATEGORIES.map((category) => (
+                    <option key={category} value={category}>
+                      {CATEGORY_LABEL[category]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="eff-claim-on"
+                  className="block text-sm font-medium text-(--text-secondary)"
+                >
+                  Ngày hiệu lực (tuỳ chọn, YYYY-MM-DD)
+                </label>
+                <input
+                  id="eff-claim-on"
+                  {...invalidProps('eff-claim-on')}
+                  type="text"
+                  value={onDate}
+                  onChange={(e) => {
+                    setOnDate(e.target.value);
+                    if (errorField === 'eff-claim-on') setErrorField(null);
+                  }}
+                  placeholder="Mặc định: hôm nay (VN)"
+                  autoComplete="off"
+                  spellCheck={false}
+                  className="mt-1 block w-full rounded-lg border border-(--border-subtle) px-3 py-2 font-mono text-sm text-(--text-primary)"
+                />
+              </div>
             </div>
 
-            <div>
-              <label
-                htmlFor="eff-claim-category"
-                className="block text-sm font-medium text-(--text-secondary)"
+            {formError ? (
+              <p
+                id="eff-claim-form-error"
+                role="alert"
+                className="text-sm font-medium text-(--status-risk-text)"
               >
-                Loại khiếu nại
-              </label>
-              <select
-                id="eff-claim-category"
-                {...invalidProps('eff-claim-category')}
-                value={claimCategory}
-                onChange={(e) => {
-                  setClaimCategory(e.target.value as ClaimPolicyCategory);
-                  if (errorField === 'eff-claim-category') setErrorField(null);
-                }}
-                className="mt-1 block w-full rounded-lg border border-(--border-subtle) bg-(--bg-card) px-3 py-2 text-sm text-(--text-primary)"
-              >
-                {CATEGORIES.map((category) => (
-                  <option key={category} value={category}>
-                    {CATEGORY_LABEL[category]}
-                  </option>
-                ))}
-              </select>
-            </div>
+                {formError}
+              </p>
+            ) : null}
 
-            <div>
-              <label htmlFor="eff-claim-on" className="block text-sm font-medium text-(--text-secondary)">
-                Ngày hiệu lực (tuỳ chọn, YYYY-MM-DD)
-              </label>
-              <input
-                id="eff-claim-on"
-                {...invalidProps('eff-claim-on')}
-                type="text"
-                value={onDate}
-                onChange={(e) => {
-                  setOnDate(e.target.value);
-                  if (errorField === 'eff-claim-on') setErrorField(null);
-                }}
-                placeholder="Mặc định: hôm nay (VN)"
-                autoComplete="off"
-                spellCheck={false}
-                className="mt-1 block w-full rounded-lg border border-(--border-subtle) px-3 py-2 font-mono text-sm text-(--text-primary)"
-              />
-            </div>
-          </div>
-
-          {formError ? (
-            <p id="eff-claim-form-error" role="alert" className="text-sm font-medium text-(--status-risk-text)">
-              {formError}
-            </p>
-          ) : null}
-
-          <button
-            type="submit"
-            disabled={view.kind === 'loading'}
-            className="btn-primary"
-          >
-            Kiểm tra chính sách hiệu lực
-          </button>
+            <button type="submit" disabled={view.kind === 'loading'} className="btn-primary">
+              Kiểm tra chính sách hiệu lực
+            </button>
           </div>
         </FilterBar>
       </SectionCard>
@@ -298,7 +301,11 @@ function EffectiveClaimPolicyContent({
       ) : null}
 
       {view.kind === 'not-approved' ? (
-        <EmptyState kind="filtered" title="Chưa có chính sách khiếu nại đã duyệt" testId="state-rule-not-approved">
+        <EmptyState
+          kind="filtered"
+          title="Chưa có chính sách khiếu nại đã duyệt"
+          testId="state-rule-not-approved"
+        >
           <p>
             Không tìm thấy phiên bản đã duyệt cho{' '}
             <strong>{CARRIER_LABEL[view.query.carrierCode]}</strong> —{' '}
@@ -346,29 +353,33 @@ function EffectiveClaimPolicyContent({
 
       {view.kind === 'ready' ? (
         <SectionCard testId="effective-claim-policy-result" flush>
-          <div role="region" aria-labelledby="effective-claim-policy-result-heading" className="space-y-5 p-5">
-          <div className="flex flex-wrap items-start justify-between gap-4 border-b border-(--border-subtle) pb-4">
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h2
-                  id="effective-claim-policy-result-heading"
-                  className="text-lg font-semibold text-(--text-primary)"
-                >
-                  {CARRIER_LABEL[view.policy.carrier_code]} —{' '}
-                  {CATEGORY_LABEL[view.policy.claim_category]} (v{view.policy.version})
-                </h2>
-                <StatusBadge tone="ok" label="Đã duyệt" />
+          <div
+            role="region"
+            aria-labelledby="effective-claim-policy-result-heading"
+            className="space-y-5 p-5"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-4 border-b border-(--border-subtle) pb-4">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2
+                    id="effective-claim-policy-result-heading"
+                    className="text-lg font-semibold text-(--text-primary)"
+                  >
+                    {CARRIER_LABEL[view.policy.carrier_code]} —{' '}
+                    {CATEGORY_LABEL[view.policy.claim_category]} (v{view.policy.version})
+                  </h2>
+                  <StatusBadge tone="ok" label="Đã duyệt" />
+                </div>
+                <p className="mt-1 text-xs text-(--text-secondary)">
+                  Ngày áp dụng (Asia/Ho_Chi_Minh):{' '}
+                  <span className="font-mono font-semibold text-(--text-primary)">
+                    {formatDate(view.effectiveOn)}
+                  </span>{' '}
+                  (<span className="font-mono">{view.effectiveOn}</span>)
+                </p>
               </div>
-              <p className="mt-1 text-xs text-(--text-secondary)">
-                Ngày áp dụng (Asia/Ho_Chi_Minh):{' '}
-                <span className="font-mono font-semibold text-(--text-primary)">
-                  {formatDate(view.effectiveOn)}
-                </span>{' '}
-                (<span className="font-mono">{view.effectiveOn}</span>)
-              </p>
+              <CorrelationId disclosure value={view.correlationId} />
             </div>
-            <CorrelationId disclosure value={view.correlationId} />
-          </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
               <StatCard
@@ -381,7 +392,9 @@ function EffectiveClaimPolicyContent({
                 <p className="console-label text-(--text-secondary)">Khoảng hiệu lực (bao gồm)</p>
                 <p className="mt-1 tabular-nums font-semibold text-(--text-primary)">
                   {formatDate(view.policy.effective_from)} –{' '}
-                  {view.policy.effective_to ? formatDate(view.policy.effective_to) : 'Không giới hạn'}
+                  {view.policy.effective_to
+                    ? formatDate(view.policy.effective_to)
+                    : 'Không giới hạn'}
                 </p>
               </div>
             </div>
@@ -390,38 +403,44 @@ function EffectiveClaimPolicyContent({
               <code className="break-all">{view.policy.id}</code>
             </details>
 
-          <div className="space-y-2">
-            <h3 className="text-sm font-semibold text-(--text-primary)">Chứng từ bắt buộc</h3>
-            <ul className="flex flex-wrap gap-2" data-testid="effective-evidence-list">
-              {view.policy.evidence_requirements.map((code) => (
-                <li
-                  key={code}
-                  className="rounded-md border border-(--border-subtle) bg-(--bg-subtle) px-2.5 py-1 text-xs font-medium text-(--text-primary)"
-                >
-                  {EVIDENCE_LABEL[code]}
-                </li>
-              ))}
-            </ul>
-          </div>
+            <div className="space-y-2">
+              <h3 className="text-sm font-semibold text-(--text-primary)">Chứng từ bắt buộc</h3>
+              <ul className="flex flex-wrap gap-2" data-testid="effective-evidence-list">
+                {view.policy.evidence_requirements.map((code) => (
+                  <li
+                    key={code}
+                    className="rounded-md border border-(--border-subtle) bg-(--bg-subtle) px-2.5 py-1 text-xs font-medium text-(--text-primary)"
+                  >
+                    {EVIDENCE_LABEL[code]}
+                  </li>
+                ))}
+              </ul>
+            </div>
 
-          <dl className="grid gap-3 border-t border-(--border-subtle) pt-4 text-xs text-(--text-secondary) sm:grid-cols-2">
-            <div>
-              <dt className="font-medium text-(--text-secondary)">Nguồn căn cứ hợp đồng</dt>
-              <dd className="mt-0.5 break-words text-(--text-primary)">{view.policy.source_reference}</dd>
-            </div>
-            <div>
-              <dt className="font-medium text-(--text-secondary)">Người phê duyệt & thời điểm</dt>
-              <dd className="mt-0.5 font-mono text-(--text-primary)">
-                {view.policy.reviewed_by ? (
-                  <details>
-                    <summary className="cursor-pointer">Chi tiết kỹ thuật người phê duyệt</summary>
-                    <code className="break-all">{view.policy.reviewed_by}</code>
-                  </details>
-                ) : '—'}
-                {view.policy.reviewed_at ? ` · ${formatTimestamp(view.policy.reviewed_at)}` : ''}
-              </dd>
-            </div>
-          </dl>
+            <dl className="grid gap-3 border-t border-(--border-subtle) pt-4 text-xs text-(--text-secondary) sm:grid-cols-2">
+              <div>
+                <dt className="font-medium text-(--text-secondary)">Nguồn căn cứ hợp đồng</dt>
+                <dd className="mt-0.5 break-words text-(--text-primary)">
+                  {view.policy.source_reference}
+                </dd>
+              </div>
+              <div>
+                <dt className="font-medium text-(--text-secondary)">Người phê duyệt & thời điểm</dt>
+                <dd className="mt-0.5 font-mono text-(--text-primary)">
+                  {view.policy.reviewed_by ? (
+                    <details>
+                      <summary className="cursor-pointer">
+                        Chi tiết kỹ thuật người phê duyệt
+                      </summary>
+                      <code className="break-all">{view.policy.reviewed_by}</code>
+                    </details>
+                  ) : (
+                    '—'
+                  )}
+                  {view.policy.reviewed_at ? ` · ${formatTimestamp(view.policy.reviewed_at)}` : ''}
+                </dd>
+              </div>
+            </dl>
           </div>
         </SectionCard>
       ) : null}

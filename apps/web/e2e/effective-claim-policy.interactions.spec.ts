@@ -72,7 +72,9 @@ test('resolves APPROVED claim policy for default today and explicit date, and pa
   await expect(page.getByText('GHN — Thất lạc (v2)')).toBeVisible();
   await expect(page.getByText('7 ngày lịch sau mốc giao thành công')).toBeVisible();
   await expect(page.getByText('Đã duyệt', { exact: true })).toBeVisible();
-  await expect(page.getByTestId('effective-claim-policy-result').locator('details:not([open])')).not.toHaveCount(0);
+  await expect(
+    page.getByTestId('effective-claim-policy-result').locator('details:not([open])')
+  ).not.toHaveCount(0);
   await expect(page.getByText('Ảnh đóng gói')).toBeVisible();
   await expect(page.getByText('Hoá đơn')).toBeVisible();
   expect(seenUrls[0]).not.toContain('on=');

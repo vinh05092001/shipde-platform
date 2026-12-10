@@ -25,7 +25,12 @@ function MobileLabel({ children }: { children: string }) {
   );
 }
 
-const POLICY_TONE = { DRAFT: 'neutral', PENDING_REVIEW: 'warn', APPROVED: 'ok', REJECTED: 'risk' } as const;
+const POLICY_TONE = {
+  DRAFT: 'neutral',
+  PENDING_REVIEW: 'warn',
+  APPROVED: 'ok',
+  REJECTED: 'risk',
+} as const;
 
 export function ClaimPolicyRow({ policy }: { policy: ClaimPolicy }) {
   const [open, setOpen] = useState(false);
