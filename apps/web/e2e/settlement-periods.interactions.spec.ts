@@ -64,6 +64,10 @@ test('lists open & closed periods, closes an open period with Idempotency-Key, p
   page,
 }) => {
   let closeKey: string | undefined;
+  let releaseClose!: () => void;
+  const closeResponse = new Promise<void>((resolve) => {
+    releaseClose = resolve;
+  });
   await page.route(`${ORIGIN}/api/v1/audit-periods?*`, (route) =>
     route.fulfill(
       json(
@@ -79,6 +83,7 @@ test('lists open & closed periods, closes an open period with Idempotency-Key, p
   await page.route(`${ORIGIN}/api/v1/audit-periods/${PERIOD_OPEN_ID}/close`, async (route) => {
     expect(route.request().method()).toBe('POST');
     closeKey = route.request().headers()['idempotency-key'];
+    await closeResponse;
     await route.fulfill(
       json(
         200,
@@ -114,6 +119,11 @@ test('lists open & closed periods, closes an open period with Idempotency-Key, p
     .getByTestId('period-dialog')
     .getByRole('button', { name: /Xác nhận|Đóng kỳ/i })
     .click();
+  await expect(page.getByRole('button', { name: 'Đang gửi…' })).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('period-dialog')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Quay lại' })).toBeDisabled();
+  releaseClose();
 
   await expect(page.getByTestId('period-notice')).toContainText('corr-period-close');
   expect(closeKey).toBeTruthy();

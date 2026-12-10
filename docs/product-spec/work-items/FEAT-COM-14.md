@@ -58,3 +58,8 @@ Recorded in the PR body.
 ## Follow-up: CSP nonce for the scroll lock (10/12)
 
 CI's accessibility gate caught a production CSP violation at 390px on `/returns/expected`: opening the mobile navigation drawer made Radix's scroll lock (react-style-singleton) inject a style element without the nonce. The root layout now reads the nonce from the policy that `proxy.ts` puts on the request and hands it to `get-nonce` through `components/StyleNonce.tsx`. The CSP is unchanged. All production specs (dashboard, expected returns, waybill tracking, admin root) pass after `next build`.
+
+## Follow-up: confirmation dialogs (10/12)
+
+- D6 / AC-COM-14-02–03: use the shared shadcn Dialog for shipment cancellation, pickup cancellation, handover, settlement period transitions, shop security and entitlements. A backdrop click keeps the decision open. Escape or the back button dismisses an idle decision without submitting. In-flight forms stay locked. Destructive confirmations use the solid danger variant.
+- Verification: the shipment regression first found the old primary button. All 56 interactions across the six affected suites pass, including focus return, cancellation and pending Escape. Web typecheck, 261 unit-test files, production build, UI audit and style guard pass. Both production settlement scenarios pass at 390px and 1440px with zero Axe findings.

@@ -2,11 +2,11 @@ import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { test, expect, type Page } from '@playwright/test';
+import { ok as trackingFound, PATH as TRACKING_PATH, SHIPMENT } from './shipment-tracking-harness';
 
 // FEAT-SHP-06 Slice B (AC-SHP-06-08): the real cancel page, AuthProvider and fetch decoding run in
-// Chromium; only cancelShipment answers are stubbed through page.route (no app server, no database).
+// Chromium; page.route serves the record check and cancelShipment (no app server, no database).
 const ORIGIN = 'http://cancel.test';
-const SHIPMENT = '00000000-0000-4000-8000-000000000001';
 const PATH = `/api/v1/shipments/${SHIPMENT}/cancel`;
 const SECRET = 'internal detail: relation shipment_cancel_requests on db-host-7';
 
@@ -68,6 +68,7 @@ test.beforeAll(async () => {
 });
 
 test.beforeEach(async ({ page }) => {
+  await page.route(`${ORIGIN}${TRACKING_PATH}`, (route) => route.fulfill(trackingFound()));
   await page.route(`${ORIGIN}/`, (route) =>
     route.fulfill({
       contentType: 'text/html',
@@ -112,6 +113,16 @@ test('the sheet names the reason; back sends nothing; confirm sends once and sho
   await page.getByLabel('Tạo trùng vận đơn').check();
   await page.getByTestId('cancel-open').click();
   await expect(page.getByTestId('cancel-dialog')).toBeVisible();
+  const dialog = page.getByRole('dialog', { name: 'Xác nhận hủy vận đơn' });
+  await expect(dialog.getByRole('button', { name: 'Xác nhận hủy' })).toHaveAttribute(
+    'data-variant',
+    'destructive-solid'
+  );
+  await expect(dialog.getByRole('button', { name: 'Quay lại' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('cancel-open')).toBeFocused();
+  expect(sent).toHaveLength(0);
+  await page.getByTestId('cancel-open').click();
   await page.getByRole('button', { name: 'Quay lại' }).click();
   await expect(page.getByTestId('cancel-dialog')).toHaveCount(0);
   expect(sent).toHaveLength(0);

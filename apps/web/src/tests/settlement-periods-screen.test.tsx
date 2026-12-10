@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import type { SettlementPeriod } from '@shipde/contracts';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { Dialog } from '@/components/ui/dialog';
 import { PeriodError } from '@/features/settlement-periods/period-api';
 import { ListFailure, PeriodTable } from '@/features/settlement-periods/PeriodTable';
 import { DialogBody } from '@/features/settlement-periods/TransitionDialog';
@@ -31,19 +32,21 @@ const closed = {
 } as SettlementPeriod;
 const body = (period: SettlementPeriod, extra: Partial<Parameters<typeof DialogBody>[0]> = {}) =>
   html(
-    <DialogBody
-      period={period}
-      reason=""
-      note=""
-      problem={null}
-      failure={null}
-      busy={false}
-      onReason={noop}
-      onNote={noop}
-      onSubmit={noop}
-      onCancel={noop}
-      {...extra}
-    />
+    <Dialog open>
+      <DialogBody
+        period={period}
+        reason=""
+        note=""
+        problem={null}
+        failure={null}
+        busy={false}
+        onReason={noop}
+        onNote={noop}
+        onSubmit={noop}
+        onCancel={noop}
+        {...extra}
+      />
+    </Dialog>
   );
 
 test('AC-BAT-03-08: rows show status, close time and the action each status allows', () => {

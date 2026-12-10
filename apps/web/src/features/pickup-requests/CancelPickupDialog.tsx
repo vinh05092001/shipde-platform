@@ -1,7 +1,16 @@
 'use client';
 
 import type { PickupRequest } from '@shipde/contracts';
-import React, { useEffect, useRef } from 'react';
+import React from 'react';
+import { Button } from '@/components/ui/button';
+import {
+  DecisionDialog,
+  DialogBody,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { SHIFT_LABEL } from '../pickup-handover/labels';
 
 /** D14: modal confirmation (focus kept inside, Escape closes); only "Xác nhận hủy" cancels. */
@@ -11,39 +20,30 @@ export function CancelPickupDialog(props: {
   onClose: () => void;
 }) {
   const { request, onConfirm, onClose } = props;
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const dialog = ref.current;
-    if (dialog && !dialog.open) dialog.showModal();
-    return () => dialog?.close();
-  }, []);
   return (
-    <dialog
-      ref={ref}
-      aria-labelledby="pickup-cancel-title"
-      aria-describedby="pickup-cancel-detail"
-      data-testid="pickup-cancel-dialog"
-      onClose={onClose}
-      className="modern-card m-auto max-w-md space-y-4 p-6 backdrop:bg-black/40"
-    >
-      <h2 id="pickup-cancel-title" className="text-base font-semibold text-(--text-primary)">
-        Hủy yêu cầu lấy hàng?
-      </h2>
-      <div id="pickup-cancel-detail" className="space-y-2 text-sm text-(--text-secondary)">
-        <p>
-          Ngày {request.pickup_date} · {SHIFT_LABEL[request.shift]} · {request.shipment_ids.length}{' '}
-          kiện.
-        </p>
-        <p>Các kiện sẽ rời yêu cầu này và có thể đặt vào một yêu cầu lấy hàng khác.</p>
-      </div>
-      <div className="flex flex-wrap justify-end gap-2">
-        <button type="button" className="btn-secondary" onClick={() => ref.current?.close()}>
+    <DecisionDialog data-testid="pickup-cancel-dialog" onCancel={onClose}>
+      <DialogHeader>
+        <DialogTitle>Hủy yêu cầu lấy hàng?</DialogTitle>
+      </DialogHeader>
+      <DialogBody>
+        <DialogDescription asChild>
+          <div className="space-y-2">
+            <p>
+              Ngày {request.pickup_date} · {SHIFT_LABEL[request.shift]} ·{' '}
+              {request.shipment_ids.length} kiện.
+            </p>
+            <p>Các kiện sẽ rời yêu cầu này và có thể đặt vào một yêu cầu lấy hàng khác.</p>
+          </div>
+        </DialogDescription>
+      </DialogBody>
+      <DialogFooter>
+        <Button type="button" variant="secondary" onClick={onClose}>
           Quay lại
-        </button>
-        <button type="button" className="btn-primary" onClick={onConfirm}>
+        </Button>
+        <Button type="button" variant="destructive-solid" onClick={onConfirm}>
           Xác nhận hủy
-        </button>
-      </div>
-    </dialog>
+        </Button>
+      </DialogFooter>
+    </DecisionDialog>
   );
 }

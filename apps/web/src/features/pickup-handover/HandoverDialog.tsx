@@ -1,9 +1,18 @@
 'use client';
 
-import React, { useEffect, useRef } from 'react';
+import React from 'react';
+import { Button } from '@/components/ui/button';
+import {
+  DecisionDialog,
+  DialogBody,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 
 /**
- * D10: the confirmation sheet. A modal `<dialog>` (focus kept inside, Escape closes) naming the
+ * D10: the confirmation sheet. A modal dialog (focus kept inside, Escape closes) naming the
  * handed-over and missing counts; only "Xác nhận bàn giao" records the handover.
  */
 export function HandoverDialog(props: {
@@ -13,42 +22,33 @@ export function HandoverDialog(props: {
   onClose: () => void;
 }) {
   const { handed, missing, onConfirm, onClose } = props;
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const dialog = ref.current;
-    if (dialog && !dialog.open) dialog.showModal();
-    return () => dialog?.close();
-  }, []);
   return (
-    <dialog
-      ref={ref}
-      aria-labelledby="handover-dialog-title"
-      aria-describedby="handover-dialog-detail"
-      data-testid="handover-dialog"
-      onClose={onClose}
-      className="modern-card m-auto max-w-md space-y-4 p-6 backdrop:bg-black/40"
-    >
-      <h2 id="handover-dialog-title" className="text-base font-semibold text-(--text-primary)">
-        Xác nhận bàn giao cho tài xế
-      </h2>
-      <div id="handover-dialog-detail" className="space-y-2 text-sm text-(--text-secondary)">
-        <p data-testid="handover-dialog-counts">
-          Giao cho tài xế: <strong>{handed}</strong> kiện. Không giao: <strong>{missing}</strong>{' '}
-          kiện.
-        </p>
-        {missing > 0 && (
-          <p>Các kiện không giao sẽ rời yêu cầu lấy hàng này để đặt lại ở yêu cầu khác.</p>
-        )}
-        <p>Mỗi yêu cầu lấy hàng chỉ ghi nhận bàn giao một lần.</p>
-      </div>
-      <div className="flex flex-wrap justify-end gap-2">
-        <button type="button" className="btn-secondary" onClick={() => ref.current?.close()}>
+    <DecisionDialog data-testid="handover-dialog" onCancel={onClose}>
+      <DialogHeader>
+        <DialogTitle>Xác nhận bàn giao cho tài xế</DialogTitle>
+      </DialogHeader>
+      <DialogBody>
+        <DialogDescription asChild>
+          <div className="space-y-2">
+            <p data-testid="handover-dialog-counts">
+              Giao cho tài xế: <strong>{handed}</strong> kiện. Không giao:{' '}
+              <strong>{missing}</strong> kiện.
+            </p>
+            {missing > 0 && (
+              <p>Các kiện không giao sẽ rời yêu cầu lấy hàng này để đặt lại ở yêu cầu khác.</p>
+            )}
+            <p>Mỗi yêu cầu lấy hàng chỉ ghi nhận bàn giao một lần.</p>
+          </div>
+        </DialogDescription>
+      </DialogBody>
+      <DialogFooter>
+        <Button type="button" variant="secondary" onClick={onClose}>
           Quay lại
-        </button>
-        <button type="button" className="btn-primary" onClick={onConfirm}>
+        </Button>
+        <Button type="button" onClick={onConfirm}>
           Xác nhận bàn giao
-        </button>
-      </div>
-    </dialog>
+        </Button>
+      </DialogFooter>
+    </DecisionDialog>
   );
 }
