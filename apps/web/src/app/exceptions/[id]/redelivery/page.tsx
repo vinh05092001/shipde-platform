@@ -1,3 +1,4 @@
+import { PermissionGate } from '@/components/shell/PermissionGate';
 import { ExceptionRedeliveryScreen } from '@/features/exception-redelivery/ExceptionRedeliveryScreen';
 
 export default async function ExceptionRedeliveryRoute({
@@ -11,5 +12,11 @@ export default async function ExceptionRedeliveryRoute({
   const query = await searchParams;
   const raw = Array.isArray(query.version) ? query.version[0] : query.version;
   const parsed = raw && /^[1-9]\d{0,9}$/.test(raw) ? Number(raw) : 1;
-  return <ExceptionRedeliveryScreen caseId={id} initialVersion={parsed} />;
+  return (
+    <PermissionGate title="Yêu cầu giao lại đơn ngoại lệ" permission="shipment:cancel_redeliver">
+      <PermissionGate title="Yêu cầu giao lại đơn ngoại lệ" permission="shipment:track_exceptions">
+        <ExceptionRedeliveryScreen caseId={id} initialVersion={parsed} />
+      </PermissionGate>
+    </PermissionGate>
+  );
 }

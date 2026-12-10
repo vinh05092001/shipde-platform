@@ -1,5 +1,6 @@
 'use client';
 
+import { PermissionGate, useIsPlatformAdmin } from '@/components/shell/PermissionGate';
 import React from 'react';
 import Link from 'next/link';
 import { Lock } from 'lucide-react';
@@ -10,10 +11,10 @@ import { useStoredSessionToken } from '@/features/branch-activity/useBranchActiv
 
 /** SCR-AUDIT-01 `/admin/audit` (FEAT-ADM-03 Slice B). The API decides who may read the log. */
 export default function AuditLogPage() {
-  const { logout, user } = useAuth();
+  const { logout } = useAuth();
   // QA 09/12 (P2): this is the shop's own log and the API refuses a platform admin, who reads a
   // shop's log from Quản lý cửa hàng under the shop's support consent. Say so; send nothing.
-  const platformAdmin = String(user?.role ?? '') === 'PLATFORM_ADMIN';
+  const platformAdmin = useIsPlatformAdmin();
   const token = useStoredSessionToken();
   // Log out only while the session that was refused is still the stored one: a newer sign-in in
   // another tab must survive this tab's stale answer.
@@ -21,7 +22,7 @@ export default function AuditLogPage() {
     if (storedSessionToken() === refused) logout();
   };
 
-  return (
+  const screen = (
     <main className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6">
       <header>
         <h1 className="text-2xl font-bold">Nhật ký kiểm toán</h1>
@@ -67,5 +68,12 @@ export default function AuditLogPage() {
         </section>
       )}
     </main>
+  );
+  return platformAdmin ? (
+    screen
+  ) : (
+    <PermissionGate title="Nhật ký kiểm toán" permission="audit:view">
+      {screen}
+    </PermissionGate>
   );
 }

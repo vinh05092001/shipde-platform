@@ -13,12 +13,16 @@ export const PLATFORM_ME = {
 };
 
 /** Bundled harness entry that mounts the page for `at` inside the real AuthProvider and AppShell. */
-export function gatedPagesApp(pages: Record<string, string>) {
+export function gatedPagesApp(pages: Record<string, string>, recordId?: string) {
   const imports = Object.entries(pages)
     .map(([, file], index) => `import Page${index} from '${file}';`)
     .join('\n');
   const table = Object.keys(pages)
-    .map((at, index) => `'${at}': Page${index},`)
+    .map((at, index) =>
+      recordId && pages[at].includes('[id]')
+        ? `'${at}': () => Page${index}({ params: Promise.resolve({ id: '${recordId}' }), searchParams: Promise.resolve({}) }),`
+        : `'${at}': () => <Page${index} />,`
+    )
     .join('\n');
   return `
   import React from 'react';
@@ -27,11 +31,11 @@ export function gatedPagesApp(pages: Record<string, string>) {
   import { AuthProvider } from './src/context/AuthContext';
   import { AppShell } from './src/components/shell/AppShell';
   const pages = { ${table} };
-  window.mountLedger = (at) => {
+  window.mountLedger = async (at) => {
     window.history.replaceState(null, '', at);
-    const Page = pages[at];
+    const screen = await pages[at]();
     createRoot(document.getElementById('root')).render(
-      <AuthProvider><AppShell defaultOpen><Page /></AppShell></AuthProvider>);
+      <AuthProvider><AppShell defaultOpen>{screen}</AppShell></AuthProvider>);
   };
 `;
 }
