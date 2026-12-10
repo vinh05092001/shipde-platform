@@ -2,12 +2,25 @@
 
 import type { BankAllocationList, BankAllocationReversalInput } from '@shipde/contracts';
 import { useCallback, useRef, useState } from 'react';
+import Link from 'next/link';
 import {
-  CorrelationId,
-  ErrorPanel,
-  ForbiddenPanel,
-  LoadingPanel,
-} from '@/components/notifications/StatePanels';
+  AlertTriangle,
+  ArrowRightLeft,
+  Check,
+  CircleCheck,
+  FileSearch,
+  Files,
+  Landmark,
+  Lock,
+  Search,
+  Undo2,
+  Wallet,
+  X,
+} from 'lucide-react';
+import { CorrelationId, LoadingPanel } from '@/components/notifications/StatePanels';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { SectionCard } from '@/components/ui/SectionCard';
+import { AllocationResults } from './AllocationResults';
 import { isUuid } from '@/features/cod-ledger/cod-ledger-api';
 import {
   CapabilityOffPanel,
@@ -31,6 +44,23 @@ const FORBIDDEN_LINKS = [
   { href: '/reconciliation/settlement-batches', label: 'Về đợt đối soát' },
   { href: '/dashboard', label: 'Về trang tổng quan' },
 ];
+
+function technicalDetails(value: string | null) {
+  return value ? (
+    <details className="text-xs text-(--text-secondary)">
+      <summary className="cursor-pointer">Chi tiết kỹ thuật</summary>
+      <CorrelationId value={value} />
+    </details>
+  ) : null;
+}
+
+const REASONS = {
+  WRONG_AMOUNT: 'Sai số tiền',
+  WRONG_BATCH: 'Nhầm đợt đối soát',
+  WRONG_LINE: 'Nhầm dòng sao kê',
+  DUPLICATE: 'Phân bổ trùng',
+  OTHER: 'Lý do khác',
+} satisfies Record<BankAllocationReversalInput['reason_code'], string>;
 
 type ListState =
   | { kind: 'idle' }
@@ -147,113 +177,99 @@ function BankAllocationsContent({
     [onSessionInvalid, token]
   );
 
-  const handleQuerySubmit = useCallback(
-    (e: React.FormEvent) => {
-      e.preventDefault();
-      setQueryError(null);
-      setInvalidField(null);
-      if (selectorMode === 'line') {
-        const clean = queryLineId.trim();
-        if (!isUuid(clean)) {
-          setQueryError('Mã dòng sao kê ngân hàng phải là UUID hợp lệ.');
-          setInvalidField('query-line-id');
-          fieldRefs['query-line-id'].current?.focus();
-          return;
-        }
-        void runListQuery({ mode: 'line', bankLineId: clean });
-      } else {
-        const cleanAcct = queryAccountId.trim();
-        const cleanRef = queryBatchRef.trim();
-        if (!isUuid(cleanAcct)) {
-          setQueryError('Mã tài khoản hãng vận chuyển phải là UUID hợp lệ.');
-          setInvalidField('query-account-id');
-          fieldRefs['query-account-id'].current?.focus();
-          return;
-        }
-        if (!BATCH_REF_RE.test(cleanRef)) {
-          setQueryError('Mã đợt đối soát (batch_ref) không hợp lệ.');
-          setInvalidField('query-batch-ref');
-          fieldRefs['query-batch-ref'].current?.focus();
-          return;
-        }
-        void runListQuery({ mode: 'batch', carrierAccountId: cleanAcct, batchRef: cleanRef });
-      }
-    },
-    [queryAccountId, queryBatchRef, queryLineId, runListQuery, selectorMode]
-  );
-
-  const handleAllocateSubmit = useCallback(
-    async (e: React.FormEvent) => {
-      e.preventDefault();
-      setAllocFormError(null);
-      setInvalidField(null);
-      setFeedback({ kind: 'none' });
-
-      const built = buildBankAllocationInput({
-        bankLineId: allocLineId,
-        carrierAccountId: allocAccountId,
-        batchRef: allocBatchRef,
-        amountVnd: allocAmountVnd,
-      });
-      if ('error' in built) {
-        setAllocFormError(built.error);
-        // Same order as buildBankAllocationInput checks the fields.
-        const field: FieldId = !isUuid(allocLineId.trim())
-          ? 'alloc-line-id'
-          : !isUuid(allocAccountId.trim())
-            ? 'alloc-account-id'
-            : !BATCH_REF_RE.test(allocBatchRef.trim())
-              ? 'alloc-batch-ref'
-              : 'alloc-amount-vnd';
-        setInvalidField(field);
-        fieldRefs[field].current?.focus();
+  function handleQuerySubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setQueryError(null);
+    setInvalidField(null);
+    if (selectorMode === 'line') {
+      const clean = queryLineId.trim();
+      if (!isUuid(clean)) {
+        setQueryError('Hãy nhập đúng mã dòng từ sao kê ngân hàng.');
+        setInvalidField('query-line-id');
+        fieldRefs['query-line-id'].current?.focus();
         return;
       }
+      void runListQuery({ mode: 'line', bankLineId: clean });
+    } else {
+      const cleanAcct = queryAccountId.trim();
+      const cleanRef = queryBatchRef.trim();
+      if (!isUuid(cleanAcct)) {
+        setQueryError('Hãy nhập đúng mã tài khoản hãng vận chuyển.');
+        setInvalidField('query-account-id');
+        fieldRefs['query-account-id'].current?.focus();
+        return;
+      }
+      if (!BATCH_REF_RE.test(cleanRef)) {
+        setQueryError('Hãy kiểm tra lại mã đợt đối soát.');
+        setInvalidField('query-batch-ref');
+        fieldRefs['query-batch-ref'].current?.focus();
+        return;
+      }
+      void runListQuery({ mode: 'batch', carrierAccountId: cleanAcct, batchRef: cleanRef });
+    }
+  }
 
-      const session = beginLedgerSession(token);
-      setBusyAction(true);
-      try {
-        const res = await createBankAllocation(built.input);
-        if (!isCurrentSession(session)) return;
-        setFeedback({
-          kind: 'success',
-          message: res.replayed
-            ? `Liên kết đã tồn tại sẵn (${formatVnd(res.allocation.amount_vnd)}). Còn lại dòng sao kê: ${formatVnd(res.allocation.line_remaining_vnd)}, còn lại đợt: ${formatVnd(res.allocation.batch_remaining_vnd)}.`
-            : `Đã xác nhận phân bổ ${formatVnd(res.allocation.amount_vnd)} vào đợt ${res.allocation.batch_ref}. Còn lại dòng sao kê: ${formatVnd(res.allocation.line_remaining_vnd)}, còn lại đợt: ${formatVnd(res.allocation.batch_remaining_vnd)}.`,
-          correlationId: res.correlationId,
-        });
-        if (lastSelectorRef.current) {
-          void runListQuery(lastSelectorRef.current);
-        }
-      } catch (err) {
-        if (!isCurrentSession(session)) return;
-        if (err instanceof BankAllocationError) {
-          if (err.kind === 'session' || err.kind === 'stale-session') {
-            onSessionInvalid(session, err.correlationId);
-            return;
-          }
-          setFeedback({ kind: 'error', message: err.message, correlationId: err.correlationId });
+  async function handleAllocateSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setAllocFormError(null);
+    setInvalidField(null);
+    setFeedback({ kind: 'none' });
+
+    const built = buildBankAllocationInput({
+      bankLineId: allocLineId,
+      carrierAccountId: allocAccountId,
+      batchRef: allocBatchRef,
+      amountVnd: allocAmountVnd,
+    });
+    if ('error' in built) {
+      setAllocFormError(built.error);
+      // Same order as buildBankAllocationInput checks the fields.
+      const field: FieldId = !isUuid(allocLineId.trim())
+        ? 'alloc-line-id'
+        : !isUuid(allocAccountId.trim())
+          ? 'alloc-account-id'
+          : !BATCH_REF_RE.test(allocBatchRef.trim())
+            ? 'alloc-batch-ref'
+            : 'alloc-amount-vnd';
+      setInvalidField(field);
+      fieldRefs[field].current?.focus();
+      return;
+    }
+
+    const session = beginLedgerSession(token);
+    setBusyAction(true);
+    try {
+      const res = await createBankAllocation(built.input);
+      if (!isCurrentSession(session)) return;
+      setFeedback({
+        kind: 'success',
+        message: res.replayed
+          ? `Liên kết đã tồn tại sẵn (${formatVnd(res.allocation.amount_vnd)}). Còn lại dòng sao kê: ${formatVnd(res.allocation.line_remaining_vnd)}, còn lại đợt: ${formatVnd(res.allocation.batch_remaining_vnd)}.`
+          : `Đã xác nhận phân bổ ${formatVnd(res.allocation.amount_vnd)} vào đợt ${res.allocation.batch_ref}. Còn lại dòng sao kê: ${formatVnd(res.allocation.line_remaining_vnd)}, còn lại đợt: ${formatVnd(res.allocation.batch_remaining_vnd)}.`,
+        correlationId: res.correlationId,
+      });
+      if (lastSelectorRef.current) {
+        void runListQuery(lastSelectorRef.current);
+      }
+    } catch (err) {
+      if (!isCurrentSession(session)) return;
+      if (err instanceof BankAllocationError) {
+        if (err.kind === 'session' || err.kind === 'stale-session') {
+          onSessionInvalid(session, err.correlationId);
           return;
         }
-        setFeedback({
-          kind: 'error',
-          message: 'Không thể xác nhận phân bổ sao kê.',
-          correlationId: null,
-        });
-      } finally {
-        setBusyAction(false);
+        setFeedback({ kind: 'error', message: err.message, correlationId: err.correlationId });
+        return;
       }
-    },
-    [
-      allocAccountId,
-      allocAmountVnd,
-      allocBatchRef,
-      allocLineId,
-      onSessionInvalid,
-      runListQuery,
-      token,
-    ]
-  );
+      setFeedback({
+        kind: 'error',
+        message: 'Không thể xác nhận phân bổ sao kê.',
+        correlationId: null,
+      });
+    } finally {
+      setBusyAction(false);
+    }
+  }
 
   const handleReverseSubmit = useCallback(
     async (e: React.FormEvent, allocationId: string) => {
@@ -274,7 +290,7 @@ function BankAllocationsContent({
         if (!isCurrentSession(session)) return;
         setFeedback({
           kind: 'success',
-          message: `Đã hoàn tác phân bổ ${formatVnd(res.reversal.amount_vnd)} (${res.reversal.reason_code}) và giải phóng số dư cho cả hai phía.`,
+          message: `Đã hoàn tác phân bổ ${formatVnd(res.reversal.amount_vnd)} (${REASONS[res.reversal.reason_code]}) và giải phóng số dư cho cả hai phía.`,
           correlationId: res.correlationId,
         });
         setReversingId(null);
@@ -304,458 +320,323 @@ function BankAllocationsContent({
     [onSessionInvalid, revNote, revReasonCode, runListQuery, token]
   );
 
-  return (
-    <div className="space-y-6">
-      <div
-        role="note"
-        className="rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900"
-      >
-        Quy tắc BR-BNK-02 / BR-BNK-03: một giao dịch nhận tiền ngân hàng có thể phân bổ cho nhiều
-        đợt đối soát và ngược lại; tổng phân bổ không bao giờ vượt quá số tiền giao dịch hay giá trị
-        ròng của đợt.
-      </div>
-
-      {feedback.kind === 'success' ? (
-        <div
-          role="status"
-          className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900"
-        >
-          <p className="font-medium">{feedback.message}</p>
-          <div className="mt-1">
-            <CorrelationId value={feedback.correlationId} />
-          </div>
-        </div>
-      ) : null}
-
-      {feedback.kind === 'error' ? (
-        <div
-          role="alert"
-          className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900"
-        >
-          <p className="font-medium">{feedback.message}</p>
-          {feedback.correlationId ? (
-            <div className="mt-1">
-              <CorrelationId value={feedback.correlationId} />
-            </div>
-          ) : null}
-        </div>
-      ) : null}
-
-      <div className="grid gap-6 lg:grid-cols-2">
-        <section
-          aria-labelledby="create-bank-alloc-heading"
-          className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs"
-        >
-          <h2 id="create-bank-alloc-heading" className="text-base font-semibold text-slate-900">
-            Xác nhận phân bổ giao dịch vào đợt đối soát
-          </h2>
-          <form onSubmit={handleAllocateSubmit} className="mt-4 space-y-3" noValidate>
-            <div>
-              <label htmlFor="alloc-line-id" className="block text-xs font-medium text-slate-700">
-                Mã dòng sao kê ngân hàng (Bank Line UUID)
-              </label>
-              <input
-                {...fieldProps('alloc-line-id', 'bank-alloc-form-error')}
-                type="text"
-                value={allocLineId}
-                onChange={(e) => {
-                  setAllocLineId(e.target.value);
-                  if (invalidField === 'alloc-line-id') setInvalidField(null);
-                }}
-                placeholder="11111111-1111-4111-8111-111111111111"
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-900"
-              />
-            </div>
-            <div>
-              <label
-                htmlFor="alloc-account-id"
-                className="block text-xs font-medium text-slate-700"
-              >
-                Mã tài khoản hãng vận chuyển (UUID)
-              </label>
-              <input
-                {...fieldProps('alloc-account-id', 'bank-alloc-form-error')}
-                type="text"
-                value={allocAccountId}
-                onChange={(e) => {
-                  setAllocAccountId(e.target.value);
-                  if (invalidField === 'alloc-account-id') setInvalidField(null);
-                }}
-                placeholder="22222222-2222-4222-8222-222222222222"
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-900"
-              />
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div>
-                <label
-                  htmlFor="alloc-batch-ref"
-                  className="block text-xs font-medium text-slate-700"
-                >
-                  Mã đợt đối soát (batch_ref)
-                </label>
-                <input
-                  {...fieldProps('alloc-batch-ref', 'bank-alloc-form-error')}
-                  type="text"
-                  value={allocBatchRef}
-                  onChange={(e) => {
-                    setAllocBatchRef(e.target.value);
-                    if (invalidField === 'alloc-batch-ref') setInvalidField(null);
-                  }}
-                  placeholder="BATCH-2026-12"
-                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-900"
-                />
-              </div>
-              <div>
-                <label
-                  htmlFor="alloc-amount-vnd"
-                  className="block text-xs font-medium text-slate-700"
-                >
-                  Số tiền phân bổ (VND nguyên)
-                </label>
-                <input
-                  {...fieldProps('alloc-amount-vnd', 'bank-alloc-form-error')}
-                  type="text"
-                  inputMode="numeric"
-                  value={allocAmountVnd}
-                  onChange={(e) => {
-                    setAllocAmountVnd(e.target.value);
-                    if (invalidField === 'alloc-amount-vnd') setInvalidField(null);
-                  }}
-                  placeholder="600000"
-                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-900"
-                />
-              </div>
-            </div>
-            {allocFormError ? (
-              <p
-                id="bank-alloc-form-error"
-                role="alert"
-                className="text-xs font-medium text-rose-700"
-              >
-                {allocFormError}
-              </p>
-            ) : null}
-            <button
-              type="submit"
-              disabled={busyAction}
-              className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
-            >
-              Xác nhận phân bổ
-            </button>
-          </form>
-        </section>
-
-        <section
-          aria-labelledby="lookup-bank-alloc-heading"
-          className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs"
-        >
-          <h2 id="lookup-bank-alloc-heading" className="text-base font-semibold text-slate-900">
-            Tra cứu các liên kết phân bổ hiện có
-          </h2>
-          <div className="mt-3 flex gap-2" role="tablist" aria-label="Chế độ tra cứu">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={selectorMode === 'line'}
-              onClick={() => setSelectorMode('line')}
-              className={`rounded-lg px-3 py-1 text-xs font-medium ${
-                selectorMode === 'line'
-                  ? 'bg-slate-900 text-white'
-                  : 'border border-slate-300 bg-white text-slate-800'
-              }`}
-            >
-              Theo dòng sao kê
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={selectorMode === 'batch'}
-              onClick={() => setSelectorMode('batch')}
-              className={`rounded-lg px-3 py-1 text-xs font-medium ${
-                selectorMode === 'batch'
-                  ? 'bg-slate-900 text-white'
-                  : 'border border-slate-300 bg-white text-slate-800'
-              }`}
-            >
-              Theo đợt đối soát
-            </button>
-          </div>
-
-          <form onSubmit={handleQuerySubmit} className="mt-4 space-y-3" noValidate>
-            {selectorMode === 'line' ? (
-              <div>
-                <label htmlFor="query-line-id" className="block text-xs font-medium text-slate-700">
-                  Mã dòng sao kê cần xem (UUID)
-                </label>
-                <input
-                  {...fieldProps('query-line-id', 'bank-alloc-query-error')}
-                  type="text"
-                  value={queryLineId}
-                  onChange={(e) => {
-                    setQueryLineId(e.target.value);
-                    if (invalidField === 'query-line-id') setInvalidField(null);
-                  }}
-                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-900"
-                />
-              </div>
-            ) : (
-              <>
-                <div>
-                  <label
-                    htmlFor="query-account-id"
-                    className="block text-xs font-medium text-slate-700"
-                  >
-                    Mã tài khoản hãng cần xem (UUID)
-                  </label>
-                  <input
-                    {...fieldProps('query-account-id', 'bank-alloc-query-error')}
-                    type="text"
-                    value={queryAccountId}
-                    onChange={(e) => {
-                      setQueryAccountId(e.target.value);
-                      if (invalidField === 'query-account-id') setInvalidField(null);
-                    }}
-                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-900"
-                  />
-                </div>
-                <div>
-                  <label
-                    htmlFor="query-batch-ref"
-                    className="block text-xs font-medium text-slate-700"
-                  >
-                    Mã đợt đối soát cần xem
-                  </label>
-                  <input
-                    {...fieldProps('query-batch-ref', 'bank-alloc-query-error')}
-                    type="text"
-                    value={queryBatchRef}
-                    onChange={(e) => {
-                      setQueryBatchRef(e.target.value);
-                      if (invalidField === 'query-batch-ref') setInvalidField(null);
-                    }}
-                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-900"
-                  />
-                </div>
-              </>
-            )}
-            {queryError ? (
-              <p
-                id="bank-alloc-query-error"
-                role="alert"
-                className="text-xs font-medium text-rose-700"
-              >
-                {queryError}
-              </p>
-            ) : null}
-            <button
-              type="submit"
-              disabled={listState.kind === 'loading'}
-              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-900 hover:bg-slate-50 disabled:opacity-50"
-            >
-              Xem phân bổ
-            </button>
-          </form>
-        </section>
-      </div>
-
-      {listState.kind === 'loading' ? (
-        <LoadingPanel label="Đang tải danh sách phân bổ và số dư..." />
-      ) : null}
-
-      {listState.kind === 'forbidden' ? (
-        <ForbiddenPanel
-          message="Vai trò của bạn chưa được cấp quyền xem hoặc phân bổ sao kê ngân hàng."
-          correlationId={listState.correlationId}
-          links={FORBIDDEN_LINKS}
-        />
-      ) : null}
-
-      {listState.kind === 'capability-off' ? (
-        <CapabilityOffPanel
-          capability={listState.capability}
-          correlationId={listState.correlationId}
-          links={FORBIDDEN_LINKS}
-        />
-      ) : null}
-
-      {listState.kind === 'error' ? (
-        <ErrorPanel
-          title="Không thể tải danh sách phân bổ"
-          error={{ message: listState.message, correlationId: listState.correlationId }}
-          onRetry={() => {
-            if (lastSelectorRef.current) void runListQuery(lastSelectorRef.current);
+  function field(id: FieldId, label: string, value: string, update: (value: string) => void) {
+    const query = id.startsWith('query-');
+    return (
+      <div className="min-w-0 flex-1">
+        <label htmlFor={id} className="block text-sm font-medium">
+          {label}
+        </label>
+        <input
+          {...fieldProps(id, query ? 'bank-alloc-query-error' : 'bank-alloc-form-error')}
+          className="modern-input mt-1 w-full min-w-0 rounded-md px-3 py-2 font-mono text-sm"
+          inputMode={id === 'alloc-amount-vnd' ? 'numeric' : 'text'}
+          autoComplete="off"
+          value={value}
+          onChange={(event) => {
+            update(event.target.value);
+            if (invalidField === id) {
+              setInvalidField(null);
+              if (query) setQueryError(null);
+              else setAllocFormError(null);
+            }
           }}
         />
-      ) : null}
+      </div>
+    );
+  }
 
-      {listState.kind === 'ready' ? (
-        <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
-            <h2 className="text-base font-semibold text-slate-900">
-              Chi tiết phân bổ ({listState.list.items.length} liên kết)
-            </h2>
-            <CorrelationId value={listState.correlationId} />
+  function clearQuery() {
+    abortRef.current?.abort();
+    lastSelectorRef.current = null;
+    setListState({ kind: 'idle' });
+    setQueryError(null);
+    setQueryLineId('');
+    setQueryAccountId('');
+    setQueryBatchRef('');
+    setReversingId(null);
+  }
+
+  const ready = listState.kind === 'ready' ? listState.list : null;
+  const recoveryLinks = FORBIDDEN_LINKS.map((link) => (
+    <Link key={link.href} className="btn-secondary" href={link.href}>
+      {link.label}
+    </Link>
+  ));
+
+  return (
+    <div className="grid min-w-0 gap-4">
+      <SectionCard
+        title="Lập phân bổ"
+        icon={ArrowRightLeft}
+        description="Một giao dịch có thể trả cho nhiều đợt, và một đợt có thể nhận tiền từ nhiều giao dịch."
+      >
+        <form onSubmit={handleAllocateSubmit} className="grid gap-4" noValidate>
+          <div className="grid gap-4 md:grid-cols-2">
+            <fieldset className="grid min-w-0 content-start gap-3">
+              <legend className="mb-3 flex items-center gap-2 text-sm font-semibold text-(--text-secondary)">
+                <Landmark size={16} aria-hidden="true" /> Giao dịch nhận tiền
+              </legend>
+              {field('alloc-line-id', 'Mã dòng sao kê ngân hàng', allocLineId, setAllocLineId)}
+              {field(
+                'alloc-amount-vnd',
+                'Số tiền phân bổ (đồng)',
+                allocAmountVnd,
+                setAllocAmountVnd
+              )}
+            </fieldset>
+            <fieldset className="grid min-w-0 content-start gap-3">
+              <legend className="mb-3 flex items-center gap-2 text-sm font-semibold text-(--text-secondary)">
+                <Files size={16} aria-hidden="true" /> Đợt nhận phân bổ
+              </legend>
+              {field(
+                'alloc-account-id',
+                'Mã tài khoản hãng vận chuyển',
+                allocAccountId,
+                setAllocAccountId
+              )}
+              {field('alloc-batch-ref', 'Mã đợt đối soát', allocBatchRef, setAllocBatchRef)}
+            </fieldset>
           </div>
-
-          {listState.list.batch?.over_allocated ? (
-            <div
+          {allocFormError && (
+            <p
+              id="bank-alloc-form-error"
               role="alert"
-              className="rounded-lg border border-rose-300 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-900"
+              className="text-sm text-(--status-risk-text)"
             >
-              Cảnh báo vượt phân bổ (OVER-ALLOCATED): phiên bản bảng kê mới hơn đã giảm giá trị ròng
-              của đợt xuống dưới tổng số tiền đã phân bổ. Cần người phê duyệt tài chính hoàn tác
-              phần chênh lệch.
-            </div>
-          ) : null}
-
-          {listState.list.line ? (
-            <div className="grid gap-3 sm:grid-cols-3">
-              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-                <p className="text-xs text-slate-600">Tổng tiền giao dịch ngân hàng</p>
-                <p className="text-lg font-semibold text-slate-900">
-                  {formatVnd(listState.list.line.amount_vnd)}
-                </p>
-              </div>
-              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-                <p className="text-xs text-slate-600">Đã phân bổ</p>
-                <p className="text-lg font-semibold text-slate-900">
-                  {formatVnd(listState.list.line.allocated_vnd)}
-                </p>
-              </div>
-              <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3">
-                <p className="text-xs text-emerald-800">Số dư còn lại</p>
-                <p className="text-lg font-semibold text-emerald-900">
-                  {formatVnd(listState.list.line.remaining_vnd)}
-                </p>
-              </div>
-            </div>
-          ) : null}
-
-          {listState.list.batch ? (
-            <div className="grid gap-3 sm:grid-cols-3">
-              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-                <p className="text-xs text-slate-600">Giá trị ròng đợt đối soát</p>
-                <p className="text-lg font-semibold text-slate-900">
-                  {formatVnd(listState.list.batch.net_vnd)}
-                </p>
-              </div>
-              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-                <p className="text-xs text-slate-600">Đã phân bổ vào đợt</p>
-                <p className="text-lg font-semibold text-slate-900">
-                  {formatVnd(listState.list.batch.allocated_vnd)}
-                </p>
-              </div>
-              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-                <p className="text-xs text-slate-600">Còn lại của đợt</p>
-                <p className="text-lg font-semibold text-slate-900">
-                  {formatVnd(listState.list.batch.remaining_vnd)}
-                </p>
-              </div>
-            </div>
-          ) : null}
-
-          {listState.list.items.length === 0 ? (
-            <p className="text-sm text-slate-600">Chưa có liên kết phân bổ nào đang hoạt động.</p>
-          ) : (
-            <div className="space-y-3">
-              {listState.list.items.map((link) => {
-                const isReversing = reversingId === link.id;
-                return (
-                  <article key={link.id} className="rounded-lg border border-slate-200 p-4">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div className="text-sm">
-                        <p className="font-semibold text-slate-900">
-                          {formatVnd(link.amount_vnd)} → Đợt {link.batch_ref}
-                        </p>
-                        <p className="text-xs text-slate-600">
-                          Link ID: <span className="font-mono">{link.id}</span> · Bank Line:{' '}
-                          <span className="font-mono">{link.bank_line_id}</span>
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setReversingId(isReversing ? null : link.id);
-                          setRevError(null);
-                          setRevNote('');
-                        }}
-                        className="rounded-lg border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-medium text-rose-800 hover:bg-rose-100"
-                      >
-                        {isReversing ? 'Đóng' : 'Hoàn tác phân bổ'}
-                      </button>
-                    </div>
-
-                    {isReversing ? (
-                      <form
-                        onSubmit={(e) => {
-                          void handleReverseSubmit(e, link.id);
-                        }}
-                        className="mt-3 space-y-3 border-t border-slate-200 pt-3"
-                        noValidate
-                      >
-                        <div className="grid gap-3 sm:grid-cols-2">
-                          <div>
-                            <label
-                              htmlFor={`rev-reason-${link.id}`}
-                              className="block text-xs font-medium text-slate-700"
-                            >
-                              Mã lý do hoàn tác
-                            </label>
-                            <select
-                              id={`rev-reason-${link.id}`}
-                              value={revReasonCode}
-                              onChange={(e) =>
-                                setRevReasonCode(
-                                  e.target.value as BankAllocationReversalInput['reason_code']
-                                )
-                              }
-                              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900"
-                            >
-                              <option value="WRONG_AMOUNT">WRONG_AMOUNT — Sai số tiền</option>
-                              <option value="WRONG_BATCH">WRONG_BATCH — Nhầm đợt đối soát</option>
-                              <option value="WRONG_LINE">WRONG_LINE — Nhầm dòng sao kê</option>
-                              <option value="DUPLICATE">DUPLICATE — Phân bổ trùng</option>
-                              <option value="OTHER">OTHER — Lý do khác</option>
-                            </select>
-                          </div>
-                          <div>
-                            <label
-                              htmlFor={`rev-note-${link.id}`}
-                              className="block text-xs font-medium text-slate-700"
-                            >
-                              Ghi chú hoàn tác (bắt buộc)
-                            </label>
-                            <input
-                              id={`rev-note-${link.id}`}
-                              type="text"
-                              value={revNote}
-                              onChange={(e) => setRevNote(e.target.value)}
-                              placeholder="Ví dụ: Điều chỉnh theo phiên bản bảng kê rev 2"
-                              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-900"
-                            />
-                          </div>
-                        </div>
-                        {revError ? (
-                          <p role="alert" className="text-xs font-medium text-rose-700">
-                            {revError}
-                          </p>
-                        ) : null}
-                        <button
-                          type="submit"
-                          disabled={busyAction}
-                          className="rounded-lg bg-rose-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-rose-800 disabled:opacity-50"
-                        >
-                          Xác nhận hoàn tác
-                        </button>
-                      </form>
-                    ) : null}
-                  </article>
-                );
-              })}
-            </div>
+              {allocFormError}
+            </p>
           )}
-        </section>
-      ) : null}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-(--border-card) pt-3">
+            <p role="note" className="text-sm text-(--text-secondary)">
+              Số tiền phân bổ phải nằm trong số dư của cả giao dịch và đợt đối soát.
+            </p>
+            <button type="submit" className="btn-primary" disabled={busyAction}>
+              <Check size={16} aria-hidden="true" /> Xác nhận phân bổ
+            </button>
+          </div>
+        </form>
+      </SectionCard>
+
+      {feedback.kind !== 'none' && (
+        <div
+          className={`flex items-start gap-2 rounded-lg border px-4 py-3 text-sm ${
+            feedback.kind === 'success'
+              ? 'border-(--status-ok-border) bg-(--status-ok-bg) text-(--status-ok-text)'
+              : 'border-(--status-risk-border) bg-(--status-risk-bg) text-(--status-risk-text)'
+          }`}
+        >
+          {feedback.kind === 'success' ? (
+            <CircleCheck size={18} aria-hidden="true" className="shrink-0" />
+          ) : (
+            <AlertTriangle size={18} aria-hidden="true" className="shrink-0" />
+          )}
+          <div className="min-w-0 space-y-1">
+            <p role={feedback.kind === 'success' ? 'status' : 'alert'} className="break-words">
+              {feedback.message}
+            </p>
+            {technicalDetails(feedback.correlationId)}
+          </div>
+        </div>
+      )}
+
+      <SectionCard
+        title="Tra cứu phân bổ"
+        icon={FileSearch}
+        description="Xem các khoản đã xác nhận và số dư của một dòng sao kê hoặc một đợt đối soát."
+      >
+        <form onSubmit={handleQuerySubmit} className="grid gap-3" noValidate>
+          <div className="grid gap-3 md:flex md:items-end">
+            <div>
+              <label htmlFor="allocation-selector" className="block text-sm font-medium">
+                Tra cứu theo
+              </label>
+              <select
+                id="allocation-selector"
+                value={selectorMode}
+                className="modern-input mt-1 rounded-md px-3 py-2 text-sm"
+                onChange={(event) => {
+                  setSelectorMode(event.target.value === 'line' ? 'line' : 'batch');
+                  if (invalidField?.startsWith('query-')) setInvalidField(null);
+                  setQueryError(null);
+                }}
+              >
+                <option value="line">Dòng sao kê</option>
+                <option value="batch">Đợt đối soát</option>
+              </select>
+            </div>
+            {selectorMode === 'line' ? (
+              field('query-line-id', 'Mã dòng sao kê cần xem', queryLineId, setQueryLineId)
+            ) : (
+              <>
+                {field(
+                  'query-account-id',
+                  'Mã tài khoản hãng cần xem',
+                  queryAccountId,
+                  setQueryAccountId
+                )}
+                {field(
+                  'query-batch-ref',
+                  'Mã đợt đối soát cần xem',
+                  queryBatchRef,
+                  setQueryBatchRef
+                )}
+              </>
+            )}
+            <button type="submit" className="btn-secondary" disabled={listState.kind === 'loading'}>
+              <Search size={16} aria-hidden="true" /> Xem phân bổ
+            </button>
+          </div>
+          {queryError && (
+            <p
+              id="bank-alloc-query-error"
+              role="alert"
+              className="text-sm text-(--status-risk-text)"
+            >
+              {queryError}
+            </p>
+          )}
+        </form>
+        {ready && (
+          <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-(--border-card) pt-3">
+            <span className="filter-chip max-w-full">
+              {ready.batch ? 'Đợt đối soát' : 'Dòng sao kê'}
+              <span className="truncate font-mono">
+                {ready.batch?.batch_ref ?? ready.line?.transaction_id}
+              </span>
+            </span>
+            <button type="button" className="btn-secondary" onClick={clearQuery}>
+              <X size={14} aria-hidden="true" /> Xóa lọc
+            </button>
+            {listState.kind === 'ready' && technicalDetails(listState.correlationId)}
+          </div>
+        )}
+      </SectionCard>
+
+      {listState.kind === 'loading' && (
+        <LoadingPanel label="Đang tải các khoản phân bổ và số dư…" />
+      )}
+      {listState.kind === 'forbidden' && (
+        <div role="alert" data-testid="state-forbidden">
+          <EmptyState
+            icon={Lock}
+            title="Bạn chưa có quyền xem phân bổ"
+            description="Liên hệ người quản lý cửa hàng để được cấp quyền đối soát."
+            action={<div className="flex flex-wrap justify-center gap-2">{recoveryLinks}</div>}
+          >
+            {technicalDetails(listState.correlationId)}
+          </EmptyState>
+        </div>
+      )}
+      {listState.kind === 'capability-off' && (
+        <div>
+          <CapabilityOffPanel capability={listState.capability} links={FORBIDDEN_LINKS} />
+          {technicalDetails(listState.correlationId)}
+        </div>
+      )}
+      {listState.kind === 'error' && (
+        <div role="alert" data-testid="state-error">
+          <EmptyState
+            icon={AlertTriangle}
+            title="Chưa tải được các khoản phân bổ"
+            description={listState.message}
+            action={
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => {
+                  if (lastSelectorRef.current) void runListQuery(lastSelectorRef.current);
+                }}
+              >
+                Thử lại
+              </button>
+            }
+          >
+            {technicalDetails(listState.correlationId)}
+          </EmptyState>
+        </div>
+      )}
+
+      {ready && (
+        <AllocationResults
+          list={ready}
+          reversingId={reversingId}
+          toggleReversal={(id) => {
+            setReversingId(reversingId === id ? null : id);
+            setRevError(null);
+            setRevNote('');
+          }}
+          onAllocate={() => {
+            setAllocAmountVnd('');
+            setAllocFormError(null);
+            setInvalidField(null);
+            setAllocLineId(ready.line?.bank_line_id ?? '');
+            setAllocAccountId(ready.batch?.carrier_account_id ?? '');
+            setAllocBatchRef(ready.batch?.batch_ref ?? '');
+            fieldRefs[ready.line ? 'alloc-account-id' : 'alloc-line-id'].current?.focus();
+          }}
+          reversalForm={(id) => (
+            <form
+              onSubmit={(event) => void handleReverseSubmit(event, id)}
+              className="grid gap-3"
+              noValidate
+            >
+              <div className="grid gap-3 md:grid-cols-2">
+                <div>
+                  <label htmlFor="reversal-reason" className="block text-sm font-medium">
+                    Lý do hoàn tác
+                  </label>
+                  <select
+                    id="reversal-reason"
+                    value={revReasonCode}
+                    onChange={(event) =>
+                      setRevReasonCode(
+                        event.target.value as BankAllocationReversalInput['reason_code']
+                      )
+                    }
+                    className="modern-input mt-1 w-full rounded-md px-3 py-2 text-sm"
+                  >
+                    {Object.entries(REASONS).map(([value, label]) => (
+                      <option key={value} value={value}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="reversal-note" className="block text-sm font-medium">
+                    Ghi chú hoàn tác (bắt buộc)
+                  </label>
+                  <input
+                    id="reversal-note"
+                    value={revNote}
+                    required
+                    aria-invalid={revError ? true : undefined}
+                    aria-describedby={revError ? 'reversal-error' : undefined}
+                    onChange={(event) => {
+                      setRevNote(event.target.value);
+                      setRevError(null);
+                    }}
+                    className="modern-input mt-1 w-full rounded-md px-3 py-2 text-sm"
+                  />
+                </div>
+              </div>
+              {revError && (
+                <p role="alert" id="reversal-error" className="text-sm text-(--status-risk-text)">
+                  {revError}
+                </p>
+              )}
+              <button
+                type="submit"
+                disabled={busyAction}
+                className="btn-secondary justify-self-start"
+              >
+                <Undo2 size={16} aria-hidden="true" /> Xác nhận hoàn tác
+              </button>
+            </form>
+          )}
+        />
+      )}
     </div>
   );
 }
@@ -763,8 +644,10 @@ function BankAllocationsContent({
 export function BankAllocationsPanel() {
   return (
     <SessionScreen
-      title="Phân bổ sao kê ngân hàng nhiều-nhiều"
-      intro="Phân bổ dòng tiền nhận về ngân hàng cho các đợt đối soát hãng vận chuyển theo giới hạn số dư và hỗ trợ hoàn tác có kiểm soát."
+      title="Phân bổ sao kê ngân hàng"
+      icon={Wallet}
+      renderReference={technicalDetails}
+      intro="Phân bổ tiền ngân hàng đã nhận cho các đợt đối soát của hãng vận chuyển."
     >
       {(token, onSessionInvalid) => (
         <BankAllocationsContent token={token} onSessionInvalid={onSessionInvalid} />

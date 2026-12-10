@@ -96,7 +96,7 @@ export function bankAllocationErrorMessage(kind: BankAllocationFailureKind): str
     case 'not-found':
       return 'Không tìm thấy dòng sao kê, tài khoản hãng, đợt đối soát hoặc liên kết phân bổ trong phạm vi được cấp.';
     case 'line-over-allocated':
-      return 'Số tiền phân bổ vượt quá số dư còn lại của giao dịch ngân hàng (BR-BNK-03).';
+      return 'Số tiền phân bổ vượt quá số dư còn lại của giao dịch ngân hàng.';
     case 'batch-over-allocated':
       return 'Số tiền phân bổ vượt quá số tiền còn phải thu của đợt đối soát hãng vận chuyển.';
     case 'allocation-exists':
@@ -104,15 +104,15 @@ export function bankAllocationErrorMessage(kind: BankAllocationFailureKind): str
     case 'allocation-reversed':
       return 'Liên kết phân bổ này đã bị hoàn tác với lý do khác trước đó.';
     case 'import-not-staged':
-      return 'Bản nhập sao kê ngân hàng đang ở trạng thái BLOCKED nên không thể phân bổ.';
+      return 'Bản sao kê đang bị chặn. Hãy kiểm tra lỗi nhập sao kê trước khi phân bổ.';
     case 'line-not-eligible':
-      return 'Chỉ dòng giao dịch CREDIT hợp lệ (không phải DEBIT, ERROR hoặc trùng lặp) mới được phân bổ.';
+      return 'Chỉ có thể phân bổ giao dịch nhận tiền hợp lệ, không trùng lặp.';
     case 'conflict':
       return 'Có thao tác phân bổ đồng thời. Vui lòng tải lại số dư rồi thử lại.';
     case 'validation':
       return 'Dữ liệu đầu vào phân bổ hoặc lý do hoàn tác chưa hợp lệ.';
     case 'invalid':
-      return 'Dữ liệu phân bổ sao kê ngân hàng trả về không đúng hợp đồng.';
+      return 'Chưa đọc được dữ liệu phân bổ. Vui lòng tải lại.';
     default:
       return 'Hệ thống phân bổ sao kê ngân hàng tạm thời không phản hồi. Vui lòng thử lại sau.';
   }
@@ -138,15 +138,15 @@ export function buildBankAllocationInput(form: {
 }): { input: BankLineAllocationInputView } | { error: string } {
   const bankLineId = form.bankLineId.trim();
   if (!isUuid(bankLineId)) {
-    return { error: 'Mã dòng sao kê ngân hàng (Bank Line ID) phải là UUID hợp lệ.' };
+    return { error: 'Hãy nhập đúng mã dòng từ sao kê ngân hàng.' };
   }
   const carrierAccountId = form.carrierAccountId.trim();
   if (!isUuid(carrierAccountId)) {
-    return { error: 'Mã tài khoản hãng vận chuyển phải là UUID hợp lệ.' };
+    return { error: 'Hãy nhập đúng mã tài khoản hãng vận chuyển.' };
   }
   const batchRef = form.batchRef.trim();
   if (!BATCH_REF_RE.test(batchRef)) {
-    return { error: 'Mã đợt đối soát (batch_ref) dài 1–64 ký tự chữ/số và dấu . _ / -.' };
+    return { error: 'Mã đợt đối soát dài 1–64 ký tự chữ/số và dấu . _ / -.' };
   }
   const rawAmt = form.amountVnd.trim();
   if (!/^\d+$/.test(rawAmt)) {
@@ -154,7 +154,7 @@ export function buildBankAllocationInput(form: {
   }
   const amount = Number(rawAmt);
   if (!Number.isSafeInteger(amount) || amount < 1) {
-    return { error: 'Số tiền phân bổ phải từ 1 ₫ trở lên trong ngưỡng số nguyên an toàn.' };
+    return { error: 'Số tiền phân bổ phải từ 1 ₫ trở lên và nằm trong giới hạn cho phép.' };
   }
   return {
     input: {
