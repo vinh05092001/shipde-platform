@@ -270,3 +270,9 @@ Filtering by `entity_type` alone scans the shop's `(merchant_id, created_at)` in
 ## URL filter verification
 
 The applied "Loại đối tượng" and "Hành động" filters on `/admin/audit` are kept in the page address (`entity_type`, `action`). Each applied change adds one history entry and keeps unrelated parameters, so reload, Back and Forward reopen the same filtered first page and refill the inputs. A malformed value in the address is ignored, and "Xóa bộ lọc" removes both parameters. `apps/web/e2e/audit-log-url.interactions.spec.ts` failed on the base (the address stayed unchanged and a filtered address opened unfiltered) and passed 2/2 in Chromium after the fix. The existing 18 audit-log Chromium cases, `audit-log.test.ts`, typecheck, targeted lint and format also passed.
+
+## Shop audit readability follow-up (2026-12-10, AC-16 and AC-21)
+
+- The owner and operator tables share a closed Vietnamese action map with muted codes for unrecognized actions. D5 supplies only an actor UUID or null. A UUID displays as “Người dùng” and its first eight characters, while null keeps the system/unknown label. The operator’s native date-time controls send inclusive `from` and exclusive `to` in RFC 3339 with the explicit Vietnam offset (`+07:00`). All changed paths fall within B and B2.
+- Chromium reproduced two identical first-page GET dispatches during Strict Mode effect replay. The panel now dispatches only for the surviving effect. A refused cursor restarts once. For each admitted GET, FEAT-SEC-02’s guard records `support_access.request`; for each served page D11.5 separately records `support_access.audit_log_read`. Both audit records are intentional.
+- Evidence on the web change: `bun run test` passed 252 files, `bunx tsgo --noEmit` passed, and the four audit-log Playwright specs passed 24/24 with stubbed transport, including exact read counts, UTC+07 bounds and axe. API and schema changes: none.

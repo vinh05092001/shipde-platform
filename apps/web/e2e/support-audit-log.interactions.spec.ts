@@ -18,7 +18,7 @@ import { AppShell } from './src/components/shell/AppShell';
 window.mountLedger = () => {
   window.history.replaceState(null, '', '/admin/shops/${SHOP_ID}/audit-logs');
   createRoot(document.getElementById('root')).render(
-    <AuthProvider><AppShell defaultOpen><SupportAuditLogPanel merchantId="${SHOP_ID}" /></AppShell></AuthProvider>
+    <React.StrictMode><AuthProvider><AppShell defaultOpen><SupportAuditLogPanel merchantId="${SHOP_ID}" /></AppShell></AuthProvider></React.StrictMode>
   );
 };`;
 
@@ -27,12 +27,21 @@ registerLedgerHarness(APP);
 test('lists shop audit events under support consent, filters, paginates with keyset cursor, and passes axe', async ({
   page,
 }) => {
-  const seenQueries: string[] = [];
+  // Count dispatches even if Strict Mode aborts the first fetch before routing sees it.
+  const reads = await page.evaluateHandle((path) => {
+    const queries: string[] = [];
+    const fetch = window.fetch.bind(window);
+    window.fetch = (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : input.toString(), location.href);
+      if (url.pathname === path) queries.push(url.search);
+      return fetch(input, init);
+    };
+    return queries;
+  }, `/api/v1/admin/shops/${SHOP_ID}/audit-logs`);
 
   await serve(
     page,
     (url) => {
-      seenQueries.push(url.searchParams.toString());
       if (url.searchParams.get('cursor') === 'cursor-p2') {
         return {
           status: 200,
@@ -89,25 +98,96 @@ test('lists shop audit events under support consent, filters, paginates with key
     'support_access.audit_log_read'
   );
   await expect(page.getByTestId(`support-audit-row-${EVENT_1}`)).toBeVisible();
+  expect(await reads.jsonValue()).toEqual(['?limit=25']);
+  await expect(page.getByTestId(`support-audit-row-${EVENT_1}`)).toContainText(
+    'Tạm ngưng chi nhánh'
+  );
+  await expect(page.getByTestId(`support-audit-row-${EVENT_1}`)).toContainText(
+    'Người dùng 44444444…'
+  );
+  await expect(page.getByTestId(`support-audit-row-${EVENT_1}`)).not.toContainText(ACTOR_ID);
   await expect(page.getByTestId(`audit-changes-${EVENT_1}`)).toContainText('ACTIVE');
   await expect(page.getByTestId(`audit-changes-${EVENT_1}`)).toContainText('INACTIVE');
 
   await page.getByTestId('support-audit-load-more').click();
   await expect(page.getByTestId(`support-audit-row-${EVENT_2}`)).toBeVisible();
+  await expect(page.getByTestId(`support-audit-row-${EVENT_2}`)).toContainText(
+    'Đọc nhật ký cửa hàng qua quyền hỗ trợ'
+  );
   await expect(page.getByTestId(`audit-protected-${EVENT_2}`)).toBeVisible();
   await expect(page.getByTestId('support-audit-count')).toContainText('2 sự kiện');
 
   await page.getByLabel('Loại đối tượng').fill('Branch');
-  await page.getByLabel('Từ thời điểm (RFC 3339)').fill('2026-12-01T00:00:00Z');
-  await page.getByLabel('Đến trước thời điểm (RFC 3339)').fill('2026-12-06T23:59:59Z');
+  const from = page.getByLabel('Từ thời điểm (giờ Việt Nam)');
+  const to = page.getByLabel('Đến trước thời điểm (giờ Việt Nam)');
+  await expect(from).toHaveAttribute('type', 'datetime-local');
+  await expect(to).toHaveAttribute('type', 'datetime-local');
+  await from.fill('2026-12-01T00:00');
+  await to.fill('2026-12-01T00:00');
+  await page.getByTestId('support-audit-apply').click();
+  await expect(to).toHaveAttribute('aria-invalid', 'true');
+  await to.fill('2026-12-06T23:59:59');
   await page.getByTestId('support-audit-apply').click();
   await expect(page.getByTestId('support-audit-count')).toContainText('1 sự kiện');
-  expect(seenQueries.some((q) => q.includes('entity_type=Branch') && q.includes('from='))).toBe(
-    true
-  );
+  expect((await reads.jsonValue()).map((q) => Object.fromEntries(new URLSearchParams(q)))).toEqual([
+    { limit: '25' },
+    { limit: '25', cursor: 'cursor-p2' },
+    {
+      limit: '25',
+      entity_type: 'Branch',
+      from: '2026-12-01T00:00:00+07:00',
+      to: '2026-12-06T23:59:59+07:00',
+    },
+  ]);
 
   const axe = await new AxeBuilder({ page }).analyze();
   expect(axe.violations).toEqual([]);
+});
+
+test('a refused cursor restarts once and a deliberate refresh reads once', async ({ page }) => {
+  allow(page, 400);
+  let firstPages = 0;
+  const seen = await serve(
+    page,
+    (url) => {
+      if (url.searchParams.has('cursor')) return failure(400, 'INVALID_CURSOR');
+      firstPages++;
+      return {
+        json: {
+          success: true,
+          data: {
+            items: [
+              {
+                id: EVENT_1,
+                occurred_at: '2026-12-06T01:15:00Z',
+                action: 'support_access.request',
+                entity_type: 'support_access_grant',
+                entity_id: SHOP_ID,
+                actor_user_id: ACTOR_ID,
+              },
+            ],
+            next_cursor: 'old-cursor',
+          },
+          meta: { correlation_id: `restart-${firstPages}` },
+        },
+      };
+    },
+    { match: API_MATCH }
+  );
+  await expect(page.getByTestId(`support-audit-row-${EVENT_1}`)).toContainText(
+    'Truy cập cửa hàng qua quyền hỗ trợ'
+  );
+  await page.getByTestId('support-audit-load-more').click();
+  await expect(page.getByTestId('support-audit-restarted')).toBeVisible();
+  await page.getByTestId('support-audit-refresh').click();
+  await expect(page.getByText('restart-3')).toBeVisible();
+  await expect(page.getByTestId('support-audit-restarted')).toHaveCount(0);
+  expect(seen.map((url) => url.searchParams.get('cursor'))).toEqual([
+    null,
+    'old-cursor',
+    null,
+    null,
+  ]);
 });
 
 test('shows distinct FEAT-SEC-02 consent required alert on 403 SUPPORT_ACCESS_REQUIRED without raw server text', async ({

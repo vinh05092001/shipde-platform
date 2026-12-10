@@ -1,11 +1,10 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useEffectEvent, useState } from 'react';
 import Link from 'next/link';
 import { AlertTriangle, Filter, Lock, RefreshCw, ShieldCheck, X } from 'lucide-react';
 import { CorrelationId } from '@/components/notifications/StatePanels';
-import { AuditChanges, hasChanges } from '@/features/audit-log/AuditChanges';
-import { formatOccurredAt } from '@/features/branch-activity/format';
+import { AuditRow, COLUMNS } from '@/features/audit-log/AuditRow';
 import { SessionScreen, type SessionInvalid } from '@/features/cod-ledger/SessionScreen';
 import { beginLedgerSession, isCurrentSession } from '@/features/cod-ledger/session-end';
 import {
@@ -20,7 +19,6 @@ import {
 } from './support-audit-log-api';
 
 const BUTTON = 'inline-flex h-10 items-center gap-2 rounded-md px-4';
-const COLUMNS = ['Thời gian', 'Hành động', 'Loại đối tượng', 'Mã đối tượng', 'Người thực hiện'];
 
 type LockState = {
   kind: 'consent_required' | 'forbidden';
@@ -42,49 +40,6 @@ type ViewState =
       moreError: string | null;
       moreCorrelationId: string | null;
     };
-
-function showTime(iso: string): string {
-  try {
-    return formatOccurredAt(iso);
-  } catch {
-    return iso;
-  }
-}
-
-const Missing = ({ children }: { children: React.ReactNode }) => (
-  <span className="italic text-(--text-muted)">{children}</span>
-);
-
-function AuditRow({ item }: { item: AuditEntry }) {
-  const changes = hasChanges(item);
-  return (
-    <>
-      <tr
-        data-testid={`support-audit-row-${item.id}`}
-        className="border-t border-(--border-subtle)"
-      >
-        <td className="whitespace-nowrap px-3 py-2 tabular-nums">
-          <time dateTime={item.occurred_at}>{showTime(item.occurred_at)}</time>
-        </td>
-        <td className="px-3 py-2 font-mono text-xs break-all">{item.action}</td>
-        <td className="px-3 py-2 font-mono text-xs break-all">{item.entity_type}</td>
-        <td className="px-3 py-2 font-mono text-xs break-all">
-          {item.entity_id ?? <Missing>Không hiển thị (mã không chuẩn)</Missing>}
-        </td>
-        <td className="px-3 py-2 font-mono text-xs break-all">
-          {item.actor_user_id ?? <Missing>Hệ thống hoặc không xác định</Missing>}
-        </td>
-      </tr>
-      {changes && (
-        <tr>
-          <td colSpan={COLUMNS.length} className="px-3 pb-2">
-            <AuditChanges item={item} />
-          </td>
-        </tr>
-      )}
-    </>
-  );
-}
 
 function LockedNotice({ lock }: { lock: LockState }) {
   const isConsent = lock.kind === 'consent_required';
@@ -133,16 +88,26 @@ function SupportAuditLogContent({ token, merchantId, onSessionInvalid }: InnerPr
   const [restartedFlag, setRestartedFlag] = useState(false);
   const [lock, setLock] = useState<LockState | null>(null);
   const [view, setView] = useState<ViewState>({ status: 'loading' });
+  const invalidateReadSession = useEffectEvent(onSessionInvalid);
 
   useEffect(() => {
     const controller = new AbortController();
     const session = beginLedgerSession(token);
 
-    fetchSupportAuditLogs(token, merchantId, filters, null, controller.signal)
-      .then((res) => {
+    // A served GET is audited. Let a discarded mount clean up before dispatching it.
+    queueMicrotask(async () => {
+      if (controller.signal.aborted) return;
+      try {
+        const res = await fetchSupportAuditLogs(
+          token,
+          merchantId,
+          filters,
+          null,
+          controller.signal
+        );
         if (controller.signal.aborted || !isCurrentSession(session)) return;
         if (res.kind === 'unauthorized') {
-          onSessionInvalid(session, res.correlationId);
+          invalidateReadSession(session, res.correlationId);
           return;
         }
         if (res.kind === 'consent_required' || res.kind === 'forbidden') {
@@ -169,19 +134,18 @@ function SupportAuditLogContent({ token, merchantId, onSessionInvalid }: InnerPr
             moreError: null,
             moreCorrelationId: null,
           });
-          setRestartedFlag(false);
           return;
         }
         setView({ status: 'unavailable', correlationId: res.correlationId });
-      })
-      .catch(() => {
+      } catch {
         if (!controller.signal.aborted && isCurrentSession(session)) {
           setView({ status: 'unavailable', correlationId: null });
         }
-      });
+      }
+    });
 
     return () => controller.abort();
-  }, [token, merchantId, filters, loadKey, onSessionInvalid, restartedFlag]);
+  }, [token, merchantId, filters, loadKey, restartedFlag]);
 
   const busy = view.status === 'loading' || (view.status === 'ready' && view.loadingMore);
   const filtered =
@@ -312,7 +276,7 @@ function SupportAuditLogContent({ token, merchantId, onSessionInvalid }: InnerPr
       <div role="alert" data-testid="support-audit-invalid-filter" className="space-y-1 text-sm">
         <p className="font-semibold">Bộ lọc không được máy chủ chấp nhận</p>
         <p className="text-(--text-secondary)">
-          Kiểm tra lại loại đối tượng, hành động hoặc mốc thời gian RFC 3339 rồi thử lại.
+          Kiểm tra lại loại đối tượng, hành động hoặc khoảng thời gian rồi thử lại.
         </p>
         <CorrelationId value={view.correlationId} />
       </div>
@@ -378,7 +342,7 @@ function SupportAuditLogContent({ token, merchantId, onSessionInvalid }: InnerPr
             </thead>
             <tbody>
               {view.items.map((item) => (
-                <AuditRow key={item.id} item={item} />
+                <AuditRow key={item.id} item={item} testId={`support-audit-row-${item.id}`} />
               ))}
             </tbody>
           </table>
@@ -468,30 +432,30 @@ function SupportAuditLogContent({ token, merchantId, onSessionInvalid }: InnerPr
             </div>
             <div className="space-y-1">
               <label htmlFor="support-audit-from" className="block text-xs font-medium">
-                Từ thời điểm (RFC 3339)
+                Từ thời điểm (giờ Việt Nam)
               </label>
               <input
                 id="support-audit-from"
                 name="from"
-                type="text"
+                type="datetime-local"
+                step="1"
                 value={draft.from}
                 onChange={(e) => setDraft((prev) => ({ ...prev, from: e.target.value }))}
-                placeholder="2026-12-01T00:00:00Z"
                 aria-invalid={invalidFields.includes('from')}
                 className="w-full rounded-md border border-(--border-subtle) bg-(--bg-surface) px-3 py-2 text-sm"
               />
             </div>
             <div className="space-y-1">
               <label htmlFor="support-audit-to" className="block text-xs font-medium">
-                Đến trước thời điểm (RFC 3339)
+                Đến trước thời điểm (giờ Việt Nam)
               </label>
               <input
                 id="support-audit-to"
                 name="to"
-                type="text"
+                type="datetime-local"
+                step="1"
                 value={draft.to}
                 onChange={(e) => setDraft((prev) => ({ ...prev, to: e.target.value }))}
-                placeholder="2026-12-06T23:59:59Z"
                 aria-invalid={invalidFields.includes('to')}
                 className="w-full rounded-md border border-(--border-subtle) bg-(--bg-surface) px-3 py-2 text-sm"
               />
@@ -506,7 +470,7 @@ function SupportAuditLogContent({ token, merchantId, onSessionInvalid }: InnerPr
             >
               {rangeInverted
                 ? 'Mốc "Đến trước thời điểm" phải lớn hơn mốc "Từ thời điểm".'
-                : 'Một số giá trị bộ lọc không đúng định dạng (tên đối tượng, hành động hoặc thời gian RFC 3339).'}
+                : 'Kiểm tra lại loại đối tượng, mã hành động và thời gian đã chọn.'}
             </p>
           )}
 

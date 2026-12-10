@@ -51,11 +51,18 @@ export const EMPTY_SUPPORT_AUDIT_FILTERS: SupportAuditFilters = {
   to: null,
 };
 
+/** datetime-local omits the zone and omits seconds when they are zero. */
+function vietnamDateTime(local: string): string | null {
+  const seconds = local.length === 16 ? `${local}:00` : local;
+  const instant = `${seconds}+07:00`;
+  return seconds.length === 19 && isDateTime(instant) ? instant : null;
+}
+
 export function validateSupportAuditFilters(draft: SupportAuditDraft): FilterValidationResult {
   const entityType = draft.entity_type.trim();
   const action = draft.action.trim();
-  const from = draft.from.trim();
-  const to = draft.to.trim();
+  const from = vietnamDateTime(draft.from);
+  const to = vietnamDateTime(draft.to);
 
   const invalidFields: SupportAuditFilterField[] = [];
   if (entityType !== '' && !validFilter(entityType, 'entity_type')) {
@@ -64,27 +71,15 @@ export function validateSupportAuditFilters(draft: SupportAuditDraft): FilterVal
   if (action !== '' && !validFilter(action, 'action')) {
     invalidFields.push('action');
   }
-  if (from !== '' && !isDateTime(from)) {
+  if (draft.from && !from) {
     invalidFields.push('from');
   }
-  if (to !== '' && !isDateTime(to)) {
+  if (draft.to && !to) {
     invalidFields.push('to');
   }
 
-  let rangeInverted = false;
-  if (
-    from !== '' &&
-    to !== '' &&
-    !invalidFields.includes('from') &&
-    !invalidFields.includes('to')
-  ) {
-    const fromMs = Date.parse(from);
-    const toMs = Date.parse(to);
-    if (!Number.isFinite(fromMs) || !Number.isFinite(toMs) || toMs <= fromMs) {
-      rangeInverted = true;
-      invalidFields.push('to');
-    }
-  }
+  const rangeInverted = from !== null && to !== null && to <= from;
+  if (rangeInverted) invalidFields.push('to');
 
   if (invalidFields.length > 0) {
     return { ok: false, invalidFields, rangeInverted };
@@ -95,8 +90,8 @@ export function validateSupportAuditFilters(draft: SupportAuditDraft): FilterVal
     filters: {
       entityType: entityType || null,
       action: action || null,
-      from: from || null,
-      to: to || null,
+      from,
+      to,
     },
   };
 }
