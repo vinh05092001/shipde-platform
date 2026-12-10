@@ -1,5 +1,6 @@
 'use client';
 
+import { sessionFetch as fetch } from '@/lib/session-transport';
 import { ChevronDown } from 'lucide-react';
 import { useId, useEffect, useRef, useState } from 'react';
 import type { SavedListViewCreate } from '@shipde/contracts';
@@ -73,7 +74,7 @@ export function SavedViews<Query, Column extends string>({
         },
       });
       if (controller.signal.aborted) return;
-      if (localStorage.getItem('shipde_token') !== token) {
+      if (localStorage.getItem('shipde_session_ref') !== token) {
         setError('Tài khoản đã thay đổi ở tab khác. Tải lại trang để tiếp tục.');
         return;
       }
@@ -88,7 +89,7 @@ export function SavedViews<Query, Column extends string>({
       const body: unknown = response.status === 204 ? null : await response.json();
       if (
         !controller.signal.aborted &&
-        !(localStorage.getItem('shipde_token') === token && response.ok && onSuccess(body))
+        !(localStorage.getItem('shipde_session_ref') === token && response.ok && onSuccess(body))
       )
         setError(fallback);
     } catch {

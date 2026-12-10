@@ -43,12 +43,12 @@ const fallback = (correlationId: string, request: string): Lookup => ({
 let logouts = 0;
 const logout = () => {
   logouts += 1;
-  storage.delete('shipde_token');
+  storage.delete('shipde_session_ref');
 };
 
 /** The page signs in as `token`: storage holds it and the page reports the token change. */
 function signIn(token: string) {
-  storage.set('shipde_token', token);
+  storage.set('shipde_session_ref', token);
   forgetOtherSessionEnd(token);
 }
 
@@ -85,7 +85,7 @@ test('a late 401 status line from an older session is dropped and signs nobody o
   signIn('token-b');
   reportSessionEnd('token-a', server('corr-a', 'req-a'), logout);
   assert.equal(readSessionEnd(), null);
-  assert.equal(storage.get('shipde_token'), 'token-b');
+  assert.equal(storage.get('shipde_session_ref'), 'token-b');
   assert.equal(logouts, 0);
   reportSessionEnd('token-b', server(null, 'req-b'), logout);
   reportSessionEnd('token-a', server('corr-a', 'req-a'), logout);
@@ -115,7 +115,7 @@ test('the body of the same session fills in the correlation id after the status 
 
 test("a stale tab's 401 keeps the newer stored session and is recorded as stale", () => {
   signIn('token-a');
-  storage.set('shipde_token', 'token-newer'); // another tab signed in; this page still holds A.
+  storage.set('shipde_session_ref', 'token-newer'); // another tab signed in; this page still holds A.
   reportSessionEnd('token-a', server('corr-a', 'req-a'), logout);
   assert.deepEqual(readSessionEnd(), {
     token: 'token-a',
@@ -124,7 +124,7 @@ test("a stale tab's 401 keeps the newer stored session and is recorded as stale"
     source: 'body',
     stale: true,
   });
-  assert.equal(storage.get('shipde_token'), 'token-newer');
+  assert.equal(storage.get('shipde_session_ref'), 'token-newer');
   assert.equal(logouts, 0);
 });
 
@@ -219,9 +219,9 @@ test("a sign-in on another page discards the older session's record", () => {
   reportSessionEnd('token-a', server('corr-a', 'req-a'), logout);
   forgetOtherSessionEnd(null); // AuthProvider: signed out by the 401
   assert.equal(visibleSessionEnd(readSessionEnd(), null)?.correlationId, 'corr-a');
-  storage.set('shipde_token', 'token-b');
+  storage.set('shipde_session_ref', 'token-b');
   forgetOtherSessionEnd('token-b'); // AuthProvider: B signed in on /login
-  storage.delete('shipde_token');
+  storage.delete('shipde_session_ref');
   forgetOtherSessionEnd(null); // AuthProvider: B signed out on another page
   assert.equal(readSessionEnd(), null);
   assert.equal(visibleSessionEnd(readSessionEnd(), null), null);

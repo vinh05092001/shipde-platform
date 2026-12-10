@@ -1,5 +1,6 @@
+import { sessionFetch as fetch } from '@/lib/session-transport';
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
-const TOKEN_KEY = 'shipde_token';
+const TOKEN_KEY = 'shipde_session_ref';
 const MERCHANT_KEY = 'shipde_merchant';
 
 /** A signed-in session: AuthContext's stored token AND shop. Requests are bound to both (D22). */

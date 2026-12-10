@@ -1,3 +1,4 @@
+import { sessionFetch as fetch } from '@/lib/session-transport';
 import type { CreateExportJobRequest, ExportJobItem, ExportResource } from '@shipde/contracts';
 import {
   resolveRolePermissions,
@@ -55,7 +56,7 @@ function toRequestError(status: number | undefined, body: unknown): ExportReques
 
 function authHeaders(extra: Record<string, string> = {}): Record<string, string> {
   const headers = { ...extra };
-  const token = typeof window !== 'undefined' ? localStorage.getItem('shipde_token') : null;
+  const token = typeof window !== 'undefined' ? localStorage.getItem('shipde_session_ref') : null;
   if (token) headers.Authorization = `Bearer ${token}`;
   return headers;
 }

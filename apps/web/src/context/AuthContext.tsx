@@ -8,6 +8,13 @@ import React, {
   useEffect,
   useSyncExternalStore,
 } from 'react';
+import {
+  activeBrowserReference,
+  storeBrowserSession,
+  removeLegacyBrowserCredential,
+  sessionFetch as fetch,
+  SESSION_REFERENCE_KEY,
+} from '@/lib/session-transport';
 import { User, Merchant, Role } from '@/types/domain';
 import { emitAuthTokenChange } from './auth-events';
 import { forgetOtherSessionEnd } from '@/features/exceptions/session-end';
@@ -264,24 +271,13 @@ function extractError(body: any): ExtractedError {
   };
 }
 
-// A stored (setup or access) token whose exp claim is in the past must never be replayed.
-function isStoredTokenExpired(jwt: string): boolean {
-  try {
-    const payload = jwt.split('.')[1];
-    if (!payload) return false;
-    const json = JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/')));
-    return typeof json.exp === 'number' && json.exp * 1000 <= Date.now();
-  } catch {
-    return false;
-  }
-}
-
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
   const [merchant, setMerchant] = useState<Merchant | null>(null);
   const [token, setToken] = useState<string | null>(null);
+  const [setupToken, setSetupToken] = useState<string | null>(null);
   const [isHydrating, setIsHydrating] = useState(true);
   // Every auth change reaches the exceptions 401 record, whichever page is mounted (FEAT-EXC-02
   // D10): a sign-in anywhere discards an older session's record.
@@ -291,34 +287,41 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // screen that owns them is not mounted (FEAT-COD-01 D14).
   useEffect(() => emitAuthTokenChange(token), [token]);
 
-  // Restore a persisted session when present. No fabricated default session:
-  // FEAT-AUTH-03 (CD-10) removes the prototype's mock auto-login.
-  // isHydrating starts true and resolves false in finally, so a signed-out
-  // visitor never sits on a loading skeleton (BRAIN.md rule 4).
+  // The persistent handle is only a stale-tab binding; only the HttpOnly cookie authenticates.
   useEffect(() => {
-    Promise.resolve().then(() => {
+    const restore = () => {
       try {
+        removeLegacyBrowserCredential(localStorage);
         const savedUser = localStorage.getItem('shipde_user');
         const savedMerchant = localStorage.getItem('shipde_merchant');
-        const savedToken = localStorage.getItem('shipde_token');
-
-        if (savedToken && isStoredTokenExpired(savedToken)) {
-          localStorage.removeItem('shipde_user');
-          localStorage.removeItem('shipde_merchant');
-          localStorage.removeItem('shipde_token');
-        } else if (savedUser && savedMerchant && savedToken) {
+        const reference = localStorage.getItem(SESSION_REFERENCE_KEY);
+        if (savedUser && savedMerchant && activeBrowserReference(reference)) {
           setUser(mapUser(JSON.parse(savedUser)));
           setMerchant(mapMerchant(JSON.parse(savedMerchant)));
-          setToken(savedToken);
+          setToken(reference);
+        } else {
+          localStorage.removeItem(SESSION_REFERENCE_KEY);
+          setUser(null);
+          setMerchant(null);
+          setToken(null);
         }
       } catch {
-        localStorage.removeItem('shipde_user');
-        localStorage.removeItem('shipde_merchant');
-        localStorage.removeItem('shipde_token');
+        setUser(null);
+        setMerchant(null);
+        setToken(null);
       } finally {
         setIsHydrating(false);
       }
-    });
+    };
+    Promise.resolve().then(restore);
+    const changed = (event: StorageEvent) => {
+      if (event.key === SESSION_REFERENCE_KEY || event.key === null) {
+        setSetupToken(null);
+        restore();
+      }
+    };
+    window.addEventListener('storage', changed);
+    return () => window.removeEventListener('storage', changed);
   }, []);
 
   const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
@@ -326,20 +329,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const applySession = (data: any) => {
     const nextUser = mapUser(data?.user);
     const nextMerchant = mapMerchant(data?.merchant);
-    const accessToken = String(data?.access_token ?? '');
+    const reference = storeBrowserSession(
+      localStorage,
+      String(data?.access_token ?? ''),
+      nextUser,
+      nextMerchant
+    );
+    if (!reference) throw new Error('Phiên đăng nhập không hợp lệ');
 
     setUser(nextUser);
     setMerchant(nextMerchant);
-    setToken(accessToken);
-
-    localStorage.setItem('shipde_user', JSON.stringify(nextUser));
-    localStorage.setItem('shipde_merchant', JSON.stringify(nextMerchant));
-    localStorage.setItem('shipde_token', accessToken);
+    setToken(reference);
+    setSetupToken(null);
   };
 
   const login = async (emailOrPhone: string, pass: string, rememberDevice = true) => {
     try {
       const res = await fetch(`${API_BASE}/auth/login`, {
+        credentials: 'include',
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -355,8 +362,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (err.code === 'MFA_ENROLLMENT_REQUIRED') {
           const setupTok = (body?.error?.setup_token || body?.error?.access_token || '') as string;
           if (setupTok) {
-            setToken(setupTok);
-            localStorage.setItem('shipde_token', setupTok);
+            setSetupToken(setupTok);
           }
           return {
             success: false,
@@ -445,6 +451,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const verifyLoginOtp = async (identifier: string, otp: string) => {
     try {
       const res = await fetch(`${API_BASE}/auth/login/otp/verify`, {
+        credentials: 'include',
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ identifier, otp }),
@@ -456,8 +463,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (err.code === 'MFA_ENROLLMENT_REQUIRED') {
           const setupTok = (body?.error?.setup_token || body?.error?.access_token || '') as string;
           if (setupTok) {
-            setToken(setupTok);
-            localStorage.setItem('shipde_token', setupTok);
+            setSetupToken(setupTok);
           }
           return {
             success: false,
@@ -716,6 +722,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const verifyMfaChallenge = async (challengeId: string, code: string) => {
     try {
       const res = await fetch(`${API_BASE}/auth/mfa/challenge/verify`, {
+        credentials: 'include',
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ challenge_id: challengeId, code }),
@@ -745,6 +752,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const verifyMfaRecovery = async (challengeId: string, recoveryCode: string) => {
     try {
       const res = await fetch(`${API_BASE}/auth/mfa/recovery/verify`, {
+        credentials: 'include',
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ challenge_id: challengeId, recovery_code: recoveryCode }),
@@ -776,11 +784,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const getMfaStatus = async () => {
     try {
-      const currentToken =
-        token || (typeof window !== 'undefined' ? localStorage.getItem('shipde_token') : null);
+      const currentToken = setupToken || token;
       const res = await fetch(`${API_BASE}/auth/mfa/status`, {
         headers: {
-          Authorization: `Bearer ${currentToken}`,
+          ...(currentToken ? { Authorization: `Bearer ${currentToken}` } : {}),
         },
       });
       const body = await res.json().catch(() => ({}));
@@ -799,13 +806,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const startMfaSetup = async (password: string) => {
     try {
-      const currentToken =
-        token || (typeof window !== 'undefined' ? localStorage.getItem('shipde_token') : null);
+      const currentToken = setupToken || token;
       const res = await fetch(`${API_BASE}/auth/mfa/setup`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${currentToken}`,
+          ...(currentToken ? { Authorization: `Bearer ${currentToken}` } : {}),
         },
         body: JSON.stringify({ password }),
       });
@@ -826,13 +832,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const verifyMfaSetup = async (code: string) => {
     try {
-      const currentToken =
-        token || (typeof window !== 'undefined' ? localStorage.getItem('shipde_token') : null);
+      const currentToken = setupToken || token;
       const res = await fetch(`${API_BASE}/auth/mfa/setup/verify`, {
+        credentials: 'include',
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${currentToken}`,
+          ...(currentToken ? { Authorization: `Bearer ${currentToken}` } : {}),
         },
         body: JSON.stringify({ code }),
       });
@@ -854,13 +860,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const regenerateMfaRecoveryCodes = async (password: string, code: string) => {
     try {
-      const currentToken =
-        token || (typeof window !== 'undefined' ? localStorage.getItem('shipde_token') : null);
+      const currentToken = setupToken || token;
       const res = await fetch(`${API_BASE}/auth/mfa/recovery-codes/regenerate`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${currentToken}`,
+          ...(currentToken ? { Authorization: `Bearer ${currentToken}` } : {}),
         },
         body: JSON.stringify({ password, code }),
       });
@@ -887,9 +892,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser(null);
     setMerchant(null);
     setToken(null);
+    setSetupToken(null);
     localStorage.removeItem('shipde_user');
     localStorage.removeItem('shipde_merchant');
-    localStorage.removeItem('shipde_token');
+    localStorage.removeItem(SESSION_REFERENCE_KEY);
+    removeLegacyBrowserCredential(localStorage);
   };
 
   const switchRole = (newRole: Role) => {

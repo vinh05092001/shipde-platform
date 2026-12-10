@@ -1,3 +1,4 @@
+import { sessionFetch as fetch } from '@/lib/session-transport';
 import type { ShipmentWaybillLink, ShipmentWaybillLinkInput } from '@shipde/contracts';
 import { isDateTime } from '../shipment-drafts/date-time';
 

@@ -106,7 +106,7 @@ function StatusSelection({
   const currentSession = () => {
     try {
       return (
-        localStorage.getItem('shipde_token') === token &&
+        localStorage.getItem('shipde_session_ref') === token &&
         JSON.parse(localStorage.getItem('shipde_merchant') ?? 'null')?.id === merchantId
       );
     } catch {

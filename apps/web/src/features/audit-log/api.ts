@@ -1,3 +1,4 @@
+import { sessionFetch as fetch } from '@/lib/session-transport';
 import type { AuditLogItem } from '@shipde/contracts';
 import { formatOccurredAt } from '@/features/branch-activity/format';
 

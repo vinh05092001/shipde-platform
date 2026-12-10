@@ -1,10 +1,11 @@
+import { readSessionCredential } from '../session/session-cookie';
 import { CanActivate, ExecutionContext, Inject, Injectable, Optional } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { Request, Response } from 'express';
 import { formatStructuredLog } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
 import { type QuotaBucket, RateLimitService } from '../auth/rate-limit.service';
-import { parseBearerToken, resolveAccessTokenSecret, verifyAccessToken } from '../auth/token.util';
+import { resolveAccessTokenSecret, verifyAccessToken } from '../auth/token.util';
 import { extractClientIp, ipRateLimitKey } from '../utils/ip.util';
 import {
   DEFAULT_THROTTLE_POLICY,
@@ -95,7 +96,7 @@ export class ThrottleGuard implements CanActivate {
   private identify(req: Request): Identity {
     // IPv6 clients are keyed by their /64, which one subscriber usually controls (review P2-3).
     const identity: Identity = { ip: ipRateLimitKey(extractClientIp(req)) };
-    const token = parseBearerToken(req.headers.authorization);
+    const { token } = readSessionCredential(req);
     if (!token?.startsWith('v1.')) return identity;
     try {
       const claims = verifyAccessToken(

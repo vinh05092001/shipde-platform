@@ -202,7 +202,10 @@ export function registerLedgerHarness(app = LEDGER_APP) {
     await page.evaluate(() => {
       localStorage.setItem('shipde_user', JSON.stringify({ id: 'u1', full_name: 'Kế toán' }));
       localStorage.setItem('shipde_merchant', JSON.stringify({ id: 'm1', name: 'Shop' }));
-      localStorage.setItem('shipde_token', 'session-token');
+      localStorage.setItem(
+        'shipde_session_ref',
+        'cookie-session.11111111-1111-4111-8111-111111111111.4102444800'
+      );
     });
   });
 
@@ -292,7 +295,10 @@ export async function serve(
   await page.route(options.match ?? `${ORIGIN}${options.list ?? LIST}*`, async (route) => {
     const url = new URL(route.request().url());
     seen.push(url);
-    expect(route.request().headers().authorization).toBe('Bearer session-token');
+    expect(route.request().headers().authorization).toBeUndefined();
+    expect(route.request().headers()['x-shipde-session']).toBe(
+      '11111111-1111-4111-8111-111111111111'
+    );
     const reply = await answer(url, route);
     if (reply) await route.fulfill(reply as Parameters<Route['fulfill']>[0]).catch(() => {});
   });

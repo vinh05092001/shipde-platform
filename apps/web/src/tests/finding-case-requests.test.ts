@@ -28,7 +28,7 @@ const signal = () => new AbortController().signal;
 
 beforeEach(() => {
   storage.clear();
-  storage.set('shipde_token', OWNER.token);
+  storage.set('shipde_session_ref', OWNER.token);
   storage.set('shipde_merchant', JSON.stringify({ id: OWNER.merchantId }));
   sent = [];
 });
@@ -69,7 +69,7 @@ test('AC-CAS-01-10: a 401 for the stored session is `session` with its lookup co
 
 test('AC-CAS-01-10: nothing is sent for a session another tab replaced', async () => {
   respond(async () => Response.json(caseBody()));
-  storage.set('shipde_token', 'other-token');
+  storage.set('shipde_session_ref', 'other-token');
   const outcome = await requestCase(OWNER, FINDING, 'POST', signal());
   assert.equal(outcome.kind, 'replaced');
   assert.equal(sent.length, 0);

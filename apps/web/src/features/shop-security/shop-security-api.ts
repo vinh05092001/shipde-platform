@@ -1,3 +1,4 @@
+import { sessionFetch as fetch } from '@/lib/session-transport';
 /** FEAT-ADM-07: the admin security endpoints of one shop. Types mirror ShopSecurityResponse. */
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 

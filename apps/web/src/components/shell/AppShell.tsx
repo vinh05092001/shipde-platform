@@ -6,6 +6,7 @@
  */
 'use client';
 
+import { sessionFetch as fetch } from '@/lib/session-transport';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
@@ -512,7 +513,7 @@ export function AppShell({
   if (token && logoutUnconfirmed) setLogoutUnconfirmed(false);
 
   const handleLogout = async () => {
-    const isSameSession = () => localStorage.getItem('shipde_token') === token;
+    const isSameSession = () => localStorage.getItem('shipde_session_ref') === token;
     if (!token || logoutInFlight.current || !isSameSession()) return;
     logoutInFlight.current = true;
     setLogoutPending(true);

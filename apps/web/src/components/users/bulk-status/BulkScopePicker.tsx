@@ -1,5 +1,6 @@
 'use client';
 
+import { sessionFetch as fetch } from '@/lib/session-transport';
 import { useEffect, useRef, useState } from 'react';
 import {
   branchListPath,

@@ -1,5 +1,10 @@
 'use client';
 
+import {
+  activeBrowserReference,
+  BROWSER_API,
+  sessionFetch as fetch,
+} from '@/lib/session-transport';
 import React, { useRef, useState } from 'react';
 import Link from 'next/link';
 import { motion, useReducedMotion } from 'framer-motion';
@@ -358,21 +363,24 @@ function AdminNewShopSession({
     submitting.current = true;
     setIsSubmitting(true);
     try {
-      const res = await fetch('/api/admin/shops', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          merchant_name: merchantName.trim(),
-          full_name: fullName.trim() || merchantName.trim(),
-          email: email.trim() || undefined,
-          phone: phone.trim() || undefined,
-          password: password || undefined,
-        }),
-      });
+      const res = await fetch(
+        activeBrowserReference(token) ? `${BROWSER_API}/api/v1/admin/shops` : '/api/admin/shops',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            merchant_name: merchantName.trim(),
+            full_name: fullName.trim() || merchantName.trim(),
+            email: email.trim() || undefined,
+            phone: phone.trim() || undefined,
+            password: password || undefined,
+          }),
+        }
+      );
       if (!ownsSession()) return;
 
       if (res.status === 401 || res.status === 403) {

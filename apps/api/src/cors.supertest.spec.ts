@@ -40,7 +40,7 @@ describe('CORS for the web app (FEAT-COM-09)', () => {
       .set('Access-Control-Request-Method', method)
       .set(
         'Access-Control-Request-Headers',
-        'authorization,content-type,idempotency-key,x-correlation-id'
+        'authorization,content-type,idempotency-key,x-correlation-id,x-shipde-session'
       );
 
   it('answers a preflight from the web origin with only the needed methods and headers', async () => {
@@ -58,8 +58,9 @@ describe('CORS for the web app (FEAT-COM-09)', () => {
       'Content-Type',
       'Idempotency-Key',
       'X-Correlation-Id',
+      'X-ShipDe-Session',
     ]);
-    assert.strictEqual(res.headers['access-control-allow-credentials'], undefined);
+    assert.strictEqual(res.headers['access-control-allow-credentials'], 'true');
     assert.match(res.headers['vary'] ?? '', /Origin/);
   });
 
@@ -94,7 +95,7 @@ describe('CORS for the web app (FEAT-COM-09)', () => {
         .expect(status);
       assert.strictEqual(res.headers['access-control-allow-origin'], WEB);
       assert.strictEqual(res.headers['access-control-expose-headers'], 'x-correlation-id');
-      assert.strictEqual(res.headers['access-control-allow-credentials'], undefined);
+      assert.strictEqual(res.headers['access-control-allow-credentials'], 'true');
     });
   }
 

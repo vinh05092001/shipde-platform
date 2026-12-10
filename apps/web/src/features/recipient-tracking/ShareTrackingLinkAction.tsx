@@ -101,12 +101,12 @@ function ShareTrackingLinkActionInner({
     };
   }, [cancelInFlight]);
 
-  // If another tab changes or clears shipde_token while this dialog is open, wipe any in-memory
+  // If another tab changes or clears shipde_session_ref while this dialog is open, wipe any in-memory
   // link immediately and drop any in-flight issue.
   useEffect(() => {
     if (!open) return;
     const onStorage = (event: StorageEvent) => {
-      if (event.key !== null && event.key !== 'shipde_token') return;
+      if (event.key !== null && event.key !== 'shipde_session_ref') return;
       if (storedSessionToken() === token) return;
       cancelInFlight();
       setState({ phase: 'error', error: new TrackingError('session_changed') });

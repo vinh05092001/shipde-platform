@@ -77,7 +77,7 @@ function set(patch: Partial<UploadSnapshot>): void {
 export function currentOwner(): UploadOwner | null {
   if (typeof window === 'undefined') return null;
   try {
-    const token = localStorage.getItem('shipde_token');
+    const token = localStorage.getItem('shipde_session_ref');
     const merchant: unknown = JSON.parse(localStorage.getItem('shipde_merchant') ?? 'null');
     const merchantId =
       typeof merchant === 'object' && merchant !== null && 'id' in merchant ? merchant.id : null;

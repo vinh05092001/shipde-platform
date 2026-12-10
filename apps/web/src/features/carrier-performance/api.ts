@@ -1,3 +1,4 @@
+import { sessionFetch as fetch } from '@/lib/session-transport';
 import { capabilityOffOf } from '@/features/shop-entitlements/capability-off';
 import type {
   CarrierPerformance,

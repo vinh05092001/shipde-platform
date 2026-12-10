@@ -210,7 +210,7 @@ Object.assign(globalThis, {
 });
 
 test('AC-AUD-07-06: a stale answer of any kind shows session changed with no lookup code', () => {
-  storage.set('shipde_token', 'token-b');
+  storage.set('shipde_session_ref', 'token-b');
   const session = { token: 'token-a', generation: 1 };
   const read = decodeResponse(body(), SHIPMENT);
   assert.ok(read);
@@ -227,7 +227,7 @@ test('AC-AUD-07-06: a stale answer of any kind shows session changed with no loo
     assert.equal(settled.error?.kind, 'session_changed', name);
     assert.equal(settled.error?.correlationId, null, name);
   }
-  storage.set('shipde_token', 'token-a');
+  storage.set('shipde_session_ref', 'token-a');
   const refused = settleAnswer({ caught: new FindingsError('session', 'c') }, session, () => false);
   assert.equal(refused.error?.kind, 'session_changed');
   let handed: string | null = null;

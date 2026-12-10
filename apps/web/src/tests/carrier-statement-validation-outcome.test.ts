@@ -26,7 +26,7 @@ const respond = (answer: () => Promise<Response>) => {
 };
 beforeEach(() => {
   storage.clear();
-  storage.set('shipde_token', OWNER.token);
+  storage.set('shipde_session_ref', OWNER.token);
   storage.set('shipde_merchant', JSON.stringify({ id: OWNER.merchantId }));
   sent = [];
 });
@@ -111,11 +111,11 @@ test('AC-IMP-02-12: one GET to the validation path, id encoded, bearer token, no
 
 test('AC-IMP-02-12: nothing is sent for a replaced session; a network failure is unknown', async () => {
   respond(async () => Response.json(ok(blockedReport())));
-  storage.set('shipde_token', 'another-sign-in');
+  storage.set('shipde_session_ref', 'another-sign-in');
   const replaced = await loadValidation(OWNER, IMPORT, new AbortController().signal);
   assert.equal(replaced.kind, 'replaced');
   assert.equal(sent.length, 0);
-  storage.set('shipde_token', OWNER.token);
+  storage.set('shipde_session_ref', OWNER.token);
   respond(async () => {
     throw new TypeError('network down');
   });

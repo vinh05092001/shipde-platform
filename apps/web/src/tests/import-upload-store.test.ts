@@ -22,7 +22,7 @@ Object.assign(globalThis, {
 });
 
 function signIn(token: string, merchantId: string) {
-  storage.set('shipde_token', token);
+  storage.set('shipde_session_ref', token);
   storage.set('shipde_merchant', JSON.stringify({ id: merchantId }));
 }
 
@@ -114,7 +114,7 @@ test('a retry after another session signed in is discarded, never sent', async (
 test('signed out: a command is never sent without its session', async () => {
   const { sent } = queueFetch();
   chooseFile();
-  storage.delete('shipde_token');
+  storage.delete('shipde_session_ref');
   await submitUpload();
   assert.equal(getUploadSnapshot().ownerChanged, true);
   storage.clear();

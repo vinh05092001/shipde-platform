@@ -9,7 +9,7 @@ import {
 } from '@/features/raw-imports/raw-imports-api';
 
 // FEAT-IMP-01 Slice B1 (D20, D21): request shape, strict decoding and fixed failure text.
-const storage = new Map<string, string>([['shipde_token', 'session-token']]);
+const storage = new Map<string, string>([['shipde_session_ref', 'session-token']]);
 Object.assign(globalThis, {
   localStorage: { getItem: (k: string) => storage.get(k) ?? null },
   window: { localStorage: { getItem: (k: string) => storage.get(k) ?? null } },
@@ -183,10 +183,10 @@ test('AC-IMP-01-21: 401 and 403 kinds from the status line, stale when another t
     (e: RawImportApiError) => e
   );
   assert.equal((session as RawImportApiError).kind, 'session');
-  storage.set('shipde_token', 'newer-token');
+  storage.set('shipde_session_ref', 'newer-token');
   const stale = await fetchRawImports('session-token', '', 0, new AbortController().signal).catch(
     (e: RawImportApiError) => e
   );
   assert.equal((stale as RawImportApiError).kind, 'stale-session');
-  storage.set('shipde_token', 'session-token');
+  storage.set('shipde_session_ref', 'session-token');
 });

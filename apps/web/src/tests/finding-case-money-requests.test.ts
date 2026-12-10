@@ -27,7 +27,7 @@ function respond(status: number, body: unknown) {
 
 beforeEach(() => {
   storage.clear();
-  storage.set('shipde_token', OWNER.token);
+  storage.set('shipde_session_ref', OWNER.token);
   storage.set('shipde_merchant', JSON.stringify({ id: OWNER.merchantId }));
   sent = [];
 });
@@ -88,7 +88,7 @@ test('AC-CAS-02-09: a 401 is `session` with its lookup code; no notice under the
 
 test('AC-CAS-02-09: nothing is sent for a session another tab replaced', async () => {
   respond(200, caseBody());
-  storage.set('shipde_token', 'other-token');
+  storage.set('shipde_session_ref', 'other-token');
   const outcome = await requestMoney(OWNER, FINDING, { verified_vnd: 1 });
   assert.equal(outcome.kind, 'replaced');
   assert.equal(sent.length, 0);

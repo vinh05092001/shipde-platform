@@ -75,14 +75,22 @@ const MERCHANT = {
 const fakeJwt = (claims: Record<string, unknown>) =>
   ['e30', Buffer.from(JSON.stringify(claims)).toString('base64url'), 'placeholder'].join('.');
 const FAR_FUTURE_EXP = 4_102_444_800;
-const FULL_TOKEN = fakeJwt({ scope: 'full', exp: FAR_FUTURE_EXP });
+const FULL_TOKEN = fakeJwt({
+  sid: '11111111-1111-4111-8111-111111111111',
+  scope: 'full',
+  exp: FAR_FUTURE_EXP,
+});
 const SETUP_TOKEN = fakeJwt({ scope: 'setup', exp: FAR_FUTURE_EXP });
 
 const json = (route: Route, status: number, body: unknown) =>
   route.fulfill({
     status,
     contentType: 'application/json',
-    headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' },
+    headers: {
+      'access-control-allow-origin': route.request().headers().origin ?? 'http://127.0.0.1:3100',
+      'access-control-allow-credentials': 'true',
+      'access-control-allow-headers': 'authorization,content-type,x-shipde-session',
+    },
     body: JSON.stringify(body),
   });
 
@@ -315,7 +323,10 @@ test.describe('FEAT-AUTH-05 MFA UI (AC-AUTH-05-17)', () => {
     await page.locator('#mfa-totp-code').fill(totpAtStep(stepNow() + 1));
     await page.getByRole('button', { name: 'Xác nhận mã' }).click();
     await expect(page.getByTestId('mfa-challenge-form')).toBeHidden();
-    expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBe(FULL_TOKEN);
+    expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
+    expect(await page.evaluate(() => localStorage.getItem('shipde_session_ref'))).toMatch(
+      /^cookie-session\./
+    );
   });
 
   test('recovery-code challenge view is accessible and keyboard focused', async ({

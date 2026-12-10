@@ -35,7 +35,7 @@ const respond = (answer: () => Promise<Response>) => {
 
 beforeEach(() => {
   storage.clear();
-  storage.set('shipde_token', OWNER.token);
+  storage.set('shipde_session_ref', OWNER.token);
   storage.set('shipde_merchant', JSON.stringify({ id: OWNER.merchantId }));
   sent = [];
 });
@@ -178,7 +178,7 @@ test('AC-IMP-02-16: sends bearer GET with no-store and no body; sends nothing on
 
   // Replaced session sends nothing.
   sent = [];
-  storage.set('shipde_token', 'other-tab-token');
+  storage.set('shipde_session_ref', 'other-tab-token');
   const replaced = await loadValidationIssues(
     OWNER,
     { importId: IMPORT, filter: EMPTY_ISSUE_FILTER },
@@ -188,7 +188,7 @@ test('AC-IMP-02-16: sends bearer GET with no-store and no body; sends nothing on
   assert.equal(sent.length, 0);
 
   // Network loss returns unknown with client UUID lookup code.
-  storage.set('shipde_token', OWNER.token);
+  storage.set('shipde_session_ref', OWNER.token);
   respond(async () => {
     throw new TypeError('network down');
   });

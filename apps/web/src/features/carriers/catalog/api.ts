@@ -1,3 +1,4 @@
+import { sessionFetch as fetch } from '@/lib/session-transport';
 import {
   CarrierListResponse,
   CarrierDetailResponseEnvelope,
@@ -13,7 +14,7 @@ function getAuthHeaders(): Record<string, string> {
     'Content-Type': 'application/json',
   };
   if (typeof window !== 'undefined') {
-    const token = localStorage.getItem('shipde_token');
+    const token = localStorage.getItem('shipde_session_ref');
     if (token) {
       headers['Authorization'] = `Bearer ${token}`;
     }

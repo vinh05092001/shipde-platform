@@ -294,7 +294,10 @@ test('D6 PUT reads and updates the existing policy by merchant and data class', 
 test('CORS lets the web origin send the PUT', () => {
   let options: { methods?: string[] } = {};
   enableWebCors(
-    { enableCors: (o: typeof options) => void (options = o) } as unknown as INestApplication,
+    {
+      enableCors: (o: typeof options) => void (options = o),
+      getHttpAdapter: () => ({ getInstance: () => ({ set: () => undefined }) }),
+    } as unknown as INestApplication,
     'https://shop.example.test'
   );
   assert.ok(options.methods?.includes('PUT'));

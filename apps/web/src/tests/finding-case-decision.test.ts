@@ -38,7 +38,7 @@ const decide = () => requestDecision(OWNER, FINDING, ACCEPT, signal());
 
 beforeEach(() => {
   storage.clear();
-  storage.set('shipde_token', OWNER.token);
+  storage.set('shipde_session_ref', OWNER.token);
   storage.set('shipde_merchant', JSON.stringify({ id: OWNER.merchantId }));
   sent = [];
 });
@@ -109,7 +109,7 @@ test('AC-CAS-03-11: 403, 404, 400, 401 and a replaced session; server text never
     assert.equal(notice === null, kind === 'session');
     assert.ok(!notice?.join(' ').includes('internal detail'));
   }
-  storage.set('shipde_token', 'other-token');
+  storage.set('shipde_session_ref', 'other-token');
   sent = [];
   assert.equal((await decide()).kind, 'replaced');
   assert.equal(sent.length, 0);

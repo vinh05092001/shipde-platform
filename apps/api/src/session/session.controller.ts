@@ -8,6 +8,7 @@ import {
   Param,
   Post,
   Req,
+  Res,
   Header,
   HttpCode,
   HttpStatus,
@@ -15,6 +16,8 @@ import {
 } from '@nestjs/common';
 import { SessionService, type RevokeAllDto } from './session.service';
 import { normalizeCorrelationId } from '@shipde/config';
+import type { Response } from 'express';
+import { clearSessionCookie, readSessionCredential } from './session-cookie';
 import { SessionGuard } from './session.guard';
 import { SessionIdPipe } from './session-id.pipe';
 import { extractClientIp } from '../utils/ip.util';
@@ -42,12 +45,26 @@ export class SessionController {
   @Delete(':sessionId')
   @Header('Cache-Control', 'private, no-store')
   @HttpCode(HttpStatus.OK)
-  async revoke(@Param('sessionId', SessionIdPipe) sessionId: string, @Req() req: any) {
+  async revoke(
+    @Param('sessionId', SessionIdPipe) sessionId: string,
+    @Req() req: any,
+    @Res({ passthrough: true }) res?: Response
+  ) {
     const userId = req.userId as string;
     const merchantId = req.merchantId as string;
     const correlationId: string = req.correlationId || normalizeCorrelationId();
     const ip = extractClientIp(req);
-    return this.sessionService.revoke(sessionId, userId, merchantId, correlationId, undefined, ip);
+    const result = await this.sessionService.revoke(
+      sessionId,
+      userId,
+      merchantId,
+      correlationId,
+      undefined,
+      ip
+    );
+    if (res && sessionId === req.sessionId && readSessionCredential(req).fromCookie)
+      clearSessionCookie(res);
+    return result;
   }
 
   /** POST /api/v1/sessions/revoke-all — Revoke all sessions (logout everywhere) */

@@ -1,5 +1,6 @@
 'use client';
 
+import { sessionFetch as fetch } from '@/lib/session-transport';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
@@ -134,7 +135,7 @@ export function useWarehouseList() {
         // D17.3: decided on the status line, before any body read and even if this request was
         // aborted or superseded. Only the session that got the 401 is signed out: if another tab
         // has since stored a newer login, that login is kept and this tab is told to reload.
-        const stale = localStorage.getItem('shipde_token') !== token;
+        const stale = localStorage.getItem('shipde_session_ref') !== token;
         if (current()) fail(stale ? 'switched' : 'session', correlationOf(null, response));
         if (!stale) signOut.current();
         return;

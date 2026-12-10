@@ -136,7 +136,7 @@ describe('runOutboxCommand status-first denial and token binding (FEAT-ADM-02 B2
     globalThis.fetch = fetchImpl;
     (globalThis as Record<string, unknown>).window = {};
     (globalThis as Record<string, unknown>).localStorage = {
-      getItem: (key: string) => (key === 'shipde_token' ? stored : null),
+      getItem: (key: string) => (key === 'shipde_session_ref' ? stored : null),
     };
     try {
       await fn();

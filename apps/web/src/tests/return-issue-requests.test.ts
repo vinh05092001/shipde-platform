@@ -94,7 +94,7 @@ test('open sends exactly the issue type; 201 opened, 200 already open', async ()
 function storeToken(token: string | null) {
   Object.assign(globalThis, {
     window: globalThis,
-    localStorage: { getItem: (key: string) => (key === 'shipde_token' ? token : null) },
+    localStorage: { getItem: (key: string) => (key === 'shipde_session_ref' ? token : null) },
   });
 }
 

@@ -56,7 +56,7 @@ function set(next: SessionEnd | null) {
 
 const storedToken = () => {
   try {
-    return localStorage.getItem('shipde_token');
+    return localStorage.getItem('shipde_session_ref');
   } catch {
     return null;
   }

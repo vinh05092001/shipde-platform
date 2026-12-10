@@ -80,7 +80,7 @@ const NEXT: Record<(typeof CHANGES)[number], DraftOwner> = {
 };
 
 function store(owner: DraftOwner) {
-  storage.set('shipde_token', owner.token);
+  storage.set('shipde_session_ref', owner.token);
   storage.set('shipde_merchant', JSON.stringify({ id: owner.merchantId }));
 }
 

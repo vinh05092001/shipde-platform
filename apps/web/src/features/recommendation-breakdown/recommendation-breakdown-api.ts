@@ -1,3 +1,4 @@
+import { sessionFetch as fetch } from '@/lib/session-transport';
 import type { RecommendationWeights } from '@shipde/contracts';
 import { isObject } from '@/features/cod-ledger/cod-ledger-api';
 import type { ComparedQuoteOption } from '@/features/quote-comparison/quote-comparison-api';

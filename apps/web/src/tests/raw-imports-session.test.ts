@@ -16,7 +16,7 @@ Object.assign(globalThis, { localStorage, window: { localStorage } });
 let logouts = 0;
 const logout = () => {
   logouts += 1;
-  storage.delete('shipde_token');
+  storage.delete('shipde_session_ref');
   emitAuthTokenChange(null);
 };
 
@@ -27,7 +27,7 @@ beforeEach(() => {
 });
 
 test('AC-IMP-01-21: a 401 on the stored session signs out and keeps its correlation id', () => {
-  storage.set('shipde_token', 'tab-token');
+  storage.set('shipde_session_ref', 'tab-token');
   reportSessionEnd('tab-token', 'corr-401', logout);
   assert.equal(logouts, 1);
   const shown = selectSessionEnd(readSessionEnd(), null);
@@ -42,10 +42,10 @@ test('AC-IMP-01-21: a 401 on the stored session signs out and keeps its correlat
 });
 
 test('AC-IMP-01-21: a stale tab is not signed out and sees the reload notice', () => {
-  storage.set('shipde_token', 'newer-token');
+  storage.set('shipde_session_ref', 'newer-token');
   reportSessionEnd('old-token', 'corr-stale', logout);
   assert.equal(logouts, 0);
-  assert.equal(storage.get('shipde_token'), 'newer-token');
+  assert.equal(storage.get('shipde_session_ref'), 'newer-token');
   assert.equal(selectSessionEnd(readSessionEnd(), 'old-token')?.stale, true);
   assert.equal(selectSessionEnd(readSessionEnd(), null), null);
   assert.equal(selectSessionEnd(readSessionEnd(), 'newer-token'), null);

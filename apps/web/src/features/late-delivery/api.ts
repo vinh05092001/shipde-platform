@@ -1,3 +1,4 @@
+import { sessionFetch as fetch } from '@/lib/session-transport';
 import type { LateDeliveryCheck, LateDeliveryFinding } from '@shipde/contracts';
 import { isDateTime, parseDateTime } from '../shipment-drafts/date-time';
 import { correlationOf, failureOf, MatchError } from '../waybill-matching/api';

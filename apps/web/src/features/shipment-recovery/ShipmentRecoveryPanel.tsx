@@ -10,7 +10,7 @@ type Result =
   | { key: string; base: string; plan: RecoveryPlan; correlationId: string; error?: undefined }
   | { key: string; base: string; error: RecoveryError; plan?: undefined };
 
-const TOKEN_KEY = 'shipde_token';
+const TOKEN_KEY = 'shipde_session_ref';
 /** A 401 ends the session only if it answered the token still stored (not a stale tab's). */
 const isCurrentToken = (token: string) =>
   typeof window !== 'undefined' && window.localStorage.getItem(TOKEN_KEY) === token;

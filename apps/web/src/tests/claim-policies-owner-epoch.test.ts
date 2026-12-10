@@ -47,8 +47,8 @@ function switchAwayAndBack(kind: 'shop' | 'token') {
     otherTabSets('shipde_merchant', shopJson('shop-B'));
     otherTabSets('shipde_merchant', shopJson('shop-A'));
   } else {
-    otherTabSets('shipde_token', 'T2');
-    otherTabSets('shipde_token', 'T');
+    otherTabSets('shipde_session_ref', 'T2');
+    otherTabSets('shipde_session_ref', 'T');
   }
 }
 
@@ -115,7 +115,7 @@ beforeEach(() => {
   resetDraftStore();
   queued.length = 0;
   storage.clear();
-  storage.set('shipde_token', 'T');
+  storage.set('shipde_session_ref', 'T');
   storage.set('shipde_merchant', shopJson('shop-A'));
 });
 

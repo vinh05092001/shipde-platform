@@ -31,7 +31,7 @@ type State =
 
 function liveToken(): string | null {
   try {
-    return localStorage.getItem('shipde_token');
+    return localStorage.getItem('shipde_session_ref');
   } catch {
     return null;
   }

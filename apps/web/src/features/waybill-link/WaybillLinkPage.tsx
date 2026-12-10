@@ -8,7 +8,7 @@ import { WaybillLinkForm } from './WaybillLinkForm';
 /** The session the next request in this tab would carry; logout() removes it before re-render. */
 function liveToken(): string | null {
   try {
-    return localStorage.getItem('shipde_token');
+    return localStorage.getItem('shipde_session_ref');
   } catch {
     return null;
   }

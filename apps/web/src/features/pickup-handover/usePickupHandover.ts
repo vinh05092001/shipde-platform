@@ -12,7 +12,7 @@ export type HandoverView =
 
 export const isCurrentToken = (token: string) => {
   try {
-    return window.localStorage.getItem('shipde_token') === token;
+    return window.localStorage.getItem('shipde_session_ref') === token;
   } catch {
     return false;
   }

@@ -31,11 +31,11 @@ Object.assign(globalThis, { localStorage, window: { localStorage } });
 let logouts = 0;
 const logout = () => {
   logouts += 1;
-  storage.delete('shipde_token');
+  storage.delete('shipde_session_ref');
   emitAuthTokenChange(null); // AuthProvider's token effect after logout().
 };
 function signIn(token: string) {
-  storage.set('shipde_token', token);
+  storage.set('shipde_session_ref', token);
   noteAuthToken(token);
 }
 
@@ -77,10 +77,10 @@ test("an older session's late 401 body never replaces the newer session's record
 test("a stale tab's 401 keeps the newer stored session", () => {
   signIn('token-a');
   const a = beginLedgerSession('token-a');
-  storage.set('shipde_token', 'token-newer');
+  storage.set('shipde_session_ref', 'token-newer');
   reportSessionEnd(a, 'corr-a', logout);
   assert.deepEqual(readSessionEnd(), { token: 'token-a', correlationId: 'corr-a', stale: true });
-  assert.equal(storage.get('shipde_token'), 'token-newer');
+  assert.equal(storage.get('shipde_session_ref'), 'token-newer');
   assert.equal(logouts, 0);
 });
 
@@ -88,14 +88,14 @@ test('a sign-in on another page discards the 401 record before the ledger is see
   // Codex round 2 repro: A's ledger gets a 401, the user follows the sign-in link and signs in as
   // B, signs out from the dashboard without opening the ledger, then goes Back to the ledger.
   // Only AuthProvider's token announcements happen in between; the ledger page is not mounted.
-  storage.set('shipde_token', 'token-a');
+  storage.set('shipde_session_ref', 'token-a');
   emitAuthTokenChange('token-a');
   const a = beginLedgerSession('token-a');
   reportSessionEnd(a, 'corr-a', logout);
   assert.equal(visibleSessionEnd(null)?.correlationId, 'corr-a');
-  storage.set('shipde_token', 'token-b');
+  storage.set('shipde_session_ref', 'token-b');
   emitAuthTokenChange('token-b');
-  storage.delete('shipde_token');
+  storage.delete('shipde_session_ref');
   emitAuthTokenChange(null);
   assert.equal(readSessionEnd(), null);
   assert.equal(visibleSessionEnd(null), null);
@@ -105,10 +105,10 @@ test('a sign-in on another page discards the 401 record before the ledger is see
 });
 
 test('signing in again with the same token still starts a new generation', () => {
-  storage.set('shipde_token', 'token-a');
+  storage.set('shipde_session_ref', 'token-a');
   emitAuthTokenChange('token-a');
   reportSessionEnd(beginLedgerSession('token-a'), 'corr-a', logout);
-  storage.set('shipde_token', 'token-a');
+  storage.set('shipde_session_ref', 'token-a');
   emitAuthTokenChange('token-a');
   emitAuthTokenChange(null);
   assert.equal(visibleSessionEnd(null), null);
@@ -130,7 +130,7 @@ test('a delayed 401 body from before a same-token re-sign-in neither records nor
   assert.equal(readSessionEnd(), null);
   assert.equal(visibleSessionEnd('token-a'), null);
   assert.equal(logouts, 1);
-  assert.equal(storage.get('shipde_token'), 'token-a');
+  assert.equal(storage.get('shipde_session_ref'), 'token-a');
   // The new sign-in's own 401 still signs out once.
   reportSessionEnd(fresh, 'corr-new', logout);
   assert.equal(logouts, 2);
@@ -142,7 +142,7 @@ test("the first request after a sign-in captures the new generation before AuthP
   // the previous (signed-out) generation, or its own 401 would be dropped.
   signIn('token-a');
   reportSessionEnd(beginLedgerSession('token-a'), null, logout);
-  storage.set('shipde_token', 'token-a');
+  storage.set('shipde_session_ref', 'token-a');
   const next = beginLedgerSession('token-a'); // before emitAuthTokenChange('token-a')
   emitAuthTokenChange('token-a'); // AuthProvider's repeat is a no-op
   assert.equal(isCurrentSession(next), true);

@@ -1,5 +1,10 @@
 'use client';
 
+import {
+  activeBrowserReference,
+  BROWSER_API,
+  sessionFetch as fetch,
+} from '@/lib/session-transport';
 import React, { Suspense, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
@@ -687,7 +692,9 @@ function AdminShopsPageContent() {
     const loadShops = async () => {
       try {
         const response = await fetch(
-          '/api/admin/shops?' + new URLSearchParams({ search: urlQuery, limit: '100' }),
+          (activeBrowserReference(token)
+            ? `${BROWSER_API}/api/v1/admin/shops?`
+            : '/api/admin/shops?') + new URLSearchParams({ search: urlQuery, limit: '100' }),
           {
             headers: { Accept: 'application/json', Authorization: 'Bearer ' + token },
             signal,

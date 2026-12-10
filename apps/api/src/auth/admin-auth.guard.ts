@@ -13,6 +13,11 @@ import { PrismaService } from '../prisma/prisma.service';
 import { isUserActiveStatus } from '../rbac/rbac.service';
 import { SessionService, inactivityThreshold, isSessionUsable } from '../session/session.service';
 import { CanonicalApiException } from './auth.service';
+import {
+  readSessionCredential,
+  requireCookieOrigin,
+  requireMatchingCookieSession,
+} from '../session/session-cookie';
 import { type AccessTokenClaims, resolveAccessTokenSecret, verifyAccessToken } from './token.util';
 
 @Injectable()
@@ -29,8 +34,9 @@ export class AdminAuthGuard implements CanActivate {
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const req = context.switchToHttp().getRequest<Request>();
 
-    const authHeader = req.headers['authorization'];
-    if (!authHeader || typeof authHeader !== 'string' || !authHeader.startsWith('Bearer ')) {
+    const { token: rawToken, fromCookie } = readSessionCredential(req);
+    if (fromCookie) requireCookieOrigin(req);
+    if (rawToken === undefined) {
       throw new CanonicalApiException(
         HttpStatus.UNAUTHORIZED,
         'SESSION_INVALID',
@@ -40,7 +46,6 @@ export class AdminAuthGuard implements CanActivate {
       );
     }
 
-    const rawToken = authHeader.slice(7).trim();
     if (!rawToken || !rawToken.startsWith('v1.')) {
       throw new CanonicalApiException(
         HttpStatus.UNAUTHORIZED,
@@ -74,6 +79,8 @@ export class AdminAuthGuard implements CanActivate {
         'Vui lòng hoàn thành thiết lập xác thực hai yếu tố'
       );
     }
+
+    if (fromCookie) requireMatchingCookieSession(req, jwtClaims.sid);
 
     // Validate token and session lifecycle through the canonical SessionService (BR-SESS-01..04).
     const tokenHash = createHash('sha256').update(rawToken).digest('hex');

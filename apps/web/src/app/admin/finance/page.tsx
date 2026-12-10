@@ -1,5 +1,6 @@
 'use client';
 
+import { sessionFetch as fetch } from '@/lib/session-transport';
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { motion, useReducedMotion } from 'framer-motion';
@@ -69,7 +70,8 @@ export default function FinancePage() {
   useEffect(() => {
     if (!token || !period) return;
     const abort = new AbortController();
-    const live = () => !abort.signal.aborted && localStorage.getItem('shipde_token') === token;
+    const live = () =>
+      !abort.signal.aborted && localStorage.getItem('shipde_session_ref') === token;
     async function load() {
       try {
         const res = await fetch(
@@ -161,7 +163,7 @@ export default function FinancePage() {
               prefetch={false}
               className="btn-primary"
               onClick={(event) => {
-                if (session !== localStorage.getItem('shipde_token')) {
+                if (session !== localStorage.getItem('shipde_session_ref')) {
                   event.preventDefault();
                   window.location.assign('/');
                 }

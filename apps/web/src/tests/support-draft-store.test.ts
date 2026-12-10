@@ -24,7 +24,7 @@ Object.assign(globalThis, {
 
 const owner = (token: string) => ({ token, merchantId: 'm', userId: 'u' });
 function signIn(token: string) {
-  storage.set('shipde_token', token);
+  storage.set('shipde_session_ref', token);
   storage.set('shipde_merchant', JSON.stringify({ id: 'm' }));
   return owner(token);
 }

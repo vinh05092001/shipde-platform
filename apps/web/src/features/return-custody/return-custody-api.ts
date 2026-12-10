@@ -1,3 +1,4 @@
+import { sessionFetch as fetch } from '@/lib/session-transport';
 import type { ReturnCustody, ReturnCustodyEvent } from '@shipde/contracts';
 import { storedSessionToken } from '@/features/branch-activity/api';
 import {

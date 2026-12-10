@@ -1,3 +1,4 @@
+import { sessionFetch as fetch } from '@/lib/session-transport';
 import type { RecipientTrackingLinkResponse } from '@shipde/contracts';
 import type { TrackingSession } from '../tracking/session-end';
 

@@ -1,3 +1,4 @@
+import { sessionFetch as fetch } from '@/lib/session-transport';
 import type { OutboxEventSummary } from '@shipde/contracts';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
@@ -143,7 +144,7 @@ const KIND_BY_STATUS: Record<number, OutboxFailureKind> = {
 /** The session token stored for this origin now (another tab may have replaced it). */
 export function storedToken(): string | null {
   try {
-    return typeof window === 'undefined' ? null : localStorage.getItem('shipde_token');
+    return typeof window === 'undefined' ? null : localStorage.getItem('shipde_session_ref');
   } catch {
     return null;
   }

@@ -1,3 +1,4 @@
+import { sessionFetch as fetch } from '@/lib/session-transport';
 import type { RecommendationWeights, RecommendationWeightsInput } from '@shipde/contracts';
 import { storedSessionToken } from '@/features/branch-activity/api';
 import {

@@ -1,3 +1,4 @@
+import { sessionFetch as fetch } from '@/lib/session-transport';
 import { decodeCommand, isUuid, type CreateCommand } from '../shipment-create/create-api';
 import { isDateTime } from '../shipment-drafts/date-time';
 

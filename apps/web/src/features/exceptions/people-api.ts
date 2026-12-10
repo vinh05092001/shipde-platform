@@ -1,3 +1,4 @@
+import { sessionFetch as fetch } from '@/lib/session-transport';
 import { API_BASE, isRecord } from './exceptions-api';
 
 export interface Assignee {

@@ -23,7 +23,7 @@ Object.assign(globalThis, {
   },
 });
 const signIn = (token: string) => {
-  local.set('shipde_token', token);
+  local.set('shipde_session_ref', token);
   local.set('shipde_merchant', JSON.stringify({ id: 'm' }));
   return { token, merchantId: 'm', userId: 'u' };
 };

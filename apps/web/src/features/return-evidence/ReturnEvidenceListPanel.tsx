@@ -1380,7 +1380,7 @@ export function ReturnEvidenceListPanel({
     const abort = new AbortController();
     loadReturnEvidenceAccess(token, abort.signal).then(
       (value) => {
-        if (abort.signal.aborted || localStorage.getItem('shipde_token') !== token) return;
+        if (abort.signal.aborted || localStorage.getItem('shipde_session_ref') !== token) return;
         setAccess({ token, owner, value });
         if (value === 'unauthenticated') signOut.current();
       },

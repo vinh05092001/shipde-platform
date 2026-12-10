@@ -8,7 +8,12 @@ import {
 } from '@nestjs/common';
 import { Request } from 'express';
 import { SessionService } from './session.service';
-import { parseBearerToken, verifyAccessToken, resolveAccessTokenSecret } from '../auth/token.util';
+import { verifyAccessToken, resolveAccessTokenSecret } from '../auth/token.util';
+import {
+  readSessionCredential,
+  requireCookieOrigin,
+  requireMatchingCookieSession,
+} from './session-cookie';
 import { closedShopRefusal } from '../shop-lifecycle/shop-lifecycle.policy';
 
 /**
@@ -40,7 +45,8 @@ export class SessionGuard implements CanActivate {
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const req = context.switchToHttp().getRequest<Request>();
 
-    const rawToken = parseBearerToken(req.headers.authorization);
+    const { token: rawToken, fromCookie } = readSessionCredential(req);
+    if (fromCookie) requireCookieOrigin(req);
     if (rawToken === undefined) {
       throw new UnauthorizedException({
         error: {
@@ -79,6 +85,7 @@ export class SessionGuard implements CanActivate {
       jwtClaims = verifyAccessToken(rawToken, secret);
 
       if (jwtClaims.scope === 'setup') {
+        if (fromCookie) throw new Error('setup tokens require explicit authorization');
         // Bounded setup token (AC-AUTH-05-12, BR-SESS-01)
         // Match req.path only against exact pathname allowlist to prevent query parameter bypass.
         const rawPath =
@@ -137,6 +144,8 @@ export class SessionGuard implements CanActivate {
 
     const { createHash } = await import('node:crypto');
     const tokenHash = createHash('sha256').update(rawToken).digest('hex');
+
+    if (fromCookie) requireMatchingCookieSession(req, jwtClaims.sid);
 
     // Scoped DB validation enforced by user and tenant claims (BR-SESS-01)
     const session = await this.sessionService.validateSession(tokenHash, {

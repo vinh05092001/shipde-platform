@@ -57,7 +57,7 @@ function set(next: EvidenceState) {
 function liveToken(): string | null {
   if (typeof window === 'undefined') return null;
   try {
-    return localStorage.getItem('shipde_token');
+    return localStorage.getItem('shipde_session_ref');
   } catch {
     return null;
   }

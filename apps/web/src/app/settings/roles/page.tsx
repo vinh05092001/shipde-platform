@@ -1,5 +1,6 @@
 'use client';
 
+import { sessionFetch as fetch } from '@/lib/session-transport';
 import React, { useState, useEffect, useCallback } from 'react';
 import { PermissionGate } from '@/components/shell/PermissionGate';
 import { useAuth } from '@/context/AuthContext';
@@ -109,7 +110,7 @@ function RolesSettingsContent({
   initialHasLoadedSuccessfully,
 }: RolesSettingsPageProps = {}) {
   const { user, merchant } = useAuth();
-  const token = typeof window !== 'undefined' ? localStorage.getItem('shipde_token') : null;
+  const token = typeof window !== 'undefined' ? localStorage.getItem('shipde_session_ref') : null;
   const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 
   // Role & permission catalog data

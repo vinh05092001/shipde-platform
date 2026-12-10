@@ -1,3 +1,4 @@
+import { sessionFetch as fetch } from '@/lib/session-transport';
 import type { CarrierFallbackItem, CarrierFallbackPlan } from '@shipde/contracts';
 import { CAPABILITY_LABEL } from './labels';
 
