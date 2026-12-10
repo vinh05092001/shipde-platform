@@ -122,8 +122,13 @@ test('profiles text/csv without storing, stages revision with query file_name, a
   // Row issues are labelled in Vietnamese; the raw code is not shown.
   await expect(page.getByText('Dữ liệu chưa đầy đủ')).toBeVisible();
   await expect(page.getByText('DATA_INCOMPLETE')).toHaveCount(0);
-  await expect(page.getByRole('cell', { name: 'Mã đơn nguồn' })).toBeVisible();
-  await expect(page.getByRole('cell', { name: 'Tiền thu hộ dự kiến (đ)' })).toBeVisible();
+  const table = page.getByRole('table');
+  await expect(table.getByRole('cell', { name: 'Mã đơn nguồn' })).toBeVisible();
+  await expect(table.getByRole('cell', { name: 'Tiền thu hộ dự kiến (đ)' })).toBeVisible();
+  const cards = page.getByRole('list', { name: 'Độ đầy đủ từng trường chuẩn' });
+  const dateCard = cards.getByRole('listitem').filter({ hasText: 'Ngày giao hàng' });
+  await expect(dateCard.getByRole('heading', { name: 'Ngày giao hàng' })).toHaveCount(1);
+  await expect(dateCard.locator('dd').last()).toHaveText('50%');
   await expect(page.getByRole('listitem').filter({ hasText: 'Dòng 2' })).toContainText(
     'Ngày giao hàng'
   );
@@ -149,7 +154,11 @@ test('shows safe 403 panel without echoing raw server text', async ({ page }) =>
   await page.getByText('Dán nội dung', { exact: true }).click();
   await page.locator('#source-import-csv').fill('source_order_id,expected_cod_vnd\nDH-1,550000');
   await page.getByRole('button', { name: 'Xem trước' }).click();
-  await expect(page.getByText('Cần quyền tạo đơn hàng để nhập đơn từ tệp.')).toBeVisible();
+  const forbidden = page.getByTestId('state-forbidden');
+  await expect(forbidden.getByText('Cần quyền tạo đơn hàng để nhập đơn từ tệp.')).toBeVisible();
+  await expect(forbidden.getByText('corr-403', { exact: true })).toBeHidden();
+  await forbidden.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(forbidden.getByText('corr-403', { exact: true })).toBeVisible();
   await expect(page.locator('body')).not.toContainText('order:view_create');
   await expect(page.getByText(SECRET)).toHaveCount(0);
 });
@@ -183,6 +192,8 @@ for (const code of ['MISSING_COLUMN', 'UNKNOWN_COLUMN']) {
     await page.getByLabel('Nội dung CSV').fill('cot\nDH-1');
     await page.getByRole('button', { name: 'Xem trước' }).click();
     const error = page.getByTestId('state-error');
+    await expect(error.getByRole('alert')).toContainText('Không thể xử lý tệp đơn hàng nguồn');
+    await expect(error.getByText(CID, { exact: true })).toBeHidden();
     await expect(error).toContainText('Cột bắt buộc: Mã đơn nguồn, Tiền thu hộ dự kiến (đ)');
     if (code === 'UNKNOWN_COLUMN') await expect(error).toContainText('Ngày giao hàng');
     await expect(error).not.toContainText(
