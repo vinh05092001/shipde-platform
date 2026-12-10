@@ -2,7 +2,8 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { Lock } from 'lucide-react';
+import { Lock, Truck } from 'lucide-react';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { useAuth } from '@/context/AuthContext';
 import { storedSessionToken } from '@/features/branch-activity/api';
 import { useStoredSessionToken } from '@/features/branch-activity/useBranchActivity';
@@ -19,13 +20,12 @@ export function ShipmentListPage() {
   };
 
   return (
-    <main className="mx-auto max-w-7xl min-w-0 space-y-6 px-4 py-6 sm:px-6">
-      <header>
-        <h1 className="text-2xl font-bold">Danh sách vận đơn</h1>
-        <p className="mt-1 text-sm text-(--text-secondary)">
-          Vận đơn của cửa hàng trong phạm vi kho và chi nhánh bạn được xem, mới nhất trước.
-        </p>
-      </header>
+    <main className="console-page console-stack min-w-0">
+      <PageHeader
+        icon={Truck}
+        title="Danh sách vận đơn"
+        description="Vận đơn của cửa hàng trong phạm vi kho và chi nhánh bạn được xem, mới nhất trước."
+      />
       {token ? (
         <ShipmentListScreen key={token} token={token} onSignIn={signIn(token)} />
       ) : (

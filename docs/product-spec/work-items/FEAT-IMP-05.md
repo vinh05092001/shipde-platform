@@ -120,6 +120,8 @@ Correcting conflicting transactions and the promotion event (A4), bank allocatio
 
 Slice B (`/reconciliation/bank-statements`) implements upload (CSV picker or paste with client-side filename/UTF-8 base64 encoding), STAGED/BLOCKED/duplicate-file feedback, paged revision history, import detail issues, filtered/paged masked line inspection (enforcing D6 DEBIT counterparty absence), body-free promotion (`201` new / `200` replay / `409` conflict), forbidden (`ForbiddenPanel`), session expired (`SessionScreen`), and retryable error (`ErrorPanel`) states.
 
+S11 follow-up (AC-IMP-05-18, 2026-12-10). Show Vietnamese labels for import states, line directions, issues and filters. Keep the D3 headers in a downloadable blank CSV template and the D14 filter values on the wire. The bank statement unit and interaction specs cover the labels, file selection and filtered request. Additional allowed paths: `apps/web/src/lib/labels/bank-statements.ts` and `apps/web/src/components/ui/FilePicker.tsx`.
+
 ## API, event and data impact
 
 A1: new tables `bank_statement_imports` and `bank_statement_import_lines` (additive migration). New operation `importBankStatement` and schemas `BankStatementImportInput`, `BankStatementImport`, `BankStatementIssue`, `BankStatementImportResponse`; generated types exported from `@shipde/contracts`. No outbox event, job or change to an existing operation.
