@@ -213,11 +213,14 @@ test('lists shipments with Vietnamese labels, links, VND and Vietnam time', asyn
   await expect(row(page, 2)).toContainText('Viettel Post');
   await expect(row(page, 2)).toContainText('Đã giao');
   await expect(row(page, 2)).toContainText('0 ₫');
-  await expect(row(page, 2)).toContainText(WH_GONE.slice(0, 8));
+  await expect(row(page, 2)).toContainText('Chưa rõ tên kho');
+  await expect(row(page, 2)).not.toContainText(WH_GONE.slice(0, 8));
   await expect(row(page, 3)).toContainText('J&T Express');
   await expect(row(page, 3)).toContainText('Đã hoàn');
   await expect(page.getByTestId('shipment-list-load-more')).toHaveCount(0);
-  await expect(page.getByText('list-1')).toBeVisible();
+  await expect(page.getByText('list-1', { exact: true })).toBeHidden();
+  await page.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(page.getByText('list-1', { exact: true })).toBeVisible();
   const axe = await new AxeBuilder({ page }).include('main').analyze();
   expect(axe.violations).toEqual([]);
 });
@@ -485,7 +488,9 @@ test('empty list says "Chưa có vận đơn"', async ({ page }) => {
   handler = (route) => route.fulfill(list([], null, 'empty-1'));
   await open(page);
   await expect(page.getByTestId('shipment-list-empty')).toContainText('Chưa có vận đơn');
-  await expect(page.getByText('empty-1')).toBeVisible();
+  await expect(page.getByText('empty-1', { exact: true })).toBeHidden();
+  await page.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(page.getByText('empty-1', { exact: true })).toBeVisible();
 });
 
 test('an off-contract or failed answer shows the error with its lookup code and Thử lại', async ({
@@ -545,14 +550,15 @@ test('a 401 asks to sign in again and logs out before leaving', async ({ page })
   expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
 });
 
-test('without warehouses the Kho column shows short ids; selection opens bulk print', async ({
+test('without warehouse names the list hides IDs and selection opens bulk print', async ({
   page,
 }) => {
   allow(page, 403);
   warehouses = (route) => route.fulfill(failure(403, 'wh-deny'));
   handler = (route) => route.fulfill(list([item(1), item(2)], null));
   await open(page, SCREEN, ['shipment:track_exceptions', 'shipment:print_handover']);
-  await expect(row(page, 1)).toContainText(WH_A.slice(0, 8));
+  await expect(row(page, 1)).toContainText('Chưa rõ tên kho');
+  await expect(row(page, 1)).not.toContainText(WH_A.slice(0, 8));
   await expect(page.getByTestId('shipment-list-print')).toHaveCount(0);
   await row(page, 1).getByRole('checkbox').check();
   await row(page, 2).getByRole('checkbox').check();
@@ -562,9 +568,7 @@ test('without warehouses the Kho column shows short ids; selection opens bulk pr
   );
 });
 
-test('390px: the table scrolls inside its card and the page does not overflow', async ({
-  page,
-}) => {
+test('390px: shipment rows stack without hiding fields or overflow', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   handler = (route) => route.fulfill(list([item(1), item(2)], 'c1'));
   await open(page);
@@ -574,7 +578,11 @@ test('390px: the table scrolls inside its card and the page does not overflow', 
   );
   expect(overflow).toBeLessThanOrEqual(0);
   const scroller = page.getByTestId('shipment-list-scroll');
-  expect(await scroller.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+  expect(await scroller.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await expect(row(page, 1)).toHaveCSS('display', 'grid');
+  await expect(row(page, 1).getByRole('link', { name: 'GHN001VN' })).toBeVisible();
+  await expect(row(page, 1).getByRole('cell').filter({ hasText: '1.250.000 ₫' })).toBeVisible();
+  await expect(row(page, 1).getByText('Kho Hà Nội', { exact: true })).toBeVisible();
   await page.getByTestId('shipment-list-load-more').scrollIntoViewIfNeeded();
   await expect(page.getByTestId('shipment-list-load-more')).toBeInViewport();
   await expect(page.getByLabel('Tìm mã vận đơn hoặc mã đơn', { exact: true })).toBeVisible();

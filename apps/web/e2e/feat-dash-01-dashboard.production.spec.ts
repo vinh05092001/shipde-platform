@@ -417,7 +417,7 @@ for (const viewport of VIEWPORTS) {
       await page.goto(DASHBOARD_ROUTE);
       const error = page.getByTestId('role-dashboard-error-unavailable');
       const retry = error.getByRole('button', { name: 'Thử lại' });
-      await expect(error).toHaveAttribute('role', 'alert');
+      await expect(error.getByRole('alert')).toBeVisible();
       await expect(retry).toBeVisible();
       await page.keyboard.press('Tab');
       await expect(page.getByRole('link', { name: 'Đến nội dung chính' })).toBeFocused();
@@ -437,7 +437,7 @@ for (const viewport of VIEWPORTS) {
       expect(trace.problems).toEqual([]);
     });
 
-    test('403 forbidden denial renders ForbiddenPanel without leaking server text', async ({
+    test('403 forbidden denial explains who to ask without leaking server text', async ({
       page,
       baseURL,
     }, info) => {
@@ -451,7 +451,8 @@ for (const viewport of VIEWPORTS) {
       await page.goto(DASHBOARD_ROUTE);
       const forbidden = page.getByTestId('state-forbidden');
       await expect(forbidden).toBeVisible();
-      await expect(forbidden).toContainText('order:view');
+      await expect(forbidden.getByRole('alert')).toContainText('Bạn không có quyền xem tổng quan');
+      await expect(forbidden).not.toContainText('order:view');
       await expect(forbidden).toContainText('corr-403');
       await expect(page.getByTestId('role-dashboard-ready')).toHaveCount(0);
       await expect(page.getByText(SERVER_TEXT)).toHaveCount(0);

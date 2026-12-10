@@ -14,27 +14,16 @@ import { formatVnd } from '@/features/orders/source-order/form-model';
 import { CARRIER_LABEL, STATUS_LABEL } from '@/features/tracking/labels';
 import { formatVietnamTime } from '@/features/tracking/timestamp';
 import { ShipmentFilterForm } from './ShipmentFilterForm';
-import {
-  NO_FILTERS,
-  hasFilters,
-  shortId,
-  type ShipmentListError,
-  type WarehouseOption,
-} from './api';
+import { NO_FILTERS, hasFilters, type ShipmentListError, type WarehouseOption } from './api';
 import { useShipmentList } from './useShipmentList';
 
 const BUTTON = 'inline-flex h-10 items-center gap-2 rounded-md px-4';
-const CELL = 'px-3 py-2';
+const CELL = 'min-w-0 lg:px-3 lg:py-2';
+const MOBILE_LABEL = 'block text-meta text-(--text-muted) lg:hidden';
 
 function warehouseLabel(id: string | null, warehouses: WarehouseOption[] | null) {
-  if (id === null) return <span className="text-(--text-muted)">—</span>;
-  const known = warehouses?.find((option) => option.id === id.toLowerCase());
-  if (known) return known.name;
-  return (
-    <span className="font-mono text-xs" title={id}>
-      {shortId(id)}
-    </span>
-  );
+  if (id === null) return 'Chưa gán kho';
+  return warehouses?.find((option) => option.id === id.toLowerCase())?.name ?? 'Chưa rõ tên kho';
 }
 
 function Row({
@@ -50,10 +39,15 @@ function Row({
   selected: boolean;
   onToggle: (id: string) => void;
 }) {
+  const warehouse = warehouseLabel(item.warehouse_id, warehouses);
   return (
-    <tr data-testid={`shipment-row-${item.id}`} className="border-t border-(--border-subtle)">
+    <tr
+      role="row"
+      data-testid={`shipment-row-${item.id}`}
+      className="grid grid-cols-2 items-start gap-3 border-t border-(--border-subtle) p-3 lg:table-row"
+    >
       {selectable && (
-        <td className={CELL}>
+        <td role="cell" className={`${CELL} col-span-2`}>
           <input
             type="checkbox"
             className="h-4 w-4"
@@ -63,33 +57,77 @@ function Row({
           />
         </td>
       )}
-      <td className={`${CELL} whitespace-nowrap`}>
+      <td role="cell" className={CELL}>
+        <span aria-hidden="true" className={MOBILE_LABEL}>
+          Mã vận đơn
+        </span>
         <Link
           href={`/tracking/${encodeURIComponent(item.tracking_code)}`}
-          className="font-mono text-(--primary) underline-offset-2 hover:underline"
+          title={item.tracking_code}
+          className="block truncate font-mono text-(--primary) underline-offset-2 hover:underline"
         >
           {item.tracking_code}
         </Link>
       </td>
-      <td className={`${CELL} whitespace-nowrap`}>{CARRIER_LABEL[item.carrier_code]}</td>
-      <td className={`${CELL} whitespace-nowrap`}>
+      <td role="cell" className={CELL}>
+        <span aria-hidden="true" className={MOBILE_LABEL}>
+          Hãng
+        </span>
+        <span className="block truncate" title={CARRIER_LABEL[item.carrier_code]}>
+          {CARRIER_LABEL[item.carrier_code]}
+        </span>
+      </td>
+      <td role="cell" className={CELL}>
         <StatusBadge
           status={item.status}
           tone={shipmentStatusTone(item.status)}
           label={STATUS_LABEL[item.status]}
         />
       </td>
-      <td className={`${CELL} font-mono text-xs break-all`}>
-        {item.order_code || <span className="text-(--text-muted)">—</span>}
+      <td role="cell" className={CELL}>
+        <span aria-hidden="true" className={MOBILE_LABEL}>
+          Mã đơn
+        </span>
+        <span className="block truncate font-mono text-xs" title={item.order_code || undefined}>
+          {item.order_code || '—'}
+        </span>
       </td>
-      <td className={CELL}>{item.recipient_name}</td>
-      <td className={`${CELL} whitespace-nowrap text-right tabular-nums`}>
-        {formatVnd(item.cod_amount)}
+      <td role="cell" className={CELL}>
+        <span aria-hidden="true" className={MOBILE_LABEL}>
+          Người nhận
+        </span>
+        <span className="block truncate" title={item.recipient_name}>
+          {item.recipient_name}
+        </span>
       </td>
-      <td className={`${CELL} whitespace-nowrap tabular-nums`}>
-        <time dateTime={item.created_at}>{formatVietnamTime(item.created_at)}</time>
+      <td role="cell" className={`${CELL} text-right tabular-nums`}>
+        <span aria-hidden="true" className={MOBILE_LABEL}>
+          COD
+        </span>
+        <span className="block truncate" title={formatVnd(item.cod_amount)}>
+          {formatVnd(item.cod_amount)}
+        </span>
       </td>
-      <td className={CELL}>{warehouseLabel(item.warehouse_id, warehouses)}</td>
+      <td role="cell" className={`${CELL} tabular-nums`}>
+        <span aria-hidden="true" className={MOBILE_LABEL}>
+          Ngày tạo
+        </span>
+        <time
+          className="block truncate"
+          title={formatVietnamTime(item.created_at)}
+          dateTime={item.created_at}
+        >
+          {formatVietnamTime(item.created_at)}
+        </time>
+      </td>
+      <td role="cell" className={CELL}>
+        <span aria-hidden="true" className={MOBILE_LABEL}>
+          Kho
+        </span>
+        <span className="block truncate" title={warehouse}>
+          {warehouse}
+        </span>
+      </td>
     </tr>
   );
 }
@@ -97,33 +135,31 @@ function Row({
 function Locked({ error, onSignIn }: { error: ShipmentListError; onSignIn: () => void }) {
   const session = error.kind === 'session';
   return (
-    <section
-      role="alert"
-      data-testid={`shipment-list-${error.kind}`}
-      className="modern-card space-y-2 p-5"
-    >
-      <h2 className="flex items-center gap-2 font-semibold">
-        <Lock aria-hidden="true" className="h-4 w-4 text-(--status-warn-text)" />
-        {session
-          ? 'Phiên đăng nhập không còn hiệu lực'
-          : 'Bạn không có quyền xem danh sách vận đơn'}
-      </h2>
-      <p className="text-sm text-(--text-secondary)">
-        {session
+    <EmptyState
+      kind="error"
+      icon={Lock}
+      testId={`shipment-list-${error.kind}`}
+      title={
+        session ? 'Phiên đăng nhập không còn hiệu lực' : 'Bạn không có quyền xem danh sách vận đơn'
+      }
+      description={
+        session
           ? 'Danh sách đã được ẩn. Hãy đăng nhập lại để xem tiếp.'
-          : 'Cần quyền theo dõi vận đơn (shipment:track_exceptions). Danh sách đã được ẩn; liên hệ chủ shop nếu bạn cần quyền này.'}
-      </p>
-      <CorrelationId value={error.correlationId} />
-      {session ? (
-        <Link href="/" className={`btn-primary ${BUTTON}`} onClick={onSignIn}>
-          Đăng nhập lại
-        </Link>
-      ) : (
-        <Link href="/" className={`btn-secondary ${BUTTON}`}>
-          Về tổng quan
-        </Link>
-      )}
-    </section>
+          : 'Danh sách đã được ẩn. Liên hệ chủ cửa hàng để được cấp quyền theo dõi vận đơn.'
+      }
+      details={error.correlationId}
+      action={
+        session ? (
+          <Link href="/" className={`btn-primary ${BUTTON}`} onClick={onSignIn}>
+            Đăng nhập lại
+          </Link>
+        ) : (
+          <Link href="/" className={`btn-secondary ${BUTTON}`}>
+            Về tổng quan
+          </Link>
+        )
+      }
+    />
   );
 }
 
@@ -161,7 +197,7 @@ export function ShipmentListScreen({ token, onSignIn }: ShipmentListScreenProps)
       <div role="alert" data-testid="shipment-list-invalid-filter" className="space-y-1 text-sm">
         <p className="font-semibold">Bộ lọc không được chấp nhận</p>
         <p className="text-(--text-secondary)">Sửa giá trị lọc rồi lọc lại, hoặc xóa bộ lọc.</p>
-        <CorrelationId value={view.error.correlationId} />
+        <CorrelationId disclosure value={view.error.correlationId} />
       </div>
     );
   } else if (view.error) {
@@ -175,7 +211,7 @@ export function ShipmentListScreen({ token, onSignIn }: ShipmentListScreenProps)
           Máy chủ chưa trả lời được hoặc trả về dữ liệu không đúng định dạng. Danh sách chỉ đọc nên
           không có dữ liệu nào bị thay đổi.
         </p>
-        <CorrelationId value={view.error.correlationId} />
+        <CorrelationId disclosure value={view.error.correlationId} />
         <button
           type="button"
           data-testid="shipment-list-retry"
@@ -218,7 +254,7 @@ export function ShipmentListScreen({ token, onSignIn }: ShipmentListScreenProps)
           </button>
         }
       >
-        <CorrelationId value={view.correlationId} />
+        <CorrelationId disclosure value={view.correlationId} />
       </EmptyState>
     ) : (
       <EmptyState
@@ -228,7 +264,7 @@ export function ShipmentListScreen({ token, onSignIn }: ShipmentListScreenProps)
         description="Vận đơn tạo từ đơn hàng trong phạm vi bạn được xem sẽ hiện ở đây, mới nhất trước."
         variant="plain"
       >
-        <CorrelationId value={view.correlationId} />
+        <CorrelationId disclosure value={view.correlationId} />
       </EmptyState>
     );
   } else {
@@ -245,18 +281,26 @@ export function ShipmentListScreen({ token, onSignIn }: ShipmentListScreenProps)
     body = (
       <>
         <div className="overflow-x-auto" data-testid="shipment-list-scroll">
-          <table data-testid="shipment-list-table" className="w-full min-w-4xl text-left text-sm">
+          <table
+            role="table"
+            data-testid="shipment-list-table"
+            className="block w-full text-left text-sm lg:table lg:min-w-4xl"
+          >
             <caption className="sr-only">Vận đơn của cửa hàng, mới nhất trước</caption>
-            <thead className="text-xs text-(--text-secondary)">
-              <tr>
+            <thead
+              role="rowgroup"
+              className="sr-only text-xs text-(--text-secondary) lg:not-sr-only lg:table-header-group"
+            >
+              <tr role="row">
                 {canPrint && (
-                  <th scope="col" className={`${CELL} font-medium`}>
+                  <th role="columnheader" scope="col" className={`${CELL} font-medium`}>
                     <span className="sr-only">Chọn để in nhãn</span>
                   </th>
                 )}
                 {columns.map((column) => (
                   <th
                     key={column}
+                    role="columnheader"
                     scope="col"
                     className={`${CELL} font-medium ${column === 'COD' ? 'text-right' : ''}`}
                   >
@@ -265,7 +309,7 @@ export function ShipmentListScreen({ token, onSignIn }: ShipmentListScreenProps)
                 ))}
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup" className="block lg:table-row-group">
               {view.items.map((item) => (
                 <Row
                   key={item.id}
@@ -282,7 +326,7 @@ export function ShipmentListScreen({ token, onSignIn }: ShipmentListScreenProps)
         {view.moreError && (
           <div role="alert" data-testid="shipment-list-more-error" className="space-y-1 text-sm">
             <p>Không tải thêm được vận đơn. Các vận đơn đã hiển thị vẫn giữ nguyên.</p>
-            <CorrelationId value={view.moreError.correlationId} />
+            <CorrelationId disclosure value={view.moreError.correlationId} />
           </div>
         )}
         {view.nextCursor && (
@@ -299,7 +343,7 @@ export function ShipmentListScreen({ token, onSignIn }: ShipmentListScreenProps)
         <p data-testid="shipment-list-count" className="text-xs text-(--text-secondary)">
           Đang hiển thị {view.items.length} vận đơn{view.nextCursor ? ', còn vận đơn cũ hơn' : ''}.
         </p>
-        <CorrelationId value={view.correlationId} />
+        <CorrelationId disclosure value={view.correlationId} />
       </>
     );
   }

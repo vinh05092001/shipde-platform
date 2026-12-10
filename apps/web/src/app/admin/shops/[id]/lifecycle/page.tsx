@@ -3,13 +3,14 @@
 import { use, useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { motion, useReducedMotion } from 'framer-motion';
-import { ArrowLeft, Loader2, RefreshCw } from 'lucide-react';
+import { ArrowLeft, Power, Loader2, RefreshCw } from 'lucide-react';
 import type {
   ShopLifecycleCommand,
   ShopLifecycleReason,
   ShopLifecycleRecord,
   ShopLifecycleState,
 } from '@shipde/contracts';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { EASE_OUT, MOTION } from '@/components/ui/motion';
 import { useAuth } from '@/context/AuthContext';
@@ -230,27 +231,32 @@ function Panel({ id, token, logout }: { id: string; token: string; logout: () =>
     typedOk;
 
   return (
-    <main className="mx-auto max-w-3xl space-y-5 p-4 sm:p-8">
-      <Link
-        href="/admin/shops"
-        className="inline-flex items-center gap-2 text-sm text-(--text-secondary) hover:text-(--text-primary)"
-      >
-        <ArrowLeft aria-hidden="true" size={16} />
-        Cửa hàng
-      </Link>
-      <header className="flex items-center justify-between gap-2">
-        <h1 className="text-2xl font-bold">Trạng thái hoạt động</h1>
-        <button
-          type="button"
-          title="Tải lại trạng thái"
-          aria-label="Tải lại trạng thái"
-          disabled={pending || locked}
-          onClick={() => start()}
-          className="btn-secondary inline-flex h-10 w-10 items-center justify-center rounded-lg p-0 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          <RefreshCw aria-hidden="true" size={16} />
-        </button>
-      </header>
+    <main className="console-page console-stack bg-(--bg-app) md:px-6!">
+      <PageHeader
+        title="Trạng thái hoạt động"
+        icon={Power}
+        secondaryActions={
+          <Link
+            href="/admin/shops"
+            className="inline-flex items-center gap-2 text-sm text-(--text-secondary) hover:text-(--text-primary)"
+          >
+            <ArrowLeft aria-hidden="true" size={16} />
+            Cửa hàng
+          </Link>
+        }
+        meta={
+          <button
+            type="button"
+            title="Tải lại trạng thái"
+            aria-label="Tải lại trạng thái"
+            disabled={pending || locked}
+            onClick={() => start()}
+            className="btn-secondary inline-flex h-10 w-10 items-center justify-center rounded-lg p-0 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <RefreshCw aria-hidden="true" size={16} />
+          </button>
+        }
+      />
 
       <section
         aria-busy={pending}
