@@ -399,7 +399,7 @@ for (const width of [1440, 390]) {
     await expect(
       (width === 390 ? sheet : sidebar).getByRole('link', { name: importsLabel, exact: true })
     ).toHaveAttribute('aria-current', 'page');
-    const scope = width === 390 ? 'dialog[open]' : '.shell-sidebar';
+    const scope = width === 390 ? 'dialog[open], [role="dialog"]' : '.shell-sidebar';
     expect((await new AxeBuilder({ page }).include(scope).analyze()).violations).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     await screenshot(page, info, `viewport-${width}`);
@@ -486,7 +486,7 @@ for (const width of [1440, 390]) {
         exact: true,
       })
     ).toHaveAttribute('aria-current', 'page');
-    const scope = width === 390 ? 'dialog[open]' : '.shell-sidebar';
+    const scope = width === 390 ? 'dialog[open], [role="dialog"]' : '.shell-sidebar';
     expect((await new AxeBuilder({ page }).include(scope).analyze()).violations).toEqual([]);
     if (width === 390) {
       await page.keyboard.press('Escape');
@@ -555,14 +555,14 @@ test('desktop navigation, palette keyboard controls, focus return and persisted 
   await page.reload();
   await expect(trigger).toHaveAttribute('aria-expanded', 'false');
   await screenshot(page, info, 'desktop-collapsed');
+  // Count before opening: the modal palette hides the page (aria-hidden) while it is open.
+  const navLinks = await nav.getByRole('link').count();
   await trigger.focus();
   await page.keyboard.press('Control+k');
   const palette = page.getByRole('dialog', { name: 'Chuyển đến trang', exact: true });
   await expect(page.getByLabel('Tìm trang', { exact: true })).toBeFocused();
   // The palette exposes exactly the same permitted destinations as the sidebar.
-  await expect(palette.locator('.shell-command-target')).toHaveCount(
-    await nav.getByRole('link').count()
-  );
+  await expect(palette.locator('.shell-command-target')).toHaveCount(navLinks);
   await page.getByLabel('Tìm trang', { exact: true }).fill('don');
   await expect(palette.getByRole('button', { name: /Tạo đơn thủ công/ })).toBeVisible();
   await page.getByLabel('Tìm trang', { exact: true }).fill('zzzz');

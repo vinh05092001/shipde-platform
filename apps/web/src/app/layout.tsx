@@ -2,9 +2,10 @@ import type { Metadata } from 'next';
 import { Be_Vietnam_Pro, JetBrains_Mono } from 'next/font/google';
 import './globals.css';
 import { Suspense } from 'react';
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { NuqsAdapter } from 'nuqs/adapters/next/app';
 import { AppShell, ShellSkeleton } from '@/components/shell/AppShell';
+import { StyleNonce } from '@/components/StyleNonce';
 
 export const metadata: Metadata = {
   title: 'Ship Dễ — Nền Tảng Điều Hành & Kiểm Soát Vận Chuyển',
@@ -34,9 +35,13 @@ export default async function RootLayout({
   children: React.ReactNode;
 }>) {
   const defaultOpen = (await cookies()).get('sidebar_state')?.value !== 'false';
+  // proxy.ts puts the per-request policy on the request; its style nonce lets the Radix scroll
+  // lock inject its <style> under the production CSP.
+  const nonce = /'nonce-([^']+)'/.exec((await headers()).get('content-security-policy') ?? '')?.[1];
   return (
     <html lang="vi" className={`${sans.variable} ${mono.variable}`}>
       <body className="antialiased">
+        <StyleNonce nonce={nonce} />
         <NuqsAdapter>
           <AuthProvider>
             <Suspense fallback={<ShellSkeleton />}>

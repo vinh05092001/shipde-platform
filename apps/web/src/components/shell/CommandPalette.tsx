@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Sheet } from '../ui/sheet';
 import type { NavTarget } from './navigation';
@@ -75,10 +75,6 @@ export function CommandPalette({
 }) {
   const [query, setQuery] = useState('');
   const router = useRouter();
-  useEffect(() => {
-    // Sheet opens after mount; place focus in its labelled search field.
-    document.getElementById('shell-command-query')?.focus();
-  }, []);
   return (
     <Sheet
       open
@@ -97,12 +93,14 @@ export function CommandPalette({
           className="modern-input"
           type="search"
           placeholder="Tìm trang…"
+          // The dialog content mounts in a portal; focus the search field as it appears.
+          autoFocus
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === 'ArrowDown' || event.key === 'Enter') {
               const first = event.currentTarget
-                .closest('dialog')
+                .closest('[role="dialog"]')
                 ?.querySelector<HTMLButtonElement>('.shell-command-target');
               if (first) {
                 event.preventDefault();

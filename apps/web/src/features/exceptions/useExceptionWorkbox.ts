@@ -5,6 +5,9 @@ import type { Access } from './access-check';
 import type { WorkboxError, WorkboxFilters, WorkboxPage } from './exceptions-api';
 import { readWorkboxQuery, writeWorkboxSearch } from './filter-query';
 import type { Lookup } from './session-end';
+import { type WorkboxSummary, sendSummary } from './summary-api';
+import { type Assignee, fetchAssignees } from './people-api';
+import { type WarehouseOption, fetchWarehouseOptions } from '@/features/shipment-list/api';
 import { type DenialHandlers, type Locked, checkAccess, nextLock, sendList } from './status-line';
 
 export const NO_FILTERS: WorkboxFilters = { type: '', status: '' };
@@ -39,6 +42,12 @@ export function useExceptionWorkbox(
   const [historyRevision, setHistoryRevision] = useState(0);
   const [result, setResult] = useState<Result | null>(null);
   const [locked, setLocked] = useState<Locked | null>(null);
+  const [summary, setSummary] = useState<{
+    filters: WorkboxFilters;
+    data: WorkboxSummary | null;
+  } | null>(null);
+  const [warehouses, setWarehouses] = useState<WarehouseOption[] | null>(null);
+  const [assignees, setAssignees] = useState<Assignee[] | null>(null);
   const sessionInvalid = useRef(onSessionInvalid);
   useEffect(() => {
     sessionInvalid.current = onSessionInvalid;
@@ -90,6 +99,35 @@ export function useExceptionWorkbox(
     return () => stale.abort();
   }, [token, access, query, handlers]);
 
+  // D22: the cards and tab counts follow the applied filters, not the page; a retry asks again.
+  useEffect(() => {
+    if (access !== 'allowed' || lockedRef.current) return;
+    let stale = false;
+    const filters = query.filters;
+    sendSummary(token, filters, handlers).then((data) => {
+      if (!stale) setSummary({ filters, data });
+    });
+    return () => {
+      stale = true;
+    };
+  }, [token, access, query, handlers]);
+
+  // Optional names for the warehouse filter; without them the screen takes a warehouse id.
+  useEffect(() => {
+    if (access !== 'allowed') return;
+    // Read to the end, never cancelled (a short list); a stale answer is dropped.
+    let stale = false;
+    void fetchWarehouseOptions(token).then((options) => {
+      if (!stale) setWarehouses(options);
+    });
+    void fetchAssignees(token).then((people) => {
+      if (!stale) setAssignees(people);
+    });
+    return () => {
+      stale = true;
+    };
+  }, [token, access]);
+
   const current = result?.query === query ? result : null;
   const navigate = useCallback((next: Query) => {
     const { pathname, search, hash } = window.location;
@@ -118,6 +156,11 @@ export function useExceptionWorkbox(
     setFilters,
     setPage,
     retry,
+    /** Counts for the applied filters; `undefined` while loading, `null` when unavailable. */
+    summary: summary?.filters === query.filters ? summary.data : undefined,
+    warehouses,
+    /** D27: the shop's possible owners, or null when the list could not be read. */
+    assignees,
     loading: access === null || (access === 'allowed' && current === null),
     data: current?.page ?? null,
     error: current?.error ?? null,
