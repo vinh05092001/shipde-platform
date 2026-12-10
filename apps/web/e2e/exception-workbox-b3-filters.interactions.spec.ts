@@ -59,9 +59,9 @@ test('without the warehouse list, typed warehouse and owner ids are checked, low
   await expect(row).toContainText('Nhân viên khác');
   await expect(row).not.toContainText(OTHER_OPERATOR_ID);
   await expect(row.getByTitle(`Mã người xử lý: ${OTHER_OPERATOR_ID}`)).toBeVisible();
-  await expect(page.getByTestId('exception-filter-chip-warehouse_id')).toHaveText(
-    'Mã kho: abcdef01'
-  );
+  const warehouseChip = page.getByTestId('exception-filter-chip-warehouse_id');
+  await expect(warehouseChip).toHaveText('Mã kho: Kho đã chọn');
+  await expect(warehouseChip).not.toContainText(WH_ID.slice(0, 8));
   await expect(page.getByTestId('exception-filter-chip-owner')).toHaveText(
     'Người xử lý: Nhân viên khác'
   );

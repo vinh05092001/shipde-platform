@@ -175,7 +175,9 @@ test('AC-DASH-01-10 & AC-DASH-01-11: loading, forbidden, expired, busy and unava
     />
   );
   assert.match(forbiddenHtml, /data-testid="state-forbidden"/);
-  assert.match(forbiddenHtml, /order:view/);
+  assert.doesNotMatch(forbiddenHtml, /order:view/);
+  assert.match(forbiddenHtml, /Liên hệ chủ cửa hàng để được cấp quyền xem tổng quan/);
+  assert.match(forbiddenHtml, /<details/);
   assert.match(forbiddenHtml, /corr-403/);
 
   const expiredHtml = renderToStaticMarkup(

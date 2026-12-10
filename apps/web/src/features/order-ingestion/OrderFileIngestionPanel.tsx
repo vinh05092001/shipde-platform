@@ -23,6 +23,28 @@ import {
   TONE_CLASS,
 } from './labels';
 
+const FILE_FIELD_LABEL: ReadonlyMap<string, string> = new Map([
+  ['raw_import_id', 'Mã tệp nguồn'],
+  ['source_system', 'Nguồn đơn'],
+  ['orders', 'Danh sách dòng đơn'],
+  ['source_row', 'Số dòng trong tệp nguồn'],
+  ['external_order_id', 'Mã đơn nguồn'],
+  ['order', 'Thông tin đơn'],
+]);
+
+const FILE_ISSUE_LABEL: ReadonlyMap<string, string> = new Map([
+  ['CONFLICT', 'Thông tin bị trùng'],
+  ['INVALID_FORMAT', 'Không đúng định dạng'],
+  ['REQUIRED', 'Chưa nhập thông tin bắt buộc'],
+]);
+
+function fileIssueText(field: string, code: string): string {
+  const leaf = field.replace(/^orders\[\d+\]\./, '');
+  const label = FILE_FIELD_LABEL.get(leaf) ?? 'Thông tin đơn';
+  const issue = FILE_ISSUE_LABEL.get(code) ?? 'Vui lòng kiểm tra lại';
+  return `${label}: ${issue}`;
+}
+
 /**
  * FEAT-SRC-02 Slice B5: ingest order rows from a stored SOURCE_ORDER raw file
  * over POST /api/v1/orders/ingestions/files (D11–D15), preserving file/row lineage.
@@ -141,8 +163,7 @@ export function OrderFileIngestionPanel({
         <div>
           <h2 className="text-lg font-semibold">Nhận đơn từ tệp nguồn đã lưu</h2>
           <p className="text-xs text-(--text-secondary)">
-            Gắn nguồn gốc mỗi đơn với tệp <code>SOURCE_ORDER</code> và số dòng dữ liệu (
-            <code>source_row</code>) trong tệp.
+            Gắn mỗi đơn với tệp nguồn đã lưu và số dòng tương ứng trong tệp.
           </p>
         </div>
 
@@ -167,14 +188,14 @@ export function OrderFileIngestionPanel({
 
           <div className="space-y-1">
             <label htmlFor="file-ingest-raw-id" className="block text-sm font-medium">
-              Mã tệp nguồn (raw_import_id)
+              Mã tệp nguồn
             </label>
             <input
               id="file-ingest-raw-id"
               type="text"
               value={rawImportId}
               onChange={(e) => setRawImportId(e.target.value)}
-              placeholder="UUID của tệp SOURCE_ORDER đã lưu"
+              placeholder="Nhập mã của tệp nguồn đã lưu"
               className="w-full rounded border border-(--border-subtle) bg-transparent px-3 py-2 font-mono text-sm"
             />
           </div>
@@ -182,14 +203,14 @@ export function OrderFileIngestionPanel({
 
         <div className="space-y-1">
           <label htmlFor="file-ingest-json" className="block text-sm font-medium">
-            Danh sách dòng đơn từ tệp (JSON 1–100 dòng có source_row)
+            Danh sách dòng đơn từ tệp
           </label>
           <textarea
             id="file-ingest-json"
             rows={6}
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder='[{"source_row": 1, "external_order_id": "SP-1", "order": {...}}]'
+            placeholder="Dán dữ liệu JSON có từ 1 đến 100 dòng đơn kèm số dòng trong tệp"
             className="w-full rounded border border-(--border-subtle) bg-transparent p-3 font-mono text-xs"
           />
         </div>
@@ -227,9 +248,7 @@ export function OrderFileIngestionPanel({
           {failure.fields.length > 0 && (
             <ul className="list-disc pl-5 text-xs">
               {failure.fields.map((f) => (
-                <li key={`${f.field}:${f.code}`}>
-                  <code>{f.field}</code>: {f.code}
-                </li>
+                <li key={`${f.field}:${f.code}`}>{fileIssueText(f.field, f.code)}</li>
               ))}
             </ul>
           )}
@@ -259,13 +278,19 @@ export function OrderFileIngestionPanel({
           <dl className="grid gap-2 text-xs sm:grid-cols-2">
             <div>
               <dt className="text-(--text-secondary)">Mã lô</dt>
-              <dd className="font-mono break-all" data-testid="file-ingest-batch-id">
+              <dd
+                className="font-mono break-all text-(--text-secondary)"
+                data-testid="file-ingest-batch-id"
+              >
                 {outcome.result.batch_id}
               </dd>
             </div>
             <div>
               <dt className="text-(--text-secondary)">Mã tệp nguồn</dt>
-              <dd className="font-mono break-all" data-testid="file-ingest-raw-import-id">
+              <dd
+                className="font-mono break-all text-(--text-secondary)"
+                data-testid="file-ingest-raw-import-id"
+              >
                 {outcome.result.raw_import_id}
               </dd>
             </div>
@@ -335,9 +360,6 @@ function FileRow({
       <td className="py-2">
         {row.order_id && (
           <div className="space-y-1">
-            <p className="text-xs">
-              Mã đơn Ship Dễ: <code className="font-mono break-all">{row.order_id}</code>
-            </p>
             <button
               type="button"
               className="btn-secondary text-xs"
@@ -353,14 +375,12 @@ function FileRow({
         {row.error && (
           <div className="space-y-1">
             <p>
-              {ROW_CODE_LABEL[row.error.code] ?? row.error.code} ({row.error.status})
+              {ROW_CODE_LABEL[row.error.code] ?? 'Không thể nhận dòng đơn này'} ({row.error.status})
             </p>
             {row.error.fields.length > 0 && (
               <ul className="list-disc pl-5 text-xs">
                 {row.error.fields.map((f) => (
-                  <li key={`${f.field}:${f.code}`}>
-                    <code>{f.field}</code>: {f.code}
-                  </li>
+                  <li key={`${f.field}:${f.code}`}>{fileIssueText(f.field, f.code)}</li>
                 ))}
               </ul>
             )}

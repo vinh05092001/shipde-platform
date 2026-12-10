@@ -3,7 +3,7 @@
 import { use, useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { motion, useReducedMotion } from 'framer-motion';
-import { ArrowLeft, Loader2, Lock, LockOpen, RefreshCw } from 'lucide-react';
+import { ArrowLeft, KeyRound, Loader2, Lock, LockOpen, RefreshCw } from 'lucide-react';
 import type {
   ShopCapabilityCommand,
   ShopCapabilityId,
@@ -15,6 +15,7 @@ import type {
   ShopLimitsResponse,
   ShopLimitValues,
 } from '@shipde/contracts';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { Button } from '@/components/ui/button';
 import {
@@ -469,34 +470,39 @@ function Control({ id, token, logout }: { id: string; token: string; logout: () 
   const ready = catalog && limits;
 
   return (
-    <main className="mx-auto max-w-3xl space-y-5 p-4 sm:p-8">
-      <Link
-        href="/admin/shops"
-        className="inline-flex items-center gap-2 text-sm text-(--text-secondary) hover:text-(--text-primary)"
-      >
-        <ArrowLeft aria-hidden="true" size={16} />
-        Cửa hàng
-      </Link>
-      <header className="flex items-center justify-between gap-2">
-        <h1 className="text-2xl font-bold">Quyền dùng</h1>
-        <div className="flex items-center gap-2 text-sm text-(--text-secondary)">
-          {updated && (
-            <time dateTime={updated.toISOString()} className="tabular-nums">
-              {updated.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
-            </time>
-          )}
-          <button
-            type="button"
-            title="Tải lại quyền"
-            aria-label="Tải lại quyền"
-            disabled={pending || locked}
-            onClick={reload}
-            className="btn-secondary inline-flex h-10 w-10 items-center justify-center rounded-lg p-0 disabled:cursor-not-allowed disabled:opacity-50"
+    <main className="console-page console-stack bg-(--bg-app) md:px-6!">
+      <PageHeader
+        title="Quyền dùng"
+        icon={KeyRound}
+        secondaryActions={
+          <Link
+            href="/admin/shops"
+            className="inline-flex items-center gap-2 text-sm text-(--text-secondary) hover:text-(--text-primary)"
           >
-            <RefreshCw aria-hidden="true" size={16} />
-          </button>
-        </div>
-      </header>
+            <ArrowLeft aria-hidden="true" size={16} />
+            Cửa hàng
+          </Link>
+        }
+        meta={
+          <div className="flex items-center gap-2 text-sm text-(--text-secondary)">
+            {updated && (
+              <time dateTime={updated.toISOString()} className="tabular-nums">
+                {updated.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
+              </time>
+            )}
+            <button
+              type="button"
+              title="Tải lại quyền"
+              aria-label="Tải lại quyền"
+              disabled={pending || locked}
+              onClick={reload}
+              className="btn-secondary inline-flex h-10 w-10 items-center justify-center rounded-lg p-0 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <RefreshCw aria-hidden="true" size={16} />
+            </button>
+          </div>
+        }
+      />
       {notice && notice.kind !== 'limits' && (
         <motion.div
           key={notice.text}

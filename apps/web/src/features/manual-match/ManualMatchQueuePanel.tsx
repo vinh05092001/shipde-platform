@@ -24,6 +24,18 @@ import { tabsTriggerVariants } from '@/components/ui/tabs';
 
 const SEGMENT_TAB = tabsTriggerVariants({ variant: 'segmented' });
 
+const AUTO_MATCH_STATUS_LABEL = {
+  MATCHED: 'Đã khớp',
+  NO_MATCH: 'Không tìm thấy vận đơn phù hợp',
+  AMBIGUOUS: 'Có nhiều vận đơn phù hợp',
+} as const;
+
+const AUTO_MATCH_REASON_LABEL = {
+  NO_CANDIDATE: 'Không có vận đơn phù hợp',
+  NO_SOURCE_ORDER_ID: 'Thiếu mã đơn nguồn',
+  AMBIGUOUS_CANDIDATES: 'Cần xác định vận đơn phù hợp',
+} as const;
+
 const FORBIDDEN_LINKS = [
   { href: '/reconciliation/carrier-statements', label: 'Về bảng kê hãng vận chuyển' },
   { href: '/dashboard', label: 'Về trang tổng quan' },
@@ -268,7 +280,7 @@ function ManualMatchQueueContent({
             data-state={queueState === 'OPEN' ? 'active' : 'inactive'}
             className={SEGMENT_TAB}
           >
-            Chờ khớp (OPEN)
+            Chờ khớp
           </button>
           <button
             ref={linkedTabRef}
@@ -290,7 +302,7 @@ function ManualMatchQueueContent({
             data-state={queueState === 'LINKED' ? 'active' : 'inactive'}
             className={SEGMENT_TAB}
           >
-            Đã khớp thủ công (LINKED)
+            Đã khớp thủ công
           </button>
         </div>
       </div>
@@ -345,12 +357,11 @@ function ManualMatchQueueContent({
             <div>
               <h2 className="text-base font-semibold text-slate-900">
                 {view.page.state === 'OPEN'
-                  ? 'Các dòng cần khớp thủ công (OPEN)'
-                  : 'Các dòng đã liên kết thủ công (LINKED)'}
+                  ? 'Các dòng cần khớp thủ công'
+                  : 'Các dòng đã liên kết thủ công'}
               </h2>
               <p className="mt-0.5 text-xs text-slate-600">
-                Import: <span className="font-mono">{view.page.import_id}</span> · Hiển thị{' '}
-                {view.page.items.length} dòng
+                Hiển thị {view.page.items.length} dòng trong bản nhập
               </p>
             </div>
             <CorrelationId value={view.correlationId} />
@@ -375,21 +386,23 @@ function ManualMatchQueueContent({
                             Dòng #{item.row_number}
                           </span>
                           <span className="rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-800">
-                            {item.status}
+                            {item.status === 'VALID' ? 'Hợp lệ' : 'Có cảnh báo'}
                           </span>
                           <span className="font-semibold text-slate-900">
                             {item.waybill ?? 'Không có mã vận đơn'}
                           </span>
                         </div>
                         <p className="text-xs text-slate-600">
-                          Mã đơn nguồn: {item.source_order_id ?? '—'} · Batch:{' '}
-                          {item.batch_ref ?? '—'} · Ngày báo cáo: {item.reported_on ?? '—'}
+                          Mã đơn nguồn: {item.source_order_id ?? '—'} · Lô: {item.batch_ref ?? '—'}{' '}
+                          · Ngày báo cáo: {item.reported_on ?? '—'}
                         </p>
                         {item.auto_match ? (
                           <p className="text-xs text-slate-600">
                             Khớp tự động:{' '}
-                            <span className="font-mono">{item.auto_match.status}</span>
-                            {item.auto_match.reason ? ` (${item.auto_match.reason})` : ''}
+                            <span>{AUTO_MATCH_STATUS_LABEL[item.auto_match.status]}</span>
+                            {item.auto_match.reason
+                              ? ` (${AUTO_MATCH_REASON_LABEL[item.auto_match.reason]})`
+                              : ''}
                           </p>
                         ) : (
                           <p className="text-xs text-slate-500">Chưa chạy khớp tự động</p>
@@ -400,7 +413,7 @@ function ManualMatchQueueContent({
                               Vận đơn liên kết:{' '}
                               {item.active_match.shipment_in_scope &&
                               item.active_match.shipment_id ? (
-                                <span className="font-mono font-semibold text-slate-900">
+                                <span className="block font-mono text-xs text-(--text-secondary)">
                                   {item.active_match.shipment_id}
                                 </span>
                               ) : (
@@ -459,7 +472,7 @@ function ManualMatchQueueContent({
                             htmlFor={`link-shipment-${item.line_id}`}
                             className="block text-xs font-medium text-slate-700"
                           >
-                            Mã vận đơn cần liên kết (UUID)
+                            Mã vận đơn cần liên kết
                           </label>
                           <input
                             id={`link-shipment-${item.line_id}`}
@@ -568,7 +581,7 @@ export function ManualMatchQueuePanel({ importId }: { importId: string }) {
   return (
     <SessionScreen
       title="Hàng đợi khớp vận đơn thủ công"
-      intro="Xem các dòng bảng kê chưa khớp tự động (OPEN), gán hoặc hủy liên kết thủ công có lý do và lưu vết kiểm toán."
+      intro="Xem các dòng bảng kê chưa khớp tự động, gán hoặc hủy liên kết thủ công có lý do và lưu vết kiểm toán."
     >
       {(token, onSessionInvalid) => (
         <ManualMatchQueueContent

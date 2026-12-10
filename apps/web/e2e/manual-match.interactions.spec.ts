@@ -168,12 +168,12 @@ test('links an OPEN line, switches to LINKED tab, unlinks with reason, and passe
 
   await expect(page.getByText('GHN112233')).toBeVisible();
   await page.getByRole('button', { name: 'Liên kết vận đơn' }).click();
-  await page.getByLabel('Mã vận đơn cần liên kết (UUID)').fill(SHIPMENT_ID);
+  await page.getByLabel('Mã vận đơn cần liên kết', { exact: true }).fill(SHIPMENT_ID);
   await page.getByLabel('Lý do khớp thủ công (3–500 ký tự)').fill('HVC đổi mã vận đơn phụ');
   await page.getByRole('button', { name: 'Xác nhận liên kết' }).click();
   await expect(page.getByText(/Đã liên kết thủ công dòng bảng kê/)).toBeVisible();
 
-  await page.getByRole('tab', { name: 'Đã khớp thủ công (LINKED)' }).click();
+  await page.getByRole('tab', { name: 'Đã khớp thủ công', exact: true }).click();
   await expect(page.getByText(SHIPMENT_ID)).toBeVisible();
 
   await page.getByRole('button', { name: 'Hủy liên kết' }).click();
@@ -215,8 +215,8 @@ test('supports arrow, Home, and End keyboard navigation across queue mode tabs',
     { match: API_MATCH }
   );
 
-  const openTab = page.getByRole('tab', { name: 'Chờ khớp (OPEN)' });
-  const linkedTab = page.getByRole('tab', { name: 'Đã khớp thủ công (LINKED)' });
+  const openTab = page.getByRole('tab', { name: 'Chờ khớp', exact: true });
+  const linkedTab = page.getByRole('tab', { name: 'Đã khớp thủ công', exact: true });
 
   await expect(openTab).toHaveAttribute('aria-selected', 'true');
   await expect(openTab).toHaveAttribute('tabindex', '0');
@@ -259,7 +259,7 @@ test('supports arrow, Home, and End keyboard navigation across queue mode tabs',
   await expect(openTab).toBeFocused();
   await expect(openTab).toHaveAttribute('aria-selected', 'true');
   await expect(
-    page.getByRole('heading', { name: 'Các dòng cần khớp thủ công (OPEN)' })
+    page.getByRole('heading', { name: 'Các dòng cần khớp thủ công', exact: true })
   ).toBeVisible();
 
   expect(statesRequested).toContain('LINKED');
@@ -340,7 +340,7 @@ test('uses the active screen session token even if localStorage token changes in
   });
 
   await page.getByRole('button', { name: 'Liên kết vận đơn' }).click();
-  await page.getByLabel('Mã vận đơn cần liên kết (UUID)').fill(SHIPMENT_ID);
+  await page.getByLabel('Mã vận đơn cần liên kết', { exact: true }).fill(SHIPMENT_ID);
   await page.getByLabel('Lý do khớp thủ công (3–500 ký tự)').fill('Kiểm tra cô lập phiên');
   await page.getByRole('button', { name: 'Xác nhận liên kết' }).click();
 

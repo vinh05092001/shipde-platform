@@ -125,7 +125,12 @@ test('filters devices, confirms the selected session and preserves the current d
   await expect(dialog).toHaveCount(0);
   await expect(currentCard).toBeVisible();
   await page.getByRole('button', { name: 'Xóa lọc', exact: true }).click();
-  await expect(page.getByTestId('empty-remote-sessions')).toBeVisible();
+  const allClear = page.getByTestId('empty-remote-sessions');
+  await expect(allClear).toBeVisible();
+  await expect(allClear).toContainText('Không có phiên khác đang hoạt động');
+  await expect(page.getByRole('row').filter({ hasText: 'Chrome trên Windows' })).toContainText(
+    'Đã thu hồi'
+  );
   await expect(page.getByText('internal diagnostic')).toHaveCount(0);
   expect(writes).toEqual(['remote', 'others']);
   expect(
