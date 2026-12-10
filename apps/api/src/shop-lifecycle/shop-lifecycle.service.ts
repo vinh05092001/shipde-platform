@@ -5,7 +5,7 @@ import { sessionInvalid } from '../admin-jobs/admin-jobs.service';
 import { isUuid } from '../audit-log/audit-log-query';
 import { CanonicalApiException } from '../auth/auth.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { isUserActiveStatus } from '../rbac/rbac.service';
+import { isMfaAssuranceFresh, isUserActiveStatus } from '../rbac/rbac.service';
 import { inactivityThreshold } from '../session/session.service';
 import {
   SHOP_LIFECYCLE_REASONS,
@@ -36,8 +36,11 @@ const unavailable = () =>
     true
   );
 
-/** D2: an active, shopless PLATFORM_ADMIN on a live MFA session. */
-async function liveOperator(tx: Prisma.TransactionClient, actor: Live) {
+/**
+ * D2: an active, shopless PLATFORM_ADMIN on a live MFA session. L13: a change also needs MFA
+ * verified in the last 30 minutes, the FEAT-ADM-07 rule (403 MFA_FRESH_AUTH_REQUIRED).
+ */
+async function liveOperator(tx: Prisma.TransactionClient, actor: Live, write: boolean) {
   const now = new Date();
   const session = await tx.deviceSession.findFirst({
     where: {
@@ -72,6 +75,14 @@ async function liveOperator(tx: Prisma.TransactionClient, actor: Live) {
       'Cần xác thực hai yếu tố để xem hoặc đổi trạng thái cửa hàng',
       false,
       'Đăng nhập lại và xác thực hai yếu tố'
+    );
+  if (write && !isMfaAssuranceFresh(session.auth_assurance, session.mfa_verified_at))
+    throw new CanonicalApiException(
+      403,
+      'MFA_FRESH_AUTH_REQUIRED',
+      'Đổi trạng thái cửa hàng cần xác thực hai yếu tố trong 30 phút gần nhất',
+      false,
+      'Đăng nhập lại với xác thực hai yếu tố'
     );
 }
 
@@ -165,7 +176,8 @@ export class ShopLifecycleService {
     return this.db
       .$transaction(
         async (tx) => {
-          await liveOperator(tx, actor);
+          // L13: a stale MFA session is refused here, before the body is read or anything locked.
+          await liveOperator(tx, actor, Boolean(write));
           if (!isUuid(id)) throw missing();
           const command = write ? parseLifecycleCommand(write.raw) : undefined;
           if (command) {
@@ -173,7 +185,7 @@ export class ShopLifecycleService {
             await tx.$queryRaw`SELECT id FROM merchants WHERE id = ${id}::uuid FOR UPDATE`;
             await tx.$queryRaw`SELECT s.id FROM device_sessions s JOIN users u ON u.id = s.user_id
               WHERE s.id = ${actor.sessionId}::uuid AND u.id = ${actor.userId}::uuid FOR SHARE OF s, u`;
-            await liveOperator(tx, actor);
+            await liveOperator(tx, actor, true);
           }
           const shop = await tx.merchant.findUnique({
             where: { id },
