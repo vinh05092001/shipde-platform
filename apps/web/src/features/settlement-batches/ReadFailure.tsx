@@ -1,7 +1,10 @@
 'use client';
 
 import React from 'react';
-import { CorrelationId, ForbiddenPanel, SignInPanel } from '@/components/notifications/StatePanels';
+import Link from 'next/link';
+import { SignInPanel } from '@/components/notifications/StatePanels';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { SectionCard } from '@/components/ui/SectionCard';
 import type { BatchReadError } from './batch-api';
 import { FAILURE_TEXT } from './labels';
 
@@ -18,35 +21,43 @@ export function ReadFailure({
   onBack?: () => void;
 }) {
   if (failure.kind === 'session') return <SignInPanel />;
-  if (failure.kind === 'forbidden')
-    return (
-      <ForbiddenPanel
-        message={FAILURE_TEXT.forbidden}
-        correlationId={failure.correlationId}
-        links={[{ href: '/', label: 'Về trang chủ' }]}
-        onRetry={onRetry}
-      />
-    );
-  const notFound = failure.kind === 'not-found';
+  const forbidden = failure.kind === 'forbidden';
+  const goBack = failure.kind === 'not-found' && onBack;
   return (
-    <section
-      role="alert"
-      data-testid={`state-${failure.kind}`}
-      className="modern-card space-y-3 p-5"
-    >
-      <h2 className="font-semibold">{notFound ? 'Không tìm thấy' : title}</h2>
-      <p className="text-sm text-(--text-secondary)">{FAILURE_TEXT[failure.kind]}</p>
-      <CorrelationId value={failure.correlationId} />
-      {notFound && onBack ? (
-        <button type="button" className="btn-secondary" onClick={onBack}>
-          Chọn lại kỳ
-        </button>
-      ) : (
-        <button type="button" className="btn-secondary" onClick={onRetry}>
-          Thử lại
-        </button>
-      )}
-    </section>
+    <SectionCard>
+      <EmptyState
+        variant="plain"
+        kind={forbidden ? 'forbidden' : 'error'}
+        testId={`state-${failure.kind}`}
+        title={
+          forbidden
+            ? 'Bạn không có quyền xem nội dung này (403)'
+            : failure.kind === 'not-found'
+              ? 'Không tìm thấy'
+              : title
+        }
+        description={FAILURE_TEXT[failure.kind]}
+        details={
+          failure.correlationId && (
+            <>
+              Mã tra cứu: <code className="break-all">{failure.correlationId}</code>
+            </>
+          )
+        }
+        action={
+          <div className="flex flex-wrap justify-center gap-2">
+            {forbidden && (
+              <Link href="/" className="btn-secondary">
+                Về trang chủ
+              </Link>
+            )}
+            <button type="button" className="btn-secondary" onClick={goBack || onRetry}>
+              {forbidden ? 'Kiểm tra lại quyền' : goBack ? 'Chọn lại kỳ' : 'Thử lại'}
+            </button>
+          </div>
+        }
+      />
+    </SectionCard>
   );
 }
 
