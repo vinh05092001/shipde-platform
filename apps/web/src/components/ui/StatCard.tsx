@@ -54,7 +54,14 @@ export function StatCard({
       <span className="console-kpi leading-none text-(--text-primary)" data-testid={valueTestId}>
         {value}
       </span>
-      {hint && <span className="text-meta text-(--text-secondary)">{hint}</span>}
+      {hint && (
+        <span
+          className="clamp-2 text-meta text-(--text-secondary)"
+          title={typeof hint === 'string' ? hint : undefined}
+        >
+          {hint}
+        </span>
+      )}
     </>
   );
   if (href)

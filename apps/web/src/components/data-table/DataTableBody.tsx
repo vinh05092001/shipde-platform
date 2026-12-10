@@ -228,11 +228,21 @@ export function renderDataTableBody<TData>({
                     Xem chi tiết
                   </button>
                 )}
-                {col.cell
-                  ? col.cell({ row: item, index })
-                  : col.accessorKey
-                    ? (item as any)[col.accessorKey]
-                    : null}
+                {(() => {
+                  const content = col.cell
+                    ? col.cell({ row: item, index })
+                    : col.accessorKey
+                      ? (item as any)[col.accessorKey]
+                      : null;
+                  // Plain text wraps to two lines at most; the full value is the tooltip.
+                  return typeof content === 'string' || typeof content === 'number' ? (
+                    <span className="clamp-2" title={String(content)}>
+                      {content}
+                    </span>
+                  ) : (
+                    content
+                  );
+                })()}
               </td>
             );
           })}

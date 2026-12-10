@@ -1194,7 +1194,9 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                                 : ''
                           }`}
                         >
-                          {USER_TABLE_LABELS[column]}
+                          <span className="clamp-2" title={USER_TABLE_LABELS[column]}>
+                            {USER_TABLE_LABELS[column]}
+                          </span>
                         </th>
                       ))}
                       <th className="py-3 px-3 text-left whitespace-nowrap sticky right-0 z-20 bg-slate-100 border-l border-slate-200">
@@ -1239,16 +1241,35 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                               <div className="hidden w-8 h-8 rounded-full bg-orange-50 border border-orange-200 text-orange-700 items-center justify-center font-bold text-xs shrink-0 md:flex">
                                 {u.full_name ? u.full_name.charAt(0).toUpperCase() : '?'}
                               </div>
-                              <div className="min-w-0 wrap-anywhere">
-                                <strong className="text-slate-900 text-xs font-semibold block">
-                                  {u.full_name}
-                                </strong>
-                                {showRoleWithIdentity && (
-                                  <span className="block text-xs font-medium text-slate-700 2xl:hidden">
-                                    {roleLabel}
-                                  </span>
-                                )}
-                                <span className="font-mono text-xs text-slate-500">
+                              {/* Two lines at most (DESIGN.md): name and role, then the contact,
+                                  each truncated with the full text in a tooltip. */}
+                              <div className="min-w-0">
+                                <span
+                                  className="block truncate text-xs"
+                                  title={
+                                    showRoleWithIdentity
+                                      ? `${u.full_name} · ${roleLabel}`
+                                      : u.full_name
+                                  }
+                                >
+                                  <strong className="text-slate-900 font-semibold">
+                                    {u.full_name}
+                                  </strong>
+                                  {showRoleWithIdentity && (
+                                    <span className="2xl:hidden">
+                                      <span aria-hidden="true" className="text-slate-500">
+                                        {' · '}
+                                      </span>
+                                      <span className="font-medium text-slate-700">
+                                        {roleLabel}
+                                      </span>
+                                    </span>
+                                  )}
+                                </span>
+                                <span
+                                  className="block truncate font-mono text-xs text-slate-500"
+                                  title={u.email || u.phone || undefined}
+                                >
                                   {u.email || u.phone || 'Chưa cập nhật'}
                                 </span>
                               </div>
@@ -1361,7 +1382,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = (props = {}) 
                                 {new Date(u.last_active_at).toLocaleString('vi-VN')}
                               </span>
                             ) : (
-                              <span className="font-sans text-slate-500 italic">
+                              <span className="font-sans text-slate-500 italic whitespace-nowrap">
                                 Chưa hoạt động
                               </span>
                             )}

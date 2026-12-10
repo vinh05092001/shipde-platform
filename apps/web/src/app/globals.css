@@ -1,4 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap');
 @import 'tailwindcss';
 
 /* Type steps for dense dashboards: meta labels stay >= 13px (AA), KPI figures 32px */
@@ -23,8 +22,12 @@
      Ship Dễ Brand Design Tokens (https://shipde.net/)
      Thương hiệu vận hành cao cấp: Cam năng lượng + Nền ấm + Ink Navy
      ============================================================================ */
-  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  --font-mono: 'JetBrains Mono', monospace;
+  /* Navy theme (FEAT-COM-13, 10/12): Be Vietnam Pro for the UI and JetBrains Mono for codes and
+     money, self-hosted by next/font in app/layout.tsx (the variables are set on <html>). */
+  --font-sans:
+    var(--font-be-vietnam-pro), 'Be Vietnam Pro', system-ui, -apple-system, 'Segoe UI', Roboto,
+    sans-serif;
+  --font-mono: var(--font-jetbrains-mono), 'JetBrains Mono', ui-monospace, monospace;
 
   --brand-50: #fff5f0;
   --brand-100: #ffeadf;
@@ -37,6 +40,18 @@
   --brand-800: #a8300a;
   --brand-900: #77250c;
   --primary: var(--brand-700);
+  /* Secondary hue from the sign-in panel: information and "đang vận chuyển". */
+  --teal-50: #e8f5f3;
+  --teal-400: #2bb3a3;
+  --teal-500: #4a958d;
+  --teal-700: #0f766e;
+  /* Navy app frame (sidebar and mobile drawer). */
+  --navy-950: #0b1522;
+  --navy-900: #0e1a2b;
+  --navy-800: #16263b;
+  --navy-700: #22364f;
+  --navy-text: #c4cfdd;
+  --navy-muted: #8495ab;
   --primary-hover: var(--brand-800);
   --primary-subtle: var(--brand-50);
   --primary-border: var(--brand-200);
@@ -49,7 +64,7 @@
   /* Design foundation (FEAT-COM-11, 10/12; owner delegated the visual decisions): the canvas is a
      visibly tinted warm grey so white cards read as separate surfaces instead of one white sheet.
      Every text token keeps WCAG AA on it (muted 5.6:1, brand-700 4.9:1, status texts >= 6.3:1). */
-  --bg-app: #f4f2ef;
+  --bg-app: #f3f1ed;
   --bg-card: #fff;
   --bg-stripe: #faf9f7;
   --bg-subtle: #f6f5f3;
@@ -58,7 +73,7 @@
   --border-strong: #d5d1cb;
   --control-border: #7c8490;
   --border-focus: var(--primary);
-  --border-card: #e4e0da;
+  --border-card: #e4dfd8;
   --shadow-card: 0 1px 2px rgba(12, 20, 33, 0.06), 0 1px 3px rgba(12, 20, 33, 0.05);
   --shadow-card-hover:
     0 4px 10px -2px rgba(12, 20, 33, 0.08), 0 2px 4px -2px rgba(12, 20, 33, 0.05);
@@ -71,15 +86,21 @@
   --surface-brand-border: var(--brand-200);
   --surface-brand-text: var(--brand-800);
 
-  --sidebar-bg: var(--bg-card);
-  --sidebar-border: var(--border-subtle);
-  --sidebar-text: var(--text-secondary);
-  --sidebar-text-strong: var(--text-primary);
-  --sidebar-muted: var(--text-muted);
-  --sidebar-hover: var(--bg-subtle);
-  --sidebar-active-bg: var(--primary-subtle);
-  --sidebar-active-text: var(--primary);
-  --sidebar-active-border: var(--primary-border);
+  /* Navy sidebar: text 11.1:1, group labels 5.7:1, active text 12.3:1, focus ring 5.5:1 or more. */
+  --sidebar-bg: var(--navy-900);
+  --sidebar-border: var(--navy-800);
+  --sidebar-text: var(--navy-text);
+  --sidebar-text-strong: #fff;
+  --sidebar-muted: var(--navy-muted);
+  --sidebar-hover: var(--navy-800);
+  --sidebar-active-bg: var(--navy-700);
+  --sidebar-active-text: #fff;
+  --sidebar-active-bar: var(--brand-500);
+  --sidebar-brand-bg: var(--brand-500);
+  --sidebar-brand-text: #fff;
+  --sidebar-focus: var(--brand-400);
+  --sidebar-badge-bg: var(--status-risk-text);
+  --sidebar-badge-text: #fff;
 
   --status-ok-bg: #f0fdf4;
   --status-ok-text: #166534;
@@ -90,9 +111,9 @@
   --status-risk-bg: #fef2f2;
   --status-risk-text: #a61b26;
   --status-risk-border: #ba6069;
-  --status-info-bg: #eef2f6;
-  --status-info-text: #334155;
-  --status-info-border: #788596;
+  --status-info-bg: var(--teal-50);
+  --status-info-text: var(--teal-700);
+  --status-info-border: var(--teal-500);
 
   /* Okabe–Ito hues with darker amber/green for small marks on a light canvas. */
   --chart-1: #00569a;
@@ -596,30 +617,21 @@ th {
 }
 .modern-table th,
 #shell-content table thead th {
-  background-color: var(--bg-subtle);
-  color: var(--status-info-text);
-  font-weight: var(--console-medium);
+  /* Navy theme: muted semibold headers on the stripe tone, rows split by hairlines only. */
+  background-color: var(--bg-stripe);
+  color: var(--text-muted);
+  font-weight: var(--console-semibold);
   font-size: var(--text-meta);
   text-transform: none;
   letter-spacing: 0;
-  border-bottom: 1px solid var(--border-strong);
-  border-right: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border-card);
   white-space: nowrap;
-}
-.modern-table th:last-child,
-#shell-content table thead th:last-child {
-  border-right: none;
 }
 .modern-table td,
 #shell-content table tbody td {
   border-bottom: 1px solid var(--border-subtle);
-  border-right: 1px solid var(--status-info-bg);
   color: var(--text-primary);
   vertical-align: middle;
-}
-.modern-table td:last-child,
-#shell-content table tbody td:last-child {
-  border-right: none;
 }
 .modern-table tbody tr,
 #shell-content table tbody tr {
@@ -721,7 +733,7 @@ button[title$='chép mã']::before {
   user-select: all;
 }
 
-/* TASK-AI-159 app shell; high-contrast slate navigation + warm elevated canvas. */
+/* TASK-AI-159 app shell; navy navigation (FEAT-COM-13) + warm elevated canvas. */
 .shell-frame {
   display: flex;
   min-height: 100dvh;
@@ -774,7 +786,7 @@ button[title$='chép mã']::before {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 60px;
+  min-height: 56px;
   padding: 8px 20px;
   border-bottom: 1px solid var(--border-subtle);
   background: var(--bg-card);
@@ -785,7 +797,7 @@ button[title$='chép mã']::before {
   align-items: center;
   gap: 12px;
   padding: 16px;
-  font-weight: 800;
+  font-weight: var(--console-bold);
   font-size: 16px;
   color: var(--sidebar-text-strong);
   border-bottom: 1px solid var(--sidebar-border);
@@ -797,8 +809,10 @@ button[title$='chép mã']::before {
   height: 32px;
   flex-shrink: 0;
   border-radius: 8px;
-  color: var(--bg-card);
-  background: var(--primary);
+  /* 19px bold is large text, so white on brand-500 needs 3:1 (3.1:1). */
+  font-size: 19px;
+  color: var(--sidebar-brand-text);
+  background: var(--sidebar-brand-bg);
 }
 .shell-sidebar-content {
   padding: 10px 8px 20px;
@@ -807,11 +821,11 @@ button[title$='chép mã']::before {
   gap: 10px;
 }
 .shell-group-label {
-  padding: 6px 10px;
-  font-size: var(--text-meta);
-  font-weight: var(--console-medium);
+  padding: 10px 10px 6px;
+  font-size: 11px;
+  font-weight: var(--console-semibold);
   text-transform: uppercase;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.04em;
   color: var(--sidebar-muted);
 }
 .shell-group-toggle {
@@ -821,10 +835,10 @@ button[title$='chép mã']::before {
   width: 100%;
   padding: 6px 10px;
   border-radius: 6px;
-  font-size: var(--text-meta);
-  font-weight: var(--console-medium);
+  font-size: 11px;
+  font-weight: var(--console-semibold);
   text-transform: uppercase;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.04em;
   color: var(--sidebar-muted);
   cursor: pointer;
   transition:
@@ -840,13 +854,21 @@ button[title$='chép mã']::before {
   align-items: center;
   gap: 6px;
 }
-.shell-group-count {
-  font-size: var(--text-meta);
-  font-weight: var(--console-medium);
-  padding: 1px 6px;
+.shell-group-count,
+.shell-nav-count {
+  min-width: 20px;
+  padding: 0 7px;
   border-radius: 999px;
-  background: var(--sidebar-hover);
-  color: var(--sidebar-text);
+  background: var(--sidebar-badge-bg);
+  color: var(--sidebar-badge-text);
+  font-size: 11px;
+  font-weight: var(--console-semibold);
+  line-height: 18px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.shell-nav-count {
+  margin-left: auto;
 }
 .shell-empty-nav {
   padding: 12px;
@@ -880,7 +902,26 @@ button[title$='chép mã']::before {
 .shell-mobile-nav .shell-nav-link[aria-current='page'] {
   color: var(--sidebar-active-text);
   background: var(--sidebar-active-bg);
-  border: 1px solid var(--sidebar-active-border);
+  font-weight: var(--console-semibold);
+}
+/* Focus stays visible on navy: brand-400 ring (5.5:1 on the active item, 7.9:1 on the rail). */
+.shell-frame :is(.shell-sidebar, .shell-mobile-nav) :is(a, button, summary):focus-visible {
+  outline-color: var(--sidebar-focus);
+}
+/* The mobile drawer is the same navy panel, header and close button included. */
+.shell-modal:has(> .shell-mobile-nav) {
+  border-color: var(--sidebar-border);
+  background: var(--sidebar-bg);
+  color: var(--sidebar-text-strong);
+}
+.shell-modal:has(> .shell-mobile-nav) > div:first-child {
+  border-color: var(--sidebar-border);
+}
+.shell-modal:has(> .shell-mobile-nav) .shell-icon-button:hover {
+  background: var(--sidebar-hover);
+}
+.shell-modal:has(> .shell-mobile-nav) .shell-icon-button:focus-visible {
+  outline-color: var(--sidebar-focus);
 }
 .shell-subnav {
   display: flex;
@@ -949,7 +990,7 @@ button[title$='chép mã']::before {
   color: var(--text-primary);
 }
 .shell-subnav-tab[aria-current='page'] {
-  color: var(--sidebar-active-text);
+  color: var(--primary);
   border-bottom-color: var(--primary);
 }
 #shell-content > main {
@@ -1013,13 +1054,26 @@ button[title$='chép mã']::before {
   transform: translateY(0);
 }
 .shell-avatar {
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 28px;
   display: grid;
   place-items: center;
-  border-radius: 6px;
-  background: var(--text-primary);
-  color: white;
+  border-radius: 999px;
+  background: var(--teal-700);
+  color: #fff;
+  font-size: 12px;
+  font-weight: var(--console-semibold);
+}
+/* Top bar breadcrumb: muted trail, current page in ink. */
+.shell-breadcrumbs {
+  color: var(--text-muted);
+}
+.shell-breadcrumbs a:hover {
+  color: var(--text-primary);
+}
+.shell-breadcrumbs [aria-current='page'] {
+  color: var(--text-primary);
+  font-weight: var(--console-semibold);
 }
 .shell-user-menu {
   position: relative;
@@ -1087,8 +1141,14 @@ button[title$='chép mã']::before {
 }
 .shell-skeleton {
   display: grid;
-  grid-template-columns: 16rem minmax(0, 1fr);
+  grid-template-columns: 16.5rem minmax(0, 1fr);
   min-height: 100dvh;
+}
+.shell-skeleton-rail {
+  background: var(--sidebar-bg);
+}
+.shell-skeleton-rail > div {
+  background: var(--sidebar-hover);
 }
 @media (max-width: 767px) {
   .shell-sidebar {
@@ -1111,10 +1171,10 @@ button[title$='chép mã']::before {
 :is(.shell-sidebar, .shell-mobile-nav) .shell-nav-link[aria-current='page']::before {
   content: '';
   position: absolute;
-  inset: 20% auto 20% 0;
+  inset: 0 auto 0 0;
   width: 3px;
-  border-radius: 3px;
-  background: currentColor;
+  border-radius: 8px 0 0 8px;
+  background: var(--sidebar-active-bar);
 }
 .badge-urgent::before {
   content: '';
@@ -1124,13 +1184,12 @@ button[title$='chép mã']::before {
   background: currentColor;
 }
 .kpi-tile {
+  --stat-accent: var(--border-strong);
   position: relative;
   overflow: hidden;
 }
-.kpi-accent {
-  background-image: var(--brand-gradient);
-  background-repeat: no-repeat;
-  background-size: 100% 4px;
+.kpi-tile[data-tone='risk'] .console-kpi {
+  color: var(--status-risk-text);
 }
 @media (prefers-reduced-motion: no-preference) {
   :is(.shell-sidebar, .shell-mobile-nav) .shell-nav-link[aria-current='page']::before {
@@ -1361,7 +1420,7 @@ button[title$='chép mã']::before {
 
 .stat-card,
 .stat-card-chip {
-  --stat-accent: transparent;
+  --stat-accent: var(--border-strong);
   --stat-chip-bg: var(--bg-subtle);
   --stat-chip-text: var(--text-secondary);
 }
@@ -1382,35 +1441,36 @@ button[title$='chép mã']::before {
   color: var(--text-primary);
   text-align: left;
 }
-.stat-card::before {
+/* Navy theme: the tone reads as a 4px stripe down the left edge of every KPI card and tile. */
+:is(.stat-card, .kpi-tile)::before {
   content: '';
   position: absolute;
-  inset: 0 0 auto;
-  height: 3px;
+  inset: 0 auto 0 0;
+  width: 4px;
   background: var(--stat-accent);
 }
-:is(.stat-card, .stat-card-chip)[data-tone='ok'] {
+:is(.stat-card, .stat-card-chip, .kpi-tile)[data-tone='ok'] {
   --stat-accent: var(--status-ok-text);
   --stat-chip-bg: var(--status-ok-bg);
   --stat-chip-text: var(--status-ok-text);
 }
-:is(.stat-card, .stat-card-chip)[data-tone='warn'] {
+:is(.stat-card, .stat-card-chip, .kpi-tile)[data-tone='warn'] {
   --stat-accent: var(--status-warn-text);
   --stat-chip-bg: var(--status-warn-bg);
   --stat-chip-text: var(--status-warn-text);
 }
-:is(.stat-card, .stat-card-chip)[data-tone='risk'] {
+:is(.stat-card, .stat-card-chip, .kpi-tile)[data-tone='risk'] {
   --stat-accent: var(--status-risk-text);
   --stat-chip-bg: var(--status-risk-bg);
   --stat-chip-text: var(--status-risk-text);
 }
-:is(.stat-card, .stat-card-chip)[data-tone='info'] {
+:is(.stat-card, .stat-card-chip, .kpi-tile)[data-tone='info'] {
   --stat-accent: var(--status-info-text);
   --stat-chip-bg: var(--status-info-bg);
   --stat-chip-text: var(--status-info-text);
 }
-:is(.stat-card, .stat-card-chip)[data-tone='brand'] {
-  --stat-accent: var(--brand-600);
+:is(.stat-card, .stat-card-chip, .kpi-tile)[data-tone='brand'] {
+  --stat-accent: var(--brand-500);
   --stat-chip-bg: var(--surface-brand);
   --stat-chip-text: var(--primary);
 }
@@ -1564,6 +1624,17 @@ button[title$='chép mã']::before {
   color: var(--surface-brand-text);
   font-size: var(--text-meta);
   font-weight: var(--console-medium);
+}
+/* Owner rule 10/12: a cell or card line wraps to two lines at most on desktop; the full text
+   goes in a tooltip (`title`). Phones keep full wrapping because touch has no hover. */
+@media (min-width: 768px) {
+  .clamp-2 {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+  }
 }
 .status-dot {
   width: 6px;
