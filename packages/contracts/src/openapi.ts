@@ -3309,7 +3309,7 @@ export interface paths {
     };
     /**
      * Read today's order, exception and return counts for the caller's role dashboard
-     * @description FEAT-DASH-01 A1, read-only. Requires order:view; the session, permission and branch/warehouse grants are re-read in one snapshot. Counts the session shop's source orders whose created_at lies between 00:00 of the current Asia/Ho_Chi_Minh calendar day (business_date), or of six days earlier, and the database clock (meta.evaluated_at), inclusive; a created_at later than meta.evaluated_at is never counted. Only orders the caller may read are counted: every order for a tenant-wide reader (Owner or search:tenant_wide, scope SHOP), otherwise those whose every named branch or warehouse is granted (scope GRANTED); an order naming neither is counted for tenant-wide readers only. FEAT-DASH-01 A2: the exceptions section is filled only when the same live permission set holds shipment:track_exceptions, and the returns section only with shipment:receive_return; otherwise it is null and not read. Both apply the same branch/warehouse rule to the case's or the shipment's own branch and warehouse. Responses are Cache-Control private, no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR.
+     * @description FEAT-DASH-01 A1, read-only. Requires order:view; the session, permission and branch/warehouse grants are re-read in one snapshot. Counts the session shop's source orders whose created_at lies between 00:00 of the current Asia/Ho_Chi_Minh calendar day (business_date), or of six days earlier, and the database clock (meta.evaluated_at), inclusive; a created_at later than meta.evaluated_at is never counted. Only orders the caller may read are counted: every order for a tenant-wide reader (Owner or search:tenant_wide, scope SHOP), otherwise those whose every named branch or warehouse is granted (scope GRANTED); an order naming neither is counted for tenant-wide readers only. orders.created_by_day splits the same 7-day count per calendar day (FEAT-DASH-01 D21). FEAT-DASH-01 A2: the exceptions section is filled only when the same live permission set holds shipment:track_exceptions, and the returns section only with shipment:receive_return; otherwise it is null and not read. Both apply the same branch/warehouse rule to the case's or the shipment's own branch and warehouse. Responses are Cache-Control private, no-store and carry no ETag. A request with a body gets 400 VALIDATION_ERROR.
      */
     get: operations['getRoleDashboard'];
     put?: never;
@@ -13002,6 +13002,8 @@ export interface components {
         created_today: number;
         /** @description Orders created from 00:00 six days before business_date up to meta.evaluated_at. */
         created_last_7_days: number;
+        /** @description Orders created on each of the seven calendar days ending with business_date, oldest first, under the same read rule. Each earlier day runs from its 00:00 up to, not including, the next 00:00; the last entry equals created_today and the entries sum to created_last_7_days. */
+        created_by_day: number[];
       };
       /** @description Null without shipment:track_exceptions. */
       exceptions: components['schemas']['RoleDashboardExceptions'] | null;

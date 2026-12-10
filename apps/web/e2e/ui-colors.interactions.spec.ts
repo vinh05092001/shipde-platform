@@ -86,7 +86,7 @@ test('KPI shimmer runs on initial figures only and linked tiles lift only with m
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await openPage(page, await buildBundle(), harness);
   await page.addStyleTag({ content: css });
-  const link = page.getByTestId('role-dashboard-tile-exceptions-open');
+  const link = page.getByTestId('role-dashboard-tile-exceptions-overdue');
   const shimmer = () => link.evaluate((el) => getComputedStyle(el, '::after').animationName);
   await expect(link).toBeVisible();
   expect(await shimmer()).toBe('kpi-shimmer');

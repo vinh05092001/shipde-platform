@@ -19,7 +19,11 @@ const FULL_PAYLOAD: RoleDashboardPayload = {
     business_date: '2026-12-05',
     time_zone: 'Asia/Ho_Chi_Minh',
     scope: 'SHOP',
-    orders: { created_today: 14, created_last_7_days: 120 },
+    orders: {
+      created_today: 14,
+      created_last_7_days: 120,
+      created_by_day: [18, 20, 15, 22, 13, 18, 14],
+    },
     exceptions: { open: 6, overdue: 2, due_soon: 1, opened_today: 3 },
     returns: { expected: 4, received_today: 1 },
   },
@@ -39,26 +43,29 @@ test('AC-DASH-01-07: ready view renders one header row, clickable KPI tiles, ale
   assert.match(html, /Cập nhật <\/span>12:30/);
   // Success hides the lookup id (kept on error states only)
   assert.doesNotMatch(html, /corr-full-1|Mã tra cứu/);
-  // Four tiles in order Đơn → Ngoại lệ → Hoàn, each a link to its list
+  // Four tiles in order Đơn → Quá hạn → Sắp đến hạn → Hoàn, each a link to its list (D25)
   const tiles = [...html.matchAll(/data-testid="role-dashboard-tile-([a-z-]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(tiles, ['orders', 'exceptions-open', 'exceptions-overdue', 'returns']);
+  assert.deepEqual(tiles, ['orders', 'exceptions-overdue', 'exceptions-due-soon', 'returns']);
   // Each tile is one link: label, final figure for assistive tech, then its footnote
   assert.match(html, />Đơn hôm nay<\/span><span class="sr-only"> 14. <\/span>.*>7 ngày: 120</);
-  assert.match(html, />Quá hạn<.*<span class="sr-only"> 2. <\/span>.*>Hạn &lt; 4 giờ: 1</);
-  // Orders stay unlinked until a real source-order list exists (no mock-data drill-down)
-  const orders = tagOf(html, 'role-dashboard-tile-orders');
-  assert.doesNotMatch(orders, /href=/);
-  assert.match(orders, /role="group"/);
-  assert.match(orders, /aria-label="Đơn hôm nay: 14. 7 ngày: 120"/);
-  const open = tagOf(html, 'role-dashboard-tile-exceptions-open');
-  assert.match(open, /href="\/exceptions"/);
+  assert.match(html, />Ngoại lệ quá hạn<.*<span class="sr-only"> 2. <\/span>.*>Đang mở: 6</);
+  assert.match(
+    html,
+    />Sắp đến hạn \(&lt; 4 giờ\)<.*<span class="sr-only"> 1. <\/span>.*>Mới hôm nay: 3</
+  );
+  assert.match(tagOf(html, 'role-dashboard-tile-orders'), /href="\/orders"/);
   const overdue = tagOf(html, 'role-dashboard-tile-exceptions-overdue');
-  assert.match(overdue, /href="\/exceptions"/);
-  // Overdue tile carries the risk border; the next action is offered while cases are open
+  assert.match(overdue, /href="\/exceptions\?due_state=OVERDUE"/);
+  // Overdue tile carries the risk border
   assert.match(overdue, /border-\(--status-risk-border\)/);
-  const returns = tagOf(html, 'role-dashboard-tile-returns');
-  assert.match(returns, /href="\/returns\/expected"/);
-  assert.match(tagOf(html, 'role-dashboard-exceptions-drill-down'), /href="\/exceptions"/);
+  assert.match(
+    tagOf(html, 'role-dashboard-tile-exceptions-due-soon'),
+    /href="\/exceptions\?due_state=DUE_SOON"/
+  );
+  assert.match(tagOf(html, 'role-dashboard-tile-returns'), /href="\/returns\/expected"/);
+  // The lone "Xử lý ngoại lệ" button is gone: the to-do list carries each action (D23)
+  assert.doesNotMatch(html, /role-dashboard-exceptions-drill-down/);
+  assert.match(tagOf(html, 'role-dashboard-todo-overdue'), /<li/);
   assert.doesNotMatch(html, /data-testid="role-dashboard-empty"/);
   // No "Tạo đơn" without order:view_create
   assert.doesNotMatch(html, /role-dashboard-create-order/);
@@ -74,7 +81,7 @@ test('AC-DASH-01-07: period chips switch the orders tile between today and 7 day
   );
   assert.match(tagOf(week, 'role-dashboard-period-7d'), /aria-pressed="true"/);
   assert.match(tagOf(week, 'role-dashboard-period-today'), /aria-pressed="false"/);
-  assert.match(week, /aria-label="Đơn 7 ngày: 120. Hôm nay: 14"/);
+  assert.match(week, />Đơn 7 ngày<\/span><span class="sr-only"> 120. <\/span>.*>Hôm nay: 14</);
   assert.match(week, /data-testid="role-dashboard-orders-created_last_7_days">120</);
   assert.equal(parsePeriod('?period=7d'), '7d');
   assert.equal(parsePeriod('?period=30d'), 'today');
@@ -101,7 +108,8 @@ test('AC-DASH-01-08: null sections are omitted completely and navigation registe
   assert.match(html, /data-testid="role-dashboard-tile-orders"/);
   assert.doesNotMatch(html, /role-dashboard-tile-exceptions/);
   assert.doesNotMatch(html, /role-dashboard-tile-returns/);
-  assert.doesNotMatch(html, /href="\/exceptions"/);
+  assert.doesNotMatch(html, /href="\/exceptions/);
+  assert.doesNotMatch(html, /role-dashboard-todo-(overdue|due-soon|returns)/);
 
   // Navigation offers /dashboard only to order:view holders; the sample Control Tower entry is gone
   const withOrderView = getNavigation(['order:view']);
@@ -121,7 +129,7 @@ test('AC-DASH-01-09: quiet day offers permitted setup links and omits zero alert
     ...FULL_PAYLOAD,
     data: {
       ...FULL_PAYLOAD.data,
-      orders: { created_today: 0, created_last_7_days: 0 },
+      orders: { created_today: 0, created_last_7_days: 0, created_by_day: [0, 0, 0, 0, 0, 0, 0] },
       exceptions: { open: 0, overdue: 0, due_soon: 0, opened_today: 0 },
       returns: null,
     },
@@ -141,11 +149,15 @@ test('AC-DASH-01-09: quiet day offers permitted setup links and omits zero alert
     <RoleDashboardBody view={{ phase: 'ready', dashboard: quiet }} onReload={() => {}} />
   );
   assert.doesNotMatch(limited, /href="\/(orders|settings)\//);
-  // One primary CTA: the empty state carries "Tạo đơn", the header does not repeat it
+  // Without setup steps the to-do card is the green all-clear
+  assert.match(limited, /data-testid="role-dashboard-todo-clear"/);
+  assert.match(limited, /Không có việc gấp/);
+  // One primary CTA: the header keeps "Tạo đơn", the setup steps do not repeat it
   assert.equal(html.match(/role-dashboard-create-order/g)?.length, 1);
   assert.match(tagOf(html, 'role-dashboard-create-order'), /href="\/orders\/new"/);
   assert.match(html, /href="\/orders\/source-imports"[^>]*>.*?Nhập Excel<\/a>/);
-  assert.doesNotMatch(html, /status-risk-text|role-dashboard-exceptions-drill-down/);
+  assert.doesNotMatch(html, /status-risk-text|role-dashboard-todo-overdue/);
+  assert.match(html, /Chưa có đơn nào trong 7 ngày qua/);
 });
 
 test('AC-DASH-01-10 & AC-DASH-01-11: loading, forbidden, expired, busy and unavailable states render cleanly', () => {

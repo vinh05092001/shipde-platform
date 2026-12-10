@@ -12,6 +12,14 @@ import {
   type Stub,
   TOKEN,
 } from './role-dashboard-harness';
+import {
+  ALL_EXTRA_PERMISSIONS,
+  codOk,
+  type ExtraStubs,
+  extraFor,
+  pickupsOk,
+  shipmentsOk,
+} from './role-dashboard-extras';
 
 // FEAT-DASH-01 Slice B real Next.js evidence on canonical /dashboard only (SCR-DASH-01).
 // Does not touch /?view=dashboard or any Control Tower surface. Uses read-only synthetic API
@@ -29,6 +37,8 @@ interface RouteOptions {
   permissions: string[];
   dashboardReplies: DashboardReply[];
   allow403?: boolean;
+  /** D22 companion reads; any one not given is an unexpected request. */
+  extras?: ExtraStubs;
 }
 
 async function setupDashboardSession(page: Page, origin: string, opts: RouteOptions) {
@@ -107,6 +117,12 @@ async function setupDashboardSession(page: Page, origin: string, opts: RouteOpti
       }
       return route.fulfill({ status: stub.status, headers, json: stub.json });
     }
+    const extra = extraFor(opts.extras ?? {}, url.pathname, url.search, '2026-12-05');
+    if (extra === 'unexpected') {
+      problems.push(`unexpected request: ${req.method()} ${url.pathname}${url.search}`);
+      return route.abort();
+    }
+    if (extra) return route.fulfill({ status: extra.status, headers, json: extra.json });
     if (url.pathname === '/api/v1/exceptions') {
       exceptionRequests.push(`${url.pathname}${url.search}`);
       return route.fulfill({
@@ -153,7 +169,11 @@ for (const width of [320, 390]) {
       dashboardReplies: [
         () =>
           dashboardOk({
-            orders: { created_today: 1_000_000, created_last_7_days: Number.MAX_SAFE_INTEGER },
+            orders: {
+              created_today: 1_000_000,
+              created_last_7_days: Number.MAX_SAFE_INTEGER,
+              created_by_day: [Number.MAX_SAFE_INTEGER - 1_000_000, 0, 0, 0, 0, 0, 1_000_000],
+            },
             exceptions: null,
             returns: { expected: Number.MAX_SAFE_INTEGER, received_today: 0 },
           }),
@@ -163,7 +183,7 @@ for (const width of [320, 390]) {
     const orders = page.getByTestId('role-dashboard-tile-orders');
     const returns = page.getByTestId('role-dashboard-tile-returns');
     await expect(orders).toHaveAccessibleName(
-      'Đơn hôm nay: 1.000.000. 7 ngày: 9.007.199.254.740.991'
+      'Đơn hôm nay 1.000.000. 7 ngày: 9.007.199.254.740.991'
     );
     await expect(returns).toHaveAccessibleName(
       'Hoàn chờ nhận 9.007.199.254.740.991. Nhận hôm nay: 0'
@@ -207,7 +227,7 @@ for (const viewport of VIEWPORTS) {
   test.describe(`FEAT-DASH-01 canonical /dashboard ${size}`, () => {
     test.use({ viewport, serviceWorkers: 'block', reducedMotion: 'reduce' });
 
-    test('loading, authorized SHOP live data, and keyboard drill-down to /exceptions', async ({
+    test('loading, authorized SHOP live data, the overview cards, and keyboard drill-down to overdue exceptions', async ({
       page,
       baseURL,
     }, info) => {
@@ -218,7 +238,13 @@ for (const viewport of VIEWPORTS) {
       });
 
       const trace = await setupDashboardSession(page, new URL(baseURL!).origin, {
-        permissions: ['order:view', 'shipment:track_exceptions', 'shipment:receive_return'],
+        permissions: [
+          'order:view',
+          'shipment:track_exceptions',
+          'shipment:receive_return',
+          ...ALL_EXTRA_PERMISSIONS,
+        ],
+        extras: { shipments: shipmentsOk(), pickups: pickupsOk('2026-12-05'), cod: codOk() },
         dashboardReplies: [
           async () => {
             await pendingDashboard;
@@ -252,22 +278,26 @@ for (const viewport of VIEWPORTS) {
         '2026-12-05T05:30:00.000Z'
       );
       await expect(page.getByTestId('role-dashboard-orders-created_today')).toHaveText('14');
-      await expect(page.getByTestId('role-dashboard-exceptions-open')).toHaveText('6');
       await expect(page.getByTestId('role-dashboard-exceptions-overdue')).toHaveText('2');
+      await expect(page.getByTestId('role-dashboard-exceptions-due-soon')).toHaveText('1');
       await expect(page.getByTestId('role-dashboard-returns-expected')).toHaveText('4');
       await expect(page.getByTestId('role-dashboard-tile-exceptions-overdue')).toContainText(
-        'Hạn < 4 giờ: 1'
+        'Đang mở: 6'
       );
       await expect(page.getByText('corr-prod-shop-1')).toHaveCount(0);
-      // Three linked KPI tiles (orders stay unlinked) plus the next action, all above the fold
+      // Four linked KPI tiles, then the to-do list with the most urgent action first
       await expect(page.getByTestId('role-dashboard-ready').getByRole('link')).toHaveCount(4);
       await expect(page.getByTestId('role-dashboard-tile-returns')).toBeInViewport();
-      await expect(page.getByTestId('role-dashboard-exceptions-drill-down')).toBeInViewport();
+      await expect(page.getByTestId('role-dashboard-todo-overdue')).toBeVisible();
+      await expect(page.getByTestId('role-dashboard-todo-cod')).toBeVisible();
+      await expect(page.locator('[data-testid^="role-dashboard-bar-"]')).toHaveCount(7);
+      await expect(page.getByTestId('role-dashboard-shipments')).toContainText('GHN8823410VN');
+      await expect(page.getByTestId('role-dashboard-exceptions-drill-down')).toHaveCount(0);
       const overview = info.outputPath(`dashboard-overview-${size}.png`);
       await page.screenshot({ path: overview });
       await info.attach(`dashboard-overview-${size}`, { path: overview, contentType: 'image/png' });
 
-      // Keyboard traversal: skip link -> main -> period chips -> Tải lại -> 3 tiles -> Xử lý ngoại lệ
+      // Keyboard traversal: skip link -> main -> period chips -> Tải lại -> 4 tiles -> first "Xử lý"
       await page.keyboard.press('Tab');
       await expect(page.getByRole('link', { name: 'Đến nội dung chính' })).toBeFocused();
       await page.keyboard.press('Enter');
@@ -276,13 +306,13 @@ for (const viewport of VIEWPORTS) {
       await page.keyboard.press('Tab');
       await page.keyboard.press('Tab');
       await expect(page.getByTestId('role-dashboard-reload')).toBeFocused();
-      for (let i = 0; i < 4; i += 1) await page.keyboard.press('Tab');
-      const drillDown = page.getByTestId('role-dashboard-exceptions-drill-down');
-      await expect(drillDown).toHaveAttribute('href', EXCEPTIONS_ROUTE);
+      for (let i = 0; i < 5; i += 1) await page.keyboard.press('Tab');
+      const drillDown = page.getByTestId('role-dashboard-todo-overdue').getByRole('link');
+      await expect(drillDown).toHaveAttribute('href', `${EXCEPTIONS_ROUTE}?due_state=OVERDUE`);
       await auditViewport(page, info, `dashboard-shop-ready-${size}`, drillDown);
 
       await page.keyboard.press('Enter');
-      await expect(page).toHaveURL(/\/exceptions$/);
+      await expect(page).toHaveURL(/\/exceptions\?due_state=OVERDUE$/);
       await expect(
         page.getByRole('heading', { name: 'Hộp việc ngoại lệ giao hàng' })
       ).toBeVisible();
@@ -308,7 +338,7 @@ for (const viewport of VIEWPORTS) {
     }, info) => {
       test.setTimeout(60_000);
       const trace = await setupDashboardSession(page, new URL(baseURL!).origin, {
-        permissions: ['order:view', 'shipment:receive_return'],
+        permissions: ['order:view', 'order:view_create', 'shipment:receive_return'],
         dashboardReplies: [
           () =>
             dashboardOk({
@@ -339,8 +369,8 @@ for (const viewport of VIEWPORTS) {
       expect(noticeHeight).toBeLessThan(300);
       await expect(page.getByTestId('role-dashboard-tile-orders')).toBeVisible();
       await expect(page.getByTestId('role-dashboard-tile-returns')).toBeVisible();
-      await expect(page.getByTestId('role-dashboard-tile-exceptions-open')).toHaveCount(0);
-      await expect(page.getByTestId('role-dashboard-exceptions-drill-down')).toHaveCount(0);
+      await expect(page.getByTestId('role-dashboard-tile-exceptions-overdue')).toHaveCount(0);
+      await expect(page.getByTestId('role-dashboard-shipments')).toHaveCount(0);
       await expect(page.getByTestId('state-forbidden')).toHaveCount(0);
       await auditViewport(page, info, `dashboard-granted-empty-${size}`);
 
@@ -378,9 +408,12 @@ for (const viewport of VIEWPORTS) {
       await auditViewport(page, info, `dashboard-error-${size}`, retry);
       await page.keyboard.press('Enter');
       await expect(page.getByTestId('role-dashboard-orders-created_today')).toHaveText('14');
-      // Orders-only scope: the orders tile is not a link, so nothing links
-      await expect(page.getByTestId('role-dashboard-ready').getByRole('link')).toHaveCount(0);
-      await expect(page.getByTestId('role-dashboard-tile-orders')).toHaveAttribute('role', 'group');
+      // Orders-only scope: one tile, linked to the order list
+      await expect(page.getByTestId('role-dashboard-ready').getByRole('link')).toHaveCount(1);
+      await expect(page.getByTestId('role-dashboard-tile-orders')).toHaveAttribute(
+        'href',
+        '/orders'
+      );
       expect(trace.dashboardRequests).toEqual([DASHBOARD_PATH, DASHBOARD_PATH]);
       expect(trace.problems).toEqual([]);
     });

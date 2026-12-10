@@ -7189,7 +7189,8 @@ paths:
         than meta.evaluated_at is never counted. Only orders the caller may read
         are counted: every order for a tenant-wide reader (Owner or search:tenant_wide, scope SHOP),
         otherwise those whose every named branch or warehouse is granted (scope GRANTED); an order
-        naming neither is counted for tenant-wide readers only. FEAT-DASH-01 A2: the exceptions
+        naming neither is counted for tenant-wide readers only. orders.created_by_day splits the
+        same 7-day count per calendar day (FEAT-DASH-01 D21). FEAT-DASH-01 A2: the exceptions
         section is filled only when the same live permission set holds shipment:track_exceptions,
         and the returns section only with shipment:receive_return; otherwise it is null and not
         read. Both apply the same branch/warehouse rule to the case's or the shipment's own branch
@@ -27372,13 +27373,23 @@ components:
         orders:
           type: object
           additionalProperties: false
-          required: [created_today, created_last_7_days]
+          required: [created_today, created_last_7_days, created_by_day]
           properties:
             created_today: { type: integer, minimum: 0 }
             created_last_7_days:
               type: integer
               minimum: 0
               description: Orders created from 00:00 six days before business_date up to meta.evaluated_at.
+            created_by_day:
+              type: array
+              minItems: 7
+              maxItems: 7
+              items: { type: integer, minimum: 0 }
+              description: >-
+                Orders created on each of the seven calendar days ending with business_date, oldest
+                first, under the same read rule. Each earlier day runs from its 00:00 up to, not
+                including, the next 00:00; the last entry equals created_today and the entries sum
+                to created_last_7_days.
         exceptions:
           oneOf:
             - $ref: '#/components/schemas/RoleDashboardExceptions'
