@@ -22,6 +22,7 @@ function useNavIcon(): LucideIcon | undefined {
 
 export interface PageHeaderProps {
   title: string;
+  headingRef?: React.Ref<HTMLHeadingElement>;
   /** One short sentence under the title: what the page holds and for whom. */
   description?: React.ReactNode;
   /** Brand-tinted page icon beside the title. */
@@ -45,6 +46,7 @@ export interface PageHeaderProps {
  */
 export function PageHeader({
   title,
+  headingRef,
   description,
   icon,
   breadcrumb,
@@ -57,7 +59,11 @@ export function PageHeader({
 }: PageHeaderProps) {
   const navIcon = useNavIcon();
   const Icon = icon ?? navIcon;
-  const heading = <h1 className="text-(--text-primary)">{title}</h1>;
+  const heading = (
+    <h1 ref={headingRef} tabIndex={headingRef ? -1 : undefined} className="text-(--text-primary)">
+      {title}
+    </h1>
+  );
   const titleBlock =
     description || Icon || breadcrumb ? (
       <div className="flex min-w-0 items-center gap-3">

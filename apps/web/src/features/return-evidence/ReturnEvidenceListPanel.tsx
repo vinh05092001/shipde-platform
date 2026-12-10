@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Download,
+  Ellipsis,
   Eye,
   FileImage,
   RefreshCw,
@@ -14,6 +15,9 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { StatusBadge } from '@/components/ui/StatusBadge';
+import { isUuid } from '@/features/cod-ledger/cod-ledger-api';
 import { Sheet } from '@/components/ui/sheet';
 import { useAuth } from '@/context/AuthContext';
 import {
@@ -166,18 +170,14 @@ function formatExpiryDate(iso: string | null): string {
 
 function ClearanceBadge({ item }: { item: ReturnEvidenceItem }) {
   if (item.clearance === 'cleared') {
-    return (
-      <span className="badge-ok">
-        <ShieldCheck aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-        <span>Đạt kiểm tra</span>
-      </span>
-    );
+    return <StatusBadge tone="ok" icon={ShieldCheck} label="Đạt kiểm tra" />;
   }
   return (
-    <span className="badge-warn">
-      <ShieldAlert aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-      <span>{item.clearance === 'quarantined' ? 'Đã cách ly' : 'Chưa xác nhận an toàn'}</span>
-    </span>
+    <StatusBadge
+      tone="warn"
+      icon={ShieldAlert}
+      label={item.clearance === 'quarantined' ? 'Đã cách ly' : 'Chưa xác nhận an toàn'}
+    />
   );
 }
 
@@ -686,10 +686,12 @@ function DetailPanel({
 function ReadWorkspace({
   token,
   canQuarantine,
+  compactActions,
   onSignedOut,
 }: {
   token: string;
   canQuarantine: boolean;
+  compactActions: boolean;
   onSignedOut: () => void;
 }) {
   const {
@@ -757,6 +759,97 @@ function ReadWorkspace({
     return () => window.cancelAnimationFrame(frame);
   }, [deleteState.feedbackFocusNonce]);
 
+  const [actionsFor, setActionsFor] = useState<string | null>(null);
+  function fileActions(item: ReturnEvidenceItem, mobile: boolean) {
+    // Desktop and mobile rows coexist in the DOM. Only the selected trigger opens a dialog.
+    const triggerId = (mobile ? 'mobile-' : 'desktop-') + item.id;
+    function run(action: (item: ReturnEvidenceItem) => void) {
+      setActionsFor(null);
+      action(item);
+    }
+    const buttons = (
+      <div className={mobile ? 'grid grid-cols-2 gap-2 pt-1' : 'flex flex-wrap gap-2'}>
+        <button
+          type="button"
+          className="btn-secondary"
+          aria-expanded={detail.selectedId === item.id}
+          aria-label={`Xem chi tiết ${item.fileName}`}
+          disabled={deleteState.deleting}
+          onClick={() => run(inspect)}
+        >
+          <Eye aria-hidden="true" className="h-4 w-4" />
+          <span>Xem chi tiết</span>
+        </button>
+        {item.clearance !== 'quarantined' && (
+          <button
+            type="button"
+            className={compactActions ? 'btn-secondary' : 'btn-primary'}
+            disabled={download.downloadingId !== null || deleteState.deleting}
+            aria-label={`Tải xuống ${item.fileName}`}
+            onClick={() => run(startDownload)}
+          >
+            <Download aria-hidden="true" className="h-4 w-4" />
+            <span>{download.downloadingId === item.id ? 'Đang tải…' : 'Tải xuống'}</span>
+          </button>
+        )}
+        {mayQuarantine(item) && (
+          <QuarantineButton
+            item={item}
+            disabled={deleteLocked}
+            onClick={() => run(requestQuarantine)}
+          />
+        )}
+        <button
+          type="button"
+          className={
+            mobile
+              ? 'btn-danger col-span-2 justify-center whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-50'
+              : 'btn-danger disabled:cursor-not-allowed disabled:opacity-50'
+          }
+          data-testid={mobile ? `evidence-mobile-delete-${item.id}` : `evidence-delete-${item.id}`}
+          disabled={deleteLocked}
+          aria-label={`Xóa tệp ${item.fileName}`}
+          onClick={() => run(requestSingleDelete)}
+        >
+          <Trash2 aria-hidden="true" className="h-4 w-4" />
+          <span>Xóa</span>
+        </button>
+      </div>
+    );
+    if (!compactActions) return buttons;
+    const label = 'Thao tác với ' + item.fileName;
+    return (
+      <>
+        <button
+          type="button"
+          className="btn-secondary min-h-10 min-w-10"
+          aria-label={label}
+          title={label}
+          aria-haspopup="dialog"
+          onClick={() => setActionsFor(triggerId)}
+        >
+          <Ellipsis size={18} aria-hidden="true" />
+        </button>
+        {actionsFor === triggerId && (
+          <Sheet
+            open
+            title="Thao tác với tệp"
+            onOpenChange={(open) => {
+              if (!open) setActionsFor(null);
+            }}
+          >
+            <div className="space-y-3 p-4">
+              <p className="truncate font-medium" title={item.fileName}>
+                {item.fileName}
+              </p>
+              {buttons}
+            </div>
+          </Sheet>
+        )}
+      </>
+    );
+  }
+
   const onFilterSubmit = (event: React.FormEvent) => {
     event.preventDefault();
     if (deleteState.deleting) return;
@@ -766,12 +859,19 @@ function ReadWorkspace({
 
   return (
     <section data-testid="evidence-read-panel" className="modern-card space-y-4 p-4 text-sm">
-      <h2
-        className="text-base font-semibold text-(--text-primary)"
-        title="Trong phạm vi kho và chi nhánh của bạn. Mọi lượt tải và xóa đều ghi nhật ký."
-      >
-        Bằng chứng đã lưu
-      </h2>
+      <header>
+        <h2
+          className="text-base font-semibold text-(--text-primary)"
+          title="Trong phạm vi kho và chi nhánh của bạn. Mọi lượt tải và xóa đều ghi nhật ký."
+        >
+          Bằng chứng đã lưu
+        </h2>
+        {compactActions && (
+          <p className="text-meta text-(--text-secondary)">
+            Ảnh và tài liệu của các kiện hoàn trong phạm vi kho của bạn.
+          </p>
+        )}
+      </header>
 
       <form
         onSubmit={onFilterSubmit}
@@ -798,7 +898,7 @@ function ReadWorkspace({
         <div className="flex flex-wrap gap-2">
           <button
             type="submit"
-            className="btn-primary"
+            className={compactActions ? 'btn-secondary' : 'btn-primary'}
             data-testid="evidence-filter-submit"
             disabled={list.loading || deleteState.deleting}
           >
@@ -829,6 +929,24 @@ function ReadWorkspace({
         </div>
       </form>
 
+      {compactActions && appliedFilter && (
+        <div className="flex min-w-0 items-center gap-2 text-sm">
+          <span className="shrink-0 text-(--text-secondary)">Đang lọc</span>
+          <span className="filter-chip min-w-0">
+            <span className="truncate font-mono">
+              {isUuid(appliedFilter) ? 'Hồ sơ đã chọn' : appliedFilter}
+            </span>
+            <button
+              type="button"
+              aria-label="Bỏ lọc hồ sơ"
+              disabled={list.loading || deleteState.deleting}
+              onClick={clearFilter}
+            >
+              <X size={14} aria-hidden="true" />
+            </button>
+          </span>
+        </div>
+      )}
       {filterProblem && (
         <p
           id="evidence-filter-error"
@@ -877,7 +995,7 @@ function ReadWorkspace({
           />
         )}
 
-      {!list.loading && !list.error && list.items.length === 0 && (
+      {!list.loading && !list.error && !compactActions && list.items.length === 0 && (
         <div
           data-testid="evidence-list-empty"
           className="space-y-3 rounded-lg border border-(--border-subtle) bg-(--bg-subtle) p-5 text-center"
@@ -902,12 +1020,39 @@ function ReadWorkspace({
         </div>
       )}
 
+      {!list.loading && !list.error && compactActions && list.items.length === 0 && (
+        <EmptyState
+          testId="evidence-list-empty"
+          variant="plain"
+          icon={FileImage}
+          title={
+            appliedFilter
+              ? 'Không có bằng chứng nào khớp mã hồ sơ đã nhập'
+              : 'Chưa có bằng chứng hàng hoàn nào trong phạm vi của bạn'
+          }
+          description={
+            appliedFilter
+              ? 'Xóa bộ lọc để xem các tệp khác trong kho.'
+              : 'Ảnh và tài liệu đã lưu cho kiện hoàn sẽ xuất hiện ở đây.'
+          }
+          action={
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={appliedFilter ? clearFilter : reload}
+            >
+              {appliedFilter ? 'Xóa bộ lọc' : 'Tải lại danh sách'}
+            </button>
+          }
+        />
+      )}
+
       {!list.loading && !list.error && list.items.length > 0 && (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-(--text-secondary)">
             <p data-testid="evidence-list-summary" className="tabular-nums">
               Hiển thị {list.items.length} / {list.total} tệp · Trang {list.page} / {totalPages}
-              {appliedFilter ? (
+              {appliedFilter && !compactActions ? (
                 <>
                   {' '}
                   · Hồ sơ <code className="font-mono break-all">{appliedFilter}</code>
@@ -982,8 +1127,6 @@ function ReadWorkspace({
               </thead>
               <tbody>
                 {list.items.map((item) => {
-                  const isDownloading = download.downloadingId === item.id;
-                  const isInspecting = detail.selectedId === item.id;
                   const isChecked = selectedSet.has(item.id);
                   return (
                     <tr key={item.id} data-testid={`evidence-row-${item.id}`}>
@@ -1000,10 +1143,33 @@ function ReadWorkspace({
                           />
                         </label>
                       </td>
-                      <td className="max-w-xs break-all font-medium">{item.fileName}</td>
-                      <td className="break-all font-mono">{item.entityId ?? '—'}</td>
+                      <td className="max-w-xs font-medium">
+                        <span title={item.fileName} className="line-clamp-2 wrap-anywhere">
+                          {item.fileName}
+                        </span>
+                      </td>
+                      <td className="max-w-44 font-mono">
+                        <span
+                          className="block truncate"
+                          title={
+                            compactActions && isUuid(item.entityId)
+                              ? undefined
+                              : (item.entityId ?? undefined)
+                          }
+                        >
+                          {compactActions && isUuid(item.entityId)
+                            ? 'Hồ sơ hàng hoàn'
+                            : (item.entityId ?? '—')}
+                        </span>
+                      </td>
                       <td className="tabular-nums">
-                        {formatMime(item.mimeType)} · {formatFileSize(item.fileSize)}
+                        <span className="block truncate">{formatMime(item.mimeType)}</span>
+                        <span
+                          className="block truncate text-xs text-(--text-secondary)"
+                          title={formatFileSize(item.fileSize)}
+                        >
+                          {formatFileSize(item.fileSize)}
+                        </span>
                       </td>
                       <td>
                         <ClearanceBadge item={item} />
@@ -1011,51 +1177,7 @@ function ReadWorkspace({
                       <td className="tabular-nums whitespace-nowrap">
                         {formatVietnamTime(item.createdAt)}
                       </td>
-                      <td>
-                        <div className="flex flex-wrap gap-2">
-                          <button
-                            type="button"
-                            className="btn-secondary"
-                            aria-expanded={isInspecting}
-                            aria-label={`Xem chi tiết ${item.fileName}`}
-                            disabled={deleteState.deleting}
-                            onClick={() => inspect(item)}
-                          >
-                            <Eye aria-hidden="true" className="h-4 w-4" />
-                            <span>Xem chi tiết</span>
-                          </button>
-                          {item.clearance !== 'quarantined' && (
-                            <button
-                              type="button"
-                              className="btn-primary"
-                              disabled={download.downloadingId !== null || deleteState.deleting}
-                              aria-label={`Tải xuống ${item.fileName}`}
-                              onClick={() => startDownload(item)}
-                            >
-                              <Download aria-hidden="true" className="h-4 w-4" />
-                              <span>{isDownloading ? 'Đang tải…' : 'Tải xuống'}</span>
-                            </button>
-                          )}
-                          {mayQuarantine(item) && (
-                            <QuarantineButton
-                              item={item}
-                              disabled={deleteLocked}
-                              onClick={requestQuarantine}
-                            />
-                          )}
-                          <button
-                            type="button"
-                            className="btn-danger disabled:cursor-not-allowed disabled:opacity-50"
-                            data-testid={`evidence-delete-${item.id}`}
-                            disabled={deleteLocked}
-                            aria-label={`Xóa tệp ${item.fileName}`}
-                            onClick={() => requestSingleDelete(item)}
-                          >
-                            <Trash2 aria-hidden="true" className="h-4 w-4" />
-                            <span>Xóa</span>
-                          </button>
-                        </div>
-                      </td>
+                      <td>{fileActions(item, false)}</td>
                     </tr>
                   );
                 })}
@@ -1082,8 +1204,6 @@ function ReadWorkspace({
 
             <ul className="space-y-3" data-testid="evidence-mobile-list">
               {list.items.map((item) => {
-                const isDownloading = download.downloadingId === item.id;
-                const isInspecting = detail.selectedId === item.id;
                 const isChecked = selectedSet.has(item.id);
                 return (
                   <li
@@ -1111,7 +1231,13 @@ function ReadWorkspace({
                           <ClearanceBadge item={item} />
                         </div>
                         <p className="break-all text-xs text-(--text-secondary)">
-                          Hồ sơ: <code className="font-mono">{item.entityId ?? '—'}</code>
+                          {compactActions && isUuid(item.entityId) ? (
+                            'Hồ sơ hàng hoàn'
+                          ) : (
+                            <>
+                              Hồ sơ: <code className="font-mono">{item.entityId ?? '—'}</code>
+                            </>
+                          )}
                         </p>
                         <p className="text-xs tabular-nums text-(--text-secondary)">
                           {formatMime(item.mimeType)} · {formatFileSize(item.fileSize)} ·{' '}
@@ -1119,49 +1245,7 @@ function ReadWorkspace({
                         </p>
                       </div>
                     </div>
-                    <div className="grid grid-cols-2 gap-2 pt-1">
-                      <button
-                        type="button"
-                        className="btn-secondary justify-center whitespace-nowrap"
-                        aria-expanded={isInspecting}
-                        aria-label={`Xem chi tiết ${item.fileName}`}
-                        disabled={deleteState.deleting}
-                        onClick={() => inspect(item)}
-                      >
-                        <Eye aria-hidden="true" className="h-4 w-4 shrink-0" />
-                        <span>Xem chi tiết</span>
-                      </button>
-                      {item.clearance !== 'quarantined' && (
-                        <button
-                          type="button"
-                          className="btn-primary justify-center whitespace-nowrap"
-                          disabled={download.downloadingId !== null || deleteState.deleting}
-                          aria-label={`Tải xuống ${item.fileName}`}
-                          onClick={() => startDownload(item)}
-                        >
-                          <Download aria-hidden="true" className="h-4 w-4 shrink-0" />
-                          <span>{isDownloading ? 'Đang tải…' : 'Tải xuống'}</span>
-                        </button>
-                      )}
-                      {mayQuarantine(item) && (
-                        <QuarantineButton
-                          item={item}
-                          disabled={deleteLocked}
-                          onClick={requestQuarantine}
-                        />
-                      )}
-                      <button
-                        type="button"
-                        className="btn-danger col-span-2 justify-center whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-50"
-                        data-testid={`evidence-mobile-delete-${item.id}`}
-                        disabled={deleteLocked}
-                        aria-label={`Xóa tệp ${item.fileName}`}
-                        onClick={() => requestSingleDelete(item)}
-                      >
-                        <Trash2 aria-hidden="true" className="h-4 w-4 shrink-0" />
-                        <span>Xóa</span>
-                      </button>
-                    </div>
+                    {fileActions(item, true)}
                   </li>
                 );
               })}
@@ -1272,7 +1356,11 @@ function ReadWorkspace({
 }
 
 /** SCR-RET-01 read & confirmed-delete half of FEAT-COM-06 (Slices B2a + B2b). */
-export function ReturnEvidenceListPanel() {
+export function ReturnEvidenceListPanel({
+  compactActions = false,
+}: {
+  compactActions?: boolean;
+} = {}) {
   const { user, merchant, token, logout, isHydrating } = useAuth();
   const owner = user ? `${merchant?.id ?? user.merchant_id ?? ''}:${user.id}` : null;
   const signOut = useRef(logout);
@@ -1329,6 +1417,7 @@ export function ReturnEvidenceListPanel() {
       key={`${owner}:${token}`}
       token={token}
       canQuarantine={known.canQuarantine}
+      compactActions={compactActions}
       onSignedOut={onSignedOut}
     />
   );

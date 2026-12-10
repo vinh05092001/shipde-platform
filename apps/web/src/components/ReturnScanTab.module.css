@@ -1,0 +1,15 @@
+.desk h1:focus:not(:focus-visible) {
+  outline: none;
+}
+
+/* The scan handoff is the primary action when the saved evidence list is embedded here. */
+.evidenceList :global(.btn-primary):not(:disabled) {
+  color: var(--text-primary);
+  background: var(--bg-card);
+  border-color: var(--border-strong);
+  box-shadow: none;
+}
+
+.evidenceList :global(.btn-primary):hover:not(:disabled) {
+  background: var(--bg-hover);
+}

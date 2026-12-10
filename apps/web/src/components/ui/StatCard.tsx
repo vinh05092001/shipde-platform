@@ -46,11 +46,11 @@ export function StatCard({
       <span className="flex items-center justify-between gap-2">
         <span className="console-label text-(--text-secondary)">{label}</span>
         {Icon && (
-          <span aria-hidden="true" className="stat-card-chip">
+          <span aria-hidden="true" className="stat-card-chip" data-tone={tone}>
             <Icon size={16} />
           </span>
         )}
-      </span>
+      </span>{' '}
       <span className="console-kpi leading-none text-(--text-primary)" data-testid={valueTestId}>
         {value}
       </span>
