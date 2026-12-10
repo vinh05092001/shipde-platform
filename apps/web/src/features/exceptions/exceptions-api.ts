@@ -1,5 +1,14 @@
 import type { ExceptionAssignmentInput, ExceptionWorkItem } from '@shipde/contracts';
-import { CARRIERS, DUE_STATES, FINISHED, SHIPMENT_STATUSES, STATUSES, TYPES } from './labels';
+import {
+  CARRIERS,
+  DUE_STATES,
+  FINISHED,
+  SHIPMENT_STATUSES,
+  STATUS_GROUPS,
+  STATUSES,
+  type StatusGroup,
+  TYPES,
+} from './labels';
 import { MAX_WORKBOX_PAGE, type RangeKey, matchesFilters, workboxParams } from './filter-query';
 import { isTimestamp } from './timestamp';
 
@@ -14,6 +23,10 @@ export const PAGE_SIZE = 50;
 export interface WorkboxFilters extends Partial<Record<RangeKey, number>> {
   type: '' | ExceptionWorkItem['exception_type'];
   status: '' | ExceptionWorkItem['status'];
+  /** A workbox tab other than the default NEEDS_ACTION (D20); never with `status`. */
+  status_group?: Exclude<StatusGroup, 'NEEDS_ACTION'>;
+  /** Part of a waybill code in the stored form (D21). */
+  q?: string;
   carrier_code?: ExceptionWorkItem['carrier_code'];
   /** Lowercase warehouse row UUID (Slice B3, D12). */
   warehouse_id?: string;
@@ -94,6 +107,14 @@ const ITEM_KEYS = (
   'created_at'
 ).split(' ');
 
+/** D3, D20: the row's state belongs to the asked state, tab, or the open default. */
+function inState(status: ExceptionWorkItem['status'], filters: WorkboxFilters): boolean {
+  if (filters.status !== '') return status === filters.status;
+  if (filters.status_group === 'ALL') return true;
+  const states = filters.status_group ? STATUS_GROUPS[filters.status_group].states : null;
+  return states ? states.includes(status) : !FINISHED.includes(status);
+}
+
 /**
  * ExceptionWorkItem exactly as OpenAPI publishes it (D11): closed (`additionalProperties: false`),
  * every key required; uuid and date-time formats, enums, and `cod_amount` and `failed_attempts`
@@ -115,9 +136,7 @@ export function isWorkItem(v: unknown, filters: WorkboxFilters): v is ExceptionW
     oneOf(TYPES, v.exception_type) &&
     (filters.type === '' || v.exception_type === filters.type) &&
     oneOf(STATUSES, v.status) &&
-    (filters.status === ''
-      ? !FINISHED.includes(v.status as string)
-      : v.status === filters.status) &&
+    inState(v.status as ExceptionWorkItem['status'], filters) &&
     Number.isSafeInteger(v.cod_amount) &&
     (v.cod_amount as number) >= 0 &&
     (v.assigned_to === null || isUuid(v.assigned_to)) &&

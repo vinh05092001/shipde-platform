@@ -55,7 +55,17 @@ test('lists open cases by urgency with COD, age and owner; filters and pages', a
   await expect(page.getByText(SECRET)).toHaveCount(0);
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   expect(seen[0].searchParams.toString()).toBe('page=1&page_size=50');
-  await expect(page.getByRole('button', { name: 'Trang sau' })).toBeDisabled();
+  await expect(first).toContainText('Quá hạn 1 giờ');
+  await expect(first.getByRole('link', { name: 'Phân công GHN000000001' })).toHaveAttribute(
+    'href',
+    `/exceptions/${item(1).id}/assignment`
+  );
+  await expect(first.getByRole('link', { name: 'Giao lại GHN000000001' })).toHaveAttribute(
+    'href',
+    `/exceptions/${item(1).id}/redelivery`
+  );
+  // One page and no more: no paging controls at all.
+  await expect(page.getByRole('navigation', { name: 'Phân trang' })).toHaveCount(0);
 
   await page.getByLabel('Loại ngoại lệ').selectOption('DELIVERY_FAIL');
   await expect(page.getByTestId('exception-table').locator('tbody tr')).toHaveCount(50);
@@ -68,13 +78,19 @@ test('lists open cases by urgency with COD, age and owner; filters and pages', a
 
   await page.getByLabel('Loại ngoại lệ').selectOption({ value: '' });
   await expect(first).toBeVisible();
-  await page.getByLabel('Trạng thái xử lý').selectOption('RESCUED');
+  // An old single-state link still lists that state, shown as a removable chip.
+  await page.evaluate(() => {
+    window.history.pushState(null, '', '/exceptions?status=RESCUED');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  });
   await expect(page.getByTestId(`exception-row-${item(7).id}`)).toContainText('Đã cứu đơn');
   expect(seen.at(-1)?.searchParams.get('status')).toBe('RESCUED');
   expect(seen.at(-1)?.searchParams.has('type')).toBe(false);
-  await page.getByRole('button', { name: 'Xoá bộ lọc' }).click();
+  await expect(page.getByTestId('filter-chip-status')).toHaveText('Trạng thái: Đã cứu đơn');
+  await page.getByRole('button', { name: 'Xóa lọc', exact: true }).click();
   await expect(first).toBeVisible();
   expect(seen.at(-1)?.searchParams.toString()).toBe('page=1&page_size=50');
+  await expect(page.getByTestId('exception-filter-chips')).toHaveCount(0);
 });
 
 test('a role without shipment:track_exceptions is forbidden before any list request', async ({
@@ -114,7 +130,8 @@ test('inside the real AppShell a 401 signs out at its status line and keeps the 
     const w = window as unknown as { releaseBody: (text: string) => void; listCalls: number };
     w.listCalls = 0;
     window.fetch = (input, init) => {
-      if (!String(input).startsWith(`${origin}/api/v1/exceptions`)) return real(input, init);
+      // Only the list request (the summary is served by its route stub).
+      if (!String(input).startsWith(`${origin}/api/v1/exceptions?`)) return real(input, init);
       w.listCalls += 1;
       const body = new ReadableStream<Uint8Array>({
         start(controller) {
@@ -164,7 +181,8 @@ test("an older session's late 401 body cannot erase the newer session's correlat
     w.release = [];
     w.listAuth = [];
     window.fetch = (input, init) => {
-      if (!String(input).startsWith(`${origin}/api/v1/exceptions`)) return real(input, init);
+      // Only the list request (the summary is served by its route stub).
+      if (!String(input).startsWith(`${origin}/api/v1/exceptions?`)) return real(input, init);
       w.listAuth.push(new Headers(init?.headers).get('Authorization') ?? '');
       const body = new ReadableStream<Uint8Array>({
         start(controller) {

@@ -11,7 +11,7 @@ import {
   type Lookup,
 } from '@/features/exceptions/session-end';
 
-/** SCR-EXC-01 exception workbox (FEAT-EXC-02 Slice B). */
+/** SCR-EXC-01 exception workbox (FEAT-EXC-02 Slice B, redesigned in Slice B4). */
 export default function ExceptionsPage() {
   const { token, isHydrating, logout } = useAuth();
   // Kept in module memory: signing out makes AppShell remount this page, which would reset any
@@ -28,8 +28,8 @@ export default function ExceptionsPage() {
       <header>
         <h1 className="text-2xl font-bold">Hộp việc ngoại lệ giao hàng</h1>
         <p className="mt-1 text-sm text-(--text-secondary)">
-          Ngoại lệ đang mở của shop, hạn xử lý gần nhất ở trên cùng; cùng hạn thì đơn giữ nhiều COD
-          hơn được ưu tiên.
+          Đơn đang gặp sự cố khi giao. Việc gấp nhất nằm trên cùng: sắp hết hạn trước, rồi đơn có
+          nhiều tiền thu hộ hơn. Bấm vào một ô tóm tắt hoặc chọn tab để xem nhanh nhóm việc.
         </p>
       </header>
       {ended?.stale ? (

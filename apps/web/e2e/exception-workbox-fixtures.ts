@@ -49,6 +49,19 @@ export const failure = (status: number, code: string) => ({
     meta: { correlation_id: `corr-${status}` },
   },
 });
+/** On-contract ExceptionSummaryResponse (Slice A3, D22). */
+export const summary = (over: Record<string, unknown> = {}) => ({
+  json: {
+    data: {
+      status_groups: { NEEDS_ACTION: 12, WAITING_REATTEMPT: 3, RESCUED: 5, RETURNS: 2, ALL: 21 },
+      due_states: { OVERDUE: 4, DUE_SOON: 3, ON_TRACK: 5 },
+      unassigned: 6,
+      open_cod_total: 18_450_000,
+      ...over,
+    },
+    meta: { correlation_id: 'corr-summary', evaluated_at: '2026-12-03T03:00:00Z' },
+  },
+});
 /** On-contract /roles (RolesResponse): the access check decodes every field (review round 9). */
 export const roles = (codes: string[]) => ({ json: rolesBody(codes) });
 
@@ -157,6 +170,11 @@ interface Stubs {
   me?: () => Reply | null;
   roles?: () => Reply | null;
   list: (url: URL) => Reply | Promise<Reply>;
+  /** GET /exceptions/summary (Slice B4); every query is pushed to `summarySeen`. */
+  summary?: (url: URL) => Reply | Promise<Reply>;
+  summarySeen?: URL[];
+  /** GET /warehouses for the warehouse filter; the default shop has none. */
+  warehouses?: () => Reply;
 }
 /**
  * Routes the three endpoints, mounts the page and records every list query. With `shell` the page
@@ -190,6 +208,17 @@ export async function serve(page: Page, stubs: Stubs, shell = false) {
     const reply = stubs.roles?.();
     if (reply === null) return;
     return route.fulfill(reply ?? roles(['shipment:track_exceptions']));
+  });
+  await page.route(`${ORIGIN}/api/v1/exceptions/summary*`, async (route) => {
+    auth(route);
+    const url = new URL(route.request().url());
+    stubs.summarySeen?.push(url);
+    const reply = stubs.summary ? await stubs.summary(url) : summary();
+    if (reply) await route.fulfill(reply);
+  });
+  await page.route(`${ORIGIN}/api/v1/warehouses*`, (route) => {
+    auth(route);
+    return route.fulfill(stubs.warehouses?.() ?? { json: { data: [] } });
   });
   await page.route(`${ORIGIN}/api/v1/exceptions*`, async (route) => {
     auth(route);

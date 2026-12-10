@@ -1,8 +1,28 @@
-import type { ExceptionWorkItem } from '@shipde/contracts';
+import type { ExceptionStatusGroup, ExceptionWorkItem } from '@shipde/contracts';
 import { formatVietnamTime, parseTimestamp, wholeMinutesBetween } from './timestamp';
 
 /** Left out of the default list by the API (FEAT-EXC-02 D3); shown only when asked for by name. */
 export const FINISHED: readonly string[] = ['RESCUED', 'RETURNED', 'UNRESOLVED'];
+
+export type StatusGroup = ExceptionStatusGroup;
+
+/**
+ * The workbox tabs (FEAT-EXC-02 D20) with the states each lists; `null` is the API default set
+ * (every state but FINISHED). Order is the tab order.
+ */
+export const STATUS_GROUPS: Record<
+  StatusGroup,
+  { label: string; states: readonly ExceptionWorkItem['status'][] | null }
+> = {
+  NEEDS_ACTION: { label: 'Cần xử lý', states: null },
+  WAITING_REATTEMPT: {
+    label: 'Chờ giao lại',
+    states: ['REATTEMPT_REQUESTED', 'WAITING_REATTEMPT'],
+  },
+  RESCUED: { label: 'Đã cứu', states: ['RESCUED'] },
+  RETURNS: { label: 'Hoàn hàng', states: ['RETURNING', 'RETURNED'] },
+  ALL: { label: 'Tất cả', states: null },
+};
 
 export const TYPE_LABEL: Record<ExceptionWorkItem['exception_type'], string> = {
   PICKUP_DELAY: 'Chậm lấy hàng',
@@ -72,6 +92,22 @@ export function formatAge(createdAt: string, evaluatedAt: string): string {
   const hours = Math.floor(minutes / 60);
   if (hours < 24) return `${hours} giờ`;
   return `${Math.floor(hours / 24)} ngày ${hours % 24} giờ`;
+}
+
+/**
+ * Time left to the deadline at the server's evaluation time (D6 clock), in plain words:
+ * "Quá hạn 2 giờ" or "Còn 45 phút". '—' for a value the parser rejects.
+ */
+export function formatDueIn(deadlineAt: string, evaluatedAt: string): string {
+  const [deadline, evaluated] = [parseTimestamp(deadlineAt), parseTimestamp(evaluatedAt)];
+  if (deadline === null || evaluated === null) return '—';
+  const left = wholeMinutesBetween(evaluated, deadline);
+  const span = (minutes: number) => {
+    if (minutes < 60) return `${minutes} phút`;
+    const hours = Math.floor(minutes / 60);
+    return hours < 24 ? `${hours} giờ` : `${Math.floor(hours / 24)} ngày ${hours % 24} giờ`;
+  };
+  return left > 0 ? `Còn ${span(left)}` : `Quá hạn ${span(-left)}`;
 }
 
 type Item = ExceptionWorkItem;
