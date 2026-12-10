@@ -52,25 +52,36 @@ function hasControlOrLoneSurrogate(value: string): boolean {
   return false;
 }
 
+export type WaybillMatchField = 'carrierAccountId' | 'waybill' | 'sourceOrderId';
+
 export function validateWaybillMatchQuery(input: {
   carrierAccountId: string;
   waybill: string;
   sourceOrderId: string;
-}): string | null {
+}): { field: WaybillMatchField; message: string } | null {
   const accountId = input.carrierAccountId.trim();
   if (!accountId || !isUuid(accountId)) {
-    return 'Vui lòng nhập mã tài khoản HVC (UUID hợp lệ).';
+    return {
+      field: 'carrierAccountId',
+      message: 'Vui lòng nhập đúng mã tài khoản hãng vận chuyển.',
+    };
   }
   const wb = input.waybill.trim();
-  if (!wb) return 'Vui lòng nhập mã vận đơn cần đối khớp.';
+  if (!wb) return { field: 'waybill', message: 'Vui lòng nhập mã vận đơn cần đối khớp.' };
   if (wb.length > 64 || hasControlOrLoneSurrogate(wb)) {
-    return 'Mã vận đơn tối đa 64 ký tự và không chứa ký tự điều khiển.';
+    return {
+      field: 'waybill',
+      message: 'Mã vận đơn tối đa 64 ký tự và không chứa ký tự điều khiển.',
+    };
   }
   const so = input.sourceOrderId.trim();
   if (so.length > 0) {
     const cpCount = Array.from(so).length;
     if (cpCount > 128 || hasControlOrLoneSurrogate(so)) {
-      return 'Mã đơn hàng nguồn (source_order_id) tối đa 128 ký tự và không chứa ký tự điều khiển.';
+      return {
+        field: 'sourceOrderId',
+        message: 'Mã đơn hàng nguồn tối đa 128 ký tự và không chứa ký tự điều khiển.',
+      };
     }
   }
   return null;
