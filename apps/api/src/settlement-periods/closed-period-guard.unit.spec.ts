@@ -91,6 +91,10 @@ function fake(opts: { period: string | null; same?: object; live?: boolean; reve
         return { id: LINK, created_at: new Date(0), ...data };
       },
       delete: async () => calls.writes.push('delete'),
+      deleteMany: async () => {
+        calls.writes.push('delete');
+        return { count: 1 };
+      },
     },
     bankAllocationReversal: {
       findFirst: async () => (opts.reversed ? { ...stored, ...opts.reversed } : null),
