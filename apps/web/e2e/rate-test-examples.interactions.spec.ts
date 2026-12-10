@@ -27,6 +27,7 @@ registerLedgerHarness(APP);
 test('lists re-run examples, adds a DATA_INCOMPLETE example, reloads summary, and passes axe', async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   const items: Record<string, unknown>[] = [
     {
       example: {
@@ -115,7 +116,13 @@ test('lists re-run examples, adds a DATA_INCOMPLETE example, reloads summary, an
     { match: API_MATCH }
   );
 
-  await expect(page.getByTestId(`rate-example-row-${EX_1}`)).toBeVisible();
+  const initial = page.getByTestId(`rate-example-row-${EX_1}`);
+  await expect(initial).toBeVisible();
+  await expect(initial).toHaveClass(/\bgrid\b/);
+  await expect(page.getByTestId('rate-examples-list')).not.toContainText(VERSION_ID);
+  await expect(page.getByText('corr-ex-get', { exact: true })).toBeHidden();
+  await page.getByTestId('rate-examples-list').getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(page.getByTestId('rate-examples-list')).toContainText('corr-ex-get');
   await expect(page.getByTestId('rate-examples-summary')).toContainText('1');
 
   await page.getByLabel('Tên ví dụ (duy nhất trong phiên bản)').fill('GX-04 Liên miền vượt cân');
@@ -124,7 +131,10 @@ test('lists re-run examples, adds a DATA_INCOMPLETE example, reloads summary, an
   await page.getByLabel(/Kỳ vọng không tính được giá/).check();
   await page.getByTestId('rate-example-submit').click();
 
-  await expect(page.getByTestId(`rate-example-row-${EX_2}`)).toBeVisible();
+  const added = page.getByTestId(`rate-example-row-${EX_2}`);
+  await expect(added).toBeVisible();
+  await expect(added).toContainText('Thiếu dữ liệu');
+  await expect(added).not.toContainText('DATA_INCOMPLETE');
   await expect(page.getByTestId('rate-examples-summary')).toContainText('2');
 
   const axe = await new AxeBuilder({ page }).analyze();
@@ -135,7 +145,8 @@ test('shows safe 403 panel without echoing raw server text', async ({ page }) =>
   allow(page, 403);
   await serve(page, () => failure(403, 'FORBIDDEN'), { match: API_MATCH });
 
-  await expect(page.getByText(/reconciliation:view_contract_rates/i)).toBeVisible();
+  await expect(page.getByText('Bạn chưa có quyền xem bộ ví dụ kiểm thử của biểu giá.')).toBeVisible();
+  await expect(page.locator('body')).not.toContainText('reconciliation:view_contract_rates');
   await expect(page.locator('body')).not.toContainText(SECRET);
 });
 
