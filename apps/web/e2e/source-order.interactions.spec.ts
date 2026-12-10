@@ -53,6 +53,12 @@ test('AC-SRC-01-11: an operator saves the form once and the order opens', async 
   });
   expect(new URL(page.url()).pathname).toBe(`/orders/${ORDER.id}`);
   const detail = page.getByTestId('source-order-detail');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Chi tiết đơn hàng');
+  await expect(detail.locator('header').getByRole('button', { name: 'Tạo vận đơn' })).toBeVisible();
+  await expect(detail.getByRole('region', { name: 'Thanh toán' })).toContainText('450.000');
+  expect(
+    await new AxeBuilder({ page }).include('[data-testid="source-order-detail"]').analyze()
+  ).toMatchObject({ violations: [] });
   const shown = ['WH-HCM · Kho Quận 7', 'Nhập tay', 'Quần jean', '450.000', '30 × 20 × 10 cm'];
   for (const text of [...shown, 'Người nhận trả phí']) await expect(detail).toContainText(text);
   await page.getByRole('button', { name: 'Tạo đơn khác' }).click();
@@ -342,18 +348,55 @@ test('order page: failure with retry, masked PII, not found and forbidden', asyn
   ];
   await page.route(`**/api/v1/orders/${ORDER.id}`, (route) => route.fulfill(replies.shift()!));
   await mount(page, ORDER.id);
+  await expect(page.getByText('r500', { exact: true })).toBeHidden();
+  await page.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(page.getByText('r500', { exact: true })).toBeVisible();
   await expect(page.getByTestId('order-load-error')).toContainText('r500');
   await page.getByRole('button', { name: 'Thử lại' }).click();
   const detail = page.getByTestId('source-order-detail');
-  await expect(detail).toContainText('pii:unmask');
+  await expect(detail).toContainText(
+    'Số điện thoại và địa chỉ đang được che theo quyền xem của bạn.'
+  );
   await expect(detail).toContainText('090****567');
   await expect(detail).toContainText('WH-HCM · Kho Quận 7');
   await expect(detail).not.toContainText('Nguyễn Huệ');
+  await expect(detail.locator('header')).toContainText('Chưa cập nhật vận chuyển');
+  await expect(detail.locator('time')).toHaveText('15:00 02/12/2026');
   await mount(page, ORDER.id);
   await expect(page.getByTestId('order-load-error')).toContainText('Không tìm thấy đơn này');
   await mount(page, ORDER.id);
-  await expect(page.getByTestId('order-forbidden')).toContainText('order:view');
+  await expect(page.getByTestId('order-forbidden')).toContainText(
+    'Liên hệ chủ shop để được cấp quyền xem đơn hàng.'
+  );
   expect(replies).toHaveLength(0);
+});
+
+test('a synchronized shipment status shows its recorded time and a denied warehouse lookup hides its identifier', async ({
+  page,
+}) => {
+  allowHttp(page, 403);
+  await page.route(`**/api/v1/orders/${ORDER.id}`, (route) =>
+    route.fulfill({
+      json: {
+        data: {
+          ...ORDER,
+          shipping_status: 'CANCELLED',
+          shipping_status_at: '2026-12-03T01:02:00Z',
+        },
+      },
+    })
+  );
+  await page.route(`**/api/v1/warehouses/${WAREHOUSES[0].id}`, (route) =>
+    route.fulfill({ status: 403, json: {} })
+  );
+  await mount(page, ORDER.id);
+  const detail = page.getByTestId('source-order-detail');
+  await expect(detail.locator('header')).toContainText('Đã huỷ');
+  await expect(detail.getByRole('region', { name: 'Lịch sử đơn hàng' })).toContainText(
+    '08:02 03/12/2026'
+  );
+  await expect(detail).toContainText('Chưa có tên kho');
+  await expect(detail).not.toContainText(WAREHOUSES[0].id);
 });
 
 test('editing is locked while a save is pending, so errors mark the rows sent', async ({

@@ -9,9 +9,7 @@ export default function NewSourceOrderPage() {
       permission="order:view_create"
       message="Bạn không có quyền tạo đơn hàng. Liên hệ chủ shop để được cấp quyền."
     >
-      <main className="p-6">
-        <NewSourceOrder />
-      </main>
+      <NewSourceOrder />
     </PermissionGate>
   );
 }
