@@ -284,6 +284,18 @@ test('uploads, inspects masked lines with filters, promotes body-free, and passe
 }) => {
   let uploaded = false;
   let promoteBodySawContent = false;
+  const csv = [
+    'transaction_id,posted_at,amount_vnd,direction,transfer_reference',
+    ...LINES_ALL.map((line) =>
+      [
+        line.transaction_id,
+        line.posted_at,
+        line.amount_vnd,
+        line.direction,
+        line.transfer_reference,
+      ].join(',')
+    ),
+  ].join('\n');
 
   await serve(
     page,
@@ -300,6 +312,10 @@ test('uploads, inspects masked lines with filters, promotes body-free, and passe
         };
       }
       if (url.pathname.endsWith('/bank-statements/imports') && method === 'POST') {
+        expect(req.postDataJSON()).toEqual({
+          file_name: IMPORT_SUMMARY.file_name,
+          content_base64: Buffer.from(csv, 'utf8').toString('base64'),
+        });
         uploaded = true;
         return {
           status: 201,
@@ -360,6 +376,8 @@ test('uploads, inspects masked lines with filters, promotes body-free, and passe
 
   await expect(page.getByText('Chưa có bản nhập sao kê ngân hàng nào.')).toBeVisible();
 
+  await page.getByLabel('Tên tệp CSV').fill(IMPORT_SUMMARY.file_name);
+  await page.getByLabel(/Nội dung CSV/).fill(csv);
   await page.getByRole('button', { name: 'Nạp sao kê ngân hàng' }).click();
   await expect(page.getByText(/Đã nạp phiên bản #1 \(STAGED\)/)).toBeVisible();
   await expect(page.getByRole('region', { name: 'Lịch sử nhập sao kê ngân hàng' })).toHaveAttribute(
@@ -526,7 +544,8 @@ test('rejected upload marks and focuses the invalid field without posting', asyn
   const content = page.getByLabel(/Nội dung CSV/);
   const submit = page.getByRole('button', { name: 'Nạp sao kê ngân hàng' });
 
-  await fileName.fill('');
+  await expect(fileName).toHaveValue('');
+  await expect(content).toHaveValue('');
   await submit.click();
   await expect(page.locator('#bank-upload-error')).toHaveText(
     'Tên tệp sao kê phải có đuôi .csv và dài tối thiểu 5 ký tự.'
@@ -537,8 +556,8 @@ test('rejected upload marks and focuses the invalid field without posting', asyn
 
   await fileName.fill('vcb-2026-12.csv');
   await expect(fileName).not.toHaveAttribute('aria-invalid', 'true');
-  await content.fill('');
   await submit.click();
+  await expect(page.getByRole('alert')).toHaveText('Nội dung CSV sao kê không được để trống.');
   await expect(content).toHaveAttribute('aria-invalid', 'true');
   await expect(content).toBeFocused();
   expect(posts).toBe(0);

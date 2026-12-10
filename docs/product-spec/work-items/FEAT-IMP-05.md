@@ -277,3 +277,8 @@ Imports and lines can be read (A2). A3 promotes a STAGED import into `bank_trans
 ## Form error verification
 
 A rejected upload on `/reconciliation/bank-statements` now marks the field at fault (file name or CSV content) with `aria-invalid="true"`, links it to the `role="alert"` notice through `aria-describedby` and moves keyboard focus to it, without posting. Editing that field or picking a file clears the mark. Chromium passed the new rejected-upload case with the existing seven cases; typecheck, targeted lint, format and the unit tests passed.
+
+## UI follow-up — Start bank statement imports empty (2026-12-10)
+
+- Decision. Open the upload form with an empty file name and CSV body. Show a file name example only as a placeholder and list the required CSV columns in the label.
+- Acceptance (AC-IMP-05-18). Submitting the untouched form focuses the file name and shows its Vietnamese validation message. With only a valid file name, validation focuses the CSV field. Both cases send zero upload requests. After the accountant enters both fields, the request carries the entered name and CSV bytes.
