@@ -132,3 +132,17 @@ Local results for this slice:
 - Both API `bunx tsgo --noEmit` checks passed (`tsconfig.json` and `tsconfig.spec.json`). API and shared config `bunx oxlint` passed.
 - `bun test` passed all 22 cases across the three observability specs and the existing global exception filter supertest. An additional in-memory PGlite scrape exercised the collector SQL against empty, due and future rows and confirmed the oldest of two overdue polls.
 - `python docs/product-spec/scripts/validate_docs.py`, the strict Work Item validator, `bun scripts/verify-formatting.ts`, `git diff --check` and `bun scripts/verify-secrets.ts` passed. Gitleaks reported zero findings.
+
+### Visual baseline repair (UI redesign, 2026-12-10)
+
+The UI redesign (#1476–#1494) deleted `ControlTowerTab`, `ShipmentListTab`, `CreateOrderModal`, `ThreeLedgersTab` and `UnifiedTrackingModal`. It also removed raw identifiers from the screens. As a result, `bun run test:visual` on main reported 3/10. The operator approved this repair on 2026-12-10.
+
+The repair re-points `SMOKE-DASH-01`, `SMOKE-SHP-01`, `SMOKE-ORD-01`, `SMOKE-LED-01` and `SMOKE-TRK-01` to the live surfaces that replaced them:
+
+- `RoleDashboardPanel`
+- `ShipmentListScreen`
+- `SourceOrderForm`
+- `CodDashboardView`
+- `WaybillTrackingPanel`
+
+It also refreshes the `SMOKE-EXC-01` anchors (summary cards and status tabs) and drops the `Mã tài khoản hãng (UUID)` anchor from `SMOKE-UPL-01`, because the no-raw-id rule removed that text. `SMOKE-REC-01`, `SMOKE-RET-01` and `SMOKE-RBAC-01` are unchanged. `bun run test:visual` passes 10/10.
