@@ -10464,7 +10464,7 @@ export interface components {
       batch_ref: string;
       /**
        * Format: uuid
-       * @description The latest STAGED carrier statement revision that carries the batch.
+       * @description The close-time STAGED revision for a closed period; otherwise the latest STAGED revision that carries the batch.
        */
       carrier_statement_import_id: string;
       /** @description COD minus fees of that revision; may be zero or less. */
@@ -10480,6 +10480,11 @@ export interface components {
       has_more: boolean;
       line: components['schemas']['BankAllocationLineTotals'] | null;
       batch: components['schemas']['BankAllocationBatchTotals'] | null;
+      /**
+       * Format: uuid
+       * @description A newer staged revision awaiting reopen; excluded from all totals. Both sides are null when no revision existed at close.
+       */
+      pending_statement_import_id?: string;
     };
     BankAllocationListResponse: {
       data: components['schemas']['BankAllocationList'];
@@ -11622,13 +11627,18 @@ export interface components {
       batch_ref: string;
       /**
        * Format: uuid
-       * @description The latest STAGED carrier statement revision that carries the batch.
+       * @description The close-time STAGED revision for a closed period; otherwise the latest STAGED revision that carries the batch.
        */
       carrier_statement_import_id: string;
       /** @description COD minus fees of the batch's non-error lines, integer VND; may be negative. */
       net_vnd: number;
       /** @description Sum of the live confirmed bank allocations to the batch, integer VND. */
       allocated_vnd: number;
+      /**
+       * Format: uuid
+       * @description A newer staged revision awaiting reopen; excluded from all totals.
+       */
+      pending_statement_import_id?: string;
     };
     CodLedgerBankLeg: {
       /** Format: uuid */

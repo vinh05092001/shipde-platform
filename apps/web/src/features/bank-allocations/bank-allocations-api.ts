@@ -294,16 +294,30 @@ function decodeBatchTotals(raw: unknown): BankAllocationBatchTotals {
 
 export function decodeBankAllocationList(raw: unknown): BankAllocationList {
   if (!isObject(raw)) throw new Error('invalid');
-  if (!closed(raw, ['items', 'has_more', 'line', 'batch'])) throw new Error('invalid');
+  const pending = raw.pending_statement_import_id;
+  const keys = ['items', 'has_more', 'line', 'batch'];
+  if (Object.hasOwn(raw, 'pending_statement_import_id')) keys.push('pending_statement_import_id');
+  if (!closed(raw, keys)) throw new Error('invalid');
+  if (
+    Object.hasOwn(raw, 'pending_statement_import_id') &&
+    (!isUuidString(pending) || raw.line !== null)
+  ) {
+    throw new Error('invalid');
+  }
   if (!Array.isArray(raw.items) || raw.items.length > 200 || typeof raw.has_more !== 'boolean') {
     throw new Error('invalid');
   }
-  if ((raw.line === null) === (raw.batch === null)) throw new Error('invalid');
+  if ((raw.line === null) === (raw.batch === null)) {
+    if (!isUuidString(pending) || raw.line !== null || raw.items.length !== 0 || raw.has_more) {
+      throw new Error('invalid');
+    }
+  }
   return {
     items: raw.items.map(decodeLink),
     has_more: raw.has_more,
     line: raw.line === null ? null : decodeLineTotals(raw.line),
     batch: raw.batch === null ? null : decodeBatchTotals(raw.batch),
+    ...(isUuidString(pending) && { pending_statement_import_id: pending }),
   };
 }
 

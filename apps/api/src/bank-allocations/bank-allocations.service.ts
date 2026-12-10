@@ -36,8 +36,9 @@ interface LineRow {
 }
 
 interface BatchRow {
-  carrier_statement_import_id: string;
+  carrier_statement_import_id: string | null;
   net_vnd: bigint | null;
+  pending_statement_import_id: string | null;
 }
 
 /** FEAT-BNK-03 A1: confirm the allocation of part of an inbound bank line to a carrier batch. */
@@ -80,7 +81,11 @@ export class BankAllocationsService {
           await lockBatchReference(tx, merchantId, input.carrier_account_id, input.batch_ref);
           // Read after the lock: READ COMMITTED gives this statement a fresh snapshot, so a
           // request that waited checks against the revision committed meanwhile, not a stale net.
-          const batch = await this.latestBatch(tx, merchantId, input);
+          const batch = await this.findBatch(tx, merchantId, input);
+          if (!batch?.carrier_statement_import_id) {
+            await assertBatchPeriodOpen(tx, merchantId, input.carrier_account_id, input.batch_ref);
+            batchNotFound();
+          }
           const totals = await this.totals(tx, merchantId, input, line.amount_vnd, batch.net_vnd);
           const link = {
             merchant_id: merchantId,
@@ -150,29 +155,45 @@ export class BankAllocationsService {
     }
   }
 
-  /**
-   * D4: (carrier account, batch reference) of the account's latest STAGED carrier statement
-   * revision that carries it. Called only after the batch lock (D5).
-   */
-  async latestBatch(
+  /** D4: latest staged revision for an open/unattached batch, or its immutable close-time pin. */
+  async findBatch(
     tx: Tx,
     merchantId: string,
     input: Pick<AllocationInput, 'carrier_account_id' | 'batch_ref'>
-  ): Promise<BatchRow> {
+  ): Promise<BatchRow | undefined> {
     const [batch] = await tx.$queryRaw<BatchRow[]>`
-      SELECT i.id::text AS carrier_statement_import_id,
-             (SUM(l.cod_vnd) - SUM(l.fee_total_vnd))::bigint AS net_vnd
-      FROM carrier_statement_imports i
-      JOIN carrier_statement_import_lines l ON l.import_id = i.id AND l.merchant_id = i.merchant_id
-      WHERE i.merchant_id = ${merchantId}::uuid
-        AND i.carrier_account_id = ${input.carrier_account_id}::uuid
-        AND i.status = 'STAGED'
-        AND l.status <> 'ERROR'
-        AND l.batch_ref = ${input.batch_ref}
-      GROUP BY i.id, i.revision
-      ORDER BY i.revision DESC
-      LIMIT 1`;
-    if (!batch) batchNotFound();
+      WITH closed AS (
+        SELECT b.closed_statement_import_id
+        FROM settlement_batches b
+        JOIN audit_periods p ON p.id = b.period_id AND p.merchant_id = b.merchant_id
+        WHERE b.merchant_id = ${merchantId}::uuid AND p.status = 'CLOSED'
+          AND b.carrier_account_id = ${input.carrier_account_id}::uuid
+          AND b.external_batch_ref = ${input.batch_ref}
+      ), candidates AS (
+        SELECT i.id, i.revision
+        FROM carrier_statement_imports i
+        WHERE i.merchant_id = ${merchantId}::uuid
+          AND i.carrier_account_id = ${input.carrier_account_id}::uuid
+          AND i.status = 'STAGED'
+          AND EXISTS (
+            SELECT 1 FROM carrier_statement_import_lines l
+            WHERE l.import_id = i.id AND l.merchant_id = i.merchant_id
+              AND l.batch_ref = ${input.batch_ref} AND l.status <> 'ERROR')
+      ), effective AS (
+        SELECT i.id, i.revision FROM candidates i
+        WHERE NOT EXISTS (SELECT 1 FROM closed) OR i.id = (SELECT closed_statement_import_id FROM closed)
+        ORDER BY i.revision DESC
+        LIMIT 1
+      )
+      SELECT (SELECT id::text FROM effective) AS carrier_statement_import_id,
+             (SELECT (SUM(l.cod_vnd) - SUM(l.fee_total_vnd))::bigint
+              FROM effective e JOIN carrier_statement_import_lines l ON l.import_id = e.id
+              WHERE l.merchant_id = ${merchantId}::uuid AND l.batch_ref = ${input.batch_ref}
+                AND l.status <> 'ERROR') AS net_vnd,
+             (SELECT i.id::text FROM candidates i
+              WHERE EXISTS (SELECT 1 FROM closed)
+                AND i.revision > COALESCE((SELECT revision FROM effective), 0)
+              ORDER BY i.revision DESC LIMIT 1) AS pending_statement_import_id`;
     return batch;
   }
 
