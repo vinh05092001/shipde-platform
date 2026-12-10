@@ -196,7 +196,7 @@ export function DialogBody(props: {
               className="space-y-1 text-sm"
             >
               <p>{failureText(failure.kind, reopen)}</p>
-              <CorrelationId value={failure.correlationId} />
+              <CorrelationId value={failure.correlationId} disclosure />
             </div>
           )}
         </ScrollBody>
