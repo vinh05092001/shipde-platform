@@ -1,32 +1,22 @@
 'use client';
 
 import React, { useCallback, useRef, useState } from 'react';
+import Link from 'next/link';
+import { AlertTriangle, CalendarDays, LockKeyhole, SlidersHorizontal } from 'lucide-react';
 import { EmptyState } from '@/components/ui/EmptyState';
-import { AlertTriangle, CalendarDays } from 'lucide-react';
-import {
-  CorrelationId,
-  ErrorPanel,
-  ForbiddenPanel,
-  LoadingPanel,
-} from '@/components/notifications/StatePanels';
+import { FilterBar, type FilterField } from '@/components/ui/FilterBar';
+import { SectionCard } from '@/components/ui/SectionCard';
+import { CorrelationId, LoadingPanel } from '@/components/notifications/StatePanels';
 import { CARRIERS, type CarrierFilter } from '@/features/cod-ledger/cod-ledger-api';
 import { CARRIER_LABEL } from '@/features/cod-ledger/labels';
 import type { LedgerSession } from '@/features/cod-ledger/session-end';
 import { CodDashboardFigures, viDay } from './CodDashboardFigures';
+import { CodDashboardTables } from './CodDashboardTables';
 import { useCodDashboard } from './useCodDashboard';
 
-/** Fixed text per failure kind: server messages are never shown (D13). */
-const TEXT = {
-  forbidden: 'Vai trò của bạn chưa được cấp quyền xem và kiểm tra đối soát COD.',
-  validation:
-    'Khoảng ngày hoặc hãng không hợp lệ: tối đa 92 ngày, ngày bắt đầu không sau ngày kết thúc hay hôm nay.',
-  unavailable: 'Chưa tải được bảng điều khiển COD. Dữ liệu không thay đổi.',
-};
+type Draft = { from: string | null; to: string | null };
+const UNTOUCHED: Draft = { from: null, to: null };
 
-type Draft = { from: string | null; to: string | null; carrier: CarrierFilter | null };
-const UNTOUCHED: Draft = { from: null, to: null, carrier: null };
-
-/** FEAT-DASH-04 Slice B: the Batch/COD dashboard over getCodDashboard (D9–D13). */
 export function CodDashboardView({
   token,
   onSessionInvalid,
@@ -34,161 +24,171 @@ export function CodDashboardView({
   token: string;
   onSessionInvalid: (session: LedgerSession, correlationId: string | null) => void;
 }) {
-  // Inputs show the user's edits over the answered window, so the server default fills them (D10).
   const fromInput = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState<Draft>(UNTOUCHED);
-  // Back/Forward restore the query from the URL, so the inputs drop their edits.
   const clearDraft = useCallback(() => setDraft(UNTOUCHED), []);
   const { query, apply, reset, retry, loading, data, failure } = useCodDashboard(
     token,
     onSessionInvalid,
     clearDraft
   );
-  const dashboard = data?.dashboard ?? null;
-  const from = draft.from ?? dashboard?.from ?? query.from;
-  const to = draft.to ?? dashboard?.to ?? query.to;
-  const carrier = draft.carrier ?? query.carrier;
-  const error = failure?.error ?? null;
-  const correlationId = failure?.correlationId ?? null;
-
-  if (error?.kind === 'forbidden') {
-    return (
-      <ForbiddenPanel
-        message={TEXT.forbidden}
-        correlationId={correlationId}
-        links={[{ href: '/', label: 'Về bảng điều khiển' }]}
-      />
-    );
-  }
-
+  const dashboard = data?.dashboard;
+  const error = failure?.error;
+  const reference = <CorrelationId value={failure?.correlationId ?? null} disclosure />;
   const resetWindow = () => {
-    setDraft(UNTOUCHED);
+    clearDraft();
     reset();
   };
-  const filtered = Boolean(
-    query.from ||
-      query.to ||
-      query.carrier ||
-      draft.from !== null ||
-      draft.to !== null ||
-      draft.carrier !== null
-  );
+  const chooseDates = () => fromInput.current?.focus();
+  const hasQuery = Boolean(query.from || query.to || query.carrier);
+  const from = draft.from ?? dashboard?.from ?? query.from;
+  const to = draft.to ?? dashboard?.to ?? query.to;
+
+  if (error?.kind === 'forbidden')
+    return (
+      <EmptyState
+        icon={LockKeyhole}
+        testId="state-forbidden"
+        title="Bạn chưa có quyền xem đối soát COD"
+        description="Vai trò của bạn chưa được cấp quyền xem và kiểm tra đối soát COD."
+        action={
+          <Link href="/" className="btn-secondary">
+            Về bảng điều khiển
+          </Link>
+        }
+      >
+        {reference}
+      </EmptyState>
+    );
+
+  const dateField = (id: keyof Draft, label: string, value: string): FilterField => ({
+    id,
+    label,
+    value,
+    kind: 'date',
+    appliedValue: viDay(query[id]),
+    renderControl: (inputId) => (
+      <div className="relative">
+        <input
+          type="date"
+          lang="vi"
+          id={inputId}
+          ref={id === 'from' ? fromInput : undefined}
+          className="peer modern-input h-10 w-full px-3"
+          value={value}
+          onChange={(event) => setDraft({ ...draft, [id]: event.target.value })}
+        />
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-1 left-1 right-9 flex items-center bg-(--bg-card) pl-2 tabular-nums peer-focus:hidden"
+        >
+          {value ? viDay(value) : 'Ngày/tháng/năm'}
+        </span>
+      </div>
+    ),
+  });
 
   return (
-    <div className="console-stack">
-      <form
-        className="flex flex-wrap items-end gap-3"
-        aria-label="Khoảng ngày giao và hãng"
-        onSubmit={(event) => {
-          event.preventDefault();
-          apply({ from, to, carrier });
-        }}
+    <div className="grid min-w-0 content-start gap-4">
+      <SectionCard
+        title="Kỳ giao hàng"
+        icon={SlidersHorizontal}
+        description={
+          dashboard ? (
+            <span data-testid="window">
+              Vận đơn đã giao từ {viDay(dashboard.from)} đến {viDay(dashboard.to)} (giờ Việt Nam)
+              {dashboard.carrier_code && `, hãng ${CARRIER_LABEL[dashboard.carrier_code]}`}.
+            </span>
+          ) : (
+            'Chọn ngày giao theo giờ Việt Nam.'
+          )
+        }
       >
-        <label className="flex flex-col gap-1 console-label">
-          Giao từ ngày
-          <input
-            type="date"
-            className="modern-input"
-            ref={fromInput}
-            value={from}
-            onChange={(event) => setDraft({ ...draft, from: event.target.value })}
-          />
-        </label>
-        <label className="flex flex-col gap-1 console-label">
-          Đến ngày
-          <input
-            type="date"
-            className="modern-input"
-            value={to}
-            onChange={(event) => setDraft({ ...draft, to: event.target.value })}
-          />
-        </label>
-        <label className="flex flex-col gap-1 console-label">
-          Hãng vận chuyển
-          <select
-            className="modern-input"
-            value={carrier}
-            onChange={(event) => {
-              // A carrier choice applies at once over the last applied window; edited dates stay
-              // in the inputs as a draft until "Xem số liệu".
-              const next = event.target.value as CarrierFilter;
-              setDraft({ ...draft, carrier: next });
-              apply({ from: query.from, to: query.to, carrier: next });
-            }}
-          >
-            <option value="">Tất cả hãng</option>
-            {CARRIERS.map((code) => (
-              <option key={code} value={code}>
-                {CARRIER_LABEL[code]}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button type="submit" className="btn-primary" disabled={loading}>
-          Xem số liệu
-        </button>
-        {filtered && (
-          <button type="button" className="btn-secondary" onClick={resetWindow}>
-            Xóa bộ lọc
-          </button>
-        )}
-      </form>
-
+        <FilterBar
+          idPrefix="cod-window"
+          label="Khoảng ngày giao và hãng"
+          fields={[
+            dateField('from', 'Giao từ ngày', from),
+            dateField('to', 'Đến ngày', to),
+            {
+              id: 'carrier',
+              label: 'Hãng vận chuyển',
+              kind: 'select',
+              value: query.carrier,
+              allLabel: 'Tất cả hãng',
+              options: CARRIERS.map((value) => ({ value, label: CARRIER_LABEL[value] })),
+            },
+          ]}
+          onChange={(id, value) => {
+            if (id === 'carrier') apply({ ...query, carrier: value as CarrierFilter });
+            else if (id === 'from' || id === 'to') {
+              setDraft({ ...draft, [id]: null });
+              apply({ ...query, [id]: '' });
+            }
+          }}
+          onSubmit={() => {
+            if (!loading) apply({ from, to, carrier: query.carrier });
+          }}
+          showClear={hasQuery || draft.from !== null || draft.to !== null}
+          onClear={resetWindow}
+          trailing={
+            <button type="submit" className="btn-primary" disabled={loading}>
+              Xem số liệu
+            </button>
+          }
+        />
+      </SectionCard>
       {loading ? (
         <LoadingPanel label="Đang tải bảng điều khiển COD" />
       ) : error?.kind === 'validation' ? (
-        <section
-          role="alert"
-          data-testid="state-validation"
-          className="modern-card console-card-pad space-y-3"
+        <EmptyState
+          testId="state-validation"
+          icon={AlertTriangle}
+          title="Không áp dụng được khoảng ngày"
+          description="Chọn kỳ tối đa 92 ngày, với ngày bắt đầu không sau hôm nay hay ngày kết thúc."
+          action={
+            <button type="button" className="btn-secondary" onClick={resetWindow}>
+              Dùng khoảng mặc định
+            </button>
+          }
         >
-          <h2 className="flex items-center gap-2 console-card-title">
-            <AlertTriangle aria-hidden="true" className="h-5 w-5 text-(--status-warn-text)" />
-            Không áp dụng được khoảng ngày
-          </h2>
-          <p className="text-sm text-(--text-secondary)">{TEXT.validation}</p>
-          <CorrelationId value={correlationId} />
-          <button type="button" className="btn-secondary" onClick={resetWindow}>
-            Dùng khoảng mặc định
-          </button>
-        </section>
+          {reference}
+        </EmptyState>
       ) : error || !dashboard ? (
-        <ErrorPanel
-          title="Không tải được bảng điều khiển COD"
-          error={{ message: TEXT.unavailable, correlationId }}
-          onRetry={retry}
-        />
+        <EmptyState
+          testId="state-error"
+          icon={AlertTriangle}
+          title="Chưa tải được bảng điều khiển COD"
+          description="Vui lòng thử lại để xem số liệu trong kỳ giao đã chọn."
+          action={
+            <button type="button" className="btn-secondary" onClick={retry}>
+              Thử lại
+            </button>
+          }
+        >
+          {reference}
+        </EmptyState>
       ) : (
         <>
-          <p className="text-sm text-(--text-secondary)" data-testid="window">
-            Vận đơn có thu hộ đã giao từ {viDay(dashboard.from)} đến {viDay(dashboard.to)} (giờ Việt
-            Nam)
-            {dashboard.carrier_code ? `, hãng ${CARRIER_LABEL[dashboard.carrier_code]}` : ''}.
-            &quot;Xem sổ COD&quot; mở toàn bộ sổ của hãng, không giới hạn theo khoảng ngày này.
-          </p>
-          {dashboard.totals.shipment_count === 0 ? (
+          <CodDashboardFigures dashboard={dashboard} />
+          {dashboard.totals.shipment_count ? (
+            <CodDashboardTables dashboard={dashboard} chooseDates={chooseDates} />
+          ) : (
             <EmptyState
               icon={CalendarDays}
               testId="state-empty"
               title="Không có đơn COD đã giao trong kỳ"
               description="Hãy chọn khoảng ngày khác hoặc bỏ lọc hãng."
-            >
-              {query.from || query.to || query.carrier ? (
-                <button type="button" className="btn-primary" onClick={resetWindow}>
-                  Dùng khoảng mặc định
-                </button>
-              ) : (
+              action={
                 <button
                   type="button"
-                  className="btn-primary"
-                  onClick={() => fromInput.current?.focus()}
+                  className="btn-secondary"
+                  onClick={hasQuery ? resetWindow : chooseDates}
                 >
-                  Chọn khoảng ngày
+                  {hasQuery ? 'Dùng khoảng mặc định' : 'Chọn khoảng ngày'}
                 </button>
-              )}
-            </EmptyState>
-          ) : (
-            <CodDashboardFigures dashboard={dashboard} />
+              }
+            />
           )}
         </>
       )}

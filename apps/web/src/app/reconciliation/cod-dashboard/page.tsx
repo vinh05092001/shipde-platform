@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { WalletCards } from 'lucide-react';
 import { CodDashboardView } from '@/features/cod-dashboard/CodDashboardView';
 import { SessionScreen } from '@/features/cod-ledger/SessionScreen';
 
@@ -9,7 +10,9 @@ export default function CodDashboardPage() {
   return (
     <SessionScreen
       title="Bảng điều khiển COD theo bảng kê"
-      intro="COD dự kiến so với số hãng báo, theo hãng và theo bảng kê. Tiền về ngân hàng được theo dõi riêng: số hãng báo chưa phải tiền đã nhận."
+      intro="So sánh COD dự kiến, số hãng báo và tiền về theo chứng từ ngân hàng."
+      headerIcon={WalletCards}
+      discloseReference
     >
       {(token, onSessionInvalid) => (
         <CodDashboardView key={token} token={token} onSessionInvalid={onSessionInvalid} />
