@@ -2,7 +2,7 @@ import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
-import { test, expect, type Page, type Route } from '@playwright/test';
+import { test, expect, type Locator, type Page, type Route } from '@playwright/test';
 
 // FEAT-CLM-03 Slice B: the real claim case screen, AuthProvider and fetch decoding run in
 // Chromium; only HTTP answers are stubbed through page.route (no app server or database).
@@ -372,6 +372,17 @@ async function mount(page: Page, answers: Answer[]) {
   return requests;
 }
 
+async function expectTechnicalReference(panel: Locator, code: string | RegExp) {
+  const reference = panel.getByText(code, { exact: true });
+  const details = panel.getByText('Chi tiết kỹ thuật', { exact: true });
+  await expect(reference).toHaveCount(1);
+  await expect(reference).toBeHidden();
+  await details.click();
+  await expect(reference).toBeVisible();
+  await details.click();
+  await expect(reference).toBeHidden();
+}
+
 async function confirm(page: Page) {
   await page.getByRole('button', { name: 'Gửi khiếu nại', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: TITLE });
@@ -389,7 +400,7 @@ test('AC-CLM-03-08: cancel sends nothing; confirm needs the attestation, then on
   ).toBeVisible();
   await page.getByRole('button', { name: 'Gửi khiếu nại', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: TITLE });
-  await expect(dialog).toContainText(CLAIM);
+  await expectTechnicalReference(dialog, CLAIM);
   await expect(dialog).toContainText('Ship Dễ không gửi gì cho hãng vận chuyển');
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   await dialog.getByRole('button', { name: 'Huỷ' }).click();
@@ -423,6 +434,26 @@ test('AC-CLM-03-09: pending shows a busy confirm and a second press sends nothin
   expect(requests).toHaveLength(1);
 });
 
+test('390px: a single page title and a collapsed claim reference in confirmation', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const requests = await mount(page, []);
+  await expect(page.getByRole('heading', { level: 1, name: 'Khiếu nại' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
+  await expect(page.getByText(CLAIM, { exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Gửi khiếu nại', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: TITLE });
+  await expectTechnicalReference(dialog, CLAIM);
+  await expect(dialog.getByRole('button', { name: 'Xác nhận gửi', exact: true })).toHaveAttribute(
+    'aria-disabled',
+    'true'
+  );
+  await dialog.getByRole('button', { name: 'Huỷ' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(requests).toEqual([]);
+});
+
 test('AC-CLM-03-10: submitted for manual filing with Vietnam time; a replay says so', async ({
   page,
 }) => {
@@ -435,7 +466,11 @@ test('AC-CLM-03-10: submitted for manual filing with Vietnam time; a replay says
     'Ship Dễ chưa gửi gì cho hãng vận chuyển. Hãy nộp khiếu nại này cho hãng theo cách thủ công.'
   );
   await expect(done).toContainText('lần gửi trước');
-  await expect(done).toContainText('corr-replay');
+  await expect(done.getByText('Đã ghi nhận khiếu nại là đã gửi', { exact: true })).toHaveAttribute(
+    'data-tone',
+    'ok'
+  );
+  await expectTechnicalReference(done, 'corr-replay');
   await expect(page.getByRole('button', { name: 'Gửi khiếu nại', exact: true })).toHaveCount(0);
 });
 
@@ -454,20 +489,22 @@ for (const [code, testId, text] of [
     await confirm(page);
     const alert = page.getByTestId(testId);
     await expect(alert).toContainText(text);
-    await expect(alert).toContainText(`corr-${code}`);
+    await expectTechnicalReference(alert, `corr-${code}`);
     await expect(page.getByText(SECRET)).toHaveCount(0);
     await expect(page.getByRole('button', { name: /Gửi khiếu nại|Thử lại/ })).toHaveCount(0);
   });
 }
 
-for (const [status, testId] of [
-  [403, 'claim-submit-forbidden'],
-  [404, 'claim-submit-not-found'],
+for (const [status, testId, title] of [
+  [403, 'claim-submit-forbidden', 'Bạn không có quyền gửi khiếu nại này'],
+  [404, 'claim-submit-not-found', 'Không tìm thấy khiếu nại'],
 ] as const) {
   test(`AC-CLM-03-13: ${status} locks the section with its lookup code`, async ({ page }) => {
     await mount(page, [() => failure(status, `E${status}`)]);
     await confirm(page);
-    await expect(page.getByTestId(testId)).toContainText(`corr-E${status}`);
+    const outcome = page.getByTestId(testId);
+    await expect(outcome.getByRole('heading', { name: title, exact: true })).toBeVisible();
+    await expectTechnicalReference(outcome, `corr-E${status}`);
     await expect(page.getByRole('button', { name: /Gửi khiếu nại|Thử lại/ })).toHaveCount(0);
   });
 }
@@ -477,7 +514,7 @@ test('AC-CLM-03-14: a 401 signs out and shows sign-in with its lookup code', asy
   await confirm(page);
   const signedOut = page.getByTestId('signed-out');
   await expect(signedOut).toContainText('Bạn cần đăng nhập lại');
-  await expect(signedOut).toContainText('corr-SESSION_INVALID');
+  await expectTechnicalReference(signedOut, 'corr-SESSION_INVALID');
   expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
 });
 
@@ -506,11 +543,11 @@ test('AC-CLM-03-15: 503, then a network error, then retry with the same key sett
   await confirm(page);
   const unknown = page.getByTestId('claim-submit-unknown');
   await expect(unknown).toContainText('Chưa rõ kết quả');
-  await expect(unknown).toContainText('corr-SERVICE_UNAVAILABLE');
+  await expectTechnicalReference(unknown, 'corr-SERVICE_UNAVAILABLE');
   await page.getByRole('button', { name: 'Thử lại' }).click();
-  await expect(unknown).toContainText(/Mã tra cứu: [0-9a-f-]{36}/);
+  await expectTechnicalReference(unknown, /^[0-9a-f-]{36}$/);
   await page.getByRole('button', { name: 'Thử lại' }).click();
-  await expect(page.getByTestId('claim-submit-submitted')).toContainText('corr-retry');
+  await expectTechnicalReference(page.getByTestId('claim-submit-submitted'), 'corr-retry');
   expect(requests).toHaveLength(3);
   expect(new Set(requests.map((r) => r.key)).size).toBe(1);
   expect(requests.every((r) => r.body === '{"confirm":true}')).toBe(true);
