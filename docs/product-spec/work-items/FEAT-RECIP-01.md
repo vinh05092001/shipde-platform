@@ -204,3 +204,7 @@ The product specification names the future full shipment detail screen `SCR-SHIP
 ## Residual limitations
 
 The public route is limited per IP only (D8), not per token or link. Links cannot yet be revoked by staff (the column exists; A2 adds the action). The holder of a link is not verified as the recipient, which is why D5 masks the waybill.
+
+- UI follow-up: the public recipient view uses an icon header, white sections, a semantic freshness badge and a single-column delivery timeline.
+- The latest milestone, masked waybill, expiry and recipient-action feedback remain visible without exposing tokens or unprojected fields.
+- Public read and action requests, link expiry, refresh recovery and idempotency are unchanged.

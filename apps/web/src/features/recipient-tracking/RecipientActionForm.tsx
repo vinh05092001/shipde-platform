@@ -1,7 +1,9 @@
 'use client';
 
 import type { RecipientActionRequest, RecipientActionResponse } from '@shipde/contracts';
+import { CalendarDays } from 'lucide-react';
 import { type FormEvent, useRef, useState } from 'react';
+import { SectionCard } from '@/components/ui/SectionCard';
 
 const api = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 const dayMs = 86_400_000;
@@ -116,11 +118,8 @@ export function RecipientActionForm({
   }
 
   return (
-    <section className="modern-card p-5 sm:p-7" aria-labelledby="recipient-action-heading">
-      <h2 id="recipient-action-heading" className="text-lg font-semibold">
-        Yêu cầu giao
-      </h2>
-      <form className="mt-4 grid gap-4" onSubmit={(event) => void submit(event)}>
+    <SectionCard title="Yêu cầu giao" icon={CalendarDays}>
+      <form className="grid gap-4" onSubmit={(event) => void submit(event)}>
         <fieldset disabled={pending !== null} className="grid min-w-0 gap-4">
           <label className="grid gap-1.5 text-sm font-medium">
             Loại yêu cầu
@@ -162,7 +161,14 @@ export function RecipientActionForm({
           )}
         </fieldset>
         {feedback && (
-          <p role={feedback.success ? 'status' : 'alert'} className="text-sm">
+          <p
+            role={feedback.success ? 'status' : 'alert'}
+            className={
+              feedback.success
+                ? 'rounded-lg bg-(--status-ok-bg) p-3 text-sm text-(--status-ok-text)'
+                : 'rounded-lg bg-(--status-risk-bg) p-3 text-sm text-(--status-risk-text)'
+            }
+          >
             {feedback.text}
           </p>
         )}
@@ -172,6 +178,6 @@ export function RecipientActionForm({
           </button>
         </div>
       </form>
-    </section>
+    </SectionCard>
   );
 }
