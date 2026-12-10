@@ -109,3 +109,7 @@ Polish P2s from the second review (10/12):
 ### Visual design review fixes (Dot rd-201, 2026-12-10)
 
 Static design-review P1 fixes drafted by a ChatGPT Dot (layout at 390px, raw identifiers, duplicated controls, empty-state copy); behaviour, API calls and test ids unchanged; verified by Claude.
+
+### Dashboard production spec follow-up (2026-12-10)
+
+- The dashboard error and forbidden states now use the shared empty state, so the `alert` role sits on its message block. The forbidden state names who to ask instead of the raw `order:view` permission code. `e2e/feat-dash-01-dashboard.production.spec.ts` asserts both, and its 10 tests pass against a production build.
