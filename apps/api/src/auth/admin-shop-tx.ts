@@ -19,11 +19,11 @@ export type ShopIdentity = { merchant_id: string; shop_name: string };
 const forbidden = () =>
   new CanonicalApiException(403, 'FORBIDDEN', 'Không có quyền quản lý báo cáo');
 
-const freshMfaRequired = () =>
+const freshMfaRequired = (message: string) =>
   new CanonicalApiException(
     403,
     'MFA_FRESH_AUTH_REQUIRED',
-    'Đổi quyền dùng hoặc hạn mức cần xác thực hai yếu tố trong 30 phút gần nhất',
+    message,
     false,
     'Đăng nhập lại với xác thực hai yếu tố'
   );
@@ -33,7 +33,12 @@ const freshMfaRequired = () =>
  * L7: a change (`fresh`) also needs MFA verified in the last 30 minutes, the FEAT-ADM-07 rule
  * (403 MFA_FRESH_AUTH_REQUIRED). Reads keep the guard's MFA-session rule.
  */
-export async function liveOperator(tx: Prisma.TransactionClient, actor: Operator, fresh = false) {
+export async function liveOperator(
+  tx: Prisma.TransactionClient,
+  actor: Operator,
+  fresh = false,
+  freshMfaMessage = 'Đổi quyền dùng hoặc hạn mức cần xác thực hai yếu tố trong 30 phút gần nhất'
+) {
   const now = new Date();
   const session = await tx.deviceSession.findFirst({
     where: {
@@ -62,7 +67,7 @@ export async function liveOperator(tx: Prisma.TransactionClient, actor: Operator
   )
     throw forbidden();
   if (fresh && !isMfaAssuranceFresh(session.auth_assurance, session.mfa_verified_at))
-    throw freshMfaRequired();
+    throw freshMfaRequired(freshMfaMessage);
 }
 
 export const REASONS = ['SHOP_REQUEST', 'PLATFORM_REVIEW', 'TRIAL'] as const;

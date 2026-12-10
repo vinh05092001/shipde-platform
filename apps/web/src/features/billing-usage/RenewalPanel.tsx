@@ -75,6 +75,9 @@ export function isClosure(err: unknown) {
 const failureNotice =
   'Chưa xác nhận được trạng thái thanh toán. Thông tin chuyển khoản đã được ẩn; vui lòng bấm Tải lại để xem trạng thái mới nhất.';
 
+const heldForReview = (status: RenewalIntent['status'] | undefined) =>
+  status === 'REVIEW' || status === 'MISMATCH';
+
 /** D20: an answer never reopens the checkout of an intent the page already showed as settled. */
 export function keepSettled(prev: RenewalIntent | null, next: RenewalIntent | null) {
   return prev &&
@@ -170,7 +173,14 @@ export function checkoutReducer(state: CheckoutState, action: CheckoutAction): C
       return see({ ...state, overview: action.overview }, action.overview.pending);
     default: {
       const base: CheckoutState = action.explicit
-        ? { ...state, unpayable: [], notice: '', closed: false }
+        ? {
+            ...state,
+            ...(heldForReview(state.intent?.status) &&
+              !action.overview.pending && { intent: null }),
+            unpayable: [],
+            notice: '',
+            closed: false,
+          }
         : state;
       const next = { ...base, overview: action.overview };
       if (action.offers === null)
@@ -314,11 +324,17 @@ export class RenewalController {
    */
   poll() {
     const { intent, notice, closed } = this.current;
-    if (!intent || notice || closed || !watchesIntent(intent.status)) return Promise.resolve(false);
+    if (
+      !intent ||
+      notice ||
+      closed ||
+      !(watchesIntent(intent.status) || heldForReview(intent.status))
+    )
+      return Promise.resolve(false);
     return this.step(async () => {
       const answer = await this.request<RenewalIntent>('payment-intents/' + intent.id);
       this.apply({ type: 'intent', intent: answer });
-      if (watchesIntent(answer.status)) return;
+      if (watchesIntent(answer.status) || heldForReview(answer.status)) return;
       this.apply({
         type: 'overview',
         overview: await this.request<RenewalOverview>('subscription'),
@@ -337,7 +353,11 @@ export function RenewalIntentStatus({
 }) {
   return (
     <p role="status" className="font-semibold">
-      {deadlinePassed && intent.status === 'PENDING' ? checkingText : outcomes[intent.status]}
+      {intent.refunded
+        ? 'Khoản chuyển khoản đã được hoàn. Bạn có thể tạo yêu cầu mới.'
+        : deadlinePassed && intent.status === 'PENDING'
+          ? checkingText
+          : outcomes[intent.status]}
     </p>
   );
 }
@@ -542,7 +562,7 @@ export function RenewalPanel({
   const checkingDeadline =
     intent?.status === 'PENDING' && elapsedIntentId === intent.id && intent.id === watchId;
   // D20: money held for review (REVIEW, legacy MISMATCH) is shown instead of the plan picker.
-  const held = intent?.status === 'REVIEW' || intent?.status === 'MISMATCH';
+  const held = heldForReview(intent?.status);
   return (
     <section aria-labelledby="renewal-title" className="modern-card min-w-0 space-y-4 p-4 sm:p-6">
       <h2 id="renewal-title" className="text-xl font-semibold">

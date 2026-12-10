@@ -1,3 +1,4 @@
+import { ThrottleBucket } from '../throttle/throttle.policy';
 import {
   Body,
   Controller,
@@ -77,6 +78,7 @@ export class RateContractsController {
 
   // D8: a first registration returns 201; a replay of the same key and body returns 200.
   @Post()
+  @ThrottleBucket('finance-write')
   @RequirePermissions(Permission.RECONCILIATION_AUTHOR_RATE_POLICY)
   async register(
     @Req() req: ShopRequest,

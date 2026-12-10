@@ -50,11 +50,18 @@ export function RecoveryOutcome({ outcome }: { outcome: Outcome }) {
       </p>
       {error.current && (
         <p>
-          Trạng thái hiện tại: {STATE_LABELS[error.current.state] ?? error.current.state}, lần thử{' '}
+          Trạng thái hiện tại:{' '}
+          {Object.hasOwn(STATE_LABELS, error.current.state)
+            ? STATE_LABELS[error.current.state]
+            : 'Chưa rõ trạng thái'}
+          {', lần thử '}
           {error.current.attempts}
           {error.current.submissionId && (
             <>
-              , mã lần gửi <code className="font-mono break-all">{error.current.submissionId}</code>
+              , mã lần gửi{' '}
+              <code className="font-mono break-all text-meta text-(--text-muted)">
+                {error.current.submissionId}
+              </code>
             </>
           )}
           .

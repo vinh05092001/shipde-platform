@@ -1,3 +1,4 @@
+import { ThrottleBucket } from '../throttle/throttle.policy';
 import { Controller, Inject, Param, Post, Req, Res, UseFilters, UseGuards } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { normalizeCorrelationId } from '@shipde/config';
@@ -24,6 +25,7 @@ export class BillingController {
 
   /** The guard checks the permission; the service re-checks it under row locks (D5). */
   @Post('carrier-statements/:id/billable-events')
+  @ThrottleBucket('finance-write')
   @RequirePermissions(BILLING_PERMISSION)
   async record(@Req() req: ShopRequest, @Res() res: Response, @Param('id') id: string) {
     const actor = req.actorContext;

@@ -1,18 +1,30 @@
 import assert from 'node:assert/strict';
-import { after, afterEach, before, describe, it } from 'node:test';
+import { after, afterEach, before, describe, it, mock } from 'node:test';
 import { Controller, Get, Post, type INestApplication } from '@nestjs/common';
-import { APP_GUARD } from '@nestjs/core';
+import { APP_GUARD, Reflector } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { RateLimitService } from '../auth/rate-limit.service';
 import { resolveAccessTokenSecret, signAccessToken } from '../auth/token.util';
 import type { RedisService } from '../redis/redis.service';
 import { ThrottleGuard } from './throttle.guard';
+import { LocalFixedWindow } from './local-fixed-window';
+import { createApiMetrics } from '../observability/api-metrics';
+import { API_METRICS } from '../observability/observability.module';
+import { BulkController } from '../bulk/bulk.controller';
+import { ShipmentCreateController } from '../shipment-create/shipment-create.controller';
+import { BankAllocationsController } from '../bank-allocations/bank-allocations.controller';
+import {
+  BillingMatchController,
+  RenewalController,
+  SepayController,
+} from '../billing/renewal.controller';
 import {
   DEFAULT_THROTTLE_POLICY,
   resolveThrottlePolicy,
   SkipThrottle,
   ThrottleBucket,
+  THROTTLE_BUCKET,
   THROTTLE_POLICY,
   type ThrottlePolicy,
 } from './throttle.policy';
@@ -31,6 +43,16 @@ class ThingsController {
   @Post('exports')
   @ThrottleBucket('export')
   exportIt() {
+    return { ok: true };
+  }
+  @Post('bulk')
+  @ThrottleBucket('bulk')
+  bulk() {
+    return { ok: true };
+  }
+  @Post('finance')
+  @ThrottleBucket('finance-write')
+  finance() {
     return { ok: true };
   }
 }
@@ -74,12 +96,18 @@ const SMALL: ThrottlePolicy = {
     list: [{ scope: 'user', limit: 1, windowSeconds: 60 }],
     export: [{ scope: 'user', limit: 2, windowSeconds: 3600 }],
     admin: [{ scope: 'user', limit: 1, windowSeconds: 60 }],
+    bulk: [],
+    'finance-write': [],
   },
-  failClosed: ['auth', 'export'],
+  failClosed: ['auth', 'export', 'bulk', 'finance-write'],
   exportTenantDaily: { scope: 'tenant', limit: 2, windowSeconds: 86_400, offsetMs: 7 * 3600_000 },
 };
 
-async function createApp(limits: RateLimitService, policy: ThrottlePolicy = SMALL) {
+async function createApp(
+  limits: RateLimitService,
+  policy: ThrottlePolicy = SMALL,
+  metrics = createApiMetrics()
+) {
   const moduleRef = await Test.createTestingModule({
     controllers: [
       ThingsController,
@@ -90,6 +118,7 @@ async function createApp(limits: RateLimitService, policy: ThrottlePolicy = SMAL
     providers: [
       { provide: RateLimitService, useValue: limits },
       { provide: THROTTLE_POLICY, useValue: policy },
+      { provide: API_METRICS, useValue: metrics },
       { provide: APP_GUARD, useClass: ThrottleGuard },
     ],
   }).compile();
@@ -241,42 +270,129 @@ describe('global throttle guard (P0-2)', () => {
   });
 });
 
-describe('global throttle with Redis down', () => {
-  const broken = {
-    getClient: () => ({
-      status: 'end',
-      options: { connectTimeout: 50 },
-      connect: async () => {
-        throw new Error('Fixture Redis unavailable');
-      },
-      disconnect() {},
-    }),
-  } as unknown as RedisService;
+describe('global throttle during Redis outage and recovery', () => {
+  let available = false;
+  let calls = 0;
+  const redis = {
+    status: 'ready',
+    options: {},
+    eval: async () => {
+      if (!available) throw new Error('Fixture Redis unavailable');
+      calls += 1;
+      return calls === 1 ? [1, 0, 0] : [0, 2, 42_000];
+    },
+  };
+  const metrics = createApiMetrics();
   let app: INestApplication;
   before(async () => {
-    app = await createApp(new RateLimitService(broken));
+    app = await createApp(
+      new RateLimitService({ getClient: () => redis } as unknown as RedisService),
+      SMALL,
+      metrics
+    );
   });
   after(() => app.close());
+  const http = () => request(app.getHttpServer());
 
-  it('fails closed for auth with 503 and Retry-After', async () => {
-    const res = await request(app.getHttpServer()).post('/auth/login');
-    assert.equal(res.status, 503);
-    assert.equal(res.body.error.code, 'SERVICE_UNAVAILABLE');
-    assert.equal(res.headers['retry-after'], '30');
+  it('keeps auth, exports, bulk and finance writes closed with 503 and Retry-After during outage', async () => {
+    for (const path of [
+      '/auth/login',
+      '/api/v1/things/exports',
+      '/api/v1/things/bulk',
+      '/api/v1/things/finance',
+    ]) {
+      const res = await http().post(path);
+      assert.equal(res.status, 503, path);
+      assert.equal(res.body.error.code, 'SERVICE_UNAVAILABLE', path);
+      assert.equal(res.headers['retry-after'], '30', path);
+    }
+    assert.equal(metrics.throttleFallback.get(), 0);
   });
 
-  it('fails closed for export creation', async () => {
-    const res = await request(app.getHttpServer())
-      .post('/api/v1/things/exports')
-      .set('authorization', bearer('e9', 'shop-9'));
-    assert.equal(res.status, 503);
-  });
+  it('enforces default and named quotas locally, then immediately returns to shared Redis quotas', async () => {
+    const now = Date.now();
+    const clock = mock.method(Date, 'now', () => now - (now % 60_000) + 1_000);
+    const warn = mock.method(console, 'warn', () => {});
+    try {
+      const headers = bearer('r1', 'shop-9');
+      const read = () => http().get('/api/v1/things').set('authorization', headers);
+      const detail = () => http().get('/api/v1/things/detail').set('authorization', headers);
+      assert.equal((await read()).status, 200);
+      assertRateLimited(await read()); // Named list bucket.
+      assert.equal((await detail()).status, 200);
+      assert.equal((await detail()).status, 200);
+      assertRateLimited(await detail()); // Default user bucket.
+      assert.equal(warn.mock.callCount(), 1);
+      assert.equal(metrics.throttleFallback.get(), 5);
+      assert.match(await metrics.registry.render(), /shipde_throttle_fallback_requests_total 5/);
 
-  it('fails open for reads', async () => {
-    const res = await request(app.getHttpServer())
-      .get('/api/v1/things')
-      .set('authorization', bearer('r1', 'shop-9'));
-    assert.equal(res.status, 200);
+      available = true;
+      assert.equal((await read()).status, 200, 'do not carry outage counts into healthy Redis');
+      const denied = await read();
+      assertRateLimited(denied);
+      assert.equal(denied.headers['retry-after'], '42');
+      assert.equal(calls, 2);
+      assert.equal(metrics.throttleFallback.get(), 5);
+      assert.equal(warn.mock.callCount(), 1);
+    } finally {
+      clock.mock.restore();
+      warn.mock.restore();
+    }
+  });
+});
+
+describe('bounded local fixed windows', () => {
+  const bucket = (key: string, limit = 1) => ({ key, limit, ttlMs: 5_000 });
+  it('evicts the least recently accessed key and resets expired counters', () => {
+    const local = new LocalFixedWindow(2);
+    assert.equal(local.consume([bucket('a')], 0).allowed, true);
+    assert.equal(local.consume([bucket('b')], 0).allowed, true);
+    assert.deepEqual(local.consume([bucket('a')], 1_500), {
+      allowed: false,
+      key: 'a',
+      retryAfterSeconds: 4,
+    });
+    assert.equal(local.consume([bucket('c')], 2_000).allowed, true);
+    assert.equal(local.consume([bucket('a')], 2_000).allowed, false);
+    assert.equal(local.consume([bucket('b')], 2_000).allowed, true, 'b was evicted, not a');
+    assert.equal(local.consume([bucket('a')], 5_000).allowed, true, 'ends at original boundary');
+  });
+  it('does not charge a second bucket or insert a new one when the first denies', () => {
+    const local = new LocalFixedWindow(2);
+    assert.equal(local.consume([bucket('tenant'), bucket('user')], 0).allowed, true);
+    assert.equal(local.consume([bucket('new'), bucket('tenant')], 0).allowed, false);
+    assert.equal(local.consume([bucket('user')], 0).allowed, false, 'no eviction on denial');
+    assert.equal(
+      local.consume([bucket('new')], 0).allowed,
+      true,
+      'earlier denial did not charge it'
+    );
+  });
+});
+
+describe('outage policy on production route handlers', () => {
+  const reflector = new Reflector();
+  it('classifies bulk and finance mutations without closing adjacent reads', () => {
+    for (const action of [
+      BulkController.prototype.executeBulkAction,
+      ShipmentCreateController.prototype.bulkCreate,
+      ShipmentCreateController.prototype.startBulkJob,
+    ])
+      assert.equal(reflector.get(THROTTLE_BUCKET, action), 'bulk');
+    for (const action of [
+      BankAllocationsController.prototype.allocate,
+      BankAllocationsController.prototype.reverse,
+      RenewalController.prototype.create,
+      BillingMatchController.prototype.match,
+      SepayController.prototype.receive,
+    ])
+      assert.equal(reflector.get(THROTTLE_BUCKET, action), 'finance-write');
+    for (const read of [
+      ShipmentCreateController.prototype.bulkJob,
+      RenewalController.prototype.plans,
+      BankAllocationsController.prototype.list,
+    ])
+      assert.equal(reflector.get(THROTTLE_BUCKET, read), undefined);
   });
 });
 
@@ -343,7 +459,7 @@ describe('throttle budgets', () => {
       [p.exportTenantDaily.scope, p.exportTenantDaily.limit, p.exportTenantDaily.windowSeconds],
       ['tenant', 50, 86_400]
     );
-    assert.deepEqual(p.failClosed, ['auth', 'export']);
+    assert.deepEqual(p.failClosed, ['auth', 'export', 'bulk', 'finance-write']);
     const testEnv = { NODE_ENV: 'test' } as NodeJS.ProcessEnv;
     assert.equal(resolveThrottlePolicy({ NODE_ENV: 'production' }, testEnv), p);
     assert.equal(resolveThrottlePolicy({ NODE_ENV: 'development' }, testEnv), p);

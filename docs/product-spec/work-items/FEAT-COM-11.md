@@ -101,6 +101,10 @@ Polish P2s from the second review (10/12):
 - The staff and invitation sub-tabs on `/settings/users` are now WAI-ARIA tabs: tablist, tab with `aria-selected` and `aria-controls`, and tabpanel. They support Arrow, Home and End keys with a roving tabindex.
 - A disabled primary button keeps a faint brand cue: brand-800 on brand-100, 5.9:1 contrast.
 
+### Raw identifier copy sweep: app routes and shared components (2026-12-10)
+
+User-visible labels, hints and messages in app routes and shared components no longer show the word UUID, snake_case field names, raw enum values or spec ids (BR-*, AC-*); they use Vietnamese wording or the existing label maps. Input names, API requests and validation rules are unchanged; the specs that asserted the old text assert the new text. Drafted by a ChatGPT Dot from origin/main, applied and verified by Claude.
+
 ### Raw identifier copy sweep: features d–z (2026-12-10)
 
 User-visible labels, hints and messages in features d–z no longer show the word UUID, snake_case field names, raw enum values or spec ids (BR-*, AC-*); they use Vietnamese wording or the existing label maps. Input names, API requests and validation rules are unchanged; the specs that asserted the old text assert the new text. Drafted by a ChatGPT Dot from origin/main, applied and verified by Claude.

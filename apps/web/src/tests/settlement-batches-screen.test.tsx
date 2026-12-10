@@ -62,6 +62,7 @@ test('AC-BAT-01-16: both statuses are separate badges next to the amount and sta
     /data-testid="bank-6666[^"]*"[^>]*><span aria-hidden="true" class="status-dot"><\/span>Ngân hàng nhận đủ</
   );
   assert.match(out, /GHN-LOT-7/);
+  assert.match(out, /Số nhập tay, chưa đối chiếu/);
   assert.match(out, /20\/11\/2026/);
   assert.match(out, /Không khai/);
   assert.match(out, new RegExp(`data-testid="action-${BATCH_ID}"`));

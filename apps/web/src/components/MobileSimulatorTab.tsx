@@ -327,7 +327,7 @@ export const MobileSimulatorTab: React.FC = () => {
                     onClick={() => setCurrentScreen(5)}
                     className="btn-primary w-full h-11 justify-center text-xs font-bold mt-4"
                   >
-                    Gửi Yêu Cầu Giao Lại (L2 API) →
+                    Gửi yêu cầu giao lại
                   </button>
                 </div>
               )}
@@ -348,7 +348,7 @@ export const MobileSimulatorTab: React.FC = () => {
                         Gửi Lệnh Giao Lại
                       </span>
                       <span className="text-[10px] text-emerald-700 font-semibold">
-                        GHN L2 (Gọi API trực tiếp)
+                        Gửi trực tiếp đến Giao Hàng Nhanh
                       </span>
                     </div>
                   </div>
@@ -393,7 +393,7 @@ export const MobileSimulatorTab: React.FC = () => {
                       }}
                       className="btn-primary w-full h-12 text-xs font-bold justify-center mt-2"
                     >
-                      Bắn Lệnh Giao Lại Sang GHN (L2 API)
+                      Gửi yêu cầu giao lại qua Giao Hàng Nhanh
                     </button>
                   </div>
                 </div>

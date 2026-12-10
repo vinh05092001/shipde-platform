@@ -10,7 +10,7 @@ import {
   receivingAccount,
   transferDecision,
 } from './renewal-rules';
-import { resolveBillingRenewalEnabled } from '@shipde/config';
+import { redactSensitiveData, resolveBillingRenewalEnabled } from '@shipde/config';
 import {
   checkingSince,
   conflict,
@@ -26,12 +26,45 @@ type Payload = Record<string, unknown>;
 export const closedDeadline = (now: Date) => new Date(+now - 30 * 86400000);
 /** D20: intent statuses a platform admin may settle by manual match. */
 const MATCHABLE: readonly string[] = ['PENDING', 'EXPIRED', 'REVIEW', 'MISMATCH'];
+const HELD: readonly string[] = ['REVIEW', 'MISMATCH'];
+// An extra receipt may be refunded without undoing a term already purchased by another receipt.
+const REFUNDABLE = [...HELD, 'PAID'];
+const refundMfaMessage = 'Ghi nhận hoàn tiền cần xác thực hai yếu tố trong 30 phút gần nhất';
 // SePay waits up to 30 s for its 200. A webhook burst queues behind one shop lock.
 const TX = { maxWait: 10_000, timeout: 15_000 } as const;
+const REFUND_TX = { ...TX, isolationLevel: 'ReadCommitted' } as const;
 const shortText = (value: unknown, max: number) => typeof value === 'string' && value.length <= max;
 function optionalText(value: unknown, max: number) {
   if (value == null) return null;
   return shortText(value, max) ? String(value) : invalid();
+}
+
+async function lockReceipt(tx: Tx, id: string) {
+  await tx.$queryRaw`SELECT sepay_id FROM billing_bank_transactions WHERE sepay_id=${id} FOR UPDATE`;
+}
+
+async function lockIntent(tx: Tx, target: { id: string; merchant_id: string }) {
+  await tx.$queryRaw`SELECT id FROM billing_payment_intents WHERE id=${target.id}::uuid AND merchant_id=${target.merchant_id}::uuid FOR UPDATE`;
+}
+
+function refundText(value: unknown, max: number) {
+  if (typeof value !== 'string' || value.length > max) return invalid();
+  const text = value.trim();
+  if (
+    !text ||
+    Array.from(value).some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127) ||
+    redactSensitiveData(text) !== text
+  )
+    return invalid();
+  return text;
+}
+
+function readRefundCommand(body: Payload | null) {
+  if (!body || Object.keys(body).length !== 2) return invalid();
+  return {
+    evidence_reference: refundText(body.evidence_reference, 128),
+    reason: refundText(body.reason, 240),
+  };
 }
 
 @Injectable()
@@ -86,12 +119,31 @@ export class SepayService {
       return invalid();
     return this.db.billingBankTransaction
       .findMany({
-        where: { settled: false },
+        where: { settled: false, refunded_at: null },
+        select: {
+          sepay_id: true,
+          amount_vnd: true,
+          content: true,
+          code: true,
+          reference: true,
+          received_at: true,
+          transaction_date: true,
+          transaction_date_fallback: true,
+          intent_id: true,
+          settled: true,
+          intent: { select: { status: true } },
+        },
         orderBy: [{ received_at: 'desc' }, { sepay_id: 'desc' }],
         take: 50,
         skip: (Number(page ?? 1) - 1) * 50,
       })
-      .then((rows) => rows.map((r) => ({ ...r, amount_vnd: Number(r.amount_vnd) })));
+      .then((rows) =>
+        rows.map(({ intent, ...r }) => ({
+          ...r,
+          amount_vnd: Number(r.amount_vnd),
+          refund_eligible: intent !== null && REFUNDABLE.includes(intent.status),
+        }))
+      );
   }
 
   manual(id: string, body: Payload | null, actor: Operator) {
@@ -110,11 +162,11 @@ export class SepayService {
     return this.db.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT s.id FROM device_sessions s JOIN users u ON u.id=s.user_id WHERE s.id=${actor.sessionId}::uuid AND u.id=${actor.userId}::uuid FOR SHARE OF s,u`;
       await liveOperator(tx, actor);
-      await tx.$queryRaw`SELECT sepay_id FROM billing_bank_transactions WHERE sepay_id=${id} FOR UPDATE`;
+      await lockReceipt(tx, id);
       const row = await tx.billingBankTransaction.findUnique({ where: { sepay_id: id } });
       if (!row) return missing();
       // D20: a receipt that already bought a term is never matched again.
-      if (row.settled) return conflict();
+      if (row.settled || row.refunded_at) return conflict();
       const target = await tx.paymentIntent.findUnique({
         where: { id: intentId },
         select: { id: true, merchant_id: true },
@@ -125,6 +177,76 @@ export class SepayService {
       if (row.intent_id && row.intent_id !== target.id) return conflict();
       await this.apply(tx, row, target, { user: actor.userId, reason });
     }, TX);
+  }
+
+  refundOutsideSystem(id: string, body: Payload | null, actor: Operator) {
+    if (!/^[1-9]\d{0,15}$/.test(id)) return invalid();
+    const { evidence_reference, reason } = readRefundCommand(body);
+    return this.db.$transaction(async (tx) => {
+      await liveOperator(tx, actor, true, refundMfaMessage);
+      await tx.$queryRaw`SELECT s.id FROM device_sessions s JOIN users u ON u.id=s.user_id WHERE s.id=${actor.sessionId}::uuid AND u.id=${actor.userId}::uuid FOR SHARE OF s,u`;
+      await lockReceipt(tx, id);
+      const row = await tx.billingBankTransaction.findUnique({ where: { sepay_id: id } });
+      if (!row) return missing();
+      if (row.settled || !row.intent_id) return conflict();
+      const target = await tx.paymentIntent.findUnique({
+        where: { id: row.intent_id },
+        select: { id: true, merchant_id: true },
+      });
+      if (!target) return conflict();
+
+      // Match, webhook and checkout creation use the same shop serialization point.
+      // Keep the lock order used by manual match: receipt -> shop -> intent.
+      await lockShop(tx, target.merchant_id);
+      await lockIntent(tx, target);
+      await liveOperator(tx, actor, true, refundMfaMessage);
+      if (row.refunded_at) {
+        if (row.refund_evidence_reference === evidence_reference && row.refund_reason === reason)
+          return;
+        return conflict();
+      }
+      const intent = await tx.paymentIntent.findFirstOrThrow({ where: target });
+      if (!REFUNDABLE.includes(intent.status)) return conflict();
+
+      const refunded_at = new Date();
+      await tx.billingBankTransaction.update({
+        where: { sepay_id: id },
+        data: {
+          refunded_at,
+          refund_evidence_reference: evidence_reference,
+          refund_reason: reason,
+        },
+      });
+      const stillHeld = HELD.includes(intent.status)
+        ? await tx.billingBankTransaction.findFirst({
+            where: { intent_id: target.id, settled: false, refunded_at: null },
+            select: { sepay_id: true },
+          })
+        : null;
+      const status = HELD.includes(intent.status) && !stillHeld ? 'REFUNDED' : intent.status;
+      if (status !== intent.status)
+        await tx.paymentIntent.update({ where: target, data: { status } });
+
+      await tx.auditLog.create({
+        data: {
+          merchant_id: target.merchant_id,
+          user_id: actor.userId,
+          actor: actor.userId,
+          action: 'PAYMENT_REFUNDED_OUTSIDE_SYSTEM',
+          entity_type: 'PaymentIntent',
+          entity_id: target.id,
+          reason,
+          old_value: { intent_status: intent.status },
+          new_value: {
+            sepay_id: row.sepay_id,
+            amount_vnd: row.amount_vnd.toString(),
+            evidence_reference,
+            refunded_at: refunded_at.toISOString(),
+            intent_status: status,
+          },
+        },
+      });
+    }, REFUND_TX);
   }
 
   private async apply(
@@ -139,7 +261,7 @@ export class SepayService {
   ) {
     // Serialize ALL receipts for this shop, including concurrent first-ever subscriptions.
     await lockShop(tx, target.merchant_id);
-    await tx.$queryRaw`SELECT id FROM billing_payment_intents WHERE id=${target.id}::uuid AND merchant_id=${target.merchant_id}::uuid FOR UPDATE`;
+    await lockIntent(tx, target);
     const intent = await tx.paymentIntent.findFirstOrThrow({
       where: target,
       include: { price: true },
@@ -150,7 +272,8 @@ export class SepayService {
       const fresh = await tx.billingBankTransaction.findUniqueOrThrow({
         where: { sepay_id: receipt.sepay_id },
       });
-      if (fresh.settled || (fresh.intent_id && fresh.intent_id !== intent.id)) return conflict();
+      if (fresh.settled || fresh.refunded_at || (fresh.intent_id && fresh.intent_id !== intent.id))
+        return conflict();
     }
     // Only receipts whose transferType was exactly 'in' are ever stored (receive), so 'in' holds.
     const exact = transferDecision('in', Number(receipt.amount_vnd), intent.amount_vnd) === 'PAID';

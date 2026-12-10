@@ -34,6 +34,22 @@ import {
 } from 'lucide-react';
 import { AutomationBadge, Money } from './ui/OperationalComponents';
 
+const EVENT_LABELS: Record<string, string> = {
+  ORDER_STATUS_CHANGED: 'Đã đổi trạng thái đơn hàng',
+  SYNC_NEW_ORDERS: 'Đã đồng bộ đơn mới',
+  WEBHOOK_DELIVERY_UPDATE: 'Đã cập nhật vận đơn',
+  TRACKING_PING: 'Đã tra cứu vận đơn',
+  DELIVERY_FAIL: 'Giao hàng thất bại',
+  PICKUP_DELAY: 'Chậm lấy hàng',
+  DELIVERED: 'Giao hàng thành công',
+  RETURNING: 'Đang chuyển hoàn',
+  DAMAGED_RETURN: 'Hàng hoàn bị hư hỏng',
+};
+
+function eventLabel(event: string): string {
+  return Object.hasOwn(EVENT_LABELS, event) ? EVENT_LABELS[event] : 'Sự kiện chưa rõ loại';
+}
+
 interface Props {
   carrierGhnTier?: 'L2' | 'L1';
   onToggleGhnTier?: (tier: 'L2' | 'L1') => void;
@@ -77,7 +93,11 @@ export const ApiIntegrationsTab: React.FC<Props> = ({ carrierGhnTier = 'L2', onT
   const [simTracking, setSimTracking] = useState('GHN88291042');
   const [simEvent, setSimEvent] = useState('DELIVERY_FAIL');
   const [simReason, setSimReason] = useState('Khách không nghe máy lần 1');
-  const [simResponse, setSimResponse] = useState<string | null>(null);
+  const [simResponse, setSimResponse] = useState<{
+    source: string;
+    event: string;
+    tracking: string;
+  } | null>(null);
 
   // Realtime Live Logs
   const [liveLogs, setLiveLogs] = useState([
@@ -181,24 +201,8 @@ export const ApiIntegrationsTab: React.FC<Props> = ({ carrierGhnTier = 'L2', onT
     };
 
     setLiveLogs((prev) => [newLog, ...prev]);
-    setSimResponse(
-      JSON.stringify(
-        {
-          status: 'success',
-          http_code: 200,
-          received_event: simEvent,
-          tracking_code: simTracking,
-          signature_verified: true,
-          processed_at: new Date().toISOString(),
-          message: `Đã tiếp nhận webhook từ ${simCarrier}. Hệ thống đã cập nhật trạng thái đơn hàng & ghi nhật ký audit.`,
-        },
-        null,
-        2
-      )
-    );
-    showToast(
-      `[Webhook Simulator] Đã bắn thử nghiệm thành công sự kiện [${simEvent}] cho mã ${simTracking} (HTTP 200 OK).`
-    );
+    setSimResponse({ source: simCarrier, event: simEvent, tracking: simTracking });
+    showToast(`Đã mô phỏng thành công: ${eventLabel(simEvent)}.`);
   };
 
   return (
@@ -289,7 +293,7 @@ export const ApiIntegrationsTab: React.FC<Props> = ({ carrierGhnTier = 'L2', onT
                   <AutomationBadge tier={carrierGhnTier} carrierCode="GHN" />
                 </div>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Open API v2 · Tự động gọi API thực thi cứu đơn L2
+                  Tự động xử lý sự cố giao hàng qua API
                 </p>
               </div>
               <span className="badge-ok text-[11px]">Đang hoạt động</span>
@@ -374,7 +378,11 @@ export const ApiIntegrationsTab: React.FC<Props> = ({ carrierGhnTier = 'L2', onT
                   className="btn-secondary text-[11px] py-1 text-slate-600"
                 >
                   <Sliders className="w-3 h-3" />
-                  <span>{carrierGhnTier === 'L2' ? 'Hạ cấp xuống L1' : 'Nâng lên L2 API'}</span>
+                  <span>
+                    {carrierGhnTier === 'L2'
+                      ? 'Chuyển sang hỗ trợ trên cổng hãng'
+                      : 'Chuyển sang xử lý tự động'}
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -396,7 +404,7 @@ export const ApiIntegrationsTab: React.FC<Props> = ({ carrierGhnTier = 'L2', onT
                   <AutomationBadge tier="L1" carrierCode="GHTK" />
                 </div>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Partner Token · Chế độ tạo hồ sơ dán cổng L1 Assist
+                  Dùng mã đối tác để chuẩn bị hồ sơ gửi qua cổng hãng
                 </p>
               </div>
               <span className="badge-ok text-[11px]">Đang hoạt động</span>
@@ -465,7 +473,7 @@ export const ApiIntegrationsTab: React.FC<Props> = ({ carrierGhnTier = 'L2', onT
 
               <div className="flex justify-between items-center pt-3 border-t border-slate-100">
                 <span className="text-[11px] text-slate-400 italic">
-                  * L1 Assist theo Catalog Trang 8
+                  Hệ thống chuẩn bị hồ sơ để bạn gửi trên cổng hãng.
                 </span>
                 <button
                   type="button"
@@ -836,7 +844,7 @@ export const ApiIntegrationsTab: React.FC<Props> = ({ carrierGhnTier = 'L2', onT
                 </label>
                 <input
                   type="password"
-                  placeholder="hrv_live_sec_••••••••••••"
+                  placeholder="Nhập mã bí mật do nhà cung cấp cấp"
                   className="modern-input w-full font-mono text-xs"
                 />
               </div>
@@ -929,19 +937,11 @@ export const ApiIntegrationsTab: React.FC<Props> = ({ carrierGhnTier = 'L2', onT
                     onChange={(e) => setSimEvent(e.target.value)}
                     className="modern-input w-full text-xs font-semibold"
                   >
-                    <option value="DELIVERY_FAIL">
-                      1. Giao thất bại (DELIVERY_FAIL $\rightarrow$ Kích hoạt cứu đơn)
-                    </option>
-                    <option value="PICKUP_DELAY">
-                      2. Chậm lấy hàng (PICKUP_DELAY $\rightarrow$ SLA 6h)
-                    </option>
-                    <option value="DELIVERED">
-                      3. Giao thành công (DELIVERED $\rightarrow$ Chờ đối soát COD)
-                    </option>
-                    <option value="RETURNING">4. Đang hoàn hàng về kho (RETURNING)</option>
-                    <option value="DAMAGED_RETURN">
-                      5. Hàng hoàn hư hỏng (DAMAGED $\rightarrow$ Mở khiếu nại)
-                    </option>
+                    <option value="DELIVERY_FAIL">1. Giao thất bại · kích hoạt xử lý sự cố</option>
+                    <option value="PICKUP_DELAY">2. Chậm lấy hàng · xử lý trong 6 giờ</option>
+                    <option value="DELIVERED">3. Giao thành công · chờ đối soát tiền thu hộ</option>
+                    <option value="RETURNING">4. Đang chuyển hoàn</option>
+                    <option value="DAMAGED_RETURN">5. Hàng hoàn bị hư hỏng · mở khiếu nại</option>
                   </select>
                 </div>
 
@@ -963,7 +963,7 @@ export const ApiIntegrationsTab: React.FC<Props> = ({ carrierGhnTier = 'L2', onT
                   className="btn-primary w-full h-11 justify-center text-xs font-bold shadow-md shadow-blue-500/20 mt-2"
                 >
                   <Zap className="w-4 h-4" />
-                  <span>Bắn Webhook Vào Hệ Thống (HTTP POST)</span>
+                  <span>Gửi sự kiện thử</span>
                 </button>
               </div>
             </div>
@@ -974,20 +974,27 @@ export const ApiIntegrationsTab: React.FC<Props> = ({ carrierGhnTier = 'L2', onT
                 <div className="flex items-center gap-2">
                   <Terminal className="w-4 h-4 text-emerald-400" />
                   <span className="font-mono font-bold text-xs text-slate-200">
-                    Server Response Payload (JSON)
+                    Kết quả mô phỏng
                   </span>
                 </div>
-                <span className="badge-ok text-[10px]">HTTP 200 OK</span>
+                {simResponse && <span className="badge-ok text-meta">Đã tiếp nhận</span>}
               </div>
 
-              <div className="flex-1 font-mono text-[11px] text-emerald-400 bg-slate-950 p-4 rounded-xl overflow-x-auto custom-scrollbar leading-relaxed">
-                {simResponse ||
-                  `// Nhấp "Bắn Webhook Vào Hệ Thống" để xem phản hồi JSON thời gian thực...
-{
-  "status": "ready_for_test",
-  "endpoint": "https://api.shipde.net/v1/webhooks/${simCarrier.toLowerCase()}/wh_anan_99",
-  "signature_type": "HMAC-SHA256"
-}`}
+              <div className="flex-1 rounded-xl bg-slate-950 p-4 text-sm leading-relaxed">
+                {simResponse ? (
+                  <dl>
+                    <dt>Nguồn sự kiện</dt>
+                    <dd>{simResponse.source}</dd>
+                    <dt>Sự kiện</dt>
+                    <dd>{eventLabel(simResponse.event)}</dd>
+                    <dt>Mã theo dõi</dt>
+                    <dd>{simResponse.tracking}</dd>
+                    <dt>Chữ ký</dt>
+                    <dd>Đã xác thực trong mô phỏng</dd>
+                  </dl>
+                ) : (
+                  <p>Chưa có kết quả. Hãy gửi sự kiện thử để xem phản hồi.</p>
+                )}
               </div>
 
               <div className="text-[10px] text-slate-400 font-mono flex justify-between items-center pt-2 border-t border-slate-800">
@@ -1040,7 +1047,7 @@ export const ApiIntegrationsTab: React.FC<Props> = ({ carrierGhnTier = 'L2', onT
                     <td className="font-mono text-xs text-slate-500">{log.time}</td>
                     <td className="font-bold text-xs text-slate-900">{log.source}</td>
                     <td>
-                      <span className="badge-info font-mono text-[10px]">{log.event}</span>
+                      <span className="badge-info text-meta">{eventLabel(log.event)}</span>
                     </td>
                     <td className="font-mono font-bold text-xs text-blue-600">{log.tracking}</td>
                     <td>
@@ -1111,7 +1118,7 @@ export const ApiIntegrationsTab: React.FC<Props> = ({ carrierGhnTier = 'L2', onT
                       <Money amount={rc.addKgFee} state="confirmed" />
                     </td>
                     <td>
-                      <span className="badge-ok text-[10px]">Đang áp dụng (Phép dò D2)</span>
+                      <span className="badge-ok text-[10px]">Đang áp dụng</span>
                     </td>
                     <td className="text-right">
                       <button

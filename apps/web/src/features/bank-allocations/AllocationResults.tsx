@@ -30,12 +30,18 @@ export function AllocationResults({
   reversalForm: (id: string) => ReactNode;
   onAllocate: () => void;
 }) {
+  const pending = list.pending_statement_import_id && (
+    <p className="rounded-lg border border-(--border-subtle) bg-(--bg-subtle) p-3 text-sm">
+      Có phiên bản bảng kê mới chờ điều chỉnh. Số liệu chỉ thay đổi sau khi mở lại kỳ đối soát.
+    </p>
+  );
   const side = list.line ?? list.batch;
-  if (!side) return null;
+  if (!side) return pending || null;
   const total = list.line?.amount_vnd ?? list.batch?.net_vnd ?? 0;
   const remaining = side.remaining_vnd;
   return (
     <>
+      {pending}
       <div className="grid min-w-0 gap-3 md:grid-cols-3">
         <StatCard
           label={list.line ? 'Số tiền giao dịch' : 'Giá trị ròng của đợt'}

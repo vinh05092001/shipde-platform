@@ -37,6 +37,8 @@ const batch = {
   carrier_reported_on: '2026-11-15',
   bank_status: 'MATCHED_FULL',
   bank_received_amount_vnd: 500000,
+  bank_observed_amount_vnd: null,
+  bank_observation_version: 0,
   created_at: '2026-11-15T04:00:00.000Z',
   updated_at: '2026-11-15T05:00:00.000Z',
 };

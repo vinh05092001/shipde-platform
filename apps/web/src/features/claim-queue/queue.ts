@@ -13,10 +13,31 @@ export const statuses = {
   CLOSED: { label: 'Đã đóng', tone: 'neutral' },
 } satisfies Record<ClaimQueueItem['status'], { label: string; tone: StatusTone }>;
 
-export const emptyFilters = { q: '', carrier: '', created_from: '', created_to: '', status: '' };
+export const sortOptions = {
+  'created_at:desc': 'Mới tạo',
+  'carrier_deadline:asc': 'Hạn gần nhất',
+};
+const sortDescriptions: Record<string, string> = {
+  'created_at:desc': 'Hồ sơ tạo gần nhất hiển thị trước.',
+  'carrier_deadline:asc': 'Hồ sơ có hạn khiếu nại gần nhất hiển thị trước.',
+};
+export function sortDescription(sort: string) {
+  return sortDescriptions[sort] ?? 'Hồ sơ cập nhật gần nhất hiển thị trước.';
+}
+
+export const emptyFilters = {
+  q: '',
+  carrier: '',
+  type: '',
+  assignee_id: '',
+  created_from: '',
+  created_to: '',
+  status: '',
+  sort: '',
+};
 
 export function queuePaths(filters: typeof emptyFilters, page: number) {
-  const { status, ...shared } = filters;
+  const { status, sort, ...shared } = filters;
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(shared)) {
     if (value.trim()) params.set(key, value.trim());
@@ -24,6 +45,7 @@ export function queuePaths(filters: typeof emptyFilters, page: number) {
   const base = '/api/v1/claims';
   const summary = base + '/summary' + (params.size ? '?' + params : '');
   if (status) params.set('status', status);
+  if (sort) params.set('sort', sort);
   params.set('page', String(page));
   return { list: base + '?' + params, summary };
 }

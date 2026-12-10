@@ -58,6 +58,7 @@ function fakeDb(opts: {
   link?: object | null;
   reversal?: object | null;
   account?: boolean;
+  deleteCount?: number;
 }) {
   const calls = {
     steps: [] as string[],
@@ -108,9 +109,10 @@ function fakeDb(opts: {
     },
     bankAllocation: {
       findFirst: async () => (opts.link === null ? null : { ...link, ...opts.link }),
-      delete: async (args: unknown) => {
+      deleteMany: async (args: unknown) => {
         calls.steps.push('delete');
         calls.deleted.push(args);
+        return { count: opts.deleteCount ?? 1 };
       },
     },
     bankAllocationReversal: {
@@ -143,6 +145,21 @@ function fakeDb(opts: {
 const run = (db: ReturnType<typeof fakeDb>, over: Partial<ReversalInput> = {}) =>
   db.service.reverse(actor, LINK, { ...input, ...over }, CORR);
 
+test('a zero-row scoped reversal delete returns the existing not-found error without audit', async () => {
+  const missed = fakeDb({ deleteCount: 0 });
+  const absent = fakeDb({ link: null, reversal: null });
+  const result = async (p: Promise<unknown>) =>
+    p.then(
+      () => assert.fail('expected 404'),
+      (err: CanonicalApiException) => ({ status: err.getStatus(), body: err.getResponse() })
+    );
+  const expected = await result(run(absent));
+  assert.equal(expected.status, 404);
+  assert.deepEqual(await result(run(missed)), expected);
+  assert.deepEqual(missed.calls.deleted, [{ where: { id: LINK, merchant_id: SHOP } }]);
+  assert.deepEqual(missed.calls.audits, []);
+});
+
 async function rejectsWith(p: Promise<unknown>, status: number, code: string) {
   await assert.rejects(p, (err: unknown) => {
     assert.ok(err instanceof CanonicalApiException);
@@ -173,7 +190,7 @@ test('AC-BNK-03-09 a Finance approver reverses a link: copied, deleted, audited 
       note: input.note,
     },
   ]);
-  assert.deepEqual(db.calls.deleted, [{ where: { id: LINK } }]);
+  assert.deepEqual(db.calls.deleted, [{ where: { id: LINK, merchant_id: SHOP } }]);
   assert.equal(result.data.amount_vnd, 400_000);
   assert.equal(result.data.reversed_at, new Date(1000).toISOString());
   const [audit] = db.calls.audits;

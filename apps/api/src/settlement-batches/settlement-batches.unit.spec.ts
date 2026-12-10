@@ -80,7 +80,24 @@ test('AC-BAT-02-04 rejects each invalid batch, transfer and bank body by field n
     carrierTransferInput({ reported_on: '2026-11-07' }).reported_on.toISOString(),
     '2026-11-07T00:00:00.000Z'
   );
-  assert.deepEqual(bankMatchInput({ received_amount_vnd: 0 }), { received_amount_vnd: 0 });
+  const observation = { received_amount_vnd: 0, expected_version: 0, reason: 'Chứng từ' };
+  assert.deepEqual(bankMatchInput({ ...observation, reason: ' Chứng từ ' }), observation);
+  assert.equal(
+    fieldOf(() => bankMatchInput({ received_amount_vnd: 0 })),
+    'expected_version'
+  );
+  for (const invalidVersion of [-1, 2.5, 2_147_483_648, '0']) {
+    assert.equal(
+      fieldOf(() => bankMatchInput({ ...observation, expected_version: invalidVersion })),
+      'expected_version'
+    );
+  }
+  for (const invalidReason of [undefined, '', '   ', 'a'.repeat(501), 'a\nb']) {
+    assert.equal(
+      fieldOf(() => bankMatchInput({ ...observation, reason: invalidReason })),
+      'reason'
+    );
+  }
 });
 
 test('AC-BAT-02-04 the body reader rejects rounded number literals; bad path ids become 404', () => {

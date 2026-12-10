@@ -89,7 +89,17 @@ export function intentView(row: PaymentIntent, now = new Date(), held = false) {
       qr_url: `https://img.vietqr.io/image/${config.bin}-${config.account}-compact2.png?${query}`,
     };
   }
-  return { id, payment_code, amount_vnd, expires_at, paid_at, status, bank };
+  // Older consumers already understand EXPIRED as not payable. Preserve the deadline for audit.
+  return {
+    id,
+    payment_code,
+    amount_vnd,
+    expires_at,
+    paid_at,
+    status: status === 'REFUNDED' ? 'EXPIRED' : status,
+    bank,
+    ...(status === 'REFUNDED' && { refunded: true }),
+  };
 }
 
 @Injectable()

@@ -3,7 +3,14 @@
 import React, { useId, useState } from 'react';
 import type { SettlementBatch } from '@shipde/contracts';
 import type { BatchCommand } from './batch-write-api';
-import { ACTION_TITLE, FIELD_TEXT, parseBank, parseRegister, parseTransfer } from './record-labels';
+import {
+  ACTION_TITLE,
+  BANK_OBSERVATION_LABEL,
+  FIELD_TEXT,
+  parseBank,
+  parseRegister,
+  parseTransfer,
+} from './record-labels';
 
 /** The form the panel has open: a new batch of the period, or one dimension of one batch. */
 export type RecordTarget =
@@ -78,7 +85,7 @@ export function RecordForm(props: {
       if (!parsed.ok) return setField(parsed.field);
       return props.onSubmit({ kind: 'transfer', periodId, batchId, body: parsed.body });
     }
-    const parsed = parseBank(a);
+    const parsed = parseBank(a, b, target.batch.bank_observation_version);
     if (!parsed.ok) return setField(parsed.field);
     props.onSubmit({ kind: 'bank', periodId, batchId, body: parsed.body });
   };
@@ -137,13 +144,23 @@ export function RecordForm(props: {
         />
       )}
       {target.kind === 'bank' && (
-        <Field
-          {...common}
-          name="received_amount_vnd"
-          inputMode="numeric"
-          label="Tổng tiền ngân hàng nhận cho lô (VND)"
-          invalid={field === 'received_amount_vnd'}
-        />
+        <>
+          <Field
+            {...common}
+            name="received_amount_vnd"
+            inputMode="numeric"
+            label={`${BANK_OBSERVATION_LABEL} (VND)`}
+            invalid={field === 'received_amount_vnd'}
+          />
+          <Field
+            name="reason"
+            label="Lý do ghi nhận"
+            value={b}
+            onChange={edit(setB)}
+            locked={locked}
+            invalid={field === 'reason'}
+          />
+        </>
       )}
       {field && (
         <p role="alert" data-testid="field-error" className="text-sm text-(--status-risk-text)">

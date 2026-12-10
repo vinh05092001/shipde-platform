@@ -1,3 +1,4 @@
+import { ThrottleBucket } from '../throttle/throttle.policy';
 import {
   Controller,
   Get,
@@ -62,6 +63,7 @@ export class RenewalController {
     reply(req, res, await this.service.subscription(shop(req)));
   }
   @Post('payment-intents')
+  @ThrottleBucket('finance-write')
   async create(@Req() req: ShopRequest, @Res() res: Response) {
     reply(req, res, await this.service.create(shop(req), await readBody(req)), 201);
   }
@@ -81,6 +83,7 @@ export class RenewalController {
 export class SepayController {
   constructor(@Inject(SepayService) private readonly service: SepayService) {}
   @Post()
+  @ThrottleBucket('finance-write')
   async receive(
     @Headers('authorization') header: string | undefined,
     @Req() req: Request,
@@ -99,9 +102,16 @@ export class BillingMatchController {
   constructor(@Inject(SepayService) private readonly service: SepayService) {}
   @Get('unmatched')
   async unmatched(@Req() req: ShopRequest, @Res() res: Response, @Query('page') page: unknown) {
+    res.setHeader('Cache-Control', 'private, no-store');
     reply(req, res, await this.service.unmatched(page));
   }
+  @Post('transactions/:id/refund-outside-system')
+  async refund(@Req() req: ShopRequest & Operator, @Res() res: Response, @Param('id') id: string) {
+    await this.service.refundOutsideSystem(id, await readBody(req), req);
+    reply(req, res, { refunded: true });
+  }
   @Post('transactions/:id/match')
+  @ThrottleBucket('finance-write')
   async match(@Req() req: ShopRequest & Operator, @Res() res: Response, @Param('id') id: string) {
     await this.service.manual(id, await readBody(req), req);
     reply(req, res, { matched: true });

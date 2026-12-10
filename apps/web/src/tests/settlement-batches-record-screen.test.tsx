@@ -17,7 +17,7 @@ const command: BatchCommand = {
   kind: 'bank',
   periodId: PERIOD_ID,
   batchId: 'b',
-  body: { received_amount_vnd: 1 },
+  body: { received_amount_vnd: 1, reason: 'Kiểm tra', expected_version: 1 },
 };
 
 test('AC-BAT-02-08: the register form asks for the reference, amount and optional count', () => {
@@ -55,7 +55,7 @@ test('AC-BAT-02-09: a row offers the transfer only before the carrier reports; b
     />
   );
   assert.match(notReported, /<button[^>]*aria-label="Ghi nhận hãng chuyển cho lô GHN-LOT-7"/);
-  assert.match(notReported, /<button[^>]*aria-label="Ghi nhận ngân hàng cho lô GHN-LOT-7"/);
+  assert.match(notReported, /<button[^>]*aria-label="Ghi số nhập tay cho lô GHN-LOT-7"/);
   const reported = html(<RowRecordButtons batch={asBatch(batch())} busy={true} onOpen={noop} />);
   assert.doesNotMatch(reported, /Ghi nhận hãng chuyển/);
   assert.match(reported, /disabled=""/);
@@ -71,6 +71,18 @@ test('AC-BAT-02-09: a row offers the transfer only before the carrier reports; b
   );
   assert.match(transfer, /type="date"[^>]*name="reported_on"/);
   assert.doesNotMatch(transfer, /received_amount_vnd/);
+  const bankForm = html(
+    <RecordForm
+      target={{ kind: 'bank', periodId: PERIOD_ID, batch: asBatch(batch()) }}
+      locked={false}
+      unknown={false}
+      onSubmit={noop}
+      onResend={noop}
+      onCancel={noop}
+    />
+  );
+  assert.match(bankForm, /Số nhập tay, chưa đối chiếu/);
+  assert.match(bankForm, /name="reason"/);
 });
 
 test('AC-BAT-02-10: failures show fixed text and the lookup code; idle shows nothing', () => {
@@ -96,7 +108,7 @@ test('AC-BAT-02-10: failures show fixed text and the lookup code; idle shows not
   );
   assert.match(done, /role="status"/);
   assert.match(done, /tabindex="-1"/i);
-  assert.match(done, /Trạng thái hãng chuyển không đổi/);
+  assert.match(done, /Tổng đã phân bổ không đổi/);
 });
 
 test('AC-BAT-02-11: an unknown outcome locks the form and offers an unchanged resend', () => {

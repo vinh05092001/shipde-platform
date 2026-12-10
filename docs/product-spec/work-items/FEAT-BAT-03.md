@@ -197,6 +197,14 @@ Review rounds:
 
 - Round 4 (Gemini, head `d72786b9`): CHANGES_REQUIRED. P1: reversal held the reference advisory lock and its foreign key waited on allocation's bank-line row lock while allocation waited on the reference lock. The row lock now permits the reversal's key-share lock, and the AC-BNK-03-01 unit test pins the row-lock clause.
 
+## 2026-12-10: freeze the bank read model at close
+
+Close pins the effective staged import per batch (including manually registered batches), in the same
+transaction as the period transition. Closed COD and allocation reads use its immutable lines and
+the already-guarded allocations; newer imports are adjustment notices, not settled amounts. A batch
+with no staged revision at close has no settled bank detail. Reopen clears pins and restores the
+latest staged view. Historical pins use the latest eligible revision dated at or before `closed_at`.
+
 ## Residual limitations
 
 A2: bank reference match records (FEAT-BNK-02) are suggestions, not money, and are not guarded. Audit runs carry no period. The A2 guard is proven by unit tests with a fake transaction; the lock behaviour under concurrency is argued (D11), not exercised against PostgreSQL.

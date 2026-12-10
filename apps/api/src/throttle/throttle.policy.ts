@@ -17,13 +17,13 @@ export interface ThrottleRule {
   offsetMs?: number;
 }
 
-export type ThrottleBucketName = 'auth' | 'list' | 'export' | 'admin';
+export type ThrottleBucketName = 'auth' | 'list' | 'export' | 'admin' | 'bulk' | 'finance-write';
 
 export interface ThrottlePolicy {
   /** Applied to every non-exempt request. `ip` rules apply only to anonymous requests. */
   default: ThrottleRule[];
   buckets: Record<ThrottleBucketName, ThrottleRule[]>;
-  /** Buckets that deny with 503 when Redis is configured but unusable. Others fail open with a log. */
+  /** Buckets that deny with 503 when Redis is configured but unusable. Others use local quotas. */
   failClosed: ThrottleBucketName[];
   /**
    * Daily export quota per shop. Counted by ExportsService only after the export is authorized, so
@@ -49,8 +49,11 @@ export const DEFAULT_THROTTLE_POLICY: ThrottlePolicy = {
     export: [{ scope: 'user', limit: 10, windowSeconds: 3600 }],
     // Platform admin aggregate reads (overview, finance).
     admin: [{ scope: 'user', limit: 20, windowSeconds: 60 }],
+    // Outage classification only: preserve the existing default budgets when Redis is healthy.
+    bulk: [],
+    'finance-write': [],
   },
-  failClosed: ['auth', 'export'],
+  failClosed: ['auth', 'export', 'bulk', 'finance-write'],
   exportTenantDaily: {
     scope: 'tenant',
     limit: 50,
