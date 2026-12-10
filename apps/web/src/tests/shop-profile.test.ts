@@ -136,6 +136,15 @@ async function runShopProfileWebTestSuite() {
   assert.ok(viewMarkup.includes('CTY CP GUMAC'));
   assert.ok(viewMarkup.includes('data-testid="edit-shop-button"'));
   assert.ok(viewMarkup.includes('Chỉnh sửa hồ sơ'));
+  assert.ok(viewMarkup.includes('Hồ sơ shop'));
+  assert.ok(viewMarkup.includes('Hồ sơ hoàn thiện 12/12'));
+  assert.ok(!viewMarkup.includes('Shop thanh toán (SHOP)'));
+  const partialProfile = { ...mockProfile, tax_code: null, bank_name: null };
+  const partialMarkup = renderToStaticMarkup(
+    React.createElement(ShopProfileForm, { initialProfile: partialProfile })
+  );
+  assert.ok(partialMarkup.includes('Hồ sơ hoàn thiện 10/12'));
+  assert.ok(partialMarkup.includes('Thêm mã số thuế'));
   console.log('  PASS: View mode rendered all 3 sections.');
 
   // 4. React Static Markup: Edit Mode
@@ -178,12 +187,12 @@ async function runShopProfileWebTestSuite() {
   const errorMarkup = renderToStaticMarkup(
     React.createElement(ShopProfileForm, {
       initialProfile: mockProfile,
-      initialError: 'Lỗi kết nối máy chủ backend. Vui lòng thử lại.',
+      initialError: 'Hãy kiểm tra kết nối rồi tải lại hồ sơ.',
       onRefresh: () => {},
     })
   );
   assert.ok(errorMarkup.includes('data-testid="shop-profile-error-banner"'));
-  assert.ok(errorMarkup.includes('Lỗi kết nối máy chủ backend'));
+  assert.ok(errorMarkup.includes('Hãy kiểm tra kết nối rồi tải lại hồ sơ.'));
   assert.ok(errorMarkup.includes('data-testid="retry-error-button"'));
   console.log('  PASS: Error banner with retry action rendered.');
 
@@ -191,12 +200,13 @@ async function runShopProfileWebTestSuite() {
   console.log('🧪 Testing UI State: Forbidden banner for unauthorized roles...');
   const forbiddenMarkup = renderToStaticMarkup(
     React.createElement(ShopProfileForm, {
-      initialProfile: mockProfile,
+      initialProfile: partialProfile,
       initialCanEdit: false,
     })
   );
   assert.ok(forbiddenMarkup.includes('data-testid="shop-profile-forbidden-banner"'));
-  assert.ok(forbiddenMarkup.includes('Chỉ xem. Chủ shop mới sửa được.'));
+  assert.ok(forbiddenMarkup.includes('Bạn chỉ có quyền xem hồ sơ shop.'));
+  assert.ok(!forbiddenMarkup.includes('Thêm mã số thuế'));
   assert.ok(!forbiddenMarkup.includes('data-testid="edit-shop-button"'));
   console.log('  PASS: Forbidden banner rendered, edit action suppressed.');
 

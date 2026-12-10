@@ -2,7 +2,6 @@
 
 import { PermissionGate } from '@/components/shell/PermissionGate';
 import React, { useState, useEffect, useCallback } from 'react';
-import { ShieldAlert } from 'lucide-react';
 import { ShopProfileForm } from '@/components/ShopProfileForm';
 import { useAuth } from '@/context/AuthContext';
 import type { ShopProfile, UpdateShopProfileInput } from '@shipde/contracts';
@@ -46,8 +45,8 @@ function ShopSettingsPageContent({
     initialProfile ? false : (initialLoading ?? true)
   );
   const [error, setError] = useState<string | null>(initialError);
-  // 403 is its own state: no empty form, banner stack or retry under it (and no layout shift).
   const [forbidden, setForbidden] = useState(false);
+  const [editDenied, setEditDenied] = useState(false);
 
   const fetchProfile = useCallback(async () => {
     setLoading(true);
@@ -68,18 +67,18 @@ function ShopSettingsPageContent({
           return;
         }
         if (res.status === 401) {
-          throw new Error('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
+          setError('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
+          return;
         }
-        const errJson = await res.json().catch(() => null);
-        throw new Error(errJson?.error?.message || 'Không thể tải hồ sơ shop');
+        throw new Error();
       }
 
       const json = await res.json();
       if (json.success && json.data) {
         setProfile(json.data);
       }
-    } catch (err: any) {
-      setError(err?.message || 'Lỗi khi tải thông tin cửa hàng');
+    } catch {
+      setError('Hãy kiểm tra kết nối rồi tải lại hồ sơ.');
     } finally {
       setLoading(false);
     }
@@ -107,36 +106,22 @@ function ShopSettingsPageContent({
     });
 
     if (!res.ok) {
-      const errJson = await res.json().catch(() => null);
-      throw new Error(errJson?.error?.message || 'Không thể lưu hồ sơ shop');
+      if (res.status === 403) setEditDenied(true);
+      throw new Error('Không thể lưu hồ sơ shop');
     }
 
     const json = await res.json();
-    if (json.success && json.data) {
-      setProfile(json.data);
-    }
+    if (!json.success || !json.data) throw new Error('Không thể lưu hồ sơ shop');
+    setProfile(json.data);
   };
 
-  if (forbidden) {
-    return (
-      <div
-        role="status"
-        data-testid="shop-profile-forbidden-state"
-        className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-700"
-      >
-        <ShieldAlert className="h-5 w-5 shrink-0 text-amber-600" aria-hidden="true" />
-        <h1 className="sr-only">Hồ sơ shop</h1>
-        <span>Bạn không có quyền xem hồ sơ shop.</span>
-      </div>
-    );
-  }
-
   return (
-    <div className="max-w-7xl space-y-4">
+    <div className="console-page min-w-0 space-y-4 md:px-6!">
       <ShopProfileForm
         initialProfile={profile}
         initialLoading={loading}
-        initialCanEdit={derivedCanEdit}
+        forbidden={forbidden}
+        initialCanEdit={derivedCanEdit && !editDenied}
         initialError={error}
         onSave={handleSave}
         onRefresh={fetchProfile}

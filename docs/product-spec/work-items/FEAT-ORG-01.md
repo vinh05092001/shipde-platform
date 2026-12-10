@@ -189,3 +189,8 @@ Native PostgreSQL 16 HTTP verification passed AC-ORG-01-01 through AC-ORG-01-14 
 ### UI wave: shop profile layout shift (2026-12-08)
 
 The baseline measured CLS 0.139 for the accountant on /settings/shop. The page used to render an empty form first, then a skeleton, then a read-only banner, an error banner and the empty form again. It now starts on a skeleton the same size as the content. A 403 renders its own one-line forbidden state with no form and no retry, which follows the apps/web rule that forbidden is a dedicated state. After the change, CLS is 0 for the owner, accountant and ops accounts at 1440 and 390 px. The read-only note is one line, and the status badge only appears when the API returns a status.
+
+### UI follow-up (2026-12-10)
+
+- **Decision.** The canonical shop profile and its existing `/?view=settings` redirect share one header and three section cards. The completion meter counts the 12 saved legal and billing fields. Editable missing values open their corresponding input. The business shop code remains secondary in monospace.
+- **AC-ORG-01-13, 15 and 16.** The profile unit test failed on the original header and now covers completion and missing-field actions. Five Chromium cases verify stacked sections with 16 px gutters at 390 px, the two-column layout at 1440 px, keyboard editing, PATCH persistence and recovery after failed reads and saves. Axe found zero violations in view and edit mode at both widths. All changes use existing allowed paths.
