@@ -99,7 +99,13 @@ export class BillingMatchController {
   constructor(@Inject(SepayService) private readonly service: SepayService) {}
   @Get('unmatched')
   async unmatched(@Req() req: ShopRequest, @Res() res: Response, @Query('page') page: unknown) {
+    res.setHeader('Cache-Control', 'private, no-store');
     reply(req, res, await this.service.unmatched(page));
+  }
+  @Post('transactions/:id/refund-outside-system')
+  async refund(@Req() req: ShopRequest & Operator, @Res() res: Response, @Param('id') id: string) {
+    await this.service.refundOutsideSystem(id, await readBody(req), req);
+    reply(req, res, { refunded: true });
   }
   @Post('transactions/:id/match')
   async match(@Req() req: ShopRequest & Operator, @Res() res: Response, @Param('id') id: string) {

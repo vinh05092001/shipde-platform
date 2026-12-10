@@ -499,3 +499,43 @@ test('QA 09/12: a create the API refuses (503 no receiving account) shows its me
   assert.doesNotMatch(qr.snapshot.state.notice, /Không tạo được/);
   assert.doesNotMatch(render(qr.snapshot.state), account);
 });
+
+test('a held renewal observes the recorded refund, hides bank instructions and stops polling', async () => {
+  const held: RenewalIntent = {
+    id: 'held',
+    status: 'REVIEW',
+    amount_vnd: 108000,
+    expires_at: '2026-12-10T12:00:00.000Z',
+    paid_at: null,
+    payment_code: 'SDABCDEFGH',
+    bank: null,
+  };
+  const refunded: RenewalIntent = { ...held, status: 'EXPIRED', refunded: true };
+  let resolved = false;
+  const requests: string[] = [];
+  const controller = new RenewalController(async <T,>(path: string): Promise<T> => {
+    requests.push(path);
+    if (path === 'subscription')
+      return { pending: resolved ? null : held, current: null, history: [] } as T;
+    if (path === 'plans') return [] as T;
+    assert.equal(path, 'payment-intents/held');
+    return (resolved ? refunded : held) as T;
+  });
+  await controller.load();
+  await controller.poll();
+  assert.equal(controller.snapshot.state.intent?.status, 'REVIEW');
+  resolved = true;
+  await controller.poll();
+  assert.deepEqual(requests, [
+    'subscription',
+    'plans',
+    'payment-intents/held',
+    'payment-intents/held',
+    'subscription',
+  ]);
+  assert.equal(controller.snapshot.state.overview?.pending, null);
+  assert.equal(controller.snapshot.state.intent?.refunded, true);
+  assert.equal(payableBank(controller.snapshot.state), null);
+  assert.equal(await controller.poll(), false);
+  assert.match(renderToStaticMarkup(<RenewalIntentStatus intent={refunded} />), /đã được hoàn/);
+});

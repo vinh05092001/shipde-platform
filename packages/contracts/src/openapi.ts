@@ -3906,6 +3906,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** @description Lists unsettled receipts excluding receipts recorded as refunded outside the system. */
     get: operations['listUnmatchedSepayReceipts'];
     put?: never;
     post?: never;
@@ -3924,8 +3925,25 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description FEAT-BIL-03 D20. Under the shop lock, settles an unsettled exact receipt against a PENDING, EXPIRED, REVIEW or MISMATCH intent and renews. A receipt already linked to an intent can only resolve that intent; an unlinked one may match any shop. A settled receipt or a PAID intent answers 409. */
+    /** @description FEAT-BIL-03 D20. Under the shop lock, settles an unsettled exact receipt against a PENDING, EXPIRED, REVIEW or MISMATCH intent and renews. A receipt already linked to an intent can only resolve that intent; an unlinked one may match any shop. A settled or refunded receipt or a PAID intent answers 409. */
     post: operations['matchSepayReceipt'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/admin/billing/transactions/{id}/refund-outside-system': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-BIL-03 D20. Fresh platform-admin MFA required. Records a refund already performed outside Ship Dễ, without moving money or granting a term. Applies only to a linked, unsettled receipt under review or an extra receipt on a paid intent. Repeating the same normalized evidence and reason returns success without another audit row; conflicting evidence returns 409. */
+    post: operations['recordSepayExternalRefund'];
     delete?: never;
     options?: never;
     head?: never;
@@ -6233,6 +6251,11 @@ export interface components {
        */
       status: 'PENDING' | 'CHECKING' | 'PAID' | 'EXPIRED' | 'MISMATCH' | 'REVIEW';
       bank: components['schemas']['RenewalBank'] | null;
+      /**
+       * @description Present only when the request was closed by an external refund. The compatible status is EXPIRED with no bank details.
+       * @constant
+       */
+      refunded?: true;
     };
     RenewalPeriod: {
       plan_name: string;
@@ -6288,6 +6311,16 @@ export interface components {
       transaction_date_fallback: boolean;
       intent_id: string | null;
       settled: boolean;
+      /** @description A linked, unsettled receipt under review or extra receipt on a paid intent. */
+      refund_eligible?: boolean;
+    };
+    SepayExternalRefundRequest: {
+      evidence_reference: string;
+      reason: string;
+    };
+    SepayExternalRefund: {
+      /** @constant */
+      refunded: true;
     };
     RenewalMatchRequest: {
       /** Format: uuid */
@@ -23535,6 +23568,42 @@ export interface operations {
         content: {
           'application/json': {
             data: components['schemas']['RenewalMatch'];
+            meta: components['schemas']['Meta'];
+          };
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['Error'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  recordSepayExternalRefund: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SepayExternalRefundRequest'];
+      };
+    };
+    responses: {
+      /** @description recordSepayExternalRefund */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            data: components['schemas']['SepayExternalRefund'];
             meta: components['schemas']['Meta'];
           };
         };

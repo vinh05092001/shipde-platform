@@ -9,7 +9,7 @@ import {
 /** The admin adjustment route as Express matches it: case-insensitive, optional trailing slash. */
 const ADJUST_PATH = /^\/api\/v1\/admin\/shops\/[^/]+\/billing\/adjustments\/?$/i;
 const RENEWAL_PATH =
-  /^\/api\/v1\/(?:billing\/payment-intents|admin\/billing\/transactions\/[^/]+\/match|webhooks\/sepay)\/?$/i;
+  /^\/api\/v1\/(?:billing\/payment-intents|admin\/billing\/transactions\/[^/]+\/(?:match|refund-outside-system)|webhooks\/sepay)\/?$/i;
 /** Three short fields and a note of at most 500 code points (UTF-8, up to 4 bytes each) fit (D15). */
 export const ADJUSTMENT_BODY_LIMIT = 4096;
 

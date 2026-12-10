@@ -110,3 +110,9 @@ bun test apps/web/src/tests/prepaid-renewal.test.tsx
 The final local verification also covered strict SePay direction validation. The regression assertion failed before the fix and passed afterward. Malformed directions return HTTP 400 before any bank receipt is stored. All 17 API unit tests and the PostgreSQL webhook supertest passed after the change.
 
 The feature diff changes 2,155 lines counting additions and deletions outside documentation and generated contracts, including tests. The settings page covers the checkout, status and history. Reminders, provider polling and invoicing remain follow-up slices under D5. All payment verification used local fixtures. A live bank transfer still requires owner-provided receiving account settings and a SePay key.
+
+### 2026-12-10: D20 external refund resolution
+
+Platform finance records a refund already paid outside Ship Dễ, with fresh admin MFA, a bank evidence reference and a reason. A receipt remains linked and auditable and cannot later buy a term. An identical retry makes no new entry. The request stops blocking new checkout only after its last unresolved receipt is handled; an existing paid term is untouched. A later, distinct inbound receipt returns an unpaid request to review rather than settling it. Production renewal stays closed pending approved prices/VAT.
+
+This supersedes the refund deferral in D16 and D20.
