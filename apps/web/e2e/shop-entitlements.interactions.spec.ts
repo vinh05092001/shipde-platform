@@ -306,8 +306,12 @@ test('limits show usage, warn below usage and save with reason and note', async 
   await page.getByLabel('Chi nhánh', { exact: true }).fill('');
   await page.locator('#limits-reason').selectOption('PLATFORM_REVIEW');
   await page.locator('#limits-note').fill('Gói cơ bản');
-  await page.getByRole('button', { name: 'Lưu hạn mức' }).click();
-  await expect(page.getByRole('status')).toHaveText('Đã lưu hạn mức');
+  const form = page.getByRole('region', { name: 'Hạn mức tài nguyên' }).locator('form');
+  const notice = form.locator('button[type="submit"] + [aria-live="polite"]');
+  await expect(notice).toBeEmpty();
+  await form.getByRole('button', { name: 'Lưu hạn mức' }).click();
+  await expect(notice).toHaveText('Đã lưu hạn mức');
+  await expect(page.getByText('Đã lưu hạn mức', { exact: true })).toHaveCount(1);
   await expect(page.getByTestId('limit-max_warehouses')).toContainText('đang dùng 3 / hạn mức 2');
   expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({
     expected_version: 0,
@@ -337,15 +341,35 @@ test('keeping the current state or pressing Escape closes the dialog without a w
   expect(calls.every((c) => c.method === 'GET')).toBe(true);
 });
 
-test('a refused or paused shop locks the control with its reason', async ({ page }) => {
-  await open(page, shop(), (route) => {
-    void route.fulfill({ status: 403, json: { error: { code: 'SHOP_INACTIVE' } } });
-    return true;
+for (const [state, label] of [
+  ['CLOSED', 'Đã đóng'],
+  ['SUSPENDED', 'Tạm khóa'],
+  ['RESTRICTED', 'Hạn chế'],
+]) {
+  test(`an inactive ${state} shop shows its lifecycle label and locks the controls`, async ({
+    page,
+  }) => {
+    const s = shop();
+    const { calls } = await open(page, s, async (route, path) => {
+      if (path === '/lifecycle') {
+        await route.fulfill({
+          json: { data: { ...s.identity, state, version: 1, history: [] }, meta },
+        });
+      } else {
+        await route.fulfill({ status: 403, json: { error: { code: 'SHOP_INACTIVE' } } });
+      }
+      return true;
+    });
+    await expect(alert(page)).toContainText(label);
+    await expect(page.getByRole('button', { name: 'Tải lại quyền' })).toBeDisabled();
+    await expect(row(page, 'CLAIMS')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Lưu hạn mức' })).toHaveCount(0);
+    expect(calls.map(({ method, path }) => [method, path])).toEqual([
+      ['GET', '/entitlements'],
+      ['GET', '/lifecycle'],
+    ]);
   });
-  await expect(alert(page)).toHaveText('Cửa hàng đang tạm dừng.');
-  await expect(page.getByRole('button', { name: 'Tải lại quyền' })).toBeDisabled();
-  await expect(row(page, 'CLAIMS')).toHaveCount(0);
-});
+}
 
 test('a forbidden read shows no control', async ({ page }) => {
   await open(page, shop(), (route) => {

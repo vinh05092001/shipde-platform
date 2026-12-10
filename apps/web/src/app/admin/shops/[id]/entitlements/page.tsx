@@ -10,6 +10,7 @@ import type {
   ShopCapabilityListResponse,
   ShopCapabilityResponse,
   ShopCapabilityState,
+  ShopLifecycleRecord,
   ShopLimitsCommand,
   ShopLimitsResponse,
   ShopLimitValues,
@@ -23,6 +24,7 @@ import {
   CAPABILITIES,
   CAPABILITY_LABEL,
   count,
+  inactiveShopMessage,
   isCapability,
   LIMIT_KEYS,
   LIMIT_LABEL,
@@ -88,17 +90,8 @@ function isLimits(data: Limits | undefined, id: string): data is Limits {
   );
 }
 
-async function refusal(res: Response): Promise<DecisionError | null> {
-  const code = res.status === 403 ? (await res.json().catch(() => null))?.error?.code : undefined;
-  if (res.status === 403)
-    return new DecisionError(code === 'SHOP_INACTIVE' ? 'Cửa hàng đang tạm dừng.' : DENIED);
-  if (res.status === 404) return new DecisionError('Không tìm thấy cửa hàng.');
-  if (res.status === 409) return new DecisionError('Quyền vừa đổi. Tải lại rồi chọn lại.');
-  if (res.status === 400) return new DecisionError('Chưa lưu. Kiểm tra lý do và ghi chú.');
-  return null;
-}
-
 type Errors = Partial<Record<string, string>>;
+type Notice = { text: string; kind: 'success' | 'limits' | 'error' };
 
 /** Shared reason + note validation (D2); returns field errors keyed by input id. */
 function checkReasonNote(prefix: string, reason: string, note: string): Errors {
@@ -189,8 +182,7 @@ function ReasonNote({
 function Control({ id, token, logout }: { id: string; token: string; logout: () => void }) {
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [limits, setLimits] = useState<Limits | null>(null);
-  const [message, setMessage] = useState('');
-  const [ok, setOk] = useState(false);
+  const [notice, setNotice] = useState<Notice | null>(null);
   const [locked, setLocked] = useState(false);
   const [pending, setPending] = useState(true);
   const [updated, setUpdated] = useState<Date>();
@@ -216,9 +208,9 @@ function Control({ id, token, logout }: { id: string; token: string; logout: () 
   const reduced = useReducedMotion();
   const base = `${api}/api/v1/admin/shops/${encodeURIComponent(id)}`;
 
-  /** One request at a time; resolves to the response data, or null when it no longer matters. */
-  const call = useCallback(
-    async <T,>(path: string, controller: AbortController, body?: unknown): Promise<T | null> => {
+  const request = useCallback(
+    async (path: string, controller: AbortController, body?: unknown) => {
+      if (controller.signal.aborted || storedToken() !== token) return null;
       const res = await fetch(`${base}${path}`, {
         method: body ? 'PUT' : 'GET',
         headers: {
@@ -234,19 +226,42 @@ function Control({ id, token, logout }: { id: string; token: string; logout: () 
         expire.current();
         return null;
       }
-      const refused = await refusal(res);
-      if (refused) {
-        if (res.status === 403 || res.status === 404) setLocked(true);
-        throw refused;
-      }
-      if (!res.ok) throw new Error();
-      return (await res.json()).data as T;
+      return res;
     },
     [base, token]
   );
 
+  const call = useCallback(
+    async <T,>(path: string, controller: AbortController, body?: unknown): Promise<T | null> => {
+      const res = await request(path, controller, body);
+      if (!res) return null;
+      if (res.status === 403 || res.status === 404) setLocked(true);
+      if (res.status === 403) {
+        const error = (await res.json().catch(() => null))?.error;
+        if (error?.code !== 'SHOP_INACTIVE') throw new DecisionError(DENIED);
+        const lifecycle = await request('/lifecycle', controller).catch(() => null);
+        const record: ShopLifecycleRecord | undefined = lifecycle?.ok
+          ? (await lifecycle.json().catch(() => null))?.data
+          : undefined;
+        throw new DecisionError(
+          inactiveShopMessage(record?.merchant_id === id ? record.state : null)
+        );
+      }
+      if (res.status === 404) throw new DecisionError('Không tìm thấy cửa hàng.');
+      if (res.status === 409) throw new DecisionError('Quyền vừa đổi. Tải lại rồi chọn lại.');
+      if (res.status === 400) throw new DecisionError('Chưa lưu. Kiểm tra lý do và ghi chú.');
+      if (!res.ok) throw new Error();
+      return (await res.json()).data as T;
+    },
+    [id, request]
+  );
+
   const run = useCallback(
-    async (work: (c: AbortController) => Promise<string | null>, failure: string) => {
+    async (
+      work: (c: AbortController) => Promise<string | null>,
+      failure: string,
+      successKind: 'success' | 'limits' = 'success'
+    ) => {
       if (flight.current || storedToken() !== token) return;
       const controller = new AbortController();
       flight.current = controller;
@@ -255,15 +270,13 @@ function Control({ id, token, logout }: { id: string; token: string; logout: () 
         const done = await work(controller);
         if (stale() || done === null) return;
         setUpdated(new Date());
-        setOk(!!done);
-        setMessage(done);
+        setNotice(done ? { text: done, kind: successKind } : null);
       } catch (err) {
         if (stale()) return;
         // Any refusal or unknown outcome requires a reload before a new decision.
         setCatalog(null);
         setLimits(null);
-        setOk(false);
-        setMessage(err instanceof DecisionError ? err.message : failure);
+        setNotice({ text: err instanceof DecisionError ? err.message : failure, kind: 'error' });
       } finally {
         if (!controller.signal.aborted) {
           flight.current = null;
@@ -311,7 +324,7 @@ function Control({ id, token, logout }: { id: string; token: string; logout: () 
   function begin() {
     if (flight.current || storedToken() !== token) return false;
     setPending(true);
-    setMessage('');
+    setNotice(null);
     return true;
   }
 
@@ -402,20 +415,24 @@ function Control({ id, token, logout }: { id: string; token: string; logout: () 
       limits: values,
     };
     if (!begin()) return;
-    void run(async (c) => {
-      const data = await call<Limits>('/limits', c, command);
-      if (data === null) return null;
-      if (
-        !isLimits(data, id) ||
-        data.version !== command.expected_version + 1 ||
-        LIMIT_KEYS.some((k) => data.limits[k] !== values[k])
-      )
-        throw new Error();
-      setLimits(data);
-      setLimitReason('');
-      setLimitNote('');
-      return 'Đã lưu hạn mức';
-    }, 'Chưa rõ kết quả. Tải lại để xem.');
+    void run(
+      async (c) => {
+        const data = await call<Limits>('/limits', c, command);
+        if (data === null) return null;
+        if (
+          !isLimits(data, id) ||
+          data.version !== command.expected_version + 1 ||
+          LIMIT_KEYS.some((k) => data.limits[k] !== values[k])
+        )
+          throw new Error();
+        setLimits(data);
+        setLimitReason('');
+        setLimitNote('');
+        return 'Đã lưu hạn mức';
+      },
+      'Chưa rõ kết quả. Tải lại để xem.',
+      'limits'
+    );
   }
 
   const fade = {
@@ -455,14 +472,14 @@ function Control({ id, token, logout }: { id: string; token: string; logout: () 
           </button>
         </div>
       </header>
-      {message && (
+      {notice && notice.kind !== 'limits' && (
         <motion.p
-          key={message}
+          key={notice.text}
           {...fade}
-          role={ok ? 'status' : 'alert'}
-          className={`text-sm font-medium ${ok ? 'text-(--status-ok-text)' : 'text-(--status-risk-text)'}`}
+          role={notice.kind === 'success' ? 'status' : 'alert'}
+          className={`text-sm font-medium ${notice.kind === 'success' ? 'text-(--status-ok-text)' : 'text-(--status-risk-text)'}`}
         >
-          {message}
+          {notice.text}
         </motion.p>
       )}
       <section
@@ -595,13 +612,18 @@ function Control({ id, token, logout }: { id: string; token: string; logout: () 
               errors={limitErrors}
               disabled={pending}
             />
-            <button
-              type="submit"
-              disabled={pending}
-              className="btn-primary inline-flex h-10 items-center rounded-lg px-4 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              Lưu hạn mức
-            </button>
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="submit"
+                disabled={pending}
+                className="btn-primary inline-flex h-10 items-center rounded-lg px-4 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                Lưu hạn mức
+              </button>
+              <span aria-live="polite" className="text-sm font-medium text-(--status-ok-text)">
+                {notice?.kind === 'limits' && notice.text}
+              </span>
+            </div>
           </form>
         </section>
       )}
