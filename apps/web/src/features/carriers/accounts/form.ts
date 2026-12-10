@@ -35,9 +35,9 @@ export type FieldErrors = Partial<Record<keyof ConnectDraft, string>>;
 
 const MESSAGES: Record<keyof ConnectDraft, string> = {
   alias: 'Nhập tên gợi nhớ (tối đa 128 ký tự, không chứa ký tự điều khiển).',
-  environment: 'Chọn môi trường Thử nghiệm hoặc Thật.',
+  environment: 'Chọn môi trường thử nghiệm hoặc thực tế.',
   permission_profile: 'Chọn quyền Chỉ theo dõi hoặc Cho phép thao tác.',
-  external_account_ref: 'Nhập mã cửa hàng GHN (Shop ID) chỉ gồm chữ số.',
+  external_account_ref: 'Nhập mã cửa hàng GHN chỉ gồm chữ số.',
   token: 'Nhập API token GHN.',
   warehouse_id: 'Chọn kho hợp lệ hoặc kết nối cho toàn cửa hàng.',
 };
@@ -86,8 +86,8 @@ export function serverFieldErrors(fields: unknown): { fields: FieldErrors; other
 }
 
 export const ENVIRONMENT_LABEL: Record<string, string> = {
-  sandbox: 'Thử nghiệm (sandbox)',
-  production: 'Thật (production)',
+  sandbox: 'Thử nghiệm',
+  production: 'Thực tế',
 };
 
 export const STATUS_LABEL: Record<string, string> = {

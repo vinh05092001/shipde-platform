@@ -328,9 +328,7 @@ for (const entity of ['branches', 'warehouses'] as const) {
       await page.getByRole('button', { name: 'Kích hoạt', exact: true }).click();
       await page.getByRole('button', { name: 'Quay lại', exact: true }).click();
       await expect(row).toBeChecked();
-      await page
-        .getByTestId((entity === 'branches' ? 'branch' : 'warehouse') + '-sort')
-        .selectOption('code');
+      await page.getByRole('combobox', { name: 'Sắp xếp' }).selectOption('code');
       await expect(row).not.toBeChecked();
       expect(requests[0].body.ids).toEqual([fixture.id(2)]);
     });

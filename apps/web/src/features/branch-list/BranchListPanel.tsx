@@ -4,7 +4,9 @@ import { ShopBulkStatus } from '@/features/shop-bulk-status/ShopBulkStatus';
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { CheckCircle2, Lock, RefreshCw } from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
+import { LocationRecovery, locationQueryFields } from '@/components/LocationList';
+import { DEFAULT_QUERY, PAGE_SIZES, SORT_OPTIONS, type BranchSort } from './branch-list-query';
 import type { Branch, CreateBranchInput, UpdateBranchInput } from '@shipde/contracts';
 import { BranchManagementView } from '@/components/BranchManagementView';
 import { useAuth } from '@/context/AuthContext';
@@ -18,33 +20,6 @@ export interface BranchMutations {
   onUpdate: (id: string, input: UpdateBranchInput) => Promise<void>;
   onActivate: (id: string) => Promise<void>;
   onDeactivate: (id: string) => Promise<void>;
-}
-
-const PANEL = 'rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5 space-y-3';
-const ACTION =
-  'inline-flex min-h-10 items-center gap-2 rounded-lg bg-[var(--primary)] px-4 text-sm font-semibold text-white hover:bg-[var(--primary-hover)] focus:outline-none focus:ring-2 focus:ring-[var(--primary)] focus:ring-offset-2';
-
-/** After a committed change the write stands even when the list cannot be shown (D12.4). */
-function SavedNote({ saved }: { saved: boolean }) {
-  if (!saved) return null;
-  return (
-    <p
-      data-testid="branch-list-saved"
-      className="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]"
-    >
-      <CheckCircle2 aria-hidden className="h-4 w-4" />
-      Thay đổi chi nhánh đã được lưu.
-    </p>
-  );
-}
-
-function Reference({ id }: { id: string | null }) {
-  if (!id) return null;
-  return (
-    <p className="text-xs text-[var(--text-muted)]">
-      Mã tra cứu: <span className="font-mono">{id}</span>
-    </p>
-  );
 }
 
 /**
@@ -78,19 +53,23 @@ export function BranchListPanel({
 
   if (view.kind === 'forbidden') {
     return (
-      <section data-testid="branch-list-forbidden" role="alert" className={PANEL}>
-        <h2 className="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
-          <Lock aria-hidden className="h-4 w-4" />
-          Bạn không có quyền xem danh sách chi nhánh
-        </h2>
-        <SavedNote saved={view.saved} />
-        <p className="text-sm text-[var(--text-secondary)]">
-          {view.saved
+      <LocationRecovery
+        kind="branch"
+        forbidden
+        saved={view.saved}
+        reference={view.correlationId}
+        title="Bạn không có quyền xem danh sách chi nhánh"
+        description={
+          view.saved
             ? 'Liên hệ chủ shop để được cấp quyền hoặc phạm vi chi nhánh.'
-            : 'Liên hệ chủ shop để được cấp quyền hoặc phạm vi chi nhánh. Không có dữ liệu nào bị thay đổi.'}
-        </p>
-        <Reference id={view.correlationId} />
-      </section>
+            : 'Liên hệ chủ shop để được cấp quyền hoặc phạm vi chi nhánh. Không có dữ liệu nào bị thay đổi.'
+        }
+        action={
+          <Link href="/" className="btn-secondary">
+            Về tổng quan
+          </Link>
+        }
+      />
     );
   }
 
@@ -104,30 +83,36 @@ export function BranchListPanel({
         ? 'Chưa tải lại được danh sách chi nhánh sau thay đổi. Kiểm tra kết nối rồi tải lại danh sách.'
         : 'Danh sách chi nhánh không bị thay đổi. Kiểm tra kết nối rồi thử lại.';
     return (
-      <section data-testid="branch-list-error" role="alert" className={PANEL}>
-        <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-          {session ? 'Phiên đăng nhập đã hết hạn' : 'Không tải được danh sách chi nhánh'}
-        </h2>
-        <SavedNote saved={view.saved} />
-        <p className="text-sm text-[var(--text-secondary)]">{detail}</p>
-        <Reference id={view.correlationId} />
-        {session ? (
-          // Signing out alone would leave this page asking again; the login form lives at `/`.
-          <Link href="/" data-testid="branch-list-sign-in" onClick={logout} className={ACTION}>
-            Đăng nhập lại
-          </Link>
-        ) : (
-          <button
-            type="button"
-            data-testid="branch-list-retry"
-            onClick={() => reload()}
-            className={ACTION}
-          >
-            <RefreshCw aria-hidden className="h-4 w-4" />
-            {view.saved ? 'Tải lại danh sách' : 'Thử lại'}
-          </button>
-        )}
-      </section>
+      <LocationRecovery
+        kind="branch"
+        saved={view.saved}
+        reference={view.correlationId}
+        title={session ? 'Phiên đăng nhập đã hết hạn' : 'Không tải được danh sách chi nhánh'}
+        description={detail}
+        action={
+          session ? (
+            // Signing out alone would leave this page asking again; the login form lives at `/`.
+            <Link
+              href="/"
+              data-testid="branch-list-sign-in"
+              onClick={logout}
+              className="btn-secondary"
+            >
+              Đăng nhập lại
+            </Link>
+          ) : (
+            <button
+              type="button"
+              data-testid="branch-list-retry"
+              onClick={() => reload()}
+              className="btn-secondary"
+            >
+              <RefreshCw aria-hidden className="h-4 w-4" />
+              {view.saved ? 'Tải lại danh sách' : 'Thử lại'}
+            </button>
+          )
+        }
+      />
     );
   }
 
@@ -142,21 +127,6 @@ export function BranchListPanel({
   const page = view.kind === 'ready' ? view.page : null;
   return (
     <div className="space-y-4">
-      {token && (
-        <SavedViews
-          key={token}
-          config={branchSavedViews}
-          token={token}
-          query={query}
-          columns={columns}
-          onColumnsChange={changeColumns}
-          onApply={(view) => {
-            changeColumns(view.columns);
-            setQuery(view.query);
-          }}
-          onSessionExpired={logout}
-        />
-      )}
       <ShopBulkStatus
         entity="branches"
         rows={page?.rows}
@@ -175,6 +145,40 @@ export function BranchListPanel({
           onDeactivate={thenReload(mutations.onDeactivate)}
           onViewActivity={onViewActivity}
           visibleColumns={columns}
+          controls={{
+            fields: locationQueryFields(query.sort, query.limit, SORT_OPTIONS, PAGE_SIZES, !page),
+            change: (id, value) =>
+              setQuery(
+                id === 'sort'
+                  ? { sort: value as BranchSort }
+                  : { limit: Number(value || DEFAULT_QUERY.limit) }
+              ),
+            clear: () => setQuery(DEFAULT_QUERY),
+            savedViews: token && (
+              <SavedViews
+                inline
+                key={token}
+                config={branchSavedViews}
+                token={token}
+                query={query}
+                columns={columns}
+                onColumnsChange={changeColumns}
+                onApply={(view) => {
+                  changeColumns(view.columns);
+                  setQuery(view.query);
+                }}
+                onSessionExpired={logout}
+              />
+            ),
+            pager: (
+              <BranchListPager
+                query={query}
+                total={page?.total ?? null}
+                busy={!page}
+                onChange={setQuery}
+              />
+            ),
+          }}
           serverList={{
             status: query.status,
             total: page?.total ?? null,
@@ -182,7 +186,6 @@ export function BranchListPanel({
           }}
         />
       </ShopBulkStatus>
-      <BranchListPager query={query} total={page?.total ?? null} busy={!page} onChange={setQuery} />
     </div>
   );
 }

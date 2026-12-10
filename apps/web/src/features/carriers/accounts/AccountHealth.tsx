@@ -1,9 +1,10 @@
 'use client';
 
 import Link from 'next/link';
+import { TechnicalReference } from './TechnicalReference';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { CarrierAccountSummary } from './api';
-import { type HealthState, cellOf, healthFailureOf, listHealth, metricsOf } from './health';
+import { type HealthState, healthFailureOf, listHealth, metricsOf } from './health';
 
 /**
  * FEAT-CAR-07 Slice B: reads `GET /carrier-health` each time the account list settles with rows.
@@ -29,45 +30,23 @@ export function useAccountHealth(token: string | null, accounts: CarrierAccountS
   return { state, retry: load };
 }
 
-const TONE_CLASS = {
-  ok: 'border-(--status-ok-border) bg-(--status-ok-bg) text-(--status-ok-text)',
-  warn: 'border-(--status-warn-border) bg-(--status-warn-bg) text-(--status-warn-text)',
-  risk: 'border-(--status-risk-border) bg-(--status-risk-bg) text-(--status-risk-text)',
-  info: 'border-(--status-info-border) bg-(--status-info-bg) text-(--status-info-text)',
-};
-
-/** One SCR-CAR-01 row's "Sức khỏe và lần gọi thành công gần nhất" column (D11, D12). */
-export function AccountHealthCell(props: { account: CarrierAccountSummary; state: HealthState }) {
-  const cell = cellOf(props.account, props.state);
+/** The account's management row discloses the metrics for its health snapshot. */
+export function AccountHealthMetrics(props: {
+  account: CarrierAccountSummary;
+  state: HealthState;
+}) {
   const metrics = metricsOf(props.account.id, props.state);
+  if (!metrics) return null;
   return (
-    <div className="mt-1 space-y-2 text-sm text-(--text-secondary)" data-testid="account-health">
-      <dl>
-        <dt className="text-(--text-muted)">Sức khỏe kết nối</dt>
-        <dd className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span
-            className={`inline-block rounded-full border px-2 py-0.5 text-xs font-semibold ${TONE_CLASS[cell.tone]}`}
-            data-health={cell.status}
-          >
-            {cell.label}
-          </span>
-          <span>{cell.lastSuccess}</span>
-        </dd>
+    <div className="py-2 text-sm">
+      <h3 className="mb-2 font-semibold">Chi tiết sức khỏe kết nối</h3>
+      <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-2">
+        <HealthMetric label="Tỷ lệ lỗi gần đây" value={metrics.errorRate} />
+        <HealthMetric label="Độ trễ trung vị (p50)" value={metrics.latencyP50} />
+        <HealthMetric label="Độ trễ bách phân vị 95 (p95)" value={metrics.latencyP95} />
+        <HealthMetric label="Độ mới khi đo" value={metrics.freshness} />
+        <HealthMetric label="Lần lỗi gần nhất" value={metrics.lastFailure} />
       </dl>
-      {metrics && (
-        <details>
-          <summary className="cursor-pointer rounded px-1 py-2 font-semibold text-(--text-primary) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--border-focus)">
-            Chi tiết sức khỏe kết nối
-          </summary>
-          <dl className="grid gap-x-6 gap-y-2 border-t border-(--border-subtle) py-2 sm:grid-cols-2">
-            <HealthMetric label="Tỷ lệ lỗi gần đây" value={metrics.errorRate} />
-            <HealthMetric label="Độ trễ trung vị (p50)" value={metrics.latencyP50} />
-            <HealthMetric label="Độ trễ bách phân vị 95 (p95)" value={metrics.latencyP95} />
-            <HealthMetric label="Độ mới khi đo" value={metrics.freshness} />
-            <HealthMetric label="Lần lỗi gần nhất" value={metrics.lastFailure} />
-          </dl>
-        </details>
-      )}
     </div>
   );
 }
@@ -104,15 +83,11 @@ export function AccountHealthNotice(props: {
   return (
     <div
       role="status"
-      className="p-3 border border-(--status-warn-border) bg-(--status-warn-bg) rounded-lg text-sm space-y-2"
+      className="flex flex-wrap items-center gap-2 border-b border-(--status-warn-border) bg-(--status-warn-bg) px-4 py-2 text-sm"
       data-testid="health-error"
     >
       <p className="text-(--status-warn-text)">{text}</p>
-      {state.failure.correlationId && (
-        <p className="text-(--text-secondary)">
-          Mã tra cứu: <span className="font-mono">{state.failure.correlationId}</span>
-        </p>
-      )}
+      <TechnicalReference key={state.failure.correlationId} id={state.failure.correlationId} />
       {action === 'sign-in' && (
         <Link href="/" className="btn-secondary" onClick={props.onSignIn}>
           Đăng nhập lại

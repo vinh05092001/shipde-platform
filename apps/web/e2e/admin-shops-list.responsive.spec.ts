@@ -71,20 +71,37 @@ for (const viewport of [
       page.getByRole('heading', { level: 1, name: 'Cửa hàng', exact: true })
     ).toBeVisible();
     await expect(rows(page)).toHaveCount(2);
+    await expect(tile(page, /Hạn chế/)).toHaveAttribute('data-tone', 'neutral');
+    await expect(tile(page, /Tạm khóa/)).toHaveAttribute('data-tone', 'risk');
     await expect(tile(page, /Tổng\s*2/)).toHaveAttribute('aria-pressed', 'true');
     await expect(tile(page, /Tạm khóa\s*1/)).toBeVisible();
-    await expect(rows(page).first().getByRole('link', { name: 'Xem nhật ký' })).toHaveAttribute(
-      'href',
-      '/admin/shops/shop-recent/audit-logs'
-    );
-    const actions = rows(page).first().getByRole('link');
+    const trigger = rows(page).first().getByRole('button', { name: 'Thao tác với Cửa hàng mới' });
+    await expect(rows(page).first().getByRole('button')).toHaveCount(1);
+    await trigger.focus();
+    await page.keyboard.press('Enter');
+    const menu = page.getByRole('menu');
+    const actions = menu.getByRole('menuitem');
     await expect(actions).toHaveCount(4);
+    for (const [label, path] of [
+      ['Trạng thái hoạt động', 'lifecycle'],
+      ['Quyền dùng', 'entitlements'],
+      ['Bảo mật', 'security'],
+      ['Xem nhật ký', 'audit-logs'],
+    ]) {
+      await expect(menu.getByRole('menuitem', { name: label })).toHaveAttribute(
+        'href',
+        `/admin/shops/shop-recent/${path}`
+      );
+    }
     for (const action of await actions.all()) {
       const bounds = await action.boundingBox();
       expect(bounds).not.toBeNull();
       expect(bounds!.x).toBeGreaterThanOrEqual(0);
       expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(viewport.width);
     }
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+    await expect(trigger).toBeFocused();
     expect(await page.getByRole('main').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
     await page.screenshot({ path: info.outputPath(`list-${viewport.width}.png`), fullPage: true });
     const axe = await new AxeBuilder({ page })
@@ -104,6 +121,14 @@ for (const viewport of [
     await expect(page).toHaveURL(listPath);
     await expect(rows(page)).toHaveCount(2);
 
+    const activeStatus = page.getByRole('radio', { name: /Hoạt động/ });
+    await activeStatus.click();
+    await expect(activeStatus).toBeChecked();
+    await expect(rows(page)).toHaveCount(1);
+    await expect(rows(page).first()).toContainText('Cửa hàng mới');
+    await page.getByRole('button', { name: 'Bỏ lọc Trạng thái: Hoạt động' }).click();
+    await expect(rows(page)).toHaveCount(2);
+
     // Period combines with scope.
     await page.getByRole('combobox', { name: 'Kỳ tạo' }).selectOption('7d');
     await expect(page).toHaveURL(/period=7d/);
@@ -116,7 +141,7 @@ for (const viewport of [
     await page.getByRole('searchbox', { name: 'Tìm cửa hàng' }).fill('zzz');
     await expect(page).toHaveURL(/search=zzz/);
     await expect.poll(() => searches.at(-1)).toBe('zzz');
-    await page.getByRole('button', { name: 'Xóa bộ lọc' }).click();
+    await page.getByRole('button', { name: 'Xóa lọc', exact: true }).click();
     await expect(page).toHaveURL(listPath);
     const search = page.getByRole('searchbox', { name: 'Tìm cửa hàng' });
     await expect(search).toHaveValue('');
@@ -186,7 +211,7 @@ test('a pending search never overwrites later filter changes', async ({ page }) 
 
   // Clearing while a search is still pending cancels it.
   await search.fill('zzz');
-  await page.getByRole('button', { name: 'Xóa bộ lọc' }).click();
+  await page.getByRole('button', { name: 'Xóa lọc', exact: true }).click();
   await expect(page).toHaveURL(listPath);
   await page.clock.runFor(1_000);
   await expect(page).toHaveURL(listPath);

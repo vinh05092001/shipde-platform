@@ -55,10 +55,10 @@ test('AC-COM-02-12: reload and apply a saved warehouse filter and visible column
 
   await harness.open(page);
   await expect(harness.status(page)).toHaveText('Trang 1/3 · 45 kho');
-  await page.getByTestId('filter-status').selectOption('inactive');
+  await page.getByRole('combobox', { name: 'Trạng thái', exact: true }).selectOption('inactive');
   await expect(harness.status(page)).toHaveText('Trang 1/1 · 2 kho');
-  const controls = page.locator('details').filter({ hasText: 'Chế độ xem và cột hiển thị' });
-  await controls.locator('summary').focus();
+  const controls = page.getByRole('region', { name: 'Chế độ xem và cột hiển thị' });
+  await controls.getByRole('button', { name: 'Chế độ xem và cột hiển thị' }).focus();
   await page.keyboard.press('Enter');
   await controls.getByRole('checkbox', { name: 'Số điện thoại' }).uncheck();
   await controls.getByRole('checkbox', { name: 'Ngày tạo' }).check();
@@ -70,18 +70,29 @@ test('AC-COM-02-12: reload and apply a saved warehouse filter and visible column
   await page.goto(`${ORIGIN}${SCREEN}`);
   await harness.open(page);
   await expect(harness.status(page)).toHaveText('Trang 1/3 · 45 kho');
-  await controls.locator('summary').click();
+  await controls.getByRole('button', { name: 'Chế độ xem và cột hiển thị' }).click();
   await controls.getByRole('combobox', { name: 'Chế độ xem đã lưu' }).selectOption(viewId);
   await controls.getByRole('button', { name: 'Áp dụng' }).click();
   await expect(harness.status(page)).toHaveText('Trang 1/1 · 2 kho');
   const card = page.getByTestId(`warehouse-card-${id(1)}`);
   await expect(card).not.toContainText('0901234567');
-  await expect(card.locator('dt').last()).toHaveText('Ngày tạo');
+  await expect(
+    page
+      .getByRole('columnheader')
+      .filter({ hasNotText: /^(Chọn|Thao tác)$/ })
+      .last()
+  ).toHaveText('Ngày tạo');
   await expect(card).toContainText('Kho số 1');
   const selectWarehouse = card.getByRole('checkbox', { name: 'Chọn Kho số 1 (WH-1)' });
   await selectWarehouse.check();
   await expect(selectWarehouse).toBeChecked();
-  expect((await new AxeBuilder({ page }).include('details').analyze()).violations).toEqual([]);
+  expect(
+    (
+      await new AxeBuilder({ page })
+        .include('section[aria-label="Chế độ xem và cột hiển thị"]')
+        .analyze()
+    ).violations
+  ).toEqual([]);
   await controls.getByRole('button', { name: 'Xóa chế độ xem' }).click();
   await expect(controls.getByRole('status')).toHaveText('Đã xóa chế độ xem đã lưu.');
   await expect(controls.getByRole('combobox', { name: 'Chế độ xem đã lưu' })).toBeDisabled();
@@ -99,8 +110,8 @@ test('AC-COM-02-12: a rejected save keeps the draft and currently visible fields
   );
   await harness.open(page);
   await expect(harness.status(page)).toHaveText('Trang 1/3 · 45 kho');
-  const controls = page.locator('details').filter({ hasText: 'Chế độ xem và cột hiển thị' });
-  await controls.locator('summary').click();
+  const controls = page.getByRole('region', { name: 'Chế độ xem và cột hiển thị' });
+  await controls.getByRole('button', { name: 'Chế độ xem và cột hiển thị' }).click();
   const phone = controls.getByRole('checkbox', { name: 'Số điện thoại' });
   await phone.uncheck();
   const name = controls.getByRole('textbox', { name: 'Tên chế độ xem mới' });

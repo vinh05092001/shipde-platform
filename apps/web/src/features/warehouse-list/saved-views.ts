@@ -61,7 +61,9 @@ export function savedViewInput(
 }
 
 const DATE_FORMAT = new Intl.DateTimeFormat('vi-VN', {
-  dateStyle: 'medium',
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
   timeZone: 'Asia/Ho_Chi_Minh',
 });
 

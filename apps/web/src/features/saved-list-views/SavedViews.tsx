@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { ChevronDown } from 'lucide-react';
+import { useId, useEffect, useRef, useState } from 'react';
 import type { SavedListViewCreate } from '@shipde/contracts';
 import type { ListView } from './view-codec';
 
@@ -17,6 +18,7 @@ const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 const INPUT =
   'min-h-10 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-card)] px-3 text-sm focus-visible:outline-2 focus-visible:outline-[var(--primary)]';
 export function SavedViews<Query, Column extends string>({
+  inline = false,
   config,
   token,
   query,
@@ -25,6 +27,7 @@ export function SavedViews<Query, Column extends string>({
   onApply,
   onSessionExpired,
 }: {
+  inline?: boolean;
   config: SavedViewsConfig<Query, Column>;
   token: string;
   query: Query;
@@ -33,6 +36,8 @@ export function SavedViews<Query, Column extends string>({
   onApply: (view: ListView<Query, Column>) => void;
   onSessionExpired: () => void;
 }) {
+  const [open, setOpen] = useState(false);
+  const disclosureId = useId();
   const [views, setViews] = useState<ListView<Query, Column>[] | null>(null);
   const [selected, setSelected] = useState('');
   const [name, setName] = useState('');
@@ -141,14 +146,8 @@ export function SavedViews<Query, Column extends string>({
       }
     );
 
-  return (
-    <details
-      className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 text-[var(--text-primary)]"
-      onToggle={(event) => {
-        if (event.currentTarget.open && !views && !error) void load();
-      }}
-    >
-      <summary className="cursor-pointer text-sm font-semibold">Chế độ xem và cột hiển thị</summary>
+  const body = (
+    <>
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
         <div className="space-y-3">
           <label className="block space-y-1 text-sm">
@@ -206,7 +205,11 @@ export function SavedViews<Query, Column extends string>({
                 onChange={(event) => setName(event.target.value)}
               />
             </label>
-            <button type="submit" className="btn-primary" disabled={busy || !views || !name.trim()}>
+            <button
+              type="submit"
+              className={inline ? 'btn-secondary' : 'btn-primary'}
+              disabled={busy || !views || !name.trim()}
+            >
               Lưu chế độ xem
             </button>
           </form>
@@ -258,6 +261,41 @@ export function SavedViews<Query, Column extends string>({
           {error}
         </p>
       )}
+    </>
+  );
+  if (inline)
+    return (
+      <section
+        aria-label="Chế độ xem và cột hiển thị"
+        className="border-t border-(--border-subtle) px-4 py-2"
+      >
+        <button
+          type="button"
+          aria-controls={disclosureId}
+          aria-expanded={open}
+          className="inline-flex min-h-10 items-center gap-2 text-sm font-medium"
+          onClick={() => {
+            setOpen(!open);
+            if (!open && !views && !error) void load();
+          }}
+        >
+          Chế độ xem và cột hiển thị
+          <ChevronDown size={16} aria-hidden className={open ? 'rotate-180' : ''} />
+        </button>
+        <div id={disclosureId} hidden={!open}>
+          {body}
+        </div>
+      </section>
+    );
+  return (
+    <details
+      className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 text-[var(--text-primary)]"
+      onToggle={(event) => {
+        if (event.currentTarget.open && !views && !error) void load();
+      }}
+    >
+      <summary className="cursor-pointer text-sm font-semibold">Chế độ xem và cột hiển thị</summary>
+      {body}
     </details>
   );
 }

@@ -1,8 +1,6 @@
 'use client';
 
 import React, { useCallback, useState } from 'react';
-import Link from 'next/link';
-import { ArrowLeft, Store, GitBranch, Users, Shield } from 'lucide-react';
 import { BranchManagementView } from '@/components/BranchManagementView';
 import { BranchListPanel } from '@/features/branch-list/BranchListPanel';
 import { BranchActivityPanel } from '@/features/branch-activity/BranchActivityPanel';
@@ -44,7 +42,10 @@ export default function BranchesSettingsPage({
     // Return keyboard focus to the control that opened the history.
     if (id) {
       requestAnimationFrame(() =>
-        document.querySelector<HTMLElement>(`[data-testid="view-activity-button-${id}"]`)?.focus()
+        (
+          document.querySelector<HTMLElement>(`[data-testid="location-actions-${id}"]`) ??
+          document.querySelector<HTMLElement>(`[data-testid="view-activity-button-${id}"]`)
+        )?.focus()
       );
     }
   };
@@ -72,8 +73,7 @@ export default function BranchesSettingsPage({
     });
 
     if (!res.ok) {
-      const errJson = await res.json().catch(() => null);
-      throw new Error(errJson?.error?.message || 'Không thể tạo mới chi nhánh');
+      throw new Error('Không thể tạo mới chi nhánh');
     }
   };
 
@@ -93,8 +93,7 @@ export default function BranchesSettingsPage({
     });
 
     if (!res.ok) {
-      const errJson = await res.json().catch(() => null);
-      throw new Error(errJson?.error?.message || 'Không thể cập nhật chi nhánh');
+      throw new Error('Không thể cập nhật chi nhánh');
     }
   };
 
@@ -113,8 +112,7 @@ export default function BranchesSettingsPage({
     });
 
     if (!res.ok) {
-      const errJson = await res.json().catch(() => null);
-      throw new Error(errJson?.error?.message || 'Không thể kích hoạt chi nhánh');
+      throw new Error('Không thể kích hoạt chi nhánh');
     }
   };
 
@@ -133,93 +131,46 @@ export default function BranchesSettingsPage({
     });
 
     if (!res.ok) {
-      const errJson = await res.json().catch(() => null);
-      throw new Error(errJson?.error?.message || 'Không thể tạm ngưng chi nhánh');
+      throw new Error('Không thể tạm ngưng chi nhánh');
     }
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 py-8 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-7xl mx-auto space-y-6">
-        {/* Navigation Breadcrumb and Sub-nav */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <Link
-              href="/"
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-800 transition"
-            >
-              <ArrowLeft className="w-4 h-4" />
-              <span>Quay lại Bảng Điều Khiển</span>
-            </Link>
-            <span className="text-slate-300">/</span>
-            <span className="text-xs font-bold text-slate-700">Chi nhánh &amp; điểm gửi hàng</span>
-          </div>
+    <main className="console-page space-y-4 md:p-6!">
+      {/* Fixture props render a fixed list; otherwise the server pages it (FEAT-COM-02 B3). */}
+      {initialBranches || initialError || initialLoading ? (
+        <BranchManagementView
+          branches={initialBranches ?? []}
+          loading={!initialBranches && Boolean(initialLoading)}
+          canEdit={initialCanEdit ?? false}
+          scopedStores={derivedScopedStores}
+          error={initialError}
+          onViewActivity={openActivity}
+        />
+      ) : (
+        <BranchListPanel
+          scopedStores={derivedScopedStores}
+          mutations={{
+            onCreate: handleCreate,
+            onUpdate: handleUpdate,
+            onActivate: handleActivate,
+            onDeactivate: handleDeactivate,
+          }}
+          onViewActivity={openActivity}
+          onListLoaded={onListLoaded}
+        />
+      )}
 
-          {/* Quick Settings Switcher Tabs */}
-          <div className="flex items-center gap-2 text-xs">
-            <Link
-              href="/settings/shop"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 bg-white border border-slate-200 hover:border-slate-300 transition font-medium"
-            >
-              <Store className="w-3.5 h-3.5 text-slate-500" />
-              <span>Hồ sơ Shop</span>
-            </Link>
-            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-orange-50 border border-orange-200 text-orange-700 font-bold">
-              <GitBranch className="w-3.5 h-3.5 text-orange-600" />
-              <span>Chi nhánh</span>
-            </span>
-            <Link
-              href="/settings/users"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 bg-white border border-slate-200 hover:border-slate-300 transition font-medium"
-            >
-              <Users className="w-3.5 h-3.5 text-slate-500" />
-              <span>Nhân sự</span>
-            </Link>
-            <Link
-              href="/settings/roles"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 bg-white border border-slate-200 hover:border-slate-300 transition font-medium"
-            >
-              <Shield className="w-3.5 h-3.5 text-slate-500" />
-              <span>Phân quyền</span>
-            </Link>
-          </div>
-        </div>
-
-        {/* Fixture props render a fixed list; otherwise the server pages it (FEAT-COM-02 B3). */}
-        {initialBranches || initialError || initialLoading ? (
-          <BranchManagementView
-            branches={initialBranches ?? []}
-            loading={!initialBranches && Boolean(initialLoading)}
-            canEdit={initialCanEdit ?? false}
-            scopedStores={derivedScopedStores}
-            error={initialError}
-            onViewActivity={openActivity}
-          />
-        ) : (
-          <BranchListPanel
-            scopedStores={derivedScopedStores}
-            mutations={{
-              onCreate: handleCreate,
-              onUpdate: handleUpdate,
-              onActivate: handleActivate,
-              onDeactivate: handleDeactivate,
-            }}
-            onViewActivity={openActivity}
-            onListLoaded={onListLoaded}
-          />
-        )}
-
-        {activity && (
-          <BranchActivityPanel
-            key={`${storedToken ?? ''}:${activity.branch.id}:${activity.seq}:${listRevision}`}
-            token={storedToken}
-            branch={activity.branch}
-            autoFocus={activity.revision === listRevision}
-            onClose={closeActivity}
-            onSignIn={logout}
-          />
-        )}
-      </div>
-    </div>
+      {activity && (
+        <BranchActivityPanel
+          key={`${storedToken ?? ''}:${activity.branch.id}:${activity.seq}:${listRevision}`}
+          token={storedToken}
+          branch={activity.branch}
+          autoFocus={activity.revision === listRevision}
+          onClose={closeActivity}
+          onSignIn={logout}
+        />
+      )}
+    </main>
   );
 }

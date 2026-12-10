@@ -56,6 +56,7 @@ export interface Api {
     alias: string;
     permission_profile?: 'OBSERVE' | 'ACTION';
     credential_expires_at?: string | null;
+    warehouse_id?: string | null;
   }[];
   posts: Request[];
   gets: number;
@@ -81,6 +82,7 @@ const row = ({
   alias,
   permission_profile = 'OBSERVE',
   credential_expires_at = null,
+  warehouse_id = null,
 }: Api['accounts'][number]) => ({
   id,
   alias,
@@ -88,7 +90,7 @@ const row = ({
   environment: 'sandbox',
   permission_profile,
   credential_expires_at,
-  scope: { shop_id: SHOP, warehouse_id: null },
+  scope: { shop_id: SHOP, warehouse_id },
   ...{ status: 'TESTING', health: 'UNKNOWN', created_at: '2026-12-02T00:00:00.000Z' },
 });
 
@@ -139,6 +141,9 @@ export async function installApi(page: Page) {
     route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' })
   );
   await page.route('**/api/v1/**', (route) => route.fulfill({ json: { data: [] } }));
+  await page.route('**/api/v1/carrier-health**', (route) =>
+    route.fulfill({ json: { data: [], meta } })
+  );
   await page.route('**/carrier-catalog/carriers/GHN', (route) =>
     route.fulfill({ json: { data: { code: 'GHN', name: 'Giao Hàng Nhanh', services: [] } } })
   );
@@ -201,8 +206,8 @@ export const submit = (page: Page) => page.getByRole('button', { name: 'Kết n�
 
 export async function fill(page: Page, alias: string) {
   await page.getByLabel('Tên gợi nhớ').fill(alias);
-  await page.getByLabel('Thử nghiệm (sandbox)').check();
-  await page.getByLabel('Mã cửa hàng GHN (Shop ID)').fill('885123');
+  await page.getByLabel('Thử nghiệm').check();
+  await page.getByLabel('Mã cửa hàng GHN').fill('885123');
   await page.getByLabel('API token GHN').fill(SECRET);
 }
 
