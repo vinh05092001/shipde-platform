@@ -80,7 +80,7 @@ test('role options reconcile legacy STORE_MANAGER with canonical API roles and l
     STATUS_FILTER_OPTIONS.map((o) => o.value),
     ['ALL', 'ACTIVE', 'SUSPENDED', 'DISABLED', 'PENDING_VERIFICATION', 'INVITED']
   );
-  assert.equal(userRoleLabel('OWNER'), 'Chủ Shop (Owner)');
+  assert.equal(userRoleLabel('OWNER'), 'Chủ cửa hàng');
   assert.equal(userRoleLabel('OPS_CSKH'), 'CSKH / Vận hành');
   assert.equal(userRoleLabel('OPS_CSKH', 'Quản lý kho miền Nam'), 'Quản lý kho miền Nam');
   assert.equal(userRoleLabel('ACCOUNTANT'), 'Kế toán');

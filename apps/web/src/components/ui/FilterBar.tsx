@@ -64,7 +64,9 @@ export interface FilterBarProps {
   onClear: () => void;
   /** Extra controls at the end of the main row (refresh, saved views). */
   trailing?: React.ReactNode;
-  onSubmit?: () => void;
+  /** Custom controls for screens with their own search validation or external status tabs. */
+  children?: React.ReactNode;
+  onSubmit?: (event: React.FormEvent<HTMLFormElement>) => void;
   showClear?: boolean;
   className?: string;
 }
@@ -223,6 +225,7 @@ export function FilterBar({
   onRangeChange,
   onClear,
   trailing,
+  children,
   onSubmit,
   showClear,
   className = '',
@@ -328,7 +331,7 @@ export function FilterBar({
       className={`filter-bar ${className}`.trim()}
       onSubmit={(event) => {
         event.preventDefault();
-        onSubmit?.();
+        onSubmit?.(event);
       }}
     >
       {fields
@@ -361,7 +364,8 @@ export function FilterBar({
           </fieldset>
         ))}
       <div className="filter-bar-row">
-        {fields.filter((field) => !field.advanced && field.kind !== 'segments').map(control)}
+        {children ??
+          fields.filter((field) => !field.advanced && field.kind !== 'segments').map(control)}
         {advanced.length > 0 && (
           <button
             type="button"

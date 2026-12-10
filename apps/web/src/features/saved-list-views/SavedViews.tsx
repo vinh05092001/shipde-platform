@@ -18,6 +18,7 @@ const INPUT =
   'min-h-10 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-card)] px-3 text-sm focus-visible:outline-2 focus-visible:outline-[var(--primary)]';
 export function SavedViews<Query, Column extends string>({
   config,
+  compact = false,
   token,
   query,
   columns,
@@ -26,6 +27,7 @@ export function SavedViews<Query, Column extends string>({
   onSessionExpired,
 }: {
   config: SavedViewsConfig<Query, Column>;
+  compact?: boolean;
   token: string;
   query: Query;
   columns: Column[] | null;
@@ -33,6 +35,7 @@ export function SavedViews<Query, Column extends string>({
   onApply: (view: ListView<Query, Column>) => void;
   onSessionExpired: () => void;
 }) {
+  const [expanded, setExpanded] = useState(false);
   const [views, setViews] = useState<ListView<Query, Column>[] | null>(null);
   const [selected, setSelected] = useState('');
   const [name, setName] = useState('');
@@ -141,14 +144,8 @@ export function SavedViews<Query, Column extends string>({
       }
     );
 
-  return (
-    <details
-      className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 text-[var(--text-primary)]"
-      onToggle={(event) => {
-        if (event.currentTarget.open && !views && !error) void load();
-      }}
-    >
-      <summary className="cursor-pointer text-sm font-semibold">Chế độ xem và cột hiển thị</summary>
+  const contents = (
+    <>
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
         <div className="space-y-3">
           <label className="block space-y-1 text-sm">
@@ -258,6 +255,34 @@ export function SavedViews<Query, Column extends string>({
           {error}
         </p>
       )}
+    </>
+  );
+  if (compact)
+    return (
+      <div>
+        <button
+          type="button"
+          className="btn-secondary"
+          aria-expanded={expanded}
+          onClick={() => {
+            if (!expanded && !views && !error) void load();
+            setExpanded(!expanded);
+          }}
+        >
+          Chế độ xem và cột hiển thị
+        </button>
+        {expanded && <div className="section-card p-4">{contents}</div>}
+      </div>
+    );
+  return (
+    <details
+      className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 text-[var(--text-primary)]"
+      onToggle={(event) => {
+        if (event.currentTarget.open && !views && !error) void load();
+      }}
+    >
+      <summary className="cursor-pointer text-sm font-semibold">Chế độ xem và cột hiển thị</summary>
+      {contents}
     </details>
   );
 }

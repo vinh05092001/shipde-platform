@@ -50,7 +50,7 @@ test('applies a users view in order, restores the query and clears selected user
   await expect(selection).not.toBeChecked();
   const table = page.getByTestId('users-table');
   await expect(table.getByRole('columnheader')).toHaveText([
-    '',
+    'Chọn cả trang',
     'Email',
     'Trạng thái',
     'Họ tên',
@@ -63,7 +63,7 @@ test('applies a users view in order, restores the query and clears selected user
   await page.getByRole('button', { name: 'Lưu chế độ xem' }).click();
   await expect(page.getByText('Đã lưu “Ca làm hôm nay”.')).toBeVisible();
   await page.getByRole('button', { name: 'Hiển thị mặc định' }).click();
-  await expect(table.getByRole('columnheader', { name: 'Nhân Viên / Email' })).toBeVisible();
+  await expect(table.getByRole('columnheader', { name: 'Nhân viên', exact: true })).toBeVisible();
 });
 
 test('rejects a view with an unrecognized column without changing the table', async ({ page }) => {

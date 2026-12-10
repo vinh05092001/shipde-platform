@@ -47,7 +47,8 @@ test('exports exactly the selected users and reports a partial download', async 
   };
   await h.open(page);
   const button = page.getByRole('button', { name: 'Xuất CSV đã chọn' });
-  await expect(button).toBeDisabled();
+  await expect(page.getByTestId('users-table')).toBeVisible();
+  await expect(button).toHaveCount(0);
   for (const id of selected) await page.getByTestId(`user-row-${id}`).getByRole('checkbox').check();
   await button.click();
   await expect(page.getByRole('button', { name: 'Thử xuất lại' })).toBeVisible();
