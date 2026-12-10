@@ -1,5 +1,6 @@
 'use client';
 
+import { PermissionGate } from '@/components/shell/PermissionGate';
 import React, { useCallback, useEffect } from 'react';
 import { CorrelationId, SignInPanel } from '@/components/notifications/StatePanels';
 import { useAuth } from '@/context/AuthContext';
@@ -13,6 +14,14 @@ import {
 
 /** SCR-EXC-01 exception workbox (FEAT-EXC-02 Slice B). */
 export default function ExceptionsPage() {
+  return (
+    <PermissionGate title="Hộp việc ngoại lệ giao hàng">
+      <ExceptionsPageContent />
+    </PermissionGate>
+  );
+}
+
+function ExceptionsPageContent() {
   const { token, isHydrating, logout } = useAuth();
   // Kept in module memory: signing out makes AppShell remount this page, which would reset any
   // page state and lose the 401's correlation id (D10).

@@ -38,6 +38,7 @@ All features below are in the target product. Build order is a dependency sequen
 | FEAT-COM-10 | Email and OTP delivery | SMTP email and ZNS/SMS OTP adapters selected by configuration |
 | FEAT-COM-11 | Console visual consistency | One type and spacing scale, single-row tab bar and useful empty states |
 | FEAT-COM-12 | Query indexes for lists and search | Shipment/order lists and name/phone/tracking search use indexes instead of full scans |
+| FEAT-COM-13 | Console navy theme | Navy sidebar and drawer, teal secondary hue, Be Vietnam Pro and the approved canvas and card palette |
 | FEAT-SUP-01 | Support requests | Context links, attachments, status and consented support access |
 
 ## 3. Carrier accounts and configuration

@@ -1,5 +1,24 @@
-import React from 'react';
+'use client';
+
+import React, { useContext } from 'react';
+import { usePathname } from 'next/navigation';
 import type { LucideIcon } from 'lucide-react';
+import { ShellTargets } from '../shell/AppShell';
+
+/**
+ * Every page header carries an icon tile (owner rule 10/12). A page that passes no `icon` gets
+ * the icon of its own navigation destination: the exact href, else the longest parent path.
+ */
+function useNavIcon(): LucideIcon | undefined {
+  const targets = useContext(ShellTargets);
+  const pathname = usePathname();
+  if (!pathname || !targets.length) return undefined;
+  const exact = targets.find((t) => t.href === pathname);
+  if (exact) return exact.icon;
+  return targets
+    .filter((t) => !t.href.includes('?') && t.href !== '/' && pathname.startsWith(t.href + '/'))
+    .sort((a, b) => b.href.length - a.href.length)[0]?.icon;
+}
 
 export interface PageHeaderProps {
   title: string;
@@ -27,7 +46,7 @@ export interface PageHeaderProps {
 export function PageHeader({
   title,
   description,
-  icon: Icon,
+  icon,
   breadcrumb,
   filters,
   meta,
@@ -36,19 +55,28 @@ export function PageHeader({
   primaryAction,
   testId,
 }: PageHeaderProps) {
+  const navIcon = useNavIcon();
+  const Icon = icon ?? navIcon;
   const heading = <h1 className="text-(--text-primary)">{title}</h1>;
   const titleBlock =
     description || Icon || breadcrumb ? (
       <div className="flex min-w-0 items-center gap-3">
         {Icon && (
           <span aria-hidden="true" className="page-header-icon">
-            <Icon size={20} />
+            {React.createElement(Icon, { size: 20 })}
           </span>
         )}
         <div className="min-w-0">
           {breadcrumb}
           {heading}
-          {description && <p className="page-header-description">{description}</p>}
+          {description && (
+            <p
+              className="page-header-description clamp-2"
+              title={typeof description === 'string' ? description : undefined}
+            >
+              {description}
+            </p>
+          )}
         </div>
       </div>
     ) : (

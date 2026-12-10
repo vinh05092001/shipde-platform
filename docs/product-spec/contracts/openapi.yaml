@@ -14400,6 +14400,8 @@ paths:
         each key at most once; a min above its max is 400 naming the max field. failed_attempts
         counts the shipment's carrier events whose raw status the carrier's FEAT-TRK-03 mapping
         version in force at the event maps to DELIVERY_FAILED; unmapped statuses never count.
+        status_group (the workbox tabs) replaces status; sending both is 400 naming status_group.
+        q searches part of the waybill code literally.
       parameters:
         - name: page
           in: query
@@ -14418,6 +14420,15 @@ paths:
           in: query
           schema:
             $ref: '#/components/schemas/ExceptionCaseStatus'
+        - name: status_group
+          in: query
+          description: >-
+            A workbox tab. NEEDS_ACTION is the default open set (every state but RESCUED, RETURNED
+            and UNRESOLVED); WAITING_REATTEMPT is REATTEMPT_REQUESTED and WAITING_REATTEMPT; RESCUED
+            is RESCUED; RETURNS is RETURNING and RETURNED; ALL is every state. Not with status.
+          schema:
+            $ref: '#/components/schemas/ExceptionStatusGroup'
+        - $ref: '#/components/parameters/ExceptionWaybillSearch'
         - name: carrier_code
           in: query
           description: The shipment's carrier.
@@ -14479,6 +14490,89 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /exceptions/summary:
+    get:
+      tags: [Tracking]
+      operationId: getExceptionWorkboxSummary
+      description: >-
+        FEAT-EXC-02 A3. Counts for the workbox cards and tabs. Same permission, session re-read,
+        tenant and branch/warehouse scope as listExceptionWorkbox, in one snapshot, and the same
+        filters except page, page_size, status and status_group (each 400 here). status_groups
+        counts each tab; due_states, unassigned and open_cod_total cover the open (NEEDS_ACTION)
+        cases only. open_cod_total adds each shipment's COD once in integer VND. Private,
+        no-store; a request with a body gets 400 VALIDATION_ERROR.
+      parameters:
+        - name: type
+          in: query
+          schema:
+            $ref: '#/components/schemas/ExceptionType'
+        - $ref: '#/components/parameters/ExceptionWaybillSearch'
+        - name: carrier_code
+          in: query
+          schema: { type: string, enum: [GHN, GHTK, VIETTEL_POST, JT] }
+        - name: warehouse_id
+          in: query
+          schema: { type: string, format: uuid }
+        - name: assigned_to
+          in: query
+          schema:
+            oneOf:
+              - { type: string, format: uuid }
+              - { type: string, enum: [UNASSIGNED] }
+        - name: due_state
+          in: query
+          schema: { type: string, enum: [OVERDUE, DUE_SOON, ON_TRACK] }
+        - name: min_age_hours
+          in: query
+          schema: { type: integer, minimum: 0, maximum: 87600 }
+        - name: max_age_hours
+          in: query
+          schema: { type: integer, minimum: 0, maximum: 87600 }
+        - name: cod_min
+          in: query
+          schema: { type: integer, minimum: 0, maximum: 9007199254740991 }
+        - name: cod_max
+          in: query
+          schema: { type: integer, minimum: 0, maximum: 9007199254740991 }
+        - name: min_attempts
+          in: query
+          schema: { type: integer, minimum: 0, maximum: 1000 }
+        - name: max_attempts
+          in: query
+          schema: { type: integer, minimum: 0, maximum: 1000 }
+      responses:
+        '200':
+          description: Workbox counts in the caller's scope
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExceptionSummaryResponse' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /exceptions/assignees:
+    get:
+      tags: [Tracking]
+      operationId: listExceptionAssignees
+      description: >-
+        FEAT-EXC-02 A3 (D27). The people of the caller's shop who may own an exception case, for
+        the workbox owner filter: active users of this shop (never a platform operator) whose role
+        holds shipment:track_exceptions, with their display name only, ordered by name then id, at
+        most 500. Requires shipment:track_exceptions with the list's live session and permission
+        re-read. Takes no parameters (400 VALIDATION_ERROR naming query); a body is 400. Per-case
+        scope is still checked by the assignment command. Private, no-store.
+      responses:
+        '200':
+          description: The shop's possible case owners
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExceptionAssigneesResponse' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
   /exceptions/{id}:
     get:
       tags: [Tracking]
@@ -15145,6 +15239,14 @@ components:
         minimum: 1
         maximum: 200
         default: 50
+    ExceptionWaybillSearch:
+      name: q
+      in: query
+      description: >-
+        Part of the waybill code, 3 to 64 characters after removing whitespace and upper-casing
+        (NFC). Matched literally; %, _ and backslash, and any character a stored code cannot hold,
+        are 400. The value is never echoed.
+      schema: { type: string, minLength: 3, maxLength: 64 }
   responses:
     UserExportError:
       description: Export request rejected or unavailable
@@ -27059,6 +27161,51 @@ components:
             Carrier events of the shipment mapped to DELIVERY_FAILED by the FEAT-TRK-03 mapping
             version in force at each event; unmapped raw statuses never count.
         created_at: { type: string, format: date-time }
+    ExceptionStatusGroup:
+      type: string
+      enum: [NEEDS_ACTION, WAITING_REATTEMPT, RESCUED, RETURNS, ALL]
+    ExceptionSummaryResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [status_groups, due_states, unassigned, open_cod_total]
+          properties:
+            status_groups:
+              type: object
+              additionalProperties: false
+              required: [NEEDS_ACTION, WAITING_REATTEMPT, RESCUED, RETURNS, ALL]
+              properties:
+                NEEDS_ACTION: { type: integer, minimum: 0 }
+                WAITING_REATTEMPT: { type: integer, minimum: 0 }
+                RESCUED: { type: integer, minimum: 0 }
+                RETURNS: { type: integer, minimum: 0 }
+                ALL: { type: integer, minimum: 0 }
+            due_states:
+              type: object
+              additionalProperties: false
+              required: [OVERDUE, DUE_SOON, ON_TRACK]
+              description: Open cases by due state at meta.evaluated_at.
+              properties:
+                OVERDUE: { type: integer, minimum: 0 }
+                DUE_SOON: { type: integer, minimum: 0 }
+                ON_TRACK: { type: integer, minimum: 0 }
+            unassigned: { type: integer, minimum: 0, description: Open cases nobody owns. }
+            open_cod_total:
+              type: integer
+              minimum: 0
+              maximum: 9007199254740991
+              description: COD of the shipments with an open case, each shipment once, integer VND.
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id, evaluated_at]
+          properties:
+            correlation_id: { type: string }
+            evaluated_at: { type: string, format: date-time }
     ExceptionDetailResponse:
       type: object
       required: [data, meta]
@@ -27104,6 +27251,35 @@ components:
                 omit this map and support display only.
               propertyNames: { format: uuid }
               additionalProperties: { type: integer, minimum: 1, maximum: 2147483647 }
+            assignee_names:
+              type: object
+              description: >-
+                FEAT-EXC-02 A3 (D27). Display names of the page's case owners, keyed by the
+                lowercase user id, from the caller's shop only. An owner without a name (another
+                shop's user, a removed user, a blank name) has no entry. Never an email or phone.
+              propertyNames: { format: uuid }
+              additionalProperties: { type: string, minLength: 1, maxLength: 255 }
+    ExceptionAssigneesResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          maxItems: 500
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, display_name]
+            properties:
+              id: { type: string, format: uuid }
+              display_name: { type: string, minLength: 1, maxLength: 255 }
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id]
+          properties:
+            correlation_id: { type: string }
     OutboxEventSummary:
       type: object
       additionalProperties: false

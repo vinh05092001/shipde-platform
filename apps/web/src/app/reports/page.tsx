@@ -1,3 +1,4 @@
+import { PermissionGate } from '@/components/shell/PermissionGate';
 import React from 'react';
 import { CarrierPerformancePage } from '@/features/carrier-performance';
 import { CapabilityGate } from '@/features/shop-entitlements/capability-off';
@@ -9,7 +10,9 @@ import { CapabilityGate } from '@/features/shop-entitlements/capability-off';
 export default function ReportsPage() {
   return (
     <CapabilityGate capability="CARRIER_PERFORMANCE_READ" title="Báo cáo hiệu suất hãng">
-      <CarrierPerformancePage />
+      <PermissionGate title="Báo cáo hiệu suất hãng" permission="shipment:track_exceptions">
+        <CarrierPerformancePage />
+      </PermissionGate>
     </CapabilityGate>
   );
 }

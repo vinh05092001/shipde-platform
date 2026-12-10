@@ -1,5 +1,6 @@
 'use client';
 
+import { PermissionGate } from '@/components/shell/PermissionGate';
 import React, { useState, useEffect, useCallback } from 'react';
 import { ShieldAlert } from 'lucide-react';
 import { ShopProfileForm } from '@/components/ShopProfileForm';
@@ -15,7 +16,15 @@ export interface ShopSettingsPageProps {
   initialError?: string | null;
 }
 
-export default function ShopSettingsPage({
+export default function ShopSettingsPage(props: ShopSettingsPageProps) {
+  return (
+    <PermissionGate title="Hồ sơ shop" permission={['iam:shop_view', 'iam:shop_config']}>
+      <ShopSettingsPageContent {...props} />
+    </PermissionGate>
+  );
+}
+
+function ShopSettingsPageContent({
   initialProfile = null,
   initialLoading,
   initialCanEdit,

@@ -56,8 +56,8 @@ test('AC-DASH-01-07: ready view renders one header row, clickable KPI tiles, ale
   assert.match(tagOf(html, 'role-dashboard-tile-orders'), /href="\/orders"/);
   const overdue = tagOf(html, 'role-dashboard-tile-exceptions-overdue');
   assert.match(overdue, /href="\/exceptions\?due_state=OVERDUE"/);
-  // Overdue tile carries the risk border
-  assert.match(overdue, /border-\(--status-risk-border\)/);
+  // Overdue tile carries the risk tone (left stripe)
+  assert.match(overdue, /data-tone="risk"/);
   assert.match(
     tagOf(html, 'role-dashboard-tile-exceptions-due-soon'),
     /href="\/exceptions\?due_state=DUE_SOON"/

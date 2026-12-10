@@ -319,6 +319,7 @@ export function FilterBar({
                     <button
                       type="button"
                       aria-label={`Bỏ lọc ${text}`}
+                      title={`Bỏ lọc ${text}`}
                       onClick={() => onChange(field.id, '')}
                     >
                       <X aria-hidden="true" size={14} />

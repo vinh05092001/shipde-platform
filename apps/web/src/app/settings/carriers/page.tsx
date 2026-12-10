@@ -1,11 +1,18 @@
 'use client';
 
+import { PermissionGate } from '@/components/shell/PermissionGate';
+import { ShellPermissions } from '@/components/shell/AppShell';
 import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, Truck, Database } from 'lucide-react';
 import { CarrierAccountsPanel } from '@/features/carriers/accounts/CarrierAccountsPanel';
 import { CarrierCatalogView } from '@/features/carriers/catalog';
 import { useAuth } from '@/context/AuthContext';
+
+const tabPermission = {
+  accounts: 'iam:connect_observe_token',
+  catalog: 'iam:carrier_catalog:read',
+};
 
 export interface CarriersSettingsPageProps {
   initialCarriers?: any[] | null;
@@ -15,7 +22,15 @@ export interface CarriersSettingsPageProps {
   initialCorrelationId?: string | null;
 }
 
-export default function CarriersSettingsPage({
+export default function CarriersSettingsPage(props: CarriersSettingsPageProps) {
+  return (
+    <PermissionGate title="Hãng vận chuyển" permission={Object.values(tabPermission)}>
+      <CarriersSettingsScreen {...props} />
+    </PermissionGate>
+  );
+}
+
+function CarriersSettingsScreen({
   initialCarriers = null,
   initialLoading = false,
   initialError = null,
@@ -23,7 +38,9 @@ export default function CarriersSettingsPage({
   initialCorrelationId = null,
 }: CarriersSettingsPageProps) {
   const { token, user, merchant, isHydrating, logout } = useAuth();
-  const [activeTab, setActiveTab] = useState<'accounts' | 'catalog'>('accounts');
+  const permissions = React.useContext(ShellPermissions);
+  const canReadCatalog = permissions === null || permissions.includes(tabPermission.catalog);
+  const [activeTab, setActiveTab] = useState<'accounts' | 'catalog' | null>(null);
 
   const [carrierCode, setCarrierCode] = useState<string | null>(null);
   useEffect(() => {
@@ -125,39 +142,46 @@ export default function CarriersSettingsPage({
           </div>
         </div>
 
-        {/* TAB 1: Accounts (FEAT-CAR-02 Slice B) */}
-        {activeTab === 'accounts' && (
-          <CarrierAccountsPanel
-            key={`${merchant?.id ?? ''}:${user?.id ?? ''}:${token ?? ''}`}
-            hydrating={isHydrating}
-            token={token}
-            shopId={merchant?.id ?? null}
-            shopName={merchant?.name ?? ''}
-            onOpenCatalog={openCatalog}
-            catalogCodes={catalogCodes}
-            onSignIn={logout}
-            revision={accountsRevision}
-            onOutcomeSettled={refreshAccounts}
-            testLocked={testLockedToken === token}
-            onTestForbidden={setTestLockedToken}
-            webhookSecretLocked={webhookSecretLockedToken === token}
-            onWebhookSecretForbidden={setWebhookSecretLockedToken}
-          />
-        )}
+        <PermissionGate
+          title="Hãng vận chuyển"
+          permission={activeTab ? tabPermission[activeTab] : undefined}
+        >
+          {/* TAB 1: Accounts (FEAT-CAR-02 Slice B) */}
+          {activeTab === 'accounts' && (
+            <CarrierAccountsPanel
+              key={`${merchant?.id ?? ''}:${user?.id ?? ''}:${token ?? ''}`}
+              hydrating={isHydrating}
+              token={token}
+              shopId={merchant?.id ?? null}
+              shopName={merchant?.name ?? ''}
+              onOpenCatalog={openCatalog}
+              catalogCodes={catalogCodes}
+              onSignIn={logout}
+              revision={accountsRevision}
+              onOutcomeSettled={refreshAccounts}
+              testLocked={testLockedToken === token}
+              onTestForbidden={setTestLockedToken}
+              webhookSecretLocked={webhookSecretLockedToken === token}
+              onWebhookSecretForbidden={setWebhookSecretLockedToken}
+            />
+          )}
 
-        {/* TAB 2: Carrier Catalog (FEAT-CAR-01 Slice B) */}
-        <div hidden={activeTab !== 'catalog'}>
-          <CarrierCatalogView
-            carrierCode={carrierCode}
-            onReturnToCatalog={returnToCatalog}
-            onCarriersLoaded={setCatalogCodes}
-            initialCarriers={initialCarriers}
-            initialLoading={initialLoading}
-            initialError={initialError}
-            initialForbidden={initialForbidden}
-            initialCorrelationId={initialCorrelationId}
-          />
-        </div>
+          {/* TAB 2: Carrier Catalog (FEAT-CAR-01 Slice B) */}
+          {activeTab && canReadCatalog && (
+            <div hidden={activeTab !== 'catalog'}>
+              <CarrierCatalogView
+                carrierCode={carrierCode}
+                onReturnToCatalog={returnToCatalog}
+                onCarriersLoaded={setCatalogCodes}
+                initialCarriers={initialCarriers}
+                initialLoading={initialLoading}
+                initialError={initialError}
+                initialForbidden={initialForbidden}
+                initialCorrelationId={initialCorrelationId}
+              />
+            </div>
+          )}
+        </PermissionGate>
       </div>
     </div>
   );
