@@ -584,7 +584,9 @@ test('AC-IMP-04-26/27: BLOCKED shows no write while preserving validation report
   expect(h.seenPromotions).toHaveLength(0);
 
   // Accessibility check while dialog is open.
-  const dialogAxe = await new AxeBuilder({ page }).include('dialog[open]').analyze();
+  const dialogAxe = await new AxeBuilder({ page })
+    .include('dialog[open], [role="dialog"]')
+    .analyze();
   expect(dialogAxe.violations).toEqual([]);
 
   // Tick confirmation checkbox and submit.

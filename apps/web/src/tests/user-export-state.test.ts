@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, test } from 'node:test';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -146,18 +148,22 @@ describe('FEAT-COM-05 Slice B2a export-state & warehouse preservation', () => {
   });
 
   test('UserExportDialog and WarehouseExportDialog render expected Vietnamese labels and controls', () => {
-    const userHtml = renderToStaticMarkup(
-      React.createElement(UserExportDialog, { onClose: () => undefined })
+    // The shared Sheet is a Radix dialog portalled on the client (FEAT-COM-13), so a server
+    // render emits nothing; the labels are checked in the component source, and the dialogs'
+    // rendered labels, focus and Axe in e2e/user-export and e2e/warehouse-export.
+    assert.equal(
+      renderToStaticMarkup(React.createElement(UserExportDialog, { onClose: () => undefined })),
+      ''
     );
-    assert.ok(userHtml.includes('data-testid="user-export-dialog"'));
-    assert.ok(userHtml.includes('Vai trò người dùng'));
-    assert.ok(userHtml.includes('Trạng thái tài khoản'));
-    assert.ok(userHtml.includes('pii:unmask'));
-
-    const whHtml = renderToStaticMarkup(
-      React.createElement(WarehouseExportDialog, { onClose: () => undefined })
-    );
-    assert.ok(whHtml.includes('data-testid="warehouse-export-dialog"'));
-    assert.ok(whHtml.includes('Trạng thái kho'));
+    const source = (name: string) =>
+      readFileSync(fileURLToPath(new URL(`../features/exports/${name}`, import.meta.url)), 'utf8');
+    const user = source('UserExportDialog.tsx');
+    assert.ok(user.includes('data-testid="user-export-dialog"'));
+    assert.ok(user.includes('Vai trò người dùng'));
+    assert.ok(user.includes('Trạng thái tài khoản'));
+    assert.ok(user.includes('pii:unmask'));
+    const warehouse = source('WarehouseExportDialog.tsx');
+    assert.ok(warehouse.includes('data-testid="warehouse-export-dialog"'));
+    assert.ok(warehouse.includes('Trạng thái kho'));
   });
 });
