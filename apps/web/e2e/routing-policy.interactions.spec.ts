@@ -8,7 +8,12 @@ const POLICY_ID_1 = '11111111-2222-4333-8444-555555555555';
 const POLICY_ID_2 = '22222222-3333-4444-8555-666666666666';
 const ACTOR_ID = '66666666-7777-4888-8999-000000000000';
 
-const options = { list: ROUTING_POLICY_PATH, at: '/settings/routing-policy' };
+// The shell role holds the edit permission (iam:shop_config); the read-only test below drops it.
+const options = {
+  list: ROUTING_POLICY_PATH,
+  at: '/settings/routing-policy',
+  permissions: ['shipment:quote_carrier', 'iam:shop_config'],
+};
 
 registerLedgerHarness(`
   import React from 'react';
@@ -204,4 +209,26 @@ test('drops malformed policy payload and recovers cleanly on retry', async ({ pa
   await expect(page.getByTestId('state-error')).toBeVisible();
   await page.getByRole('button', { name: 'Thử lại' }).click();
   await expect(page.getByTestId('policy-version')).toHaveText('Phiên bản 0');
+});
+
+test('a role without iam:shop_config reads the policy with no edit controls and no POST', async ({
+  page,
+}) => {
+  const methods: string[] = [];
+  await serve(
+    page,
+    (_url, route) => {
+      methods.push(route.request().method());
+      return okGet(savedPolicy());
+    },
+    { ...options, permissions: ['shipment:quote_carrier'] }
+  );
+
+  await expect(page.getByTestId('policy-version')).toHaveText('Phiên bản 1');
+  await expect(page.getByTestId('policy-read-only')).toContainText('Chỉ xem');
+  await expect(page.getByLabel('Bật tự động chọn hãng cho cửa hàng')).toBeDisabled();
+  await expect(page.getByRole('radio').first()).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Lưu chính sách' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Đặt lại' })).toHaveCount(0);
+  expect(methods.every((method) => method === 'GET')).toBe(true);
 });
