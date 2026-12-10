@@ -1,7 +1,6 @@
-import { SYSTEM_ROLES } from '../../api/src/rbac/rbac.constants';
 import { ok as trackingOk, tracking } from './shipment-tracking-harness';
 import { ME_BODY, rolesBody } from '../src/tests/exception-access-fixtures';
-import { item, list } from './exception-workbox-fixtures';
+import { detail, item, list } from './exception-workbox-fixtures';
 import { dashboardOk } from './role-dashboard-harness';
 import { reportOk } from './carrier-performance-harness';
 import { pageFor } from './user-list-fixtures';
@@ -106,10 +105,81 @@ test('an OPS member on carrier statements gets the forbidden state, no upload fo
   expect(calls).toEqual([]);
 });
 
+// Seeded system-role grants (apps/api/src/rbac/rbac.constants.ts SYSTEM_ROLES), inlined because
+// apps/web must not import API source. OWNER holds every canonical permission.
+const SUPPORT = [
+  'support:request_read',
+  'support:request_create',
+  'support:request_reply',
+  'support:request_transition',
+];
+const ROLE_PERMISSIONS: Record<string, string[]> = {
+  OWNER: [
+    ...SUPPORT,
+    'iam:shop_config',
+    'iam:shop_view',
+    'iam:manage_users',
+    'iam:connect_observe_token',
+    'iam:grant_action_permission',
+    'iam:carrier_catalog:read',
+    'order:view',
+    'order:view_create',
+    'shipment:quote_carrier',
+    'shipment:create_update',
+    'shipment:cancel_redeliver',
+    'shipment:print_handover',
+    'shipment:track_exceptions',
+    'shipment:receive_return',
+    'reconciliation:view_contract_rates',
+    'reconciliation:author_rate_policy',
+    'reconciliation:approve_rate_policy',
+    'reconciliation:import_settlement_bank',
+    'reconciliation:run_review_audit',
+    'reconciliation:view_audit',
+    'reconciliation:allocate_bank_receipt',
+    'claim:verify_submit',
+    'pii:unmask',
+    'audit:view',
+    'search:tenant_wide',
+  ],
+  OPS_CSKH: [
+    ...SUPPORT,
+    'iam:shop_view',
+    'iam:carrier_catalog:read',
+    'order:view',
+    'order:view_create',
+    'shipment:quote_carrier',
+    'shipment:create_update',
+    'shipment:cancel_redeliver',
+    'shipment:track_exceptions',
+    'pii:unmask',
+  ],
+  WAREHOUSE: [
+    ...SUPPORT,
+    'order:view',
+    'order:view_create',
+    'shipment:print_handover',
+    'shipment:receive_return',
+    'shipment:track_exceptions',
+  ],
+  ACCOUNTANT: [
+    ...SUPPORT,
+    'order:view',
+    'shipment:quote_carrier',
+    'reconciliation:view_contract_rates',
+    'reconciliation:import_settlement_bank',
+    'reconciliation:run_review_audit',
+    'reconciliation:allocate_bank_receipt',
+    'claim:verify_submit',
+    'pii:unmask',
+    'audit:view',
+  ],
+};
+
 function roleResponse(role: string) {
-  const definition = SYSTEM_ROLES.find((item) => item.code === role);
-  if (!definition) throw new Error(`Unknown system role ${role}`);
-  const body = rolesBody(definition.permissions);
+  const permissions = ROLE_PERMISSIONS[role];
+  if (!permissions) throw new Error(`Unknown system role ${role}`);
+  const body = rolesBody(permissions);
   body.data.roles[0].code = role;
   return { json: body };
 }
@@ -183,6 +253,8 @@ for (const { at, ready, role } of merchantScreens) {
             return trackingOk(tracking({ shipment_id: recordId }));
           case '/api/v1/exceptions':
             return list([item(1, { id: recordId })]);
+          case `/api/v1/exceptions/${recordId}`:
+            return detail(item(1, { id: recordId }), 1);
           case '/api/v1/reports/dashboard':
             return dashboardOk();
           case '/api/v1/reports/carrier-performance':
