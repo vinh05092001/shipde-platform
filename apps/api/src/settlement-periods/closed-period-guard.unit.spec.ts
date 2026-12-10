@@ -72,6 +72,7 @@ function fake(opts: { period: string | null; same?: object; live?: boolean; reve
         const row = { transaction_id: 'FT1', amount_vnd: 1000n, direction: 'CREDIT' };
         return [{ ...row, status: 'VALID', is_duplicate: false, import_status: 'STAGED' }];
       }
+      if (text.includes('AS command_locked')) return [{ command_locked: 1 }];
       if (text.includes('pg_advisory_xact_lock')) {
         calls.refLocks.push(values);
         return [{ locked: 1 }];
@@ -82,6 +83,10 @@ function fake(opts: { period: string | null; same?: object; live?: boolean; reve
         return [{ line: 0n, batch: 0n }];
       if (text.includes('FROM bank_allocations')) return opts.live === false ? [] : [{ id: LINK }];
       throw new Error(`unexpected SQL ${text}`);
+    },
+    bankAllocationCommand: {
+      findUnique: async () => null,
+      create: async () => calls.writes.push('receipt'),
     },
     bankAllocation: {
       findFirst: async (args: { where: Record<string, unknown> }) =>
@@ -106,7 +111,12 @@ function fake(opts: { period: string | null; same?: object; live?: boolean; reve
   return {
     calls,
     allocate: () =>
-      new BankAllocationsService(db as never, rbac as never).allocate(actor, allocation, CORR),
+      new BankAllocationsService(db as never, rbac as never).allocate(
+        actor,
+        allocation,
+        'bank-allocation-test-key',
+        CORR
+      ),
     reverse: () =>
       new AllocationReversalService(db as never, rbac as never).reverse(actor, LINK, reason, CORR),
   };
@@ -143,20 +153,20 @@ test('AC-BAT-03-05 a new allocation to a batch of a CLOSED period is 409 PERIOD_
   // D11: the guard is scoped to the shop, account and reference, and locked after the writer's locks.
   assert.deepEqual(closed.calls.guard, [[SHOP, ACC, 'B-7']]);
   const at = (needle: string) => closed.calls.sql.findIndex((s) => s.includes(needle));
-  assert.ok(at('FOR NO KEY UPDATE OF l') < at('pg_advisory'));
-  assert.ok(at('pg_advisory') < at('FOR SHARE OF p'));
+  assert.ok(at('FOR NO KEY UPDATE OF l') < at('AS locked FROM'));
+  assert.ok(at('AS locked FROM') < at('FOR SHARE OF p'));
   // An OPEN period and a reference never promoted both allocate.
   for (const period of ['OPEN', null]) {
     const open = fake({ period });
     assert.equal((await open.allocate()).created, true, String(period));
-    assert.deepEqual(open.calls.writes, ['allocation', 'audit']);
+    assert.deepEqual(open.calls.writes, ['allocation', 'audit', 'receipt']);
   }
-  // D12: a replay of the same link and amount writes nothing and still answers while CLOSED.
+  // D12: an equivalent live link still answers while CLOSED and records only the new command receipt.
   const replay = fake({ period: 'CLOSED', same: link });
   const result = await replay.allocate();
   assert.equal(result.created, false);
   assert.equal(result.data.id, LINK);
-  assert.deepEqual(replay.calls.writes, []);
+  assert.deepEqual(replay.calls.writes, ['receipt']);
 });
 
 test('AC-BAT-03-06 reversing a link of a batch in a CLOSED period is 409, the link kept', async () => {

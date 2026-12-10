@@ -21,7 +21,7 @@ import { CorrelationId, LoadingPanel } from '@/components/notifications/StatePan
 import { EmptyState } from '@/components/ui/EmptyState';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { AllocationResults } from './AllocationResults';
-import { isUuid } from '@/features/cod-ledger/cod-ledger-api';
+import { clientRequestId, isUuid } from '@/features/cod-ledger/cod-ledger-api';
 import {
   CapabilityOffPanel,
   type CapabilityOff,
@@ -98,6 +98,8 @@ function BankAllocationsContent({
   const [allocAccountId, setAllocAccountId] = useState('');
   const [allocBatchRef, setAllocBatchRef] = useState('');
   const [allocAmountVnd, setAllocAmountVnd] = useState('');
+  const allocationAttempt = useRef<{ input: string; key: string } | null>(null);
+  const allocationInFlight = useRef(false);
   const [allocFormError, setAllocFormError] = useState<string | null>(null);
   const [reversingId, setReversingId] = useState<string | null>(null);
   const [revReasonCode, setRevReasonCode] =
@@ -206,6 +208,7 @@ function BankAllocationsContent({
 
   async function handleAllocateSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (allocationInFlight.current) return;
     setAllocFormError(null);
     setInvalidField(null);
     setFeedback({ kind: 'none' });
@@ -231,15 +234,23 @@ function BankAllocationsContent({
       return;
     }
 
+    const input = JSON.stringify(built.input);
+    const attempt =
+      allocationAttempt.current?.input === input
+        ? allocationAttempt.current
+        : { input, key: clientRequestId() };
+    allocationAttempt.current = attempt;
+    allocationInFlight.current = true;
     const session = beginLedgerSession(token);
     setBusyAction(true);
     try {
-      const res = await createBankAllocation(built.input);
+      const res = await createBankAllocation(built.input, attempt.key);
       if (!isCurrentSession(session)) return;
+      allocationAttempt.current = null;
       setFeedback({
         kind: 'success',
         message: res.replayed
-          ? `Liên kết đã tồn tại sẵn (${formatVnd(res.allocation.amount_vnd)}). Còn lại dòng sao kê: ${formatVnd(res.allocation.line_remaining_vnd)}, còn lại đợt: ${formatVnd(res.allocation.batch_remaining_vnd)}.`
+          ? `Đã nhận kết quả phân bổ ${formatVnd(res.allocation.amount_vnd)} đã ghi trước đó. Tra cứu để xem các khoản phân bổ hiện tại.`
           : `Đã xác nhận phân bổ ${formatVnd(res.allocation.amount_vnd)} vào đợt ${res.allocation.batch_ref}. Còn lại dòng sao kê: ${formatVnd(res.allocation.line_remaining_vnd)}, còn lại đợt: ${formatVnd(res.allocation.batch_remaining_vnd)}.`,
         correlationId: res.correlationId,
       });
@@ -262,6 +273,7 @@ function BankAllocationsContent({
         correlationId: null,
       });
     } finally {
+      allocationInFlight.current = false;
       setBusyAction(false);
     }
   }

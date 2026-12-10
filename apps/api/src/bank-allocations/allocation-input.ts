@@ -26,6 +26,20 @@ function invalid(fields: Field[]): never {
   );
 }
 
+/** A single printable header value. Reject commas (including coalesced duplicate headers). */
+export function allocationIdempotencyKey(raw: unknown): string {
+  if (typeof raw !== 'string' || !/^[\x21-\x2b\x2d-\x7e]{16,128}$/.test(raw)) {
+    invalid([
+      {
+        field: 'Idempotency-Key',
+        code: raw === undefined ? 'REQUIRED' : 'INVALID_FORMAT',
+        message: 'Cần mã yêu cầu hợp lệ để xác nhận phân bổ',
+      },
+    ]);
+  }
+  return raw;
+}
+
 function id(record: Record<string, unknown>, field: string, fields: Field[]): string {
   const value = record[field];
   if (typeof value === 'string' && UUID.test(value)) return value.toLowerCase();

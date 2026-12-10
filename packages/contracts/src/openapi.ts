@@ -4490,7 +4490,7 @@ export interface paths {
     /** @description FEAT-BNK-03 A2. Lists the live allocations of one side of the many-to-many, oldest first, at most 200 with has_more: a bank line (bank_line_id), or a carrier batch (carrier_account_id with batch_ref, the account's latest STAGED carrier statement revision that carries it). Exactly one selector. The line side counts every link of the line in its totals and lists only links to carrier accounts inside the caller's grants; a DEBIT, ERROR or duplicate line is 409 LINE_NOT_ELIGIBLE. The batch side answers an out-of-scope account and an unknown reference with the same 404 and flags over_allocated when a later carrier revision lowered the batch net below what is allocated. Requires reconciliation:allocate_bank_receipt. */
     get: operations['listBankAllocations'];
     put?: never;
-    /** @description FEAT-BNK-03. Confirms the allocation of part of one inbound bank line (a non-duplicate CREDIT line of a STAGED bank statement import) to one carrier settlement batch: the batch reference of the carrier account's latest STAGED carrier statement revision that carries it. A line may be split across batches and a batch paid by several lines; each link keeps its own amount in integer VND. The sum allocated from a line never exceeds its amount and the sum allocated to a batch never exceeds its net transfer (COD minus fees). The same link with the same amount returns the stored allocation with 200; another amount is 409 ALLOCATION_EXISTS. Requires reconciliation:allocate_bank_receipt; carrier accounts outside the caller's grants are not found. FEAT-BAT-03 A2: a new link to a batch reference that has a settlement batch in a CLOSED settlement period, whether promoted from a statement or registered by hand, is 409 PERIOD_CLOSED; a replay of an existing link still returns it. */
+    /** @description FEAT-BNK-03. Confirms the allocation of part of one inbound bank line (a non-duplicate CREDIT line of a STAGED bank statement import) to one carrier settlement batch: the batch reference of the carrier account's latest STAGED carrier statement revision that carries it. A line may be split across batches and a batch paid by several lines; each link keeps its own amount in integer VND. The sum allocated from a line never exceeds its amount and the sum allocated to a batch never exceeds its net transfer (COD minus fees). The same link with the same amount returns the stored allocation with 200; another amount is 409 ALLOCATION_EXISTS. Requires reconciliation:allocate_bank_receipt; carrier accounts outside the caller's grants are not found. Repeating the same accepted Idempotency-Key and body returns the original result snapshot with 200 without creating a link, even if that link is no longer active. A key reused for different input returns 409 IDEMPOTENCY_CONFLICT. Use GET for current allocations. FEAT-BAT-03 A2: a new link to a batch reference that has a settlement batch in a CLOSED settlement period, whether promoted from a statement or registered by hand, is 409 PERIOD_CLOSED; a replay of an existing link still returns it. */
     post: operations['allocateBankLine'];
     delete?: never;
     options?: never;
@@ -24731,7 +24731,10 @@ export interface operations {
   allocateBankLine: {
     parameters: {
       query?: never;
-      header?: never;
+      header: {
+        /** @description One key per allocation action; reuse it when retrying the same request. */
+        'Idempotency-Key': string;
+      };
       path?: never;
       cookie?: never;
     };
@@ -24741,7 +24744,7 @@ export interface operations {
       };
     };
     responses: {
-      /** @description The same link with the same amount already exists */
+      /** @description Recorded result for a previous command, or an equivalent live link */
       200: {
         headers: {
           [name: string]: unknown;
@@ -24763,7 +24766,7 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       404: components['responses']['Error'];
-      /** @description IMPORT_NOT_STAGED, LINE_NOT_ELIGIBLE, ALLOCATION_EXISTS, PERIOD_CLOSED (the batch reference has a promoted or manually registered settlement batch in a CLOSED period), LINE_OVER_ALLOCATED, BATCH_OVER_ALLOCATED, or CONFLICT (retryable) when a concurrent write won. */
+      /** @description IMPORT_NOT_STAGED, LINE_NOT_ELIGIBLE, ALLOCATION_EXISTS, PERIOD_CLOSED (the batch reference has a promoted or manually registered settlement batch in a CLOSED period), LINE_OVER_ALLOCATED, BATCH_OVER_ALLOCATED, IDEMPOTENCY_CONFLICT, or CONFLICT (retryable) when a concurrent write won. */
       409: {
         headers: {
           [name: string]: unknown;
