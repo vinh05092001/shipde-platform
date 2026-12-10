@@ -213,7 +213,7 @@ function AuditRunsContent({
       setLookupError(null);
       const cleanId = rawId.trim();
       if (!isUuid(cleanId)) {
-        setLookupError('Mã lần chạy kiểm toán (Run ID) phải là UUID hợp lệ.');
+        setLookupError('Mã lần chạy kiểm toán không đúng định dạng.');
         setLookupInvalid(true);
         lookupInputRef.current?.focus();
         return;
@@ -306,7 +306,7 @@ function AuditRunsContent({
                 htmlFor="audit-shipment-id"
                 className="block text-sm font-medium text-(--text-primary)"
               >
-                Mã vận đơn (UUID)
+                Mã vận đơn cần kiểm toán
               </label>
               <input
                 ref={shipmentInputRef}
@@ -322,7 +322,7 @@ function AuditRunsContent({
                 aria-describedby={
                   invalidField === 'shipmentId' ? 'audit-run-form-error' : undefined
                 }
-                placeholder="Ví dụ: 11111111-1111-4111-8111-111111111111"
+                placeholder="Nhập mã nội bộ của vận đơn"
                 className={FIELD_CLASS}
               />
             </div>
@@ -404,7 +404,7 @@ function AuditRunsContent({
                 htmlFor="lookup-audit-run-id"
                 className="block text-sm font-medium text-(--text-primary)"
               >
-                Mã lần chạy kiểm toán (Run UUID)
+                Mã lần chạy kiểm toán
               </label>
               <input
                 id="lookup-audit-run-id"
@@ -418,7 +418,7 @@ function AuditRunsContent({
                 }}
                 aria-invalid={lookupInvalid ? true : undefined}
                 aria-describedby={lookupInvalid ? 'audit-run-lookup-error' : undefined}
-                placeholder="Ví dụ: 22222222-2222-4222-8222-222222222222"
+                placeholder="Nhập mã tra cứu lần chạy"
                 className={FIELD_CLASS}
               />
             </div>
@@ -492,8 +492,11 @@ function AuditRunsContent({
                 ) : null}
               </div>
               <p className="mt-1 break-all text-xs text-(--text-secondary)">
-                Run ID: <span className="font-mono text-(--text-primary)">{view.run.id}</span> · Tạo
-                lúc <span className="font-mono text-(--text-primary)">{view.run.created_at}</span>
+                Tạo lúc{' '}
+                <span className="font-mono text-(--text-primary)">{view.run.created_at}</span>
+              </p>
+              <p className="mt-1 break-all font-mono text-xs text-(--text-muted)">
+                Mã tra cứu lần chạy: {view.run.id}
               </p>
               <div className="mt-1">
                 <CorrelationId value={view.correlationId} />
@@ -532,8 +535,8 @@ function AuditRunsContent({
               <strong className="font-semibold text-(--status-warn-text)">
                 Kết quả mang tính tham khảo
               </strong>{' '}
-              (chưa phải căn cứ đối soát chính thức — BR-RATE-02): đang áp dụng quy tắc cước cơ bản
-              từ bảng giá nền tảng.
+              (chưa phải căn cứ đối soát chính thức): đang áp dụng quy tắc cước cơ bản từ bảng giá
+              nền tảng.
             </div>
           ) : null}
 
@@ -649,7 +652,9 @@ function AuditRunsContent({
                       key={comp.code}
                       className="flex items-center justify-between gap-2 rounded-md border border-(--border-subtle) bg-(--bg-subtle) px-3 py-2"
                     >
-                      <span className="font-medium text-(--text-primary)">{comp.code}</span>
+                      <span className="font-medium text-(--text-primary)">
+                        Cước vận chuyển cơ bản
+                      </span>
                       <span className="whitespace-nowrap font-semibold text-(--text-primary)">
                         {formatVnd(comp.amount)}
                       </span>

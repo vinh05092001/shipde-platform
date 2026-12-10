@@ -60,7 +60,7 @@ test('records billable events body-free, shows idempotent replay on repeat, and 
     { match: API_MATCH }
   );
 
-  await page.getByLabel(/Mã bảng kê HVC/).fill(STATEMENT_ID);
+  await page.getByLabel(/Mã bảng kê hãng vận chuyển/).fill(STATEMENT_ID);
   await page.getByRole('button', { name: 'Ghi nhận sự kiện tính phí' }).click();
   await expect(page.getByText('Đã ghi nhận 10 sự kiện tính phí mới')).toBeVisible();
   expect(sawBodyOrCt).toBe(false);
@@ -71,7 +71,9 @@ test('records billable events body-free, shows idempotent replay on repeat, and 
   // Idempotent repeat
   await page.getByRole('button', { name: 'Ghi nhận sự kiện tính phí' }).click();
   await expect(
-    page.getByText(/không phát sinh sự kiện tính phí mới \(recorded: 0\)/)
+    page.getByText('Lệnh chạy lặp lại an toàn — không phát sinh sự kiện tính phí mới', {
+      exact: true,
+    })
   ).toBeVisible();
 });
 
@@ -81,9 +83,9 @@ test('shows safe 409 DRAFT conflict and 403 panel without echoing raw server tex
   allow(page, 409);
   await serve(page, () => failure(409, 'CONFLICT'), { match: API_MATCH });
 
-  await page.getByLabel(/Mã bảng kê HVC/).fill(STATEMENT_ID);
+  await page.getByLabel(/Mã bảng kê hãng vận chuyển/).fill(STATEMENT_ID);
   await page.getByRole('button', { name: 'Ghi nhận sự kiện tính phí' }).click();
-  await expect(page.getByText(/trạng thái DRAFT/)).toBeVisible();
+  await expect(page.getByText(/Bảng kê vẫn là bản nháp/)).toBeVisible();
   await expect(page.getByText(SECRET)).toHaveCount(0);
 });
 
@@ -91,7 +93,7 @@ test('401 ends the session cleanly without echoing raw server text', async ({ pa
   allow(page, 401);
   await serve(page, () => failure(401, 'SESSION_INVALID'), { match: API_MATCH });
 
-  await page.getByLabel(/Mã bảng kê HVC/).fill(STATEMENT_ID);
+  await page.getByLabel(/Mã bảng kê hãng vận chuyển/).fill(STATEMENT_ID);
   await page.getByRole('button', { name: 'Ghi nhận sự kiện tính phí' }).click();
   await expect(page.getByTestId('signed-out')).toBeVisible();
   await expect(page.getByText(SECRET)).toHaveCount(0);
@@ -110,10 +112,10 @@ test('empty submit marks and focuses the statement field without calling the API
     { match: API_MATCH }
   );
 
-  const field = page.getByLabel(/Mã bảng kê HVC/);
+  const field = page.getByLabel(/Mã bảng kê hãng vận chuyển/);
   await page.getByRole('button', { name: 'Ghi nhận sự kiện tính phí' }).click();
   await expect(page.locator('#billable-statement-id-error')).toHaveText(
-    'Vui lòng nhập mã bảng kê HVC (UUID).'
+    'Vui lòng nhập mã bảng kê hãng vận chuyển.'
   );
   await expect(field).toHaveAttribute('aria-invalid', 'true');
   await expect(field).toHaveAttribute('aria-describedby', 'billable-statement-id-error');

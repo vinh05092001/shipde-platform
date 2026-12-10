@@ -219,7 +219,7 @@ function ClaimPolicyReviewContent({
           className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950"
         >
           <h2 className="font-semibold">Mã phiên bản chính sách không hợp lệ</h2>
-          <p className="mt-1">Mã phiên bản phải là UUID gồm 36 ký tự hợp lệ.</p>
+          <p className="mt-1">Mã phiên bản phải gồm 36 ký tự đúng định dạng.</p>
         </section>
       ) : null}
 

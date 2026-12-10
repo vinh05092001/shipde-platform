@@ -81,7 +81,7 @@ function BillableEventsWorkspace({
           setNotice({
             tone: 'warning',
             message:
-              'Bảng kê vẫn đang ở trạng thái DRAFT. Chỉ bảng kê đã hoàn tất đối soát (RECONCILED hoặc CLOSED) mới được ghi nhận sự kiện tính phí.',
+              'Bảng kê vẫn là bản nháp. Chỉ bảng kê đã hoàn tất đối soát mới được ghi nhận sự kiện tính phí.',
             correlationId: res.correlationId,
           });
           return;
@@ -120,9 +120,8 @@ function BillableEventsWorkspace({
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-slate-600">
-          Theo DEC-012 & BR-BIL-01…03: mỗi vận đơn chỉ phát sinh đúng 1 sự kiện tính phí trên mỗi
-          tài khoản HVC ở lần đối soát kết luận đầu tiên. Chạy lại hoặc sửa đổi bảng kê không tính
-          phí trùng.
+          Mỗi vận đơn chỉ phát sinh đúng 1 sự kiện tính phí trên mỗi tài khoản HVC ở lần đối soát
+          kết luận đầu tiên. Chạy lại hoặc sửa đổi bảng kê không tính phí trùng.
         </p>
         <div className="flex flex-wrap gap-3 text-sm">
           {NAV_LINKS.map((link) => (
@@ -150,7 +149,7 @@ function BillableEventsWorkspace({
               htmlFor="billable-statement-id"
               className="block text-sm font-medium text-slate-700"
             >
-              Mã bảng kê HVC (UUID — trạng thái RECONCILED hoặc CLOSED)
+              Mã bảng kê hãng vận chuyển đã hoàn tất đối soát
             </label>
             <input
               ref={statementIdRef}
@@ -158,7 +157,7 @@ function BillableEventsWorkspace({
               type="text"
               aria-invalid={clientError ? true : undefined}
               aria-describedby={clientError ? 'billable-statement-id-error' : undefined}
-              placeholder="11111111-1111-4111-8111-111111111111"
+              placeholder="Nhập mã bảng kê đã đối soát"
               value={statementId}
               onChange={(e) => {
                 setStatementId(e.target.value);
@@ -219,9 +218,8 @@ function BillableEventsWorkspace({
             >
               {result.data.recorded > 0
                 ? `Đã ghi nhận ${result.data.recorded} sự kiện tính phí mới`
-                : 'Lệnh chạy lặp lại an toàn — không phát sinh sự kiện tính phí mới (recorded: 0)'}
+                : 'Lệnh chạy lặp lại an toàn — không phát sinh sự kiện tính phí mới'}
             </h2>
-            <span className="font-mono text-xs text-slate-600">{result.data.statement_id}</span>
           </div>
 
           <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

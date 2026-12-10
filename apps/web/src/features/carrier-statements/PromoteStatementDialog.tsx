@@ -234,7 +234,7 @@ export function PromoteStatementDialogBody({
             {manualMode && !sessionReplaced && (
               <div className="space-y-1.5">
                 <label htmlFor={manualInputId} className="block font-medium">
-                  Mã kỳ đối soát mở (UUID) — nhập thủ công
+                  Mã kỳ đối soát đang mở (nhập thủ công)
                 </label>
                 <input
                   id={manualInputId}
@@ -254,7 +254,7 @@ export function PromoteStatementDialogBody({
                     data-testid="promotion-manual-period-invalid"
                     className="text-xs text-(--status-risk-text)"
                   >
-                    Mã kỳ đối soát phải là UUID hợp lệ.
+                    Mã kỳ đối soát không đúng định dạng.
                   </p>
                 )}
               </div>
@@ -341,7 +341,7 @@ export function PromoteStatementDialogBody({
                 <p>
                   Có lô có tổng phí lớn hơn COD (
                   <span className="font-mono">{net.negativeBatchRefs.join(', ')}</span>). Máy chủ từ
-                  chối giá trị ròng âm (BATCH_NET_NEGATIVE) và sẽ không ghi lô nào.
+                  chối giá trị ròng âm và sẽ không ghi lô nào.
                 </p>
               </div>
             )}
@@ -369,8 +369,8 @@ export function PromoteStatementDialogBody({
                 </li>
                 <li>
                   <strong className="text-(--text-primary)">Liên kết tệp gốc tự động:</strong> Máy
-                  chủ tự gắn tệp gốc khớp SHA-256 (nếu có) và chỉ nhận trường{' '}
-                  <code className="font-mono">period_id</code>.
+                  chủ tự gắn tệp gốc có mã kiểm tra trùng khớp (nếu có). Bạn chỉ cần chọn hoặc nhập
+                  mã kỳ đối soát.
                 </li>
                 <li>
                   <strong className="text-(--text-primary)">Chống trùng lặp:</strong> Gửi lại đúng

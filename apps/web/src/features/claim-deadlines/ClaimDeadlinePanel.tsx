@@ -39,10 +39,10 @@ const CATEGORY_LABELS: Record<ClaimCategory, string> = {
 };
 
 const TRIGGER_LABELS: Record<ClaimTrigger, string> = {
-  PICKED_UP: 'Đã bàn giao lấy hàng (PICKED_UP)',
-  DELIVERED: 'Đã giao hàng (DELIVERED)',
-  RETURN_RECEIVED: 'Kho nhận lại hàng hoàn (RETURN_RECEIVED)',
-  STATEMENT_RECEIVED: 'Nhận bảng kê đối soát (STATEMENT_RECEIVED)',
+  PICKED_UP: 'Đã bàn giao lấy hàng',
+  DELIVERED: 'Đã giao hàng',
+  RETURN_RECEIVED: 'Kho nhận lại hàng hoàn',
+  STATEMENT_RECEIVED: 'Nhận bảng kê đối soát',
 };
 
 const EVIDENCE_LABELS: Record<ClaimEvidence, string> = {
@@ -514,7 +514,7 @@ export function ClaimDeadlinePanel({
 
             <div className="space-y-1.5">
               <label htmlFor="record-claim-id" className="block text-sm font-semibold">
-                Mã hồ sơ khiếu nại (UUID)
+                Mã hồ sơ khiếu nại
               </label>
               <input
                 id="record-claim-id"

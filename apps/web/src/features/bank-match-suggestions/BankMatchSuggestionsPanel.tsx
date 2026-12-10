@@ -33,10 +33,10 @@ type LoadState =
   | { kind: 'error'; message: string; correlationId: string | null };
 
 const REJECT_REASON_LABELS: Record<RejectReasonCode, string> = {
-  WRONG_BATCH: 'Sai bảng kê đối soát (WRONG_BATCH)',
-  WRONG_PAYER: 'Sai đơn vị chuyển tiền (WRONG_PAYER)',
-  NOT_A_SETTLEMENT: 'Không phải tiền đối soát hãng (NOT_A_SETTLEMENT)',
-  OTHER: 'Lý do khác (OTHER)',
+  WRONG_BATCH: 'Sai bảng kê đối soát',
+  WRONG_PAYER: 'Sai đơn vị chuyển tiền',
+  NOT_A_SETTLEMENT: 'Không phải tiền đối soát hãng',
+  OTHER: 'Lý do khác',
 };
 
 const COUNTERPARTY_LABELS: Record<BankMatchSuggestionCandidate['counterparty'], string> = {
@@ -244,8 +244,8 @@ function BankMatchSuggestionsWorkspace({
         tone: 'success',
         message:
           res.data.decision === 'CONFIRM'
-            ? `Đã xác nhận ghép giao dịch ${res.data.transaction_id} với bảng kê ${res.data.batch_ref} (loại SUGGESTED${res.data.replayed ? ', phát lại idempotent' : ''}).`
-            : `Đã từ chối gợi ý bảng kê ${res.data.batch_ref} cho giao dịch ${res.data.transaction_id} (lý do ${res.data.reason_code}${res.data.replayed ? ', phát lại idempotent' : ''}).`,
+            ? `Đã xác nhận ghép giao dịch ${res.data.transaction_id} với bảng kê ${res.data.batch_ref}.${res.data.replayed ? ' Đã dùng lại kết quả đã lưu.' : ''}`
+            : `Đã từ chối gợi ý bảng kê ${res.data.batch_ref} cho giao dịch ${res.data.transaction_id}.${res.data.reason_code ? ` Lý do: ${REJECT_REASON_LABELS[res.data.reason_code]}.` : ''}${res.data.replayed ? ' Đã dùng lại kết quả đã lưu.' : ''}`,
         correlationId: res.correlationId,
       });
       setState({ kind: 'loading' });
@@ -298,10 +298,7 @@ function BankMatchSuggestionsWorkspace({
         role="alert"
         className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950 space-y-2"
       >
-        <p className="font-semibold">
-          Bản nhập sao kê đang ở trạng thái BLOCKED (IMPORT_NOT_STAGED) nên chưa tạo được gợi ý
-          ghép.
-        </p>
+        <p className="font-semibold">Bản nhập sao kê chưa đủ điều kiện để tạo gợi ý ghép.</p>
         {state.correlationId ? <CorrelationId value={state.correlationId} /> : null}
       </div>
     );
@@ -326,7 +323,7 @@ function BankMatchSuggestionsWorkspace({
         <p className="text-sm text-slate-600">
           Gợi ý dựa trên khớp số tiền VND chính xác, ngày ghi có trong vòng 0–14 ngày sau bảng kê và
           tên người chuyển che một phần. <strong>Mọi gợi ý đều bắt buộc kế toán xác nhận</strong>{' '}
-          (BR-BNK-01, không tự động ghép).
+          (hệ thống không tự động ghép).
         </p>
         <div className="flex flex-wrap gap-3 text-sm">
           {navLinks.map((link) => (
@@ -458,7 +455,7 @@ function BankMatchSuggestionsWorkspace({
                                   : 'bg-amber-50 text-amber-950 border border-amber-200'
                               }`}
                             >
-                              {cand.confidence}
+                              {cand.confidence === 'HIGH' ? 'Cao' : 'Trung bình'}
                             </span>
                           </td>
                           <td className="py-2.5 text-xs">

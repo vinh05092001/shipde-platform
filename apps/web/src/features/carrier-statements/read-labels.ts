@@ -21,7 +21,7 @@ export const READ_FAILURE_TEXT: Record<Exclude<ReadFailureKind, 'invalid'>, stri
 const READ_FIELD_CODES: Record<string, string> = {
   'carrier_account_id:NOT_FOUND':
     'Không tìm thấy tài khoản hãng này trong phạm vi của bạn. Kiểm tra lại mã tài khoản.',
-  'carrier_account_id:INVALID_FORMAT': 'Mã tài khoản hãng phải là UUID.',
+  'carrier_account_id:INVALID_FORMAT': 'Mã tài khoản hãng không đúng định dạng.',
   'cursor:INVALID_CURSOR': 'Trang tiếp theo không còn dùng được. Tải lại từ trang đầu.',
 };
 export function readFieldMessages(fields: string[]): string[] {

@@ -153,7 +153,7 @@ export function StatementHistory({ token, onSignIn }: { token: string; onSignIn:
       >
         <div className="space-y-1 sm:flex-1">
           <label htmlFor={inputId} className="block text-sm font-medium">
-            Mã tài khoản hãng (UUID)
+            Mã tài khoản hãng
           </label>
           <input
             id={inputId}
@@ -171,7 +171,7 @@ export function StatementHistory({ token, onSignIn }: { token: string; onSignIn:
       </form>
       <div aria-live="polite" className="space-y-1 text-sm">
         {input !== '' && !valid && (
-          <p data-testid="history-account-invalid">Mã tài khoản hãng phải là UUID.</p>
+          <p data-testid="history-account-invalid">Mã tài khoản hãng không đúng định dạng.</p>
         )}
         {list.state.busy && <p role="status">Đang tải lịch sử…</p>}
         {(list.state.dropped || openDropped) && (

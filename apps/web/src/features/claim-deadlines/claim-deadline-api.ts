@@ -85,13 +85,13 @@ export function claimDeadlineErrorMessage(kind: ClaimDeadlineFailureKind): strin
     case 'not-found':
       return 'Không tìm thấy hồ sơ khiếu nại trong phạm vi cửa hàng của bạn.';
     case 'rule-not-approved':
-      return 'Chưa có chính sách khiếu nại đã phê duyệt (APPROVED) bao phủ hãng vận chuyển, loại khiếu nại và ngày phát sinh này.';
+      return 'Chưa có chính sách khiếu nại được phê duyệt bao phủ hãng vận chuyển, loại khiếu nại và ngày phát sinh này.';
     case 'trigger-mismatch':
       return 'Sự kiện mốc tính hạn bạn chọn không khớp với sự kiện quy định trong chính sách đã phê duyệt.';
     case 'trigger-not-recorded':
       return 'Hồ sơ vận đơn/hoàn hàng/bảng kê chưa có mốc thời gian sự kiện để tính hạn khiếu nại.';
     case 'invalid-state':
-      return 'Chỉ có thể tính và ghi nhận hạn khiếu nại cho hồ sơ đang ở trạng thái NHÁP (DRAFT).';
+      return 'Chỉ có thể tính và ghi nhận hạn khiếu nại cho hồ sơ đang ở trạng thái nháp.';
     case 'conflict':
       return 'Phát hiện nhiều hơn một chính sách đã phê duyệt trùng ngày hiệu lực. Không thể tự đoán hạn khiếu nại.';
     case 'validation':

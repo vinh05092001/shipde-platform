@@ -642,7 +642,7 @@ test('AC-IMP-04-27: History reopened STAGED revision promotes with 200 duplicate
 
   await openPage(page, h);
   const hist = historyRegion(page);
-  await hist.getByLabel('Mã tài khoản hãng (UUID)').fill(ACCOUNT);
+  await hist.getByLabel('Mã tài khoản hãng').fill(ACCOUNT);
   await hist.getByRole('button', { name: 'Xem lịch sử' }).click();
   await expect(hist.getByTestId('history-row')).toHaveCount(1);
 
@@ -817,7 +817,7 @@ test('AC-IMP-04-28/29: 403 on period list enables manual UUID fallback; 403 on p
 
   await openPage(page, h);
   const hist = historyRegion(page);
-  await hist.getByLabel('Mã tài khoản hãng (UUID)').fill(ACCOUNT);
+  await hist.getByLabel('Mã tài khoản hãng').fill(ACCOUNT);
   await hist.getByRole('button', { name: 'Xem lịch sử' }).click();
 
   // Open rev 3: GET /audit-periods returns 403 -> manual UUID input shown -> POST returns 403 -> locked.
@@ -825,7 +825,7 @@ test('AC-IMP-04-28/29: 403 on period list enables manual UUID fallback; 403 on p
   await hist.getByTestId('promotion-open-dialog').click();
   const dialog = page.getByTestId('statement-promotion-dialog');
   await expect(dialog.getByTestId('promotion-periods-forbidden')).toContainText(
-    'reconciliation:run_review_audit'
+    'Bạn cần quyền xem danh sách kỳ đối soát. Nếu có quyền nhập bảng kê đối soát, bạn vẫn có thể nhập mã kỳ đang mở của tài khoản hãng này.'
   );
   await dialog.getByTestId('promotion-manual-period-input').fill(PERIOD_OPEN_1);
   await dialog.getByTestId('promotion-confirm-checkbox').check();
@@ -1066,7 +1066,7 @@ test('event audit 08/12: a double activation of "Mở bản" and "Xem thêm" sen
   ];
   await openPage(page, h);
   const hist = historyRegion(page);
-  await hist.getByLabel('Mã tài khoản hãng (UUID)').fill(ACCOUNT);
+  await hist.getByLabel('Mã tài khoản hãng').fill(ACCOUNT);
   await hist.getByRole('button', { name: 'Xem lịch sử' }).click();
   await expect(hist.getByTestId('history-row')).toHaveCount(1);
   const twice = (button: HTMLButtonElement) => {

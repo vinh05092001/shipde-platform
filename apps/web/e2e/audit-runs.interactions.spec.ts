@@ -158,7 +158,7 @@ test('creates run #1, creates linked rerun #2 with fresh key, walks back to immu
   await expect(page.getByText('Lần chạy #1 — GHN888999')).toBeVisible();
   await expect(page.getByText('Tạo mới (201)')).toBeVisible();
   await expect(page.getByText(/28\.000\s*[₫đ]/).first()).toBeVisible();
-  await expect(page.getByText(/BR-RATE-02/)).toBeVisible();
+  await expect(page.getByText(/chưa phải căn cứ đối soát chính thức/)).toBeVisible();
   await expect(page.getByText(RATE_CARD_ID)).toBeVisible();
   await expect(page.getByText('Phiên bản v1')).toBeVisible();
   await expect(page.getByText('2026-01-01')).toBeVisible();
@@ -213,7 +213,7 @@ test('shows safe Vietnamese warnings on 409 IDEMPOTENCY_CONFLICT and 403 without
   ).toBeVisible();
   await expect(page.getByText(SECRET)).toHaveCount(0);
 
-  await page.getByLabel('Mã lần chạy kiểm toán (Run UUID)').fill(RUN_1_ID);
+  await page.getByLabel('Mã lần chạy kiểm toán').fill(RUN_1_ID);
   await page.getByRole('button', { name: 'Xem bản ghi' }).click();
 
   await expect(
@@ -227,7 +227,7 @@ test('401 ends the session cleanly without echoing raw server details', async ({
 
   await serve(page, () => failure(401, 'SESSION_INVALID'), { match: API_MATCH });
 
-  await page.getByLabel('Mã lần chạy kiểm toán (Run UUID)').fill(RUN_1_ID);
+  await page.getByLabel('Mã lần chạy kiểm toán').fill(RUN_1_ID);
   await page.getByRole('button', { name: 'Xem bản ghi' }).click();
 
   await expect(page.getByTestId('signed-out')).toBeVisible();
@@ -249,14 +249,14 @@ test('marks and focuses the rejected field on an invalid submit, then clears the
 
   const shipment = page.getByLabel('Mã vận đơn (UUID)');
   await page.getByRole('button', { name: 'Chạy kiểm toán' }).click();
-  await expect(page.getByText('Mã vận đơn phải là UUID hợp lệ.')).toBeVisible();
+  await expect(page.getByText('Mã vận đơn cần kiểm toán không đúng định dạng.')).toBeVisible();
   await expect(shipment).toHaveAttribute('aria-invalid', 'true');
   await expect(shipment).toHaveAttribute('aria-describedby', 'audit-run-form-error');
   await expect(shipment).toBeFocused();
   await shipment.fill(SHIPMENT_ID);
   await expect(shipment).not.toHaveAttribute('aria-invalid', 'true');
 
-  const runId = page.getByLabel('Mã lần chạy kiểm toán (Run UUID)');
+  const runId = page.getByLabel('Mã lần chạy kiểm toán');
   await page.getByRole('button', { name: 'Xem bản ghi' }).click();
   await expect(runId).toHaveAttribute('aria-invalid', 'true');
   await expect(runId).toHaveAttribute('aria-describedby', 'audit-run-lookup-error');

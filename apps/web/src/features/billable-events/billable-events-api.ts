@@ -24,8 +24,8 @@ const isNonNegInt = (v: unknown): v is number =>
 
 export function validateStatementId(raw: string): string | null {
   const trimmed = raw.trim();
-  if (!trimmed) return 'Vui lòng nhập mã bảng kê HVC (UUID).';
-  if (!isUuid(trimmed)) return 'Mã bảng kê HVC không đúng định dạng UUID.';
+  if (!trimmed) return 'Vui lòng nhập mã bảng kê hãng vận chuyển.';
+  if (!isUuid(trimmed)) return 'Mã bảng kê hãng vận chuyển không đúng định dạng.';
   return null;
 }
 

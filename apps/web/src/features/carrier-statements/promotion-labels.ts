@@ -55,7 +55,7 @@ export function periodListFailureCopy(
         tone: 'warn',
         title: 'Vai trò hiện tại không có quyền xem danh sách kỳ đối soát',
         detail:
-          'Danh sách kỳ đối soát yêu cầu quyền reconciliation:run_review_audit. Nếu tài khoản của bạn có quyền reconciliation:import_settlement_bank, bạn vẫn có thể nhập trực tiếp mã UUID của kỳ đối soát đang mở thuộc đúng tài khoản hãng này bên dưới.',
+          'Bạn cần quyền xem danh sách kỳ đối soát. Nếu có quyền nhập bảng kê đối soát, bạn vẫn có thể nhập mã kỳ đang mở của tài khoản hãng này.',
       };
     case 'invalid':
       return {
@@ -90,7 +90,7 @@ const CONFLICT_COPY: Record<PromotionConflictCode, StatusCopy> = {
     tone: 'risk',
     title: 'Bảng kê đang bị chặn, không thể chuyển đối soát',
     detail:
-      'Chỉ bảng kê ở trạng thái Đã kiểm tra, hợp lệ (STAGED) mới được chuyển thành lô đối soát. Không có dữ liệu nào được ghi.',
+      'Chỉ bảng kê ở trạng thái Đã kiểm tra và hợp lệ mới được chuyển thành lô đối soát. Không có dữ liệu nào được ghi.',
   },
   REVISION_SUPERSEDED: {
     tone: 'risk',
@@ -121,7 +121,7 @@ const CONFLICT_COPY: Record<PromotionConflictCode, StatusCopy> = {
 const PROMOTION_FIELD_COPY: Record<string, string> = {
   'period_id:NOT_FOUND':
     'Không tìm thấy kỳ đối soát này cho đúng tài khoản hãng trong phạm vi cửa hàng của bạn. Không có dữ liệu nào thay đổi.',
-  'period_id:INVALID_FORMAT': 'Mã kỳ đối soát phải là UUID hợp lệ.',
+  'period_id:INVALID_FORMAT': 'Mã kỳ đối soát không đúng định dạng.',
   'body:INVALID_TYPE': 'Nội dung yêu cầu chuyển bảng kê không đúng định dạng JSON.',
   'body:UNKNOWN_FIELD': 'Yêu cầu chuyển bảng kê chứa trường không được hỗ trợ.',
   'body:INVALID_JSON': 'Nội dung yêu cầu chuyển bảng kê không đọc được. Tải lại trang rồi thử lại.',

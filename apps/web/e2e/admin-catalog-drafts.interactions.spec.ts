@@ -72,10 +72,10 @@ test('creates a draft catalog revision, edits a carrier row, and passes axe', as
   await page.getByRole('button', { name: 'Tạo bản nháp từ bản live' }).click();
   await expect(page.getByText(/Đã tạo bản nháp CATALOG-2026-12-15/)).toBeVisible();
 
-  await page.getByLabel('Mã dòng cần sửa (UUID)').fill(ROW_ID);
+  await page.getByLabel('Mã dòng cần sửa').fill(ROW_ID);
   await page.getByLabel('Tên hiển thị (name)').fill('Giao Hàng Nhanh');
   await page.getByRole('button', { name: 'Lưu chỉnh sửa dòng nháp' }).click();
-  await expect(page.getByText(/Đã cập nhật dòng carriers/)).toBeVisible();
+  await expect(page.getByText(/Đã cập nhật dòng thuộc nhóm Hãng vận chuyển/)).toBeVisible();
 
   const axe = await new AxeBuilder({ page }).analyze();
   expect(axe.violations).toEqual([]);
@@ -126,7 +126,7 @@ test('a rejected draft code or row id marks and focuses its field without a requ
   await expect(create).not.toHaveAttribute('aria-invalid', 'true');
 
   const revision = page.getByLabel('Mã phiên bản nháp', { exact: true });
-  const rowId = page.getByLabel('Mã dòng cần sửa (UUID)');
+  const rowId = page.getByLabel('Mã dòng cần sửa');
   await revision.fill('CATALOG-2026-12-15');
   await rowId.fill('not-a-uuid');
   await page.getByRole('button', { name: 'Lưu chỉnh sửa dòng nháp' }).click();

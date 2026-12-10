@@ -99,7 +99,7 @@ test('calculates deadline from approved policy, records on DRAFT claim without b
   expect(capturedQuery).toContain('carrier_code=GHN');
   expect(capturedQuery).toContain('trigger_occurred_at=2026-12-01T10%3A00%3A00%2B07%3A00');
 
-  await page.getByLabel('Mã hồ sơ khiếu nại (UUID)').fill(CLAIM_ID);
+  await page.getByLabel('Mã hồ sơ khiếu nại').fill(CLAIM_ID);
   await page.getByRole('button', { name: 'Tính & lưu vào hồ sơ' }).click();
   await expect(page.getByTestId('claim-deadline-expiry-badge')).toHaveText(
     'Đã quá hạn nộp khiếu nại'
@@ -125,7 +125,7 @@ test('shows safe warning with policy link on 422 RULE_NOT_APPROVED without leaki
 
   await page.getByRole('button', { name: 'Tính hạn khiếu nại' }).click();
   const warn = page.getByTestId('claim-deadline-feedback-warn');
-  await expect(warn).toContainText('APPROVED');
+  await expect(warn).toContainText('Chưa có chính sách khiếu nại được phê duyệt');
   await expect(warn).toContainText('corr-clm-422');
   await expect(warn.getByRole('link', { name: 'Mở chính sách khiếu nại' })).toHaveAttribute(
     'href',
