@@ -140,17 +140,21 @@ export const TYPE_SHORT: Record<ExceptionWorkItem['exception_type'], string> = {
   STATUS_MISMATCH: 'Lệch trạng thái',
 };
 
-/** Case state pill tone: working (info), waiting on a redelivery (warn), done (ok / risk). */
+/**
+ * Case state pill tone (design review): needs action (risk), being worked (info), waiting on the
+ * customer or a redelivery (warn), rescued (ok), returned (neutral), unresolved (risk).
+ */
+const NEUTRAL_PILL = 'border border-(--border-subtle) bg-(--bg-subtle) text-(--text-secondary)';
 export const STATUS_TONE: Record<ExceptionWorkItem['status'], string> = {
-  OPEN: 'badge-info',
+  OPEN: 'badge-risk',
   ASSIGNED: 'badge-info',
-  CONTACTING: 'badge-info',
+  CONTACTING: 'badge-warn',
   WAITING_CUSTOMER: 'badge-warn',
   REATTEMPT_REQUESTED: 'badge-warn',
   WAITING_REATTEMPT: 'badge-warn',
   RESCUED: 'badge-ok',
-  RETURNING: 'badge-risk',
-  RETURNED: 'badge-risk',
+  RETURNING: NEUTRAL_PILL,
+  RETURNED: NEUTRAL_PILL,
   UNRESOLVED: 'badge-risk',
 };
 

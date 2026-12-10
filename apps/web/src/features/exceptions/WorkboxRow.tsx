@@ -5,7 +5,13 @@ import Link from 'next/link';
 import {
   AlarmClock,
   CircleCheck,
+  CircleDot,
+  CircleX,
   Clock,
+  Hourglass,
+  Phone,
+  Undo2,
+  UserCheck,
   MoreHorizontal,
   PackageX,
   RotateCcw,
@@ -139,11 +145,27 @@ export function Problem({ item, evaluatedAt }: { item: Item; evaluatedAt: string
   );
 }
 
+const STATUS_ICON: Record<Item['status'], LucideIcon> = {
+  OPEN: CircleDot,
+  ASSIGNED: UserCheck,
+  CONTACTING: Phone,
+  WAITING_CUSTOMER: Hourglass,
+  REATTEMPT_REQUESTED: RotateCcw,
+  WAITING_REATTEMPT: RotateCcw,
+  RESCUED: CircleCheck,
+  RETURNING: Undo2,
+  RETURNED: Undo2,
+  UNRESOLVED: CircleX,
+};
+
+/** Case state as a toned pill with an icon, so the meaning never rests on colour alone. */
 export function StatusPill({ item }: { item: Item }) {
+  const Icon = STATUS_ICON[item.status];
   return (
     <span
-      className={`${STATUS_TONE[item.status]} inline-block rounded-full px-2 py-0.5 whitespace-nowrap`}
+      className={`${STATUS_TONE[item.status]} inline-flex items-center gap-1 rounded-full px-2.5 py-1 leading-none whitespace-nowrap no-underline`}
     >
+      <Icon aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
       {STATUS_LABEL[item.status]}
     </span>
   );
