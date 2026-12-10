@@ -1,7 +1,15 @@
 import type { ShopCapabilityId, ShopCapabilityState, ShopLimitValues } from '@shipde/contracts';
+import { isLifecycleState, LIFECYCLE_LABEL } from '@/features/shop-lifecycle/lifecycle';
 
 /** FEAT-ADM-06: labels and pure helpers of the admin capability and limits page. */
 type LimitKey = keyof ShopLimitValues;
+
+export function inactiveShopMessage(state: unknown) {
+  const unavailable = 'Không thể xem hoặc thay đổi quyền và hạn mức của cửa hàng.';
+  return isLifecycleState(state) && state !== 'ACTIVE'
+    ? `Trạng thái cửa hàng: ${LIFECYCLE_LABEL[state]}. ${unavailable}`
+    : unavailable;
+}
 
 /** FEAT-ADM-06 D4: catalog order and Vietnamese names. */
 export const CAPABILITY_LABEL: Record<ShopCapabilityId, string> = {

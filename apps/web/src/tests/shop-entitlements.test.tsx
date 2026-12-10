@@ -6,7 +6,12 @@ import { BranchManagementView } from '@/components/BranchManagementView';
 import { WarehouseManagementView } from '@/components/WarehouseManagementView';
 import { getNavigation } from '@/components/shell/navigation';
 import { FAILURE_TEXT } from '@/features/carriers/accounts/form';
-import { isCapability, sourceText, usageText } from '@/features/shop-entitlements/admin-labels';
+import {
+  inactiveShopMessage,
+  isCapability,
+  sourceText,
+  usageText,
+} from '@/features/shop-entitlements/admin-labels';
 import {
   capabilityOn,
   entitlementsOf,
@@ -153,5 +158,17 @@ describe('FEAT-ADM-06 admin page helpers', () => {
   it('shows usage next to each limit', () => {
     assert.equal(usageText(3, 5), 'đang dùng 3 / hạn mức 5');
     assert.equal(usageText(3, null), 'đang dùng 3 / không giới hạn');
+  });
+
+  it('names only a verified inactive lifecycle state in the refusal', () => {
+    assert.match(inactiveShopMessage('CLOSED'), /Đã đóng/);
+    assert.match(inactiveShopMessage('SUSPENDED'), /Tạm khóa/);
+    assert.match(inactiveShopMessage('RESTRICTED'), /Hạn chế/);
+    for (const state of [undefined, 'ACTIVE', 'unexpected server text']) {
+      assert.equal(
+        inactiveShopMessage(state),
+        'Không thể xem hoặc thay đổi quyền và hạn mức của cửa hàng.'
+      );
+    }
   });
 });

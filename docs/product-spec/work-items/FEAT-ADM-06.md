@@ -132,3 +132,9 @@ Local verification used a disposable PostgreSQL 16 database with the repository 
 ### Web delivery (PR #1420, 09/12)
 
 The admin page `/admin/shops/[id]/entitlements` lists every capability and resource limit for a shop. Each change sends `expected_version` and shows as saved only when the server returns the next version with the requested value; a 409 or a lost answer asks for a reload. The shop console reads `capabilities` and `shop_limits` from `/me`: a menu entry is hidden only when its capability is explicitly off (unknown shows everything), and create buttons at a reached limit are disabled with the limit message. The API side shipped in #1419. Verified with `bunx tsgo --noEmit` in apps/web, `bun test` on app-shell, navigation-routes and shop-entitlements (10/0), and the Playwright interactions specs `shop-entitlements`, `shop-capabilities-console`, `carrier-performance` and `exception-workbox` (51/0).
+
+### Admin page follow-up (10/12)
+
+L2 and FEAT-ADM-05 L1 apply to every inactive shop. After `SHOP_INACTIVE`, the page reads the selected shop's lifecycle and shows its shared label (Đã đóng, Tạm khóa or Hạn chế). Capabilities and limits remain unavailable. A confirmed limits save is announced beside “Lưu hạn mức”.
+
+AC7 evidence: `shop-entitlements.test.tsx` covers the three labels and the fallback for an unverified state. `shop-entitlements.interactions.spec.ts` reproduced all three incorrect labels and the misplaced notice before the fix, then passed all 13 cases. All changes use existing allowed paths.
