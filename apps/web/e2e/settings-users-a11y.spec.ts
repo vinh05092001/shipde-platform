@@ -301,13 +301,20 @@ for (const viewport of VIEWPORTS) {
 
       await expect(page.getByTestId('users-table')).toBeVisible();
       await expect(page.getByTestId(`user-row-${OWNER_ID}`)).toBeVisible();
-      await expect(page.getByTestId(`user-row-${STAFF_ID}`)).toBeVisible();
+      const staffRow = page.getByTestId(`user-row-${STAFF_ID}`);
+      await expect(staffRow).toBeVisible();
+      const identity = staffRow.getByTitle('Trần Thị Hoa · CSKH / Vận hành', { exact: true });
+      const contact = staffRow.getByTitle('hoa.cskh@example.test', { exact: true });
+      for (const line of [identity, contact]) {
+        await expect(line).toBeVisible();
+        await expect(line).toHaveCSS('white-space', 'nowrap');
+        await expect(line).toHaveCSS('text-overflow', 'ellipsis');
+      }
       await expect(page.getByTestId('user-count')).toHaveText('2');
 
       await captureEvidence(page, testInfo, `users-list-${viewport.name}`);
 
       if (viewport.width === 390) {
-        const staffRow = page.getByTestId(`user-row-${STAFF_ID}`);
         const staffName = staffRow
           .getByText('Trần Thị Hoa', { exact: true })
           .filter({ visible: true });
