@@ -199,12 +199,11 @@ test('AC-ADM-05-06 suspending needs a reason, a note and the typed shop name', a
   expect(problems).toEqual([]);
 });
 
-test('AC-ADM-05-06 restricting needs no typed name; MFA, conflict and unknown outcomes stay distinct', async ({
+test('AC-ADM-05-06 restricting needs no typed name; conflict and unknown outcomes stay distinct', async ({
   page,
 }) => {
   const answers = [
     { json: record('ACTIVE', 0) },
-    refusal(403, 'MFA_REQUIRED'),
     refusal(409, 'VERSION_CONFLICT'),
     { json: record('ACTIVE', 1) },
     { status: 503, json: {} },
@@ -219,11 +218,6 @@ test('AC-ADM-05-06 restricting needs no typed name; MFA, conflict and unknown ou
   };
 
   await pick();
-  // MFA refusal keeps the shown state: nothing was written.
-  await expect(page.getByRole('alert')).toContainText('Cần xác thực hai yếu tố');
-  await expect(page.locator('[data-lifecycle="ACTIVE"]').first()).toBeVisible();
-
-  await submit(page).click();
   await expect(page.getByRole('alert')).toHaveText(
     'Trạng thái vừa được đổi ở nơi khác. Tải lại rồi chọn lại.'
   );
@@ -235,9 +229,52 @@ test('AC-ADM-05-06 restricting needs no typed name; MFA, conflict and unknown ou
   await expect(page.getByRole('alert')).toHaveText(
     'Chưa rõ kết quả. Tải lại để xem trạng thái hiện tại.'
   );
-  expect(calls.map((c) => c.method)).toEqual(['GET', 'PUT', 'PUT', 'GET', 'PUT']);
+  expect(calls.map((c) => c.method)).toEqual(['GET', 'PUT', 'GET', 'PUT']);
   expect(calls.at(-1)!.body).toMatchObject({ expected_version: 1 });
 });
+
+for (const [method, code] of [
+  ['PUT', 'MFA_FRESH_AUTH_REQUIRED'],
+  ['PUT', 'MFA_REQUIRED'],
+  ['GET', 'MFA_REQUIRED'],
+] as const) {
+  test(`AC-ADM-05-11 ${code} on ${method} offers the shop-security sign-in and is not applied`, async ({
+    page,
+  }) => {
+    const { calls, problems } = await openPanel(page, (route) =>
+      route.fulfill(
+        route.request().method() === method ? refusal(403, code) : { json: record('ACTIVE', 0) }
+      )
+    );
+    if (method === 'PUT') {
+      await page.getByLabel('Trạng thái mới').selectOption('SUSPENDED');
+      await page.getByLabel('Lý do').selectOption('NON_PAYMENT');
+      await page.getByLabel('Ghi chú').fill('Quá hạn thanh toán');
+      await page.getByLabel(/Nhập tên cửa hàng/).fill(NAME);
+      await submit(page).click();
+    }
+    const alert = page.getByRole('alert');
+    await expect(alert).toContainText(
+      method === 'PUT'
+        ? 'Cần đăng nhập lại với xác thực hai yếu tố trước khi đổi trạng thái cửa hàng.'
+        : 'Cần đăng nhập lại với xác thực hai yếu tố trước khi xem trạng thái cửa hàng.'
+    );
+    // Refused, not applied: no success notice, no new state, no form to act on stale data.
+    await expect(alert).toContainText('Chưa có thay đổi nào được lưu.');
+    await expect(page.getByRole('status')).toHaveCount(0);
+    await expect(page.locator('[data-lifecycle="SUSPENDED"]')).toHaveCount(0);
+    await expect(page.getByRole('form', { name: 'Đổi trạng thái' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Tải lại trạng thái' })).toBeDisabled();
+    const signIn = alert.getByRole('link', { name: 'Đăng nhập lại với xác thực hai yếu tố' });
+    await expect(signIn).toBeVisible();
+    expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBe('session-token');
+    await signIn.click();
+    await expect(page).toHaveURL(`${ORIGIN}/`);
+    expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
+    expect(calls.map((c) => c.method)).toEqual(method === 'GET' ? ['GET'] : ['GET', 'PUT']);
+    expect(problems).toEqual([]);
+  });
+}
 
 test('AC-ADM-05-06 a forbidden or missing shop locks the panel', async ({ page }) => {
   const { calls } = await openPanel(page, (route) => route.fulfill(refusal(403, 'FORBIDDEN')));

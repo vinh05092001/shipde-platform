@@ -94,3 +94,9 @@ Review fixes on PR #1478 (10/12):
 - New interaction tests type the dates digit by digit and assert exactly one request (and, on `/shipments`, one history entry). There is also a new `/orders` filter-bar suite, `e2e/source-order-list.interactions.spec.ts`.
 - P2: the dashboard "Ngoại lệ mở" tile is warn when cases are open and ok when there are none. The "Hoàn chờ nhận" tile is warn when returns are waiting and neutral when none are. Disabled `.btn-primary` and `.btn-secondary` buttons and the users pager now render readable grey (text-muted on bg-hover, 5.3:1) instead of 50% opacity.
 - DESIGN.md still lists the old `--bg-app`. It is outside this Work Item's allowed paths, so it was left unchanged.
+
+Polish P2s from the second review (10/12):
+
+- Retyping the day or month of a filled date no longer applies twice. A complete date now applies after 400 ms without further keys, or at once on Enter or blur.
+- The staff and invitation sub-tabs on `/settings/users` are now WAI-ARIA tabs: tablist, tab with `aria-selected` and `aria-controls`, and tabpanel. They support Arrow, Home and End keys with a roving tabindex.
+- A disabled primary button keeps a faint brand cue: brand-800 on brand-100, 5.9:1 contrast.

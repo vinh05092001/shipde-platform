@@ -12,13 +12,15 @@ import type { PrismaService } from '../prisma/prisma.service';
 /** FEAT-ADM-06 admin catalog and limits API on PostgreSQL. */
 const shop = randomUUID();
 const other = randomUUID();
+const stepUpShop = randomUUID();
 const previousUrl = process.env.DATABASE_URL;
 let app: NestExpressApplication;
 let db: PrismaService;
 let admin: string;
 let owner: string;
 
-async function session(merchant: string | null, role: RoleEnum) {
+/** A shopless PLATFORM_ADMIN gets an MFA session verified now, unless `mfaAgeMs` says otherwise. */
+async function session(merchant: string | null, role: RoleEnum, mfaAgeMs: number | null = 0) {
   const user = await db.user.create({
     data: {
       merchant_id: merchant,
@@ -44,8 +46,8 @@ async function session(merchant: string | null, role: RoleEnum) {
       device_id: 'catalog-fixture',
       session_token_hash: createHash('sha256').update(token).digest('hex'),
       expires_at: new Date(Date.now() + 3600000),
-      ...(merchant === null && role === 'PLATFORM_ADMIN'
-        ? { auth_assurance: 'MFA', mfa_verified_at: new Date() }
+      ...(merchant === null && role === 'PLATFORM_ADMIN' && mfaAgeMs !== null
+        ? { auth_assurance: 'MFA', mfa_verified_at: new Date(Date.now() - mfaAgeMs) }
         : {}),
       last_active_at: new Date(),
       status: 'ACTIVE',
@@ -98,7 +100,7 @@ before(async () => {
   db = app.get(PrismaService);
   await app.get(RbacService).ensurePlatformSeed();
   await db.merchant.createMany({
-    data: [shop, other].map((id) => ({ id, code: id, name: 'Catalog shop' })),
+    data: [shop, other, stepUpShop].map((id) => ({ id, code: id, name: 'Catalog shop' })),
   });
   admin = await session(null, 'PLATFORM_ADMIN');
   owner = await session(shop, 'OWNER');
@@ -106,7 +108,7 @@ before(async () => {
 
 after(async () => {
   try {
-    if (db) await db.merchant.deleteMany({ where: { id: { in: [shop, other] } } });
+    if (db) await db.merchant.deleteMany({ where: { id: { in: [shop, other, stepUpShop] } } });
   } finally {
     await app?.close();
     if (previousUrl === undefined) delete process.env.DATABASE_URL;
@@ -135,6 +137,56 @@ test('D3/D4 the catalog lists six capabilities, all on by default, for every sho
       ['CLAIMS', true, 'default', 0],
     ]
   );
+});
+
+test('L7 capability and limit changes need MFA verified in the last 30 minutes; nothing is written otherwise', async () => {
+  const at = base(stepUpShop);
+  const minute = 60 * 1000;
+  const stale = await session(null, 'PLATFORM_ADMIN', 31 * minute);
+  const noMfa = await session(null, 'PLATFORM_ADMIN', null);
+  const fresh = await session(null, 'PLATFORM_ADMIN', 29 * minute);
+  const writes = [
+    [`${at}/entitlements/DATA_EXPORT`, change()],
+    [
+      `${at}/entitlements/carrier-performance`,
+      { enabled: false, expected_version: 0, reason: 'PLATFORM_REVIEW' },
+    ],
+    [`${at}/limits`, limitsBody(0, { max_warehouses: 1 })],
+    // The body is not read before the refusal.
+    [`${at}/limits`, {}],
+  ] as const;
+  const written = async () => ({
+    grants: await db.shopEntitlement.count({ where: { merchant_id: stepUpShop } }),
+    limits: await db.shopLimit.count({ where: { merchant_id: stepUpShop } }),
+    audits: await db.auditLog.count({ where: { entity_id: stepUpShop } }),
+  });
+  for (const [path, body] of writes) {
+    const refused = await http().put(path).set(auth(stale)).send(body);
+    assert.equal(refused.status, 403, refused.text);
+    assert.equal(refused.body.error.code, 'MFA_FRESH_AUTH_REQUIRED');
+    // No MFA at all keeps the guard's MFA_REQUIRED answer.
+    const none = await http().put(path).set(auth(noMfa)).send(body);
+    assert.equal(none.status, 403, none.text);
+    assert.equal(none.body.error.code, 'MFA_REQUIRED');
+  }
+  assert.deepEqual(await written(), { grants: 0, limits: 0, audits: 0 });
+  // Reads keep the MFA-session rule only.
+  for (const path of ['entitlements', 'limits', 'entitlements/carrier-performance'])
+    assert.equal((await http().get(`${at}/${path}`).set(auth(stale))).status, 200, path);
+
+  const capability = await http()
+    .put(`${at}/entitlements/DATA_EXPORT`)
+    .set(auth(fresh))
+    .send(change());
+  assert.equal(capability.status, 200, capability.text);
+  assert.equal(capability.body.data.capability.version, 1);
+  const limits = await http()
+    .put(`${at}/limits`)
+    .set(auth(fresh))
+    .send(limitsBody(0, { max_warehouses: 1 }));
+  assert.equal(limits.status, 200, limits.text);
+  assert.equal(limits.body.data.version, 1);
+  assert.deepEqual(await written(), { grants: 1, limits: 1, audits: 2 });
 });
 
 test('D2 tenants are refused; bad input is 400; unknown capability 404; unknown shop 404', async () => {

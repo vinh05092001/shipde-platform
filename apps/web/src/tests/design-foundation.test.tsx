@@ -60,7 +60,15 @@ test('every text token keeps WCAG AA (4.5:1) on the canvas, the card and the bra
     'status-risk-text',
     'status-info-text',
   ];
-  for (const bg of ['bg-app', 'bg-card', 'bg-stripe', 'surface-brand', 'section-header-bg']) {
+  for (const bg of [
+    'bg-app',
+    'bg-card',
+    'bg-stripe',
+    'surface-brand',
+    'surface-brand-strong',
+    'section-header-bg',
+    'bg-hover',
+  ]) {
     for (const text of texts) {
       const ratio = contrast(token(text), token(bg));
       assert.ok(ratio >= 4.5, `--${text} on --${bg} is ${ratio.toFixed(2)}:1`);
