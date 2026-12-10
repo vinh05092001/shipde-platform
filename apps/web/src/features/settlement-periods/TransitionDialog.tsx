@@ -3,6 +3,15 @@
 import type { SettlementPeriod } from '@shipde/contracts';
 import React, { useEffect, useRef, useState } from 'react';
 import { CorrelationId } from '@/components/notifications/StatePanels';
+import { Button } from '@/components/ui/button';
+import {
+  DecisionDialog,
+  DialogBody as ScrollBody,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { failureText, formatDate, REASON_LABEL } from './labels';
 import {
   type Command,
@@ -20,7 +29,7 @@ import {
 type Outcome = { period: SettlementPeriod; correlationId: string | null };
 
 /**
- * D14–D17: the close or reopen dialog for one period. A modal `<dialog>`; the command is sent only
+ * D14–D17: the close or reopen dialog for one period. The command is sent only
  * from its confirm button, with one held Idempotency-Key per identical command.
  */
 export function TransitionDialog(props: {
@@ -33,7 +42,6 @@ export function TransitionDialog(props: {
 }) {
   const { token, period, onDone, onStale, onSession, onClose } = props;
   const reopen = period.status === 'CLOSED';
-  const ref = useRef<HTMLDialogElement>(null);
   const held = useRef<HeldKey | null>(null);
   const abort = useRef<AbortController | null>(null);
   const [reason, setReason] = useState<ReopenReason | ''>('');
@@ -42,14 +50,11 @@ export function TransitionDialog(props: {
   const [failure, setFailure] = useState<PeriodError | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    const dialog = ref.current;
     const root = document.documentElement;
     const overflow = root.style.overflow;
     root.style.overflow = 'hidden';
-    if (dialog && !dialog.open) dialog.showModal();
     return () => {
       abort.current?.abort();
-      dialog?.close();
       root.style.overflow = overflow;
     };
   }, []);
@@ -89,19 +94,13 @@ export function TransitionDialog(props: {
     }
   };
 
+  function cancel() {
+    if (held.current) onStale();
+    onClose();
+  }
+
   return (
-    <dialog
-      ref={ref}
-      aria-labelledby="period-dialog-title"
-      data-testid="period-dialog"
-      // Escape cannot drop a command in flight; closing after an unknown outcome re-reads the list.
-      onCancel={(e) => busy && e.preventDefault()}
-      onClose={() => {
-        if (held.current) onStale();
-        onClose();
-      }}
-      className="modern-card m-auto max-h-11/12 w-11/12 max-w-md space-y-4 overflow-y-auto overscroll-contain p-4 backdrop:bg-black/40 sm:p-6"
-    >
+    <DecisionDialog data-testid="period-dialog" busy={busy} onCancel={cancel}>
       <DialogBody
         period={period}
         reason={reason}
@@ -112,9 +111,9 @@ export function TransitionDialog(props: {
         onReason={(value) => setReason(value)}
         onNote={(value) => setNote(value)}
         onSubmit={() => void submit()}
-        onCancel={() => ref.current?.close()}
+        onCancel={cancel}
       />
-    </dialog>
+    </DecisionDialog>
   );
 }
 
@@ -138,70 +137,80 @@ export function DialogBody(props: {
   const settled = failure !== null && reloadsList(failure.kind);
   return (
     <>
-      <h2 id="period-dialog-title" className="text-base font-semibold">
-        {reopen ? 'Mở lại kỳ đối soát' : 'Đóng kỳ đối soát'} {range}
-      </h2>
-      <p className="text-sm text-(--text-secondary)">
-        {reopen
-          ? 'Mở lại cần lý do và ghi chú; lịch sử đóng và mở lại được lưu lại.'
-          : 'Sau khi đóng, phạm vi của kỳ không thay đổi nữa. Muốn sửa phải có người duyệt tài chính mở lại kèm lý do.'}
-      </p>
-      {reopen && (
-        <div className="space-y-3">
-          <label className="block text-sm">
-            Lý do
-            <select
-              className="modern-input mt-1 block h-10 w-full rounded-md px-3"
-              value={props.reason}
-              disabled={busy}
-              onChange={(e) => props.onReason(e.target.value as ReopenReason | '')}
+      <DialogHeader>
+        <DialogTitle>
+          {reopen ? 'Mở lại kỳ đối soát' : 'Đóng kỳ đối soát'} {range}
+        </DialogTitle>
+        <DialogDescription>
+          {reopen
+            ? 'Mở lại cần lý do và ghi chú; lịch sử đóng và mở lại được lưu lại.'
+            : 'Sau khi đóng, phạm vi của kỳ không thay đổi nữa. Muốn sửa phải có người duyệt tài chính mở lại kèm lý do.'}
+        </DialogDescription>
+      </DialogHeader>
+      {(reopen || props.problem || failure) && (
+        <ScrollBody className="space-y-3">
+          {reopen && (
+            <div className="space-y-3">
+              <label className="block text-sm">
+                Lý do
+                <select
+                  className="modern-input mt-1 block h-10 w-full rounded-md px-3"
+                  value={props.reason}
+                  disabled={busy}
+                  onChange={(e) => props.onReason(e.target.value as ReopenReason | '')}
+                >
+                  <option value="">Chọn lý do</option>
+                  {REASONS.map((code) => (
+                    <option key={code} value={code}>
+                      {REASON_LABEL[code]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="block text-sm">
+                Ghi chú (tối đa 500 ký tự)
+                <textarea
+                  className="modern-input mt-1 block w-full rounded-md p-3"
+                  rows={3}
+                  value={props.note}
+                  disabled={busy}
+                  aria-invalid={props.problem !== null}
+                  onChange={(e) => props.onNote(e.target.value)}
+                />
+              </label>
+            </div>
+          )}
+          {props.problem && (
+            <p
+              role="alert"
+              data-testid="period-problem"
+              className="text-sm text-(--status-risk-text)"
             >
-              <option value="">Chọn lý do</option>
-              {REASONS.map((code) => (
-                <option key={code} value={code}>
-                  {REASON_LABEL[code]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="block text-sm">
-            Ghi chú (tối đa 500 ký tự)
-            <textarea
-              className="modern-input mt-1 block w-full rounded-md p-3"
-              rows={3}
-              value={props.note}
-              disabled={busy}
-              aria-invalid={props.problem !== null}
-              onChange={(e) => props.onNote(e.target.value)}
-            />
-          </label>
-        </div>
+              {props.problem}
+            </p>
+          )}
+          {failure && (
+            <div
+              role="alert"
+              data-testid={`period-failure-${failure.kind}`}
+              className="space-y-1 text-sm"
+            >
+              <p>{failureText(failure.kind, reopen)}</p>
+              <CorrelationId value={failure.correlationId} disclosure />
+            </div>
+          )}
+        </ScrollBody>
       )}
-      {props.problem && (
-        <p role="alert" data-testid="period-problem" className="text-sm text-(--status-risk-text)">
-          {props.problem}
-        </p>
-      )}
-      {failure && (
-        <div
-          role="alert"
-          data-testid={`period-failure-${failure.kind}`}
-          className="space-y-1 text-sm"
-        >
-          <p>{failureText(failure.kind, reopen)}</p>
-          <CorrelationId value={failure.correlationId} disclosure />
-        </div>
-      )}
-      <div className="flex flex-wrap justify-end gap-2">
-        <button type="button" className="btn-secondary" disabled={busy} onClick={props.onCancel}>
+      <DialogFooter>
+        <Button type="button" variant="secondary" disabled={busy} onClick={props.onCancel}>
           {settled ? 'Đóng' : 'Quay lại'}
-        </button>
+        </Button>
         {!settled && (
-          <button type="button" className="btn-primary" disabled={busy} onClick={props.onSubmit}>
+          <Button type="button" disabled={busy} onClick={props.onSubmit}>
             {busy ? 'Đang gửi…' : retry ? 'Thử lại' : reopen ? 'Mở lại kỳ' : 'Đóng kỳ'}
-          </button>
+          </Button>
         )}
-      </div>
+      </DialogFooter>
     </>
   );
 }

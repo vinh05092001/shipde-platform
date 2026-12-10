@@ -7,6 +7,17 @@ import type { NotificationApiError } from './notifications-api';
 
 export const CENTER_PATH = '/settings/notifications';
 
+export const CollapseTechnicalReferences = React.createContext(false);
+
+export function TechnicalDetails({ children }: { children: React.ReactNode }) {
+  return (
+    <details className="min-w-0 text-xs text-(--text-secondary)">
+      <summary className="w-fit cursor-pointer py-1">Chi tiết kỹ thuật</summary>
+      {children}
+    </details>
+  );
+}
+
 export function CorrelationId({
   value,
   disclosure = false,
@@ -14,20 +25,14 @@ export function CorrelationId({
   value: string | null;
   disclosure?: boolean;
 }) {
+  const collapsible = React.useContext(CollapseTechnicalReferences) || disclosure;
   if (!value) return null;
   const reference = (
     <p className="text-xs text-(--text-secondary)">
       Mã tra cứu: <code className="font-mono break-all">{value}</code>
     </p>
   );
-  return disclosure ? (
-    <details className="text-xs text-(--text-secondary)">
-      <summary className="cursor-pointer">Chi tiết kỹ thuật</summary>
-      {reference}
-    </details>
-  ) : (
-    reference
-  );
+  return collapsible ? <TechnicalDetails>{reference}</TechnicalDetails> : reference;
 }
 
 export function LoadingPanel({ label }: { label: string }) {

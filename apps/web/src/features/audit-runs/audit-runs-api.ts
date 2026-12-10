@@ -98,7 +98,7 @@ export function validateCreateAuditRunArgs(
 ): { shipmentId: string; idempotencyKey: string } | { error: string } {
   const cleanShipmentId = shipmentId.trim();
   if (!isUuid(cleanShipmentId)) {
-    return { error: 'Mã vận đơn phải là UUID hợp lệ.' };
+    return { error: 'Mã vận đơn cần kiểm toán không đúng định dạng.' };
   }
   const cleanKey = idempotencyKey.trim();
   if (!isValidIdempotencyKey(cleanKey)) {

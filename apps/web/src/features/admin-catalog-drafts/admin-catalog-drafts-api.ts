@@ -70,7 +70,7 @@ export function validateRowEditInput(input: {
     return 'Loại dòng danh mục không hợp lệ.';
   }
   if (!isUuidString(input.rowId.trim())) {
-    return 'Mã dòng danh mục (UUID) không hợp lệ.';
+    return 'Mã dòng danh mục không đúng định dạng.';
   }
   const keys = Object.keys(input.values);
   if (keys.length === 0) {

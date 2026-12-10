@@ -324,8 +324,9 @@ async function runOnboardingWebTestSuite() {
     'Must keep view-only banner in Vietnamese without English parenthetical'
   );
   assert.ok(
-    forbiddenHtml.includes('title="Bạn cần quyền cấu hình cửa hàng để chỉnh sửa"'),
-    'The view-only banner must explain which permission is needed'
+    forbiddenHtml.includes('Cần quyền chỉnh sửa thiết lập cửa hàng') &&
+      !forbiddenHtml.includes('iam:shop_config'),
+    'Must explain the capability requirement without exposing its internal code'
   );
   assert.ok(!forbiddenHtml.includes('iam:shop_config'), 'Do not expose the internal permission');
   assert.ok(
@@ -351,10 +352,10 @@ async function runOnboardingWebTestSuite() {
   const successHtml = renderFlow({
     initialLoading: false,
     initialState: mockInitialState,
-    initialSuccess: 'Đã hoàn thành bước SHOP_PROFILE!',
+    initialSuccess: 'Đã hoàn tất hồ sơ cửa hàng.',
   });
   assert.ok(successHtml.includes('role="status"'), 'Must render role="status"');
-  assert.ok(successHtml.includes('Đã hoàn thành bước SHOP_PROFILE!'), 'Must show success message');
+  assert.ok(successHtml.includes('Đã hoàn tất hồ sơ cửa hàng.'), 'Must show success message');
   console.log('  PASS: Success notification banner verified');
 
   // --- 9. State: OVERALL COMPLETED & CELEBRATION ---

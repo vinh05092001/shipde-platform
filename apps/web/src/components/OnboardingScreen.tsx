@@ -62,10 +62,7 @@ export function OnboardingScreen({
         if (res.status === 401) {
           throw new Error('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
         }
-        const errJson = await res.json().catch(() => null);
-        throw new Error(
-          errJson?.error?.message || errJson?.message || 'Không thể tải quy trình thiết lập'
-        );
+        throw new Error('Không thể tải quy trình thiết lập. Vui lòng thử lại.');
       }
 
       const json = await res.json();
@@ -73,7 +70,11 @@ export function OnboardingScreen({
         setState(json.data);
       }
     } catch (err: any) {
-      setError(err?.message || 'Lỗi khi tải thông tin thiết lập ban đầu');
+      setError(
+        err instanceof TypeError || err instanceof SyntaxError
+          ? 'Không thể tải thông tin thiết lập ban đầu. Vui lòng thử lại.'
+          : err?.message || 'Lỗi khi tải thông tin thiết lập ban đầu'
+      );
     } finally {
       setLoading(false);
     }
@@ -102,12 +103,7 @@ export function OnboardingScreen({
 
     if (!res.ok) {
       if (res.status === 401 || res.status === 403) setState(null);
-      const errJson = await res.json().catch(() => null);
-      throw new Error(
-        errJson?.error?.message ||
-          errJson?.message ||
-          `Không thể hoàn thành bước "${STEP_LABELS[stepId] || stepId}"`
-      );
+      throw new Error(`Không thể hoàn thành bước "${STEP_LABELS[stepId] ?? 'Thiết lập ban đầu'}"`);
     }
 
     const json = await res.json();
@@ -131,12 +127,7 @@ export function OnboardingScreen({
 
     if (!res.ok) {
       if (res.status === 401 || res.status === 403) setState(null);
-      const errJson = await res.json().catch(() => null);
-      throw new Error(
-        errJson?.error?.message ||
-          errJson?.message ||
-          `Không thể bỏ qua bước "${STEP_LABELS[stepId] || stepId}"`
-      );
+      throw new Error(`Không thể bỏ qua bước "${STEP_LABELS[stepId] ?? 'Thiết lập ban đầu'}"`);
     }
 
     const json = await res.json();
@@ -160,10 +151,7 @@ export function OnboardingScreen({
 
     if (!res.ok) {
       if (res.status === 401 || res.status === 403) setState(null);
-      const errJson = await res.json().catch(() => null);
-      throw new Error(
-        errJson?.error?.message || errJson?.message || 'Không thể khởi tạo lại quy trình'
-      );
+      throw new Error('Không thể khởi tạo lại quy trình');
     }
 
     const json = await res.json();
@@ -187,10 +175,7 @@ export function OnboardingScreen({
 
     if (!res.ok) {
       if (res.status === 401 || res.status === 403) setState(null);
-      const errJson = await res.json().catch(() => null);
-      throw new Error(
-        errJson?.error?.message || errJson?.message || 'Không thể đóng hướng dẫn thiết lập'
-      );
+      throw new Error('Không thể đóng hướng dẫn thiết lập');
     }
 
     const json = await res.json();
@@ -200,8 +185,8 @@ export function OnboardingScreen({
   };
 
   return (
-    <div className="bg-(--bg-app) py-6 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-3xl mx-auto space-y-6">
+    <div className="console-page console-stack bg-(--bg-app) md:px-6!">
+      <div className="mx-auto w-full max-w-5xl space-y-6">
         {/* Main Flow Component */}
         <OnboardingFlow
           state={state}

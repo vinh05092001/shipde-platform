@@ -337,6 +337,52 @@ test('choosing two dates sends one request and creates one history entry', async
   });
 });
 
+for (const { initial, before, label, key, display } of [
+  {
+    initial: '?period=7d',
+    before: { limit: '20' },
+    label: 'Chỉ từ ngày này',
+    key: 'created_from',
+    display: 'Từ 01/12/2026',
+  },
+  {
+    initial: '?period=7d&created_from=2026-12-09',
+    before: { limit: '20', created_from: '2026-12-09' },
+    label: 'Chỉ đến ngày này',
+    key: 'created_to',
+    display: 'Đến 01/12/2026',
+  },
+]) {
+  test(`direct ${key} choice sends one shipment request and adds one history entry`, async ({
+    page,
+  }) => {
+    await page.clock.setFixedTime(new Date('2026-12-10T12:00:00Z'));
+    await open(page, `${SCREEN}${initial}`);
+    await expect(row(page, 1)).toBeVisible();
+    const history = await page.evaluate(() => window.history.length);
+    if (!before.created_from) await page.getByTestId('shipment-filter-more').click();
+    await rangePicker(page).click();
+    await day(page, '1/12/2026').click();
+    expect(queries).toEqual([before]);
+    expect(await page.evaluate(() => window.history.length)).toBe(history);
+
+    await page.getByRole('button', { name: label, exact: true }).click();
+    await expect.poll(() => queries.length).toBe(2);
+    await expect(row(page, 1)).toBeVisible();
+    await expect(rangePicker(page)).toHaveText(display);
+    expect(queries).toEqual([before, { limit: '20', [key]: '2026-12-01' }]);
+    expect(Object.fromEntries(new URL(page.url()).searchParams)).toEqual({
+      period: '7d',
+      [key]: '2026-12-01',
+    });
+    expect(await page.evaluate(() => window.history.length)).toBe(history + 1);
+    await page.goBack();
+    await expect.poll(() => queries.length).toBe(3);
+    expect(queries[2]).toEqual(before);
+    expect(new URL(page.url()).search).toBe(initial);
+  });
+}
+
 test('replacing a one-sided shipment link applies the preset once', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-12-10T12:00:00Z'));
   await open(page, `${SCREEN}?created_from=2026-12-09`);

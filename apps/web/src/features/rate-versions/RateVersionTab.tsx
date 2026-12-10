@@ -1,6 +1,10 @@
 'use client';
 
 import React, { useId, useRef, useState } from 'react';
+import { Search } from 'lucide-react';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { FilterBar } from '@/components/ui/FilterBar';
+import { SectionCard } from '@/components/ui/SectionCard';
 import { screenOwner } from '@/features/claim-policies/session-request';
 import { versionIdOf } from './rate-versions-api';
 import { RateVersionView } from './RateVersionView';
@@ -42,35 +46,49 @@ export function RateVersionTab({
 
   return (
     <div className="space-y-4">
-      <form className="flex flex-wrap items-end gap-2" onSubmit={open} noValidate>
-        <div className="flex flex-col gap-1">
-          <label htmlFor={inputId} className="text-sm font-semibold">
-            Mã phiên bản biểu giá
-          </label>
-          <input
-            ref={inputRef}
-            id={inputId}
-            className="modern-input w-96 max-w-full font-mono"
-            value={input}
-            autoComplete="off"
-            spellCheck={false}
-            aria-invalid={problem !== null}
-            aria-describedby={problem ? `${inputId}-problem` : undefined}
-            onChange={(event) => {
-              setInput(event.target.value);
-              setProblem(null);
-            }}
-          />
-        </div>
-        <button type="submit" className="btn-primary">
-          Mở phiên bản
-        </button>
-        {problem && (
-          <p id={`${inputId}-problem`} role="alert" className="w-full text-sm">
-            {problem}
-          </p>
-        )}
-      </form>
+      <SectionCard>
+        <FilterBar
+          idPrefix="rate-version-lookup"
+          label="Mở phiên bản biểu giá"
+          fields={[]}
+          onChange={() => undefined}
+          onClear={() => undefined}
+          onSubmit={open}
+        >
+          <div className="min-w-0 flex-1 space-y-2">
+            <div className="flex min-w-0 flex-wrap items-end gap-2">
+              <div className="flex w-full min-w-0 max-w-sm flex-col gap-1">
+                <label htmlFor={inputId} className="text-sm font-semibold">
+                  Mã phiên bản biểu giá
+                </label>
+                <input
+                  ref={inputRef}
+                  id={inputId}
+                  className="modern-input w-full min-w-0 font-mono"
+                  value={input}
+                  autoComplete="off"
+                  spellCheck={false}
+                  aria-invalid={problem !== null}
+                  aria-describedby={problem ? `${inputId}-problem` : undefined}
+                  onChange={(event) => {
+                    setInput(event.target.value);
+                    setProblem(null);
+                  }}
+                />
+              </div>
+              <button type="submit" className={opened ? 'btn-secondary' : 'btn-primary'}>
+                <Search size={16} aria-hidden="true" />
+                Mở phiên bản
+              </button>
+            </div>
+            {problem && (
+              <p id={`${inputId}-problem`} role="alert" className="w-full text-sm">
+                {problem}
+              </p>
+            )}
+          </div>
+        </FilterBar>
+      </SectionCard>
       {opened ? (
         <RateVersionView
           key={opened}
@@ -79,13 +97,11 @@ export function RateVersionTab({
           onSessionInvalid={onSessionInvalid}
         />
       ) : (
-        <section data-testid="state-not-opened" className="modern-card space-y-2 p-6">
-          <h2 className="font-semibold">Chưa mở phiên bản nào</h2>
-          <p className="text-sm text-(--text-secondary)">
-            Nhập mã của một phiên bản biểu giá để xem nguồn hợp đồng, người soạn, người duyệt và gửi
-            duyệt, duyệt hoặc từ chối phiên bản đó.
-          </p>
-        </section>
+        <EmptyState
+          testId="state-not-opened"
+          title="Chưa mở phiên bản nào"
+          description="Nhập mã của một phiên bản biểu giá để xem nguồn hợp đồng, người soạn, người duyệt và gửi duyệt, duyệt hoặc từ chối phiên bản đó."
+        />
       )}
     </div>
   );

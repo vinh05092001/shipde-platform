@@ -1,11 +1,20 @@
 'use client';
 
-import React, { useEffect, useRef } from 'react';
+import React from 'react';
+import { Button } from '@/components/ui/button';
+import {
+  DecisionDialog,
+  DialogBody,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import type { CancelReason } from './cancel-api';
 import { REASON_LABEL } from './labels';
 
 /**
- * D12: the confirmation sheet. A modal `<dialog>` (focus kept inside, Escape closes) naming the
+ * D12: the confirmation sheet. A modal dialog (focus kept inside, Escape closes) naming the
  * reason; only "Xác nhận hủy" sends the cancel.
  */
 export function CancelDialog(props: {
@@ -14,41 +23,32 @@ export function CancelDialog(props: {
   onClose: () => void;
 }) {
   const { reason, onConfirm, onClose } = props;
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const dialog = ref.current;
-    if (dialog && !dialog.open) dialog.showModal();
-    return () => dialog?.close();
-  }, []);
   return (
-    <dialog
-      ref={ref}
-      aria-labelledby="cancel-dialog-title"
-      aria-describedby="cancel-dialog-detail"
-      data-testid="cancel-dialog"
-      onClose={onClose}
-      className="modern-card m-auto max-w-md space-y-4 p-6 backdrop:bg-black/40"
-    >
-      <h2 id="cancel-dialog-title" className="text-base font-semibold text-(--text-primary)">
-        Xác nhận hủy vận đơn
-      </h2>
-      <div id="cancel-dialog-detail" className="space-y-2 text-sm text-(--text-secondary)">
-        <p>
-          Lý do: <strong data-testid="cancel-dialog-reason">{REASON_LABEL[reason]}</strong>
-        </p>
-        <p>
-          Ship Dễ gửi lệnh hủy tới hãng vận chuyển. Vận đơn chỉ chuyển sang Đã hủy khi hãng xác
-          nhận.
-        </p>
-      </div>
-      <div className="flex flex-wrap justify-end gap-2">
-        <button type="button" className="btn-secondary" onClick={() => ref.current?.close()}>
+    <DecisionDialog data-testid="cancel-dialog" onCancel={onClose}>
+      <DialogHeader>
+        <DialogTitle>Xác nhận hủy vận đơn</DialogTitle>
+      </DialogHeader>
+      <DialogBody>
+        <DialogDescription asChild>
+          <div className="space-y-2">
+            <p>
+              Lý do: <strong data-testid="cancel-dialog-reason">{REASON_LABEL[reason]}</strong>
+            </p>
+            <p>
+              Ship Dễ gửi lệnh hủy tới hãng vận chuyển. Vận đơn chỉ chuyển sang Đã hủy khi hãng xác
+              nhận.
+            </p>
+          </div>
+        </DialogDescription>
+      </DialogBody>
+      <DialogFooter>
+        <Button type="button" variant="secondary" onClick={onClose}>
           Quay lại
-        </button>
-        <button type="button" className="btn-primary" onClick={onConfirm}>
+        </Button>
+        <Button type="button" variant="destructive-solid" onClick={onConfirm}>
           Xác nhận hủy
-        </button>
-      </div>
-    </dialog>
+        </Button>
+      </DialogFooter>
+    </DecisionDialog>
   );
 }

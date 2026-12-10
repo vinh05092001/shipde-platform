@@ -132,7 +132,9 @@ test('an empty delivery window keeps neutral carrier totals and an unevidenced b
   );
   await expect(page.getByTestId('state-empty')).toBeVisible();
   await page.addStyleTag({ content: styles });
-  await expect(page.getByTestId('totals').locator('[data-tone="neutral"]')).toHaveCount(4);
+  await expect(
+    page.getByTestId('totals').locator('[data-tone="neutral"]:not(.stat-card-chip)')
+  ).toHaveCount(4);
   await expect(page.getByTestId('totals').getByText('0 đ', { exact: true })).toHaveCount(3);
   await expect(page.getByTestId('bank')).toContainText('Chưa có chứng từ ngân hàng');
   await expect(page.getByTestId('bank')).not.toContainText(/\d/);

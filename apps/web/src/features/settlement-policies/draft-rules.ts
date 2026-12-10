@@ -36,7 +36,7 @@ export const FIELD_ORDER = Object.keys(EMPTY_DRAFT) as DraftField[];
 
 /** Fixed text per field; the same text shows when the API names the field on a 400. */
 export const FIELD_MESSAGE: Record<DraftField, string> = {
-  carrier_account_id: 'Chọn tài khoản hãng (mã tài khoản dạng UUID).',
+  carrier_account_id: 'Chọn hoặc nhập mã tài khoản hãng đúng định dạng.',
   eligibility_days_after_delivery: 'Nhập số ngày nguyên từ 0 đến 90.',
   batch_weekdays: 'Chọn ít nhất một ngày chốt phiên.',
   batch_cutoff_time: 'Nhập giờ chốt phiên dạng HH:MM, từ 00:00 đến 23:59.',

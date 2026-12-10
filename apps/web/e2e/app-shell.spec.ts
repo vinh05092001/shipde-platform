@@ -355,10 +355,22 @@ for (const width of [1440, 390]) {
     });
 
     await page.goto('/?view=returns');
+    await page.getByRole('button', { name: 'Thao tác khác' }).click();
     const toolbar = page.getByRole('region', { name: 'Thao tác vận hành' });
     const panel = page.getByTestId('evidence-read-panel');
     const defaultQuery = { entity_type: 'RETURN', page: '1', page_size: '20' };
     await expect(panel.getByTestId('evidence-list-summary')).toContainText('1 / 1');
+    const fileActions = panel.getByRole('button', { name: `Thao tác với ${evidence.file_name}` });
+    await fileActions.click();
+    const dialog = page.getByRole('dialog', { name: 'Thao tác với tệp' });
+    await expect(
+      dialog.getByRole('button', { name: `Xem chi tiết ${evidence.file_name}` })
+    ).toBeVisible();
+    await expect(
+      dialog.getByRole('button', { name: `Xóa tệp ${evidence.file_name}` })
+    ).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(fileActions).toBeFocused();
     expect(queries.length).toBeGreaterThan(0);
     for (const initial of queries) expect(initial).toEqual(defaultQuery);
     queries.length = 0;
@@ -368,11 +380,16 @@ for (const width of [1440, 390]) {
     ).toHaveCount(0);
     await screenshot(page, info, `returns-scope-${width}`);
 
-    await panel.getByLabel('Lọc theo mã vận đơn hoặc mã hồ sơ hàng hoàn').fill('RET-OTHER');
-    await panel.getByRole('button', { name: 'Tra cứu', exact: true }).click();
+    const filter = panel.getByLabel('Lọc theo mã vận đơn hoặc mã hồ sơ hàng hoàn');
+    await filter.fill('RET-OTHER');
+    expect(queries).toEqual([]);
+    // Keyboard submit on desktop, pointer tap on the icon button at 390px: both must send the query.
+    if (width === 390) await panel.getByTestId('evidence-filter-submit').click();
+    else await filter.press('Enter');
     await expect(panel.getByTestId('evidence-list-empty')).toContainText(
       'Không có bằng chứng nào khớp'
     );
+    await expect(panel.getByRole('button', { name: 'Bỏ lọc hồ sơ' })).toBeVisible();
     await panel.getByRole('button', { name: 'Xóa lọc', exact: true }).click();
     await expect(panel.getByTestId('evidence-list-summary')).toContainText('1 / 1');
     expect(queries).toEqual([{ ...defaultQuery, entity_id: 'RET-OTHER' }, defaultQuery]);
@@ -759,6 +776,8 @@ for (const status of [403, 503]) {
     );
     await alert.getByRole('button', { name: 'Thử lại', exact: true }).click();
     await expect(alert).toHaveCount(0);
+    // The returns desk keeps the console actions behind its header's "Thao tác khác" menu.
+    await page.getByRole('button', { name: 'Thao tác khác' }).click();
     await expect(page.getByRole('region', { name: 'Thao tác vận hành' })).toBeVisible();
     await expect(page.getByRole('combobox', { name: 'Chuyển Vai Trò Vận Hành' })).toHaveCount(0);
     await expect(

@@ -20,6 +20,7 @@ export function SessionScreen({
   compact,
   navigation,
   headerIcon,
+  secondaryActions,
   discloseReference,
   children,
 }: {
@@ -27,6 +28,7 @@ export function SessionScreen({
   intro?: string;
   compact?: boolean;
   headerIcon?: LucideIcon;
+  secondaryActions?: React.ReactNode;
   discloseReference?: boolean;
   navigation?: React.ReactNode;
   children: (token: string, onSessionInvalid: SessionInvalid) => React.ReactNode;
@@ -47,7 +49,12 @@ export function SessionScreen({
       className={`console-page console-stack${headerIcon ? ' md:px-6!' : ''}${compact ? ' console-page-compact' : ''}`}
     >
       {headerIcon ? (
-        <PageHeader title={title} description={intro} icon={headerIcon} />
+        <PageHeader
+          title={title}
+          description={intro}
+          icon={headerIcon}
+          secondaryActions={token && !ended?.stale ? secondaryActions : undefined}
+        />
       ) : (
         <header>
           <h1>{title}</h1>
