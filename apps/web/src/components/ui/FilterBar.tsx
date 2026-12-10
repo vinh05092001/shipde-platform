@@ -8,6 +8,7 @@ import { DateRangePicker, formatDayRange } from '@/components/ui/date-range-pick
 export interface FilterOption {
   value: string;
   label: string;
+  count?: number;
 }
 
 export interface FilterField {
@@ -17,8 +18,9 @@ export interface FilterField {
   /**
    * `search` is the wide first field with a search icon; it behaves like `text`. `date-range` is one
    * DateRangePicker for two keys: `id`/`value` hold the start day, `toId`/`toValue` the end day.
+   * `segments` renders the options as one radio row above the filter row.
    */
-  kind: 'search' | 'select' | 'date' | 'text' | 'date-range';
+  kind: 'search' | 'select' | 'segments' | 'date' | 'text' | 'date-range';
   /** The value shown in the control (may be a refused draft that carries an `error`). */
   value: string;
   /** The value in force, for its chip; defaults to `value`. Empty means no chip. */
@@ -219,7 +221,7 @@ export function FilterBar({
   trailing,
   className = '',
 }: FilterBarProps) {
-  const advanced = fields.filter((field) => field.advanced);
+  const advanced = fields.filter((field) => field.advanced && field.kind !== 'segments');
   const advancedActive = advanced.filter((field) => appliedOf(field) !== '');
   const advancedError = advanced.some((field) => field.error);
   const [open, setOpen] = useState(advancedActive.length > 0);
@@ -318,8 +320,37 @@ export function FilterBar({
       className={`filter-bar ${className}`.trim()}
       onSubmit={(event) => event.preventDefault()}
     >
+      {fields
+        .filter((field) => field.kind === 'segments')
+        .map((field) => (
+          <fieldset
+            key={field.id}
+            className="flex min-w-0 flex-wrap gap-1 border-b border-(--border-card) pb-2"
+          >
+            <legend className="sr-only">{field.label}</legend>
+            {field.options?.map((option) => (
+              <label
+                key={option.value}
+                className="relative flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1.5 text-sm text-(--text-secondary) has-checked:bg-(--primary-subtle) has-checked:text-(--primary) has-focus-visible:outline-2"
+              >
+                <input
+                  className="absolute inset-0 cursor-pointer opacity-0"
+                  type="radio"
+                  name={`${idPrefix}-${field.id}`}
+                  value={option.value}
+                  checked={field.value === option.value}
+                  onChange={() => onChange(field.id, option.value)}
+                />
+                {option.label}
+                {option.count !== undefined && (
+                  <span className="font-mono text-meta">{option.count}</span>
+                )}
+              </label>
+            ))}
+          </fieldset>
+        ))}
       <div className="filter-bar-row">
-        {fields.filter((field) => !field.advanced).map(control)}
+        {fields.filter((field) => !field.advanced && field.kind !== 'segments').map(control)}
         {advanced.length > 0 && (
           <button
             type="button"
