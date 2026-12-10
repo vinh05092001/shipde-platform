@@ -31,6 +31,12 @@ export const item = (n: number, over: Partial<ExceptionWorkItem> = {}): Exceptio
   created_at: '2026-12-01T01:30:00.000Z',
   ...over,
 });
+export const detail = (data: ExceptionWorkItem, version: number) => ({
+  json: {
+    data,
+    meta: { correlation_id: 'corr-detail', evaluated_at: '2026-12-03T03:00:00Z', version },
+  },
+});
 export const list = (data: unknown[], page = 1) => ({
   json: {
     data,

@@ -104,6 +104,7 @@ SCR-EXC-01 (`/exceptions/[id]/assignment`, Slice B):
 - Both SCR-EXC-01 action pages load the visible case before offering assignment or redelivery (FEAT-EXC-04). The API exposes only the paginated workbox, so the lookup checks active and finished cases and uses the observed version when available.
 - AC-EXC-03-07 evidence. Both Chromium action specs reproduced the missing 404 panel before the fix. They now cover a visible case, 404 or absence from the scoped list, forbidden access and retry after a failed read.
 - Additional allowed paths for this follow-up are `apps/web/src/features/exceptions/ExceptionActionGate.tsx`, `apps/web/src/features/exception-redelivery/ExceptionRedeliveryScreen.tsx` and `apps/web/e2e/exception-redelivery.interactions.spec.ts`.
+- AC-EXC-03-06…07 follow-up (2026-12-10). Both forms now read `GET /api/v1/exceptions/{id}` once per open or retry, validate the workbox row and seed the observed `meta.version`. The decoder unit suite and both action specs cover this read. Additional allowed path for the shared detail fixture is `apps/web/e2e/exception-workbox-fixtures.ts`.
 
 ## Slice plan and task breakdown
 

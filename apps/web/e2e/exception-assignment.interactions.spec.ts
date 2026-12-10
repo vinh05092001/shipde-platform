@@ -2,13 +2,13 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import { exceptionAssignmentPath } from '../src/features/exception-assignment/exception-assignment-api';
 import { allow, failure, ORIGIN, registerLedgerHarness, SECRET, serve } from './cod-ledger-harness';
-import { item, list } from './exception-workbox-fixtures';
+import { detail, item } from './exception-workbox-fixtures';
 
 const CASE_ID = '11111111-1111-4111-8111-111111111111';
 const USER_A = '22222222-2222-4222-8222-222222222222';
 
 const options = {
-  list: '/api/v1/exceptions/*',
+  list: exceptionAssignmentPath(CASE_ID),
   at: `/exceptions/${CASE_ID}/assignment`,
 };
 
@@ -25,45 +25,47 @@ registerLedgerHarness(`
   };
 `);
 
-const workbox = `${ORIGIN}/api/v1/exceptions?*`;
-function unexpectedAction(): never {
-  throw new Error('Unexpected assignment request');
-}
+const caseUrl = `${ORIGIN}/api/v1/exceptions/${CASE_ID}`;
+const readOptions = { ...options, match: /\/api\/v1\/exceptions(?:[/?]|$)/ };
 
 test.beforeEach(async ({ page }) => {
-  await page.route(workbox, (route) => route.fulfill(list([item(1, { id: CASE_ID })])));
+  await page.route(caseUrl, (route) => route.fulfill(detail(item(1, { id: CASE_ID }), 2)));
 });
 
-test('a 404 read shows the missing case and hides the assignment form', async ({ page }) => {
-  allow(page, 404);
-  await page.route(workbox, (route) => route.fulfill(failure(404, 'RESOURCE_NOT_FOUND')));
-  await serve(page, unexpectedAction, options);
-  await expect(page.getByTestId('state-record-not-found')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Xác nhận phân công' })).toHaveCount(0);
-  await expect(page.locator('body')).not.toContainText(SECRET);
-});
+for (const [status, code] of [
+  [400, 'VALIDATION_ERROR'],
+  [404, 'RESOURCE_NOT_FOUND'],
+] as const) {
+  test(`a ${status} read shows the missing case and hides the assignment form`, async ({
+    page,
+  }) => {
+    allow(page, status);
+    const seen = await serve(page, () => failure(status, code), readOptions);
+    const missing = page.getByTestId('state-record-not-found');
+    await expect(missing).toBeVisible();
+    await expect(missing.getByRole('link')).toHaveAttribute('href', '/exceptions');
+    await expect(page.getByRole('button', { name: 'Xác nhận phân công' })).toHaveCount(0);
+    await expect(page.locator('body')).not.toContainText(SECRET);
+    expect(seen.map(String)).toEqual([caseUrl]);
+  });
+}
 
 test('a forbidden read hides the assignment form', async ({ page }) => {
   allow(page, 403);
-  await page.route(workbox, (route) => route.fulfill(failure(403, 'FORBIDDEN')));
-  await serve(page, unexpectedAction, options);
+  const seen = await serve(page, () => failure(403, 'FORBIDDEN'), readOptions);
   await expect(page.getByTestId('state-forbidden')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Xác nhận phân công' })).toHaveCount(0);
   await expect(page.locator('body')).not.toContainText(SECRET);
+  expect(seen.map(String)).toEqual([caseUrl]);
 });
 
-test('a case absent from the visible workbox shows the missing state', async ({ page }) => {
-  const statuses: (string | null)[] = [];
-  await page.route(workbox, (route) => {
-    const status = new URL(route.request().url()).searchParams.get('status');
-    statuses.push(status);
-    return route.fulfill(list(status ? [] : [item(1)]));
-  });
-  await serve(page, unexpectedAction, options);
-  const missing = page.getByTestId('state-record-not-found');
-  await expect(missing.getByRole('link')).toHaveAttribute('href', '/exceptions');
+test('401 on the case read opens login recovery with the support code', async ({ page }) => {
+  allow(page, 401);
+  const seen = await serve(page, () => failure(401, 'SESSION_INVALID'), readOptions);
+  await expect(page.getByTestId('signed-out')).toBeVisible();
+  await expect(page.getByText('corr-401')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Xác nhận phân công' })).toHaveCount(0);
-  expect(statuses).toEqual([null, 'RESCUED', 'RETURNED', 'UNRESOLVED']);
+  expect(seen.map(String)).toEqual([caseUrl]);
 });
 
 test('assigns exception case, recovers from 409 VERSION_CONFLICT using current_version, and passes a11y', async ({
@@ -71,9 +73,12 @@ test('assigns exception case, recovers from 409 VERSION_CONFLICT using current_v
 }) => {
   const bodies: { assignee_user_id: string; version: number }[] = [];
 
-  await serve(
+  const seen = await serve(
     page,
     (url, route) => {
+      if (route.request().method() === 'GET' && url.href === caseUrl) {
+        return detail(item(1, { id: CASE_ID }), 2);
+      }
       if (
         route.request().method() === 'POST' &&
         url.pathname === exceptionAssignmentPath(CASE_ID)
@@ -83,7 +88,7 @@ test('assigns exception case, recovers from 409 VERSION_CONFLICT using current_v
           version: number;
         };
         bodies.push(body);
-        if (body.version === 1) {
+        if (body.version === 2) {
           return {
             status: 409,
             json: {
@@ -113,7 +118,7 @@ test('assigns exception case, recovers from 409 VERSION_CONFLICT using current_v
       }
       return failure(404, 'RESOURCE_NOT_FOUND');
     },
-    options
+    readOptions
   );
 
   allow(page, 409);
@@ -124,6 +129,7 @@ test('assigns exception case, recovers from 409 VERSION_CONFLICT using current_v
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 
   await page.getByLabel(/Mã nhân sự phụ trách/).fill(USER_A);
+  expect(seen.map(String)).toEqual([caseUrl]);
   await page.getByRole('button', { name: 'Xác nhận phân công' }).click();
 
   const warn = page.getByTestId('exception-assign-feedback-warn');
@@ -137,7 +143,7 @@ test('assigns exception case, recovers from 409 VERSION_CONFLICT using current_v
   await expect(page.getByTestId('exception-assign-feedback-success')).toContainText('v4');
   await expect(page.getByTestId('exception-assign-summary')).toContainText(USER_A);
   expect(bodies).toEqual([
-    { assignee_user_id: USER_A, version: 1 },
+    { assignee_user_id: USER_A, version: 2 },
     { assignee_user_id: USER_A, version: 3 },
   ]);
 });
