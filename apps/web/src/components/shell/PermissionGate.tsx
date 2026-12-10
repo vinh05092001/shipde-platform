@@ -2,6 +2,9 @@
 
 import Link from 'next/link';
 import React, { useContext } from 'react';
+import type { LucideIcon } from 'lucide-react';
+import { PageHeader } from '@/components/ui/PageHeader';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { landingPathForRole } from '@/components/auth/landing';
 import { ForbiddenPanel } from '@/components/notifications/StatePanels';
 import { useOptionalAuth } from '@/context/AuthContext';
@@ -37,11 +40,15 @@ export function useIsPlatformAdmin() {
  */
 export function PermissionGate({
   title,
+  headerIcon,
+  description,
   permission,
   message,
   children,
 }: {
   title: string;
+  headerIcon?: LucideIcon;
+  description?: string;
   permission?: string | readonly string[];
   message?: string;
   children: React.ReactNode;
@@ -58,11 +65,24 @@ export function PermissionGate({
     permissions !== null &&
     grantsKnown &&
     !required.some((code) => permissions.includes(code));
-  if (!platformAdmin && !pending && !missing) return <>{children}</>;
+  const allowed = !platformAdmin && !pending && !missing;
+  if (allowed && !headerIcon) return <>{children}</>;
   return (
-    <main className="mx-auto max-w-3xl space-y-4 px-4 py-8 sm:px-6">
-      <h1 className="text-2xl font-bold">{title}</h1>
-      {platformAdmin ? (
+    <main
+      className={
+        headerIcon
+          ? 'console-page console-stack px-4 sm:px-6'
+          : 'mx-auto max-w-3xl space-y-4 px-4 py-8 sm:px-6'
+      }
+    >
+      {headerIcon ? (
+        <PageHeader icon={headerIcon} title={title} description={description} />
+      ) : (
+        <h1 className="text-2xl font-bold">{title}</h1>
+      )}
+      {allowed ? (
+        children
+      ) : platformAdmin ? (
         <section
           role="status"
           data-testid="state-not-applicable"
@@ -81,6 +101,24 @@ export function PermissionGate({
         >
           <p>{GRANTS_PENDING}</p>
         </section>
+      ) : headerIcon ? (
+        <EmptyState
+          kind="forbidden"
+          testId="state-forbidden"
+          description={message}
+          action={
+            <div className="flex flex-wrap justify-center gap-2">
+              <Link href={home} className="btn-secondary">
+                Về trang đầu
+              </Link>
+              {refreshGrants && (
+                <button type="button" className="btn-secondary" onClick={refreshGrants}>
+                  Kiểm tra lại quyền
+                </button>
+              )}
+            </div>
+          }
+        />
       ) : (
         <ForbiddenPanel
           message={message ?? 'Tài khoản chưa được cấp quyền dùng màn hình này.'}
