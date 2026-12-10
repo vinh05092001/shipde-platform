@@ -2,6 +2,10 @@
 
 import React, { useId, useState } from 'react';
 import type { RateVersion } from '@shipde/contracts';
+import { CalendarDays, Check, Map, Send, X } from 'lucide-react';
+import { SectionCard } from '@/components/ui/SectionCard';
+import { StatCard } from '@/components/ui/StatCard';
+import { StatusBadge, type StatusTone } from '@/components/ui/StatusBadge';
 import { STATUS_BADGE, formatDate, formatTimestamp } from '@/features/claim-policies/labels';
 import { reasonProblem, type ReviewAccess } from '@/features/settlement-policies/review-rules';
 import type { ReviewAction } from './rate-versions-api';
@@ -13,6 +17,14 @@ const NO_REVIEWER: Record<RateVersion['status'], string> = {
   APPROVED: 'Chưa có.',
   REJECTED: 'Chưa có.',
 };
+
+const POLICY_TONE: Record<RateVersion['status'], StatusTone> = {
+  DRAFT: 'neutral',
+  PENDING_REVIEW: 'warn',
+  APPROVED: 'ok',
+  REJECTED: 'risk',
+};
+
 
 /** One stored rate version: header, source, review trail and its review actions (D10-D11). */
 export function RateVersionDetail({
@@ -50,31 +62,36 @@ export function RateVersionDetail({
   };
 
   return (
-    <section data-testid={`rate-version-${version.id}`} className="modern-card space-y-4 p-6">
+    <SectionCard testId={`rate-version-${version.id}`} flush>
+      <div className="min-w-0 space-y-4 p-4 sm:p-6">
       <header className="flex flex-wrap items-center gap-3">
-        <h2 className="text-lg font-semibold">
-          <code className="font-mono">{version.service_code}</code> · phiên bản {version.version}
+         <h2 className="min-w-0 text-lg font-semibold">
+           <code className="font-mono text-(--text-secondary)">{version.service_code}</code> · phiên bản {version.version}
         </h2>
-        <span className={status.className}>{status.label}</span>
+         <StatusBadge tone={POLICY_TONE[version.status]} label={status.label} />
       </header>
+       <div className="grid gap-3 sm:grid-cols-2">
+         <StatCard label="Số vùng giá" value={version.zones.length} tone={version.zones.length ? 'info' : 'neutral'} icon={Map} />
+         <div className="min-w-0">
+           <p className="console-label flex items-center gap-2 text-(--text-secondary)">
+             <CalendarDays size={16} aria-hidden="true" /> Hiệu lực
+           </p>
+           <p className="mt-2 tabular-nums">{range}</p>
+         </div>
+       </div>
       <dl className="grid gap-3 text-sm sm:grid-cols-2">
         <div>
           <dt className="font-semibold">Tài khoản hãng</dt>
           <dd>
-            <code className="font-mono break-all">{version.carrier_account_id}</code>
+             <details className="text-meta text-(--text-secondary)">
+               <summary className="cursor-pointer">Chi tiết kỹ thuật tài khoản hãng</summary>
+               <code className="font-mono break-all">{version.carrier_account_id}</code>
+             </details>
           </dd>
-        </div>
-        <div>
-          <dt className="font-semibold">Hiệu lực</dt>
-          <dd className="tabular-nums">{range}</dd>
         </div>
         <div className="sm:col-span-2">
           <dt className="font-semibold">Nguồn hợp đồng / điều khoản</dt>
           <dd className="break-words whitespace-pre-wrap">{version.source_reference}</dd>
-        </div>
-        <div>
-          <dt className="font-semibold">Số vùng giá</dt>
-          <dd className="tabular-nums">{version.zones.length}</dd>
         </div>
         <div>
           <dt className="font-semibold">Người soạn</dt>
@@ -107,6 +124,7 @@ export function RateVersionDetail({
             disabled={busy}
             onClick={() => void onReview('submit', null)}
           >
+             <Send size={16} aria-hidden="true" />
             Gửi duyệt
           </button>
         )}
@@ -114,10 +132,11 @@ export function RateVersionDetail({
           <>
             <button
               type="button"
-              className="btn-primary"
+               className={rejecting ? 'btn-secondary' : 'btn-primary'}
               disabled={busy}
               onClick={() => void onReview('approve', null)}
             >
+               <Check size={16} aria-hidden="true" />
               Duyệt
             </button>
             <button
@@ -127,6 +146,7 @@ export function RateVersionDetail({
               aria-expanded={rejecting}
               onClick={() => setRejecting((value) => !value)}
             >
+               <X size={16} aria-hidden="true" />
               Từ chối
             </button>
           </>
@@ -153,6 +173,7 @@ export function RateVersionDetail({
             />
           </div>
           <button type="submit" className="btn-primary" disabled={busy}>
+             <X size={16} aria-hidden="true" />
             Xác nhận từ chối
           </button>
           {problem && (
@@ -162,14 +183,18 @@ export function RateVersionDetail({
           )}
         </form>
       )}
-    </section>
+       </div>
+    </SectionCard>
   );
 }
 
 function Actor({ id, at }: { id: string; at: string | null }) {
   return (
     <dd>
-      <code className="font-mono break-all">{id}</code>
+       <details className="text-meta text-(--text-secondary)">
+         <summary className="cursor-pointer">Chi tiết kỹ thuật</summary>
+         <code className="font-mono break-all">{id}</code>
+       </details>
       {at && <span className="block text-(--text-secondary)">{formatTimestamp(at)}</span>}
     </dd>
   );

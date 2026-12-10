@@ -204,3 +204,7 @@ From `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/rate-version
 ## Form error verification
 
 On `/reconciliation/rates/versions`, opening a version with an empty or malformed id keeps the error in a `role="alert"` message, marks the id field `aria-invalid="true"` with `aria-describedby` pointing at that message, and moves keyboard focus to the field. Editing the field clears the mark. No request is sent for a rejected id. The AC-RATE-03-07 interactions test asserts the mark and focus; typecheck, targeted lint and format passed locally, Playwright runs in hosted CI.
+
+- The version workspace uses an icon header, shared lookup bar, white cards, a zone count and status pills.
+- Keep the direct ID lookup, review actions and grants unchanged; show identifiers and lookup references under technical disclosures.
+- Expand the interaction checks for hidden and revealed technical references without changing the API assertions.

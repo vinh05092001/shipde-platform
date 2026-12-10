@@ -1,12 +1,9 @@
 'use client';
 
 import React from 'react';
-import {
-  CorrelationId,
-  ErrorPanel,
-  ForbiddenPanel,
-  LoadingPanel,
-} from '@/components/notifications/StatePanels';
+import Link from 'next/link';
+import { CorrelationId, LoadingPanel } from '@/components/notifications/StatePanels';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { useAuth } from '@/context/AuthContext';
 import type { SessionOwner } from '@/features/claim-policies/session-request';
 import { RateVersionDetail } from './RateVersionDetail';
@@ -31,11 +28,19 @@ export function RateVersionView({
 
   if (error?.kind === 'forbidden')
     return (
-      <ForbiddenPanel
-        message={error.message}
-        correlationId={error.correlationId}
-        links={[{ href: '/', label: 'Về bảng điều khiển' }]}
-      />
+      <EmptyState
+        kind="forbidden"
+        testId="state-forbidden"
+        title="Bạn không có quyền xem nội dung này (403)"
+        description={error.message}
+        action={
+          <Link href="/" className="btn-secondary">
+            Về bảng điều khiển
+          </Link>
+        }
+      >
+        <CorrelationId disclosure value={error.correlationId} />
+      </EmptyState>
     );
 
   let body: React.ReactNode;
@@ -49,19 +54,36 @@ export function RateVersionView({
       >
         <h2 className="font-semibold">Phiên này đã được thay bằng một lần đăng nhập khác</h2>
         <p className="text-sm text-(--text-secondary)">Tải lại trang để tiếp tục.</p>
-        <CorrelationId value={error.correlationId} />
+         <CorrelationId disclosure value={error.correlationId} />
       </section>
     );
   else if (error?.kind === 'missing')
     body = (
-      <section data-testid="state-not-found" className="modern-card space-y-3 p-6">
-        <h2 className="font-semibold">Không tìm thấy phiên bản biểu giá</h2>
-        <p className="text-sm text-(--text-secondary)">{error.message}</p>
-        <CorrelationId value={error.correlationId} />
-      </section>
+       <EmptyState
+         testId="state-not-found"
+         kind="filtered"
+         title="Không tìm thấy phiên bản biểu giá"
+         description={error.message}
+       >
+         <CorrelationId disclosure value={error.correlationId} />
+       </EmptyState>
     );
   else if (error)
-    body = <ErrorPanel title="Không tải được phiên bản biểu giá" error={error} onRetry={retry} />;
+    body = (
+      <EmptyState
+        kind="error"
+        testId="state-error"
+        title="Không tải được phiên bản biểu giá"
+        description={error.message}
+        action={
+          <button type="button" className="btn-secondary" onClick={retry}>
+            Thử lại
+          </button>
+        }
+      >
+        <CorrelationId disclosure value={error.correlationId} />
+      </EmptyState>
+    );
   else if (version)
     body = (
       <RateVersionDetail
@@ -82,7 +104,7 @@ export function RateVersionView({
           className="modern-card space-y-1 p-4 text-sm"
         >
           <p>{outcome.message}</p>
-          <CorrelationId value={outcome.correlationId} />
+           <CorrelationId disclosure value={outcome.correlationId} />
         </section>
       )}
       {busy && (
