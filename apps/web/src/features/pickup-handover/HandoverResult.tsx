@@ -30,7 +30,10 @@ export function HandoverResult({ handover, id }: { handover: PickupHandover; id:
     ['Không giao', handover.missing_count, 'warn'],
   ];
   return (
-    <div className="console-stack min-w-0" data-testid={`handover-${handover.status.toLowerCase()}`}>
+    <div
+      className="console-stack min-w-0"
+      data-testid={`handover-${handover.status.toLowerCase()}`}
+    >
       <SectionCard title="Kết quả bàn giao" icon={ClipboardCheck}>
         <div role="status" className="space-y-2 text-sm">
           <StatusBadge label={title} tone={tone} />
