@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { readdirSync } from 'node:fs';
+import { sep } from 'node:path';
 import { describe, it } from 'node:test';
 import {
   deriveBreadcrumbs,
@@ -28,6 +30,59 @@ const ALL_PERMS = [
   'support:request_create',
   'audit:view',
 ] as const;
+
+it('names every app page in the breadcrumb, including direct visits with an empty menu', () => {
+  const files = readdirSync(new URL('../app/', import.meta.url), {
+    recursive: true,
+    encoding: 'utf8',
+  });
+  const routes = files
+    .map((file) => file.split(sep))
+    .filter((parts) => parts.at(-1) === 'page.tsx')
+    .map(
+      (parts) =>
+        '/' +
+        parts
+          .slice(0, -1)
+          .filter((part) => !part.startsWith('('))
+          .join('/')
+    );
+  assert.ok(routes.includes('/settings/carriers'));
+
+  for (const route of routes) {
+    const path = route.replace(/\[[^/]+\]/g, 'record-123');
+    const crumbs = deriveBreadcrumbs(path, '', []);
+    assert.deepEqual(crumbs[0], { label: 'Ship Dễ', href: '/' }, route);
+    assert.ok(crumbs.length >= 2, route);
+    for (const { label, href } of crumbs.slice(1)) {
+      assert.ok(label.trim(), route);
+      assert.ok(!['Trang hiện tại', 'Không tìm thấy trang'].includes(label), route);
+      assert.ok(!label.includes('record-123'), route);
+      assert.equal(href, undefined, route);
+    }
+    if (path === route) assert.notEqual(crumbs.at(-1)?.label, 'Chi tiết', route);
+  }
+});
+
+it('uses the carrier menu label on the canonical settings page', () => {
+  assert.deepEqual(deriveBreadcrumbs('/settings/carriers', '', []), [
+    { label: 'Ship Dễ', href: '/' },
+    { label: 'Cấu hình' },
+    { label: 'Tài khoản hãng' },
+  ]);
+});
+
+it('names a legacy view from its destination and a shipment action from its page', () => {
+  const labels = (path: string, query = '') =>
+    deriveBreadcrumbs(path, query, []).map((c) => c.label);
+  assert.deepEqual(labels('/', 'view=shipments&period=7d'), ['Ship Dễ', 'Đơn hàng', 'Vận đơn']);
+  assert.deepEqual(labels('/shipments/record-123/carrier-switch'), [
+    'Ship Dễ',
+    'Đơn hàng',
+    'Vận đơn',
+    'Đổi hãng vận chuyển',
+  ]);
+});
 
 describe('AppShell navigation targets (FEAT-DASH-01 Slice B2)', () => {
   it('exposes unique ids and hrefs across all permitted targets', () => {
@@ -76,7 +131,13 @@ describe('AppShell navigation targets (FEAT-DASH-01 Slice B2)', () => {
     const nestedCrumbs = deriveBreadcrumbs('/reconciliation/rates/documents/doc-1', '', permitted);
     assert.deepEqual(
       nestedCrumbs.map((c) => c.label),
-      ['Ship Dễ', 'Đối soát', 'Bảng giá & chính sách', 'Chi tiết']
+      [
+        'Ship Dễ',
+        'Đối soát',
+        'Bảng giá & chính sách',
+        'Tài liệu hợp đồng cước vận chuyển',
+        'Chi tiết',
+      ]
     );
 
     const periodsCrumbs = deriveBreadcrumbs('/reconciliation/settlement-periods', '', permitted);
@@ -151,7 +212,7 @@ describe('QA 09/12 navigation fixes', () => {
       'Ship Dễ',
       'Vận hành giao hàng',
       'Yêu cầu lấy hàng',
-      'Chi tiết',
+      'Tạo yêu cầu lấy hàng',
     ]);
     assert.deepEqual(labels('/pickups/p-1/handover').at(-2), 'Yêu cầu lấy hàng');
     assert.deepEqual(labels('/returns/scan'), ['Ship Dễ', 'Vận hành giao hàng', 'Quét hàng hoàn']);
