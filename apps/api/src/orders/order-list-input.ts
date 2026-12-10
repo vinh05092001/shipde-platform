@@ -39,7 +39,7 @@ function codePoints(value: string) {
  * A real calendar date in YYYY-MM-DD, years 0001-9999; `2026-02-30` fails the round trip. The year
  * is set with setUTCFullYear because Date.UTC maps years 0-99 to 1900-1999.
  */
-function dayStart(value: string): number | null {
+export function dayStart(value: string): number | null {
   const match = DATE.exec(value);
   if (!match) return null;
   const [year, month, day] = match.slice(1).map(Number);
