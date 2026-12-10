@@ -317,7 +317,7 @@ export function ShopProfileForm({
   const sectionStatus = lifecycle ? (
     <LifecycleBadge state={lifecycle} />
   ) : profile?.status ? (
-    <span className="break-all font-mono text-meta text-(--text-muted)">{profile.status}</span>
+    <span className="text-meta text-(--text-muted)">Chưa rõ trạng thái</span>
   ) : null;
 
   function textField(field: TextField) {

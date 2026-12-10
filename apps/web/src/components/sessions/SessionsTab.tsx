@@ -233,7 +233,7 @@ export async function executeFetchSessions(options: {
     if (!res.ok) {
       const errJson = await res.json().catch(() => null);
       if (errJson?.error?.code === 'VALIDATION_ERROR') {
-        options.setValidationMessage(errJson.error.message || 'Lỗi kiểm tra dữ liệu');
+        options.setValidationMessage('Thông tin lọc phiên không hợp lệ. Hãy kiểm tra và thử lại.');
         options.setFetchState('validation');
         return { executed: true, success: false, error: 'VALIDATION_ERROR' };
       }
@@ -306,8 +306,7 @@ export async function executeRevokeSession(options: {
 
     if (res.status === 403) {
       const errJson = await res.json().catch(() => null);
-      const errMsg =
-        errJson?.error?.message || 'Không có quyền thu hồi phiên làm việc này (403 FORBIDDEN).';
+      const errMsg = errJson?.error?.message || 'Bạn không có quyền thu hồi phiên làm việc này.';
       options.setActionError(errMsg);
       options.onToast?.('Không có quyền thu hồi phiên làm việc');
       return { executed: true, success: false, message: errMsg };
@@ -411,8 +410,7 @@ export async function executeRevokeAll(options: {
 
     if (res.status === 403) {
       const errJson = await res.json().catch(() => null);
-      const errMsg =
-        errJson?.error?.message || 'Không có quyền thực hiện thao tác này (403 FORBIDDEN).';
+      const errMsg = errJson?.error?.message || 'Bạn không có quyền thực hiện thao tác này.';
       options.setActionError(errMsg);
       options.onToast?.('Không có quyền thu hồi tất cả phiên');
       return { executed: true, success: false, message: errMsg };
@@ -1023,7 +1021,9 @@ export function SessionsTab({
                           </span>
                         </div>
                         <span className="font-semibold text-slate-500">
-                          {statusLabels[s.status] ?? s.status}
+                          {Object.hasOwn(statusLabels, s.status)
+                            ? statusLabels[s.status]
+                            : 'Chưa rõ trạng thái'}
                         </span>
                       </div>
                     ))}

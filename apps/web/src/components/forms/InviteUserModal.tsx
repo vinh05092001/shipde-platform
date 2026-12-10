@@ -379,8 +379,8 @@ export const InviteUserModal: React.FC<Props> = ({
             </p>
             {!isOwner && (
               <p className="text-[11px] text-slate-500 mt-1 italic">
-                * Theo hạn mức phân quyền (BR-INV-01), bạn chỉ có thể mời thành viên với vai trò và
-                phạm vi không vượt quá tài khoản của mình.
+                Theo hạn mức phân quyền, bạn chỉ có thể mời thành viên với vai trò và phạm vi không
+                vượt quá tài khoản của mình.
               </p>
             )}
           </div>

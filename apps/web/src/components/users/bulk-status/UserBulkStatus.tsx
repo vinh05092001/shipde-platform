@@ -177,7 +177,9 @@ function ResultView({
   const result = bulk.result!;
   const ok = result.items.length - result.failedIds.length;
   const failed = result.failedIds.length;
-  const failedTargets = result.failedIds.map((id) => names.get(id) ?? { id, name: id });
+  const failedTargets = result.failedIds.map(
+    (id) => names.get(id) ?? { id, name: 'Người dùng chưa có tên' }
+  );
   return (
     <div className="space-y-3 p-4 text-sm" data-testid="bulk-result">
       <p role={failed ? 'alert' : 'status'} className={failed ? warn : note}>
@@ -191,17 +193,21 @@ function ResultView({
           <li key={item.id} className="space-y-1 py-2" data-testid={`bulk-item-${item.id}`}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="break-words font-semibold">
-                {names.get(item.id)?.name ?? item.id}
+                {names.get(item.id)?.name ?? 'Người dùng chưa có tên'}
               </span>
               <span className={item.ok ? 'badge-ok' : 'badge-danger'}>
                 {item.ok ? 'Thành công' : 'Lỗi'}
               </span>
             </div>
             {item.code && (
-              <p className="text-(--text-secondary)">
-                {itemText(item.code)}{' '}
-                {isDisplayableCode(item.code) && <code className="font-mono">{item.code}</code>}
-              </p>
+              <>
+                <p className="text-(--text-secondary)">{itemText(item.code)}</p>
+                {isDisplayableCode(item.code) && (
+                  <p className="text-meta text-(--text-muted)">
+                    Mã lỗi: <code className="font-mono">{item.code}</code>
+                  </p>
+                )}
+              </>
             )}
           </li>
         ))}

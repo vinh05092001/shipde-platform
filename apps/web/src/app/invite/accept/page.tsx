@@ -136,6 +136,10 @@ interface InvitationDetails {
   warehouse_scopes?: string[];
 }
 
+function scopeSummary(scopes: readonly string[], singular: string): string {
+  return scopes.includes('*') ? `Tất cả ${singular}` : `${new Set(scopes).size} ${singular}`;
+}
+
 function AcceptInvitationContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -290,8 +294,10 @@ function AcceptInvitationContent() {
         return 'Kho hàng';
       case 'ACCOUNTANT':
         return 'Kế toán';
+      case 'PLATFORM_ADMIN':
+        return 'Quản trị nền tảng';
       default:
-        return r;
+        return 'Vai trò chưa xác định';
     }
   };
 
@@ -385,17 +391,19 @@ function AcceptInvitationContent() {
 
                 {(invitation.store_scopes && invitation.store_scopes.length > 0) ||
                 (invitation.warehouse_scopes && invitation.warehouse_scopes.length > 0) ? (
-                  <div className="pt-2 border-t border-blue-200/50 text-[11px] space-y-1">
+                  <div className="pt-2 border-t border-(--border-subtle) text-xs space-y-1">
                     {invitation.store_scopes && invitation.store_scopes.length > 0 && (
                       <div className="flex items-center gap-1 text-slate-600">
                         <Store className="w-3 h-3 text-slate-400" />
-                        <span>Chi nhánh: {invitation.store_scopes.join(', ')}</span>
+                        <span>Chi nhánh: {scopeSummary(invitation.store_scopes, 'chi nhánh')}</span>
                       </div>
                     )}
                     {invitation.warehouse_scopes && invitation.warehouse_scopes.length > 0 && (
                       <div className="flex items-center gap-1 text-slate-600">
                         <Warehouse className="w-3 h-3 text-slate-400" />
-                        <span>Kho hàng: {invitation.warehouse_scopes.join(', ')}</span>
+                        <span>
+                          Kho hàng: {scopeSummary(invitation.warehouse_scopes, 'kho hàng')}
+                        </span>
                       </div>
                     )}
                   </div>

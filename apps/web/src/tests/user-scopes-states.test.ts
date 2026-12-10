@@ -189,19 +189,24 @@ async function runTest() {
     'Ready state table must have column headers for Branch, Warehouse, and Carrier Account scopes'
   );
   assert.ok(
-    readyHtml.includes('Toàn Hệ Thống (*)') &&
-      readyHtml.includes('Tất Cả Kho (*)') &&
-      readyHtml.includes('Tất Cả TK Vận Chuyển (*)'),
+    readyHtml.includes('Tất cả chi nhánh') &&
+      readyHtml.includes('Tất cả kho') &&
+      readyHtml.includes('Tất cả tài khoản vận chuyển'),
     'Ready state table must render wildcard indicators for Owner'
   );
   assert.ok(
-    readyHtml.includes('store_01') &&
-      readyHtml.includes('wh_01') &&
-      readyHtml.includes('c0000000-0000-0000-0000-000000000001'),
-    'Ready state table must render specific scope tags for restricted user'
+    readyHtml.includes('>1 chi nhánh<') &&
+      readyHtml.includes('>1 kho<') &&
+      readyHtml.includes('>1 tài khoản vận chuyển<'),
+    'Restricted user must render one assigned scope of each kind'
+  );
+  assert.doesNotMatch(
+    readyHtml,
+    />(?:store_01|wh_01|c0000000-0000-0000-0000-000000000001)</,
+    'Internal scope identifiers must not appear as visible labels'
   );
   assert.ok(
-    readyHtml.includes('không gán phạm vi'),
+    readyHtml.includes('Không gán phạm vi'),
     'Ready state table must render "không gán phạm vi" for empty scope arrays'
   );
   assert.ok(

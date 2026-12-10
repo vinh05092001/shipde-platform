@@ -6,6 +6,17 @@ import { AlertOctagon, AlertTriangle, CheckCircle2, Info } from 'lucide-react';
 import type { NotificationItemDto } from '@shipde/contracts';
 import { internalPath } from './internal-link';
 
+const SOURCE_LABELS: Record<string, string> = {
+  user: 'người dùng',
+  invitation: 'lời mời',
+  shipment: 'vận đơn',
+  order: 'đơn hàng',
+  branch: 'chi nhánh',
+  warehouse: 'kho hàng',
+  claim: 'hồ sơ khiếu nại',
+  reconciliation: 'bản đối soát',
+};
+
 export const SEVERITY: Record<
   NotificationItemDto['severity'],
   { label: string; badge: string; Icon: typeof Info }
@@ -55,6 +66,8 @@ export function NotificationRow({
   onMarkRead: (id: string) => void;
 }) {
   const path = internalPath(item.link_path);
+  const source = item.source_type.toLowerCase();
+  const sourceLabel = Object.hasOwn(SOURCE_LABELS, source) ? SOURCE_LABELS[source] : 'hồ sơ nguồn';
   const unread = item.read_at === null;
   const titleId = `notice-${item.id}`;
   return (
@@ -94,13 +107,11 @@ export function NotificationRow({
               className="btn-secondary max-w-full"
               aria-describedby={titleId}
             >
-              <span className="break-all">
-                Mở nguồn: {item.source_type} {item.source_id}
-              </span>
+              <span className="break-all">Mở {sourceLabel}</span>
             </Link>
           ) : (
             <span className="text-sm break-all text-(--text-secondary)">
-              Nguồn: {item.source_type} {item.source_id} (không có liên kết hợp lệ)
+              Nguồn: {sourceLabel} (không có liên kết hợp lệ)
             </span>
           )}
           {unread && (

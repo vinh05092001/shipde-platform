@@ -29,7 +29,11 @@ export function DeliveryRow({
     <li data-testid="delivery" data-delivery-id={item.id} className="modern-card space-y-3 p-4">
       <div className="flex flex-wrap items-center gap-2">
         <SeverityBadge severity={item.severity} />
-        <span className="badge-warn">{STATE_LABELS[item.state] ?? item.state}</span>
+        <span className="badge-warn">
+          {Object.hasOwn(STATE_LABELS, item.state)
+            ? STATE_LABELS[item.state]
+            : 'Chưa rõ trạng thái'}
+        </span>
       </div>
       <h2 id={titleId} className="font-semibold break-words">
         {item.title}
@@ -38,7 +42,13 @@ export function DeliveryRow({
         {details.map(([label, value]) => (
           <div key={label}>
             <dt className="text-(--text-secondary)">{label}</dt>
-            <dd className="break-all">{value}</dd>
+            <dd
+              className={
+                label.startsWith('Mã ') ? 'break-all text-meta text-(--text-muted)' : 'break-all'
+              }
+            >
+              {value}
+            </dd>
           </div>
         ))}
       </dl>

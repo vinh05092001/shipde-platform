@@ -431,7 +431,7 @@ export function OnboardingFlow({
             className="w-5 h-5 text-(--status-warn-text) shrink-0 mt-0.5"
             aria-hidden="true"
           />
-          <span title="Cần quyền iam:shop_config để chỉnh sửa">Chỉ xem tiến độ</span>
+          <span title="Bạn cần quyền cấu hình cửa hàng để chỉnh sửa">Chỉ xem tiến độ</span>
         </div>
       )}
 

@@ -97,6 +97,9 @@ for (const viewport of VIEWPORTS) {
       expect(response?.ok(), `GET /invite/accept returned ${response?.status()}`).toBeTruthy();
 
       await expect(page.getByText('Tối thiểu 8 ký tự', { exact: false })).toBeVisible();
+      await expect(page.getByText('Chi nhánh: 1 chi nhánh', { exact: true })).toBeVisible();
+      await expect(page.getByText('Kho hàng: 1 kho hàng', { exact: true })).toBeVisible();
+      await expect(page.getByText(/store-01|wh-north/)).toHaveCount(0);
       // Preserve AC-USR-01-18 / BR-INV-02: strip hash token from URL and send only in POST body.
       await expect(page).toHaveURL(/\/invite\/accept$/);
       expect(verifyRequests).toHaveLength(1);

@@ -206,7 +206,7 @@ test.describe('AC-COM-09-06: read state', () => {
   test('mark read and read-all follow the server, and links never mark read', async ({ page }) => {
     await signIn(page);
     const items = [
-      notice(1, { link_path: '/orders/fixture-1' }),
+      notice(1, { source_type: 'order', link_path: '/orders/fixture-1' }),
       notice(2, { link_path: '/\\evil.example' }),
       notice(3),
     ];
@@ -229,6 +229,12 @@ test.describe('AC-COM-09-06: read state', () => {
     const unread = page.getByTestId('unread-count');
     const first = page.getByTestId('notice').first();
     await expect(unread).toHaveText('3 thông báo chưa đọc');
+    await expect(first.getByRole('link', { name: 'Mở đơn hàng' })).toHaveAttribute(
+      'href',
+      '/orders/fixture-1'
+    );
+    await expect(first).not.toContainText(items[0].source_id);
+    await expect(page.getByTestId('notice').nth(1)).not.toContainText(items[1].source_id);
     await expect(page.getByTestId('notice').nth(1)).toContainText('không có liên kết hợp lệ');
     await expect(page.getByTestId('notice').nth(1).getByRole('link')).toHaveCount(0);
 
