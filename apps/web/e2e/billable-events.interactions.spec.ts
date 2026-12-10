@@ -75,6 +75,7 @@ test('records billable events body-free, shows idempotent replay on repeat, and 
       exact: true,
     })
   ).toBeVisible();
+  await expect(page.getByText(/recorded: 0/)).toHaveCount(0);
 });
 
 test('shows safe 409 DRAFT conflict and 403 panel without echoing raw server text', async ({
@@ -86,6 +87,7 @@ test('shows safe 409 DRAFT conflict and 403 panel without echoing raw server tex
   await page.getByLabel(/Mã bảng kê hãng vận chuyển/).fill(STATEMENT_ID);
   await page.getByRole('button', { name: 'Ghi nhận sự kiện tính phí' }).click();
   await expect(page.getByText(/Bảng kê vẫn là bản nháp/)).toBeVisible();
+  await expect(page.getByText(/trạng thái DRAFT/)).toHaveCount(0);
   await expect(page.getByText(SECRET)).toHaveCount(0);
 });
 

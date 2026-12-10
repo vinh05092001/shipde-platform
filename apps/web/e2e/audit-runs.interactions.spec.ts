@@ -159,6 +159,7 @@ test('creates run #1, creates linked rerun #2 with fresh key, walks back to immu
   await expect(page.getByText('Tạo mới (201)')).toBeVisible();
   await expect(page.getByText(/28\.000\s*[₫đ]/).first()).toBeVisible();
   await expect(page.getByText(/chưa phải căn cứ đối soát chính thức/)).toBeVisible();
+  await expect(page.getByText(/BR-RATE-02/)).toHaveCount(0);
   await expect(page.getByText(RATE_CARD_ID)).toBeVisible();
   await expect(page.getByText('Phiên bản v1')).toBeVisible();
   await expect(page.getByText('2026-01-01')).toBeVisible();

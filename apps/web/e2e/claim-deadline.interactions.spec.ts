@@ -126,6 +126,7 @@ test('shows safe warning with policy link on 422 RULE_NOT_APPROVED without leaki
   await page.getByRole('button', { name: 'Tính hạn khiếu nại' }).click();
   const warn = page.getByTestId('claim-deadline-feedback-warn');
   await expect(warn).toContainText('Chưa có chính sách khiếu nại được phê duyệt');
+  await expect(warn).not.toContainText('APPROVED');
   await expect(warn).toContainText('corr-clm-422');
   await expect(warn.getByRole('link', { name: 'Mở chính sách khiếu nại' })).toHaveAttribute(
     'href',
