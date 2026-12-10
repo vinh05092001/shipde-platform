@@ -36,7 +36,7 @@ const contrast = (a: string, b: string) => {
 };
 
 test('the canvas is a visibly tinted warm grey, distinct from the white card', () => {
-  assert.equal(token('bg-app'), '#f4f2ef');
+  assert.equal(token('bg-app'), '#f3f1ed');
   assert.equal(token('bg-card'), '#fff');
   assert.ok(contrast(token('bg-app'), '#ffffff') > 1.1, 'canvas and card must differ');
   for (const name of ['shadow-card', 'shadow-card-hover', 'border-card', 'section-header-bg']) {
@@ -97,7 +97,7 @@ test('PageHeader keeps the bare title row and adds description, icon and ordered
   assert.match(full, /class="page-header-icon"[^>]*><svg/);
   assert.match(
     full,
-    /<h1[^>]*>Danh sách vận đơn<\/h1><p class="page-header-description">Mới nhất trước.<\/p>/
+    /<h1[^>]*>Danh sách vận đơn<\/h1><p class="page-header-description clamp-2" title="Mới nhất trước.">Mới nhất trước.<\/p>/
   );
   assert.ok(full.indexOf('Xuất') < full.indexOf('Tạo'), 'secondary actions come first');
   assert.equal(full.match(/<h1/g)?.length, 1);

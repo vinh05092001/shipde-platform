@@ -1,4 +1,4 @@
-# FEAT-COM-13 — shadcn/ui primitives on the Ship Dễ tokens
+# FEAT-COM-13 — Console navy theme
 
 ## Control
 
@@ -8,49 +8,56 @@
 | Feature ID | FEAT-COM-13 |
 | Status | READY_FOR_CODEX |
 | Delivery order | 429 |
-| Slice / group | S01 / COM |
-| Assigned author | Claude, assigned by the operator after the owner approved shadcn/ui on 10/12 |
-| Reviewer | Independent cross-family reviewer |
+| Assigned author | Claude, assigned by the shop-owner console coordinator |
 | Difficulty | L2 |
-| Reuse Decision | OSS_PINNED — shadcn/ui component sources copied in (MIT), Radix UI primitives `radix-ui` 1.8.4 (MIT), `cmdk` 1.1.1 (MIT), `react-day-picker` 10.0.2 (MIT), `date-fns` 4.4.0 (MIT), `class-variance-authority` 0.7.1 (Apache-2.0), `clsx` 2.1.1 (MIT), `tailwind-merge` 3.7.3 (MIT) |
-| Risk | LOW — presentation layer only, no API, data or permission change |
-| Branch | feat/1210-shadcn-primitives |
-| Base | main at 7f723108d (FEAT-COM-11 design foundation, #1478); started from the #1478 head 316bc986a |
-| Allowed paths | `apps/web/**`, `bun.lock`, this Work Item, FEAT-COM-13 rows in the delivery register, master feature catalog and traceability matrix |
+| Reuse Decision | IN_REPO |
+| Risk | LOW |
+| Branch | feat/1210-navy-theme |
+| Checkout | 1210-navy-theme |
+| Base | 316bc986a9e467913ce0aa83a11795658cbae345 (FEAT-COM-11 design foundation, #1478) |
+| Allowed paths | `apps/web/**`, `DESIGN.md`, this Work Item, FEAT-COM-13 rows in the delivery register, master feature catalog and traceability matrix |
+| Reviewer | Independent cross-family reviewer |
 
 ## Source requirements
 
-- Owner approval on 10/12 to adopt shadcn/ui as the primitive layer, with quality over speed.
-- Approved mockup `shipde-ops/design-direction/preview.html` (navy sidebar, warm canvas, white cards, one orange primary, teal info, ok/warn/risk tones, pill badges).
-- Design audit `shipde-ops/design-audit/REPORT.md`, sections S5 (one date picker, dd/MM/yyyy, presets), S6 (table: nowrap badges, one row action, clamped text), S7 (one Badge with tone and text), S8 (button hierarchy, no filled orange for selection, filled red only in a confirm dialog) and S9 (five empty-state kinds, lookup codes behind "Chi tiết kỹ thuật").
-- Owner rule on 10/12: "thêm icon vào thay bớt cho chữ" — icon buttons with names and tooltips, badge icons, initials avatars, carrier chips and two-line clamped cells.
+The owner approved the mockup `shipde-ops/design-direction/preview.html` on 10/12 ("làm liền đi") after finding every screen plain white and monotonous. The mockup carries the sign-in panel's navy, teal and orange into the console. A second owner rule on 10/12 ("thêm icon vào thay bớt cho chữ. thấy có ô mà 3 dòng chữ kìa") asks for icons in place of extra words and no three-line cells. DESIGN.md and DESIGN-SYSTEM-UX-RULES still apply: one primary brand colour, WCAG AA and visible focus.
 
 ## Decisions
 
-| ID | Decision |
-|---|---|
-| D1 | `apps/web/components.json` stays the shadcn config (new-york, `@/components/ui`, `@/lib/utils`). `cn` lives in `apps/web/src/lib/utils.ts` (clsx + tailwind-merge). |
-| D2 | The shadcn variables are mapped in `apps/web/src/app/shadcn-theme.css`, imported once from `globals.css` after Tailwind. Every variable points at an existing token (`--background` → `--bg-app`, `--ring` → `--border-focus`, `--selected` → `--surface-brand`, …). The file adds no colour; the token block of `globals.css` is unchanged, so the navy-theme change recolours the primitives too. Motion is keyed on the primitives' `data-slot`/`data-state` with the existing motion tokens (no global animation utilities, so older `animate-in` classes in screens stay inert). |
-| D3 | Primitives live in `apps/web/src/components/ui`: button (with IconButton), badge, card, tabs, table (with TruncateText), select, popover, calendar, dropdown-menu, dialog, sheet, tooltip, command, separator, Skeleton, avatar, carrier-chip and date-range-picker. Existing file names are kept (`sheet.tsx`, `Skeleton.tsx`). |
-| D4 | Button variants render the existing `.btn-primary`, `.btn-secondary` and `.btn-danger` classes plus new `.btn-ghost`, `.btn-link` and `.btn-danger-solid`, so legacy `className="btn-…"` markup and `Button` look the same. Every button style gets one 2px brand focus ring. Secondary buttons get the stronger `--border-strong` edge from the mockup. |
-| D5 | Badge tones render the existing `.badge-*` classes, now pill-shaped (radius 999px, 13px/600) with a soft tone border; a new `.badge-neutral` is warm grey instead of the info hue. StatusBadge keeps its props and accepts a lucide icon or `icon="auto"` (tone icon). |
-| D6 | The legacy `Sheet` keeps `{ open, onOpenChange, title, children, variant }` and its close button name "Đóng {title}", and becomes a Radix dialog: a bottom sheet below 640px, a centred dialog sized to its content above. Controlled dialogs return focus to the element that opened them. Specs that selected `dialog[open]` now select `dialog[open], [role="dialog"]`. While a modal is open Radix hides the page with `aria-hidden`, so two export specs close the dialog before looking for the launcher and the app-shell palette test counts the sidebar links before opening it. The command palette focuses its search field with `autoFocus` and finds its results under `[role="dialog"]`. The mobile navigation drawer uses the new `drawer` variant. |
-| D7 | SectionCard is composed from the Card parts with the same classes, props and heading. EmptyState gains `kind` (first-use, filtered, all-clear, error, forbidden) with Vietnamese default titles and a `details` disclosure "Chi tiết kỹ thuật"; `icon` and `title` become optional. The older OperationalComponents StatusBadge, EmptyState and ConfirmDialog now render the shared Badge, EmptyState and Dialog. |
-| D8 | Tabs: Radix tabs with a `line` (underline, counts) and a `segmented` variant; the selected tab uses the brand tint or underline, never filled orange. `/orders/ingestions` uses Tabs. The two mode switches on bank allocations and manual match keep their markup and keyboard handling and take the segmented style. |
-| D9 | DateRangePicker: a button showing dd/MM/yyyy – dd/MM/yyyy opens a popover with presets Hôm nay / 7 ngày / 30 ngày / Tháng này and a Vietnamese calendar (Monday first, T2…CN, "Tháng 12/2026", Vietnamese screen-reader labels), two months from 768px and one on a phone. It calls `onChange` once per finished choice (second day, preset, or Xóa with null), never on the first click. FilterBar gains a `date-range` field kind (one picker for two keys, one chip, `onRangeChange` with both ends in one call); existing screens keep their `date` fields until their own redesigns switch over. |
-| D10 | AccountMenu (DropdownMenu with initials avatar, role label, personal links and "Đăng xuất") is added in `components/shell/AccountMenu.tsx` but AppShell keeps its current menu. The swap belongs with the navy-theme topbar change so the app-shell specs that open the menu move in the same PR. |
+- D1 Navy sidebar and mobile drawer: background #0e1a2b, hover #16263b, active item #22364f with white semibold text and a 3px #ef6a34 bar on its left edge, item text #c4cfdd, group labels #8495ab at 11px/600 uppercase, an orange logo tile and red count badges. Every colour is a `--sidebar-*` token. Focus rings on navy use brand-400.
+- D2 Palette: canvas #f3f1ed, card border #e4dfd8, teal #0f766e as the secondary hue for information and "đang vận chuyển" (`--status-info-*`), primary stays #c23807. KPI tiles and cards show their tone as a 4px left stripe, and a risk figure is red. Shared table headers are muted semibold on the stripe tone, with no column lines.
+- D3 Font: Be Vietnam Pro (400/500/600/700, latin and vietnamese) replaces Inter, self-hosted through `next/font/google`. JetBrains Mono stays for codes and money, and numbers keep `tabular-nums`.
+- D4 Top bar and header: a white 56px top bar with a muted breadcrumb trail, the current page in ink and a round teal avatar. PageHeader keeps one icon tile, title, one line of description and at most one primary button. When a page passes no icon, the header uses the icon of the page's own navigation destination.
+- D5 Icons instead of words: every sidebar destination already has a required lucide icon, and a unit test now checks it. Shared card lines and plain table cells wrap to two lines at most from 768px, with the full text as a tooltip (`.clamp-2`). The users table shows name and role on one line and the email on the second. Icon-only shell controls carry an `aria-label` and a matching `title`.
+
+## WHERE
+
+`apps/web/src/app/globals.css` (tokens, shell, KPI stripe, tables, `.clamp-2`), `apps/web/src/app/layout.tsx` (fonts), `apps/web/src/components/shell/AppShell.tsx`, `apps/web/src/components/ui/*` and `apps/web/src/components/UserManagementTab.tsx`.
 
 ## Acceptance matrix
 
 | ID | Observable outcome | Verification |
 |---|---|---|
-| AC-COM-13-01 | The shadcn variables resolve to existing tokens and the bridge adds no colour literal. | `src/tests/shadcn-primitives.test.tsx`, style guard |
-| AC-COM-13-02 | Buttons, badges, cards, tabs, dialogs and empty states keep their public props and test ids; existing screens render without edits. | Unit tests, full interaction suite |
-| AC-COM-13-03 | Every primitive is keyboard operable with a visible 2px brand focus ring, and open dialogs, menus and the date popover have zero Axe findings. | `e2e/shadcn-primitives.interactions.spec.ts` |
-| AC-COM-13-04 | DateRangePicker commits once per finished choice, shows dd/MM/yyyy in Vietnamese, offers the four presets and fits a 390px screen with one month. | Unit and interaction tests |
-| AC-COM-13-05 | IconButton, StatusBadge icons, Avatar, CarrierChip and TruncateText let screens replace text with named icons and clamp long cells to two lines with a tooltip. | Unit and interaction tests |
-| AC-COM-13-06 | Dashboard, shipments, settings-users and one dialog look consistent with the mockup at 1440 and 390. | Before/after screenshots |
+| AC-COM-13-01 | The sidebar and the mobile drawer are navy with the approved active, hover, label and badge colours. Text and focus rings keep WCAG AA. | `src/tests/navy-theme.test.tsx` contrast checks, Axe on `.shell-sidebar` in `e2e/app-shell.spec.ts`, 1440 and 390 screenshots |
+| AC-COM-13-02 | Canvas, card border and teal info tokens match the mockup, and every text token keeps 4.5:1 on canvas and card. | `design-foundation` and `navy-theme` unit tests, `ui-colors` interaction suite |
+| AC-COM-13-03 | Be Vietnam Pro with the Vietnamese subset is the UI font, and JetBrains Mono stays for codes. | Layout unit test and screenshots |
+| AC-COM-13-04 | Every page header and sidebar destination shows an icon, and icon-only controls have a label and a tooltip. | Unit tests and screenshots |
+| AC-COM-13-05 | At 1440px no shared card line or plain table cell wraps past two lines. The full text is the tooltip. | `navy-theme` DataTable test and the users screenshot |
 
 ## Verification
 
-Recorded in the PR body.
+| Check | Result |
+|---|---|
+| Web `bunx tsgo --noEmit` | Clean |
+| Web `bun run test` | 258 files passed, including the new `navy-theme.test.tsx` (7 tests) |
+| Biome format and lint, oxlint on the changed files | Clean |
+| `bun tools/factory/style-money-guard.mjs` | 0 violations |
+| Interaction suites (`ui-colors`, `role-dashboard`, `shipment-list`, `user-list`, `user-bulk-status`, `user-bulk-status-session`, `user-saved-views`, `source-order-list`, `permission-gate`) | 59 passed |
+| `next build` plus the default Playwright config (`app-shell`, `a11y`, `settings-users-a11y`, `feat-dash-01-dashboard.production`, `order-ingestion-handoff.responsive`, `exception-workbox.responsive`) | 68 passed, with zero Axe A/AA findings |
+| Screenshots at 1440 and 390 of dashboard, shipments, exceptions and settings-users, plus the drawer and a sidebar focus ring | Before and after PNGs in `shipde-ops/navy-theme` |
+
+## Follow-up
+
+- `/exceptions` keeps its own header without an icon tile, because another lane is redesigning that screen. It picks up the navy frame, palette, font and table header style.
+- The sidebar has no per-destination counts yet. The red badge style is ready for when the navigation carries them.
+- Other custom tables that do not use the shared DataTable still need the two-line rule as they are adopted.

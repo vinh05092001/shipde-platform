@@ -64,7 +64,14 @@ export function SectionCard({
                   <CardTitle as={headingLevel === 3 ? 'h3' : 'h2'} id={headingId}>
                     {title}
                   </CardTitle>
-                  {description && <CardDescription>{description}</CardDescription>}
+                  {description && (
+                    <CardDescription
+                      className="clamp-2"
+                      title={typeof description === 'string' ? description : undefined}
+                    >
+                      {description}
+                    </CardDescription>
+                  )}
                 </div>
               </div>
             ) : (

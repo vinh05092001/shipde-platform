@@ -362,6 +362,7 @@ export function FilterBar({
                     <button
                       type="button"
                       aria-label={`Bỏ lọc ${text}`}
+                      title={`Bỏ lọc ${text}`}
                       onClick={() =>
                         field.kind === 'date-range'
                           ? changeRange(field, '', '')

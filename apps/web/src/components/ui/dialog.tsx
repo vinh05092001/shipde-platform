@@ -93,6 +93,7 @@ function DialogCloseButton({ label = 'Đóng', className }: { label?: string; cl
     <DialogPrimitive.Close
       data-slot="dialog-close-button"
       aria-label={label}
+      title={label}
       className={cn(
         'inline-grid size-9 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring pointer-coarse:size-11',
         className
