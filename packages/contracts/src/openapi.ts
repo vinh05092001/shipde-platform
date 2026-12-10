@@ -5873,6 +5873,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/exceptions/assignees': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-EXC-02 A3 (D27). The people of the caller's shop who may own an exception case, for the workbox owner filter: active users of this shop (never a platform operator) whose role holds shipment:track_exceptions, with their display name only, ordered by name then id, at most 500. Requires shipment:track_exceptions with the list's live session and permission re-read. Takes no parameters (400 VALIDATION_ERROR naming query); a body is 400. Per-case scope is still checked by the assignment command. Private, no-store. */
+    get: operations['listExceptionAssignees'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/exceptions/{id}': {
     parameters: {
       query?: never;
@@ -12879,6 +12896,20 @@ export interface components {
         case_versions?: {
           [key: string]: number;
         };
+        /** @description FEAT-EXC-02 A3 (D27). Display names of the page's case owners, keyed by the lowercase user id, from the caller's shop only. An owner without a name (another shop's user, a removed user, a blank name) has no entry. Never an email or phone. */
+        assignee_names?: {
+          [key: string]: string;
+        };
+      };
+    };
+    ExceptionAssigneesResponse: {
+      data: {
+        /** Format: uuid */
+        id: string;
+        display_name: string;
+      }[];
+      meta: {
+        correlation_id: string;
       };
     };
     OutboxEventSummary: {
@@ -28081,6 +28112,31 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['ExceptionSummaryResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      500: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  listExceptionAssignees: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The shop's possible case owners */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ExceptionAssigneesResponse'];
         };
       };
       400: components['responses']['Error'];

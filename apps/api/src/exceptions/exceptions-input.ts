@@ -179,3 +179,8 @@ export function summaryQuery(query: Record<string, unknown>): SummaryQuery {
   const type = oneOf(query.type, TYPES, 'type');
   return { ...(type ? { type } : {}), ...filters(query) };
 }
+
+/** D27: the assignee list takes no parameters. */
+export function noQuery(query: Record<string, unknown>): void {
+  if (Object.keys(query).length > 0) invalid('query');
+}

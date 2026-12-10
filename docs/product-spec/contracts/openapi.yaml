@@ -14538,6 +14538,28 @@ paths:
         '403': { $ref: '#/components/responses/Error' }
         '500': { $ref: '#/components/responses/Error' }
         '503': { $ref: '#/components/responses/Error' }
+  /exceptions/assignees:
+    get:
+      tags: [Tracking]
+      operationId: listExceptionAssignees
+      description: >-
+        FEAT-EXC-02 A3 (D27). The people of the caller's shop who may own an exception case, for
+        the workbox owner filter: active users of this shop (never a platform operator) whose role
+        holds shipment:track_exceptions, with their display name only, ordered by name then id, at
+        most 500. Requires shipment:track_exceptions with the list's live session and permission
+        re-read. Takes no parameters (400 VALIDATION_ERROR naming query); a body is 400. Per-case
+        scope is still checked by the assignment command. Private, no-store.
+      responses:
+        '200':
+          description: The shop's possible case owners
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExceptionAssigneesResponse' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
   /exceptions/{id}:
     get:
       tags: [Tracking]
@@ -27215,6 +27237,35 @@ components:
                 omit this map and support display only.
               propertyNames: { format: uuid }
               additionalProperties: { type: integer, minimum: 1, maximum: 2147483647 }
+            assignee_names:
+              type: object
+              description: >-
+                FEAT-EXC-02 A3 (D27). Display names of the page's case owners, keyed by the
+                lowercase user id, from the caller's shop only. An owner without a name (another
+                shop's user, a removed user, a blank name) has no entry. Never an email or phone.
+              propertyNames: { format: uuid }
+              additionalProperties: { type: string, minLength: 1, maxLength: 255 }
+    ExceptionAssigneesResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          maxItems: 500
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, display_name]
+            properties:
+              id: { type: string, format: uuid }
+              display_name: { type: string, minLength: 1, maxLength: 255 }
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id]
+          properties:
+            correlation_id: { type: string }
     OutboxEventSummary:
       type: object
       additionalProperties: false
