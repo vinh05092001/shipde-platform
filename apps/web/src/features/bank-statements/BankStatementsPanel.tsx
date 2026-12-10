@@ -744,7 +744,7 @@ function BankStatementsWorkspace({
                     <td className="py-2.5 pr-3 text-slate-800">{item.file_name}</td>
                     <td className="py-2.5 pr-3">
                       <span
-                        className={`inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ${
+                        className={`inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ${
                           item.status === 'STAGED'
                             ? 'bg-emerald-100 text-emerald-800'
                             : 'bg-rose-100 text-rose-800'
@@ -1023,7 +1023,7 @@ function BankStatementsWorkspace({
                           </td>
                           <td className="py-2 pr-3">
                             <span
-                              className={`inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ${
+                              className={`inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ${
                                 line.status === 'VALID'
                                   ? 'bg-emerald-100 text-emerald-800'
                                   : line.status === 'WARNING'
