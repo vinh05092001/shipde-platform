@@ -44,6 +44,10 @@ test.beforeAll(async () => {
   styles = (await postcss([tailwind({ base: process.cwd() })]).process(source, { from })).css;
 });
 
+test.beforeEach(async ({ page }) => {
+  await page.addStyleTag({ content: styles });
+});
+
 const IMPORT_SUMMARY = {
   id: IMPORT_ID,
   revision: 1,
@@ -166,7 +170,6 @@ for (const viewport of [
     page,
   }, testInfo) => {
     await page.setViewportSize(viewport);
-    await page.addStyleTag({ content: styles });
     const detail = deferred();
     const save = deferred();
     const posts: string[] = [];
@@ -205,6 +208,16 @@ for (const viewport of [
     await expect(open.last()).toHaveAttribute('aria-current', 'true');
     detail.release();
     await expect(page.getByRole('heading', { name: /Chi tiết phiên bản #2/ })).toBeVisible();
+    for (const name of ['Lịch sử nhập sao kê ngân hàng', 'Các dòng sao kê ngân hàng']) {
+      const region = page.getByRole('region', { name, exact: true });
+      const row = region.locator('tbody tr').first();
+      await expect(row).toBeVisible();
+      const cells = await row
+        .locator('td')
+        .evaluateAll((items) => items.map((cell) => cell.getBoundingClientRect().top));
+      if (viewport.width === 390) expect(cells[1]).toBeGreaterThan(cells[0]);
+      else expect(cells[1]).toBe(cells[0]);
+    }
     await page.keyboard.press('Tab');
     await expect(promote).toBeFocused();
     await page.keyboard.press('Enter');
@@ -402,23 +415,37 @@ test('uploads, inspects masked lines with filters, promotes body-free, and passe
   await expect(page.getByRole('cell', { name: 'G*** H*** N***' }).first()).toBeVisible();
   await expect(page.getByRole('cell', { name: /1\.500\.000\s*[₫đ]/ }).first()).toBeVisible();
 
-  await page.getByLabel('Trạng thái dòng').selectOption({ label: 'Cảnh báo' });
-  await page.getByLabel('Loại vấn đề').selectOption({ label: 'Giao dịch trùng' });
+  await page.getByRole('radio', { name: 'Cảnh báo 1' }).check();
   const filterRequest = page.waitForRequest((req) => {
     const query = new URL(req.url()).searchParams;
     return query.get('status') === 'WARNING' && query.get('issue_code') === 'DUPLICATE_TRANSACTION';
   });
-  await page.getByRole('button', { name: 'Lọc dòng sao kê' }).click();
+  await page.getByLabel('Loại vấn đề').selectOption({ label: 'Giao dịch trùng' });
   await filterRequest;
+  await expect(page.getByRole('list', { name: 'Bộ lọc đang áp dụng' })).toContainText(
+    'Giao dịch trùng'
+  );
   await expect(page.getByRole('cell', { name: 'Mã giao dịch: Giao dịch trùng' })).toBeVisible();
+  const directionRequest = page.waitForRequest((req) => {
+    const query = new URL(req.url()).searchParams;
+    return (
+      query.get('direction') === 'CREDIT' &&
+      query.get('status') === 'WARNING' &&
+      query.get('issue_code') === 'DUPLICATE_TRANSACTION'
+    );
+  });
+  await page.getByLabel('Chiều giao dịch').selectOption({ label: 'Tiền vào' });
+  await directionRequest;
+  await page.getByRole('button', { name: 'Bỏ lọc Chiều giao dịch: Tiền vào' }).click();
+  await expect(page.getByLabel('Chiều giao dịch')).toHaveValue('');
 
   await page.getByRole('button', { name: 'Chốt sang giao dịch ngân hàng' }).click();
   await expect(page.getByText(/Đã chốt phiên bản #1 thành 1 giao dịch ngân hàng/)).toBeVisible();
   expect(promoteBodySawContent).toBe(false);
   const rawCodes =
     /\b(STAGED|BLOCKED|CREDIT|DEBIT|VALID|WARNING|ERROR|transaction_id|DUPLICATE_TRANSACTION)\b/;
-  for (const heading of ['bank-history-heading', 'bank-detail-heading']) {
-    await expect(page.locator(`section[aria-labelledby="${heading}"]`)).not.toContainText(rawCodes);
+  for (const name of [/Lịch sử phiên bản sao kê/, /Chi tiết phiên bản #1/]) {
+    await expect(page.getByRole('region', { name })).not.toContainText(rawCodes);
   }
 
   const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
@@ -510,14 +537,11 @@ test('load more keeps the applied line filters instead of unsubmitted draft form
   await page.getByRole('button', { name: 'Xem chi tiết' }).click();
   await expect(page.getByRole('cell', { name: 'FT20261206001' }).first()).toBeVisible();
 
-  await page.getByLabel('Trạng thái dòng').selectOption('VALID');
-  await page.getByRole('button', { name: 'Lọc dòng sao kê' }).click();
+  await page.getByRole('radio', { name: 'Hợp lệ 1' }).check();
   await expect(page.getByRole('button', { name: 'Tải thêm dòng' })).toBeVisible();
 
-  // Edit draft filter inputs without submitting, then click Load More
-  await page.getByLabel('Trạng thái dòng').selectOption('WARNING');
-  await page.getByLabel('Chiều giao dịch').selectOption('DEBIT');
-  await page.getByLabel('Loại vấn đề').selectOption({ label: 'Giao dịch trùng' });
+  await page.getByLabel('Loại vấn đề').selectOption({ label: 'Vấn đề khác' });
+  await page.getByLabel('Mã vấn đề khác').fill('NEW_ISSUE');
   await page.getByRole('button', { name: 'Tải thêm dòng' }).click();
 
   await expect(page.getByRole('cell', { name: 'FT20261206003' })).toBeVisible();
@@ -528,6 +552,24 @@ test('load more keeps the applied line filters instead of unsubmitted draft form
     issue_code: null,
     cursor: 'cursor-valid-page-2',
   });
+  await page.getByLabel('Mã vấn đề khác').press('Enter');
+  await expect
+    .poll(() => lineQueries.at(-1))
+    .toEqual({
+      status: 'VALID',
+      direction: null,
+      issue_code: 'NEW_ISSUE',
+      cursor: null,
+    });
+  await page.getByRole('button', { name: 'Xóa lọc' }).click();
+  await expect
+    .poll(() => lineQueries.at(-1))
+    .toEqual({
+      status: null,
+      direction: null,
+      issue_code: null,
+      cursor: null,
+    });
 });
 
 test('shows safe 403 panel without echoing raw server text', async ({ page }) => {
@@ -539,6 +581,9 @@ test('shows safe 403 panel without echoing raw server text', async ({ page }) =>
   ).toBeVisible();
   await expect(page.getByText(/reconciliation:import_settlement_bank/)).toHaveCount(0);
   await expect(page.getByText(SECRET)).toHaveCount(0);
+  await expect(page.getByText('corr-403')).toBeHidden();
+  await page.getByText('Chi tiết kỹ thuật').click();
+  await expect(page.getByText('corr-403')).toBeVisible();
 });
 
 test('401 ends the session cleanly without echoing raw server text', async ({ page }) => {
@@ -547,6 +592,47 @@ test('401 ends the session cleanly without echoing raw server text', async ({ pa
 
   await expect(page.getByTestId('signed-out')).toBeVisible();
   await expect(page.getByText(SECRET)).toHaveCount(0);
+});
+
+test('retries the history read and accepts a dropped CSV without submitting it', async ({
+  page,
+}) => {
+  allow(page, 500);
+  let reads = 0;
+  let writes = 0;
+  await serve(
+    page,
+    (_url, route) => {
+      if (route.request().method() === 'POST') writes++;
+      if (++reads === 1) return failure(500, 'INTERNAL_ERROR');
+      return reply({
+        items: [IMPORT_SUMMARY, { ...SECOND, status: 'BLOCKED' }],
+        next_cursor: null,
+      });
+    },
+    { match: API_MATCH }
+  );
+  await expect(page.getByRole('alert')).toContainText('Không thể tải danh sách sao kê');
+  await expect(page.getByText(SECRET)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Thử lại' }).click();
+  await page.getByRole('radio', { name: 'Bị chặn 1' }).check();
+  await expect(page.getByRole('cell', { name: SECOND.file_name })).toBeVisible();
+  await expect(page.getByRole('cell', { name: IMPORT_SUMMARY.file_name })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Xóa lọc' }).click();
+  await expect(page.getByRole('cell', { name: IMPORT_SUMMARY.file_name })).toBeVisible();
+
+  const csv = 'transaction_id,posted_at,amount_vnd,direction\r\n';
+  const dataTransfer = await page.evaluateHandle((content) => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([content], 'sao-ke.csv', { type: 'text/csv' }));
+    return transfer;
+  }, csv);
+  await page
+    .getByText('Kéo tệp sao kê CSV vào đây hoặc chọn tệp từ máy.')
+    .dispatchEvent('drop', { dataTransfer });
+  await expect(page.getByLabel('Tên tệp CSV')).toHaveValue('sao-ke.csv');
+  await expect(page.getByLabel('Nội dung CSV')).toHaveValue(csv.trimEnd() + '\n');
+  expect(writes).toBe(0);
 });
 
 test('rejected upload marks and focuses the invalid field without posting', async ({ page }) => {
