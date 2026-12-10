@@ -365,7 +365,9 @@ for (const width of [1440, 390]) {
     const filter = panel.getByLabel('Lọc theo mã vận đơn hoặc mã hồ sơ hàng hoàn');
     await filter.fill('RET-OTHER');
     expect(queries).toEqual([]);
-    await filter.press('Enter');
+    // Keyboard submit on desktop, pointer tap on the icon button at 390px: both must send the query.
+    if (width === 390) await panel.getByTestId('evidence-filter-submit').click();
+    else await filter.press('Enter');
     await expect(panel.getByTestId('evidence-list-empty')).toContainText(
       'Không có bằng chứng nào khớp'
     );
