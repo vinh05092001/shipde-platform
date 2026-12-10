@@ -254,3 +254,7 @@ The Chromium login test holds the browser's idle callback until it verifies that
 ## Registration privacy verification
 
 The registration endpoint accepts email, phone, or both. Accepted requests return the same status and generic body for the same inputs independent of existing account state. A mixed-contact collision creates no merchant, owner, or verification record. The sign-in link is always present. This change covers the public registration HTTP response. Private delivery remains account-dependent. The mixed-contact regression first failed on the previous head because it rejected both fields. API unit tests (7), web unit tests (4), both Chromium register tests and the auth Supertest on fresh PostgreSQL passed, including the concurrent-registration case. OpenAPI and strict Work Item validation passed.
+
+## Registration design follow-up (2026-12-10)
+- Apply the shared icon-tile page header and white section card to registration, verification, and activation.
+- Keep registration and verification requests, contact masking, focus/error behavior, and sign-in links unchanged; cover the 390 px flow and throttling in the registration browser spec.
