@@ -4212,7 +4212,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description FEAT-BAT-02. Bank dimension only: records the bank total for the batch. 0 is UNMATCHED; otherwise MATCHED_FULL, RECEIVED_SHORT or RECEIVED_OVER against carrier_reported_amount_vnd, whatever the carrier transfer status. The carrier status is not changed. Requires reconciliation:allocate_bank_receipt. */
+    /** @description FEAT-BAT-02. Records a manual observation only, not a verified receipt or allocation. A stale expected_version returns 409 VERSION_CONFLICT even if the amount is unchanged. Requires reconciliation:allocate_bank_receipt. */
     post: operations['recordSettlementBatchBankMatch'];
     delete?: never;
     options?: never;
@@ -10020,8 +10020,12 @@ export interface components {
       reported_on: string;
     };
     SettlementBatchBankMatchInput: {
-      /** @description Integer VND the bank shows received for the batch; 0 means nothing matched. */
+      /** @description Số nhập tay, chưa đối chiếu (integer VND). */
       received_amount_vnd: number;
+      /** @description Reason for entering or changing the manual observation. */
+      reason: string;
+      /** @description Current bank_observation_version from the batch. */
+      expected_version: number;
     };
     SettlementBatch: {
       /** Format: uuid */
@@ -10040,7 +10044,12 @@ export interface components {
       carrier_reported_on: string | null;
       /** @enum {string} */
       bank_status: 'NO_DATA' | 'UNMATCHED' | 'MATCHED_FULL' | 'RECEIVED_SHORT' | 'RECEIVED_OVER';
+      /** @description Sum of live bank allocations in integer VND; null when there are no links. */
       bank_received_amount_vnd: number | null;
+      /** @description Số nhập tay, chưa đối chiếu; excluded from the official bank total. */
+      bank_observed_amount_vnd: number | null;
+      /** @description Version of the manual observation, starting at zero. */
+      bank_observation_version: number;
       /** Format: date-time */
       created_at: string;
       /** Format: date-time */
@@ -10061,7 +10070,7 @@ export interface components {
       };
       totals: components['schemas']['SettlementBatchPeriodTotals'];
     };
-    /** @description FEAT-BAT-01 A2. Control totals over every batch of the period, whatever the page. A missing waybill count or bank observation is counted separately, never added as 0. */
+    /** @description FEAT-BAT-01 A2. Control totals over every batch of the period, whatever the page. A missing waybill count or absence of bank allocations is counted separately. */
     SettlementBatchPeriodTotals: {
       batch_count: number;
       /** @description Sum of the batches' carrier-reported amounts, integer VND. */
@@ -10069,7 +10078,7 @@ export interface components {
       /** @description Sum of the stated waybill counts. */
       carrier_reported_waybill_count: number;
       batches_without_waybill_count: number;
-      /** @description Sum of the bank totals recorded for the batches, integer VND. */
+      /** @description Sum of the batches' live bank allocations, integer VND. */
       bank_received_amount_vnd: number;
       /** @description Batches whose bank status is NO_DATA. */
       batches_without_bank_data: number;
@@ -24198,7 +24207,7 @@ export interface operations {
       };
     };
     responses: {
-      /** @description Bank match recorded */
+      /** @description Manual observation recorded */
       200: {
         headers: {
           [name: string]: unknown;

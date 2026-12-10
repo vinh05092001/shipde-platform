@@ -57,11 +57,26 @@ export function parseTransfer(day: string): Parsed<Body<'transfer'>> {
     : { ok: false, field: 'reported_on' };
 }
 
-export function parseBank(amount: string): Parsed<Body<'bank'>> {
+export const BANK_OBSERVATION_LABEL = 'Số nhập tay, chưa đối chiếu';
+
+export function parseBank(
+  amount: string,
+  rawReason: string,
+  expected_version: number
+): Parsed<Body<'bank'>> {
   const received_amount_vnd = parseVnd(amount);
-  return received_amount_vnd === null
-    ? { ok: false, field: 'received_amount_vnd' }
-    : { ok: true, body: { received_amount_vnd } };
+  if (received_amount_vnd === null) return { ok: false, field: 'received_amount_vnd' };
+  const reason = rawReason.trim();
+  if (
+    !reason ||
+    Array.from(reason).length > 500 ||
+    Array.from(reason).some((c) => {
+      const n = c.charCodeAt(0);
+      return n < 32 || n === 127;
+    })
+  )
+    return { ok: false, field: 'reason' };
+  return { ok: true, body: { received_amount_vnd, reason, expected_version } };
 }
 
 export const FIELD_TEXT: Record<string, string> = {
@@ -69,19 +84,21 @@ export const FIELD_TEXT: Record<string, string> = {
   carrier_reported_amount_vnd: 'Số tiền hãng báo: số nguyên VND, không âm.',
   carrier_reported_waybill_count: 'Số vận đơn hãng khai: bỏ trống hoặc từ 0 đến 1.000.000.',
   reported_on: 'Ngày hãng báo chuyển: chọn một ngày có thật.',
-  received_amount_vnd: 'Tổng ngân hàng nhận: số nguyên VND, không âm (0 là chưa khớp).',
+  received_amount_vnd: 'Số nhập tay: số nguyên VND, không âm.',
+  reason: 'Nhập lý do từ 1 đến 500 ký tự, trên một dòng.',
+  expected_version: 'Hãy tải lại danh sách trước khi ghi số nhập tay.',
 };
 
 export const ACTION_TITLE: Record<BatchCommand['kind'], string> = {
   register: 'Ghi nhận lô mới',
   transfer: 'Ghi nhận hãng chuyển',
-  bank: 'Ghi nhận ngân hàng',
+  bank: 'Ghi số nhập tay',
 };
 
 export const DONE_TEXT: Record<BatchCommand['kind'], string> = {
   register: 'Đã ghi nhận lô. Danh sách đã được tải lại.',
   transfer: 'Đã ghi nhận hãng báo chuyển. Trạng thái ngân hàng không đổi.',
-  bank: 'Đã ghi nhận tổng ngân hàng. Trạng thái hãng chuyển không đổi.',
+  bank: 'Đã lưu số nhập tay. Tổng đã phân bổ không đổi.',
 };
 
 /** D14: fixed text per answer; the server's message is never shown. */

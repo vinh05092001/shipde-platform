@@ -84,6 +84,46 @@ const register = (token: string, p: string, body: object) =>
 const get = (token: string, path: string) =>
   request(app.getHttpServer()).get(path).set('Authorization', `Bearer ${token}`);
 
+async function bankLineOf(merchant: string) {
+  const bankImport = await db.bankStatementImport.create({
+    data: {
+      merchant_id: merchant,
+      revision: 1,
+      status: 'STAGED',
+      file_name: 'bank.csv',
+      file_size_bytes: 1,
+      file_sha256: randomUUID().replaceAll('-', '').padEnd(64, '0'),
+      storage_path: `fixture/${randomUUID()}.csv`,
+      mapping_version: 1,
+      normalization_version: 1,
+      line_count: 1,
+      error_line_count: 0,
+      warning_line_count: 0,
+      duplicate_line_count: 0,
+      candidate_line_count: 1,
+      created_by: randomUUID(),
+    },
+  });
+  const line = await db.bankStatementImportLine.create({
+    data: {
+      import_id: bankImport.id,
+      merchant_id: merchant,
+      row_number: 2,
+      status: 'VALID',
+      raw_payload: {},
+      raw_sha256: '0'.repeat(64),
+      // complete_check: a non-ERROR line carries the whole canonical transaction.
+      transaction_id: `TX-${randomUUID()}`,
+      posted_at: new Date('2026-11-12T00:00:00Z'),
+      canonical_sha256: '0'.repeat(64),
+      amount_vnd: 100_000n,
+      direction: 'CREDIT',
+      is_duplicate: false,
+    },
+  });
+  return line.id;
+}
+
 before(async () => {
   // Same fail-closed database selection as the FEAT-BAT-02 suite.
   const url =
@@ -157,17 +197,55 @@ test('AC-BAT-01-07 a batch stores the stated waybill count, null when absent; ba
 });
 
 test('AC-BAT-01-08 every page carries the totals of the whole period; an empty period is zero', async () => {
-  const [b1] = (await get(owner, base(period))).body.data as SettlementBatch[];
-  await request(app.getHttpServer())
-    .post(`${base(period)}/${b1.id}/bank-match`)
-    .set('Authorization', `Bearer ${owner}`)
-    .send({ received_amount_vnd: 450_000 });
+  const [b1, b2] = (await get(owner, base(period))).body.data as SettlementBatch[];
+  for (const batch of [b1, b2]) {
+    const res = await request(app.getHttpServer())
+      .post(`${base(period)}/${batch.id}/bank-match`)
+      .set('Authorization', `Bearer ${owner}`)
+      .send({ received_amount_vnd: 100_000, expected_version: 0, reason: 'Cùng một chứng từ' });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.data.bank_received_amount_vnd, null);
+  }
+  const unverified = (await get(owner, base(period))).body as SettlementBatchListResponse;
+  assert.equal(unverified.totals.bank_received_amount_vnd, 0);
+  assert.equal(unverified.totals.batches_without_bank_data, 2);
+  assert.ok(unverified.data.every((b) => b.bank_observed_amount_vnd === 100_000));
+  const statement = await db.carrierStatementImport.create({
+    data: {
+      merchant_id: shop,
+      carrier_account_id: b1.carrier_account_id,
+      revision: 1,
+      status: 'STAGED',
+      file_name: 'carrier.csv',
+      file_size_bytes: 1,
+      file_sha256: randomUUID().replaceAll('-', '').padEnd(64, '0'),
+      storage_path: `fixture/${randomUUID()}.csv`,
+      mapping_version: 1,
+      normalization_version: 1,
+      line_count: 1,
+      error_line_count: 0,
+      warning_line_count: 0,
+      batches: [],
+      created_by: randomUUID(),
+    },
+  });
+  const allocation = await db.bankAllocation.create({
+    data: {
+      merchant_id: shop,
+      bank_line_id: await bankLineOf(shop),
+      carrier_account_id: b1.carrier_account_id,
+      batch_ref: b1.external_batch_ref,
+      carrier_statement_import_id: statement.id,
+      amount_vnd: 100_000n,
+      allocated_by: randomUUID(),
+    },
+  });
   const expected = {
     batch_count: 2,
     carrier_reported_amount_vnd: 2_500_000,
     carrier_reported_waybill_count: 40,
     batches_without_waybill_count: 1,
-    bank_received_amount_vnd: 450_000,
+    bank_received_amount_vnd: 100_000,
     batches_without_bank_data: 1,
   };
   for (const page of [1, 2]) {
@@ -176,7 +254,22 @@ test('AC-BAT-01-08 every page carries the totals of the whole period; an empty p
     const body = res.body as SettlementBatchListResponse;
     assert.equal(body.data.length, 1);
     assert.deepEqual(body.totals, expected);
+    const [batch] = body.data;
+    const allocated = batch.id === b1.id;
+    assert.equal(batch.bank_received_amount_vnd, allocated ? 100_000 : null);
+    assert.equal(batch.bank_status, allocated ? 'RECEIVED_SHORT' : 'NO_DATA');
+    assert.equal(batch.bank_observed_amount_vnd, 100_000);
   }
+  // Reversal removes the live link. The two recorded observations remain unchanged.
+  await db.bankAllocation.delete({ where: { id: allocation.id } });
+  const reversed = (await get(owner, base(period))).body as SettlementBatchListResponse;
+  assert.equal(reversed.totals.bank_received_amount_vnd, 0);
+  assert.equal(reversed.totals.batches_without_bank_data, 2);
+  assert.ok(
+    reversed.data.every(
+      (b) => b.bank_received_amount_vnd === null && b.bank_observed_amount_vnd === 100_000
+    )
+  );
   const empty = (await get(owner, base(emptyPeriod))).body as SettlementBatchListResponse;
   assert.deepEqual(empty.totals, {
     batch_count: 0,

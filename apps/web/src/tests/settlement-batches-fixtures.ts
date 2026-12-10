@@ -31,6 +31,8 @@ export const batch = (over: Over = {}): Over => ({
   carrier_reported_on: '2026-11-20',
   bank_status: 'RECEIVED_SHORT',
   bank_received_amount_vnd: 1_200_000,
+  bank_observed_amount_vnd: 100_000,
+  bank_observation_version: 1,
   created_at: AT,
   updated_at: AT,
   ...over,

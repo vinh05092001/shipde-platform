@@ -104,15 +104,9 @@ export class SettlementBatchesController {
   ) {
     const actor = this.actor(req);
     const [period, batch] = [pathId(periodId), pathId(batchId)];
-    const { received_amount_vnd } = bankMatchInput(periodBody(req));
+    const input = bankMatchInput(periodBody(req));
     const corr = req.correlationId || normalizeCorrelationId();
-    const data = await this.batches.recordBankMatch(
-      actor,
-      period,
-      batch,
-      received_amount_vnd,
-      corr
-    );
+    const data = await this.batches.recordBankMatch(actor, period, batch, input, corr);
     this.send(req, res, 200, data);
   }
 
