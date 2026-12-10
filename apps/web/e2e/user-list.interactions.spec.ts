@@ -111,6 +111,32 @@ test('pages server rows with explicit page/limit, server total, keyboard nav and
   expect(h.lists.map((q) => q.page)).toEqual(['1', '2', '3', '2']);
 });
 
+test('staff and invitation sub-tabs are WAI-ARIA tabs with arrow-key navigation', async ({
+  page,
+}) => {
+  await open(page);
+  await expect(status(page)).toHaveText('Trang 1/3 · 45 nhân sự');
+  const tablist = page.getByRole('tablist', { name: 'Nhân viên và lời mời' });
+  const members = tablist.getByRole('tab', { name: /^Nhân viên/ });
+  const invites = tablist.getByRole('tab', { name: /^Lời mời/ });
+  await expect(members).toHaveAttribute('aria-selected', 'true');
+  await expect(members).toHaveAttribute('tabindex', '0');
+  await expect(invites).toHaveAttribute('aria-selected', 'false');
+  await expect(invites).toHaveAttribute('tabindex', '-1');
+  await expect(page.getByRole('tabpanel', { name: /^Nhân viên/ })).toBeVisible();
+
+  await members.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(invites).toBeFocused();
+  await expect(invites).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tabpanel', { name: /^Lời mời/ })).toBeVisible();
+  await page.keyboard.press('ArrowLeft');
+  await expect(members).toBeFocused();
+  await expect(members).toHaveAttribute('aria-selected', 'true');
+  const axe = await new AxeBuilder({ page }).include('[role="tablist"]').analyze();
+  expect(axe.violations).toEqual([]);
+});
+
 test('role, status, sort, page size and search send canonical params from page 1 and clear bulk selection', async ({
   page,
 }) => {

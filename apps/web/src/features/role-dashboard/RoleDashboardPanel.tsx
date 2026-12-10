@@ -3,8 +3,13 @@
 import React, { useContext } from 'react';
 import Link from 'next/link';
 import {
+  AlertTriangle,
   ArrowRight,
+  Clock,
   FileSpreadsheet,
+  LayoutDashboard,
+  Package,
+  RotateCcw,
   ListChecks,
   Plus,
   RefreshCw,
@@ -103,6 +108,8 @@ function tilesOf(
     {
       key: 'orders',
       label: today ? 'Đơn hôm nay' : 'Đơn 7 ngày',
+      icon: Package,
+      tone: 'brand',
       value: today ? orders.created_today : orders.created_last_7_days,
       footnote: today
         ? `7 ngày: ${formatCount(orders.created_last_7_days)}`
@@ -115,6 +122,9 @@ function tilesOf(
       {
         key: 'exceptions-open',
         label: 'Ngoại lệ mở',
+        icon: AlertTriangle,
+        // Tone follows the figure: open cases need work (warn), none is the good state (ok).
+        tone: exceptions.open > 0 ? 'warn' : 'ok',
         value: exceptions.open,
         href: '/exceptions',
         footnote: `Mới hôm nay: ${formatCount(exceptions.opened_today)}`,
@@ -123,6 +133,7 @@ function tilesOf(
       {
         key: 'exceptions-overdue',
         label: 'Quá hạn',
+        icon: Clock,
         value: exceptions.overdue,
         href: '/exceptions',
         tone: exceptions.overdue > 0 ? 'risk' : exceptions.due_soon > 0 ? 'warn' : 'neutral',
@@ -136,6 +147,9 @@ function tilesOf(
     tiles.push({
       key: 'returns',
       label: 'Hoàn chờ nhận',
+      icon: RotateCcw,
+      // Returns waiting to be received are pending work; none waiting stays neutral.
+      tone: returns.expected > 0 ? 'warn' : 'neutral',
       value: returns.expected,
       href: '/returns/expected',
       footnote: `Nhận hôm nay: ${formatCount(returns.received_today)}`,
@@ -180,6 +194,8 @@ export function RoleDashboardBody({
   const header = (
     <PageHeader
       title="Tổng quan"
+      icon={LayoutDashboard}
+      description="Việc cần theo dõi trong phạm vi bạn được xem."
       filters={
         <>
           <PeriodChips period={period} onChange={onPeriodChange} />
