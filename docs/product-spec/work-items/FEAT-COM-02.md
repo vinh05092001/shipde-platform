@@ -317,3 +317,9 @@ On `/settings/users`, pressing "Tìm" with nothing typed used to do nothing. It 
 D12.2 and D17.2 retain the server total. Both lists use a status select without counts, immediate sort and page-size filters, and removable chips. Saved columns and row actions carry through to the mobile cards. The correlation ID required by D12.3 and D17.3 is available under “Chi tiết kỹ thuật”.
 
 AC-COM-02-11/12 verification passed across 258 web unit-test files and 99 Chromium cases (94 list and related interactions, 5 pickup form cases). Both lists passed axe and keyboard row-action checks at 1440px and 390px. Additional allowed paths under `apps/web/` are `src/components/LocationList.tsx`, `src/components/ui/FilterBar.tsx`, `src/features/shop-bulk-status/ShopBulkStatus.tsx`, `src/features/exports/WarehouseExportLauncher.tsx`, `src/app/settings/warehouses/pickup-error.ts`, `src/app/settings/warehouses/_tests/pickup.interactions.spec.ts`, `src/tests/{branches,warehouses}-page-states.test.ts`, `e2e/location-list-layout.ts`, `e2e/shop-bulk-status.interactions.spec.ts` and `e2e/warehouse-saved-views.interactions.spec.ts`.
+
+### PR #1496 review follow-up
+
+Branch create and edit map only the duplicate-code conflict to Vietnamese feedback on the code field, preserve the draft and keep the generic fallback for other write failures. The saved-view interaction tests verify ordered fixture values and omitted fields on desktop and at 390px, not just table headings. The warehouse fixture distinguishes creation from update dates. The branch-specific write mapping lives in `apps/web/src/features/branch-list/branch-mutation-error.ts`.
+
+Verification: 16 targeted Chromium interaction tests, web typecheck and changed-file lint passed.

@@ -6,7 +6,9 @@ import {
   type AccountChoice,
   useCarrierAccountOptions,
 } from '@/features/carriers/accounts/CarrierAccountPicker';
-import { OPTIONS_PAGE_SIZE } from '@/features/carriers/accounts/options-api';
+import { ENVIRONMENT_LABEL } from '@/features/carriers/accounts/form';
+import type { CarrierAccountOption } from '@/features/carriers/accounts/options-api';
+import { CARRIER_LABEL } from '@/features/claim-policies/labels';
 import type { SessionInvalid } from '@/features/cod-ledger/SessionScreen';
 import { beginLedgerSession, isCurrentSession } from '@/features/cod-ledger/session-end';
 
@@ -160,19 +162,42 @@ export function StatementChoice({
   return <ChoiceField {...props} {...source} />;
 }
 
+function bankAccountChoices(options: CarrierAccountOption[]): AccountChoice[] {
+  const labels = options.map(
+    ({ carrier_code, alias, environment }) =>
+      `${CARRIER_LABEL[carrier_code]} · ${alias} · ${ENVIRONMENT_LABEL[environment]}`
+  );
+  const counts = new Map<string, number>();
+  const positions = new Map<string, number>();
+  for (const label of labels) counts.set(label, (counts.get(label) ?? 0) + 1);
+
+  return options.map(({ id }, index) => {
+    const label = labels[index];
+    if (counts.get(label) === 1) return { id, label };
+    const position = (positions.get(label) ?? 0) + 1;
+    positions.set(label, position);
+    return { id, label: `${label} · Mục ${position}` };
+  });
+}
+
 export function AccountChoiceField({
   token,
   onSessionInvalid,
   ...props
 }: ChoiceProps & { token: string; onSessionInvalid: SessionInvalid }) {
   const [session] = useState(() => beginLedgerSession(token));
-  const state = useCarrierAccountOptions(token, (cid) => onSessionInvalid(session, cid));
+  const state = useCarrierAccountOptions(
+    token,
+    (cid) => onSessionInvalid(session, cid),
+    bankAccountChoices
+  );
+  // A successful list can still omit legacy accounts that have no environment.
   return (
     <ChoiceField
       {...props}
       state={state.kind === 'ok' || state.kind === 'loading' ? state.kind : 'failed'}
       choices={state.kind === 'ok' ? state.options : []}
-      allowOther={state.kind === 'ok' && state.options.length >= OPTIONS_PAGE_SIZE}
+      allowOther={state.kind === 'ok'}
     />
   );
 }

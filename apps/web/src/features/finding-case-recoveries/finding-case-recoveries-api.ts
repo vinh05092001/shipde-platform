@@ -59,19 +59,19 @@ export function validateRecoveryInput(input: {
   if (!isUuidString(bankLineId)) {
     return {
       ok: false,
-      error: 'Mã dòng sao kê ngân hàng (bank_line_id) phải là UUID hợp lệ.',
+      error: 'Mã dòng sao kê ngân hàng không hợp lệ. Hãy kiểm tra lại trên sao kê.',
     };
   }
   const amountRaw = input.amountText.trim();
   if (!/^[1-9][0-9]*$/.test(amountRaw)) {
     return {
       ok: false,
-      error: 'Số tiền thu hồi phải là số nguyên dương VND (không dấu thập phân, không chữ cái).',
+      error: 'Nhập số tiền thu hồi lớn hơn 0, không dùng dấu phân cách hoặc chữ cái.',
     };
   }
   const amountVnd = Number(amountRaw);
   if (!Number.isSafeInteger(amountVnd) || amountVnd < 1) {
-    return { ok: false, error: 'Số tiền thu hồi vượt quá giới hạn số nguyên an toàn.' };
+    return { ok: false, error: 'Số tiền thu hồi quá lớn. Hãy kiểm tra lại số tiền.' };
   }
   return { ok: true, body: { bank_line_id: bankLineId, amount_vnd: amountVnd } };
 }

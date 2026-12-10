@@ -13,6 +13,13 @@ import {
 
 registerLedgerHarness();
 
+async function revealReference(panel: import('@playwright/test').Locator, reference: string) {
+  const code = panel.getByText(reference, { exact: true });
+  await expect(code).toBeHidden();
+  await panel.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(code).toBeVisible();
+}
+
 test('403 is decided by its status alone and never shows server text', async ({ page }) => {
   allow(page, 403);
   // An unreadable body still locks the screen; the header carries the support id.
@@ -24,7 +31,7 @@ test('403 is decided by its status alone and never shows server text', async ({ 
   }));
   const forbidden = page.getByTestId('state-forbidden');
   await expect(forbidden).toContainText('chưa được cấp quyền xem và kiểm tra đối soát COD');
-  await expect(forbidden).toContainText('corr-403-header');
+  await revealReference(forbidden, 'corr-403-header');
   await expect(page.getByTestId('ledger-table')).toHaveCount(0);
   await expect(page.getByText(SECRET)).toHaveCount(0);
   await expect(forbidden.getByRole('link', { name: 'Về bảng điều khiển' })).toHaveAttribute(
@@ -44,7 +51,7 @@ test('401 for the current session signs out and keeps the correlation id', async
   await serve(page, () => failure(401, 'SESSION_INVALID'));
   const signedOut = page.getByTestId('signed-out');
   await expect(signedOut.getByTestId('state-unauthenticated')).toBeVisible();
-  await expect(signedOut).toContainText('corr-401');
+  await revealReference(signedOut, 'corr-401');
   expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
   await expect(page.getByText(SECRET)).toHaveCount(0);
   await expect(signedOut.getByRole('link', { name: 'Đăng nhập' })).toHaveAttribute('href', '/');
@@ -67,7 +74,7 @@ test('a sign-in elsewhere discards the 401 code before Back to the ledger', asyn
   );
   await serve(page, () => failure(401, 'SESSION_INVALID'));
   const signedOut = page.getByTestId('signed-out');
-  await expect(signedOut).toContainText('corr-401');
+  await revealReference(signedOut, 'corr-401');
   type Auth = { login: (id: string, pass: string) => Promise<unknown>; logout: () => void };
   const show = (ledger: boolean) =>
     window.dispatchEvent(new CustomEvent('harness:ledger', { detail: ledger }));
@@ -123,14 +130,14 @@ test('a 401 signs out at its status line with the header id; the late body id re
   // AppShell dropped its frame and remounted the page; the header id is shown before the body.
   const signedOut = page.getByTestId('signed-out');
   await expect(signedOut.getByTestId('state-unauthenticated')).toBeVisible();
-  await expect(signedOut).toContainText('corr-401-header');
+  await revealReference(signedOut, 'corr-401-header');
   expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
   await page.evaluate(
     (json) => (window as unknown as { releaseBody: (text: string) => void }).releaseBody(json),
     JSON.stringify(failure(401, 'SESSION_INVALID').json)
   );
   // The body was still read after logout and its id replaces the header id.
-  await expect(signedOut).toContainText('corr-401');
+  await expect(signedOut.getByText('corr-401', { exact: true })).toBeVisible();
   await expect(signedOut).not.toContainText('corr-401-header');
   await expect(page.getByText(SECRET)).toHaveCount(0);
   expect(await page.evaluate(() => (window as unknown as { listCalls: number }).listCalls)).toBe(1);
@@ -145,7 +152,7 @@ test('a stale tab 401 does not sign out the newer session', async ({ page }) => 
   });
   const stale = page.getByTestId('state-stale-session');
   await expect(stale).toContainText('một tab khác đã đăng nhập lại');
-  await expect(stale).toContainText('corr-401');
+  await revealReference(stale, 'corr-401');
   expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBe('newer-token');
   await expect(stale.getByRole('button', { name: 'Tải lại trang' })).toBeEnabled();
 });
@@ -159,7 +166,7 @@ test('400 offers to clear the filter and reloads without it', async ({ page }) =
   await page.getByLabel('Hãng vận chuyển').selectOption('GHN');
   const invalid = page.getByTestId('state-validation');
   await expect(invalid).toContainText('Bộ lọc không hợp lệ');
-  await expect(invalid).toContainText('corr-400');
+  await revealReference(invalid, 'corr-400');
   await invalid.getByRole('button', { name: 'Xoá bộ lọc và tải lại' }).click();
   await expect(page.getByTestId(`ledger-row-${entry(1).shipment_id}`)).toBeVisible();
   expect(seen.at(-1)!.searchParams.has('carrier_code')).toBe(false);
@@ -180,10 +187,10 @@ test('503 and an off-contract line show an error with retry, never partial data'
   });
   const error = page.getByTestId('state-error');
   await expect(error).toContainText('Chưa tải được sổ COD. Dữ liệu không thay đổi.');
-  await expect(error).toContainText('corr-503');
+  await revealReference(error, 'corr-503');
   await expect(page.getByText(SECRET)).toHaveCount(0);
   await error.getByRole('button', { name: 'Thử lại' }).click();
-  await expect(error).toContainText('corr-bad');
+  await revealReference(error, 'corr-bad');
   await expect(page.getByTestId('ledger-table')).toHaveCount(0);
   await error.getByRole('button', { name: 'Thử lại' }).click();
   await expect(page.getByTestId(`ledger-row-${entry(1).shipment_id}`)).toBeVisible();

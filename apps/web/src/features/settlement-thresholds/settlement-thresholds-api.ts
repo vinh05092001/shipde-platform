@@ -100,7 +100,7 @@ export function buildSettlementThresholdInput(form: {
 }): { input: SettlementThresholdInput } | { error: string } {
   const carrierAccountId = form.carrierAccountId.trim();
   if (!isUuid(carrierAccountId)) {
-    return { error: 'Mã tài khoản hãng vận chuyển phải là UUID hợp lệ.' };
+    return { error: 'Hãy chọn tài khoản hãng vận chuyển hoặc nhập mã tài khoản hợp lệ.' };
   }
 
   const rawAmount = form.minimumRemittanceVnd.trim();

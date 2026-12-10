@@ -47,6 +47,10 @@ test('lists versions with source, author, reviewer, status and range; detail tog
   await expect(detail).toContainText('Video đóng gói');
   await expect(detail).toContainText('Bằng chứng giao hàng');
   await expect(detail).toContainText(policy(2).created_by);
+  await expect(detail.getByText(policy(2).created_by, { exact: true })).toBeHidden();
+  const actor49 = detail.getByText(policy(2).created_by, { exact: true });
+  await actor49.locator('xpath=ancestor::details/summary').click();
+  await expect(actor49).toBeVisible();
   await expect(detail).toContainText('Chưa có. Bản nháp chưa được duyệt');
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   await row.getByRole('button', { name: /Ẩn chi tiết/ }).click();
@@ -81,6 +85,10 @@ test('A2 review statuses show their label, submitter, reviewer and reject reason
   const detail = page.getByTestId(`policy-detail-${rejected.id}`);
   await expect(detail).toContainText(submitted.submitted_by);
   await expect(detail).toContainText(reviewed.reviewed_by);
+  await expect(detail.getByText(reviewed.reviewed_by!, { exact: true })).toBeHidden();
+  const actor83 = detail.getByText(reviewed.reviewed_by!, { exact: true });
+  await actor83.locator('xpath=ancestor::details/summary').click();
+  await expect(actor83).toBeVisible();
   await expect(detail).toContainText('Lý do từ chối');
   await expect(detail).toContainText('Sai phụ lục');
   await expect(row.getByRole('link', { name: /Xem kết quả duyệt.*v4/ })).toHaveAttribute(

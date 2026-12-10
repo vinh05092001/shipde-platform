@@ -12,7 +12,7 @@ import type { PrismaService } from '../prisma/prisma.service';
 export const shop = randomUUID();
 const other = randomUUID();
 export const HOUR = 3600 * 1000;
-let app: NestExpressApplication;
+export let app: NestExpressApplication;
 export let db: PrismaService;
 export let owner: string;
 export let scoped: string;

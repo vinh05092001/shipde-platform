@@ -28,9 +28,6 @@ export interface AccountMenuProps {
  * Account menu on the shadcn DropdownMenu: avatar trigger, name and role, personal links and
  * "Đăng xuất". Radix supplies the menu roles, arrow-key movement, typeahead, Escape and focus
  * return. While sign-out runs the menu stays open and the item reads "Đang đăng xuất".
- *
- * The topbar (AppShell) still renders its <details> menu; swapping this in belongs with the
- * navy-theme topbar change so the app-shell specs move in the same PR.
  */
 export function AccountMenu({
   fullName,
@@ -43,15 +40,16 @@ export function AccountMenu({
     <DropdownMenu>
       <DropdownMenuTrigger
         data-testid="account-menu-trigger"
+        title="Menu tài khoản"
         className="shell-icon-button gap-2 rounded-lg px-1.5 outline-hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring data-[state=open]:bg-accent"
       >
         <span className="sr-only">Menu tài khoản</span>
-        <Avatar name={fullName} size="md" />
+        <Avatar name={fullName} size="md" tone="info" />
         <span className="hidden max-w-32 truncate lg:inline">{fullName}</span>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-64" data-testid="account-menu">
         <DropdownMenuLabel className="flex items-center gap-3 py-2">
-          <Avatar name={fullName} size="lg" />
+          <Avatar name={fullName} size="lg" tone="info" />
           <span className="min-w-0">
             <span className="block truncate">{fullName}</span>
             {roleLabel && (

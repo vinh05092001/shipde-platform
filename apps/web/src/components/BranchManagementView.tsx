@@ -15,6 +15,7 @@ import {
 import { SectionCard } from './ui/SectionCard';
 import { EmptyState } from './ui/EmptyState';
 import { StatusBadge } from './ui/StatusBadge';
+import { BranchCodeConflictError } from '@/features/branch-list/branch-mutation-error';
 
 import {
   BRANCH_COLUMN_LABELS,
@@ -244,10 +245,8 @@ export function BranchManagementView({
     setModalError(null);
 
     const { isValid, errors } = validateBranchForm(formState);
-    if (!isValid) {
-      setValidationErrors(errors);
-      return;
-    }
+    setValidationErrors(errors);
+    if (!isValid) return;
 
     setSubmitting(true);
     try {
@@ -278,9 +277,13 @@ export function BranchManagementView({
       }
       handleCloseForm();
     } catch (err) {
-      setModalError(
-        locationMutationError(err, 'Có lỗi xảy ra khi lưu chi nhánh. Vui lòng kiểm tra lại.')
-      );
+      if (err instanceof BranchCodeConflictError) {
+        setValidationErrors({ code: err.message });
+      } else {
+        setModalError(
+          locationMutationError(err, 'Có lỗi xảy ra khi lưu chi nhánh. Vui lòng kiểm tra lại.')
+        );
+      }
     } finally {
       setSubmitting(false);
     }
@@ -755,16 +758,24 @@ export function BranchManagementView({
                   onChange={(e) => handleFormFieldChange('code', e.target.value)}
                   placeholder="Ví dụ: HCM-KHO-01"
                   data-testid="input-branch-code"
+                  aria-invalid={Boolean(validationErrors.code)}
+                  aria-describedby={
+                    validationErrors.code
+                      ? 'branch-code-hint branch-code-error'
+                      : 'branch-code-hint'
+                  }
                   className={`w-full px-3 py-2 text-xs font-mono bg-white border rounded-xl focus:outline-hidden focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 transition ${
                     validationErrors.code ? 'border-rose-400 bg-rose-50/20' : 'border-slate-300'
                   }`}
                 />
-                <p className="text-meta text-slate-400 mt-0.5">
+                <p id="branch-code-hint" className="text-meta text-slate-400 mt-0.5">
                   Tối thiểu 2 ký tự, chỉ gồm chữ cái viết hoa, số, gạch nối (-) hoặc gạch dưới (_).
                 </p>
                 {validationErrors.code && (
                   <p
                     className="text-meta font-semibold text-rose-600 mt-1"
+                    id="branch-code-error"
+                    role="alert"
                     data-testid="error-branch-code"
                   >
                     {validationErrors.code}

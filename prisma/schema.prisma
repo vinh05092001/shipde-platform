@@ -346,6 +346,7 @@ model User {
   form_drafts           FormDraft[]
   saved_list_views      SavedListView[]
   assigned_cases        ExceptionCase[]       @relation("CaseAssignee")
+  assigned_claims       Claim[]               @relation("ClaimAssignee")
   contact_logs          ExceptionContactLog[]
   device_sessions       DeviceSession[]
   verification_tokens   VerificationToken[]
@@ -358,6 +359,7 @@ model User {
 
   @@index([merchant_id, role])
   @@index([merchant_id, custom_role_id])
+  @@unique([merchant_id, id])
   @@map("users")
 }
 
@@ -2579,6 +2581,7 @@ model Claim {
   warehouse_id         String?           @db.VarChar(128)
   shipment_id          String            @db.Uuid
   discrepancy_id       String?           @db.Uuid
+  assigned_to          String?           @db.Uuid
   claim_type           String            @db.VarChar(32) // LOST, DAMAGED, FEE, COD
   carrier_ticket       String?           @db.VarChar(128)
   requested_amount     BigInt            @default(0)
@@ -2597,6 +2600,7 @@ model Claim {
   merchant             Merchant          @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
   shipment             Shipment          @relation(fields: [shipment_id], references: [id], onDelete: Cascade)
   discrepancy          Discrepancy?      @relation(fields: [discrepancy_id], references: [id])
+  assignee             User?             @relation("ClaimAssignee", fields: [merchant_id, assigned_to], references: [merchant_id, id], onDelete: NoAction, onUpdate: NoAction)
   deadline_policy_version ClaimPolicyVersion? @relation(fields: [deadline_policy_version_id], references: [id], onDelete: NoAction)
   submission           ClaimSubmission?
   tracking_events      ClaimTrackingEvent[]

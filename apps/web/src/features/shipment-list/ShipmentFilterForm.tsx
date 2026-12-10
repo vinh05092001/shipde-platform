@@ -70,8 +70,8 @@ export function ShipmentFilterForm({ applied, warehouses, onApply }: ShipmentFil
     setErrors({});
   }
 
-  const change = (id: string, value: string) => {
-    const next = { ...draft, [id as Field]: value };
+  const change = (values: Partial<Draft>) => {
+    const next = { ...draft, ...values };
     setDraft(next);
     const filters = draftFilters(next);
     const found = filterErrors(filters);
@@ -106,7 +106,8 @@ export function ShipmentFilterForm({ applied, warehouses, onApply }: ShipmentFil
     <FilterBar
       label="Lọc vận đơn"
       idPrefix="shipment-filter"
-      onChange={change}
+      onChange={(id, value) => change({ [id]: value })}
+      onRangeChange={(fromId, from, toId, to) => change({ [fromId]: from, [toId]: to })}
       onClear={clear}
       fields={[
         {
@@ -144,16 +145,13 @@ export function ShipmentFilterForm({ applied, warehouses, onApply }: ShipmentFil
         },
         {
           ...field('createdFrom'),
-          kind: 'date',
-          name: 'created_from',
-          label: 'Tạo từ ngày',
-          advanced: true,
-        },
-        {
-          ...field('createdTo'),
-          kind: 'date',
-          name: 'created_to',
-          label: 'Đến ngày',
+          kind: 'date-range',
+          label: 'Ngày tạo',
+          toId: 'createdTo',
+          toValue: draft.createdTo,
+          appliedToValue: shown.createdTo,
+          error: errors.createdFrom ?? errors.createdTo,
+          rangeChipLabels: { from: 'Tạo từ ngày', to: 'Đến ngày' },
           advanced: true,
         },
       ]}

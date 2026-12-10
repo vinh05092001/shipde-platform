@@ -1,7 +1,11 @@
 'use client';
 
+import { PackagePlus } from 'lucide-react';
 import Link from 'next/link';
 import React, { useCallback, useEffect, useRef } from 'react';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { PageHeader } from '@/components/ui/PageHeader';
+import { SectionCard } from '@/components/ui/SectionCard';
 import { useAuth } from '@/context/AuthContext';
 import { PickupCreateForm } from './PickupCreateForm';
 
@@ -16,24 +20,26 @@ export function PickupCreatePage({ rawIds }: { rawIds: string }) {
   const signOut = useCallback(() => logoutRef.current(), []);
   if (isHydrating) return null;
   return (
-    <main className="mx-auto max-w-3xl space-y-4 px-4 py-8 sm:px-6">
-      <h1 className="text-2xl font-bold">Tạo yêu cầu lấy hàng</h1>
+    <main className="console-page mx-auto max-w-3xl space-y-4">
+      <PageHeader title="Tạo yêu cầu lấy hàng" icon={PackagePlus} />
       {token ? (
         <PickupCreateForm key={token} rawIds={rawIds} token={token} onSignedOut={signOut} />
       ) : (
-        <div
-          role="alert"
-          data-testid="pickup-signed-out"
-          className="modern-card space-y-2 p-5 text-sm"
-        >
-          <p>
-            Phiên đăng nhập đã hết hạn hoặc bạn chưa đăng nhập. Sau khi đăng nhập lại, yêu cầu chưa
-            được xác nhận sẽ được điền lại để gửi lại.
-          </p>
-          <Link className="btn-secondary" href="/">
-            Đăng nhập
-          </Link>
-        </div>
+        <SectionCard ariaLabel="Phiên đăng nhập">
+          <div role="alert" data-testid="pickup-signed-out">
+            <EmptyState
+              variant="plain"
+              kind="forbidden"
+              title="Bạn cần đăng nhập lại"
+              description="Phiên đăng nhập đã hết hạn hoặc bạn chưa đăng nhập. Sau khi đăng nhập lại, yêu cầu chưa được xác nhận sẽ được điền lại để gửi lại."
+              action={
+                <Link className="btn-secondary" href="/">
+                  Đăng nhập
+                </Link>
+              }
+            />
+          </div>
+        </SectionCard>
       )}
     </main>
   );

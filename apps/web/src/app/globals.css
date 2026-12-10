@@ -1063,17 +1063,6 @@ button[title$='chép mã']::before {
 .shell-skip-link:focus {
   transform: translateY(0);
 }
-.shell-avatar {
-  width: 28px;
-  height: 28px;
-  display: grid;
-  place-items: center;
-  border-radius: 999px;
-  background: var(--teal-700);
-  color: #fff;
-  font-size: 12px;
-  font-weight: var(--console-semibold);
-}
 /* Top bar breadcrumb: muted trail, current page in ink. */
 .shell-breadcrumbs {
   color: var(--text-muted);
@@ -1084,27 +1073,6 @@ button[title$='chép mã']::before {
 .shell-breadcrumbs [aria-current='page'] {
   color: var(--text-primary);
   font-weight: var(--console-semibold);
-}
-.shell-user-menu {
-  position: relative;
-}
-.shell-user-menu summary {
-  list-style: none;
-}
-.shell-user-menu summary::-webkit-details-marker {
-  display: none;
-}
-.shell-user-content {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 8px);
-  width: 240px;
-  max-width: calc(100vw - 32px);
-  border: 1px solid var(--border-subtle);
-  border-radius: 12px;
-  padding: 8px;
-  background: var(--bg-card);
-  box-shadow: 0 8px 24px #0c14211a;
 }
 .shell-modal {
   padding: 0;

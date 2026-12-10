@@ -59,11 +59,46 @@ test('a forbidden read hides the assignment form', async ({ page }) => {
   expect(seen.map(String)).toEqual([caseUrl]);
 });
 
+test('390px: read error keeps the technical reference collapsed and retries', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  allow(page, 503);
+  let reads = 0;
+  const seen = await serve(
+    page,
+    () => {
+      reads += 1;
+      return reads === 1 ? failure(503, 'UNAVAILABLE') : detail(item(1, { id: CASE_ID }), 2);
+    },
+    readOptions
+  );
+  const error = page.getByTestId('state-error');
+  await expect(error.getByRole('alert').getByRole('heading')).toHaveText(
+    'Chưa tải được hồ sơ sự cố giao hàng'
+  );
+  await expect(error.getByRole('alert')).toContainText(
+    'Dữ liệu chưa thay đổi. Hãy thử tải lại hồ sơ.'
+  );
+  const supportCode = error.getByText('corr-503', { exact: true });
+  await expect(supportCode).toBeHidden();
+  await error.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(supportCode).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Xác nhận phân công' })).toHaveCount(0);
+  await expect(page.locator('body')).not.toContainText(SECRET);
+  await error.getByRole('button', { name: 'Thử lại' }).click();
+  await expect(page.getByRole('form', { name: 'Phân công người xử lý' })).toBeVisible();
+  await expect(page.getByLabel('Phiên bản hồ sơ hiện tại *', { exact: true })).toHaveValue('2');
+  expect(seen.map(String)).toEqual([caseUrl, caseUrl]);
+});
+
 test('401 on the case read opens login recovery with the support code', async ({ page }) => {
   allow(page, 401);
   const seen = await serve(page, () => failure(401, 'SESSION_INVALID'), readOptions);
   await expect(page.getByTestId('signed-out')).toBeVisible();
-  await expect(page.getByText('corr-401')).toBeVisible();
+  const recovery = page.getByTestId('signed-out');
+  const supportCode = recovery.getByText('corr-401', { exact: true });
+  await expect(supportCode).toBeHidden();
+  await recovery.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(supportCode).toBeVisible();
   await expect(page.getByRole('button', { name: 'Xác nhận phân công' })).toHaveCount(0);
   expect(seen.map(String)).toEqual([caseUrl]);
 });
@@ -126,6 +161,8 @@ test('assigns exception case, recovers from 409 VERSION_CONFLICT using current_v
   await expect(
     page.getByRole('heading', { name: 'Phân công xử lý sự cố giao hàng' })
   ).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
+  await expect(page.getByText(CASE_ID, { exact: true })).toHaveCount(0);
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 
   await page.getByLabel('Mã nhân sự phụ trách *', { exact: true }).fill(USER_A);
@@ -134,14 +171,27 @@ test('assigns exception case, recovers from 409 VERSION_CONFLICT using current_v
 
   const warn = page.getByTestId('exception-assign-feedback-warn');
   await expect(warn).toContainText('v3');
-  await expect(warn).toContainText('corr-exc03-409');
+  const supportCode = warn.getByText('corr-exc03-409', { exact: true });
+  await expect(supportCode).toBeHidden();
+  await warn.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(supportCode).toBeVisible();
   await expect(page.locator('body')).not.toContainText(SECRET);
 
   await page.getByRole('button', { name: 'Áp dụng phiên bản v3' }).click();
   await page.getByRole('button', { name: 'Xác nhận phân công' }).click();
 
   await expect(page.getByTestId('exception-assign-feedback-success')).toContainText('v4');
-  await expect(page.getByTestId('exception-assign-summary')).toContainText(USER_A);
+  const assignment = page.getByTestId('exception-assign-summary');
+  await expect(assignment.getByText('Đã phân công', { exact: true })).toHaveAttribute(
+    'data-tone',
+    'info'
+  );
+  await expect(assignment).toContainText('Đã có người phụ trách');
+  await expect(assignment).not.toContainText('ASSIGNED');
+  const technicalAssignee = assignment.getByText(USER_A, { exact: true });
+  await expect(technicalAssignee).toBeHidden();
+  await assignment.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(technicalAssignee).toBeVisible();
   expect(bodies).toEqual([
     { assignee_user_id: USER_A, version: 2 },
     { assignee_user_id: USER_A, version: 3 },
@@ -167,6 +217,9 @@ test('shows safe warning on 403 SCOPE_FORBIDDEN and 401 ends session cleanly', a
   const warn = page.getByTestId('exception-assign-feedback-warn');
   await expect(warn).toContainText('ngoài phạm vi chi nhánh/kho');
   await expect(page.locator('body')).not.toContainText(SECRET);
+  await expect(
+    warn.getByRole('heading', { name: 'Bạn không thể phân công hồ sơ này' })
+  ).toBeVisible();
 });
 
 test('401 on assign ends session cleanly', async ({ page }) => {
@@ -176,5 +229,9 @@ test('401 on assign ends session cleanly', async ({ page }) => {
   await page.getByLabel('Mã nhân sự phụ trách *', { exact: true }).fill(USER_A);
   await page.getByRole('button', { name: 'Xác nhận phân công' }).click();
   await expect(page.getByTestId('signed-out')).toBeVisible();
-  await expect(page.getByText('corr-401')).toBeVisible();
+  const recovery = page.getByTestId('signed-out');
+  const supportCode = recovery.getByText('corr-401', { exact: true });
+  await expect(supportCode).toBeHidden();
+  await recovery.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(supportCode).toBeVisible();
 });

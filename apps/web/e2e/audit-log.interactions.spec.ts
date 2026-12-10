@@ -24,26 +24,40 @@ test('lists newest first, pages with Tải thêm and reloads from the first page
   page,
 }) => {
   let auth = '';
+  const newest = event(1, { occurred_at: '2026-12-01T17:00:00Z' });
+  const priorDay = event(2, {
+    occurred_at: '2026-12-01T16:59:59Z',
+    entity_id: null,
+    actor_user_id: null,
+    action: 'future.action',
+  });
+  const older = event(3, { occurred_at: '2026-12-01T16:59:00Z', entity_type: 'auth/login' });
   h.handler = (route, q) => {
     auth = route.request().headers()['authorization'] ?? '';
-    if (!q.cursor)
-      return route.fulfill(
-        list(
-          [event(1), event(2, { entity_id: null, actor_user_id: null, action: 'future.action' })],
-          'c1'
-        )
-      );
-    return route.fulfill(list([event(2), event(3, { entity_type: 'auth/login' })], null, 'get-2'));
+    if (!q.cursor) return route.fulfill(list([newest, priorDay], 'c1'));
+    return route.fulfill(list([priorDay, older], null, 'get-2'));
   };
   await h.open(page);
   await expect(row(page, 1)).toContainText('Tạm ngưng chi nhánh');
   expect(auth).toBe(`Bearer ${TOKEN}`);
   await expect(row(page, 1)).toContainText('Người dùng 7a2d2c2f…');
   await expect(row(page, 1)).not.toContainText(ACTOR);
-  await expect(page.getByRole('rowheader', { name: '02/12/2026' })).toHaveCount(1);
+  const day = (date: string) =>
+    page
+      .getByTestId('audit-table')
+      .locator('tbody')
+      .filter({
+        has: page.getByRole('rowheader', { name: date, exact: true }),
+      });
+  const newestGroup = day('02/12/2026');
+  const priorGroup = day('01/12/2026');
+  await expect(newestGroup).toHaveCount(1);
+  await expect(priorGroup).toHaveCount(1);
+  await expect(newestGroup.getByTestId(`audit-row-${id(1)}`)).toBeVisible();
+  await expect(priorGroup.getByTestId(`audit-row-${id(2)}`)).toBeVisible();
   await expect(row(page, 1)).toContainText('Chi nhánh');
   await expect(row(page, 1)).not.toContainText(event(1).entity_id!);
-  await expect(row(page, 1)).toContainText('15:15:30');
+  await expect(row(page, 1)).toContainText('00:00:00');
   await expect(row(page, 2)).toContainText('Chưa có mã đối tượng');
   await expect(row(page, 2)).toContainText('Hệ thống hoặc không xác định');
   await expect(row(page, 2).getByText('future.action')).toHaveClass(/text-\(--text-muted\)/);
@@ -63,6 +77,10 @@ test('lists newest first, pages with Tải thêm and reloads from the first page
 
   await page.getByTestId('audit-load-more').click();
   await expect(row(page, 3)).toContainText('Phiên đăng nhập');
+  await expect(priorGroup).toHaveCount(1);
+  await expect(priorGroup.getByTestId(`audit-row-${id(2)}`)).toBeVisible();
+  await expect(priorGroup.getByTestId(`audit-row-${id(3)}`)).toBeVisible();
+  await expect(newestGroup.getByTestId(`audit-row-${id(1)}`)).toBeVisible();
   // The repeated event 2 is shown once; the final page hides the button.
   await expect(page.locator('[data-testid^="audit-row-"]')).toHaveCount(3);
   await expect(page.getByTestId('audit-load-more')).toHaveCount(0);

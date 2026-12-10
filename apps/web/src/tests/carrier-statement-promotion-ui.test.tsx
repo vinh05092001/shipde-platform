@@ -129,7 +129,7 @@ test('AC-IMP-04-26: BLOCKED statement renders read-only notice with zero write c
   assert.match(stagedHtml, /data-testid="statement-promotion-section"/);
   assert.match(stagedHtml, /data-testid="promotion-open-dialog"/);
   assert.match(stagedHtml, /Bản 4|bản 4/);
-  assert.ok(stagedHtml.includes(ACCOUNT));
+  assert.ok(!stagedHtml.includes(ACCOUNT), 'the exact account appears in the confirmation dialog');
 });
 
 test('AC-IMP-04-26/28: confirmation dialog renders period, account, revision, net VND, supersede options, and 403 manual fallback', () => {
@@ -177,7 +177,7 @@ test('AC-IMP-04-26/28: confirmation dialog renders period, account, revision, ne
   assert.ok(loadedHtml.includes(IMPORT_ID));
   assert.match(loadedHtml, /Bản 4/);
   assert.match(loadedHtml, /promotion-options-summary/);
-  assert.match(loadedHtml, /Thay thế bản cũ hơn \(Supersede\)/);
+  assert.match(loadedHtml, /Thay thế bản cũ hơn/);
   assert.match(loadedHtml, /promotion-confirm-checkbox/);
   assert.match(loadedHtml, /promotion-closed-periods-note/);
 

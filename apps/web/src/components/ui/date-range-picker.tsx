@@ -105,7 +105,7 @@ const wideNow = () => window.matchMedia('(min-width: 768px)').matches;
 const wideOnServer = () => true;
 
 export interface DateRangePickerProps {
-  /** Committed range; an empty or partial value shows the placeholder. */
+  /** Committed bounds. A single bound is an open-ended filter. */
   value?: Partial<DayRange> | null;
   /** Called once per finished choice (two days, a preset, or Xóa with null). */
   onChange: (range: DayRange | null) => void;
@@ -153,7 +153,10 @@ export function DateRangePicker({
   // "Today" is read when the picker mounts and again on every opening, never during render.
   const [now, setNow] = React.useState(() => new Date());
   const today = todayProp ?? now;
-  const display = formatDayRange(value);
+  const singleBound = value?.from && value.to ? undefined : parseIsoDay(value?.from || value?.to);
+  const display = singleBound
+    ? `${value?.from ? 'Từ' : 'Đến'} ${formatDay(singleBound)}`
+    : formatDayRange(value);
   const activePreset = matchingPreset(value, today);
   const titleId = React.useId();
 
@@ -176,7 +179,7 @@ export function DateRangePicker({
   const minDate = parseIsoDay(min);
   const maxDate = parseIsoDay(max);
   // The month holding the chosen end (or today) is the last one shown.
-  const anchor = toDate ?? fromDate ?? today;
+  const anchor = toDate ?? fromDate ?? singleBound ?? today;
   const disabledDays = [
     ...(minDate ? [{ before: minDate }] : []),
     ...(maxDate ? [{ after: maxDate }] : []),

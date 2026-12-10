@@ -168,6 +168,9 @@ Verification on candidate `b59d9bdd0` covered 13 focused Bun tests, 30 serial Ch
 
 ## Slice B4b (web) — upload attachments on the canonical carrier statement
 
+- Design follow-up (2026-12-10, Codex, base `4f56e10c`): the statement detail uses a shared page header, a scoped file count and clearance badges, and a separate upload section beneath the files. Show a table on desktop and one card per file on mobile. Keep support references under “Chi tiết kỹ thuật”. Additional allowed path: `apps/web/src/features/statement-evidence/StatementFileTable.tsx`.
+- AC-COM-06-37/38/43: the statement interaction spec checks the 1440/390 px layouts, keyboard access to the picker and pager, hidden error references, verified downloads and replay of uncertain uploads.
+
 - Entry: use the existing canonical statement detail and show the form once the scoped file list can be read.
 - Layout: put the Vietnamese file picker and upload action below the file list, stacking the controls on narrow screens.
 - Actions: accept UTF-8 CSV, PNG, JPEG or WebP up to 10 MB and refresh the current page of files after upload.

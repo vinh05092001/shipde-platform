@@ -4,8 +4,10 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { PasswordRecoveryFrame } from './PasswordRecoveryFrame';
 import { stripResetTokenFromAddressBar } from './reset-token-url';
-import { Lock, AlertCircle, CheckCircle2, Loader2, Eye, EyeOff, ChevronLeft } from 'lucide-react';
+import { Lock, AlertCircle, CheckCircle2, Loader2, Eye, EyeOff } from 'lucide-react';
 
 interface Props {
   onBackToLogin: () => void;
@@ -20,48 +22,6 @@ type ResetPasswordState =
   | 'SUCCESS'
   | 'FORBIDDEN'
   | 'ERROR';
-
-function ResetPasswordLayout({ children, onBackToLogin }: React.PropsWithChildren<Props>) {
-  return (
-    <main className="auth-brand-panel relative isolate flex min-h-dvh flex-col px-5 py-8 sm:justify-center sm:py-12">
-      <div aria-hidden="true" className="auth-brand-grid pointer-events-none absolute inset-0" />
-      <div className="relative mx-auto w-full max-w-md">
-        <div className="mb-5 flex items-center gap-2.5">
-          <span
-            aria-hidden="true"
-            className="grid size-8 place-items-center rounded-lg bg-(--primary) text-sm font-bold text-white"
-          >
-            S
-          </span>
-          <span className="text-base font-bold text-white">Ship Dễ</span>
-        </div>
-        <div className="rounded-2xl border border-(--border-subtle) bg-(--bg-card) text-(--text-primary) shadow-xl">
-          <div className="space-y-6 p-6 sm:p-8">
-            <header className="border-b border-(--border-subtle) pb-4">
-              <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Đặt lại mật khẩu</h1>
-            </header>
-            {children}
-          </div>
-          <div className="flex flex-wrap items-center justify-center gap-x-5 rounded-b-2xl border-t border-(--border-subtle) bg-slate-50 px-4 py-2 text-sm">
-            <Link
-              href="/forgot-password"
-              className="inline-flex min-h-11 items-center rounded-md font-semibold text-(--primary) hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--primary)"
-            >
-              Yêu cầu liên kết mới
-            </Link>
-            <button
-              type="button"
-              onClick={onBackToLogin}
-              className="inline-flex min-h-11 cursor-pointer items-center rounded-md font-semibold text-slate-700 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--primary)"
-            >
-              Quay lại đăng nhập
-            </button>
-          </div>
-        </div>
-      </div>
-    </main>
-  );
-}
 
 export const ResetPasswordView: React.FC<Props> = ({ onBackToLogin }) => {
   const { verifyResetToken, resetPassword } = useAuth();
@@ -223,137 +183,76 @@ export const ResetPasswordView: React.FC<Props> = ({ onBackToLogin }) => {
       fieldErrors.some((fe) => fe.field === 'password_confirm' || fe.field === 'newPassword'));
   const formErrorId = 'reset-password-errors';
 
+  const unavailable = {
+    ERROR: { title: 'Không kết nối được', description: errorMessage, icon: AlertCircle },
+    INVALID_TOKEN: {
+      title: 'Liên kết không hợp lệ',
+      description: errorMessage || 'Liên kết đã được sử dụng hoặc không đúng định dạng.',
+      icon: Lock,
+    },
+    TOKEN_EXPIRED: {
+      title: 'Liên kết đã hết hạn',
+      description: errorMessage || 'Bấm Yêu cầu liên kết mới bên dưới.',
+      icon: AlertCircle,
+    },
+    TOKEN_USED: {
+      title: 'Liên kết đã được sử dụng',
+      description: errorMessage || 'Mật khẩu đã được thay đổi. Vui lòng đăng nhập.',
+      icon: Lock,
+    },
+    FORBIDDEN: {
+      title: 'Tài khoản bị khóa',
+      description: errorMessage || 'Tài khoản này không thể đặt lại mật khẩu.',
+      icon: Lock,
+    },
+  };
+  const failure = state in unavailable ? unavailable[state as keyof typeof unavailable] : null;
+
   return (
-    <ResetPasswordLayout onBackToLogin={handleBackToLogin}>
-      {state === 'VERIFYING' && (
-        <div
-          role="status"
-          className="flex flex-col items-center justify-center py-8 space-y-4 animate-in fade-in"
-        >
-          <Loader2 className="w-10 h-10 border-4 border-[#c23807] border-t-transparent rounded-full animate-spin" />
-          <span className="text-sm text-slate-600 font-medium">Đang xác minh liên kết...</span>
-        </div>
-      )}
-      {state === 'ERROR' && (
-        <div className="space-y-4 animate-in fade-in">
-          <div
-            role="alert"
-            className="p-3.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-semibold flex items-start gap-2"
-          >
-            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-            <div>
-              <p className="font-bold">Không kết nối được</p>
-              <p className="text-rose-700 mt-1">{errorMessage}</p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={handleBackToLogin}
-            className="btn-secondary w-full justify-center text-sm py-3"
-          >
+    <PasswordRecoveryFrame
+      title="Đặt lại mật khẩu"
+      footer={
+        <>
+          <Link href="/forgot-password" className="btn-secondary">
+            Yêu cầu liên kết mới
+          </Link>
+          <button type="button" onClick={handleBackToLogin} className="btn-secondary">
             Quay lại đăng nhập
           </button>
+        </>
+      }
+    >
+      {state === 'VERIFYING' && (
+        <div role="status" className="flex items-center justify-center gap-2 py-8 text-sm">
+          <Loader2 className="size-5 animate-spin text-(--primary)" aria-hidden="true" />
+          <span>Đang xác minh liên kết...</span>
         </div>
       )}
-      {state === 'INVALID_TOKEN' && (
-        <div className="space-y-4 animate-in fade-in">
-          <div
-            role="alert"
-            className="p-3.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-semibold flex items-start gap-2"
-          >
-            <Lock className="w-4 h-4 shrink-0 mt-0.5" />
-            <div>
-              <p className="font-bold">Liên kết không hợp lệ</p>
-              <p className="text-rose-700 mt-1">
-                {errorMessage || 'Liên kết đã được sử dụng hoặc không đúng định dạng.'}
-              </p>
-            </div>
-          </div>
-          {fieldErrors.length > 0 && (
-            <div className="text-xs text-rose-700 space-y-1">
-              {fieldErrors.map((fe, i) => (
-                <p key={i}>{fe.message}</p>
+      {failure && (
+        <EmptyState
+          kind="error"
+          variant="plain"
+          icon={failure.icon}
+          title={failure.title}
+          description={failure.description}
+          action={
+            <button
+              type="button"
+              onClick={handleBackToLogin}
+              className={`w-full justify-center ${state === 'TOKEN_EXPIRED' || state === 'TOKEN_USED' ? 'btn-primary' : 'btn-secondary'}`}
+            >
+              {state === 'TOKEN_USED' ? 'Đăng nhập' : 'Quay lại đăng nhập'}
+            </button>
+          }
+        >
+          {state === 'INVALID_TOKEN' && fieldErrors.length > 0 && (
+            <div className="space-y-1 text-xs text-(--status-risk-text)">
+              {fieldErrors.map((fieldError, i) => (
+                <p key={i}>{fieldError.message}</p>
               ))}
             </div>
           )}
-          <button
-            type="button"
-            onClick={handleBackToLogin}
-            className="btn-secondary w-full justify-center text-sm py-3"
-          >
-            Quay lại đăng nhập
-          </button>
-        </div>
-      )}
-
-      {state === 'TOKEN_EXPIRED' && (
-        <div className="space-y-4 animate-in fade-in">
-          <div
-            role="alert"
-            className="p-3.5 bg-amber-50 border border-amber-200 text-amber-800 rounded-xl text-xs font-semibold flex items-start gap-2"
-          >
-            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-            <div>
-              <p className="font-bold">Liên kết đã hết hạn</p>
-              <p className="text-amber-700 mt-1">
-                {errorMessage || 'Bấm Yêu cầu liên kết mới bên dưới.'}
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={handleBackToLogin}
-            className="btn-primary w-full justify-center text-sm py-3"
-          >
-            Quay lại đăng nhập
-          </button>
-        </div>
-      )}
-      {state === 'TOKEN_USED' && (
-        <div className="space-y-4 animate-in fade-in">
-          <div
-            role="alert"
-            className="p-3.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-semibold flex items-start gap-2"
-          >
-            <Lock className="w-4 h-4 shrink-0 mt-0.5" />
-            <div>
-              <p className="font-bold">Liên kết đã được sử dụng</p>
-              <p className="text-rose-700 mt-1">
-                {errorMessage || 'Mật khẩu đã được thay đổi. Vui lòng đăng nhập.'}
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={handleBackToLogin}
-            className="btn-primary w-full justify-center text-sm py-3"
-          >
-            Đăng nhập
-          </button>
-        </div>
-      )}
-      {state === 'FORBIDDEN' && (
-        <div className="space-y-4 animate-in fade-in">
-          <div
-            role="alert"
-            className="p-3.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-semibold flex items-start gap-2"
-          >
-            <Lock className="w-4 h-4 shrink-0 mt-0.5" />
-            <div>
-              <p className="font-bold">Tài khoản bị khóa</p>
-              <p className="text-rose-700 mt-1">
-                {errorMessage || 'Tài khoản này không thể đặt lại mật khẩu.'}
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={handleBackToLogin}
-            className="btn-secondary w-full justify-center text-sm py-3"
-          >
-            Quay lại đăng nhập
-          </button>
-        </div>
+        </EmptyState>
       )}
 
       {state === 'VALID_TOKEN' && (
@@ -361,7 +260,7 @@ export const ResetPasswordView: React.FC<Props> = ({ onBackToLogin }) => {
           <div>
             <label
               htmlFor="reset-new-password"
-              className="text-xs font-bold text-slate-700 block mb-1.5"
+              className="text-xs font-bold text-(--text-primary) block mb-1.5"
             >
               Mật khẩu mới
             </label>
@@ -382,7 +281,7 @@ export const ResetPasswordView: React.FC<Props> = ({ onBackToLogin }) => {
                 onClick={() => setShowPassword(!showPassword)}
                 aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
                 title={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
-                className="absolute right-3 top-3 text-slate-400 hover:text-slate-600"
+                className="absolute right-3 top-3 text-(--text-muted) hover:text-(--text-secondary)"
               >
                 {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
@@ -394,11 +293,11 @@ export const ResetPasswordView: React.FC<Props> = ({ onBackToLogin }) => {
                 {[1, 2, 3, 4, 5].map((bar) => (
                   <div
                     key={bar}
-                    className={`h-1.5 flex-1 rounded-full ${bar <= passwordStrength ? (passwordStrength <= 2 ? 'bg-red-500' : passwordStrength <= 3 ? 'bg-amber-500' : 'bg-emerald-500') : 'bg-slate-200'}`}
+                    className={`h-1.5 flex-1 rounded-full ${bar <= passwordStrength ? (passwordStrength <= 2 ? 'bg-(--status-risk-text)' : passwordStrength <= 3 ? 'bg-(--status-warn-text)' : 'bg-(--status-ok-text)') : 'bg-(--bg-subtle)'}`}
                   />
                 ))}
               </div>
-              <p className="text-[10px] text-slate-500 font-medium">
+              <p className="text-meta text-(--text-muted) font-medium">
                 Độ mạnh: {strengthLabels[passwordStrength - 1]}
               </p>
             </div>
@@ -406,7 +305,7 @@ export const ResetPasswordView: React.FC<Props> = ({ onBackToLogin }) => {
           <div>
             <label
               htmlFor="reset-confirm-password"
-              className="text-xs font-bold text-slate-700 block mb-1.5"
+              className="text-xs font-bold text-(--text-primary) block mb-1.5"
             >
               Xác nhận mật khẩu
             </label>
@@ -433,7 +332,7 @@ export const ResetPasswordView: React.FC<Props> = ({ onBackToLogin }) => {
                 onClick={() => setShowConfirm(!showConfirm)}
                 aria-label={showConfirm ? 'Ẩn xác nhận mật khẩu' : 'Hiện xác nhận mật khẩu'}
                 title={showConfirm ? 'Ẩn xác nhận mật khẩu' : 'Hiện xác nhận mật khẩu'}
-                className="absolute right-3 top-3 text-slate-400 hover:text-slate-600"
+                className="absolute right-3 top-3 text-(--text-muted) hover:text-(--text-secondary)"
               >
                 {showConfirm ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
@@ -444,7 +343,7 @@ export const ResetPasswordView: React.FC<Props> = ({ onBackToLogin }) => {
               {formErrors.map((message, i) => (
                 <div
                   key={i}
-                  className="text-xs text-rose-700 font-semibold bg-rose-50 border border-rose-200 rounded-lg px-3 py-2 animate-in fade-in"
+                  className="text-xs text-(--status-risk-text) font-semibold bg-(--status-risk-bg) border border-(--status-risk-border) rounded-lg px-3 py-2 animate-in fade-in"
                 >
                   {message}
                 </div>
@@ -466,8 +365,10 @@ export const ResetPasswordView: React.FC<Props> = ({ onBackToLogin }) => {
           role="status"
           className="flex flex-col items-center justify-center py-8 space-y-4 animate-in fade-in"
         >
-          <Loader2 className="w-10 h-10 border-4 border-[#c23807] border-t-transparent rounded-full animate-spin" />
-          <span className="text-sm text-slate-600 font-medium">Đang đặt lại mật khẩu...</span>
+          <Loader2 className="size-6 animate-spin text-(--primary)" aria-hidden="true" />
+          <span className="text-sm text-(--text-secondary) font-medium">
+            Đang đặt lại mật khẩu...
+          </span>
         </div>
       )}
       {state === 'SUCCESS' && (
@@ -475,12 +376,12 @@ export const ResetPasswordView: React.FC<Props> = ({ onBackToLogin }) => {
           role="status"
           className="flex flex-col items-center justify-center py-4 space-y-4 animate-in fade-in"
         >
-          <div className="w-14 h-14 rounded-full bg-emerald-100 flex items-center justify-center">
-            <CheckCircle2 className="w-8 h-8 text-emerald-600" />
+          <div className="w-14 h-14 rounded-full bg-(--status-ok-bg) flex items-center justify-center">
+            <CheckCircle2 className="w-8 h-8 text-(--status-ok-text)" />
           </div>
           <div className="text-center space-y-1">
-            <p className="text-sm font-bold text-slate-900">Đặt lại mật khẩu thành công</p>
-            <p className="text-xs text-slate-500">Đăng nhập lại bằng mật khẩu mới.</p>
+            <p className="text-sm font-bold text-(--text-primary)">Đặt lại mật khẩu thành công</p>
+            <p className="text-xs text-(--text-muted)">Đăng nhập lại bằng mật khẩu mới.</p>
           </div>
           <button
             type="button"
@@ -491,6 +392,6 @@ export const ResetPasswordView: React.FC<Props> = ({ onBackToLogin }) => {
           </button>
         </div>
       )}
-    </ResetPasswordLayout>
+    </PasswordRecoveryFrame>
   );
 };

@@ -270,6 +270,46 @@ for (const viewport of [
     expect(mutations).toEqual([]);
     await page.screenshot({ path: testInfo.outputPath(`claim-lookup-${viewport.width}.png`) });
   });
+
+  test(`shows carrier tickets but hides internal claim IDs at ${viewport.width}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    const carrierTicket = '3f6f4c4e-eb4e-459b-8dde-18a031fe9d02';
+    const noTicketId = '88888888-8888-4888-8888-888888888889';
+    const claims: SearchResultItem[] = [
+      {
+        ...CLAIM_RESULT,
+        code: carrierTicket,
+        metadata: { ...CLAIM_RESULT.metadata, carrier_ticket: carrierTicket },
+      },
+      {
+        ...CLAIM_RESULT,
+        id: noTicketId,
+        code: noTicketId,
+        url: `/claims/cases/${noTicketId}`,
+        metadata: { ...CLAIM_RESULT.metadata, carrier_ticket: null },
+      },
+    ];
+    const { seen } = await setupSearchPage(
+      page,
+      (url) => okSearch(url.searchParams.get('q') || '', claims),
+      { canAccessClaims: true }
+    );
+    const search = page.getByTestId('search-input');
+    await search.fill(carrierTicket);
+    await search.press('Enter');
+    const withTicket = page.getByTestId(`search-item-${CLAIM_RESULT.id}`);
+    const withoutTicket = page.getByTestId(`search-item-${noTicketId}`);
+    await expect(withTicket).toBeVisible();
+    await expect(withTicket).toContainText(`Mã khiếu nại của hãng: ${carrierTicket}`);
+    await expect(withTicket).not.toContainText(CLAIM_RESULT.id);
+    await expect(withoutTicket).toBeVisible();
+    await expect(withoutTicket).toContainText('Mã khiếu nại của hãng: Chưa có');
+    await expect(withoutTicket).not.toContainText(noTicketId);
+    await expect(withoutTicket).not.toHaveAccessibleName(new RegExp(noTicketId));
+    expect(seen.at(-1)?.searchParams.get('q')).toBe(carrierTicket);
+  });
 }
 
 test('claim lookup handoff is denied without the resolved claim grant', async ({ page }) => {

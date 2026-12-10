@@ -128,6 +128,24 @@ test('signed-out root stays at / and shows sign-in', async ({ page }) => {
   await expect(page).toHaveURL(/\/$/);
 });
 
+test('mobile platform account menu opens the profile and excludes shop destinations', async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await session(page, [], 200, 'PLATFORM_ADMIN');
+  await page.goto('/settings/security');
+  await page.getByRole('button', { name: 'Menu tài khoản' }).click();
+  const menu = page.getByTestId('account-menu');
+  await expect(menu).toBeInViewport({ ratio: 1 });
+  await expect(menu).toContainText('Quản trị nền tảng');
+  await expect(menu.getByRole('menuitem', { name: 'Thông báo' })).toHaveCount(0);
+  await expect(menu.getByRole('menuitem', { name: 'Thiết lập ban đầu' })).toHaveCount(0);
+  await screenshot(page, info, 'account-menu-mobile');
+  await menu.getByRole('menuitem', { name: 'Hồ sơ cá nhân' }).click();
+  await expect(page).toHaveURL(/\/settings\/profile$/);
+  await expect(menu).toBeHidden();
+});
+
 const currentSessionId = '11111111-1111-4111-8111-111111111111';
 const remoteSessionId = '22222222-2222-4222-8222-222222222222';
 const sessionList = {
@@ -155,9 +173,9 @@ test('explicit logout revokes only the current session and clears browser authen
     await route.fulfill({ json: { session_id: currentSessionId, status: 'REVOKED' } });
   });
   await page.goto('/');
-  await page.locator('summary').click();
-  await page.getByRole('button', { name: 'Đăng xuất', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Đang đăng xuất' })).toBeDisabled();
+  await page.getByTestId('account-menu-trigger').click();
+  await page.getByRole('menuitem', { name: 'Đăng xuất', exact: true }).click();
+  await expect(page.getByRole('menuitem', { name: 'Đang đăng xuất' })).toBeDisabled();
   await expect.poll(() => revoked).toEqual([currentSessionId]);
   release();
   await expect(page.getByRole('button', { name: 'Đăng nhập', exact: true })).toBeVisible();
@@ -173,8 +191,8 @@ test('explicit logout clears browser authentication when server revocation canno
   await page.route('**/api/v1/sessions', (route) => route.fulfill({ json: sessionList }));
   await page.route('**/api/v1/sessions/*', (route) => route.abort('failed'));
   await page.goto('/');
-  await page.locator('summary').click();
-  await page.getByRole('button', { name: 'Đăng xuất', exact: true }).click();
+  await page.getByTestId('account-menu-trigger').click();
+  await page.getByRole('menuitem', { name: 'Đăng xuất', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Đăng nhập', exact: true })).toBeVisible();
   const notice = page.getByRole('alert').filter({
     hasText: 'Chưa xác nhận máy chủ đã thu hồi phiên này',
@@ -205,13 +223,13 @@ test('explicit logout cannot revoke or clear a replacement login while session l
     return route.abort();
   });
   await page.goto('/');
-  await page.locator('summary').click();
+  await page.getByTestId('account-menu-trigger').click();
   const lookup = page.waitForRequest('**/api/v1/sessions');
-  await page.getByRole('button', { name: 'Đăng xuất', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Đăng xuất', exact: true }).click();
   await lookup;
   await page.evaluate(() => localStorage.setItem('shipde_token', 'replacement-fixture'));
   release();
-  await expect(page.getByRole('button', { name: 'Đăng xuất', exact: true })).toBeEnabled();
+  await expect(page.getByRole('menuitem', { name: 'Đăng xuất', exact: true })).toBeEnabled();
   expect(revoked).toEqual([]);
   expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBe(
     'replacement-fixture'
@@ -584,11 +602,18 @@ test('desktop navigation, palette keyboard controls, focus return and persisted 
   await expect(palette).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(trigger).toBeFocused();
-  await page.locator('summary').click();
-  await expect(page.getByRole('link', { name: 'Hồ sơ cá nhân', exact: true })).toBeVisible();
+  const accountTrigger = page.getByTestId('account-menu-trigger');
+  await accountTrigger.press('ArrowDown');
+  const accountMenu = page.getByTestId('account-menu');
+  await expect(accountMenu).toContainText('Shell Test');
+  await expect(accountMenu).toContainText('Chủ shop');
+  const profile = accountMenu.getByRole('menuitem', { name: 'Hồ sơ cá nhân', exact: true });
+  await expect(profile).toBeVisible();
+  await expect(profile).toBeFocused();
   await screenshot(page, info, 'user-menu');
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('link', { name: 'Hồ sơ cá nhân', exact: true })).toBeHidden();
+  await expect(profile).toBeHidden();
+  await expect(accountTrigger).toBeFocused();
 });
 
 test('command palette scrolls inside a short viewport and opens a result', async ({ page }) => {
@@ -646,6 +671,42 @@ test('direct shipment routes respect the current navigation grants', async ({ pa
   await expect(page.getByRole('heading', { name: 'Vận đơn', exact: true })).toHaveCount(0);
 });
 
+test('reconciliation index keeps the permitted destination and carries query filters', async ({
+  page,
+}) => {
+  await session(page, ['reconciliation:run_review_audit'], 200, 'ACCOUNTANT');
+  await page.goto('/reconciliation?view=old&section=old&period=7d&period=14d');
+  await expect(page).toHaveURL(/\/reconciliation\/cod-dashboard\?period=7d&period=14d$/);
+});
+
+test('reconciliation index explains a missing grant at 390px without exposing destinations', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await session(page, ['order:view'], 200, 'ACCOUNTANT');
+  await page.goto('/reconciliation');
+  const main = page.getByRole('main');
+  await expect(main.getByRole('heading', { level: 1, name: 'Đối soát' })).toBeVisible();
+  await expect(main.getByRole('heading', { level: 2, name: 'Thiếu quyền' })).toBeVisible();
+  await expect(main.getByRole('link', { name: 'Mở tổng quan' })).toHaveAttribute('href', '/');
+  await expect(main.getByRole('link')).toHaveCount(1);
+  await expect(page).toHaveURL(/\/reconciliation$/);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  expect((await new AxeBuilder({ page }).include('main').analyze()).violations).toEqual([]);
+});
+
+test('signed-out reconciliation index offers sign-in without redirecting', async ({ page }) => {
+  await page.goto('/reconciliation');
+  const main = page.getByRole('main');
+  await expect(main.getByRole('heading', { level: 1, name: 'Đối soát' })).toBeVisible();
+  await expect(main.getByRole('heading', { level: 2, name: 'Hãy đăng nhập' })).toBeVisible();
+  await expect(main.getByRole('link', { name: 'Đăng nhập', exact: true })).toHaveAttribute(
+    'href',
+    '/'
+  );
+  await expect(page).toHaveURL(/\/reconciliation$/);
+});
+
 test('loading, zero-permission and forbidden shells retain recovery', async ({ page }, info) => {
   await session(page, []);
   let release!: () => void;
@@ -665,8 +726,8 @@ test('loading, zero-permission and forbidden shells retain recovery', async ({ p
   );
   await screenshot(page, info, 'shell-empty');
   // Empty roles still retain the personal menu, logout and existing page content.
-  await page.locator('summary').click();
-  await expect(page.getByRole('button', { name: 'Đăng xuất', exact: true })).toBeVisible();
+  await page.getByTestId('account-menu-trigger').click();
+  await expect(page.getByRole('menuitem', { name: 'Đăng xuất', exact: true })).toBeVisible();
 });
 
 for (const status of [403, 503]) {

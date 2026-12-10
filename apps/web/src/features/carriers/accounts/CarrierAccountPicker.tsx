@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useId, useRef, useState } from 'react';
+import { CorrelationId } from '@/components/notifications/StatePanels';
 import { accountLabel } from '@/features/settlement-policies/account-names';
 import { sharedAccountOptions, type CarrierAccountOption } from './options-api';
 
@@ -20,13 +21,16 @@ export const toChoice = (o: CarrierAccountOption): AccountChoice => ({
   label: accountLabel(o.carrier_code, o.alias, o.id),
 });
 
+const defaultChoices = (options: CarrierAccountOption[]) => options.map(toChoice);
+
 /**
  * Loads the safe options list for `token` (several pickers share one request). A 401 is reported
  * once through `onExpired`; the picker itself then falls back to the typed id.
  */
 export function useCarrierAccountOptions(
   token: string | null,
-  onExpired?: (correlationId: string | null) => void
+  onExpired?: (correlationId: string | null) => void,
+  formatChoices: (options: CarrierAccountOption[]) => AccountChoice[] = defaultChoices
 ): AccountOptionsState {
   const [state, setState] = useState<{ token: string | null; value: AccountOptionsState }>({
     token,
@@ -45,22 +49,26 @@ export function useCarrierAccountOptions(
         token,
         value:
           result.kind === 'ok'
-            ? { kind: 'ok', options: result.options.map(toChoice) }
+            ? { kind: 'ok', options: formatChoices(result.options) }
             : { kind: result.kind, correlationId: result.correlationId },
       });
     });
     return () => {
       live = false;
     };
-  }, [token]);
+  }, [token, formatChoices]);
   return state.token === token ? state.value : { kind: 'loading' };
 }
 
 const BASE = 'modern-input block min-w-0 w-full rounded-lg px-3 py-2';
 const FALLBACK_HINT = 'Nhập mã tài khoản hãng (UUID) bên dưới.';
 
-function failureText(state: Extract<AccountOptionsState, { correlationId: string | null }>) {
-  const ref = state.correlationId ? ` (mã tham chiếu ${state.correlationId})` : '';
+function failureText(
+  state: Extract<AccountOptionsState, { correlationId: string | null }>,
+  discloseReference: boolean
+) {
+  const ref =
+    state.correlationId && !discloseReference ? ` (mã tham chiếu ${state.correlationId})` : '';
   if (state.kind === 'forbidden')
     return `Bạn không có quyền xem danh sách tài khoản hãng${ref}. ${FALLBACK_HINT}`;
   if (state.kind === 'expired')
@@ -69,6 +77,7 @@ function failureText(state: Extract<AccountOptionsState, { correlationId: string
 }
 
 export interface CarrierAccountFieldProps {
+  discloseReference?: boolean;
   /** The control's id, for the caller's own `<label htmlFor>`. */
   id?: string;
   /** A visible label rendered by the picker; leave out when the caller has its own label. */
@@ -97,6 +106,7 @@ export interface CarrierAccountFieldProps {
  */
 export function CarrierAccountField({
   state,
+  discloseReference = false,
   id,
   label,
   value,
@@ -168,11 +178,12 @@ export function CarrierAccountField({
     );
 
   if (state.kind !== 'ok') {
-    const { node, id: idOfNote } = note('alert', failureText(state), state.kind);
+    const { node, id: idOfNote } = note('alert', failureText(state, discloseReference), state.kind);
     return (
       <>
         {labelNode}
         {node}
+        {discloseReference && <CorrelationId disclosure value={state.correlationId} />}
         <input
           {...shared}
           ref={attachRef}

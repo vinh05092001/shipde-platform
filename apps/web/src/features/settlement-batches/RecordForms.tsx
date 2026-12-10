@@ -89,12 +89,14 @@ export function RecordForm(props: {
       noValidate
       onSubmit={submit}
       data-testid={`record-form-${target.kind}`}
-      className="space-y-3 rounded-lg border border-(--border-subtle) p-4"
+      className="space-y-3"
     >
       <h3 className="font-semibold">
         {ACTION_TITLE[target.kind]}
         {target.kind !== 'register' && (
-          <span className="font-mono"> · {target.batch.external_batch_ref}</span>
+          <span className="clamp-2 font-mono" title={target.batch.external_batch_ref}>
+            {target.batch.external_batch_ref}
+          </span>
         )}
       </h3>
       {target.kind === 'register' && (

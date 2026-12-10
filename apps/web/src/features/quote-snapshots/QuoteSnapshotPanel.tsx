@@ -2,17 +2,18 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  CorrelationId,
-  ErrorPanel,
-  ForbiddenPanel,
-  LoadingPanel,
-} from '@/components/notifications/StatePanels';
+import { ArrowLeft, Clock3, FileCheck, Receipt, RefreshCw, Wallet } from 'lucide-react';
+import { CorrelationId, LoadingPanel } from '@/components/notifications/StatePanels';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { SectionCard } from '@/components/ui/SectionCard';
+import { StatCard } from '@/components/ui/StatCard';
+import { StatusBadge } from '@/components/ui/StatusBadge';
 import { isUuid } from '@/features/cod-ledger/cod-ledger-api';
 import { CARRIER_LABEL, formatTimestamp } from '@/features/cod-ledger/labels';
 import { type SessionInvalid, SessionScreen } from '@/features/cod-ledger/SessionScreen';
 import { beginLedgerSession, isCurrentSession } from '@/features/cod-ledger/session-end';
 import { formatVnd } from '@/features/finding-cases/case-labels';
+import { EXPIRY_SOURCE_LABEL } from '@/features/live-quotes/normalized-quote';
 import {
   type DecodedQuoteSnapshot,
   fetchQuoteSnapshot,
@@ -23,6 +24,174 @@ const FORBIDDEN_LINKS = [
   { href: '/shipping-options/compare', label: 'So sánh báo giá trực tiếp' },
   { href: '/dashboard', label: 'Về trang tổng quan' },
 ];
+
+const SERVICE_NAMES = new Map([
+  ['STANDARD', 'Giao tiêu chuẩn'],
+  ['EXPRESS', 'Giao nhanh'],
+  ['ECONOMY', 'Giao tiết kiệm'],
+]);
+
+function ExchangeEvidence({
+  title,
+  exchange,
+}: {
+  title: string;
+  exchange: DecodedQuoteSnapshot['request'];
+}) {
+  return (
+    <div className="min-w-0 space-y-2">
+      <h3 className="text-sm font-semibold">{title}</h3>
+      <p className="break-all font-mono text-meta text-(--text-secondary)">
+        SHA-256: {exchange.sha256}
+      </p>
+      {exchange.body === null ? (
+        <p className="text-sm text-(--text-secondary)">Đã ẩn nội dung</p>
+      ) : (
+        <details className="text-sm text-(--text-secondary)">
+          <summary className="cursor-pointer">Xem nội dung gốc</summary>
+          <pre
+            tabIndex={0}
+            role="region"
+            aria-label={title}
+            className="mt-2 max-h-60 overflow-auto rounded-md bg-(--bg-subtle) p-3 font-mono text-xs"
+          >
+            {exchange.body}
+          </pre>
+        </details>
+      )}
+    </div>
+  );
+}
+
+function QuoteSnapshotEvidence({
+  snapshot,
+  correlationId,
+}: {
+  snapshot: DecodedQuoteSnapshot;
+  correlationId: string;
+}) {
+  const verified = snapshot.integrity === 'VERIFIED';
+  const service = SERVICE_NAMES.get(snapshot.service_code);
+  return (
+    <>
+      <div
+        role={verified ? 'status' : 'alert'}
+        className={`flex flex-wrap items-start gap-2 rounded-lg border px-4 py-3 text-sm ${
+          verified
+            ? 'border-(--status-ok-border) bg-(--status-ok-bg) text-(--status-ok-text)'
+            : 'border-(--status-risk-border) bg-(--status-risk-bg) text-(--status-risk-text)'
+        }`}
+      >
+        <StatusBadge
+          tone={verified ? 'ok' : 'risk'}
+          icon="auto"
+          label={verified ? 'Đã xác minh' : 'Có sai lệch'}
+        />
+        <p className="min-w-0 flex-1">
+          {verified
+            ? 'Toàn vẹn bằng chứng đã xác minh: dữ liệu yêu cầu và phản hồi đều khớp mã băm ghi nhận ban đầu.'
+            : 'Cảnh báo sai lệch toàn vẹn: dữ liệu lưu trữ không khớp mã băm ban đầu. Không dùng bản ghi này làm căn cứ tranh chấp cước phí.'}
+        </p>
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        <StatCard
+          label="Tổng phí phải trả"
+          value={formatVnd(snapshot.total_payable_vnd)}
+          tone={snapshot.total_payable_vnd === 0 ? 'neutral' : 'brand'}
+          icon={Wallet}
+        />
+        <StatCard
+          label="Thời hạn hiệu lực báo giá"
+          value={
+            <span className="text-base tabular-nums">{formatTimestamp(snapshot.expires_at)}</span>
+          }
+          hint={EXPIRY_SOURCE_LABEL[snapshot.expiry_source]}
+          tone="info"
+          icon={Clock3}
+        />
+        <StatCard
+          label="Thời điểm ghi nhận"
+          value={
+            <span className="text-base tabular-nums">{formatTimestamp(snapshot.captured_at)}</span>
+          }
+          hint={`Nhận từ hãng: ${formatTimestamp(snapshot.received_at)}`}
+          tone="info"
+          icon={Receipt}
+        />
+      </div>
+
+      <SectionCard
+        title={`${CARRIER_LABEL[snapshot.carrier_code]} · ${service ?? 'Dịch vụ vận chuyển'}`}
+        icon={FileCheck}
+      >
+        {!service && (
+          <p
+            className="truncate font-mono text-meta text-(--text-muted)"
+            title={snapshot.service_code}
+          >
+            {snapshot.service_code}
+          </p>
+        )}
+        <details className="text-sm text-(--text-secondary)">
+          <summary className="cursor-pointer">Chi tiết kỹ thuật</summary>
+          <dl className="mt-3 grid gap-2 sm:grid-cols-2">
+            <div>
+              <dt>Mã bản lưu</dt>
+              <dd className="break-all font-mono">{snapshot.id}</dd>
+            </div>
+            <div>
+              <dt>Mã đơn hàng</dt>
+              <dd className="break-all font-mono">{snapshot.order_id}</dd>
+            </div>
+            <div>
+              <dt>Phiên bản kết nối hãng</dt>
+              <dd className="break-all font-mono">{snapshot.adapter_version}</dd>
+            </div>
+            <div>
+              <dt>Phiên bản danh mục phí</dt>
+              <dd className="break-all font-mono">{snapshot.fee_catalog_revision}</dd>
+            </div>
+          </dl>
+          <CorrelationId value={correlationId} />
+        </details>
+      </SectionCard>
+
+      <SectionCard title="Bằng chứng trao đổi với hãng" icon={FileCheck}>
+        {snapshot.request.body === null || snapshot.response.body === null ? (
+          <p
+            role="note"
+            className="mb-4 rounded-lg border border-(--status-warn-border) bg-(--status-warn-bg) p-3 text-sm text-(--status-warn-text)"
+          >
+            Nội dung có thể chứa địa chỉ hoặc số điện thoại nên đã được ẩn khi bạn chưa có quyền xem
+            thông tin người nhận. Mã băm và trạng thái toàn vẹn vẫn hiển thị.
+          </p>
+        ) : null}
+        <div className="grid gap-4 lg:grid-cols-2">
+          <ExchangeEvidence title="Yêu cầu gửi hãng" exchange={snapshot.request} />
+          <ExchangeEvidence title="Phản hồi từ hãng" exchange={snapshot.response} />
+        </div>
+      </SectionCard>
+
+      <SectionCard title="Ảnh chụp báo giá chuẩn hóa" icon={Receipt}>
+        <p className="mb-2 text-sm text-(--text-secondary)">
+          Bản dữ liệu chuẩn hóa đã lưu cùng báo giá để phục vụ đối soát.
+        </p>
+        <details className="text-sm text-(--text-secondary)">
+          <summary className="cursor-pointer">Xem bản dữ liệu chuẩn hóa</summary>
+          <pre
+            tabIndex={0}
+            role="region"
+            aria-label="Dữ liệu báo giá chuẩn hóa"
+            className="mt-2 max-h-72 overflow-auto rounded-md bg-(--bg-subtle) p-3 font-mono text-xs"
+          >
+            {JSON.stringify(snapshot.normalized, null, 2)}
+          </pre>
+        </details>
+      </SectionCard>
+    </>
+  );
+}
 
 type ViewState =
   | { kind: 'loading' }
@@ -106,214 +275,63 @@ function QuoteSnapshotContent({
   }, [onSessionInvalid, reloadTick, snapshotId, token, validId]);
 
   return (
-    <div className="space-y-6">
+    <div className="console-stack">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Link
-          href="/shipping-options/compare"
-          className="text-sm font-medium text-sky-700 underline hover:text-sky-900"
-        >
-          ← Về trang so sánh báo giá
+        <Link href="/shipping-options/compare" className="btn-secondary">
+          <ArrowLeft size={16} aria-hidden="true" />
+          Về trang so sánh báo giá
         </Link>
         {validId ? (
           <button
             type="button"
             onClick={handleRetry}
             disabled={view.kind === 'loading'}
-            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50"
+            className="btn-secondary"
           >
+            <RefreshCw size={16} aria-hidden="true" />
             Xác minh lại toàn vẹn
           </button>
         ) : null}
       </div>
 
-      {view.kind === 'loading' ? (
+      {view.kind === 'loading' && (
         <LoadingPanel label="Đang tải ảnh chụp báo giá bất biến và xác minh băm SHA-256..." />
-      ) : null}
-
-      {view.kind === 'forbidden' ? (
-        <ForbiddenPanel
-          message="Vai trò của bạn chưa được cấp quyền xem đơn hàng và bằng chứng báo giá."
-          correlationId={view.correlationId}
-          links={FORBIDDEN_LINKS}
+      )}
+      {view.kind === 'forbidden' && (
+        <EmptyState
+          kind="forbidden"
+          testId="state-forbidden"
+          title="Bạn không có quyền xem bằng chứng báo giá"
+          description="Liên hệ chủ cửa hàng để được cấp quyền xem đơn hàng và bằng chứng báo giá."
+          details={view.correlationId}
+          action={
+            <div className="flex flex-wrap justify-center gap-2">
+              {FORBIDDEN_LINKS.map((link) => (
+                <Link key={link.href} href={link.href} className="btn-secondary">
+                  {link.label}
+                </Link>
+              ))}
+            </div>
+          }
         />
-      ) : null}
-
-      {view.kind === 'error' ? (
-        <ErrorPanel
+      )}
+      {view.kind === 'error' && (
+        <EmptyState
+          kind="error"
+          testId="state-error"
           title="Không thể tải ảnh chụp báo giá"
-          error={{ message: view.message, correlationId: view.correlationId }}
-          onRetry={handleRetry}
+          description={view.message}
+          details={view.correlationId}
+          action={
+            <button type="button" onClick={handleRetry} className="btn-secondary">
+              Thử lại
+            </button>
+          }
         />
-      ) : null}
-
-      {view.kind === 'ready' ? (
-        <>
-          {view.snapshot.integrity === 'VERIFIED' ? (
-            <div
-              role="status"
-              className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900"
-            >
-              Toàn vẹn bằng chứng đã xác minh (VERIFIED — BR-QTE-01): cả dữ liệu yêu cầu và phản hồi
-              hãng đều khớp mã băm SHA-256 ghi nhận ban đầu.
-            </div>
-          ) : (
-            <div
-              role="alert"
-              className="rounded-lg border border-rose-300 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-900"
-            >
-              Cảnh báo sai lệch toàn vẹn (MISMATCH): dữ liệu lưu trữ không khớp mã băm SHA-256 ban
-              đầu. Không dùng bản ghi này làm căn cứ tranh chấp cước phí.
-            </div>
-          )}
-
-          <section
-            aria-labelledby="quote-snapshot-summary-heading"
-            className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-xs"
-          >
-            <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200 pb-4">
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <h2
-                    id="quote-snapshot-summary-heading"
-                    className="text-lg font-semibold text-slate-900"
-                  >
-                    {CARRIER_LABEL[view.snapshot.carrier_code]} · {view.snapshot.service_code}
-                  </h2>
-                  <span
-                    className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium ${
-                      view.snapshot.integrity === 'VERIFIED'
-                        ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                        : 'border-rose-200 bg-rose-50 text-rose-800'
-                    }`}
-                  >
-                    {view.snapshot.integrity}
-                  </span>
-                </div>
-                <p className="mt-1 text-xs text-slate-600">
-                  Snapshot ID: <span className="font-mono text-slate-800">{view.snapshot.id}</span>{' '}
-                  · Đơn hàng:{' '}
-                  <span className="font-mono text-slate-800">{view.snapshot.order_id}</span>
-                </p>
-              </div>
-              <CorrelationId value={view.correlationId} />
-            </div>
-
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
-                <p className="text-xs font-medium text-slate-600">Tổng phí phải trả</p>
-                <p className="mt-1 text-xl font-semibold text-slate-900">
-                  {formatVnd(view.snapshot.total_payable_vnd)}
-                </p>
-              </div>
-
-              <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
-                <p className="text-xs font-medium text-slate-600">Thời hạn hiệu lực báo giá</p>
-                <p className="mt-1 text-sm font-semibold text-slate-900">
-                  {formatTimestamp(view.snapshot.expires_at)}
-                </p>
-                <p className="mt-1 text-xs text-slate-600">
-                  Nguồn: <span className="font-mono">{view.snapshot.expiry_source}</span>
-                </p>
-              </div>
-
-              <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
-                <p className="text-xs font-medium text-slate-600">Adapter & Danh mục phí</p>
-                <p className="mt-1 font-mono text-sm font-semibold text-slate-900">
-                  {view.snapshot.adapter_version}
-                </p>
-                <p className="mt-1 text-xs text-slate-600">
-                  Catalog rev:{' '}
-                  <span className="font-mono">{view.snapshot.fee_catalog_revision}</span>
-                </p>
-              </div>
-
-              <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
-                <p className="text-xs font-medium text-slate-600">Thời điểm ghi nhận</p>
-                <p className="mt-1 text-sm font-semibold text-slate-900">
-                  {formatTimestamp(view.snapshot.captured_at)}
-                </p>
-                <p className="mt-1 text-xs text-slate-600">
-                  Nhận từ HVC: {formatTimestamp(view.snapshot.received_at)}
-                </p>
-              </div>
-            </div>
-          </section>
-
-          <section
-            aria-labelledby="quote-snapshot-exchange-heading"
-            className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-xs"
-          >
-            <h2
-              id="quote-snapshot-exchange-heading"
-              className="text-base font-semibold text-slate-900"
-            >
-              Mã băm SHA-256 & nội dung trao đổi hãng vận chuyển
-            </h2>
-
-            {view.snapshot.request.body === null || view.snapshot.response.body === null ? (
-              <div
-                role="note"
-                className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
-              >
-                Nội dung yêu cầu/phản hồi thô có chứa địa chỉ hoặc số điện thoại nên đã được ẩn vì
-                tài khoản chưa có quyền <span className="font-mono">pii:unmask</span> (D15). Mã băm
-                SHA-256 và trạng thái toàn vẹn vẫn hiển thị đầy đủ.
-              </div>
-            ) : null}
-
-            <div className="grid gap-4 lg:grid-cols-2">
-              <div className="rounded-lg border border-slate-200 p-4">
-                <h3 className="text-sm font-semibold text-slate-900">Yêu cầu gửi hãng (Request)</h3>
-                <p className="mt-1 break-all font-mono text-xs text-slate-700">
-                  SHA-256: {view.snapshot.request.sha256}
-                </p>
-                {view.snapshot.request.body !== null ? (
-                  <pre className="mt-3 max-h-60 overflow-auto rounded-md bg-slate-50 p-3 font-mono text-xs text-slate-800">
-                    {view.snapshot.request.body}
-                  </pre>
-                ) : (
-                  <p className="mt-3 text-xs italic text-slate-500">
-                    Đã ẩn nội dung (cần pii:unmask)
-                  </p>
-                )}
-              </div>
-
-              <div className="rounded-lg border border-slate-200 p-4">
-                <h3 className="text-sm font-semibold text-slate-900">
-                  Phản hồi từ hãng (Response)
-                </h3>
-                <p className="mt-1 break-all font-mono text-xs text-slate-700">
-                  SHA-256: {view.snapshot.response.sha256}
-                </p>
-                {view.snapshot.response.body !== null ? (
-                  <pre className="mt-3 max-h-60 overflow-auto rounded-md bg-slate-50 p-3 font-mono text-xs text-slate-800">
-                    {view.snapshot.response.body}
-                  </pre>
-                ) : (
-                  <p className="mt-3 text-xs italic text-slate-500">
-                    Đã ẩn nội dung (cần pii:unmask)
-                  </p>
-                )}
-              </div>
-            </div>
-          </section>
-
-          <section
-            aria-labelledby="quote-snapshot-normalized-heading"
-            className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs"
-          >
-            <h2
-              id="quote-snapshot-normalized-heading"
-              className="text-base font-semibold text-slate-900"
-            >
-              Ảnh chụp báo giá chuẩn hóa
-            </h2>
-            <pre className="mt-3 max-h-72 overflow-auto rounded-md bg-slate-50 p-3 font-mono text-xs text-slate-800">
-              {JSON.stringify(view.snapshot.normalized, null, 2)}
-            </pre>
-          </section>
-        </>
-      ) : null}
+      )}
+      {view.kind === 'ready' && (
+        <QuoteSnapshotEvidence snapshot={view.snapshot} correlationId={view.correlationId} />
+      )}
     </div>
   );
 }
@@ -321,6 +339,8 @@ function QuoteSnapshotContent({
 export function QuoteSnapshotPanel({ snapshotId }: { snapshotId: string }) {
   return (
     <SessionScreen
+      headerIcon={FileCheck}
+      discloseReference
       title="Bằng chứng báo giá bất biến"
       intro="Xem lại mức giá đã chọn, mã băm SHA-256 trao đổi với hãng và kết quả xác minh toàn vẹn để phục vụ đối soát và khiếu nại."
     >

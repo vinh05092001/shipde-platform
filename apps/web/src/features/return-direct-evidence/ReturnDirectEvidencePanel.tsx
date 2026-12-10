@@ -2,7 +2,13 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { CorrelationId, ErrorPanel, ForbiddenPanel } from '@/components/notifications/StatePanels';
+import { Camera, FileImage, HardDrive, RefreshCw } from 'lucide-react';
+import { CorrelationId, LoadingPanel } from '@/components/notifications/StatePanels';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { SectionCard } from '@/components/ui/SectionCard';
+import { StatCard } from '@/components/ui/StatCard';
+import { StatusBadge } from '@/components/ui/StatusBadge';
+import { formatTime } from '@/features/tracking/labels';
 import { SessionScreen, type SessionInvalid } from '@/features/cod-ledger/SessionScreen';
 import { beginLedgerSession, isCurrentSession } from '@/features/cod-ledger/session-end';
 import {
@@ -51,19 +57,19 @@ function describeCaptureFailure(kind: string, code: string | null): string {
     return 'Phiếu hoàn chưa có mã vận đơn nên chưa thể ghi nhận bằng chứng trực tiếp.';
   }
   if (code === 'IDEMPOTENCY_CONFLICT') {
-    return 'Khóa chống trùng (Idempotency-Key) đã được dùng cho tệp khác. Hãy chọn lại tệp mới.';
+    return 'Lần gửi này đã được dùng cho một tệp khác. Hãy chọn lại tệp.';
   }
   if (code === 'CHECKSUM_MISMATCH') {
     return 'Mã băm SHA-256 không khớp với dữ liệu tệp gốc gửi lên.';
   }
   if (code === 'INVALID_FILE_TYPE') {
-    return 'Chỉ chấp nhận ảnh PNG gốc (image/png).';
+    return 'Chỉ chấp nhận ảnh PNG gốc.';
   }
   if (kind === 'validation') {
     return 'Dữ liệu ảnh gửi lên không hợp lệ.';
   }
   if (kind === 'network') {
-    return 'Mất kết nối mạng — dữ liệu ảnh và khóa Idempotency-Key vẫn được giữ nguyên để gửi lại an toàn.';
+    return 'Mất kết nối mạng. Ảnh đã chọn được giữ lại để gửi lại an toàn.';
   }
   return 'Máy chủ tạm thời không ghi nhận được bằng chứng — có thể bấm gửi lại với cùng khóa chống trùng.';
 }
@@ -154,7 +160,7 @@ function ReturnDirectEvidenceWorkspace({
     const bytes = new Uint8Array(buf);
     if (file.type !== 'image/png' || !isPngBytes(bytes)) {
       setPending(null);
-      setFileError('Vui lòng chọn tệp ảnh PNG gốc hợp lệ (image/png).');
+      setFileError('Vui lòng chọn tệp ảnh PNG gốc hợp lệ.');
       return;
     }
     const hash = await sha256Hex(bytes);
@@ -229,7 +235,7 @@ function ReturnDirectEvidenceWorkspace({
       setPending(null);
       setCaptureNotice({
         tone: 'success',
-        message: `Đã ghi nhận bằng chứng cho vận đơn ${captured.waybill} lúc ${captured.server_captured_at} (SHA-256: ${captured.checksum_sha256.slice(0, 12)}…).`,
+        message: `Đã ghi nhận bằng chứng cho vận đơn ${captured.waybill} lúc ${formatTime(captured.server_captured_at)} (SHA-256: ${captured.checksum_sha256.slice(0, 12)}…).`,
         correlationId: res.correlationId,
         retryable: false,
       });
@@ -248,217 +254,292 @@ function ReturnDirectEvidenceWorkspace({
     }
   }
 
+  const reloadList = () => {
+    setListState({ kind: 'loading' });
+    setReloadNonce((n) => n + 1);
+  };
+
   if (listState.kind === 'loading') {
-    return <p className="text-sm text-slate-600">Đang tải danh sách bằng chứng trực tiếp...</p>;
+    return <LoadingPanel label="Đang tải danh sách bằng chứng trực tiếp..." />;
   }
 
   if (listState.kind === 'forbidden') {
     return (
-      <ForbiddenPanel
-        message={
-          listState.code === 'SCOPE_FORBIDDEN'
-            ? 'Phiếu hoàn nằm ngoài phạm vi kho/chi nhánh được cấp quyền của bạn.'
-            : 'Tài khoản chưa được cấp quyền nhận hàng hoàn & chụp bằng chứng (shipment:receive_return hoặc iam:shop_config).'
-        }
-        correlationId={listState.correlationId}
-        links={navLinks}
-      />
+      <SectionCard testId="state-forbidden">
+        <EmptyState
+          variant="plain"
+          kind="forbidden"
+          title="Bạn không có quyền xem nội dung này (403)"
+          description={
+            listState.code === 'SCOPE_FORBIDDEN'
+              ? 'Phiếu hoàn nằm ngoài phạm vi kho/chi nhánh được cấp quyền của bạn.'
+              : 'Tài khoản chưa được cấp quyền nhận hàng hoàn và chụp bằng chứng.'
+          }
+          action={
+            <div className="flex flex-wrap justify-center gap-2">
+              {navLinks.map(({ href, label }) => (
+                <Link key={href} href={href} className="btn-secondary">
+                  {label}
+                </Link>
+              ))}
+            </div>
+          }
+        />
+        <CorrelationId disclosure value={listState.correlationId} />
+      </SectionCard>
     );
   }
 
   if (listState.kind === 'not_found') {
     return (
-      <div
-        role="alert"
-        className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950 space-y-2"
-      >
-        <p className="font-semibold">Không tìm thấy phiếu hoàn thuộc shop của bạn.</p>
-        {listState.correlationId ? <CorrelationId value={listState.correlationId} /> : null}
-        <Link href="/returns/expected" className="btn-secondary inline-flex">
-          Về danh sách đơn hoàn dự kiến
-        </Link>
-      </div>
+      <SectionCard>
+        <EmptyState
+          variant="plain"
+          kind="error"
+          title="Không tìm thấy phiếu hoàn thuộc shop của bạn."
+          action={
+            <Link href="/returns/expected" className="btn-secondary inline-flex">
+              Về danh sách đơn hoàn dự kiến
+            </Link>
+          }
+        />
+        <CorrelationId disclosure value={listState.correlationId} />
+      </SectionCard>
     );
   }
 
   if (listState.kind === 'error') {
     return (
-      <ErrorPanel
-        title="Không thể tải bằng chứng trực tiếp"
-        error={{ message: listState.message, correlationId: listState.correlationId }}
-        onRetry={() => {
-          setListState({ kind: 'loading' });
-          setReloadNonce((n) => n + 1);
-        }}
-      />
+      <SectionCard testId="state-error">
+        <EmptyState
+          variant="plain"
+          kind="error"
+          title="Không thể tải bằng chứng trực tiếp"
+          description={listState.message}
+          action={
+            <button type="button" className="btn-secondary" onClick={reloadList}>
+              Thử lại
+            </button>
+          }
+        />
+        <CorrelationId disclosure value={listState.correlationId} />
+      </SectionCard>
     );
   }
 
+  const itemCount = listState.items.length;
+  const totalBytes = listState.items.reduce((sum, item) => sum + item.file_size, 0);
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-slate-600">
-          Máy chủ tự cố định mã vận đơn, người chụp, thời gian máy chủ và mã băm SHA-256 trên tệp
-          PNG gốc bất biến (ADR-005, ADR-007). Mọi lần xem danh sách đều ghi nhật ký truy cập.
-        </p>
-        <div className="flex flex-wrap gap-3 text-sm">
-          {navLinks.map((link) => (
-            <Link
-              key={link.href}
-              href={link.href}
-              className="font-medium text-blue-700 underline-offset-2 hover:underline"
-            >
-              {link.label}
-            </Link>
-          ))}
-        </div>
-      </div>
+    <div className="min-w-0 space-y-4">
+      <nav aria-label="Điều hướng hàng hoàn" className="flex flex-wrap gap-2 text-sm">
+        {navLinks.map(({ href, label }) => (
+          <Link key={href} href={href} className="btn-secondary">
+            {label}
+          </Link>
+        ))}
+      </nav>
+      <section aria-label="Tóm tắt bằng chứng" className="grid min-w-0 gap-3 sm:grid-cols-2">
+        <StatCard
+          label="Ảnh đã ghi nhận"
+          value={itemCount}
+          tone={itemCount ? 'ok' : 'neutral'}
+          icon={FileImage}
+        />
+        <StatCard
+          label="Dung lượng ảnh"
+          value={formatBytes(totalBytes)}
+          tone={totalBytes ? 'info' : 'neutral'}
+          icon={HardDrive}
+        />
+      </section>
 
-      {/* Capture form */}
-      <section
-        aria-labelledby="ret04-capture-heading"
-        className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs space-y-4"
+      <SectionCard
+        title="Chụp / tải ảnh bằng chứng trực tiếp (PNG gốc)"
+        icon={Camera}
+        description="Máy chủ lưu ảnh PNG gốc và ghi lại mã vận đơn, người chụp, thời điểm và mã kiểm tra ảnh. Mỗi lần xem danh sách đều được ghi nhật ký."
       >
-        <h2 id="ret04-capture-heading" className="text-base font-semibold text-slate-900">
-          Chụp / tải ảnh bằng chứng trực tiếp (PNG gốc)
-        </h2>
-
-        <div>
-          <label htmlFor="ret04-png-input" className="block text-sm font-medium text-slate-700">
-            Chọn ảnh PNG gốc của kiện hoàn (image/png)
-          </label>
-          <input
-            id="ret04-png-input"
-            type="file"
-            accept="image/png"
-            onChange={(e) => void handleFileChange(e)}
-            className="mt-1 block w-full text-sm text-slate-700"
-          />
-        </div>
-
-        {pending ? (
-          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700 space-y-1">
-            <p className="font-semibold text-slate-900">
-              {pending.fileName} ({formatBytes(pending.fileSize)})
-            </p>
-            <p className="font-mono">SHA-256: {pending.checksumSha256}</p>
-            <p className="font-mono">Idempotency-Key: {pending.idempotencyKey}</p>
+        <div className="space-y-4">
+          <div className="min-w-0">
+            <label htmlFor="ret04-png-input" className="block text-sm font-medium">
+              Chọn ảnh PNG gốc của kiện hoàn
+            </label>
+            <input
+              id="ret04-png-input"
+              type="file"
+              accept="image/png"
+              onChange={(e) => void handleFileChange(e)}
+              className="mt-1 block w-full min-w-0 text-sm text-(--text-secondary) file:mr-2 file:rounded-md file:border file:border-(--border-subtle) file:bg-(--bg-subtle) file:px-3 file:py-2 file:font-medium file:text-(--text-primary)"
+            />
           </div>
-        ) : null}
 
-        {fileError ? (
-          <p role="alert" className="text-sm font-medium text-rose-700">
-            {fileError}
-          </p>
-        ) : null}
+          {pending ? (
+            <div className="min-w-0 space-y-1 rounded-lg border border-(--border-subtle) bg-(--bg-subtle) p-3 text-sm">
+              <StatusBadge
+                tone={submitting ? 'neutral' : 'info'}
+                label={submitting ? 'Đang lưu' : 'Sẵn sàng để lưu'}
+              />
+              <p className="line-clamp-2 break-words font-semibold" title={pending.fileName}>
+                {pending.fileName} ({formatBytes(pending.fileSize)})
+              </p>
+              <details className="text-xs text-(--text-secondary)">
+                <summary className="cursor-pointer">Chi tiết kỹ thuật</summary>
+                <p className="break-all font-mono">SHA-256: {pending.checksumSha256}</p>
+              </details>
+            </div>
+          ) : null}
 
-        <div className="flex flex-wrap gap-3">
+          {fileError ? (
+            <p role="alert" className="text-sm font-medium text-(--status-risk-text)">
+              {fileError}
+            </p>
+          ) : null}
+
           <button
             type="button"
             disabled={submitting || !pending}
             onClick={() => void submitCapture()}
-            className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+            className="btn-primary inline-flex items-center gap-2"
           >
+            <Camera aria-hidden="true" size={16} />
             {submitting ? 'Đang lưu bằng chứng...' : 'Ghi nhận bằng chứng trực tiếp'}
           </button>
+
+          {captureNotice ? (
+            <div
+              role={captureNotice.tone === 'error' ? 'alert' : 'status'}
+              className={`space-y-2 rounded-lg border p-3 text-sm ${
+                captureNotice.tone === 'error'
+                  ? 'border-(--status-risk-border) bg-(--status-risk-bg) text-(--status-risk-text)'
+                  : 'border-(--status-ok-border) bg-(--status-ok-bg) text-(--status-ok-text)'
+              }`}
+            >
+              <p className="font-medium">{captureNotice.message}</p>
+              {captureNotice.retryable && pending ? (
+                <button
+                  type="button"
+                  onClick={() => void submitCapture()}
+                  className="btn-secondary"
+                >
+                  Gửi lại với cùng khóa chống trùng
+                </button>
+              ) : null}
+              <CorrelationId disclosure value={captureNotice.correlationId} />
+            </div>
+          ) : null}
         </div>
+      </SectionCard>
 
-        {captureNotice ? (
-          <div
-            role={captureNotice.tone === 'error' ? 'alert' : 'status'}
-            className={`rounded-lg border p-3 text-sm space-y-1 ${
-              captureNotice.tone === 'error'
-                ? 'border-rose-200 bg-rose-50 text-rose-900'
-                : 'border-emerald-200 bg-emerald-50 text-emerald-950'
-            }`}
-          >
-            <p className="font-medium">{captureNotice.message}</p>
-            {captureNotice.retryable && pending ? (
-              <button
-                type="button"
-                onClick={() => void submitCapture()}
-                className="rounded-md border border-rose-300 bg-white px-2.5 py-1 text-xs font-medium text-rose-800 hover:bg-rose-50"
-              >
-                Gửi lại với cùng khóa chống trùng
-              </button>
-            ) : null}
-            {captureNotice.correlationId ? (
-              <CorrelationId value={captureNotice.correlationId} />
-            ) : null}
-          </div>
-        ) : null}
-      </section>
-
-      {/* Evidence list */}
-      <section
-        aria-labelledby="ret04-list-heading"
-        className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs space-y-4"
-      >
-        <div className="flex items-center justify-between gap-2">
-          <h2 id="ret04-list-heading" className="text-base font-semibold text-slate-900">
-            Bằng chứng đã ghi nhận ({listState.items.length})
-          </h2>
+      <SectionCard
+        title={`Bằng chứng đã ghi nhận (${itemCount})`}
+        icon={FileImage}
+        actions={
           <button
             type="button"
-            onClick={() => {
-              setListState({ kind: 'loading' });
-              setReloadNonce((n) => n + 1);
-            }}
-            className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            onClick={reloadList}
+            className="btn-secondary inline-flex items-center gap-2"
           >
+            <RefreshCw aria-hidden="true" size={16} />
             Làm mới
           </button>
-        </div>
-
-        {listState.items.length === 0 ? (
-          <p className="text-sm text-slate-600">
-            Chưa có bằng chứng trực tiếp nào cho phiếu hoàn này.
-          </p>
+        }
+      >
+        {itemCount === 0 ? (
+          <EmptyState
+            variant="plain"
+            title="Chưa có bằng chứng trực tiếp nào cho phiếu hoàn này."
+          />
         ) : (
           <div
             role="region"
             aria-label="Bảng bằng chứng đã ghi nhận"
             tabIndex={0}
-            className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--border-focus)"
+            className="min-w-0 overflow-x-auto rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--border-focus)"
           >
-            <table className="w-full border-collapse text-left text-sm">
-              <thead>
-                <tr className="border-b border-slate-200 text-xs uppercase text-slate-500">
-                  <th className="py-2 pr-3">Mã vận đơn</th>
-                  <th className="py-2 pr-3">Thời gian máy chủ</th>
-                  <th className="py-2 pr-3">Định dạng / Kích thước</th>
-                  <th className="py-2 pr-3">SHA-256 gốc</th>
-                  <th className="py-2">Người chụp (UUID)</th>
+            <table role="table" className="block w-full text-left text-sm md:table md:table-fixed">
+              <thead
+                role="rowgroup"
+                className="sr-only text-(--text-secondary) md:not-sr-only md:table-header-group"
+              >
+                <tr role="row" className="border-b border-(--border-subtle)">
+                  <th role="columnheader" scope="col" className="py-2 pr-3">
+                    Mã vận đơn
+                  </th>
+                  <th role="columnheader" scope="col" className="py-2 pr-3">
+                    Thời gian máy chủ
+                  </th>
+                  <th role="columnheader" scope="col" className="py-2 pr-3 text-right">
+                    Định dạng / Kích thước
+                  </th>
+                  <th role="columnheader" scope="col" className="py-2 pr-3">
+                    Mã kiểm tra ảnh
+                  </th>
+                  <th role="columnheader" scope="col" className="py-2">
+                    Người chụp
+                  </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody role="rowgroup" className="grid gap-2 md:table-row-group">
                 {listState.items.map((item) => (
-                  <tr key={item.id}>
-                    <td className="py-2.5 pr-3 font-mono text-xs font-semibold text-slate-900">
-                      {item.waybill}
-                    </td>
-                    <td className="py-2.5 pr-3 font-mono text-xs text-slate-700">
-                      {item.server_captured_at}
-                    </td>
-                    <td className="py-2.5 pr-3 text-xs text-slate-700">
-                      {item.mime_type} · {formatBytes(item.file_size)}
-                    </td>
-                    <td className="py-2.5 pr-3 font-mono text-xs text-slate-700">
-                      {item.checksum_sha256.slice(0, 16)}…
-                    </td>
-                    <td className="py-2.5 font-mono text-xs text-slate-600">
-                      {item.actor_user_id}
-                    </td>
+                  <tr
+                    key={item.id}
+                    role="row"
+                    className="grid min-w-0 gap-2 rounded-lg border border-(--border-subtle) p-3 md:table-row md:rounded-none md:border-x-0 md:border-t-0 md:p-0"
+                  >
+                    <EvidenceCell label="Mã vận đơn" value={item.waybill} />
+                    <EvidenceCell
+                      label="Thời gian máy chủ"
+                      value={formatTime(item.server_captured_at)}
+                    />
+                    <EvidenceCell
+                      label="Định dạng / Kích thước"
+                      value={`PNG · ${formatBytes(item.file_size)}`}
+                      alignEnd
+                    />
+                    <EvidenceCell
+                      label="Mã kiểm tra ảnh"
+                      value={`${item.checksum_sha256.slice(0, 16)}…`}
+                    />
+                    <EvidenceCell
+                      label="Người chụp"
+                      value={`Người dùng · …${item.actor_user_id.slice(-6)}`}
+                    />
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
         )}
-
-        {listState.correlationId ? <CorrelationId value={listState.correlationId} /> : null}
-      </section>
+        {listState.correlationId && (
+          <div className="mt-4">
+            <CorrelationId disclosure value={listState.correlationId} />
+          </div>
+        )}
+      </SectionCard>
     </div>
+  );
+}
+
+function EvidenceCell({
+  label,
+  value,
+  alignEnd = false,
+}: {
+  label: string;
+  value: string;
+  alignEnd?: boolean;
+}) {
+  return (
+    <td
+      role="cell"
+      className={`grid min-w-0 grid-cols-2 items-start gap-2 py-1 md:table-cell md:py-2 md:pr-3 ${alignEnd ? 'text-right tabular-nums' : ''}`}
+    >
+      <span aria-hidden="true" className="text-left font-medium text-(--text-secondary) md:hidden">
+        {label}
+      </span>
+      <span className="line-clamp-2 min-w-0 break-words" title={value}>
+        {value}
+      </span>
+    </td>
   );
 }
 
@@ -466,6 +547,8 @@ export function ReturnDirectEvidencePanel({ returnId }: { returnId: string }) {
   return (
     <SessionScreen
       title="Bằng chứng trực tiếp khi nhận hàng hoàn"
+      headerIcon={Camera}
+      discloseReference
       intro="Tải ảnh PNG gốc của kiện hàng hoàn với kiểm tra SHA-256 và khóa chống trùng, đồng thời xem danh sách bằng chứng bất biến đã ghi nhận trên máy chủ."
     >
       {(token, onSessionInvalid) => (

@@ -1,10 +1,22 @@
 'use client';
 
 import type { ExceptionAssignment } from '@shipde/contracts';
-import { AlertTriangle, CheckCircle2, Lock, UserCheck } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  CalendarClock,
+  CheckCircle2,
+  GitBranch,
+  Truck,
+  UserCheck,
+} from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { CorrelationId } from '@/components/notifications/StatePanels';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { SectionCard } from '@/components/ui/SectionCard';
+import { StatCard } from '@/components/ui/StatCard';
+import { StatusBadge, type StatusTone } from '@/components/ui/StatusBadge';
 import { isUuid } from '@/features/cod-ledger/cod-ledger-api';
 import type { SessionInvalid } from '@/features/cod-ledger/SessionScreen';
 import { beginLedgerSession, isCurrentSession } from '@/features/cod-ledger/session-end';
@@ -16,17 +28,17 @@ import {
   parseCaseVersion,
 } from './exception-assignment-api';
 
-const STATUS_LABELS: Record<ExceptionAssignmentStatus, string> = {
-  OPEN: 'Mới phát sinh',
-  ASSIGNED: 'Đã nhận / phân công',
-  CONTACTING: 'Đang liên hệ',
-  WAITING_CUSTOMER: 'Chờ khách phản hồi',
-  REATTEMPT_REQUESTED: 'Đã yêu cầu giao lại',
-  WAITING_REATTEMPT: 'Chờ giao lại',
-  RESCUED: 'Đã cứu thành công',
-  RETURNING: 'Đang hoàn',
-  RETURNED: 'Đã hoàn',
-  UNRESOLVED: 'Không xử lý được',
+const ASSIGNMENT_STATUS: Record<ExceptionAssignmentStatus, { label: string; tone: StatusTone }> = {
+  OPEN: { label: 'Mới phát sinh', tone: 'neutral' },
+  ASSIGNED: { label: 'Đã phân công', tone: 'info' },
+  CONTACTING: { label: 'Đang liên hệ', tone: 'info' },
+  WAITING_CUSTOMER: { label: 'Chờ khách phản hồi', tone: 'warn' },
+  REATTEMPT_REQUESTED: { label: 'Đã yêu cầu giao lại', tone: 'brand' },
+  WAITING_REATTEMPT: { label: 'Chờ giao lại', tone: 'warn' },
+  RESCUED: { label: 'Đã xử lý thành công', tone: 'ok' },
+  RETURNING: { label: 'Đang hoàn', tone: 'warn' },
+  RETURNED: { label: 'Đã hoàn', tone: 'neutral' },
+  UNRESOLVED: { label: 'Không xử lý được', tone: 'risk' },
 };
 
 interface Feedback {
@@ -34,11 +46,12 @@ interface Feedback {
   message: string;
   correlationId: string | null;
   currentVersion: number | null;
+  kind?: ExceptionAssignFailureKind;
 }
 
 function formatDateTime(iso: string): string {
   const parsed = new Date(iso);
-  if (Number.isNaN(parsed.getTime())) return iso;
+  if (Number.isNaN(parsed.getTime())) return 'Không rõ thời điểm';
   return new Intl.DateTimeFormat('vi-VN', {
     dateStyle: 'short',
     timeStyle: 'short',
@@ -96,7 +109,7 @@ export function ExceptionAssignmentPanel({
       setVersionRaw(String(res.assignment.version));
       setFeedback({
         tone: 'success',
-        message: `Đã cập nhật người phụ trách cho hồ sơ sự cố (trạng thái: ${STATUS_LABELS[res.assignment.status]}, phiên bản v${res.assignment.version}).`,
+        message: `Đã cập nhật người phụ trách cho hồ sơ sự cố (trạng thái: ${ASSIGNMENT_STATUS[res.assignment.status].label}, phiên bản v${res.assignment.version}).`,
         correlationId: res.correlationId,
         currentVersion: null,
       });
@@ -125,7 +138,11 @@ export function ExceptionAssignmentPanel({
       ];
       setFeedback({
         tone: warnKinds.includes(err.kind) ? 'warn' : 'error',
-        message: err.message,
+        message:
+          err.kind === 'validation'
+            ? 'Mã nhân sự hoặc số phiên bản hồ sơ không hợp lệ.'
+            : err.message,
+        kind: err.kind,
         correlationId: err.correlationId,
         currentVersion: err.currentVersion,
       });
@@ -138,161 +155,186 @@ export function ExceptionAssignmentPanel({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center gap-4 text-sm">
-        <Link href="/exceptions" className="text-(--text-secondary) underline">
-          Về danh sách ngoại lệ giao hàng
+      <nav aria-label="Thao tác hồ sơ" className="flex flex-wrap gap-2">
+        <Link href="/exceptions" className="btn-secondary">
+          <ArrowLeft aria-hidden="true" size={16} /> Danh sách sự cố
         </Link>
         <Link
           href={`/exceptions/${encodeURIComponent(caseId)}/redelivery`}
-          className="text-(--text-secondary) underline"
+          className="btn-secondary"
         >
-          Yêu cầu giao lại / checklist thủ công
+          <Truck aria-hidden="true" size={16} /> Yêu cầu giao lại
         </Link>
-      </div>
+      </nav>
 
-      {feedback && (
-        <section
-          role={feedback.tone === 'success' ? 'status' : 'alert'}
-          data-testid={`exception-assign-feedback-${feedback.tone}`}
-          className={
-            feedback.tone === 'success'
-              ? 'flex flex-wrap items-start justify-between gap-3 rounded-xl border border-(--status-ok-border) bg-(--status-ok-bg) p-4 text-sm'
-              : feedback.tone === 'warn'
-                ? 'flex flex-wrap items-start justify-between gap-3 rounded-xl border border-(--status-warn-border) bg-(--status-warn-bg) p-4 text-sm'
-                : 'flex flex-wrap items-start justify-between gap-3 rounded-xl border border-(--status-risk-border) bg-(--status-risk-bg) p-4 text-sm'
-          }
-        >
-          <div className="flex items-start gap-2.5">
-            {feedback.tone === 'success' ? (
-              <CheckCircle2
-                aria-hidden="true"
-                className="mt-0.5 h-5 w-5 shrink-0 text-(--status-ok-text)"
-              />
-            ) : feedback.tone === 'warn' ? (
-              <Lock
-                aria-hidden="true"
-                className="mt-0.5 h-5 w-5 shrink-0 text-(--status-warn-text)"
-              />
-            ) : (
-              <AlertTriangle
-                aria-hidden="true"
-                className="mt-0.5 h-5 w-5 shrink-0 text-(--status-risk-text)"
-              />
-            )}
-            <div className="space-y-1">
-              <p className="font-semibold">{feedback.message}</p>
-              <CorrelationId value={feedback.correlationId} />
+      {feedback &&
+      (feedback.tone === 'error' ||
+        feedback.kind === 'forbidden' ||
+        feedback.kind === 'scope-forbidden' ||
+        feedback.kind === 'not-found') ? (
+        <div role={feedback.tone === 'error' ? undefined : 'alert'}>
+          <EmptyState
+            testId={`exception-assign-feedback-${feedback.tone}`}
+            kind={
+              feedback.tone === 'error'
+                ? 'error'
+                : feedback.kind === 'not-found'
+                  ? 'filtered'
+                  : 'forbidden'
+            }
+            title={
+              feedback.tone === 'error'
+                ? 'Chưa cập nhật được phân công'
+                : feedback.kind === 'not-found'
+                  ? 'Không tìm thấy hồ sơ'
+                  : 'Bạn không thể phân công hồ sơ này'
+            }
+            description={feedback.message}
+            details={
+              feedback.correlationId ? (
+                <>
+                  Mã tra cứu: <code className="break-all">{feedback.correlationId}</code>
+                </>
+              ) : undefined
+            }
+          />
+        </div>
+      ) : (
+        feedback && (
+          <section
+            role={feedback.tone === 'success' ? 'status' : 'alert'}
+            data-testid={`exception-assign-feedback-${feedback.tone}`}
+            className={
+              feedback.tone === 'success'
+                ? 'flex flex-wrap items-start justify-between gap-3 rounded-xl border border-(--status-ok-border) bg-(--status-ok-bg) p-4 text-sm'
+                : 'flex flex-wrap items-start justify-between gap-3 rounded-xl border border-(--status-warn-border) bg-(--status-warn-bg) p-4 text-sm'
+            }
+          >
+            <div className="flex items-start gap-2.5">
+              {feedback.tone === 'success' ? (
+                <CheckCircle2
+                  aria-hidden="true"
+                  className="mt-0.5 h-5 w-5 shrink-0 text-(--status-ok-text)"
+                />
+              ) : (
+                <AlertTriangle
+                  aria-hidden="true"
+                  className="mt-0.5 h-5 w-5 shrink-0 text-(--status-warn-text)"
+                />
+              )}
+              <div className="space-y-1">
+                <p className="font-semibold">{feedback.message}</p>
+                <CorrelationId disclosure value={feedback.correlationId} />
+              </div>
             </div>
-          </div>
 
-          {feedback.currentVersion !== null && (
-            <button
-              type="button"
-              className="btn-secondary shrink-0 text-xs"
-              onClick={() => {
-                setVersionRaw(String(feedback.currentVersion));
-                setFeedback(null);
-              }}
-            >
-              Áp dụng phiên bản v{feedback.currentVersion}
-            </button>
-          )}
-        </section>
+            {feedback.currentVersion !== null && (
+              <button
+                type="button"
+                className="btn-secondary shrink-0 text-xs"
+                onClick={() => {
+                  setVersionRaw(String(feedback.currentVersion));
+                  setFeedback(null);
+                }}
+              >
+                Áp dụng phiên bản v{feedback.currentVersion}
+              </button>
+            )}
+          </section>
+        )
       )}
 
-      <form
-        onSubmit={handleAssign}
-        aria-labelledby="exception-assign-heading"
-        className="modern-card space-y-4 p-4 sm:p-5"
+      <SectionCard
+        title="Phân công người xử lý"
+        icon={UserCheck}
+        description="Dùng phiên bản hiện tại để không ghi đè cập nhật của người khác."
       >
-        <div>
-          <h2 id="exception-assign-heading" className="flex items-center gap-2 font-semibold">
-            <UserCheck aria-hidden="true" className="h-5 w-5 text-(--status-ok-text)" />
-            Phân công / nhận xử lý hồ sơ sự cố
-          </h2>
-          <p className="mt-0.5 text-sm text-(--text-secondary)">
-            Mã hồ sơ: <span className="font-mono font-semibold">{caseId}</span>. Kiểm soát đồng thời
-            bằng số phiên bản hồ sơ để tránh hai nhân sự ghi đè nhau.
-          </p>
-        </div>
+        <form onSubmit={handleAssign} aria-label="Phân công người xử lý" className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-3">
+            <div className="space-y-1.5 sm:col-span-2">
+              <label htmlFor="assign-user-id" className="block text-sm font-semibold">
+                Mã nhân sự phụ trách *
+              </label>
+              <input
+                id="assign-user-id"
+                type="text"
+                value={assigneeId}
+                disabled={submitting}
+                autoComplete="off"
+                onChange={(e) => setAssigneeId(e.target.value)}
+                className="w-full rounded-lg border border-(--border-subtle) px-3 py-2 font-mono text-sm focus:border-(--border-focus) focus:outline-none"
+              />
+            </div>
 
-        <div className="grid gap-4 sm:grid-cols-3">
-          <div className="space-y-1.5 sm:col-span-2">
-            <label htmlFor="assign-user-id" className="block text-sm font-semibold">
-              Mã nhân sự phụ trách *
-            </label>
-            <input
-              id="assign-user-id"
-              type="text"
-              value={assigneeId}
-              disabled={submitting}
-              autoComplete="off"
-              placeholder="xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx"
-              onChange={(e) => setAssigneeId(e.target.value)}
-              className="w-full rounded-lg border border-(--border-subtle) px-3 py-2 font-mono text-sm focus:border-(--border-focus) focus:outline-none"
-            />
+            <div className="space-y-1.5">
+              <label htmlFor="assign-case-version" className="block text-sm font-semibold">
+                Phiên bản hồ sơ hiện tại *
+              </label>
+              <input
+                id="assign-case-version"
+                type="number"
+                inputMode="numeric"
+                min={1}
+                step={1}
+                value={versionRaw}
+                disabled={submitting}
+                onChange={(e) => setVersionRaw(e.target.value)}
+                className="w-full rounded-lg border border-(--border-subtle) px-3 py-2 font-mono text-sm tabular-nums focus:border-(--border-focus) focus:outline-none"
+              />
+            </div>
           </div>
 
-          <div className="space-y-1.5">
-            <label htmlFor="assign-case-version" className="block text-sm font-semibold">
-              Phiên bản hồ sơ hiện tại *
-            </label>
-            <input
-              id="assign-case-version"
-              type="number"
-              inputMode="numeric"
-              min={1}
-              step={1}
-              value={versionRaw}
-              disabled={submitting}
-              onChange={(e) => setVersionRaw(e.target.value)}
-              className="w-full rounded-lg border border-(--border-subtle) px-3 py-2 font-mono text-sm tabular-nums focus:border-(--border-focus) focus:outline-none"
-            />
+          <div className="flex justify-end">
+            <button
+              type="submit"
+              className="btn-primary"
+              disabled={!canSubmit}
+              aria-busy={submitting}
+            >
+              {submitting ? 'Đang cập nhật…' : 'Xác nhận phân công'}
+            </button>
           </div>
-        </div>
-
-        <div className="flex justify-end">
-          <button
-            type="submit"
-            className="btn-primary"
-            disabled={!canSubmit}
-            aria-busy={submitting}
-          >
-            {submitting ? 'Đang cập nhật…' : 'Xác nhận phân công'}
-          </button>
-        </div>
-      </form>
+        </form>
+      </SectionCard>
 
       {latest && (
-        <section
-          aria-labelledby="exception-assign-latest-heading"
-          data-testid="exception-assign-summary"
-          className="modern-card space-y-3 p-4 sm:p-5"
-        >
-          <h2 id="exception-assign-latest-heading" className="font-semibold">
-            Trạng thái hồ sơ sau khi phân công
-          </h2>
-          <dl className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-lg border border-(--border-subtle) p-3">
-              <dt className="text-xs text-(--text-secondary)">Trạng thái</dt>
-              <dd className="mt-1 font-semibold">{STATUS_LABELS[latest.status]}</dd>
-            </div>
-            <div className="rounded-lg border border-(--border-subtle) p-3">
-              <dt className="text-xs text-(--text-secondary)">Người phụ trách</dt>
-              <dd className="mt-1 break-all font-mono text-xs font-semibold">
-                {latest.assigned_to ?? 'Chưa phân công'}
+        <SectionCard title="Trạng thái hồ sơ sau khi phân công" testId="exception-assign-summary">
+          <dl className="grid gap-4 text-sm sm:grid-cols-2">
+            <div className="min-w-0">
+              <dt className="mb-1 text-(--text-secondary)">Trạng thái</dt>
+              <dd>
+                <StatusBadge {...ASSIGNMENT_STATUS[latest.status]} />
               </dd>
             </div>
-            <div className="rounded-lg border border-(--border-subtle) p-3">
-              <dt className="text-xs text-(--text-secondary)">Phiên bản mới</dt>
-              <dd className="mt-1 font-mono text-base font-bold">v{latest.version}</dd>
-            </div>
-            <div className="rounded-lg border border-(--border-subtle) p-3">
-              <dt className="text-xs text-(--text-secondary)">Cập nhật lúc</dt>
-              <dd className="mt-1 tabular-nums text-xs">{formatDateTime(latest.updated_at)}</dd>
+            <div className="min-w-0">
+              <dt className="mb-1 text-(--text-secondary)">Người phụ trách</dt>
+              <dd>{latest.assigned_to ? 'Đã có người phụ trách' : 'Chưa phân công'}</dd>
             </div>
           </dl>
-        </section>
+          {latest.assigned_to && (
+            <details className="mt-4 text-meta text-(--text-muted)">
+              <summary className="cursor-pointer">Chi tiết kỹ thuật</summary>
+              <p>
+                Mã nhân sự phụ trách: <code className="break-all">{latest.assigned_to}</code>
+              </p>
+            </details>
+          )}
+        </SectionCard>
+      )}
+      {latest && (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <StatCard
+            label="Phiên bản mới"
+            value={`v${latest.version}`}
+            tone="info"
+            icon={GitBranch}
+          />
+          <StatCard
+            label="Cập nhật lúc"
+            value={formatDateTime(latest.updated_at)}
+            icon={CalendarClock}
+          />
+        </div>
       )}
     </div>
   );

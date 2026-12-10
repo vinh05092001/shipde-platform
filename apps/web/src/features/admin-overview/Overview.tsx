@@ -1,11 +1,24 @@
 'use client';
 
-import { useEffect, useState } from 'react';
 import type { AdminOverview } from '@shipde/contracts';
+import { LayoutDashboard } from 'lucide-react';
 import Link from 'next/link';
+import { useEffect, useState } from 'react';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { FilterBar } from '@/components/ui/FilterBar';
+import { PageHeader } from '@/components/ui/PageHeader';
+import { SectionCard } from '@/components/ui/SectionCard';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
 import { useAuth } from '@/context/AuthContext';
 import { storedToken } from '@/features/admin-jobs/outbox-api';
-import { userRoleLabel } from '@/features/user-list/user-list-query';
+import { OverviewFigures, RoleCounts } from './OverviewFigures';
 
 const API = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 const localDay = new Intl.DateTimeFormat('en-CA', {
@@ -14,26 +27,6 @@ const localDay = new Intl.DateTimeFormat('en-CA', {
   month: '2-digit',
   day: '2-digit',
 });
-const number = new Intl.NumberFormat('vi-VN');
-const sum = (counts: Record<string, number>) => Object.values(counts).reduce((a, b) => a + b, 0);
-const roleName = (role: string) =>
-  role === 'PLATFORM_ADMIN' ? 'Quản trị nền tảng' : userRoleLabel(role);
-function statusName(status: string) {
-  switch (status.toLowerCase()) {
-    case 'active':
-      return 'Đang hoạt động';
-    case 'inactive':
-      return 'Ngừng hoạt động';
-    case 'restricted':
-      return 'Hạn chế';
-    case 'suspended':
-      return 'Tạm khóa';
-    case 'closed':
-      return 'Đã đóng';
-    default:
-      return status;
-  }
-}
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
 const isCount = (v: unknown) => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
@@ -63,12 +56,6 @@ function valid(v: unknown): v is AdminOverview {
     ) &&
     (v.next_after === null || typeof v.next_after === 'string')
   );
-}
-
-function breakdown(values: Record<string, number>, label: (key: string) => string) {
-  return Object.entries(values)
-    .map(([key, value]) => `${label(key)} · ${number.format(value)}`)
-    .join(' / ');
 }
 
 type Result = { query: string; data: AdminOverview | null };
@@ -108,175 +95,170 @@ export function Overview({ token }: { token: string }) {
   }, [query, token, attempt]);
 
   const data = result?.query === query ? result.data : undefined;
-  const pending = data === undefined;
   return (
-    <main className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6">
-      <h1 className="text-2xl font-semibold">Tổng quan nền tảng</h1>
+    <main className="console-page space-y-4 md:px-6!">
+      <PageHeader
+        icon={LayoutDashboard}
+        title="Tổng quan nền tảng"
+        description="Theo dõi lượt đăng ký và số tài khoản theo cửa hàng."
+        filters={
+          !denied && (
+            <FilterBar
+              idPrefix="overview"
+              label="Lọc kỳ đăng ký"
+              className="w-full md:ml-auto md:max-w-sm"
+              fields={[
+                {
+                  id: 'days',
+                  kind: 'select',
+                  label: 'Kỳ đăng ký',
+                  allLabel: '30 ngày gần nhất',
+                  value: days === 30 ? '' : String(days),
+                  options: [
+                    { value: '7', label: '7 ngày gần nhất' },
+                    { value: '90', label: '90 ngày gần nhất' },
+                  ],
+                },
+                {
+                  id: 'group',
+                  kind: 'select',
+                  label: 'Nhóm theo',
+                  allLabel: 'Tuần',
+                  value: group === 'week' ? '' : group,
+                  options: [
+                    { value: 'day', label: 'Ngày' },
+                    { value: 'month', label: 'Tháng' },
+                  ],
+                },
+              ]}
+              onChange={(id, value) => {
+                if (id === 'days') setDays(Number(value || 30));
+                else setGroup(value || 'week');
+                setAfter('');
+              }}
+              onClear={() => {
+                setDays(30);
+                setGroup('week');
+                setAfter('');
+              }}
+            />
+          )
+        }
+      />
       {denied ? (
         <div role="alert">
-          <p>
-            {denied === 401
-              ? 'Phiên đăng nhập đã hết hạn.'
-              : 'Bạn không có quyền xem tổng quan nền tảng.'}
-          </p>
-          <Link
-            className="underline"
-            href="/"
-            onClick={() => {
-              if (denied === 401 && storedToken() === token) logout();
-            }}
-          >
-            {denied === 401 ? 'Đăng nhập lại' : 'Về trang chính'}
-          </Link>
+          <EmptyState
+            kind="forbidden"
+            title={
+              denied === 401
+                ? 'Phiên đăng nhập đã hết hạn.'
+                : 'Bạn không có quyền xem tổng quan nền tảng.'
+            }
+            description="Đăng nhập bằng tài khoản quản trị nền tảng để xem số liệu."
+            action={
+              <Link
+                className="btn-secondary"
+                href="/"
+                onClick={() => {
+                  if (denied === 401 && storedToken() === token) logout();
+                }}
+              >
+                {denied === 401 ? 'Đăng nhập lại' : 'Về trang chính'}
+              </Link>
+            }
+          />
         </div>
+      ) : data === undefined ? (
+        <p role="status" className="modern-card p-5 motion-safe:animate-pulse">
+          Đang tải tổng quan…
+        </p>
+      ) : !data ? (
+        <EmptyState
+          kind="error"
+          title="Không tải được số liệu"
+          description="Kiểm tra kết nối rồi thử lại."
+          action={
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => {
+                setResult(null);
+                retry((n) => n + 1);
+              }}
+            >
+              Tải lại số liệu
+            </button>
+          }
+        />
       ) : (
         <>
-          <div className="flex flex-wrap items-end gap-4">
-            <label className="grid gap-1">
-              Kỳ đăng ký
-              <select
-                value={days}
-                onChange={(e) => {
-                  setDays(Number(e.target.value));
-                  setAfter('');
-                }}
-              >
-                {[7, 30, 90].map((d) => (
-                  <option key={d} value={d}>
-                    {d} ngày gần nhất
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="grid gap-1">
-              Nhóm theo
-              <select
-                value={group}
-                onChange={(e) => {
-                  setGroup(e.target.value);
-                  setAfter('');
-                }}
-              >
-                <option value="day">Ngày</option>
-                <option value="week">Tuần</option>
-                <option value="month">Tháng</option>
-              </select>
-            </label>
-          </div>
-          {pending ? (
-            <p role="status" className="modern-card p-5 motion-safe:animate-pulse">
-              Đang tải tổng quan…
-            </p>
-          ) : !data ? (
-            <div className="space-y-3" role="alert">
-              <p>Không tải được số liệu. Kiểm tra kết nối rồi thử lại.</p>
-              <button
-                type="button"
-                className="btn-secondary"
-                onClick={() => {
-                  setResult(null);
-                  retry((n) => n + 1);
-                }}
-              >
-                Tải lại số liệu
-              </button>
-            </div>
-          ) : (
-            <>
-              <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                {[
-                  [
-                    'Cửa hàng đã đăng ký',
-                    number.format(sum(data.shops_by_status)),
-                    breakdown(data.shops_by_status, statusName),
-                  ],
-                  [
-                    'Tài khoản',
-                    number.format(sum(data.users_by_role)),
-                    breakdown(data.users_by_role, roleName),
-                  ],
-                  [
-                    'Cửa hàng mới',
-                    number.format(data.registrations.reduce((n, r) => n + r.count, 0)),
-                    `${days} ngày gần nhất`,
-                  ],
-                  ['Doanh thu', 'Chưa có nguồn hạch toán', ''],
-                ].map(([title, value, note]) => (
-                  <div key={title} className="modern-card space-y-2 p-4">
-                    <dt>{title}</dt>
-                    <dd className="text-xl font-semibold tabular-nums">{value}</dd>
-                    {note && <dd className="text-sm text-(--text-secondary)">{note}</dd>}
-                  </div>
-                ))}
-              </dl>
-              <details className="modern-card p-4">
-                <summary className="cursor-pointer font-medium">Chi tiết đăng ký theo kỳ</summary>
-                <table className="mt-3 w-full text-sm tabular-nums">
-                  <thead>
-                    <tr>
-                      <th scope="col" className="text-left">
-                        Ngày đầu kỳ
+          <OverviewFigures data={data} days={days} />
+          <SectionCard
+            title="Tài khoản theo cửa hàng"
+            description="Số tài khoản của từng vai trò trong mỗi cửa hàng."
+            flush
+          >
+            {data.shops.length ? (
+              <Table aria-label="Tài khoản theo cửa hàng" className="table-fixed text-left">
+                <TableHeader className="max-sm:sr-only">
+                  <TableRow>
+                    <TableHead scope="col">Cửa hàng</TableHead>
+                    <TableHead scope="col">Tài khoản theo vai trò</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody className="max-sm:block">
+                  {data.shops.map((shop) => (
+                    <TableRow key={shop.id} className="max-sm:block max-sm:px-4 max-sm:py-3">
+                      <th
+                        scope="row"
+                        className="wrap-anywhere px-4 py-3 text-left font-semibold max-sm:block max-sm:p-0"
+                      >
+                        {shop.name}
                       </th>
-                      <th scope="col" className="text-right">
-                        Cửa hàng mới
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.registrations.map((r) => (
-                      <tr key={r.start}>
-                        <td>{r.start.split('-').reverse().join('/')}</td>
-                        <td className="text-right">{number.format(r.count)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </details>
-              <section className="space-y-3">
-                <h2 className="text-lg font-semibold">Tài khoản theo cửa hàng</h2>
-                {data.shops.length ? (
-                  <table className="w-full table-fixed text-left text-sm">
-                    <thead>
-                      <tr>
-                        <th scope="col">Cửa hàng</th>
-                        <th scope="col">Tài khoản theo vai trò</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {data.shops.map((shop) => (
-                        <tr key={shop.id} className="border-b border-(--border-subtle)">
-                          <th scope="row" className="wrap-anywhere py-3 pr-3 font-medium">
-                            {shop.name}
-                          </th>
-                          <td className="tabular-nums">
-                            {breakdown(shop.users_by_role, roleName) || 'Chưa có tài khoản'}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                ) : (
-                  <p>{after ? 'Hết danh sách cửa hàng.' : 'Chưa có cửa hàng đăng ký.'}</p>
+                      <TableCell className="max-sm:mt-1 max-sm:block max-sm:p-0">
+                        <RoleCounts counts={shop.users_by_role} />
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            ) : (
+              <EmptyState
+                variant="plain"
+                title={after ? 'Hết danh sách cửa hàng.' : 'Chưa có cửa hàng đăng ký.'}
+                description={
+                  after
+                    ? 'Quay về trang đầu để xem lại các cửa hàng.'
+                    : 'Khi có cửa hàng đăng ký, số tài khoản theo vai trò sẽ xuất hiện ở đây.'
+                }
+                action={
+                  !after && (
+                    <Link href="/admin/shops" className="btn-secondary">
+                      Mở danh sách cửa hàng
+                    </Link>
+                  )
+                }
+              />
+            )}
+            {(after || data.next_after) && (
+              <div className="flex justify-end gap-2 border-t border-(--border-subtle) px-4 py-3">
+                {after && (
+                  <button type="button" className="btn-secondary" onClick={() => setAfter('')}>
+                    Về trang đầu
+                  </button>
                 )}
-                <div className="flex gap-2">
-                  {after && (
-                    <button type="button" className="btn-secondary" onClick={() => setAfter('')}>
-                      Về trang đầu
-                    </button>
-                  )}
-                  {data.next_after && (
-                    <button
-                      type="button"
-                      className="btn-secondary"
-                      onClick={() => setAfter(data.next_after!)}
-                    >
-                      Trang tiếp
-                    </button>
-                  )}
-                </div>
-              </section>
-            </>
-          )}
+                {data.next_after && (
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => setAfter(data.next_after!)}
+                  >
+                    Trang tiếp
+                  </button>
+                )}
+              </div>
+            )}
+          </SectionCard>
         </>
       )}
     </main>
