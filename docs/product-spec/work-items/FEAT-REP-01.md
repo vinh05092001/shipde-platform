@@ -183,3 +183,7 @@ Only the COD ledger line (A1) and the settlement batch line (A2) drill down; mis
 ### Follow-up receipt (2026-12-08)
 
 - `2026-12-08` (`fix/feat-rep-01-drilldown-bind-session-token`): Bound `fetchCodLedgerDrillDown` to the active `SessionScreen` token instead of re-reading `localStorage` on each call, with Chromium Playwright cross-tab token regression coverage.
+
+- UI follow-up: the COD drill-down uses an icon header, shared white sections and semantic amount tiles; source rows stack on narrow screens.
+- Source statuses have Vietnamese labels, while the rule identifier and lookup references are available only in technical disclosures. Line numbers and SHA-256 evidence remain available.
+- The scoped read, permission gate, integer money, exact-match counting, 200-row truncation and session recovery are unchanged.
