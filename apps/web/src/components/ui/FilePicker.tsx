@@ -1,39 +1,50 @@
 'use client';
 
-import { useState } from 'react';
+import { useId, useRef, useState } from 'react';
 
 export function FilePicker({
-  id,
   label,
   accept,
+  disabled,
   onSelect,
 }: {
-  id: string;
   label: string;
   accept: string;
+  disabled?: boolean;
   onSelect: (file: File) => void;
 }) {
+  const input = useRef<HTMLInputElement>(null);
+  const statusId = useId();
   const [name, setName] = useState('');
+
   return (
-    <div className="flex flex-wrap items-center gap-2 text-sm">
+    <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
       <input
-        id={id}
+        hidden
+        ref={input}
         type="file"
         accept={accept}
-        className="peer sr-only"
+        disabled={disabled}
         onChange={(event) => {
           const file = event.currentTarget.files?.[0];
-          setName(file?.name ?? '');
-          if (file) onSelect(file);
+          if (!file) return;
+          event.currentTarget.value = '';
+          setName(file.name);
+          onSelect(file);
         }}
       />
-      <label
-        htmlFor={id}
-        className="cursor-pointer rounded-lg border border-slate-300 px-3 py-2 font-medium peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-(--border-focus)"
+      <button
+        type="button"
+        className="btn-secondary"
+        aria-describedby={statusId}
+        disabled={disabled}
+        onClick={() => input.current?.click()}
       >
         {label}
-      </label>
-      <span className="break-all text-slate-600">{name || 'Chưa chọn tệp'}</span>
+      </button>
+      <span id={statusId} role="status" className="break-all text-(--text-secondary)">
+        {name || 'Chưa chọn tệp'}
+      </span>
     </div>
   );
 }

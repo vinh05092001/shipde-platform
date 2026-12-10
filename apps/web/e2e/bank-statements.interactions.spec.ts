@@ -377,11 +377,14 @@ test('uploads, inspects masked lines with filters, promotes body-free, and passe
   await expect(page.getByText('Chưa có bản nhập sao kê ngân hàng nào.')).toBeVisible();
 
   await expect(page.getByText('Chưa chọn tệp')).toBeVisible();
-  await page.getByLabel('Chọn tệp CSV từ máy').setInputFiles({
+  const choosing = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Chọn tệp CSV từ máy' }).press('Enter');
+  await (await choosing).setFiles({
     name: IMPORT_SUMMARY.file_name,
     mimeType: 'text/csv',
     buffer: Buffer.from(csv),
   });
+  await expect(page.getByText(IMPORT_SUMMARY.file_name, { exact: true })).toBeVisible();
   await expect(page.getByLabel('Tên tệp CSV')).toHaveValue(IMPORT_SUMMARY.file_name);
   await expect(page.getByLabel('Nội dung CSV')).toHaveValue(csv);
   await page.getByRole('button', { name: 'Nạp sao kê ngân hàng' }).click();

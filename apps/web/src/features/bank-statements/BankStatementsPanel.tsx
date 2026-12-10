@@ -618,9 +618,9 @@ function BankStatementsWorkspace({
             </div>
             <div>
               <FilePicker
-                id="bank-file-picker"
                 label="Chọn tệp CSV từ máy"
                 accept=".csv,text/csv"
+                disabled={uploading}
                 onSelect={async (file) => {
                   setFileName(file.name);
                   setCsvContent(await file.text());
