@@ -1,3 +1,6 @@
+import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { resolve } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import { allow, failure, registerLedgerHarness, SECRET, serve } from './cod-ledger-harness';
@@ -22,6 +25,15 @@ window.mountLedger = (at = '/reconciliation/settlement-thresholds') => {
 
 registerLedgerHarness(APP);
 
+let css: string;
+test.beforeAll(async () => {
+  const require = createRequire(resolve('package.json'));
+  const from = resolve('src/app/globals.css');
+  const tailwind = require('@tailwindcss/postcss');
+  const postcss = createRequire(require.resolve('@tailwindcss/postcss'))('postcss');
+  css = (await postcss([tailwind()]).process(await readFile(from, 'utf8'), { from })).css;
+});
+
 const ACCOUNT_ID = '11111111-1111-4111-8111-111111111111';
 const DRAFT_ID = '22222222-2222-4222-8222-222222222222';
 const AUTHOR_ID = '33333333-3333-4333-8333-333333333333';
@@ -31,21 +43,20 @@ const API_MATCH = /\/api\/v1\/policies\/settlement-thresholds/;
 test('creates draft, approves draft, queries effective version, and passes axe', async ({
   page,
 }) => {
-  let items = [
-    {
-      id: DRAFT_ID,
-      carrier_account_id: ACCOUNT_ID,
-      version: 1,
-      status: 'DRAFT',
-      minimum_remittance_vnd: 500000,
-      source_reference: 'HĐ GHN 2026 Điều 4.1',
-      effective_from: '2026-12-06',
-      created_by: AUTHOR_ID,
-      created_at: '2026-12-05T10:00:00.000Z',
-      approved_by: null as string | null,
-      approved_at: null as string | null,
-    },
-  ];
+  const draft = {
+    id: DRAFT_ID,
+    carrier_account_id: ACCOUNT_ID,
+    version: 1,
+    status: 'DRAFT',
+    minimum_remittance_vnd: 500000,
+    source_reference: 'HĐ GHN 2026 Điều 4.1',
+    effective_from: '2026-12-06',
+    created_by: AUTHOR_ID,
+    created_at: '2026-12-05T10:00:00.000Z',
+    approved_by: null as string | null,
+    approved_at: null as string | null,
+  };
+  let items: (typeof draft)[] = [];
 
   await serve(
     page,
@@ -62,6 +73,16 @@ test('creates draft, approves draft, queries effective version, and passes axe',
             meta: { correlation_id: 'corr-list-1', page: 1, page_size: 50 },
           },
         };
+      }
+      if (method === 'POST' && url.pathname === '/api/v1/policies/settlement-thresholds') {
+        expect(route.request().postDataJSON()).toEqual({
+          carrier_account_id: ACCOUNT_ID,
+          minimum_remittance_vnd: 500000,
+          source_reference: 'HĐ GHN 2026 Điều 4.1',
+          effective_from: '2026-12-06',
+        });
+        items = [draft];
+        return { status: 201, json: { data: draft, meta: { correlation_id: 'corr-create-1' } } };
       }
       if (
         method === 'POST' &&
@@ -92,20 +113,44 @@ test('creates draft, approves draft, queries effective version, and passes axe',
     { match: API_MATCH }
   );
 
+  await page.addStyleTag({ content: css });
+  const create = page.getByRole('region', { name: 'Tạo bản nháp' });
+  await create.getByRole('button', { name: 'Lưu bản nháp' }).click();
+  await expect(create.getByRole('alert')).toContainText(
+    'Hãy chọn tài khoản hãng vận chuyển hoặc nhập mã tài khoản hợp lệ.'
+  );
+  await create.getByLabel('Tài khoản hãng', { exact: true }).selectOption(ACCOUNT_ID);
+  await create.getByLabel('Điều khoản HĐ').fill('HĐ GHN 2026 Điều 4.1');
+  await create.getByRole('button', { name: 'Lưu bản nháp' }).click();
+  await expect(page.getByText(/Đã tạo bản nháp v1/)).toBeVisible();
+  const versions = page.getByRole('table', { name: 'Các phiên bản ngưỡng chuyển khoản' });
+  const row = versions.getByRole('row').filter({ hasText: 'HĐ GHN 2026 Điều 4.1' });
+  await expect(row.getByText('Bản nháp', { exact: true })).toBeVisible();
+  await expect(row.getByText('GHN · Kho 1', { exact: true })).toBeVisible();
+  await expect(row).not.toContainText(ACCOUNT_ID);
+  await expect(row).not.toContainText('DRAFT');
   await expect(page.getByText('HĐ GHN 2026 Điều 4.1')).toBeVisible();
-  await expect(page.getByText(/500\.000\s*[₫đ]/).first()).toBeVisible();
+  await expect(row.getByText(/500\.000\s*[₫đ]/)).toBeVisible();
 
   await page.getByRole('button', { name: 'Phê duyệt' }).click();
   await expect(page.getByText(/Đã phê duyệt phiên bản v1/)).toBeVisible();
   await expect(page.getByText('corr-approve-1')).toHaveCount(0);
   await expect(page.getByText('Đã khóa bất biến')).toBeVisible();
+  await expect(row.getByText('Đã duyệt', { exact: true })).toBeVisible();
+  await expect(row).not.toContainText('APPROVED');
 
   await page.getByLabel('Tài khoản tra cứu').selectOption(ACCOUNT_ID);
   await page.getByRole('button', { name: 'Tra cứu ngưỡng' }).click();
   await expect(page.getByText(/Đang áp dụng v1/)).toBeVisible();
 
-  const a11y = await new AxeBuilder({ page }).analyze();
-  expect(a11y.violations).toEqual([]);
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(row).toHaveCSS('display', width === 390 ? 'block' : 'table-row');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width
+    );
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  }
 });
 
 test('shows safe DEC-013 self-review forbidden message without echoing server text', async ({
@@ -147,6 +192,10 @@ test('shows safe DEC-013 self-review forbidden message without echoing server te
 
   await page.getByRole('button', { name: 'Phê duyệt' }).click();
   await expect(page.getByText(/Người lập bản nháp không thể tự phê duyệt/)).toBeVisible();
+  const support = page.getByText('corr-403', { exact: true });
+  await expect(support).toBeHidden();
+  await page.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(support).toBeVisible();
   await expect(page.getByText(SECRET)).toHaveCount(0);
 });
 
@@ -279,4 +328,28 @@ test('a version filter answered only after a retry is still written to the URL',
   await page.getByRole('button', { name: /Thử lại/ }).click();
   await expect(page.getByText('HĐ GHN 2026 Điều 4.1')).toBeVisible();
   await expect(page).toHaveURL(new RegExp(`\\?carrier_account_id=${ACCOUNT_ID}$`));
+});
+
+test('shows the forbidden list state with safe navigation and a collapsed reference', async ({
+  page,
+}) => {
+  allow(page, 403);
+  await serve(page, () => failure(403, 'FORBIDDEN'), { match: API_MATCH });
+  const forbidden = page.getByTestId('state-forbidden');
+  await expect(forbidden.getByRole('status')).toContainText(
+    'Vai trò của bạn chưa được cấp quyền xem chính sách ngưỡng chuyển khoản.'
+  );
+  await expect(forbidden.getByRole('link', { name: 'Về phiên bản bảng giá' })).toHaveAttribute(
+    'href',
+    '/reconciliation/rates/versions'
+  );
+  await expect(forbidden.getByRole('link', { name: 'Về trang tổng quan' })).toHaveAttribute(
+    'href',
+    '/dashboard'
+  );
+  const support = page.getByText('corr-403', { exact: true });
+  await expect(support).toBeHidden();
+  await page.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(support).toBeVisible();
+  await expect(page.getByText(SECRET)).toHaveCount(0);
 });

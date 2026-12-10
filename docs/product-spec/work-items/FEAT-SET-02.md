@@ -262,3 +262,7 @@ The settlement-thresholds screen failed for every role because the web client se
 ## Filter URL verification
 
 The 08/12 UI cross-check found that the version filter and the effective lookup on `/reconciliation/settlement-thresholds` were lost on reload, Back and Forward. Both are API queries, not client-side filters: the version filter is sent as `carrier_account_id` on `GET /api/v1/policies/settlement-thresholds`, the lookup as `carrier_account_id` and `on` on `/effective`. Both still apply only on submit. An answered filter is written to the URL as `carrier_account_id` (keyed by value, so an answer after "Thử lại" also commits); an answered lookup as `effective_account_id` and `effective_on`. Other parameters are kept, values that are not a UUID or a calendar day open as empty, Back/Forward restore both, a URL with a full lookup runs it once on open, and "Xóa bộ lọc" shows beside the version filter while one is set. `apps/web/e2e/settlement-thresholds.interactions.spec.ts` covers these cases in CI Chromium (its mount now takes an address). Web typecheck, `settlement-thresholds.test.ts` (2 pass) and targeted lint/format passed locally.
+
+### Follow-up — Visual alignment of the remittance threshold screen
+- Use shared page, form, filter, status and feedback components without altering submit, permissions or URL restoration.
+- Verify named carrier choices, localized approval, technical-detail disclosure and the 390 px stacked list.
