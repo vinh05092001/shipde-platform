@@ -1,3 +1,4 @@
+import { ThrottleBucket } from '../throttle/throttle.policy';
 import {
   Controller,
   Post,
@@ -57,6 +58,7 @@ export class BulkController {
    * Executes permission-aware bulk actions with per-item truthful results.
    */
   @Post()
+  @ThrottleBucket('bulk')
   async executeBulkAction(
     @Body() body: unknown,
     @Headers('idempotency-key') idempotencyKeyHeader: string | undefined,

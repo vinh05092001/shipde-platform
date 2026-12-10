@@ -1,3 +1,4 @@
+import { ThrottleBucket } from '../throttle/throttle.policy';
 import {
   Controller,
   Get,
@@ -56,6 +57,7 @@ export class StatementMatchController {
 
   /** D10: 201 when this request matched the lines, 200 with the stored results when already run. */
   @Post('imports/:id/waybill-matches')
+  @ThrottleBucket('finance-write')
   @RequirePermissions(MATCH_PERMISSION)
   async match(@Req() req: MatchRequest, @Param('id') id: string, @Res() res: Response) {
     const actor = req.actorContext;

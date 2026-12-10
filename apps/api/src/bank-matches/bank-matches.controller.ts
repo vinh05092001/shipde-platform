@@ -1,3 +1,4 @@
+import { ThrottleBucket } from '../throttle/throttle.policy';
 import { Controller, Inject, Param, Post, Req, Res, UseFilters, UseGuards } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { normalizeCorrelationId } from '@shipde/config';
@@ -19,6 +20,7 @@ export class BankMatchesController {
 
   /** 200 with the outcome of every eligible line; a re-run creates no second link. */
   @Post(':import_id/exact-matches')
+  @ThrottleBucket('finance-write')
   @RequirePermissions(ALLOCATE_PERMISSION)
   async runExactMatch(
     @Req() req: MatchRequest,
