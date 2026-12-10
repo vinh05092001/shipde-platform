@@ -3,6 +3,7 @@
 import type { SettlementPeriod } from '@shipde/contracts';
 import React, { useEffect, useRef, useState } from 'react';
 import { CorrelationId, LoadingPanel } from '@/components/notifications/StatePanels';
+import { StatCard } from '@/components/ui/StatCard';
 import { formatDate, STATUS_LABEL } from './labels';
 import { ListFailure, PeriodTable } from './PeriodTable';
 import { listPeriods, PAGE_SIZE, PeriodError } from './period-api';
@@ -48,6 +49,9 @@ export function SettlementPeriodsScreen({
 
   const current = result?.query === query ? result : null;
   const reload = (page = query.page) => setQuery({ page });
+  const periods = current?.periods ?? [];
+  const openCount = periods.filter(({ status }) => status === 'OPEN').length;
+  const closedCount = periods.length - openCount;
 
   const done = ({
     period,
@@ -74,7 +78,7 @@ export function SettlementPeriodsScreen({
           className="modern-card space-y-1 p-4 text-sm"
         >
           <p>{notice.text}</p>
-          <CorrelationId value={notice.correlationId} />
+          <CorrelationId value={notice.correlationId} disclosure />
         </div>
       )}
       {!current ? (
@@ -83,8 +87,14 @@ export function SettlementPeriodsScreen({
         <ListFailure failure={current.failure} onRetry={() => reload()} />
       ) : (
         <>
+          {periods.length > 0 && (
+            <div className="grid grid-cols-2 gap-3" role="group" aria-label="Kỳ trên trang này">
+              <StatCard label="Đang mở trên trang" value={openCount} tone={openCount > 0 ? 'ok' : 'neutral'} />
+              <StatCard label="Đã đóng trên trang" value={closedCount} tone={closedCount > 0 ? 'info' : 'neutral'} />
+            </div>
+          )}
           <PeriodTable
-            periods={current.periods ?? []}
+            periods={periods}
             onAction={(period) => {
               setNotice(null);
               setActive(period);
