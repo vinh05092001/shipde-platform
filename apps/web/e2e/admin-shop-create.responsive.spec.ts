@@ -120,7 +120,7 @@ for (const viewport of [
     await expect(name).toBeFocused();
     await page.keyboard.insertText(shop);
     for (const field of [
-      page.getByLabel('Tên chủ shop'),
+      page.getByLabel('Tên chủ cửa hàng'),
       contact,
       page.getByLabel('Số điện thoại'),
       page.getByLabel(/Mật khẩu khởi tạo/),
@@ -164,4 +164,30 @@ test('tenant owner sees the denial without a create action', async ({ page, base
   await audit(page, 'tenant denial');
   expect(posts).toEqual([]);
   expect(problems).toEqual([]);
+});
+
+test('duplicate contact shows local guidance and keeps the form editable', async ({
+  page,
+  baseURL,
+}) => {
+  await openCreate(page, baseURL!, 'PLATFORM_ADMIN');
+  await page.route('**/api/admin/shops', (route) =>
+    route.fulfill({
+      status: 400,
+      json: {
+        error: {
+          code: 'VALIDATION_ERROR',
+          fields: [{ field: 'email', code: 'DUPLICATE', message: 'internal field detail' }],
+        },
+      },
+    })
+  );
+  await page.getByRole('textbox', { name: 'Tên cửa hàng', exact: true }).fill(shop);
+  const contact = page.getByLabel('Email liên hệ');
+  await contact.fill(email);
+  await page.getByRole('button', { name: 'Tạo cửa hàng' }).click();
+  await expect(contact).toHaveAccessibleDescription('Email đã được sử dụng.');
+  await expect(contact).toBeEditable();
+  await expect(page.getByRole('main')).not.toContainText('internal field detail');
+  await expect(page.getByTestId('state-success')).toHaveCount(0);
 });

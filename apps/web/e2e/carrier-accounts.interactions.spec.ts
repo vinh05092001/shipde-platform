@@ -38,21 +38,40 @@ for (const width of [1440, 390]) {
     page,
   }, info) => {
     const expiry = '2027-01-02T21:30:00.000Z';
-    const dated = { id: randomUUID(), key: '', alias: 'Kho Hà Nội', credential_expires_at: expiry };
+    const dated = {
+      id: randomUUID(),
+      key: '',
+      alias: 'Kho Hà Nội',
+      credential_expires_at: expiry,
+      warehouse_id: WAREHOUSE,
+    };
     const undated = { id: randomUUID(), key: '', alias: 'Kho Đà Nẵng' };
     apis.get(page)!.accounts = [dated, undated];
     await page.setViewportSize({ width, height: width === 1440 ? 900 : 844 });
     await mount(page);
     const time = page.getByTestId(`carrier-account-${dated.id}`).locator('time');
+    await expect(page.getByTestId(`carrier-account-${dated.id}`)).toContainText(
+      'Kho được chỉ định'
+    );
+    await expect(page.getByTestId('accounts-list')).not.toContainText(WAREHOUSE);
     await expect(time).toHaveAttribute('datetime', expiry);
     await expect(time).toHaveText(/Hạn dùng:.*03\/01\/2027/);
     await expect(page.getByTestId(`carrier-account-${undated.id}`)).toContainText(
       'Hạn dùng: chưa theo dõi'
     );
     const list = page.getByTestId('accounts-list');
+    const summary = page.getByTestId(`carrier-account-${dated.id}`).locator('tr').first();
+    await expect(summary).toHaveCSS('display', width === 390 ? 'grid' : 'table-row');
+    const manage = summary.getByRole('button', { name: 'Quản lý Kho Hà Nội' });
+    await manage.scrollIntoViewIfNeeded();
+    await expect(manage).toBeInViewport();
     expect(await list.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
     expect(
-      (await new AxeBuilder({ page }).include('[data-testid="accounts-list"]').analyze()).violations
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
+    ).toBe(true);
+    expect(
+      (await new AxeBuilder({ page }).include('[data-testid="carrier-accounts-tab"]').analyze())
+        .violations
     ).toEqual([]);
     await page.screenshot({ path: info.outputPath(`carrier-credential-expiry-${width}.png`) });
   });
@@ -63,11 +82,55 @@ const catalogList = (codes: string[]) => ({
   data: codes.map((code) => ({ id: code, code, name: code, is_active: true })),
 });
 
+test('account filters and row actions work on the current page', async ({ page }) => {
+  const api = apis.get(page)!;
+  api.accounts = ['Kho Hà Nội', 'Kho Huế'].map((alias) => ({ id: randomUUID(), key: '', alias }));
+  await mount(page);
+  const list = page.getByRole('table', { name: 'Danh sách tài khoản hãng' });
+  const first = list.getByTestId(`carrier-account-${api.accounts[0].id}`);
+  const second = list.getByTestId(`carrier-account-${api.accounts[1].id}`);
+  await expect(first).toBeVisible();
+  await page.getByRole('button', { name: 'Đang chờ kiểm tra kết nối 2' }).click();
+  const search = page.getByRole('textbox', { name: 'Tên tài khoản' });
+  await page.getByLabel('Môi trường', { exact: true }).selectOption('production');
+  await expect(page.getByRole('heading', { name: 'Không tìm thấy tài khoản' })).toBeVisible();
+  await page.getByRole('button', { name: 'Bỏ lọc Môi trường: Thực tế' }).click();
+  await search.fill('Huế');
+  await search.press('Tab');
+  await expect(first).toBeVisible();
+  await search.focus();
+  await search.press('Enter');
+  await expect(first).toBeHidden();
+  await expect(second).toBeVisible();
+  await search.fill('Chưa áp dụng');
+  await page.getByRole('button', { name: 'Xóa lọc', exact: true }).click();
+  await expect(search).toHaveValue('');
+  await expect(first).toBeVisible();
+  const actions = first.getByRole('button', { name: 'Quản lý Kho Hà Nội' });
+  await expect(actions).toHaveAttribute('aria-expanded', 'false');
+  await actions.focus();
+  await actions.press('Enter');
+  await expect(first.getByRole('button', { name: /Kiểm tra kết nối/ })).toBeVisible();
+});
+
+test('the first-account dialog returns keyboard focus to its empty-state action', async ({
+  page,
+}) => {
+  await mount(page);
+  const opener = page.getByRole('button', { name: 'Thêm tài khoản đầu tiên' });
+  await opener.focus();
+  await opener.press('Enter');
+  await expect(dialog(page)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog(page)).toBeHidden();
+  await expect(opener).toBeFocused();
+});
+
 test('capability links open only carriers the live catalog lists', async ({ page }) => {
   // An unseeded live revision lists no carriers, so no link may lead to a detail 404.
   await mount(page);
-  const guidance = page.getByRole('group', { name: 'Kết nối với hãng khác' });
-  await guidance.getByText('Kết nối với hãng khác', { exact: true }).click();
+  const guidance = page.getByRole('region', { name: 'Kết nối với hãng khác' });
+  await guidance.getByRole('button', { name: 'Hướng dẫn thiết lập' }).click();
   await expect(guidance.getByText('Chưa hỗ trợ xác minh kết nối GHTK.')).toBeVisible();
   await expect(guidance.getByRole('button', { name: /^Xem khả năng của/ })).toHaveCount(0);
   // With GHTK published, only GHTK gets the link.
@@ -75,7 +138,7 @@ test('capability links open only carriers the live catalog lists', async ({ page
     route.fulfill({ json: catalogList(['GHN', 'GHTK']) })
   );
   await mount(page);
-  await guidance.getByText('Kết nối với hãng khác', { exact: true }).click();
+  await guidance.getByRole('button', { name: 'Hướng dẫn thiết lập' }).click();
   await expect(guidance.getByRole('button', { name: 'Xem khả năng của GHTK' })).toBeVisible();
   await expect(guidance.getByRole('button', { name: /^Xem khả năng của/ })).toHaveCount(1);
 });
@@ -87,11 +150,14 @@ test('other carriers show their available setup paths without collecting credent
     route.fulfill({ json: catalogList(['GHN', 'GHTK', 'VIETTEL_POST', 'JT']) })
   );
   await mount(page);
-  const guidance = page.getByRole('group', { name: 'Kết nối với hãng khác' });
-  await guidance.getByText('Kết nối với hãng khác', { exact: true }).focus();
+  const guidance = page.getByRole('region', { name: 'Kết nối với hãng khác' });
+  await guidance.getByRole('button', { name: 'Hướng dẫn thiết lập' }).focus();
   await page.keyboard.press('Enter');
   await expect(guidance.getByText('Chưa hỗ trợ xác minh kết nối GHTK.')).toBeVisible();
-  await expect(guidance.getByText('Cần hãng xác nhận quyền kết nối.')).toHaveCount(2);
+  await expect(guidance.getByText('Chờ hãng xác nhận', { exact: true })).toHaveCount(2);
+  await expect(
+    guidance.getByText('Viettel Post và J&T Express cần hãng xác nhận quyền kết nối.')
+  ).toBeVisible();
   await expect(guidance.getByRole('textbox')).toHaveCount(0);
   for (const [name, carrier] of [
     ['GHTK', 'GHTK'],
@@ -108,7 +174,7 @@ test('other carriers show their available setup paths without collecting credent
     await expect(services).toBeVisible();
     await services.getByRole('button', { name: 'Đóng danh sách dịch vụ' }).click();
     await page.getByTestId('tab-accounts').click();
-    await guidance.getByText('Kết nối với hãng khác', { exact: true }).click();
+    await guidance.getByRole('button', { name: 'Hướng dẫn thiết lập' }).click();
   }
   expect(apis.get(page)!.posts).toHaveLength(0);
 });
@@ -335,11 +401,14 @@ test('AC-CAR-02-14 lost ack replays one command', async ({ page }) => {
   await page.getByRole('button', { name: 'Kết nối', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('Tên gợi nhớ đã được dùng');
   await expect(page.getByLabel('Tên gợi nhớ')).toHaveAttribute('aria-invalid', 'true');
-  await expect(page.getByLabel('Mã cửa hàng GHN (Shop ID)')).toHaveValue('885123');
+  await expect(page.getByLabel('Mã cửa hàng GHN')).toHaveValue('885123');
   await page.getByLabel('Tên gợi nhớ').fill('GHN Kho Đà Nẵng');
   await page.getByRole('button', { name: 'Kết nối', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('Chưa xác nhận được kết quả');
-  await expect(page.getByRole('alert')).toContainText('corr-car02-b');
+  const reference = dialog(page).getByText('corr-car02-b', { exact: true });
+  await expect(reference).toBeHidden();
+  await dialog(page).getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(reference).toBeVisible();
   await expect(page.getByRole('alert')).not.toContainText('server text');
   await expect(page.getByLabel('Tên gợi nhớ')).toHaveAttribute('readonly', '');
   await page.getByRole('button', { name: 'Gửi lại yêu cầu' }).click();
@@ -348,7 +417,7 @@ test('AC-CAR-02-14 lost ack replays one command', async ({ page }) => {
   expect(keys[1]).not.toBe(keys[0]);
   expect(keys[2]).toBe(keys[1]);
   expect(api.posts[2].postData()).toBe(api.posts[1].postData());
-  await expect(page.getByTestId('accounts-list').getByRole('listitem')).toHaveCount(1);
+  await expect(page.getByTestId('accounts-list').locator('tbody')).toHaveCount(1);
 });
 
 test('AC-CAR-02-14 connect failures and secret', async ({ page }) => {
@@ -365,10 +434,7 @@ test('AC-CAR-02-14 connect failures and secret', async ({ page }) => {
   await fill(page, 'GHN Kho Huế');
   const submit = page.getByRole('button', { name: 'Kết nối', exact: true });
   await submit.click();
-  await expect(page.getByLabel('Mã cửa hàng GHN (Shop ID)')).toHaveAttribute(
-    'aria-invalid',
-    'true'
-  );
+  await expect(page.getByLabel('Mã cửa hàng GHN')).toHaveAttribute('aria-invalid', 'true');
   await expect(page.getByRole('alert')).toContainText('ngoài các trường trên');
   await submit.click();
   await expect(page.getByRole('alert')).toContainText('chưa hoạt động cho môi trường này');
@@ -396,7 +462,10 @@ test('AC-CAR-02-14 list error, forbidden, expired', async ({ page }) => {
   const api = apis.get(page)!;
   api.list.push(err(500, 'INTERNAL'), err(403, 'FORBIDDEN'), err(401, 'UNAUTHORIZED'));
   await mount(page);
-  await expect(page.getByTestId('accounts-error')).toContainText('corr-car02-b');
+  const reference = page.getByTestId('accounts-error').getByText('corr-car02-b', { exact: true });
+  await expect(reference).toBeHidden();
+  await page.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(reference).toBeVisible();
   await page.getByRole('button', { name: 'Thử lại' }).click();
   await expect(page.getByTestId('accounts-forbidden')).toContainText('không có quyền xem');
   await expect(connect(page)).toHaveCount(0);

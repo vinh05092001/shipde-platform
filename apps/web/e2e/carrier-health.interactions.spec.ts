@@ -80,7 +80,7 @@ test('AC-CAR-07-09 each status has a Vietnamese chip and last successful call', 
   ];
   for (const [n, label] of labels.entries()) {
     await expect(cell(page, n)).toContainText('Sức khỏe kết nối');
-    await expect(cell(page, n).locator(`[data-health="${STATUSES[n]}"]`)).toHaveText(label);
+    await expect(cell(page, n).locator(`[data-status="${STATUSES[n]}"]`)).toHaveText(label);
   }
   // The health row wins over the list's UNKNOWN; 01:30 UTC is shown in business time.
   await expect(cell(page, 2)).toContainText('Gọi thành công gần nhất:');
@@ -96,8 +96,8 @@ test('AC-CAR-07-11 opens metrics with the keyboard and keeps empty data distinct
 }) => {
   apis.get(page)!.api.list.push(accounts);
   await mount(page);
-  const down = cell(page, 2);
-  const summary = down.locator('summary', { hasText: 'Chi tiết sức khỏe kết nối' });
+  const down = page.getByTestId(`carrier-account-${id(2)}`);
+  const summary = down.getByRole('button', { name: 'Quản lý GHN Kho 2' });
   await expect(summary).toBeVisible();
   await expect(down.getByText('Tỷ lệ lỗi gần đây')).toBeHidden();
   await summary.focus();
@@ -109,13 +109,13 @@ test('AC-CAR-07-11 opens metrics with the keyboard and keeps empty data distinct
   await expect(down.getByText('1 phút trước')).toBeVisible();
   await expect(down.getByText(/08:30:30/)).toBeVisible();
 
-  const unknown = cell(page, 4);
-  await unknown.locator('summary', { hasText: 'Chi tiết sức khỏe kết nối' }).click();
+  await page.getByRole('button', { name: 'Quản lý GHN Kho 4' }).click();
+  const unknown = page.getByTestId(`carrier-account-${id(4)}`);
   await expect(unknown.getByText('Chưa có cuộc gọi trong kỳ đo')).toBeVisible();
   await expect(unknown.getByText('Chưa có mẫu độ trễ')).toHaveCount(2);
   await expect(unknown.getByText('Chưa có dữ liệu thành công')).toBeVisible();
   expect(
-    (await new AxeBuilder({ page }).include('[data-testid="account-health"]').analyze()).violations
+    (await new AxeBuilder({ page }).include('[data-testid="accounts-list"]').analyze()).violations
   ).toEqual([]);
 });
 
@@ -148,7 +148,8 @@ test('AC-CAR-07-10 loading, empty, forbidden, expired and 503 states', async ({ 
   await mount(page);
   const notice = page.getByTestId('health-error');
   await expect(notice).toContainText('Chưa tải được sức khỏe kết nối');
-  await expect(notice).toContainText('corr-car02-b');
+  await notice.getByText('Chi tiết kỹ thuật').click();
+  await expect(notice.getByText('corr-car02-b', { exact: true })).toBeVisible();
   await expect(notice).not.toContainText('server text');
   await expect(cell(page, 2)).toContainText('Chưa tải được thời điểm gọi thành công.');
   await expect(page.getByTestId('accounts-list')).toContainText('GHN · GHN Kho 2');

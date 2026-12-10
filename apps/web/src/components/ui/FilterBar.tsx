@@ -28,8 +28,13 @@ export interface FilterField {
   options?: FilterOption[];
   /** First select option, meaning "any" (value ''). */
   allLabel?: string;
+  disabled?: boolean;
   /** Lives behind the "Thêm bộ lọc" disclosure. */
   advanced?: boolean;
+  /** An external control, such as status tabs, owns this field. Show just its applied chip. */
+  chipOnly?: boolean;
+  /** Keep a text draft when focus moves away and apply it only on Enter. */
+  enterOnly?: boolean;
   error?: string;
   placeholder?: string;
   /** Form field name (URL/query key) for autofill and tests. */
@@ -121,7 +126,7 @@ function CommitInput({
       value={draft}
       placeholder={field.placeholder}
       onChange={(event) => setDraft(event.target.value)}
-      onBlur={commit}
+      onBlur={field.enterOnly ? undefined : commit}
       onKeyDown={(event) => {
         if (event.key === 'Enter') {
           event.preventDefault();
@@ -255,6 +260,7 @@ export function FilterBar({
       input = (
         <select
           id={inputId}
+          disabled={field.disabled}
           name={field.name ?? field.id}
           className="modern-input h-10 w-full rounded-md px-3"
           value={field.value}
@@ -365,7 +371,9 @@ export function FilterBar({
         ))}
       <div className="filter-bar-row">
         {children ??
-          fields.filter((field) => !field.advanced && field.kind !== 'segments').map(control)}
+          fields
+            .filter((field) => !field.advanced && !field.chipOnly && field.kind !== 'segments')
+            .map(control)}
         {advanced.length > 0 && (
           <button
             type="button"

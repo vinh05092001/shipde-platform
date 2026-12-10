@@ -1,3 +1,4 @@
+import { checkLocationLayout } from './location-list-layout';
 import AxeBuilder from '@axe-core/playwright';
 import { test, expect, type Route } from '@playwright/test';
 import { LIST, failure, hold, id, pageFor, reply, type Query } from './branch-list-fixtures';
@@ -16,7 +17,7 @@ test('pages through server rows with explicit paging, by mouse and keyboard', as
   await expect(page.getByTestId(`branch-item-${id(1)}`)).toBeVisible();
   await expect(page.getByTestId(`branch-item-${id(21)}`)).toHaveCount(0);
   await expect(page.getByTestId('branch-page-prev')).toBeDisabled();
-  await expect(page.getByTestId('branch-search-input')).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: 'Tìm kiếm chi nhánh' })).toHaveCount(0);
   const axe = await new AxeBuilder({ page }).include('[data-testid="branch-pager"]').analyze();
   expect(axe.violations).toEqual([]);
 
@@ -37,27 +38,29 @@ test('pages through server rows with explicit paging, by mouse and keyboard', as
   expect(h.lists.map((q) => q.page)).toEqual(['1', '2', '3', '2', '2']);
 });
 
-test('status tabs, sort and page size each send one request from page 1', async ({ page }) => {
+test('status, sort and page size each send one request from page 1', async ({ page }) => {
   await open(page);
   await expect(status(page)).toHaveText('Trang 1/3 · 45 chi nhánh');
   await page.getByTestId('branch-page-next').click();
   await expect(status(page)).toHaveText('Trang 2/3 · 45 chi nhánh');
 
   h.listHandler = (route, q) => reply(route, 200, pageFor(q, 3, 'INACTIVE'));
-  await page.getByTestId('filter-tab-inactive').click();
+  await page.getByRole('combobox', { name: 'Trạng thái', exact: true }).selectOption('INACTIVE');
   await expect(status(page)).toHaveText('Trang 1/1 · 3 chi nhánh');
   await expect(page.getByTestId(`status-badge-${id(1)}`)).toHaveText('Tạm ngưng');
-  await expect(page.getByTestId('filter-tab-all')).toHaveText('Tất cả');
-  await page.getByTestId('branch-sort').selectOption('-name');
-  await expect(page.getByTestId('branch-sort')).toBeEnabled();
-  await page.getByTestId('branch-page-size').selectOption('50');
-  await expect(page.getByTestId('branch-page-size')).toBeEnabled();
+  await expect(
+    page.getByRole('combobox', { name: 'Trạng thái', exact: true }).locator('option').first()
+  ).toHaveText('Tất cả');
+  await page.getByLabel('Sắp xếp', { exact: true }).selectOption('-name');
+  await expect(page.getByLabel('Sắp xếp', { exact: true })).toBeEnabled();
+  await page.getByLabel('Số dòng mỗi trang', { exact: true }).selectOption('50');
+  await expect(page.getByLabel('Số dòng mỗi trang', { exact: true })).toBeEnabled();
   h.listHandler = (route, q) => reply(route, 200, pageFor(q, 45));
-  await page.getByTestId('filter-tab-active').click();
+  await page.getByRole('combobox', { name: 'Trạng thái', exact: true }).selectOption('ACTIVE');
   await expect(status(page)).toHaveText('Trang 1/1 · 45 chi nhánh');
-  await page.getByTestId('filter-tab-all').click();
+  await page.getByRole('combobox', { name: 'Trạng thái', exact: true }).selectOption('');
   await expect(status(page)).toHaveText('Trang 1/1 · 45 chi nhánh');
-  // The status reads the same for the active and all tabs, so wait for the last request first.
+  // The status reads the same for the active and all options, so wait for the last request first.
   await expect.poll(() => h.lists.length).toBe(7);
   expect(h.lists.slice(2)).toEqual([
     { page: '1', limit: '20', status: 'INACTIVE' },
@@ -89,6 +92,7 @@ test('a change committed while a page loads aborts it and keeps only the newest 
   await expect(status(page)).toHaveText('Trang 1/3 · 45 chi nhánh');
   const write = hold();
   h.writeHandler = write.handler;
+  await page.getByTestId(`location-actions-${id(2)}`).click();
   await page.getByTestId(`deactivate-branch-button-${id(2)}`).click();
   await expect.poll(() => write.count()).toBe(1);
 
@@ -134,6 +138,9 @@ test('a failed or malformed answer shows an error with retry and no server text'
   await open(page);
   const error = page.getByTestId('branch-list-error');
   await expect(error).toContainText('Không tải được danh sách chi nhánh');
+  await expect(error.locator('details span')).toBeHidden();
+  await error.getByText('Chi tiết kỹ thuật').click();
+  await expect(error.locator('details span')).toBeVisible();
   await expect(error).toContainText('corr-SERVICE_UNAVAILABLE');
   for (let attempt = 2; attempt <= 3; attempt += 1) {
     await page.getByTestId('branch-list-retry').click();
@@ -154,6 +161,9 @@ test('403 shows the forbidden state and stops asking', async ({ page }) => {
   await page.getByTestId('branch-page-next').click();
   const forbidden = page.getByTestId('branch-list-forbidden');
   await expect(forbidden).toContainText('Bạn không có quyền xem danh sách chi nhánh');
+  await expect(forbidden.locator('details span')).toBeHidden();
+  await forbidden.getByText('Chi tiết kỹ thuật').click();
+  await expect(forbidden.locator('details span')).toBeVisible();
   await expect(forbidden).toContainText('corr-FORBIDDEN_PERMISSION_REQUIRED');
   await expect(page.getByTestId('branch-pager')).toHaveCount(0);
   await expect(page.getByTestId(`branch-item-${id(1)}`)).toHaveCount(0);
@@ -184,16 +194,19 @@ test('create, edit, default and status changes reload the same page; an emptied 
   await expect(page.getByTestId('branch-success-banner')).toBeVisible();
   await expect(status(page)).toHaveText('Trang 2/3 · 45 chi nhánh');
 
+  await page.getByTestId(`location-actions-${id(22)}`).click();
   await page.getByTestId(`edit-branch-button-${id(22)}`).click();
   await page.getByTestId('input-branch-name').fill('Chi nhánh 22 mới');
   await page.getByTestId('submit-branch-button').click();
   await expect(page.getByTestId('branch-form-modal')).toHaveCount(0);
   await expect(status(page)).toHaveText('Trang 2/3 · 45 chi nhánh');
 
+  await page.getByTestId(`location-actions-${id(23)}`).click();
   await page.getByTestId(`edit-branch-button-${id(23)}`).click();
   await page.getByTestId('cancel-branch-button').click();
   await expect(page.getByTestId('branch-form-modal')).toHaveCount(0);
 
+  await page.getByTestId(`location-actions-${id(21)}`).click();
   await page.getByTestId(`set-default-button-${id(21)}`).click();
   await expect(status(page)).toHaveText('Trang 2/3 · 45 chi nhánh');
   await page.getByTestId('dismiss-success-button').click();
@@ -202,12 +215,14 @@ test('create, edit, default and status changes reload the same page; an emptied 
   await page.getByTestId('branch-page-next').click();
   await expect(status(page)).toHaveText('Trang 3/3 · 45 chi nhánh');
   h.listHandler = (route, q) => reply(route, 200, pageFor(q, 40));
+  await page.getByTestId(`location-actions-${id(41)}`).click();
   await page.getByTestId(`deactivate-branch-button-${id(41)}`).click();
   await expect(status(page)).toHaveText('Trang 2/2 · 40 chi nhánh');
 
   h.listHandler = (route, q) => reply(route, 200, pageFor(q, 40, 'INACTIVE'));
-  await page.getByTestId('filter-tab-inactive').click();
+  await page.getByRole('combobox', { name: 'Trạng thái', exact: true }).selectOption('INACTIVE');
   await expect(status(page)).toHaveText('Trang 1/2 · 40 chi nhánh');
+  await page.getByTestId(`location-actions-${id(2)}`).click();
   await page.getByTestId(`activate-branch-button-${id(2)}`).click();
   await expect(page.getByTestId('branch-success-banner')).toBeVisible();
 
@@ -222,4 +237,25 @@ test('create, edit, default and status changes reload the same page; an emptied 
   // The banner shows before the reload after activate is sent, so wait for that request first.
   await expect.poll(() => h.lists.length).toBe(10);
   expect(h.lists.map((q) => q.page)).toEqual(['1', '2', '2', '2', '2', '3', '3', '2', '1', '1']);
+});
+
+test('shows one accessible row action in the desktop table and the mobile cards', async ({
+  page,
+}) => {
+  h.listHandler = (route, q) => reply(route, 200, pageFor(q, 2));
+  await open(page);
+  await expect(status(page)).toContainText('Trang 1/1');
+  const statusControl = page.getByRole('combobox', { name: 'Trạng thái', exact: true });
+  await expect(statusControl.locator('option')).toHaveText([
+    'Tất cả',
+    'Đang hoạt động',
+    'Tạm ngưng',
+  ]);
+  await statusControl.selectOption('INACTIVE');
+  const chip = page.getByTestId('branch-chip-status');
+  await chip.getByRole('button', { name: 'Bỏ lọc Trạng thái: Tạm ngưng' }).click();
+  await expect(chip).toHaveCount(0);
+  await expect(status(page)).toContainText('Trang 1/1');
+  expect(h.lists.map((q) => q.status)).toEqual([undefined, 'INACTIVE', undefined]);
+  await checkLocationLayout(page, 'branch-item-' + id(2));
 });

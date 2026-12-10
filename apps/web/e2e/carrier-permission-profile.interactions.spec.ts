@@ -61,6 +61,7 @@ async function start(page: Page, profile: Server['profile'], status = 'TESTING')
   });
   await mount(page);
   await expect(page.getByTestId(`carrier-account-${ID}`)).toBeVisible();
+  await row(page).getByRole('button', { name: 'Quản lý Kho A' }).click();
   return server;
 }
 test.afterEach(async ({ page }) => {
@@ -155,6 +156,7 @@ test('validation allows another try; forbidden and fresh-MFA lock the control', 
   await expect(grant(page)).toHaveAttribute('aria-disabled', 'true');
 
   await mount(page);
+  await row(page).getByRole('button', { name: 'Quản lý Kho A' }).click();
   server.next.push(err(403, 'FORBIDDEN'));
   await grant(page).click();
   await confirm(page).click();

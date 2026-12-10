@@ -17,5 +17,7 @@ export async function warehouseSaveError(response: Response, fallback: string): 
       'Kho chưa được lưu. Kiểm tra lại địa chỉ lấy hàng và xác nhận kết quả hiện tại.'
     );
   }
-  return new Error(body?.error?.message || fallback);
+  if (response.status === 409 && body?.error?.code === 'WAREHOUSE_CODE_EXISTS')
+    return new Error('Mã kho đã tồn tại');
+  return new Error(fallback);
 }

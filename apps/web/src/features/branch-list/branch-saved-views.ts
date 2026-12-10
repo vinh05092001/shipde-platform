@@ -54,7 +54,9 @@ export const branchSavedViews: SavedViewsConfig<BranchListQuery, BranchColumn> =
 
 const date = new Intl.DateTimeFormat('vi-VN', {
   timeZone: 'Asia/Ho_Chi_Minh',
-  dateStyle: 'medium',
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
 });
 
 export function branchColumnValue(branch: Branch, column: BranchColumn) {

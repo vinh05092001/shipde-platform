@@ -200,7 +200,9 @@ async function runBranchesWebTestSuite() {
   assert.ok(createModalMarkup.includes('for="input-branch-status"'));
   assert.ok(createModalMarkup.includes('id="input-branch-status"'));
   assert.ok(
-    createModalMarkup.includes('aria-label="Tìm kiếm chi nhánh theo tên, mã hoặc số điện thoại"')
+    createModalMarkup.includes('for="branch-search">Tìm kiếm chi nhánh</label>') &&
+      createModalMarkup.includes('id="branch-search"') &&
+      createModalMarkup.includes('Tên, mã hoặc số điện thoại')
   );
   assert.ok(createModalMarkup.includes('Thêm chi nhánh mới'));
   assert.ok(createModalMarkup.includes('data-testid="input-branch-name"'));
@@ -375,11 +377,10 @@ async function runBranchesWebTestSuite() {
       })
     )
   );
-  assert.ok(pageMarkup.includes('Chi nhánh &amp; điểm gửi hàng'));
-  assert.ok(pageMarkup.includes('Quay lại Bảng Điều Khiển'));
-  assert.ok(pageMarkup.includes('Hồ sơ Shop'));
-  assert.ok(pageMarkup.includes('Nhân sự'));
-  assert.ok(pageMarkup.includes('Phân quyền'));
+  assert.match(pageMarkup, /<h1[^>]*>Chi nhánh<\/h1>/);
+  assert.equal((pageMarkup.match(/<h1\b/g) ?? []).length, 1);
+  assert.ok(!pageMarkup.includes('Quay lại Bảng Điều Khiển'));
+  assert.ok(pageMarkup.includes('<table'));
   assert.ok(pageMarkup.includes('Kho Tổng TP.HCM'));
   assert.ok(pageMarkup.includes('HCM-MAIN-01'));
   console.log('  PASS: BranchesSettingsPage full container verified.');

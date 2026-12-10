@@ -45,6 +45,9 @@ const CHECK =
 const BUTTON =
   'btn-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]';
 
+export function useShopBulkEnabled() {
+  return useContext(Context) !== null;
+}
 export function ShopBulkToolbar() {
   return useContext(Context)?.toolbar ?? null;
 }

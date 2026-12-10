@@ -25,20 +25,21 @@ test.afterEach(async ({ page }) => {
 });
 
 const alias = (page: Page) => page.getByLabel('Tên gợi nhớ');
-const items = (page: Page) => page.getByTestId('accounts-list').getByRole('listitem');
+const items = (page: Page) => page.getByTestId('accounts-list').locator('tbody');
 
 test('accepted ACTION displays an account still waiting for connection verification', async ({
   page,
 }) => {
   const api = apis.get(page)!;
   await connect(page).click();
-  await page.getByRole('radio', { name: 'Cho phép thao tác (ACTION)' }).check();
+  await page.getByRole('radio', { name: 'Cho phép thao tác' }).check();
   await expect(dialog(page).getByText('Cần quyền cấp phép', { exact: false })).toBeVisible();
   await fill(page, 'GHN Chờ kiểm tra');
   await submit(page).click();
   const account = items(page).filter({ hasText: 'GHN Chờ kiểm tra' });
   await expect(account).toContainText('Đang chờ kiểm tra kết nối');
-  await expect(account).toContainText('lệnh gửi hãng vẫn bị chặn');
+  await account.getByRole('button', { name: 'Quản lý GHN Chờ kiểm tra' }).click();
+  await expect(account.getByText(/lệnh gửi hãng vẫn bị chặn/)).toBeVisible();
   expect(api.accounts[0].permission_profile).toBe('ACTION');
 });
 
@@ -48,8 +49,8 @@ test('direct ACTION waits for verification and a fresh MFA rejection clears the 
   const api = apis.get(page)!;
   api.next.push(err(403, 'MFA_FRESH_AUTH_REQUIRED'));
   await connect(page).click();
-  await expect(page.getByRole('radio', { name: 'Chỉ theo dõi (OBSERVE)' })).toBeChecked();
-  await page.getByRole('radio', { name: 'Cho phép thao tác (ACTION)' }).check();
+  await expect(page.getByRole('radio', { name: 'Chỉ theo dõi' })).toBeChecked();
+  await page.getByRole('radio', { name: 'Cho phép thao tác' }).check();
   await fill(page, 'GHN Thao tác');
   await submit(page).click();
   const alert = dialog(page).getByRole('alert');
@@ -68,11 +69,11 @@ test('an uncertain ACTION request replays the same profile and stays uncertain a
   const api = apis.get(page)!;
   api.next.push('commit-then-503', err(403, 'MFA_FRESH_AUTH_REQUIRED'));
   await connect(page).click();
-  await page.getByRole('radio', { name: 'Cho phép thao tác (ACTION)' }).check();
+  await page.getByRole('radio', { name: 'Cho phép thao tác' }).check();
   await fill(page, 'GHN Đã lưu');
   await submit(page).click();
   await expect(dialog(page).getByRole('alert')).toContainText('Chưa xác nhận được kết quả');
-  await expect(page.getByRole('radio', { name: 'Chỉ theo dõi (OBSERVE)' })).toBeDisabled();
+  await expect(page.getByRole('radio', { name: 'Chỉ theo dõi' })).toBeDisabled();
   await page.getByRole('button', { name: 'Gửi lại yêu cầu' }).click();
   await expect(dialog(page).getByRole('alert')).toContainText('Chưa rõ yêu cầu trước đã được lưu');
   await expect(page.getByLabel('API token GHN')).toHaveValue('');
@@ -225,10 +226,10 @@ test('keyboard-only connect and recovery on a 360px screen', async ({ page }) =>
   await expect(alias(page)).toBeFocused();
   await page.keyboard.type('Kho điện thoại');
   await page.keyboard.press('Tab');
-  await expect(page.getByRole('radio', { name: 'Chỉ theo dõi (OBSERVE)' })).toBeFocused();
+  await expect(page.getByRole('radio', { name: 'Chỉ theo dõi' })).toBeFocused();
   await page.keyboard.press('Tab');
   await page.keyboard.press('Space');
-  await expect(page.getByLabel('Thử nghiệm (sandbox)')).toBeChecked();
+  await expect(page.getByLabel('Thử nghiệm')).toBeChecked();
   await page.keyboard.press('Tab');
   await page.keyboard.type('42');
   await page.keyboard.press('Tab');

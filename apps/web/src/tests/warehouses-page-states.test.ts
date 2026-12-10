@@ -358,8 +358,16 @@ async function runWarehousesWebTestSuite() {
     const rejected = Response.json({ error: { fields: [{ field, code }] } }, { status: 400 });
     assert.ok((await warehouseSaveError(rejected, 'fallback')) instanceof PickupConfirmationError);
   }
-  const conflict = Response.json({ error: { message: 'Mã kho đã tồn tại' } }, { status: 409 });
+  const conflict = Response.json(
+    { error: { code: 'WAREHOUSE_CODE_EXISTS', message: 'SQL error' } },
+    { status: 409 }
+  );
   assert.strictEqual((await warehouseSaveError(conflict, 'fallback')).message, 'Mã kho đã tồn tại');
+  const unknown = Response.json({ error: { message: 'server-only diagnostic' } }, { status: 500 });
+  assert.strictEqual(
+    (await warehouseSaveError(unknown, 'Không thể cập nhật kho hàng')).message,
+    'Không thể cập nhật kho hàng'
+  );
   console.log('  PASS: Edit modal dialog verified.');
 
   // 7. Modal Tabs: Return Address Tab
@@ -526,11 +534,10 @@ async function runWarehousesWebTestSuite() {
       })
     )
   );
-  assert.ok(pageMarkup.includes('Chi nhánh &amp; kho hàng'));
-  assert.ok(pageMarkup.includes('Quay lại Bảng Điều Khiển'));
-  assert.ok(pageMarkup.includes('Hồ sơ Shop'));
-  assert.ok(pageMarkup.includes('Nhân sự'));
-  assert.ok(pageMarkup.includes('Phân quyền'));
+  assert.match(pageMarkup, /<h1[^>]*>Kho hàng<\/h1>/);
+  assert.equal((pageMarkup.match(/<h1\b/g) ?? []).length, 1);
+  assert.ok(!pageMarkup.includes('Quay lại Bảng Điều Khiển'));
+  assert.ok(pageMarkup.includes('<table'));
   assert.ok(pageMarkup.includes('Kho Tổng TP.HCM'));
   assert.ok(pageMarkup.includes('WH-HCM-01'));
   console.log('  PASS: WarehousesSettingsPage full container verified.');
@@ -572,12 +579,10 @@ async function runWarehousesWebTestSuite() {
   assert.strictEqual((pageMarkup.match(/<main\b/g) || []).length, 1);
   assert.strictEqual((pageMarkup.match(/<h1\b/g) || []).length, 1);
   assert.ok(!emptyMarkup.includes('<h3'));
-  assert.ok(emptyMarkup.includes('<h2 class="text-sm font-bold text-slate-800">'));
+  assert.match(emptyMarkup, /<h2[^>]*>Chưa có kho hàng nào được thiết lập<\/h2>/);
   assert.ok(!createModalMarkup.includes('<h3'));
   assert.ok(createModalMarkup.includes('<h2 id="warehouse-modal-title"'));
-  assert.ok(
-    viewMarkup.includes('<h2 class="font-bold text-sm text-slate-900">Kho Tổng TP.HCM</h2>')
-  );
+  assert.ok(/<td[^>]*>[\s\S]*?Kho Tổng TP.HCM[\s\S]*?<\/td>/.test(viewMarkup));
   console.log('  PASS: Single <main> landmark and H1/H2 heading order verified.');
 
   console.log('================================================================');
