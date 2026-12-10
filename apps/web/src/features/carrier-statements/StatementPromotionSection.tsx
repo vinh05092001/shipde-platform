@@ -84,7 +84,12 @@ export function PromotionResultView({
           <dt className="text-xs text-(--text-muted)">Liên kết tệp gốc</dt>
           <dd data-testid="promotion-raw-file">
             {data.raw_source_file_id ? (
-              <code className="break-all font-mono text-xs">{data.raw_source_file_id}</code>
+              <>
+                Đã liên kết
+                <code className="block break-all font-mono text-xs text-(--text-secondary)">
+                  {data.raw_source_file_id}
+                </code>
+              </>
             ) : (
               <span className="text-(--text-secondary)">Chưa có tệp gốc khớp SHA-256</span>
             )}
@@ -93,11 +98,11 @@ export function PromotionResultView({
       </dl>
 
       <div className="max-w-full overflow-x-auto">
-        <table className="w-full border-collapse text-sm">
+        <table className="block w-full border-collapse text-sm sm:table">
           <caption className="pb-1.5 text-left font-medium">
             Các lô đối soát đã ghi ({data.batches.length})
           </caption>
-          <thead>
+          <thead className="sr-only bg-(--bg-subtle) sm:not-sr-only sm:table-header-group">
             <tr className="border-b border-(--border-subtle) text-left text-(--text-secondary)">
               <th scope="col" className="py-1.5 pr-3">
                 Mã lô
@@ -108,7 +113,7 @@ export function PromotionResultView({
               <th scope="col" className="hidden py-1.5 pr-3 sm:table-cell">
                 Số dòng
               </th>
-              <th scope="col" className="py-1.5 pr-3 text-right sm:text-left">
+              <th scope="col" className="py-1.5 pr-3 text-right">
                 Số tiền đối soát
               </th>
               <th scope="col" className="hidden py-1.5 sm:table-cell">
@@ -116,14 +121,18 @@ export function PromotionResultView({
               </th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-(--border-subtle)">
+          <tbody className="block sm:table-row-group divide-y divide-(--border-subtle)">
             {data.batches.map((batch) => {
               const badge = PROMOTED_BATCH_OUTCOME[batch.outcome];
               return (
-                <tr key={batch.settlement_batch_id} data-testid="promoted-batch">
+                <tr
+                  key={batch.settlement_batch_id}
+                  data-testid="promoted-batch"
+                  className="grid grid-cols-2 gap-x-2 py-2 sm:table-row"
+                >
                   <th
                     scope="row"
-                    className="py-2 pr-3 align-top font-mono font-normal sm:align-middle"
+                    className="min-w-0 break-all text-left py-2 pr-3 align-top font-mono font-normal sm:align-middle"
                   >
                     <span className="block">{batch.external_batch_ref}</span>
                     <span className="mt-1 block font-sans text-xs tabular-nums text-(--text-secondary) sm:hidden">
@@ -145,7 +154,10 @@ export function PromotionResultView({
                   <td className="hidden py-2 pr-3 tabular-nums sm:table-cell">
                     {batch.line_count}
                   </td>
-                  <td className="py-2 pr-3 text-right align-top tabular-nums whitespace-nowrap font-medium sm:text-left sm:align-middle">
+                  <td className="col-span-2 py-2 pr-3 text-right align-top tabular-nums whitespace-nowrap font-medium sm:align-middle">
+                    <span className="block text-xs text-(--text-secondary) sm:hidden">
+                      Số tiền đối soát
+                    </span>
                     {vnd(batch.carrier_reported_amount_vnd)}
                   </td>
                   <td className="hidden py-2 sm:table-cell">
@@ -167,7 +179,7 @@ export function PromotionResultView({
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-(--border-subtle) pt-3">
-        <CorrelationId value={correlationId} />
+        <CorrelationId disclosure value={correlationId} />
         <Link href="/reconciliation/settlement-batches" className="btn-secondary min-h-10 text-xs">
           <span>Xem danh sách lô đối soát</span>
           <ArrowUpRight aria-hidden="true" className="h-4 w-4" />
@@ -205,10 +217,15 @@ export function PromotionStatusBanner({
         <span>{copy.title}</span>
       </p>
       <p>{copy.detail}</p>
-      <CorrelationId value={outcome.correlationId} />
+      {copy.permissions && (
+        <code className="block break-all font-mono text-xs text-(--text-secondary)">
+          {copy.permissions}
+        </code>
+      )}
+      <CorrelationId disclosure value={outcome.correlationId} />
       {outcome.kind === 'session' && (
         <div className="pt-1">
-          <Link href="/" className="btn-primary" onClick={onSignIn}>
+          <Link href="/" className="btn-secondary" onClick={onSignIn}>
             Đăng nhập lại
           </Link>
         </div>
@@ -285,17 +302,15 @@ export function StatementPromotionSection({
           </h3>
           <p className="text-(--text-secondary)">
             Đưa <span className="tabular-nums font-medium">{statement.batches.length}</span> lô và{' '}
-            <span className="tabular-nums font-medium">{statement.line_count}</span> dòng của tài
-            khoản{' '}
-            <code className="break-all font-mono text-xs">{statement.carrier_account_id}</code> vào
-            một kỳ đối soát đang mở (OPEN).
+            <span className="tabular-nums font-medium">{statement.line_count}</span> dòng vào một kỳ
+            đối soát đang mở của tài khoản hãng này.
           </p>
         </div>
         {!promoted && !promo.promotionLocked && (
           <button
             type="button"
             data-testid="promotion-open-dialog"
-            className="btn-primary min-h-10 shrink-0"
+            className="btn-secondary min-h-10 shrink-0"
             onClick={promo.openDialog}
           >
             Chọn kỳ &amp; chuyển đối soát

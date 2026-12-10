@@ -1,7 +1,30 @@
 import React, { useId } from 'react';
 import type { CarrierStatementImport } from '@shipde/contracts';
+import { StatusBadge } from '@/components/ui/StatusBadge';
+import { issueFieldText } from './validation-labels';
 import { CorrelationId } from '@/components/notifications/StatePanels';
 import { CONTROL_TEXT, SEVERITY_TEXT, STATUS_TEXT, issueCodeText, vnd } from './labels';
+
+function IssueField({ field }: { field: string }) {
+  const label = issueFieldText(field);
+  return (
+    <>
+      {label === field ? 'Cột khác' : label}
+      <code className="block break-all font-mono text-xs text-(--text-secondary)">{field}</code>
+    </>
+  );
+}
+
+function IssueCode({ code }: { code: string }) {
+  const label = issueCodeText(code);
+  return label === code ? (
+    <span>
+      Vấn đề khác <code className="font-mono text-xs text-(--text-secondary)">{code}</code>
+    </span>
+  ) : (
+    label
+  );
+}
 
 const declared = (amount: number | null) => (amount === null ? 'Không khai' : vnd(amount));
 
@@ -10,9 +33,11 @@ export function StatementResult({
   data,
   duplicate,
   correlationId,
+  embedded = false,
 }: {
   data: CarrierStatementImport;
   duplicate: boolean;
+  embedded?: boolean;
   correlationId: string | null;
 }) {
   const headingId = useId();
@@ -23,15 +48,19 @@ export function StatementResult({
     <section
       aria-labelledby={headingId}
       data-testid="statement-result"
-      className="modern-card space-y-4 p-5"
+      className={
+        embedded ? 'space-y-4 border-t border-(--border-subtle) pt-4' : 'modern-card space-y-4 p-5'
+      }
     >
       <div className="flex flex-wrap items-center gap-2">
         <h2 id={headingId} className="text-base font-semibold">
           Bảng kê bản {data.revision}
         </h2>
-        <span data-testid="statement-status" className={status.badge}>
-          {status.label}
-        </span>
+        <StatusBadge
+          testId="statement-status"
+          tone={data.status === 'BLOCKED' ? 'risk' : 'ok'}
+          label={status.label}
+        />
       </div>
       {duplicate && (
         <p role="status" data-testid="statement-duplicate" className="text-sm">
@@ -62,7 +91,7 @@ export function StatementResult({
       <div className="hidden max-w-full overflow-x-auto md:block">
         <table data-testid="statement-batches-table" className="w-full border-collapse text-sm">
           <caption className="pb-2 text-left font-medium">Tổng kiểm soát theo lô</caption>
-          <thead>
+          <thead className="bg-(--bg-subtle)">
             <tr className="border-b border-(--border-subtle) text-left text-(--text-secondary)">
               <th scope="col" className="py-2 pr-3 font-medium">
                 Lô
@@ -122,10 +151,7 @@ export function StatementResult({
         <h3 id={batchesHeadingId} className="text-sm font-medium">
           Tổng kiểm soát theo lô
         </h3>
-        <ul
-          aria-labelledby={batchesHeadingId}
-          className="divide-y divide-(--border-subtle) rounded-lg border border-(--border-subtle)"
-        >
+        <ul aria-labelledby={batchesHeadingId} className="divide-y divide-(--border-subtle)">
           {data.batches.map((batch) => (
             <li
               key={batch.batch_ref}
@@ -183,7 +209,7 @@ export function StatementResult({
           <div className="hidden max-w-full overflow-x-auto md:block">
             <table data-testid="statement-issues-table" className="w-full border-collapse text-sm">
               <caption className="pb-2 text-left font-medium">Vấn đề theo dòng</caption>
-              <thead>
+              <thead className="bg-(--bg-subtle)">
                 <tr className="border-b border-(--border-subtle) text-left text-(--text-secondary)">
                   <th scope="col" className="py-2 pr-3 font-medium">
                     Dòng
@@ -211,9 +237,18 @@ export function StatementResult({
                     >
                       {issue.row_number}
                     </th>
-                    <td className="py-2 pr-3 font-mono whitespace-nowrap">{issue.field}</td>
-                    <td className="py-2 pr-3">{issueCodeText(issue.code)}</td>
-                    <td className="py-2 whitespace-nowrap">{SEVERITY_TEXT[issue.severity]}</td>
+                    <td className="py-2 pr-3">
+                      <IssueField field={issue.field} />
+                    </td>
+                    <td className="py-2 pr-3">
+                      <IssueCode code={issue.code} />
+                    </td>
+                    <td className="py-2">
+                      <StatusBadge
+                        tone={issue.severity === 'BLOCKING' ? 'risk' : 'warn'}
+                        label={SEVERITY_TEXT[issue.severity]}
+                      />
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -223,10 +258,7 @@ export function StatementResult({
             <h3 id={issuesHeadingId} className="text-sm font-medium">
               Vấn đề theo dòng
             </h3>
-            <ul
-              aria-labelledby={issuesHeadingId}
-              className="divide-y divide-(--border-subtle) rounded-lg border border-(--border-subtle)"
-            >
+            <ul aria-labelledby={issuesHeadingId} className="divide-y divide-(--border-subtle)">
               {data.issues.map((issue, i) => (
                 <li
                   key={`${issue.row_number}-${issue.field}-${issue.code}-${i}`}
@@ -242,8 +274,8 @@ export function StatementResult({
                     </div>
                     <div className="flex items-baseline justify-between gap-3">
                       <dt className="text-(--text-secondary)">Cột</dt>
-                      <dd className="break-all text-right font-mono text-(--text-primary)">
-                        {issue.field}
+                      <dd className="min-w-0 break-words text-right">
+                        <IssueField field={issue.field} />
                       </dd>
                     </div>
                     <div className="flex items-baseline justify-between gap-3">
@@ -258,7 +290,9 @@ export function StatementResult({
                     </div>
                     <div className="space-y-0.5 border-t border-(--border-subtle) pt-1.5">
                       <dt className="text-(--text-secondary)">Vấn đề</dt>
-                      <dd className="text-sm text-(--text-primary)">{issueCodeText(issue.code)}</dd>
+                      <dd className="text-sm text-(--text-primary)">
+                        <IssueCode code={issue.code} />
+                      </dd>
                     </div>
                   </dl>
                 </li>
@@ -274,7 +308,7 @@ export function StatementResult({
           Chỉ hiện vấn đề của 100 dòng đầu có vấn đề; mọi vấn đề khác vẫn được lưu trên từng dòng.
         </p>
       )}
-      <CorrelationId value={correlationId} />
+      <CorrelationId disclosure value={correlationId} />
     </section>
   );
 }
