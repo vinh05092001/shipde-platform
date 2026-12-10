@@ -376,10 +376,18 @@ test('uploads, inspects masked lines with filters, promotes body-free, and passe
 
   await expect(page.getByText('Chưa có bản nhập sao kê ngân hàng nào.')).toBeVisible();
 
-  await page.getByLabel('Tên tệp CSV').fill(IMPORT_SUMMARY.file_name);
-  await page.getByLabel(/Nội dung CSV/).fill(csv);
+  await expect(page.getByText('Chưa chọn tệp')).toBeVisible();
+  await page.getByLabel('Chọn tệp CSV từ máy').setInputFiles({
+    name: IMPORT_SUMMARY.file_name,
+    mimeType: 'text/csv',
+    buffer: Buffer.from(csv),
+  });
+  await expect(page.getByLabel('Tên tệp CSV')).toHaveValue(IMPORT_SUMMARY.file_name);
+  await expect(page.getByLabel('Nội dung CSV')).toHaveValue(csv);
   await page.getByRole('button', { name: 'Nạp sao kê ngân hàng' }).click();
-  await expect(page.getByText(/Đã nạp phiên bản #1 \(STAGED\)/)).toBeVisible();
+  await expect(page.getByText(/Đã kiểm tra phiên bản #1/)).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'Đã kiểm tra' })).toBeVisible();
+  await expect(page.getByText('Dòng 2 · Mã giao dịch · Giao dịch trùng (Cảnh báo)')).toBeVisible();
   await expect(page.getByRole('region', { name: 'Lịch sử nhập sao kê ngân hàng' })).toHaveAttribute(
     'tabindex',
     '0'
@@ -391,15 +399,24 @@ test('uploads, inspects masked lines with filters, promotes body-free, and passe
   await expect(page.getByRole('cell', { name: 'G*** H*** N***' }).first()).toBeVisible();
   await expect(page.getByRole('cell', { name: /1\.500\.000\s*[₫đ]/ }).first()).toBeVisible();
 
-  await page.getByLabel('Trạng thái dòng').selectOption('WARNING');
+  await page.getByLabel('Trạng thái dòng').selectOption({ label: 'Cảnh báo' });
+  await page.getByLabel('Loại vấn đề').selectOption({ label: 'Giao dịch trùng' });
+  const filterRequest = page.waitForRequest((req) => {
+    const query = new URL(req.url()).searchParams;
+    return query.get('status') === 'WARNING' && query.get('issue_code') === 'DUPLICATE_TRANSACTION';
+  });
   await page.getByRole('button', { name: 'Lọc dòng sao kê' }).click();
-  await expect(
-    page.getByRole('cell', { name: 'transaction_id: DUPLICATE_TRANSACTION' })
-  ).toBeVisible();
+  await filterRequest;
+  await expect(page.getByRole('cell', { name: 'Mã giao dịch: Giao dịch trùng' })).toBeVisible();
 
   await page.getByRole('button', { name: 'Chốt sang giao dịch ngân hàng' }).click();
   await expect(page.getByText(/Đã chốt phiên bản #1 thành 1 giao dịch ngân hàng/)).toBeVisible();
   expect(promoteBodySawContent).toBe(false);
+  const rawCodes =
+    /\b(STAGED|BLOCKED|CREDIT|DEBIT|VALID|WARNING|ERROR|transaction_id|DUPLICATE_TRANSACTION)\b/;
+  for (const heading of ['bank-history-heading', 'bank-detail-heading']) {
+    await expect(page.locator(`section[aria-labelledby="${heading}"]`)).not.toContainText(rawCodes);
+  }
 
   const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
   expect(axe.violations).toEqual([]);
@@ -497,7 +514,7 @@ test('load more keeps the applied line filters instead of unsubmitted draft form
   // Edit draft filter inputs without submitting, then click Load More
   await page.getByLabel('Trạng thái dòng').selectOption('WARNING');
   await page.getByLabel('Chiều giao dịch').selectOption('DEBIT');
-  await page.getByLabel('Mã vấn đề').fill('DUPLICATE_TRANSACTION');
+  await page.getByLabel('Loại vấn đề').selectOption({ label: 'Giao dịch trùng' });
   await page.getByRole('button', { name: 'Tải thêm dòng' }).click();
 
   await expect(page.getByRole('cell', { name: 'FT20261206003' })).toBeVisible();
@@ -514,7 +531,10 @@ test('shows safe 403 panel without echoing raw server text', async ({ page }) =>
   allow(page, 403);
   await serve(page, () => failure(403, 'FORBIDDEN'), { match: API_MATCH });
 
-  await expect(page.getByText(/reconciliation:import_settlement_bank/)).toBeVisible();
+  await expect(
+    page.getByText('Tài khoản chưa được cấp quyền nhập hoặc chốt sao kê ngân hàng.')
+  ).toBeVisible();
+  await expect(page.getByText(/reconciliation:import_settlement_bank/)).toHaveCount(0);
   await expect(page.getByText(SECRET)).toHaveCount(0);
 });
 
