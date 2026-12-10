@@ -335,7 +335,11 @@ function SourceOrderImportsWorkspace({
                 className="modern-input mt-1 w-full px-3 py-2 text-sm"
               />
               {clientError && errorField === 'name' && (
-                <p id="import-name-error" role="alert" className="text-sm text-(--status-risk-text)">
+                <p
+                  id="import-name-error"
+                  role="alert"
+                  className="text-sm text-(--status-risk-text)"
+                >
                   {clientError}
                 </p>
               )}
@@ -364,7 +368,10 @@ function SourceOrderImportsWorkspace({
           <div>
             <details ref={pasteDetails}>
               <summary className="cursor-pointer text-sm font-medium">Dán nội dung</summary>
-              <label htmlFor="source-import-csv" className="block text-sm font-medium text-(--text-secondary)">
+              <label
+                htmlFor="source-import-csv"
+                className="block text-sm font-medium text-(--text-secondary)"
+              >
                 Nội dung CSV
               </label>
               <textarea
@@ -395,7 +402,11 @@ function SourceOrderImportsWorkspace({
           </div>
 
           {clientError && errorField === 'csv' ? (
-            <p id="import-csv-error" role="alert" className="text-sm font-medium text-(--status-risk-text)">
+            <p
+              id="import-csv-error"
+              role="alert"
+              className="text-sm font-medium text-(--status-risk-text)"
+            >
               {clientError}
             </p>
           ) : null}
@@ -526,13 +537,7 @@ function SourceOrderImportsWorkspace({
   );
 }
 
-const FIELD_COLUMNS = [
-  'Có cột',
-  'Đã điền hợp lệ',
-  'Thiếu',
-  'Sai định dạng',
-  'Tỷ lệ đầy đủ',
-];
+const FIELD_COLUMNS = ['Có cột', 'Đã điền hợp lệ', 'Thiếu', 'Sai định dạng', 'Tỷ lệ đầy đủ'];
 
 function FieldCompleteness({ profile }: { profile: SourceOrderImportProfile }) {
   const rows = profile.fields.map((metric) => {
