@@ -3229,6 +3229,7 @@ model BankStatementImportLine {
 
   import          BankStatementImport @relation(fields: [import_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
   allocations     BankAllocation[]
+  allocation_commands BankAllocationCommand[]
   allocation_reversals BankAllocationReversal[]
   reference_match BankReferenceMatch?
   reference_unlinks BankReferenceUnlink[]
@@ -3314,6 +3315,22 @@ model BankAllocation {
   @@unique([merchant_id, bank_line_id, carrier_account_id, batch_ref])
   @@index([merchant_id, carrier_account_id, batch_ref])
   @@map("bank_allocations")
+}
+
+/// A successful allocation command receipt; follows bank line retention, not live-link lifetime.
+model BankAllocationCommand {
+  merchant_id      String   @db.Uuid
+  bank_line_id     String   @db.Uuid
+  idempotency_key  String   @db.VarChar(128)
+  request_hash     String   @db.Char(64)
+  result_snapshot  Json     @db.JsonB
+  created_at       DateTime @default(now()) @db.Timestamptz
+
+  bank_line BankStatementImportLine @relation(fields: [bank_line_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+
+  @@id([merchant_id, idempotency_key])
+  @@index([bank_line_id, merchant_id])
+  @@map("bank_allocation_commands")
 }
 
 /// FEAT-BNK-03 A2 (D13): a confirmed link a Finance approver reversed, every field kept, keyed by

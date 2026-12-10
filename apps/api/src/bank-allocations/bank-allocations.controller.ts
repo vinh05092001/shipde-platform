@@ -19,7 +19,7 @@ import { PermissionsGuard, RbacSeedGuard, RequirePermissions } from '../rbac/rba
 import type { ActorContext } from '../rbac/rbac.dto';
 import { SessionGuard } from '../session/session.guard';
 import { readAllocationBody } from './allocation-body-parser';
-import { allocationInput } from './allocation-input';
+import { allocationIdempotencyKey, allocationInput } from './allocation-input';
 import { allocationListQuery } from './allocation-list-input';
 import { AllocationListService } from './allocation-list.service';
 import { reversalInput } from './allocation-reversal-input';
@@ -81,14 +81,15 @@ export class BankAllocationsController {
     @Inject(AllocationReversalService) private readonly reversals: AllocationReversalService
   ) {}
 
-  /** 201 for a new link, 200 when the same link with the same amount already exists. */
+  /** 201 for a new link; 200 for an accepted replay or an equivalent live link. */
   @Post()
   @RequirePermissions(ALLOCATE_PERMISSION)
   async allocate(@Req() req: AllocationRequest, @Res() res: Response) {
     const actor = shopActor(req);
     const input = allocationInput(await readBody(req));
     const correlation_id = req.correlationId || normalizeCorrelationId();
-    const result = await this.allocations.allocate(actor, input, correlation_id);
+    const key = allocationIdempotencyKey(req.headers['idempotency-key']);
+    const result = await this.allocations.allocate(actor, input, key, correlation_id);
     send(res, result.created ? 201 : 200, { data: result.data, meta: { correlation_id } });
   }
 
