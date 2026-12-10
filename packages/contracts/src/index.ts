@@ -1608,6 +1608,7 @@ export type LateDeliveryCheck = components['schemas']['LateDeliveryCheck'];
 export type LateDeliveryCheckResponse = components['schemas']['LateDeliveryCheckResponse'];
 export type ExceptionWorkItem = components['schemas']['ExceptionWorkItem'];
 export type ExceptionWorkboxResponse = components['schemas']['ExceptionWorkboxResponse'];
+export type ExceptionDetailResponse = components['schemas']['ExceptionDetailResponse'];
 export type CarrierStatementDeductionEntry =
   components['schemas']['CarrierStatementDeductionEntry'];
 export type CarrierStatementDeductionFinding =

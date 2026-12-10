@@ -238,3 +238,10 @@ The workbox stays empty in production until FEAT-EXC-01 creates cases, and faile
 ## Workbox carrier filter browser coverage
 
 Locate the carrier filter by its exact combobox name in the populated workbox scenario. The integrated console also has links with a longer carrier performance label, so the filter action identifies the intended form control before asserting the empty result.
+
+## API follow-up — Read one workbox case (2026-12-10)
+
+- Decision. Action pages can request `GET /api/v1/exceptions/{id}` for a case in any state. D4–D7 apply. The response reuses `ExceptionWorkItem` and includes the assignment version as `meta.version` alongside `evaluated_at` and `correlation_id` from the read.
+- AC-EXC-02-15. A permitted reader receives the same row as a list filtered to its state. Missing, foreign and out-of-scope cases return the same 404 `RESOURCE_NOT_FOUND`. A missing permission returns 403 and an invalid UUID returns 400 `VALIDATION_ERROR`.
+- Additional allowed path. `apps/api/test-manifest/2130-exception-detail.txt` registers the HTTP + PostgreSQL coverage. The service unit test verifies the snapshot deadline, integer COD, failed attempts and assignment version.
+- Evidence. Before implementation, the detail request returned the router's 404 for a visible row. After implementation, all 14 workbox unit tests and 12 Supertests passed against a migrated PostgreSQL 16 scratch database. The OpenAPI drift check passed.

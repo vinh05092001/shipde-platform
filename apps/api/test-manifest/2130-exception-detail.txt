@@ -1,0 +1,2 @@
+# FEAT-EXC-02 single exception read
+bun test ./src/exceptions/exceptions-detail.supertest.spec.ts
