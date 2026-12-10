@@ -75,6 +75,9 @@ test('keeps distinct findings on one waybill and opens the selected finding evid
     case: null,
     claims: [],
   };
+  const statementRef = 'ef88d111-c1b0-4a52-9d3f-bdeed7ce8add';
+  const checksum = 'a'.repeat(64);
+  const statementRow = { statement_id: statementRef, line_number: 7, fee_type: 'BASE_FREIGHT' };
   const sibling = {
     ...item,
     finding: {
@@ -104,6 +107,26 @@ test('keeps distinct findings on one waybill and opens the selected finding evid
           }
         : {
             ...item,
+            finding: {
+              ...item.finding,
+              evidence: {
+                ...item.finding.evidence,
+                observed_source: 'STATEMENT_ROW',
+                statement_row: statementRow,
+              },
+            },
+            lineage: {
+              statement_row: {
+                ...statementRow,
+                statement_row_id: '8f1d366b-a132-43f5-8119-825f7fbfce6e',
+                statement_checksum: checksum,
+                statement_status: 'RECONCILED',
+                statement_period_start: '2026-11-01',
+                statement_period_end: '2026-11-30',
+                statement_created_at: '2026-11-12T02:00:00Z',
+                match_status: 'MATCHED_EXACT',
+              },
+            },
             sibling_finding_count: 1,
             sibling_findings_truncated: false,
             sibling_findings: [sibling.finding],
@@ -125,6 +148,11 @@ test('keeps distinct findings on one waybill and opens the selected finding evid
   await expect(evidence.getByText('32.500 ₫', { exact: true })).toBeVisible();
   await expect(evidence.getByText('25.000 ₫', { exact: true })).toBeVisible();
   await expect(detail.getByText('Lệch phụ phí')).toBeVisible();
+  await expect(evidence.getByTestId('finding-row')).toContainText('Cước chính');
+  await expect(evidence.getByTestId('finding-row')).toContainText('…ce8add');
+  await expect(detail).not.toContainText(statementRef);
+  await expect(detail).not.toContainText(checksum);
+  await expect(detail).not.toContainText(/D2_FREIGHT|D3_SURCHARGE|BASE_FREIGHT/);
   expect(
     (await new AxeBuilder({ page }).include('#audit-findings-list').analyze()).violations
   ).toEqual([]);
@@ -320,13 +348,21 @@ test('drops invalid fractional currency and retries safely', async ({ page }) =>
 test('403 shows the permission state and no data', async ({ page }) => {
   allow(page, 403);
   await serve(page, () => failure(403, 'FORBIDDEN'), options);
-  await expect(page.getByTestId('state-forbidden')).toBeVisible();
+  const forbidden = page.getByTestId('state-forbidden');
+  await expect(forbidden).toBeVisible();
+  await expect(forbidden.getByText('corr-403', { exact: true })).toBeHidden();
+  await forbidden.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(forbidden.getByText('corr-403', { exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Tiền theo mức chứng cứ' })).toHaveCount(0);
 });
 
 test('401 ends the session and displays sign-in recovery', async ({ page }) => {
   allow(page, 401);
   await serve(page, () => failure(401, 'UNAUTHORIZED'), options);
-  await expect(page.getByTestId('signed-out')).toBeVisible();
+  const signedOut = page.getByTestId('signed-out');
+  await expect(signedOut).toBeVisible();
+  await expect(signedOut.getByText('corr-401', { exact: true })).toBeHidden();
+  await signedOut.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(signedOut.getByText('corr-401', { exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Tiền theo mức chứng cứ' })).toHaveCount(0);
 });

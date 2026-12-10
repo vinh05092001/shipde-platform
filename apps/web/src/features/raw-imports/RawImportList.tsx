@@ -1,7 +1,12 @@
 'use client';
 
 import React from 'react';
-import { CorrelationId, ErrorPanel, LoadingPanel } from '@/components/notifications/StatePanels';
+import { Download, History } from 'lucide-react';
+import { CorrelationId } from '@/components/notifications/StatePanels';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { FilterBar } from '@/components/ui/FilterBar';
+import { SectionCard } from '@/components/ui/SectionCard';
+import { StatCard } from '@/components/ui/StatCard';
 import {
   PAGE_SIZE,
   SOURCE_LABEL,
@@ -34,93 +39,188 @@ export function RawImportList({
   const items = page?.items ?? [];
 
   let body: React.ReactNode;
-  if (loading) body = <LoadingPanel label="Đang tải danh sách tệp gốc" />;
+  if (loading)
+    body = (
+      <div role="status" className="space-y-3 p-3">
+        <span className="sr-only">Đang tải danh sách tệp gốc</span>
+        {[0, 1, 2].map((row) => (
+          <div
+            key={row}
+            aria-hidden="true"
+            className="h-16 animate-pulse rounded-lg bg-(--bg-subtle)"
+          />
+        ))}
+      </div>
+    );
   else if (error?.kind === 'validation')
     body = (
-      <div role="alert" data-testid="state-validation" className="modern-card space-y-3 p-6">
-        <p className="font-semibold">Không áp dụng được bộ lọc</p>
-        <CorrelationId value={error.correlationId} />
-        <button type="button" className="btn-secondary" onClick={() => setSource('')}>
-          Xoá bộ lọc và tải lại
-        </button>
-      </div>
+      <EmptyState
+        kind="error"
+        variant="plain"
+        testId="state-validation"
+        title="Không áp dụng được bộ lọc"
+        action={
+          <button type="button" className="btn-secondary" onClick={() => setSource('')}>
+            Xoá bộ lọc và tải lại
+          </button>
+        }
+      >
+        <CorrelationId disclosure value={error.correlationId} />
+      </EmptyState>
     );
   else if (error)
     body = (
-      <ErrorPanel
+      <EmptyState
+        kind="error"
+        variant="plain"
+        testId="state-error"
         title="Không tải được danh sách tệp gốc"
-        error={{
-          message: 'Danh sách chưa tải được. Dữ liệu không thay đổi.',
-          correlationId: error.correlationId,
-        }}
-        onRetry={retry}
-      />
+        description="Danh sách chưa tải được. Dữ liệu không thay đổi."
+        action={
+          <button type="button" className="btn-secondary" onClick={retry}>
+            Thử lại
+          </button>
+        }
+      >
+        <CorrelationId disclosure value={error.correlationId} />
+      </EmptyState>
     );
   else if (items.length === 0)
     body = (
-      <div data-testid="state-empty" className="modern-card space-y-3 p-6 text-center">
-        <p className="font-semibold">
-          {offset > 0
+      <EmptyState
+        kind={source ? 'filtered' : 'first-use'}
+        variant="plain"
+        testId="state-empty"
+        title={
+          offset > 0
             ? 'Trang này không còn tệp nào'
             : source
               ? `Chưa có tệp nào loại ${SOURCE_LABEL[source]}`
-              : 'Chưa có tệp gốc nào'}
-        </p>
-        {source !== '' && offset === 0 && (
-          <button type="button" className="btn-secondary" onClick={() => setSource('')}>
-            Xoá bộ lọc
-          </button>
-        )}
-      </div>
+              : 'Chưa có tệp gốc nào'
+        }
+      />
     );
   else
     body = (
-      <div className="overflow-x-auto rounded-xl border border-(--border-subtle) bg-(--bg-card)">
-        <table className="modern-table" data-testid="raw-import-table">
+      <div className="min-w-0">
+        <table
+          role="table"
+          className="block w-full table-fixed text-left text-sm lg:table"
+          data-testid="raw-import-table"
+        >
           <caption className="sr-only">Tệp gốc đã lưu, trang {pageNumber}</caption>
-          <thead>
-            <tr>
-              <th scope="col">Tên tệp</th>
-              <th scope="col">Loại nguồn</th>
-              <th scope="col" className="text-right">
+          <thead
+            role="rowgroup"
+            className="sr-only bg-(--bg-subtle) lg:not-sr-only lg:table-header-group"
+          >
+            <tr role="row">
+              <th scope="col" role="columnheader" className="p-3">
+                Tên tệp
+              </th>
+              <th scope="col" role="columnheader" className="p-3">
+                Loại nguồn
+              </th>
+              <th scope="col" role="columnheader" className="p-3 text-right">
                 Dung lượng
               </th>
-              <th scope="col">SHA-256</th>
-              <th scope="col">Tải lên lúc</th>
-              <th scope="col">
+              <th scope="col" role="columnheader" className="p-3">
+                SHA-256
+              </th>
+              <th scope="col" role="columnheader" className="p-3">
+                Tải lên lúc
+              </th>
+              <th scope="col" role="columnheader" className="p-3">
                 <span className="sr-only">Tác vụ</span>
               </th>
             </tr>
           </thead>
-          <tbody>
+          <tbody
+            role="rowgroup"
+            className="block divide-y divide-(--border-subtle) lg:table-row-group"
+          >
             {items.map((item) => (
-              <tr key={item.id} data-testid={`raw-import-${item.id}`}>
-                <td className="break-all">{item.file_name}</td>
-                <td>{SOURCE_LABEL[item.source_type]}</td>
-                <td className="text-right tabular-nums">{formatSize(item.size_bytes)}</td>
-                <td>
-                  <code className="font-mono text-xs break-all">{item.sha256}</code>
+              <tr
+                role="row"
+                key={item.id}
+                data-testid={`raw-import-${item.id}`}
+                className="grid min-w-0 grid-cols-2 gap-3 p-3 lg:table-row"
+              >
+                <td role="cell" className="col-span-2 min-w-0 lg:p-3">
+                  <span
+                    aria-hidden="true"
+                    className="block text-meta text-(--text-secondary) lg:hidden"
+                  >
+                    Tên tệp
+                  </span>
+                  <span className="block truncate font-medium" title={item.file_name}>
+                    {item.file_name}
+                  </span>
                 </td>
-                <td className="tabular-nums">{formatTime(item.created_at)}</td>
-                <td className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    className="btn-secondary"
-                    aria-label={`Lịch sử phiên bản ${item.file_name}`}
-                    disabled={history.busy}
-                    onClick={() => history.open(item)}
+                <td role="cell" className="min-w-0 lg:p-3">
+                  <span
+                    aria-hidden="true"
+                    className="block text-meta text-(--text-secondary) lg:hidden"
                   >
-                    Phiên bản
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-secondary"
-                    aria-label={`Tải xuống ${item.file_name}`}
-                    disabled={downloads.busy}
-                    onClick={() => downloads.download(item)}
+                    Loại nguồn
+                  </span>
+                  <span className="block truncate" title={SOURCE_LABEL[item.source_type]}>
+                    {SOURCE_LABEL[item.source_type]}
+                  </span>
+                </td>
+                <td role="cell" className="min-w-0 text-right tabular-nums lg:p-3">
+                  <span
+                    aria-hidden="true"
+                    className="block text-meta text-(--text-secondary) lg:hidden"
                   >
-                    Tải xuống
-                  </button>
+                    Dung lượng
+                  </span>
+                  <span className="block truncate">{formatSize(item.size_bytes)}</span>
+                </td>
+                <td role="cell" className="col-span-2 min-w-0 lg:p-3">
+                  <span
+                    aria-hidden="true"
+                    className="block text-meta text-(--text-secondary) lg:hidden"
+                  >
+                    SHA-256
+                  </span>
+                  <code className="block truncate font-mono text-xs" title={item.sha256}>
+                    {item.sha256}
+                  </code>
+                </td>
+                <td role="cell" className="min-w-0 tabular-nums lg:p-3">
+                  <span
+                    aria-hidden="true"
+                    className="block text-meta text-(--text-secondary) lg:hidden"
+                  >
+                    Tải lên lúc
+                  </span>
+                  <span className="block truncate" title={formatTime(item.created_at)}>
+                    {formatTime(item.created_at)}
+                  </span>
+                </td>
+                <td role="cell" className="min-w-0 lg:p-3">
+                  <div className="flex flex-wrap justify-end gap-2">
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      aria-label={`Lịch sử phiên bản ${item.file_name}`}
+                      title="Lịch sử phiên bản"
+                      disabled={history.busy}
+                      onClick={() => history.open(item)}
+                    >
+                      <History aria-hidden="true" size={16} />
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      aria-label={`Tải xuống ${item.file_name}`}
+                      title="Tải xuống"
+                      disabled={downloads.busy}
+                      onClick={() => downloads.download(item)}
+                    >
+                      <Download aria-hidden="true" size={16} />
+                    </button>
+                  </div>
                 </td>
               </tr>
             ))}
@@ -130,64 +230,74 @@ export function RawImportList({
     );
 
   return (
-    <section aria-labelledby="raw-list-title" className="space-y-4">
-      <h2 id="raw-list-title" className="font-semibold">
-        Tệp gốc đã lưu
-      </h2>
-      <form
-        className="flex flex-wrap items-end gap-3"
-        aria-label="Lọc tệp gốc"
-        onSubmit={(event) => event.preventDefault()}
-      >
-        <label className="flex flex-col gap-1 text-sm font-semibold">
-          Lọc theo loại nguồn
-          <select
-            className="modern-input"
-            value={source}
-            onChange={(event) => setSource(event.target.value as SourceFilter)}
+    <div className="space-y-4">
+      {page && !loading && !error && (
+        <StatCard
+          label="Tệp trên trang này"
+          value={items.length}
+          hint={`Trang ${pageNumber}`}
+          tone={items.length ? 'info' : 'neutral'}
+        />
+      )}
+      <SectionCard title="Tệp gốc đã lưu">
+        <div className="space-y-4">
+          <FilterBar
+            label="Lọc tệp gốc"
+            idPrefix="raw-import-source"
+            fields={[
+              {
+                id: 'source',
+                kind: 'select',
+                label: 'Lọc theo loại nguồn',
+                value: source,
+                allLabel: 'Tất cả loại',
+                options: SOURCE_TYPES.map((type) => ({ value: type, label: SOURCE_LABEL[type] })),
+              },
+            ]}
+            onChange={(_id, value) => setSource(value as SourceFilter)}
+            onClear={() => setSource('')}
+            showClear={false}
+            trailing={
+              source ? (
+                <button type="button" className="btn-secondary" onClick={() => setSource('')}>
+                  Xóa bộ lọc
+                </button>
+              ) : undefined
+            }
+          />
+          <RawImportDownloadNotice
+            status={downloads.status}
+            onRetry={() => {
+              if (downloads.status.kind === 'failed') downloads.download(downloads.status.record);
+            }}
+          />
+          {body}
+          <nav
+            aria-label="Phân trang tệp gốc"
+            className="flex items-center justify-end gap-3 text-sm"
           >
-            <option value="">Tất cả loại</option>
-            {SOURCE_TYPES.map((type) => (
-              <option key={type} value={type}>
-                {SOURCE_LABEL[type]}
-              </option>
-            ))}
-          </select>
-        </label>
-        {source !== '' && (
-          <button type="button" className="btn-secondary" onClick={() => setSource('')}>
-            Xóa bộ lọc
-          </button>
-        )}
-      </form>
-      <RawImportDownloadNotice
-        status={downloads.status}
-        onRetry={() => {
-          if (downloads.status.kind === 'failed') downloads.download(downloads.status.record);
-        }}
-      />
-      {body}
-      <nav aria-label="Phân trang tệp gốc" className="flex items-center justify-end gap-3 text-sm">
-        <button
-          type="button"
-          className="btn-secondary"
-          disabled={loading || offset === 0}
-          onClick={previousPage}
-        >
-          Trang trước
-        </button>
-        <span className="tabular-nums" aria-live="polite">
-          Trang {pageNumber}
-        </span>
-        <button
-          type="button"
-          className="btn-secondary"
-          disabled={loading || !page?.hasMore}
-          onClick={nextPage}
-        >
-          Trang sau
-        </button>
-      </nav>
-    </section>
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={loading || offset === 0}
+              onClick={previousPage}
+            >
+              Trang trước
+            </button>
+            <span className="tabular-nums" aria-live="polite">
+              Trang {pageNumber}
+            </span>
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={loading || !page?.hasMore}
+              onClick={nextPage}
+            >
+              Trang sau
+            </button>
+          </nav>
+        </div>
+      </SectionCard>
+    </div>
   );
 }

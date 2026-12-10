@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import { Landmark, Truck } from 'lucide-react';
 import type { SettlementBatch, SettlementPeriod } from '@shipde/contracts';
 import { CorrelationId } from '@/components/notifications/StatePanels';
 import { type BatchCommand, sendBatchCommand } from './batch-write-api';
@@ -16,28 +17,31 @@ export function RowRecordButtons(props: {
   onOpen: (kind: 'transfer' | 'bank') => void;
 }) {
   const { batch, busy, onOpen } = props;
-  const ref = <span className="sr-only">{` cho lô ${batch.external_batch_ref}`}</span>;
+  const name = (kind: 'transfer' | 'bank') =>
+    `${ACTION_TITLE[kind]} cho lô ${batch.external_batch_ref}`;
   return (
     <>
       {batch.carrier_transfer_status === 'NOT_REPORTED' && (
         <button
           type="button"
-          className="btn-secondary"
+          className="btn-secondary size-11 justify-center p-0!"
+          aria-label={name('transfer')}
+          title={ACTION_TITLE.transfer}
           disabled={busy}
           onClick={() => onOpen('transfer')}
         >
-          {ACTION_TITLE.transfer}
-          {ref}
+          <Truck aria-hidden="true" size={16} />
         </button>
       )}
       <button
         type="button"
-        className="btn-secondary"
+        className="btn-secondary size-11 justify-center p-0!"
+        aria-label={name('bank')}
+        title={ACTION_TITLE.bank}
         disabled={busy}
         onClick={() => onOpen('bank')}
       >
-        {ACTION_TITLE.bank}
-        {ref}
+        <Landmark aria-hidden="true" size={16} />
       </button>
     </>
   );
@@ -71,7 +75,7 @@ export function RecordNotice({ view }: { view: RecorderView }) {
     >
       <p>{text}</p>
       {view.phase === 'failed' && view.fieldText && <p>{view.fieldText}</p>}
-      <CorrelationId value={view.correlationId} />
+      <CorrelationId disclosure value={view.correlationId} />
     </div>
   );
 }

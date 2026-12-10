@@ -190,3 +190,7 @@ git diff --check
 ## Residual limitations
 
 The expected COD follows Ship Dễ's stored shipment status; a parcel the carrier delivered but Ship Dễ still shows in transit is UNVERIFIABLE until tracking catches up (D2). Results are fixed at the first run; a rerun with newer shipment data needs FEAT-AUD-08 runs. Only the first 100 findings are returned by the check (D7); A2 pages every result. The HTTP + PostgreSQL suites (A1 and A2) were not executed locally. The A2 list applies the order read rule over every stored shipment of the import on each page, one indexed read per page; a filtered page can hold fewer items than `limit` only when a stored compared row is broken (D11).
+
+### COD findings visual follow-up (2026-12-10)
+- Localizes outcome and shipment labels, hides lookup references by default, and stacks the same result fields at 390 px.
+- Keeps the first-run snapshot, outcome filter, cursor, and session/permission paths; rerun the desktop/mobile interaction spec.

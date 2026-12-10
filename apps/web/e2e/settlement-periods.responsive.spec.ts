@@ -119,7 +119,11 @@ for (const viewport of [
     const closed = page.getByTestId(`period-${closedPeriod.id}`);
     const close = open.getByRole('button', { name: 'Đóng kỳ' });
     const reopen = closed.getByRole('button', { name: 'Mở lại kỳ' });
-    for (const action of [close, reopen]) await expect(action).toBeInViewport({ ratio: 1 });
+    for (const action of [close, reopen]) {
+      if (viewport.width === 390) await action.scrollIntoViewIfNeeded();
+      await expect(action).toBeInViewport({ ratio: 1 });
+    }
+    if (viewport.width === 390) await expect(open).toHaveCSS('display', 'grid');
     expect(await shell.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
     for (const [row, values] of [
       [open, ['01/11/2026 – 30/11/2026', 'Đang mở', '—']],
@@ -134,16 +138,21 @@ for (const viewport of [
         ],
       ],
     ] as const) {
-      for (const value of [...values, openPeriod.carrier_account_id.slice(0, 8)]) {
-        await expect(
-          row.getByText(value, { exact: true }).filter({ visible: true })
-        ).toBeInViewport({ ratio: 1 });
+      for (const value of [...values, 'Tài khoản 1']) {
+        const text = row.getByText(value, { exact: true }).filter({ visible: true });
+        if (viewport.width === 390) await text.scrollIntoViewIfNeeded();
+        await expect(text).toBeInViewport({ ratio: 1 });
       }
+      await expect(
+        row.getByText(openPeriod.carrier_account_id, { exact: true }).filter({ visible: true })
+      ).toHaveCount(0);
     }
     for (const label of ['Tài khoản hãng', 'Trạng thái', 'Đóng lúc']) {
-      if (viewport.width === 390)
-        await expect(closed.getByText(label, { exact: true })).toBeInViewport({ ratio: 1 });
-      else await expect(table.getByRole('columnheader', { name: label })).toBeVisible();
+      if (viewport.width === 390) {
+        const text = closed.getByText(label, { exact: true });
+        await text.scrollIntoViewIfNeeded();
+        await expect(text).toBeInViewport({ ratio: 1 });
+      } else await expect(table.getByRole('columnheader', { name: label })).toBeVisible();
     }
     await capture('list');
     await close.click();
@@ -168,7 +177,11 @@ for (const viewport of [
     expect(commands).toEqual(['close', 'reopen']);
     forbidden = true;
     await page.reload();
-    await expect(page.getByTestId('state-forbidden')).toContainText('bat03-responsive');
+    const forbiddenState = page.getByTestId('state-forbidden');
+    const reference = forbiddenState.getByText('bat03-responsive', { exact: true });
+    await expect(reference).toBeHidden();
+    await forbiddenState.getByText('Chi tiết kỹ thuật').click();
+    await expect(reference).toBeVisible();
     await expect(table).toHaveCount(0);
     await expect(page.getByText('private-fixture')).toHaveCount(0);
     await capture('forbidden');

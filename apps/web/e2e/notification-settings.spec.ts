@@ -139,10 +139,10 @@ test('legacy settings keeps the notification center reachable', async ({ page },
   });
   await page.goto('/?view=settings');
   await expect(page).toHaveURL(/\/settings\/shop$/);
-  await page.locator('summary').filter({ hasText: 'Menu tài khoản' }).click();
+  await page.getByTestId('account-menu-trigger').click();
   const open = page
-    .locator('.shell-user-content')
-    .getByRole('link', { name: 'Thông báo', exact: true });
+    .getByTestId('account-menu')
+    .getByRole('menuitem', { name: 'Thông báo', exact: true });
   await expect(open).toHaveAttribute('href', '/settings/notifications');
   await open.click();
   await expect(page.getByText('Bạn chưa có thông báo nào')).toBeVisible();

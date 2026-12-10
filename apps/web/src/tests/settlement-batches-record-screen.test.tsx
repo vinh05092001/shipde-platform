@@ -54,9 +54,8 @@ test('AC-BAT-02-09: a row offers the transfer only before the carrier reports; b
       onOpen={noop}
     />
   );
-  assert.match(notReported, /Ghi nhận hãng chuyển/);
-  assert.match(notReported, /Ghi nhận ngân hàng/);
-  assert.match(notReported, /cho lô GHN-LOT-7/);
+  assert.match(notReported, /<button[^>]*aria-label="Ghi nhận hãng chuyển cho lô GHN-LOT-7"/);
+  assert.match(notReported, /<button[^>]*aria-label="Ghi nhận ngân hàng cho lô GHN-LOT-7"/);
   const reported = html(<RowRecordButtons batch={asBatch(batch())} busy={true} onOpen={noop} />);
   assert.doesNotMatch(reported, /Ghi nhận hãng chuyển/);
   assert.match(reported, /disabled=""/);
@@ -91,7 +90,7 @@ test('AC-BAT-02-10: failures show fixed text and the lookup code; idle shows not
   assert.match(failed, /role="alert"/);
   assert.doesNotMatch(failed, /tabindex=/i);
   assert.match(failed, /Kỳ này đã chốt/);
-  assert.match(failed, /corr-7/);
+  assert.match(failed, /<details[^>]*><summary[^>]*>Chi tiết kỹ thuật<\/summary>.*corr-7/);
   const done = html(
     <RecordNotice view={{ phase: 'done', kind: 'bank', correlationId: 'corr-8' }} />
   );

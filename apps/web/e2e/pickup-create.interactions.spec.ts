@@ -132,6 +132,12 @@ test('AC-09: the keeper requests a pickup once and sees the window and status fr
 }) => {
   const posts = await serve(page, () => ok());
   await fill(page);
+  const ids = page.getByTestId('pickup-create-ids');
+  await expect(ids).toBeAttached();
+  await expect(ids).toBeHidden();
+  await page.getByText('Sửa danh sách vận đơn', { exact: true }).click();
+  await expect(ids).toHaveValue(S1 + '\n' + S2);
+  await page.getByText('Sửa danh sách vận đơn', { exact: true }).click();
   expect(await new AxeBuilder({ page }).analyze().then((r) => r.violations)).toEqual([]);
   await page.getByTestId('pickup-create-submit').dblclick();
   const card = page.getByTestId('pickup-created');
@@ -170,7 +176,11 @@ test('AC-15: a lost answer and the remount after a 401 resend the same key; a ne
   await page.getByTestId('pickup-create-submit').click();
   const lost = page.getByTestId('pickup-create-unavailable');
   await expect(lost).toContainText('Chưa nhận được kết quả');
-  await expect(lost).toContainText('corr-500');
+  const reference = lost.getByText('corr-500', { exact: true });
+  await expect(reference).toBeAttached();
+  await expect(reference).toBeHidden();
+  await lost.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(reference).toBeVisible();
   await expect(lost).not.toContainText(SECRET);
   await page.getByTestId('pickup-create-submit').click();
   const signedOut = page.getByTestId('pickup-signed-out');
@@ -181,7 +191,12 @@ test('AC-15: a lost answer and the remount after a 401 resend the same key; a ne
   await expect(page.getByTestId('pickup-create-held')).toBeVisible();
   await expect(page.getByTestId('pickup-create-date')).toHaveValue('2026-12-05');
   await page.getByTestId('pickup-create-submit').click();
-  await expect(page.getByTestId('pickup-created')).toContainText('corr-replay');
+  const replay = page.getByTestId('pickup-created');
+  const replayReference = replay.getByText('corr-replay', { exact: true });
+  await expect(replayReference).toBeAttached();
+  await expect(replayReference).toBeHidden();
+  await replay.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(replayReference).toBeVisible();
   expect(posts).toHaveLength(3);
   expect(posts[1]).toEqual(posts[0]);
   expect(posts[2]).toEqual(posts[0]);
@@ -211,9 +226,15 @@ test('AC-15: refused shipments are named with fixed reasons and no server text',
   await fill(page);
   await page.getByTestId('pickup-create-submit').click();
   const state = page.getByTestId('pickup-create-not-allowed');
-  await expect(state).toContainText(`Vận đơn ${S1}: đã có yêu cầu lấy hàng đang mở.`);
-  await expect(state).toContainText(`Vận đơn ${S2}: không còn chờ lấy hàng.`);
-  await expect(state).toContainText('corr-409');
+  await expect(state).toContainText('Vận đơn số 1: đã có yêu cầu lấy hàng đang mở.');
+  await expect(state).toContainText('Vận đơn số 2: không còn chờ lấy hàng.');
+  await expect(state).not.toContainText(S1);
+  await expect(state).not.toContainText(S2);
+  const reference = state.getByText('corr-409', { exact: true });
+  await expect(reference).toBeAttached();
+  await expect(reference).toBeHidden();
+  await state.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(reference).toBeVisible();
   await expect(state).not.toContainText(SECRET);
   expect(await page.evaluate(() => sessionStorage.getItem('shipde_pickup_create_key'))).toBeNull();
 });

@@ -12,6 +12,7 @@ import {
   STATEMENT_B,
 } from './cod-ledger-harness';
 import { statementWorkbook } from './statement-evidence-xlsx.fixture';
+import { addLocationStyles } from './location-list-layout';
 
 const PATH = `/api/v1/carrier-statements/${STATEMENT_A}/attachments`;
 const MATCH = new RegExp(`^http://cod-ledger[.]test${PATH}(?:[/?]|$)`);
@@ -57,9 +58,13 @@ import { StatementEvidencePage } from './src/features/statement-evidence/Stateme
 window.mountLedger = () => {
   window.history.replaceState({}, '', '/reconciliation/statements/${STATEMENT_A}');
   createRoot(document.getElementById('root')).render(
-    React.createElement(AuthProvider, null, React.createElement(StatementEvidencePage, { statementId: '${STATEMENT_A}' }))
+    <AuthProvider><div id="shell-content"><StatementEvidencePage statementId="${STATEMENT_A}" /></div></AuthProvider>
   );
 };`);
+
+test.beforeEach(async ({ page }) => {
+  await addLocationStyles(page);
+});
 
 test('lists only this statement, preserves exact downloaded CSV bytes, and pages by keyboard', async ({
   page,
@@ -86,6 +91,20 @@ test('lists only this statement, preserves exact downloaded CSV bytes, and pages
     { match: MATCH }
   );
   await expect(page.getByRole('heading', { name: 'Tệp đính kèm bảng kê' })).toBeVisible();
+  const files = page.getByRole('region', { name: 'Danh sách tệp' });
+  await expect(files.getByText('11 tệp đính kèm trong bảng kê.')).toBeVisible();
+  const upload = page.getByRole('region', { name: 'Thêm tệp đính kèm' });
+  await expect(upload.getByRole('button', { name: 'Tải tệp lên' })).toBeVisible();
+  await expect(files.getByText('Được phép tải', { exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Về tìm kiếm' })).toHaveAttribute('href', '/search');
+  const row = files.getByRole('row').filter({ hasText: first.file_name });
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(page.getByRole('main')).toHaveCSS('padding-left', width === 390 ? '16px' : '24px');
+    await expect(row).toHaveCSS('display', width === 390 ? 'grid' : 'table-row');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  }
   await expect(page.getByText('Chưa được phép tải')).toBeVisible();
   await expect(page.getByRole('button', { name: /Tải tệp anh-dang-kiem-tra/ })).toHaveCount(0);
   await expect(page.getByText(first.storage_key)).toHaveCount(0);
@@ -116,6 +135,8 @@ test('hides a well-formed response for another statement and retries with the sa
   await expect(page.getByText(first.file_name)).toHaveCount(0);
   await page.getByRole('button', { name: 'Thử tải lại danh sách tệp' }).click();
   await expect(page.getByText('Chưa có tệp đính kèm.')).toBeVisible();
+  await page.getByRole('link', { name: 'Chọn tệp đính kèm' }).press('Enter');
+  await expect(page.getByLabel('Tệp đính kèm (CSV, XLSX, PNG, JPEG, WebP)')).toBeFocused();
   expect(reads).toBe(2);
 });
 
@@ -132,6 +153,11 @@ test('clears rendered files when a download is forbidden without disclosing serv
   await expect(page.getByRole('alert')).toContainText('Bạn không có quyền xem tệp');
   await expect(page.getByText(first.file_name)).toHaveCount(0);
   await expect(page.getByText(SECRET)).toHaveCount(0);
+  const reference = page.getByText('corr-403', { exact: true });
+  await expect(reference).toBeHidden();
+  await page.getByText('Chi tiết kỹ thuật').click();
+  await expect(reference).toBeVisible();
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 });
 
 test('uploads a UTF-8 statement CSV and reuses the same request after an ambiguous response', async ({
@@ -175,6 +201,9 @@ test('uploads a UTF-8 statement CSV and reuses the same request after an ambiguo
   });
   await page.getByRole('button', { name: 'Tải tệp lên' }).click();
   await expect(page.getByRole('alert')).toContainText('Chưa rõ tệp đã được lưu');
+  await expect(page.getByText('corr-503', { exact: true })).toBeHidden();
+  await page.getByText('Chi tiết kỹ thuật').click();
+  await expect(page.getByText('corr-503', { exact: true })).toBeVisible();
   await expect(input).toBeDisabled();
   await page.getByRole('button', { name: 'Gửi lại đúng tệp này' }).press('Enter');
   await expect(page.getByText('Đã lưu tệp', { exact: false })).toBeVisible();

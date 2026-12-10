@@ -2,14 +2,27 @@
 
 import Link from 'next/link';
 import { useRef, useState } from 'react';
-import { CorrelationId, ErrorPanel, ForbiddenPanel } from '@/components/notifications/StatePanels';
-import { CarrierAccountPicker } from '@/features/carriers/accounts/CarrierAccountPicker';
+import { ArrowUpRight, FileSearch, RefreshCw, Search, ScanLine } from 'lucide-react';
+import { CorrelationId } from '@/components/notifications/StatePanels';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { FilterBar, type FilterField } from '@/components/ui/FilterBar';
+import { SectionCard } from '@/components/ui/SectionCard';
+import { StatusBadge, shipmentStatusTone, type StatusTone } from '@/components/ui/StatusBadge';
+import {
+  CarrierAccountField,
+  useCarrierAccountOptions,
+  type AccountChoice,
+} from '@/features/carriers/accounts/CarrierAccountPicker';
+import { ENVIRONMENT_LABEL } from '@/features/carriers/accounts/form';
+import type { CarrierAccountOption } from '@/features/carriers/accounts/options-api';
 import { SessionScreen, type SessionInvalid } from '@/features/cod-ledger/SessionScreen';
 import { beginLedgerSession, isCurrentSession } from '@/features/cod-ledger/session-end';
+import { CARRIER_LABEL, SHIPMENT_STATUS_LABEL } from '@/features/exceptions/labels';
 import {
   lookupWaybillMatch,
   validateWaybillMatchQuery,
   type WaybillMatch,
+  type WaybillMatchField,
 } from './secondary-waybill-match-api';
 
 const NAV_LINKS = [
@@ -19,20 +32,40 @@ const NAV_LINKS = [
 
 const REASON_LABELS: Record<NonNullable<WaybillMatch['reason']>, string> = {
   NO_CANDIDATE:
-    'Không tìm thấy vận đơn nào khớp trên tài khoản HVC đã chọn (so khớp chính xác phân biệt chữ hoa/thường).',
+    'Không có vận đơn khớp trên tài khoản hãng đã chọn. Mã được so khớp chính xác, có phân biệt chữ hoa và chữ thường.',
   AMBIGUOUS_CANDIDATES:
-    'Có từ 2 vận đơn trở lên cùng khớp — hệ thống không tự chọn, cần nhân sự xử lý ở hàng đợi ghép tay.',
-  NO_SOURCE_ORDER_ID:
-    'Không khớp theo mã vận đơn và chưa truyền mã đơn hàng nguồn (source_order_id) cho quy tắc phụ.',
+    'Có từ 2 vận đơn trở lên cùng khớp. Hệ thống không tự chọn; hãy xử lý trong hàng đợi ghép tay.',
+  NO_SOURCE_ORDER_ID: 'Không khớp theo mã vận đơn. Nhập mã đơn hàng nguồn để thử quy tắc phụ.',
 };
 
-type MatchField = 'carrierAccountId' | 'waybill' | 'sourceOrderId';
+const MATCH_STATUS: Record<WaybillMatch['status'], { label: string; tone: StatusTone }> = {
+  MATCHED: { label: 'Khớp duy nhất', tone: 'ok' },
+  AMBIGUOUS: { label: 'Có nhiều kết quả khớp', tone: 'warn' },
+  NO_MATCH: { label: 'Không tìm thấy kết quả', tone: 'neutral' },
+};
 
-// validateWaybillMatchQuery checks fields in this order and names the field in each message.
-function fieldForError(message: string): MatchField {
-  if (message.includes('tài khoản HVC')) return 'carrierAccountId';
-  if (message.includes('source_order_id')) return 'sourceOrderId';
-  return 'waybill';
+const RULE_LABEL: Record<WaybillMatch['rule'], string> = {
+  PRIMARY_EXACT: 'Quy tắc chính: mã vận đơn',
+  SECONDARY_EXACT: 'Quy tắc phụ: mã đơn hàng nguồn',
+};
+
+const INPUT = 'modern-input h-10 w-full min-w-0 rounded-md px-3';
+
+function matchAccountChoices(options: CarrierAccountOption[]): AccountChoice[] {
+  const labels = options.map(
+    ({ carrier_code, alias, environment }) =>
+      `${CARRIER_LABEL[carrier_code]} · ${alias} · ${ENVIRONMENT_LABEL[environment]}`
+  );
+  const counts = new Map<string, number>();
+  const positions = new Map<string, number>();
+  for (const label of labels) counts.set(label, (counts.get(label) ?? 0) + 1);
+  return options.map(({ id }, index) => {
+    const label = labels[index];
+    if (counts.get(label) === 1) return { id, label };
+    const position = (positions.get(label) ?? 0) + 1;
+    positions.set(label, position);
+    return { id, label: `${label} · Mục ${position}` };
+  });
 }
 
 function SecondaryWaybillMatchWorkspace({
@@ -43,22 +76,23 @@ function SecondaryWaybillMatchWorkspace({
   onSessionInvalid: SessionInvalid;
 }) {
   const [carrierAccountId, setCarrierAccountId] = useState('');
+  const accountOptions = useCarrierAccountOptions(token, undefined, matchAccountChoices);
   const [waybill, setWaybill] = useState('');
   const [sourceOrderId, setSourceOrderId] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [clientError, setClientError] = useState<string | null>(null);
-  const [errorField, setErrorField] = useState<MatchField | null>(null);
+  const [errorField, setErrorField] = useState<WaybillMatchField | null>(null);
   const fieldRefs = {
     waybill: useRef<HTMLInputElement>(null),
     sourceOrderId: useRef<HTMLInputElement>(null),
   };
   // The account picker is a select, or the typed UUID when its list cannot load.
   const accountRef = useRef<HTMLInputElement | HTMLSelectElement | null>(null);
-  const invalidProps = (field: MatchField) =>
+  const invalidProps = (field: WaybillMatchField) =>
     errorField === field
       ? { 'aria-invalid': true as const, 'aria-describedby': 'waybill-match-form-error' }
       : {};
-  const clearMark = (field: MatchField) => {
+  const clearMark = (field: WaybillMatchField) => {
     if (errorField === field) {
       setErrorField(null);
       setClientError(null);
@@ -82,8 +116,8 @@ function SecondaryWaybillMatchWorkspace({
       sourceOrderId,
     });
     if (validationError) {
-      const field = fieldForError(validationError);
-      setClientError(validationError);
+      const { field, message } = validationError;
+      setClientError(message);
       setErrorField(field);
       (field === 'carrierAccountId' ? accountRef : fieldRefs[field]).current?.focus();
       return;
@@ -119,7 +153,7 @@ function SecondaryWaybillMatchWorkspace({
         setServerError({
           message:
             res.kind === 'validation'
-              ? 'Tham số tra cứu chưa đúng quy định (kiểm tra UUID tài khoản, mã vận đơn và source_order_id).'
+              ? 'Thông tin tra cứu chưa hợp lệ. Hãy kiểm tra tài khoản hãng, mã vận đơn và mã đơn hàng nguồn.'
               : res.kind === 'network'
                 ? 'Không thể kết nối tới máy chủ để tra cứu đối khớp vận đơn.'
                 : 'Đã xảy ra lỗi hệ thống khi tra cứu đối khớp vận đơn.',
@@ -138,246 +172,332 @@ function SecondaryWaybillMatchWorkspace({
     void executeLookup();
   }
 
+  const updateAccount = (value: string) => {
+    setCarrierAccountId(value);
+    clearMark('carrierAccountId');
+  };
+  const navLinks = NAV_LINKS.map((link) => (
+    <Link key={link.href} href={link.href} className="btn-secondary">
+      <ArrowUpRight size={16} aria-hidden="true" /> {link.label}
+    </Link>
+  ));
+
   if (forbiddenCid !== undefined) {
     return (
-      <ForbiddenPanel
-        message="Tài khoản chưa được cấp quyền chạy/xem kiểm toán đối soát (reconciliation:run_review_audit)."
-        correlationId={forbiddenCid}
-        links={NAV_LINKS}
-      />
+      <div role="alert" data-testid="state-forbidden">
+        <EmptyState
+          kind="forbidden"
+          title="Bạn chưa có quyền tra cứu đối khớp vận đơn"
+          description="Tài khoản chưa được cấp quyền chạy hoặc xem kiểm toán đối soát."
+          action={<div className="flex flex-wrap justify-center gap-2">{navLinks}</div>}
+        >
+          <CorrelationId disclosure value={forbiddenCid} />
+        </EmptyState>
+      </div>
     );
   }
 
-  return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-slate-600">
-          Quy tắc chính (mã vận đơn chuẩn hóa) luôn chạy trước; quy tắc phụ theo{' '}
-          <span className="font-mono">source_order_id</span> chỉ chạy khi quy tắc chính không tìm
-          thấy và chỉ khớp khi có duy nhất 1 vận đơn thuộc cùng tài khoản HVC.
-        </p>
-        <div className="flex flex-wrap gap-3 text-sm">
-          {NAV_LINKS.map((link) => (
-            <Link
-              key={link.href}
-              href={link.href}
-              className="font-medium text-blue-700 underline-offset-2 hover:underline"
-            >
-              {link.label}
-            </Link>
-          ))}
-        </div>
-      </div>
-
-      <section
-        aria-labelledby="waybill-match-form-heading"
-        className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs"
-      >
-        <h2 id="waybill-match-form-heading" className="text-base font-semibold text-slate-900">
-          Tra cứu đối khớp vận đơn (chính & phụ theo mã đơn nguồn)
-        </h2>
-        <form onSubmit={handleSubmit} className="mt-4 space-y-4">
-          <div className="grid gap-4 md:grid-cols-3">
-            <div>
-              <label
-                htmlFor="match-account-id"
-                className="block text-sm font-medium text-slate-700"
-              >
-                Tài khoản HVC
-              </label>
-              <CarrierAccountPicker
-                token={token}
+  const controls: FilterField[] = [
+    {
+      id: 'account-id',
+      label: 'Tài khoản hãng vận chuyển',
+      kind: 'select',
+      value: carrierAccountId,
+      renderControl: (inputId) => {
+        const noteId = `${inputId}-accounts-note`;
+        if (accountOptions.kind === 'loading' || accountOptions.kind === 'ok') {
+          const state =
+            accountOptions.kind === 'ok' &&
+            carrierAccountId &&
+            !accountOptions.options.some(({ id }) => id === carrierAccountId)
+              ? {
+                  ...accountOptions,
+                  options: [
+                    ...accountOptions.options,
+                    { id: carrierAccountId, label: 'Tài khoản đã chọn' },
+                  ],
+                }
+              : accountOptions;
+          // The shared field keeps a prior value selectable even with an empty response.
+          const retainedInEmpty =
+            state !== accountOptions &&
+            accountOptions.kind === 'ok' &&
+            !accountOptions.options.length;
+          const describedBy =
+            [
+              invalidProps('carrierAccountId')['aria-describedby'],
+              retainedInEmpty ? noteId : undefined,
+            ]
+              .filter(Boolean)
+              .join(' ') || undefined;
+          return (
+            <>
+              <CarrierAccountField
+                state={state}
                 controlRef={accountRef}
                 invalid={errorField === 'carrierAccountId'}
-                describedBy={
-                  errorField === 'carrierAccountId' ? 'waybill-match-form-error' : undefined
-                }
-                id="match-account-id"
-                placeholder="11111111-1111-4111-8111-111111111111"
+                describedBy={describedBy}
+                id={inputId}
                 value={carrierAccountId}
-                onChange={(value) => {
-                  setCarrierAccountId(value);
-                  clearMark('carrierAccountId');
-                }}
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
+                onChange={updateAccount}
+                className={INPUT}
               />
-            </div>
+              {retainedInEmpty && (
+                <p
+                  id={noteId}
+                  role="status"
+                  data-testid="account-picker-empty"
+                  className="text-meta text-(--text-secondary)"
+                >
+                  Chưa có tài khoản hãng nào trong phạm vi của bạn
+                </p>
+              )}
+            </>
+          );
+        }
 
-            <div>
-              <label htmlFor="match-waybill" className="block text-sm font-medium text-slate-700">
-                Mã vận đơn (Waybill)
-              </label>
-              <input
-                ref={fieldRefs.waybill}
-                {...invalidProps('waybill')}
-                id="match-waybill"
-                type="text"
-                placeholder="VD: GHN999888"
-                value={waybill}
-                onChange={(e) => {
-                  setWaybill(e.target.value);
-                  clearMark('waybill');
-                }}
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm text-slate-900"
-              />
-            </div>
-
-            <div>
-              <label
-                htmlFor="match-source-order-id"
-                className="block text-sm font-medium text-slate-700"
-              >
-                Mã đơn hàng nguồn (tùy chọn, khớp chính xác hoa/thường)
-              </label>
-              <input
-                ref={fieldRefs.sourceOrderId}
-                {...invalidProps('sourceOrderId')}
-                id="match-source-order-id"
-                type="text"
-                placeholder="VD: DH-2026-001"
-                value={sourceOrderId}
-                onChange={(e) => {
-                  setSourceOrderId(e.target.value);
-                  clearMark('sourceOrderId');
-                }}
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm text-slate-900"
-              />
-            </div>
-          </div>
-
-          {clientError ? (
+        const help =
+          accountOptions.kind === 'forbidden'
+            ? 'Bạn không có quyền xem danh sách tài khoản hãng.'
+            : accountOptions.kind === 'expired'
+              ? 'Phiên đăng nhập đã hết hạn nên không tải được danh sách. Hãy đăng nhập lại.'
+              : 'Không tải được danh sách tài khoản hãng.';
+        return (
+          <>
             <p
-              id="waybill-match-form-error"
+              id={noteId}
               role="alert"
-              className="text-sm font-medium text-rose-700"
+              data-testid={`account-picker-${accountOptions.kind}`}
+              className="text-meta text-(--text-secondary)"
             >
-              {clientError}
+              {help} Bạn có thể nhập mã tài khoản hãng để tra cứu.
             </p>
-          ) : null}
-
-          <button
-            type="submit"
-            disabled={submitting}
-            className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
-          >
-            {submitting ? 'Đang đối khớp...' : 'Kiểm tra đối khớp'}
-          </button>
-        </form>
-      </section>
-
-      {notFoundCid !== undefined ? (
-        <div
-          role="alert"
-          className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950 space-y-1"
-        >
-          <p className="font-medium">
-            Không tìm thấy tài khoản HVC hoặc vận đơn khớp nằm ngoài phạm vi chi nhánh/kho được cấp
-            quyền.
-          </p>
-          {notFoundCid ? <CorrelationId value={notFoundCid} /> : null}
-        </div>
-      ) : null}
-
-      {serverError ? (
-        <ErrorPanel
-          title="Không thể tra cứu đối khớp vận đơn"
-          error={serverError}
-          onRetry={() => void executeLookup()}
+            <input
+              ref={(input) => {
+                accountRef.current = input;
+              }}
+              {...invalidProps('carrierAccountId')}
+              aria-describedby={
+                errorField === 'carrierAccountId' ? `waybill-match-form-error ${noteId}` : noteId
+              }
+              id={inputId}
+              type="text"
+              className={`${INPUT} font-mono`}
+              value={carrierAccountId}
+              placeholder="Nhập mã tài khoản hãng"
+              autoComplete="off"
+              spellCheck={false}
+              onChange={(event) => updateAccount(event.target.value)}
+            />
+            <CorrelationId disclosure value={accountOptions.correlationId} />
+          </>
+        );
+      },
+    },
+    {
+      id: 'waybill',
+      label: 'Mã vận đơn',
+      kind: 'text',
+      value: waybill,
+      renderControl: (inputId) => (
+        <input
+          ref={fieldRefs.waybill}
+          {...invalidProps('waybill')}
+          id={inputId}
+          type="text"
+          placeholder="Ví dụ: GHN999888"
+          value={waybill}
+          onChange={(event) => {
+            setWaybill(event.target.value);
+            clearMark('waybill');
+          }}
+          className={`${INPUT} font-mono`}
         />
-      ) : null}
+      ),
+    },
+    {
+      id: 'source-order-id',
+      label: 'Mã đơn hàng nguồn (tùy chọn)',
+      kind: 'text',
+      value: sourceOrderId,
+      renderControl: (inputId) => (
+        <input
+          ref={fieldRefs.sourceOrderId}
+          {...invalidProps('sourceOrderId')}
+          id={inputId}
+          type="text"
+          placeholder="Ví dụ: DH-2026-001"
+          value={sourceOrderId}
+          onChange={(event) => {
+            setSourceOrderId(event.target.value);
+            clearMark('sourceOrderId');
+          }}
+          className={`${INPUT} font-mono`}
+        />
+      ),
+    },
+  ];
 
-      {result ? (
-        <section
-          role="status"
-          aria-labelledby="waybill-match-result-heading"
-          className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs space-y-4"
+  return (
+    <div className="grid min-w-0 gap-4">
+      <nav aria-label="Trang đối soát liên quan" className="flex flex-wrap gap-2">
+        {navLinks}
+      </nav>
+
+      <SectionCard title="Thông tin tra cứu" icon={Search}>
+        <p className="mb-3 text-sm text-(--text-secondary)">
+          Hệ thống tìm theo mã vận đơn chuẩn hóa trước. Nếu không khớp, mã đơn hàng nguồn được đối
+          chiếu chính xác, có phân biệt chữ hoa và chữ thường. Quy tắc phụ chỉ nhận một vận đơn duy
+          nhất trên cùng tài khoản hãng.
+        </p>
+        <FilterBar
+          label="Tra cứu đối khớp vận đơn"
+          idPrefix="match"
+          fields={controls}
+          showClear={false}
+          onSubmit={handleSubmit}
+          onChange={() => {}}
+          onClear={() => {}}
+          trailing={
+            <button type="submit" disabled={submitting} className="btn-primary">
+              <Search size={16} aria-hidden="true" />
+              {submitting ? 'Đang đối khớp...' : 'Kiểm tra đối khớp'}
+            </button>
+          }
+        />
+        {clientError && (
+          <p
+            id="waybill-match-form-error"
+            role="alert"
+            className="mt-2 text-sm text-(--status-risk-text)"
+          >
+            {clientError}
+          </p>
+        )}
+      </SectionCard>
+
+      {notFoundCid !== undefined && (
+        <div role="alert">
+          <EmptyState
+            icon={FileSearch}
+            title="Không tìm thấy tài khoản hoặc vận đơn"
+            description="Tài khoản hãng có thể không tồn tại hoặc vận đơn nằm ngoài phạm vi chi nhánh, kho được cấp quyền."
+          >
+            <CorrelationId disclosure value={notFoundCid} />
+          </EmptyState>
+        </div>
+      )}
+
+      {serverError && (
+        <EmptyState
+          kind="error"
+          testId="state-error"
+          title="Không thể tra cứu đối khớp vận đơn"
+          description={serverError.message}
+          action={
+            <button type="button" className="btn-secondary" onClick={() => void executeLookup()}>
+              <RefreshCw size={16} aria-hidden="true" /> Thử lại
+            </button>
+          }
         >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2
-              id="waybill-match-result-heading"
-              className="text-base font-semibold text-slate-900"
-            >
-              Kết quả đối khớp
-            </h2>
-            <div className="flex flex-wrap gap-2">
-              <span
-                className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold ${
-                  result.data.status === 'MATCHED'
-                    ? 'bg-emerald-100 text-emerald-900'
-                    : result.data.status === 'AMBIGUOUS'
-                      ? 'bg-amber-100 text-amber-900'
-                      : 'bg-slate-200 text-slate-800'
-                }`}
-              >
-                {result.data.status}
-              </span>
-              <span className="inline-flex rounded-full bg-blue-100 px-3 py-1 text-xs font-semibold text-blue-900">
-                {result.data.rule === 'SECONDARY_EXACT'
-                  ? 'Quy tắc phụ: SECONDARY_EXACT'
-                  : 'Quy tắc chính: PRIMARY_EXACT'}
-              </span>
-            </div>
-          </div>
+          <CorrelationId disclosure value={serverError.correlationId} />
+        </EmptyState>
+      )}
 
-          <dl className="grid gap-3 sm:grid-cols-3 text-sm">
-            <div className="rounded-lg bg-slate-50 p-3">
-              <dt className="text-xs text-slate-500">Mã vận đơn chuẩn hóa (v1)</dt>
-              <dd className="mt-1 font-mono font-semibold text-slate-900">
-                {result.data.normalized_waybill}
-              </dd>
-            </div>
-            <div className="rounded-lg bg-slate-50 p-3">
-              <dt className="text-xs text-slate-500">Mã đơn nguồn đã gửi</dt>
-              <dd className="mt-1 font-mono text-slate-900">
-                {result.data.source_order_id ?? 'Không truyền'}
-              </dd>
-            </div>
-            <div className="rounded-lg bg-slate-50 p-3">
-              <dt className="text-xs text-slate-500">Tài khoản HVC</dt>
-              <dd className="mt-1 font-mono text-xs text-slate-700">
-                {result.data.carrier_account_id}
-              </dd>
-            </div>
-          </dl>
-
-          {result.data.reason ? (
-            <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950">
-              <span className="font-mono font-semibold">{result.data.reason}</span>:{' '}
-              {REASON_LABELS[result.data.reason]}
-            </div>
-          ) : null}
-
-          {result.data.shipment ? (
-            <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 space-y-2 text-sm text-emerald-950">
-              <p className="font-semibold">
-                Đã khớp duy nhất vận đơn {result.data.shipment.tracking_code} (
-                {result.data.shipment.carrier_code})
-              </p>
-              <p className="text-xs">
-                Mã đơn:{' '}
-                <span className="font-mono font-semibold">{result.data.shipment.order_code}</span> ·
-                Trạng thái: <span className="font-mono">{result.data.shipment.current_status}</span>
-              </p>
-              <div className="flex flex-wrap gap-3 text-xs">
-                <Link
-                  href={`/shipments/${encodeURIComponent(result.data.shipment.id)}/expected-fee`}
-                  className="font-medium text-blue-800 underline-offset-2 hover:underline"
+      {result && (
+        <div role="status" aria-label="Kết quả đối khớp">
+          <SectionCard
+            title="Kết quả đối khớp"
+            icon={FileSearch}
+            actions={
+              <>
+                <StatusBadge {...MATCH_STATUS[result.data.status]} />
+                <StatusBadge tone="info" label={RULE_LABEL[result.data.rule]} />
+              </>
+            }
+          >
+            <dl className="grid min-w-0 gap-3 text-sm sm:grid-cols-2">
+              <div className="min-w-0">
+                <dt className="text-meta text-(--text-secondary)">Mã vận đơn chuẩn hóa</dt>
+                <dd
+                  className="mt-1 truncate font-mono font-semibold"
+                  title={result.data.normalized_waybill}
                 >
-                  Xem cước dự kiến vận đơn
-                </Link>
-                <Link
-                  href={`/shipments/${encodeURIComponent(result.data.shipment.id)}/fee-discrepancies`}
-                  className="font-medium text-blue-800 underline-offset-2 hover:underline"
-                >
-                  Xem chênh lệch phí
-                </Link>
+                  {result.data.normalized_waybill}
+                </dd>
               </div>
-            </div>
-          ) : null}
+              <div className="min-w-0">
+                <dt className="text-meta text-(--text-secondary)">Mã đơn nguồn đã gửi</dt>
+                <dd
+                  className="mt-1 truncate font-mono"
+                  title={result.data.source_order_id ?? undefined}
+                >
+                  {result.data.source_order_id ?? 'Không nhập'}
+                </dd>
+              </div>
+            </dl>
 
-          {result.correlationId ? <CorrelationId value={result.correlationId} /> : null}
-        </section>
-      ) : null}
+            {result.data.reason && (
+              <EmptyState
+                variant="plain"
+                kind="filtered"
+                title={
+                  result.data.status === 'AMBIGUOUS'
+                    ? 'Cần đối chiếu thủ công'
+                    : 'Chưa có vận đơn khớp'
+                }
+                description={REASON_LABELS[result.data.reason]}
+              />
+            )}
+
+            {result.data.shipment && (
+              <div className="mt-4 space-y-2 border-t border-(--border-subtle) pt-3 text-sm">
+                <p className="wrap-anywhere font-semibold">
+                  Đã khớp duy nhất vận đơn {result.data.shipment.tracking_code} (
+                  {CARRIER_LABEL[result.data.shipment.carrier_code]})
+                </p>
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <p className="min-w-0 truncate" title={result.data.shipment.order_code}>
+                    Mã đơn:{' '}
+                    <span className="font-mono font-semibold">
+                      {result.data.shipment.order_code}
+                    </span>
+                  </p>
+                  <StatusBadge
+                    tone={shipmentStatusTone(result.data.shipment.current_status)}
+                    label={SHIPMENT_STATUS_LABEL[result.data.shipment.current_status]}
+                  />
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Link
+                    href={`/shipments/${encodeURIComponent(result.data.shipment.id)}/expected-fee`}
+                    className="btn-secondary"
+                  >
+                    <ArrowUpRight size={16} aria-hidden="true" /> Xem cước dự kiến vận đơn
+                  </Link>
+                  <Link
+                    href={`/shipments/${encodeURIComponent(result.data.shipment.id)}/fee-discrepancies`}
+                    className="btn-secondary"
+                  >
+                    <ArrowUpRight size={16} aria-hidden="true" /> Xem chênh lệch phí
+                  </Link>
+                </div>
+              </div>
+            )}
+
+            <details
+              key={`${result.data.carrier_account_id}:${result.data.normalized_waybill}:${result.data.source_order_id ?? ''}:${result.correlationId ?? ''}`}
+              className="mt-4 border-t border-(--border-subtle) pt-3 text-meta text-(--text-secondary)"
+            >
+              <summary className="cursor-pointer">Chi tiết kỹ thuật</summary>
+              <p className="mt-2 break-all">
+                Mã tài khoản hãng: <code>{result.data.carrier_account_id}</code>
+              </p>
+              <CorrelationId value={result.correlationId} />
+            </details>
+          </SectionCard>
+        </div>
+      )}
     </div>
   );
 }
@@ -385,8 +505,10 @@ function SecondaryWaybillMatchWorkspace({
 export function SecondaryWaybillMatchPanel() {
   return (
     <SessionScreen
-      title="Tra cứu đối khớp vận đơn & mã đơn nguồn"
-      intro="Kiểm tra nhanh một vận đơn trên bảng kê theo quy tắc chính (mã vận đơn chuẩn hóa) và quy tắc phụ duy nhất theo mã đơn hàng nguồn (source_order_id)."
+      title="Tra cứu đối khớp vận đơn"
+      intro="Kiểm tra vận đơn trên bảng kê theo mã vận đơn hoặc mã đơn hàng nguồn."
+      headerIcon={ScanLine}
+      discloseReference
     >
       {(token, onSessionInvalid) => (
         <SecondaryWaybillMatchWorkspace token={token} onSessionInvalid={onSessionInvalid} />

@@ -172,3 +172,7 @@ git diff --check
 ## Residual limitations
 
 No case exists in production until FEAT-EXC-01 creates them. The stored state names differ from the state machine until A2 (D2). The assignee is not notified.
+
+### Theo dõi thiết kế
+- Đồng bộ màn hình phân công sự cố với giao diện Ship Dễ; giữ nguyên phân quyền, API và kiểm soát phiên bản.
+- Kiểm tra lại trạng thái lỗi, khôi phục phiên và bố cục 390 px bằng bộ kiểm thử tương tác phân công.

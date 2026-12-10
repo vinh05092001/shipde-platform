@@ -114,6 +114,10 @@ A1: no route, contract, migration, event, job or persisted row. Exports `predict
 
 ## UI states
 
+**2026-12-10 visual follow-up (D15, D17, D18; AC-MIS-01-12).** Tiles and tabs filter the loaded waybills. Tracking-code search applies on Enter. Counts include all loaded rows. Nonzero overdue and incomplete counts use risk and warning tones respectively. The complete empty list is green. At 390px each waybill stacks its milestones and history action. D18 requires the policy version ID, shown in muted monospace below “Phiên bản chính sách”. Lookup references open under “Chi tiết kỹ thuật”.
+
+- AC-MIS-01-12: RED on the original screen (missing tile tone and unstacked row at 390px). GREEN: all 14 list/history interactions passed, including axe checks, and all 261 web unit test files passed. Existing Slice B paths cover the change.
+
 No UI in A1 or A2. Slice B: loading (status skeleton), loaded (six cards, overdue alert when any, table), empty (no unreported delivered waybill), partial (more pages exist: counts incomplete, "Tải thêm"), load-more failure (rows kept, retry), forbidden (403 panel), signed out (401 sign-in panel), failure (retry with correlation id). Aging stays deferred.
 
 ## Slice plan and task breakdown

@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useCallback } from 'react';
+import { ChartNoAxesCombined } from 'lucide-react';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { SignInPanel } from '@/components/notifications/StatePanels';
 import { useAuth } from '@/context/AuthContext';
 import { storedSessionToken } from '@/features/branch-activity/api';
@@ -20,14 +22,12 @@ export function CarrierPerformancePage() {
   if (isHydrating) return null;
 
   return (
-    <main className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6">
-      <header className="space-y-1">
-        <h1 className="text-2xl font-bold text-(--text-primary)">Hiệu suất hãng vận chuyển</h1>
-        <p className="text-sm text-(--text-secondary)">
-          So sánh sản lượng, kết quả giao nhận, tỷ lệ thành công, hoàn, ngoại lệ và chênh lệch cước
-          báo giá so với thực tính (VND) theo từng hãng.
-        </p>
-      </header>
+    <main className="console-page console-stack">
+      <PageHeader
+        title="Hiệu suất hãng vận chuyển"
+        icon={ChartNoAxesCombined}
+        description="So sánh sản lượng, kết quả giao nhận, tỷ lệ thành công, hoàn, ngoại lệ và chênh lệch cước báo giá so với thực tính (VND) theo từng hãng."
+      />
       {token ? (
         // Remounted on token change so another session or tenant never inherits prior figures.
         <CarrierPerformancePanel key={token} token={token} onExpired={onExpired} />

@@ -1,16 +1,23 @@
 'use client';
 
 import type { SettlementThreshold } from '@shipde/contracts';
-import { Info } from 'lucide-react';
+import { BadgeCheck, Banknote, Info } from 'lucide-react';
+import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { CorrelationId } from '@/components/notifications/StatePanels';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { FilterBar } from '@/components/ui/FilterBar';
+import { SectionCard } from '@/components/ui/SectionCard';
+import { StatCard } from '@/components/ui/StatCard';
+import { StatusBadge } from '@/components/ui/StatusBadge';
 import {
-  CorrelationId,
-  ErrorPanel,
-  ForbiddenPanel,
-  LoadingPanel,
-} from '@/components/notifications/StatePanels';
-import { CarrierAccountPicker } from '@/features/carriers/accounts/CarrierAccountPicker';
+  type AccountOptionsState,
+  CarrierAccountField,
+  useCarrierAccountOptions,
+} from '@/features/carriers/accounts/CarrierAccountPicker';
+import type { CarrierAccountOption } from '@/features/carriers/accounts/options-api';
+import { CARRIER_LABEL } from '@/features/claim-policies/labels';
 import { isUuid } from '@/features/cod-ledger/cod-ledger-api';
 import { type SessionInvalid, SessionScreen } from '@/features/cod-ledger/SessionScreen';
 import { beginLedgerSession, isCurrentSession } from '@/features/cod-ledger/session-end';
@@ -29,6 +36,189 @@ const FORBIDDEN_LINKS = [
   { href: '/reconciliation/rates/versions', label: 'Về phiên bản bảng giá' },
   { href: '/dashboard', label: 'Về trang tổng quan' },
 ];
+
+const INPUT = 'modern-input block min-h-10 w-full min-w-0 px-3 py-2 text-sm';
+const LABEL = 'block text-sm font-medium text-(--text-primary)';
+
+function namedAccounts(options: CarrierAccountOption[]) {
+  const labels = options.map((option) => `${CARRIER_LABEL[option.carrier_code]} · ${option.alias}`);
+  const seen = new Map<string, number>();
+  return options.map((option, index) => {
+    const label = labels[index];
+    const n = (seen.get(label) ?? 0) + 1;
+    seen.set(label, n);
+    return {
+      id: option.id,
+      label:
+        labels.indexOf(label) === labels.lastIndexOf(label) ? label : `${label} (tài khoản ${n})`,
+    };
+  });
+}
+
+function ThresholdAccountField({
+  state,
+  id,
+  value,
+  onChange,
+  emptyLabel,
+}: {
+  state: AccountOptionsState;
+  id: string;
+  value: string;
+  onChange: (value: string) => void;
+  emptyLabel?: string;
+}) {
+  const failed = state.kind !== 'ok' && state.kind !== 'loading' ? state : null;
+  const fieldState: AccountOptionsState =
+    state.kind === 'ok' && value && !state.options.some((o) => o.id === value)
+      ? {
+          kind: 'ok',
+          options: [...state.options, { id: value, label: 'Tài khoản ngoài danh sách' }],
+        }
+      : failed
+        ? { ...failed, correlationId: null }
+        : state;
+  return (
+    <>
+      <CarrierAccountField
+        state={fieldState}
+        id={id}
+        value={value}
+        onChange={onChange}
+        emptyLabel={emptyLabel}
+        placeholder="Nhập mã tài khoản hãng"
+        className={INPUT}
+      />
+      <CorrelationId disclosure value={failed?.correlationId ?? null} />
+    </>
+  );
+}
+
+function ThresholdCell({
+  label,
+  value,
+  children,
+  money = false,
+}: {
+  label: string;
+  value?: string;
+  children?: React.ReactNode;
+  money?: boolean;
+}) {
+  return (
+    <td
+      role="cell"
+      className={`min-w-0 px-3 py-2 max-lg:grid max-lg:grid-cols-2 max-lg:items-start max-lg:gap-2 ${money ? 'text-right font-semibold tabular-nums' : ''}`}
+    >
+      <span
+        aria-hidden="true"
+        className="clamp-2 text-left text-xs text-(--text-secondary) lg:hidden!"
+      >
+        {label}
+      </span>
+      <div className="min-w-0 max-lg:text-right">
+        {value !== undefined ? (
+          <span className="block truncate" title={value}>
+            {value}
+          </span>
+        ) : (
+          children
+        )}
+      </div>
+    </td>
+  );
+}
+
+const COLUMNS = [
+  'Phiên bản',
+  'Trạng thái',
+  'Tài khoản hãng',
+  'Ngưỡng',
+  'Hiệu lực từ',
+  'Điều khoản HĐ',
+  'Thao tác',
+];
+
+function ThresholdVersions({
+  items,
+  accounts,
+  busy,
+  onApprove,
+}: {
+  items: SettlementThreshold[];
+  accounts: AccountOptionsState;
+  busy: boolean;
+  onApprove: (id: string) => void;
+}) {
+  const known = new Map(accounts.kind === 'ok' ? accounts.options.map((o) => [o.id, o.label]) : []);
+  const unnamed = [...new Set(items.map((item) => item.carrier_account_id.toLowerCase()))].filter(
+    (id) => !known.has(id)
+  );
+  return (
+    <table role="table" className="block w-full text-left text-sm lg:table lg:table-fixed">
+      <caption className="sr-only">Các phiên bản ngưỡng chuyển khoản</caption>
+      <thead role="rowgroup" className="max-lg:sr-only">
+        <tr role="row" className="text-xs text-(--text-secondary)">
+          {COLUMNS.map((label, index) => (
+            <th
+              key={label}
+              role="columnheader"
+              scope="col"
+              className={`px-3 py-2 font-medium ${index === 3 ? 'text-right' : ''}`}
+            >
+              {label}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody role="rowgroup" className="block space-y-3 lg:table-row-group lg:space-y-0">
+        {items.map((item) => {
+          const approved = item.status === 'APPROVED';
+          const accountId = item.carrier_account_id.toLowerCase();
+          const account =
+            known.get(accountId) ?? `Tài khoản hãng ${unnamed.indexOf(accountId) + 1}`;
+          return (
+            <tr
+              role="row"
+              key={item.id}
+              className="block rounded-lg border border-(--border-subtle) lg:table-row lg:rounded-none lg:border-x-0 lg:border-b-0"
+            >
+              <ThresholdCell label="Phiên bản" value={`v${item.version}`} />
+              <ThresholdCell label="Trạng thái">
+                <StatusBadge
+                  tone={approved ? 'ok' : 'warn'}
+                  label={approved ? 'Đã duyệt' : 'Bản nháp'}
+                />
+              </ThresholdCell>
+              <ThresholdCell label="Tài khoản hãng" value={account} />
+              <ThresholdCell label="Ngưỡng" money value={formatVnd(item.minimum_remittance_vnd)} />
+              <ThresholdCell label="Hiệu lực từ" value={item.effective_from} />
+              <ThresholdCell label="Điều khoản HĐ" value={item.source_reference} />
+              <ThresholdCell label="Thao tác">
+                {approved ? (
+                  <span className="clamp-2 text-xs text-(--text-muted)" title="Đã khóa bất biến">
+                    Đã khóa bất biến
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => onApprove(item.id)}
+                    aria-label="Phê duyệt"
+                    title="Phê duyệt"
+                    className="btn-secondary size-11 justify-center p-0!"
+                  >
+                    <BadgeCheck aria-hidden="true" size={18} />
+                  </button>
+                )}
+              </ThresholdCell>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
 
 type ListState =
   | { kind: 'loading' }
@@ -88,6 +278,7 @@ function SettlementThresholdsContent({
   onSessionInvalid: SessionInvalid;
 }) {
   const searchParams = useSearchParams();
+  const accounts = useCarrierAccountOptions(token, undefined, namedAccounts);
   const [initial] = useState(() => urlState(searchParams?.toString() ?? ''));
   const [listState, setListState] = useState<ListState>({ kind: 'loading' });
   const [accountFilter, setAccountFilter] = useState(initial.account);
@@ -187,7 +378,7 @@ function SettlementThresholdsContent({
       setFilterError(null);
       const trimmed = accountFilter.trim();
       if (trimmed && !isUuid(trimmed)) {
-        setFilterError('Mã tài khoản hãng lọc phải là UUID hợp lệ.');
+        setFilterError('Hãy chọn tài khoản hãng để lọc hoặc nhập mã tài khoản hợp lệ.');
         return;
       }
       applyListFilter(trimmed);
@@ -352,7 +543,7 @@ function SettlementThresholdsContent({
       const acct = effAccountId.trim();
       const date = effDate.trim();
       if (!isUuid(acct)) {
-        setEffValidation('Mã tài khoản hãng tra cứu hiệu lực phải là UUID hợp lệ.');
+        setEffValidation('Hãy chọn tài khoản hãng để tra cứu hoặc nhập mã tài khoản hợp lệ.');
         return;
       }
       if (!isValidCalendarDate(date)) {
@@ -402,67 +593,48 @@ function SettlementThresholdsContent({
     return () => window.removeEventListener('popstate', restore);
   }, [restoreLookup]);
 
+  const visible = listState.kind === 'ready' ? listState.items : [];
+  const approvedCount = visible.filter((item) => item.status === 'APPROVED').length;
+  const draftCount = visible.length - approvedCount;
+
   return (
-    <div className="space-y-6">
-      {feedback.kind === 'success' ? (
-        <div
-          role="status"
-          className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900"
-        >
-          <p className="font-medium">{feedback.message}</p>
-        </div>
-      ) : null}
+    <div className="space-y-4">
+      {feedback.kind === 'success' && (
+        <SectionCard>
+          <p role="status" className="font-medium text-(--status-ok-text)">
+            {feedback.message}
+          </p>
+        </SectionCard>
+      )}
 
-      {feedback.kind === 'error' ? (
-        <div
-          role="alert"
-          className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900"
-        >
-          <p className="font-medium">{feedback.message}</p>
-          {feedback.correlationId ? (
-            <div className="mt-1">
-              <CorrelationId value={feedback.correlationId} />
-            </div>
-          ) : null}
-        </div>
-      ) : null}
+      {feedback.kind === 'error' && (
+        <SectionCard>
+          <EmptyState kind="error" variant="plain" title={feedback.message} />
+          <CorrelationId disclosure value={feedback.correlationId} />
+        </SectionCard>
+      )}
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        <section
-          aria-labelledby="create-threshold-heading"
-          className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs"
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+        <SectionCard
+          title="Tạo bản nháp"
+          description="Bản nháp chỉ có hiệu lực khi người khác phê duyệt."
         >
-          <h2
-            id="create-threshold-heading"
-            title="Bản nháp chỉ có hiệu lực khi người khác phê duyệt."
-            className="text-base font-semibold text-slate-900"
-          >
-            Tạo bản nháp
-          </h2>
-          <form onSubmit={handleCreateSubmit} className="mt-4 space-y-3" noValidate>
+          <form onSubmit={handleCreateSubmit} className="space-y-3" noValidate>
             <div>
-              <label
-                htmlFor="threshold-account-id"
-                className="block text-sm font-medium text-slate-700"
-              >
+              <label htmlFor="threshold-account-id" className={LABEL}>
                 Tài khoản hãng
               </label>
-              <CarrierAccountPicker
-                token={token}
+              <ThresholdAccountField
+                state={accounts}
                 id="threshold-account-id"
                 value={carrierAccountId}
                 onChange={setCarrierAccountId}
-                placeholder="11111111-1111-4111-8111-111111111111"
-                className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
               />
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <label
-                  htmlFor="threshold-amount-vnd"
-                  className="block text-sm font-medium text-slate-700"
-                >
+                <label htmlFor="threshold-amount-vnd" className={LABEL}>
                   Ngưỡng (₫)
                 </label>
                 <input
@@ -471,15 +643,12 @@ function SettlementThresholdsContent({
                   inputMode="numeric"
                   value={minimumRemittanceVnd}
                   onChange={(e) => setMinimumRemittanceVnd(e.target.value)}
-                  className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
+                  className={`${INPUT} text-right tabular-nums`}
                 />
               </div>
 
               <div>
-                <label
-                  htmlFor="threshold-effective-from"
-                  className="block text-sm font-medium text-slate-700"
-                >
+                <label htmlFor="threshold-effective-from" className={LABEL}>
                   Hiệu lực từ
                 </label>
                 <input
@@ -487,16 +656,13 @@ function SettlementThresholdsContent({
                   type="text"
                   value={effectiveFrom}
                   onChange={(e) => setEffectiveFrom(e.target.value)}
-                  className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm text-slate-900"
+                  className={`${INPUT} tabular-nums`}
                 />
               </div>
             </div>
 
             <div>
-              <label
-                htmlFor="threshold-source-ref"
-                className="block text-sm font-medium text-slate-700"
-              >
+              <label htmlFor="threshold-source-ref" className={LABEL}>
                 Điều khoản HĐ
               </label>
               <input
@@ -505,59 +671,40 @@ function SettlementThresholdsContent({
                 value={sourceReference}
                 onChange={(e) => setSourceReference(e.target.value)}
                 placeholder="Ví dụ: Phụ lục 02 Điều 4.1 HĐ GHN-2026"
-                className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
+                className={INPUT}
               />
             </div>
 
             {createError ? (
-              <p role="alert" className="text-sm font-medium text-rose-700">
+              <p role="alert" className="text-sm font-medium text-(--status-risk-text)">
                 {createError}
               </p>
             ) : null}
 
-            <button
-              type="submit"
-              disabled={busyAction}
-              className="inline-flex items-center justify-center rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
-            >
+            <button type="submit" disabled={busyAction} className="btn-primary">
               Lưu bản nháp
             </button>
           </form>
-        </section>
+        </SectionCard>
 
-        <section
-          aria-labelledby="effective-threshold-heading"
-          className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs"
+        <SectionCard
+          title="Ngưỡng hiệu lực"
+          description="Xem phiên bản đã duyệt gần nhất có hiệu lực vào ngày tra cứu."
         >
-          <h2
-            id="effective-threshold-heading"
-            title="Phiên bản đã duyệt gần nhất, có hiệu lực từ ngày tra cứu trở về trước."
-            className="text-base font-semibold text-slate-900"
-          >
-            Ngưỡng hiệu lực
-          </h2>
-          <form onSubmit={handleEffectiveLookup} className="mt-4 space-y-3" noValidate>
+          <form onSubmit={handleEffectiveLookup} className="space-y-3" noValidate>
             <div>
-              <label
-                htmlFor="effective-account-id"
-                className="block text-sm font-medium text-slate-700"
-              >
+              <label htmlFor="effective-account-id" className={LABEL}>
                 Tài khoản tra cứu
               </label>
-              <CarrierAccountPicker
-                token={token}
+              <ThresholdAccountField
+                state={accounts}
                 id="effective-account-id"
                 value={effAccountId}
                 onChange={setEffAccountId}
-                placeholder="11111111-1111-4111-8111-111111111111"
-                className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
               />
             </div>
             <div>
-              <label
-                htmlFor="effective-on-date"
-                className="block text-sm font-medium text-slate-700"
-              >
+              <label htmlFor="effective-on-date" className={LABEL}>
                 Ngày áp dụng
               </label>
               <input
@@ -565,209 +712,176 @@ function SettlementThresholdsContent({
                 type="text"
                 value={effDate}
                 onChange={(e) => setEffDate(e.target.value)}
-                className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm text-slate-900"
+                className={`${INPUT} tabular-nums`}
               />
             </div>
             {effValidation ? (
-              <p role="alert" className="text-sm font-medium text-rose-700">
+              <p role="alert" className="text-sm font-medium text-(--status-risk-text)">
                 {effValidation}
               </p>
             ) : null}
             <button
               type="submit"
               disabled={effectiveState.kind === 'loading'}
-              className="inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-900 hover:bg-slate-50 disabled:opacity-50"
+              className="btn-secondary"
             >
               Tra cứu ngưỡng
             </button>
           </form>
 
-          {effectiveState.kind === 'result' ? (
-            <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm">
-              {effectiveState.item ? (
-                <>
-                  <p className="font-semibold text-slate-900">
-                    Đang áp dụng v{effectiveState.item.version}:{' '}
+          {effectiveState.kind === 'result' &&
+            (effectiveState.item ? (
+              <div className="mt-4 border-t border-(--border-subtle) pt-3 text-sm">
+                <p className="font-semibold">
+                  Đang áp dụng v{effectiveState.item.version}:{' '}
+                  <span className="tabular-nums">
                     {formatVnd(effectiveState.item.minimum_remittance_vnd)}
-                  </p>
-                  <p className="mt-1 text-xs text-slate-600">
-                    Từ {effectiveState.item.effective_from} · {effectiveState.item.source_reference}
-                  </p>
-                </>
-              ) : (
-                <p className="text-slate-700">
-                  Chưa có ngưỡng hiệu lực ngày {effectiveState.onDate}.
+                  </span>
                 </p>
-              )}
-            </div>
-          ) : null}
-
-          {effectiveState.kind === 'error' ? (
-            <p role="alert" className="mt-3 text-sm font-medium text-rose-700">
-              {effectiveState.message}
-            </p>
-          ) : null}
-        </section>
-      </div>
-
-      <section
-        aria-labelledby="threshold-versions-heading"
-        className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs"
-      >
-        <div className="flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 pb-4">
-          <div>
-            <h2
-              id="threshold-versions-heading"
-              title="Theo tài khoản hãng, phiên bản mới nhất trước."
-              className="text-base font-semibold text-slate-900"
-            >
-              Phiên bản
-            </h2>
-          </div>
-          <form
-            onSubmit={handleFilterSubmit}
-            className="flex flex-wrap items-center gap-2"
-            noValidate
-          >
-            <label htmlFor="filter-threshold-account" className="sr-only">
-              Lọc theo tài khoản hãng
-            </label>
-            <CarrierAccountPicker
-              token={token}
-              id="filter-threshold-account"
-              value={accountFilter}
-              onChange={setAccountFilter}
-              placeholder="Mã tài khoản hãng"
-              emptyLabel="Tất cả tài khoản"
-              className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs text-slate-900"
-            />
-            <button
-              type="submit"
-              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50"
-            >
-              Lọc phiên bản
-            </button>
-            {accountFilter || appliedAccountFilter ? (
-              <button
-                type="button"
-                onClick={clearListFilter}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50"
-              >
-                Xóa bộ lọc
-              </button>
-            ) : null}
-          </form>
-        </div>
-
-        {filterError ? (
-          <p role="alert" className="mt-3 text-sm font-medium text-rose-700">
-            {filterError}
-          </p>
-        ) : null}
-
-        {listState.kind === 'loading' ? (
-          <div className="mt-4">
-            <LoadingPanel label="Đang tải phiên bản ngưỡng…" />
-          </div>
-        ) : null}
-
-        {listState.kind === 'forbidden' ? (
-          <div className="mt-4">
-            <ForbiddenPanel
-              message="Vai trò của bạn chưa được cấp quyền xem chính sách ngưỡng chuyển khoản."
-              correlationId={listState.correlationId}
-              links={FORBIDDEN_LINKS}
-            />
-          </div>
-        ) : null}
-
-        {listState.kind === 'error' ? (
-          <div className="mt-4">
-            <ErrorPanel
-              title="Không thể tải danh sách ngưỡng chuyển khoản"
-              error={{ message: listState.message, correlationId: listState.correlationId }}
-              onRetry={triggerReload}
-            />
-          </div>
-        ) : null}
-
-        {listState.kind === 'ready' ? (
-          <div className="mt-4 space-y-3">
-            {listState.items.length === 0 ? (
-              <div data-testid="thresholds-empty" className="flex flex-wrap items-center gap-3">
-                <p className="text-sm text-slate-600">Chưa có ngưỡng chuyển khoản.</p>
-                <a href="#threshold-account-id" className="btn-secondary">
-                  Tạo bản nháp
-                </a>
+                <p
+                  className="clamp-2 wrap-anywhere text-xs text-(--text-secondary)"
+                  title={`Từ ${effectiveState.item.effective_from} · ${effectiveState.item.source_reference}`}
+                >
+                  Từ {effectiveState.item.effective_from} · {effectiveState.item.source_reference}
+                </p>
               </div>
             ) : (
-              <div className="overflow-x-auto rounded-lg border border-slate-200">
-                <table className="min-w-max w-full divide-y divide-slate-200 text-sm">
-                  <thead className="bg-slate-50 text-left text-xs font-semibold text-slate-600">
-                    <tr>
-                      <th className="px-3 py-2">Phiên bản</th>
-                      <th className="px-3 py-2">Trạng thái</th>
-                      <th className="px-3 py-2">Tài khoản hãng</th>
-                      <th className="px-3 py-2 text-right">Ngưỡng</th>
-                      <th className="px-3 py-2">Hiệu lực từ</th>
-                      <th className="px-3 py-2">Điều khoản HĐ</th>
-                      <th className="px-3 py-2">Thao tác</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200 bg-white">
-                    {listState.items.map((item) => (
-                      <tr key={item.id}>
-                        <td className="px-3 py-2 font-mono text-xs font-semibold text-slate-900">
-                          v{item.version}
-                        </td>
-                        <td className="px-3 py-2">
-                          <span
-                            className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${
-                              item.status === 'APPROVED'
-                                ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                                : 'border-amber-200 bg-amber-50 text-amber-800'
-                            }`}
-                          >
-                            {item.status}
-                          </span>
-                        </td>
-                        <td className="px-3 py-2 font-mono text-xs text-slate-700">
-                          {item.carrier_account_id}
-                        </td>
-                        <td className="px-3 py-2 text-right font-semibold tabular-nums text-slate-900">
-                          {formatVnd(item.minimum_remittance_vnd)}
-                        </td>
-                        <td className="px-3 py-2 font-mono text-xs text-slate-700">
-                          {item.effective_from}
-                        </td>
-                        <td className="px-3 py-2 text-xs text-slate-700">
-                          {item.source_reference}
-                        </td>
-                        <td className="px-3 py-2">
-                          {item.status === 'DRAFT' ? (
-                            <button
-                              type="button"
-                              disabled={busyAction}
-                              onClick={() => {
-                                void handleApprove(item.id);
-                              }}
-                              className="rounded-lg border border-slate-900 bg-slate-900 px-2.5 py-1 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50"
-                            >
-                              Phê duyệt
-                            </button>
-                          ) : (
-                            <span className="text-xs text-slate-500">Đã khóa bất biến</span>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <EmptyState
+                variant="plain"
+                title={`Chưa có ngưỡng hiệu lực ngày ${effectiveState.onDate}.`}
+              />
+            ))}
+          {effectiveState.kind === 'error' && (
+            <>
+              <EmptyState kind="error" variant="plain" title={effectiveState.message} />
+              <CorrelationId disclosure value={effectiveState.correlationId} />
+            </>
+          )}
+        </SectionCard>
+      </div>
+
+      {listState.kind === 'ready' && (
+        <div className="grid gap-3 sm:grid-cols-3">
+          <StatCard
+            label="Phiên bản đang hiển thị"
+            value={visible.length}
+            tone={visible.length ? 'info' : 'neutral'}
+          />
+          <StatCard
+            label="Bản nháp đang hiển thị"
+            value={draftCount}
+            tone={draftCount ? 'warn' : 'neutral'}
+          />
+          <StatCard
+            label="Đã duyệt đang hiển thị"
+            value={approvedCount}
+            tone={approvedCount ? 'ok' : 'neutral'}
+          />
+        </div>
+      )}
+
+      <SectionCard title="Phiên bản" description="Các phiên bản mới nhất theo tài khoản hãng.">
+        <div className="space-y-4">
+          <FilterBar
+            label="Lọc danh sách phiên bản"
+            idPrefix="settlement-thresholds"
+            fields={[]}
+            onChange={() => {}}
+            onClear={clearListFilter}
+            onSubmit={handleFilterSubmit}
+          >
+            <div className="min-w-0 flex-1 basis-48 space-y-1">
+              <label htmlFor="filter-threshold-account" className={LABEL}>
+                Lọc theo tài khoản hãng
+              </label>
+              <ThresholdAccountField
+                state={accounts}
+                id="filter-threshold-account"
+                value={accountFilter}
+                onChange={setAccountFilter}
+                emptyLabel="Tất cả tài khoản"
+              />
+            </div>
+            <button type="submit" className="btn-secondary">
+              Lọc phiên bản
+            </button>
+            {(accountFilter || appliedAccountFilter) && (
+              <button type="button" onClick={clearListFilter} className="btn-secondary">
+                Xóa bộ lọc
+              </button>
             )}
-          </div>
-        ) : null}
-      </section>
+          </FilterBar>
+
+          {filterError && (
+            <p role="alert" className="text-sm font-medium text-(--status-risk-text)">
+              {filterError}
+            </p>
+          )}
+          {listState.kind === 'loading' && (
+            <p role="status" className="text-sm text-(--text-secondary)">
+              Đang tải phiên bản ngưỡng…
+            </p>
+          )}
+          {listState.kind === 'forbidden' && (
+            <>
+              <EmptyState
+                variant="plain"
+                kind="forbidden"
+                testId="state-forbidden"
+                title="Bạn không có quyền xem nội dung này (403)"
+                description="Vai trò của bạn chưa được cấp quyền xem chính sách ngưỡng chuyển khoản."
+                action={
+                  <div className="flex flex-wrap justify-center gap-2">
+                    {FORBIDDEN_LINKS.map(({ href, label }) => (
+                      <Link key={href} href={href} className="btn-secondary">
+                        {label}
+                      </Link>
+                    ))}
+                  </div>
+                }
+              />
+              <CorrelationId disclosure value={listState.correlationId} />
+            </>
+          )}
+          {listState.kind === 'error' && (
+            <>
+              <EmptyState
+                variant="plain"
+                kind="error"
+                testId="state-error"
+                title="Không thể tải danh sách ngưỡng chuyển khoản"
+                description={listState.message}
+                action={
+                  <button type="button" className="btn-secondary" onClick={triggerReload}>
+                    Thử lại
+                  </button>
+                }
+              />
+              <CorrelationId disclosure value={listState.correlationId} />
+            </>
+          )}
+          {listState.kind === 'ready' &&
+            (visible.length ? (
+              <ThresholdVersions
+                items={visible}
+                accounts={accounts}
+                busy={busyAction}
+                onApprove={(id) => void handleApprove(id)}
+              />
+            ) : (
+              <EmptyState
+                variant="plain"
+                title="Chưa có ngưỡng chuyển khoản."
+                testId="thresholds-empty"
+                action={
+                  <a href="#threshold-account-id" className="btn-secondary">
+                    Tạo bản nháp
+                  </a>
+                }
+              />
+            ))}
+        </div>
+      </SectionCard>
     </div>
   );
 }
@@ -776,10 +890,12 @@ export function SettlementThresholdsPanel() {
   return (
     <SessionScreen
       title="Ngưỡng chuyển khoản"
+      headerIcon={Banknote}
+      discloseReference
       navigation={
         <p
           role="note"
-          title="BR-MIS-01: kiểm tra một lần theo tài khoản hãng, trên tổng đợt cộng số dư chuyển kỳ. 0 ₫ = không giữ lại."
+          title="Kiểm tra một lần theo tài khoản hãng, trên tổng đợt cộng số dư chuyển kỳ. Ngưỡng 0 ₫ nghĩa là không giữ lại."
           className="inline-flex items-center gap-1.5 text-xs text-(--text-secondary)"
         >
           <Info aria-hidden="true" className="h-3.5 w-3.5" />

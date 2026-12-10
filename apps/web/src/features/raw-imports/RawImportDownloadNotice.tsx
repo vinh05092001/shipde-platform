@@ -41,10 +41,14 @@ export function RawImportDownloadNotice({
     ? 'Chưa đọc được tệp từ kho lưu trữ. Chưa lưu gì xuống máy; hãy thử lại.'
     : error.message;
   return (
-    <div role="alert" data-testid="download-failed" className="modern-card space-y-2 p-4 text-sm">
+    <div
+      role="alert"
+      data-testid="download-failed"
+      className="space-y-2 rounded-lg border border-(--status-risk-border) bg-(--status-risk-bg) p-4 text-sm"
+    >
       <p className="font-semibold">Không tải xuống được {record.file_name}</p>
       <p>{text}</p>
-      <CorrelationId value={error.correlationId} />
+      <CorrelationId disclosure value={error.correlationId} />
       {retryable && (
         <button type="button" className="btn-secondary" onClick={onRetry}>
           Thử tải xuống lại

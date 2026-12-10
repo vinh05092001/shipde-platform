@@ -2,7 +2,13 @@
 
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
-import { CorrelationId, ErrorPanel, ForbiddenPanel } from '@/components/notifications/StatePanels';
+import { ArrowUpRight, ClipboardCheck, FileSearch, Landmark, ListChecks, X } from 'lucide-react';
+import { CorrelationId } from '@/components/notifications/StatePanels';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { FilterBar } from '@/components/ui/FilterBar';
+import { SectionCard } from '@/components/ui/SectionCard';
+import { StatCard } from '@/components/ui/StatCard';
+import { StatusBadge } from '@/components/ui/StatusBadge';
 import { Sheet } from '@/components/ui/sheet';
 import { SessionScreen, type SessionInvalid } from '@/features/cod-ledger/SessionScreen';
 import { beginLedgerSession, isCurrentSession } from '@/features/cod-ledger/session-end';
@@ -18,7 +24,6 @@ import {
   type RejectReasonCode,
 } from './bank-match-suggestions-api';
 import {
-  CapabilityOffPanel,
   capabilityOffMessage,
   type CapabilityOff,
 } from '@/features/shop-entitlements/capability-off';
@@ -33,10 +38,10 @@ type LoadState =
   | { kind: 'error'; message: string; correlationId: string | null };
 
 const REJECT_REASON_LABELS: Record<RejectReasonCode, string> = {
-  WRONG_BATCH: 'Sai bảng kê đối soát (WRONG_BATCH)',
-  WRONG_PAYER: 'Sai đơn vị chuyển tiền (WRONG_PAYER)',
-  NOT_A_SETTLEMENT: 'Không phải tiền đối soát hãng (NOT_A_SETTLEMENT)',
-  OTHER: 'Lý do khác (OTHER)',
+  WRONG_BATCH: 'Sai bảng kê đối soát',
+  WRONG_PAYER: 'Sai đơn vị chuyển tiền',
+  NOT_A_SETTLEMENT: 'Không phải tiền đối soát hãng',
+  OTHER: 'Lý do khác',
 };
 
 const COUNTERPARTY_LABELS: Record<BankMatchSuggestionCandidate['counterparty'], string> = {
@@ -45,9 +50,24 @@ const COUNTERPARTY_LABELS: Record<BankMatchSuggestionCandidate['counterparty'], 
   UNKNOWN: 'Không có tên người chuyển',
 };
 
+const CARRIER_LABELS: Record<BankMatchSuggestionCandidate['carrier_code'], string> = {
+  GHN: 'GHN',
+  GHTK: 'GHTK',
+  VIETTEL_POST: 'Viettel Post',
+  JT: 'J&T Express',
+};
+
+const CONFIDENCE_LABELS = { HIGH: 'Cao', MEDIUM: 'Trung bình' } as const;
+const CONFIDENCE_OPTIONS = Object.entries(CONFIDENCE_LABELS).map(([value, label]) => ({
+  value,
+  label,
+}));
+const COLUMNS = ['Hãng và bảng kê', 'Ngày bảng kê', 'Tên người chuyển', 'Độ tin cậy', 'Thao tác'];
+const CELL = 'min-w-0 xl:px-3 xl:py-2';
+
 function describeDecisionFailure(kind: string, code: string | null): string {
   if (code === 'IMPORT_NOT_STAGED') {
-    return 'Tệp sao kê đang ở trạng thái BLOCKED, chưa thể xác nhận hay từ chối gợi ý.';
+    return 'Bản nhập sao kê chưa sẵn sàng để xác nhận hoặc từ chối gợi ý.';
   }
   if (code === 'LINE_ALREADY_LINKED') {
     return 'Giao dịch ngân hàng này đã được liên kết với một bảng kê khác.';
@@ -83,6 +103,7 @@ function BankMatchSuggestionsWorkspace({
   const [reloadNonce, setReloadNonce] = useState(0);
   const inFlight = useRef(false);
   const [busy, setBusy] = useState(false);
+  const [confidence, setConfidence] = useState('');
   const [confirmTarget, setConfirmTarget] = useState<{
     line: BankMatchSuggestionLine;
     candidate: BankMatchSuggestionCandidate;
@@ -244,8 +265,12 @@ function BankMatchSuggestionsWorkspace({
         tone: 'success',
         message:
           res.data.decision === 'CONFIRM'
-            ? `Đã xác nhận ghép giao dịch ${res.data.transaction_id} với bảng kê ${res.data.batch_ref} (loại SUGGESTED${res.data.replayed ? ', phát lại idempotent' : ''}).`
-            : `Đã từ chối gợi ý bảng kê ${res.data.batch_ref} cho giao dịch ${res.data.transaction_id} (lý do ${res.data.reason_code}${res.data.replayed ? ', phát lại idempotent' : ''}).`,
+            ? `Đã xác nhận ghép dòng ${line.row_number} với bảng kê ${res.data.batch_ref}.${
+                res.data.replayed ? ' Quyết định này đã được ghi nhận trước đó.' : ''
+              }`
+            : `Đã từ chối gợi ý bảng kê ${res.data.batch_ref} cho dòng ${line.row_number}.${
+                res.data.reason_code ? ` Lý do: ${REJECT_REASON_LABELS[res.data.reason_code]}.` : ''
+              }${res.data.replayed ? ' Quyết định này đã được ghi nhận trước đó.' : ''}`,
         correlationId: res.correlationId,
       });
       setState({ kind: 'loading' });
@@ -256,220 +281,260 @@ function BankMatchSuggestionsWorkspace({
     }
   }
 
-  if (state.kind === 'loading') {
-    return <p className="text-sm text-slate-600">Đang tính gợi ý ghép sao kê — bảng kê...</p>;
-  }
+  const navigation = (
+    <nav aria-label="Đối soát ngân hàng" className="flex flex-wrap gap-2">
+      {navLinks.map((link) => (
+        <Link key={link.href} href={link.href} className="btn-secondary">
+          {link.label}
+          <ArrowUpRight size={16} aria-hidden="true" />
+        </Link>
+      ))}
+    </nav>
+  );
 
-  if (state.kind === 'forbidden') {
+  if (state.kind === 'loading') {
     return (
-      <ForbiddenPanel
-        message="Tài khoản chưa được cấp quyền phân bổ tiền ngân hàng (reconciliation:allocate_bank_receipt)."
-        correlationId={state.correlationId}
-        links={navLinks}
-      />
+      <p role="status" className="text-sm text-(--text-secondary)">
+        Đang tính gợi ý ghép sao kê…
+      </p>
     );
   }
 
   if (state.kind === 'capability_off') {
     return (
-      <CapabilityOffPanel
-        capability={state.capability}
-        correlationId={state.correlationId}
-        links={navLinks}
+      <EmptyState
+        kind="forbidden"
+        testId="state-capability-off"
+        title="Tính năng đang tắt"
+        description={capabilityOffMessage(state.capability)}
+        action={navigation}
+        details={state.correlationId}
       />
     );
   }
 
-  if (state.kind === 'not_found') {
+  if (state.kind === 'forbidden' || state.kind === 'not_found' || state.kind === 'blocked') {
+    const blocked = state.kind === 'blocked';
     return (
-      <div
-        role="alert"
-        className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950 space-y-2"
-      >
-        <p className="font-semibold">Không tìm thấy bản nhập sao kê ngân hàng của shop.</p>
-        {state.correlationId ? <CorrelationId value={state.correlationId} /> : null}
-      </div>
-    );
-  }
-
-  if (state.kind === 'blocked') {
-    return (
-      <div
-        role="alert"
-        className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950 space-y-2"
-      >
-        <p className="font-semibold">
-          Bản nhập sao kê đang ở trạng thái BLOCKED (IMPORT_NOT_STAGED) nên chưa tạo được gợi ý
-          ghép.
-        </p>
-        {state.correlationId ? <CorrelationId value={state.correlationId} /> : null}
-      </div>
+      <EmptyState
+        kind={state.kind === 'forbidden' ? 'forbidden' : 'error'}
+        testId={state.kind === 'forbidden' ? 'state-forbidden' : undefined}
+        title={
+          state.kind === 'forbidden'
+            ? 'Bạn chưa có quyền phân bổ tiền ngân hàng'
+            : blocked
+              ? 'Bản nhập sao kê chưa sẵn sàng'
+              : 'Không tìm thấy bản nhập sao kê ngân hàng của shop.'
+        }
+        description={
+          state.kind === 'forbidden'
+            ? 'Liên hệ chủ cửa hàng để được cấp quyền.'
+            : blocked
+              ? 'Chưa thể tạo gợi ý ghép cho bản nhập này.'
+              : undefined
+        }
+        action={navigation}
+        details={state.correlationId}
+      />
     );
   }
 
   if (state.kind === 'error') {
     return (
-      <ErrorPanel
+      <EmptyState
+        kind="error"
+        testId="state-error"
         title="Không thể tải gợi ý ghép sao kê"
-        error={{ message: state.message, correlationId: state.correlationId }}
-        onRetry={() => {
-          setState({ kind: 'loading' });
-          setReloadNonce((n) => n + 1);
-        }}
+        description={state.message}
+        details={state.correlationId}
+        action={
+          <button
+            type="button"
+            className="btn-primary"
+            onClick={() => {
+              setState({ kind: 'loading' });
+              setReloadNonce((n) => n + 1);
+            }}
+          >
+            Thử lại
+          </button>
+        }
       />
     );
   }
 
+  const lines = confidence
+    ? state.data.lines
+        .map((line) => ({
+          ...line,
+          candidates: line.candidates.filter((candidate) => candidate.confidence === confidence),
+        }))
+        .filter((line) => line.candidates.length)
+    : state.data.lines;
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-slate-600">
-          Gợi ý dựa trên khớp số tiền VND chính xác, ngày ghi có trong vòng 0–14 ngày sau bảng kê và
-          tên người chuyển che một phần. <strong>Mọi gợi ý đều bắt buộc kế toán xác nhận</strong>{' '}
-          (BR-BNK-01, không tự động ghép).
-        </p>
-        <div className="flex flex-wrap gap-3 text-sm">
-          {navLinks.map((link) => (
-            <Link
-              key={link.href}
-              href={link.href}
-              className="font-medium text-blue-700 underline-offset-2 hover:underline"
-            >
-              {link.label}
-            </Link>
-          ))}
-        </div>
+      {navigation}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <StatCard
+          label="Dòng ghi có đủ điều kiện"
+          value={state.data.eligible_line_count}
+          tone={state.data.eligible_line_count > 0 ? 'info' : 'neutral'}
+          icon={ListChecks}
+        />
+        <StatCard
+          label="Dòng có bảng kê gợi ý"
+          value={state.data.suggested_line_count}
+          tone={state.data.suggested_line_count > 0 ? 'warn' : 'neutral'}
+          icon={FileSearch}
+          hint="Cần kế toán xác nhận. Không tự động ghép."
+        />
       </div>
-
-      {/* Summary metrics */}
-      <dl className="grid gap-3 sm:grid-cols-3 text-sm">
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-          <dt className="text-xs font-medium text-slate-500">Dòng tín dụng đủ điều kiện</dt>
-          <dd className="mt-1 text-lg font-semibold text-slate-900">
-            {state.data.eligible_line_count}
-          </dd>
-        </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-          <dt className="text-xs font-medium text-slate-500">Dòng có bảng kê gợi ý</dt>
-          <dd className="mt-1 text-lg font-semibold text-slate-900">
-            {state.data.suggested_line_count}
-          </dd>
-        </div>
-        <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 shadow-xs">
-          <dt className="text-xs font-medium text-amber-900">Trạng thái xác nhận</dt>
-          <dd className="mt-1 text-sm font-semibold text-amber-950">
-            Bắt buộc xác nhận thủ công (SUGGESTED)
-          </dd>
-        </div>
-      </dl>
 
       {notice ? (
         <div
           role={notice.tone === 'error' ? 'alert' : 'status'}
           className={`rounded-lg border p-3 text-sm space-y-1 ${
             notice.tone === 'error'
-              ? 'border-rose-200 bg-rose-50 text-rose-900'
-              : 'border-emerald-200 bg-emerald-50 text-emerald-950'
+              ? 'border-(--status-risk-border) bg-(--status-risk-bg) text-(--status-risk-text)'
+              : 'border-(--status-ok-border) bg-(--status-ok-bg) text-(--status-ok-text)'
           }`}
         >
           <p className="font-medium">{notice.message}</p>
-          {notice.correlationId ? <CorrelationId value={notice.correlationId} /> : null}
+          {notice.correlationId ? <CorrelationId disclosure value={notice.correlationId} /> : null}
         </div>
       ) : null}
 
-      {state.data.lines.length === 0 ? (
-        <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-          <p className="text-sm text-slate-600">
-            Không còn dòng giao dịch nào cần xác nhận gợi ý cho bản nhập sao kê này.
-          </p>
-        </section>
+      {state.data.lines.length > 0 && (
+        <SectionCard ariaLabel="Lọc gợi ý">
+          <FilterBar
+            idPrefix="bank-suggestions"
+            label="Lọc gợi ý ghép"
+            fields={[
+              {
+                id: 'confidence',
+                kind: 'select',
+                label: 'Độ tin cậy',
+                value: confidence,
+                options: CONFIDENCE_OPTIONS,
+              },
+            ]}
+            onChange={(_id, value) => setConfidence(value)}
+            onClear={() => setConfidence('')}
+          />
+        </SectionCard>
+      )}
+      {lines.length === 0 ? (
+        <EmptyState
+          kind={state.data.lines.length > 0 ? 'filtered' : 'all-clear'}
+          title={
+            state.data.lines.length > 0
+              ? 'Không có gợi ý với bộ lọc này'
+              : 'Không còn dòng giao dịch nào cần xác nhận gợi ý cho bản nhập sao kê này.'
+          }
+          action={
+            state.data.lines.length > 0 ? (
+              <button type="button" className="btn-secondary" onClick={() => setConfidence('')}>
+                Hiện tất cả gợi ý
+              </button>
+            ) : undefined
+          }
+        />
       ) : (
         <div className="space-y-4">
-          {state.data.lines.map((line) => (
-            <section
+          {lines.map((line) => (
+            <SectionCard
               key={line.transaction_id}
-              className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs space-y-3"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                <div>
-                  <h2 className="text-sm font-semibold text-slate-900">
-                    Dòng #{line.row_number} · Giao dịch{' '}
-                    <span className="font-mono">{line.transaction_id}</span>
-                  </h2>
-                  <p className="text-xs text-slate-600">
-                    Ghi có lúc <span className="font-mono">{line.posted_at}</span> · Người chuyển:{' '}
-                    <span className="font-mono">{line.counterparty_name_masked ?? 'Không có'}</span>
-                  </p>
-                </div>
-                <span className="text-sm font-semibold text-slate-900">
+              title={`Dòng ${line.row_number}`}
+              description={`Ghi có lúc ${line.posted_at} · Người chuyển: ${line.counterparty_name_masked ?? 'Không có'}`}
+              actions={
+                <span className="block text-right font-semibold tabular-nums">
                   {formatVnd(line.amount_vnd)}
                 </span>
-              </div>
-
-              <div className="overflow-x-auto">
-                <table className="w-full border-collapse text-left text-sm">
-                  <thead>
-                    <tr className="border-b border-slate-200 text-xs uppercase text-slate-500">
-                      <th className="py-2 pr-3">Hãng / Mã bảng kê</th>
-                      <th className="hidden py-2 pr-3 md:table-cell">Ngày bảng kê</th>
-                      <th className="hidden py-2 pr-3 md:table-cell">Tín hiệu đối tác</th>
-                      <th className="hidden py-2 pr-3 md:table-cell">Độ tin cậy</th>
-                      <th className="py-2">Quyết định</th>
+              }
+              flush
+            >
+              <div className="min-w-0">
+                <table
+                  role="table"
+                  aria-label={`Gợi ý cho dòng ${line.row_number}`}
+                  className="block w-full table-fixed text-left text-sm xl:table"
+                >
+                  <thead
+                    role="rowgroup"
+                    className="sr-only bg-(--bg-subtle) xl:not-sr-only xl:table-header-group"
+                  >
+                    <tr role="row">
+                      {COLUMNS.map((label, index) => (
+                        <th
+                          role="columnheader"
+                          key={label}
+                          scope="col"
+                          className={
+                            index === 0 ? 'w-1/3 px-3 py-2 text-meta' : 'px-3 py-2 text-meta'
+                          }
+                        >
+                          {label}
+                        </th>
+                      ))}
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody
+                    role="rowgroup"
+                    className="block divide-y divide-(--border-subtle) xl:table-row-group"
+                  >
                     {line.candidates.map((cand) => {
                       const rowKey = `${line.transaction_id}:${cand.carrier_account_id}:${cand.batch_ref}`;
                       const isRejecting = rejectTarget?.key === rowKey;
                       return (
-                        <tr key={rowKey}>
-                          <td className="py-2.5 pr-3 font-mono text-xs font-semibold text-slate-900">
-                            <span className="block">
-                              {cand.carrier_code} · {cand.batch_ref}
+                        <tr role="row" key={rowKey} className="grid gap-2 p-3 xl:table-row">
+                          <td role="cell" className={CELL}>
+                            <span className="block truncate font-semibold" title={cand.batch_ref}>
+                              {CARRIER_LABELS[cand.carrier_code]} · {cand.batch_ref}
                             </span>
-                            <span className="mt-1 block font-normal text-(--text-secondary)">
-                              Mã tài khoản{' '}
-                              <span className="break-all">{cand.carrier_account_id}</span>
-                            </span>
-                            <span className="mt-1 block space-y-1 font-sans font-normal text-(--text-secondary) md:hidden">
-                              <span className="block">
-                                Ngày bảng kê {cand.batch_date} (+{cand.days_after_batch} ngày)
-                              </span>
-                              <span className="block">
-                                {COUNTERPARTY_LABELS[cand.counterparty]}
-                              </span>
-                              <span className="block">
-                                Độ tin cậy {cand.confidence === 'HIGH' ? 'cao' : 'trung bình'}
-                              </span>
+                            {/* D18: the full account reference distinguishes otherwise identical candidates. */}
+                            <span
+                              className="block truncate font-mono text-meta text-(--text-muted)"
+                              title={cand.carrier_account_id}
+                            >
+                              <span className="sr-only">Mã tài khoản: </span>
+                              {cand.carrier_account_id}
                             </span>
                           </td>
-                          <td className="hidden py-2.5 pr-3 text-xs text-slate-700 md:table-cell">
-                            <span className="font-mono">{cand.batch_date}</span> (+
+                          <td role="cell" className={CELL}>
+                            <span className="xl:hidden" aria-hidden="true">
+                              Ngày bảng kê:{' '}
+                            </span>
+                            <span className="tabular-nums">{cand.batch_date}</span> (+
                             {cand.days_after_batch} ngày)
                           </td>
-                          <td className="hidden py-2.5 pr-3 text-xs text-slate-700 md:table-cell">
-                            {COUNTERPARTY_LABELS[cand.counterparty]}
-                          </td>
-                          <td className="hidden py-2.5 pr-3 text-xs font-semibold md:table-cell">
+                          <td role="cell" className={CELL}>
                             <span
-                              className={`rounded-full px-2 py-0.5 ${
-                                cand.confidence === 'HIGH'
-                                  ? 'bg-emerald-50 text-emerald-900 border border-emerald-200'
-                                  : 'bg-amber-50 text-amber-950 border border-amber-200'
-                              }`}
+                              className="block truncate"
+                              title={COUNTERPARTY_LABELS[cand.counterparty]}
                             >
-                              {cand.confidence}
+                              {COUNTERPARTY_LABELS[cand.counterparty]}
                             </span>
                           </td>
-                          <td className="py-2.5 text-xs">
+                          <td role="cell" className={CELL}>
+                            <span className="mr-2 xl:hidden" aria-hidden="true">
+                              Độ tin cậy
+                            </span>
+                            <StatusBadge
+                              tone={cand.confidence === 'HIGH' ? 'ok' : 'warn'}
+                              label={CONFIDENCE_LABELS[cand.confidence]}
+                            />
+                          </td>
+                          <td role="cell" className={CELL}>
                             <div className="flex flex-col items-start gap-2 sm:flex-row sm:flex-wrap sm:items-center">
                               <button
                                 type="button"
                                 disabled={busy}
                                 onClick={() => setConfirmTarget({ line, candidate: cand })}
-                                className="min-h-10 whitespace-nowrap rounded-md bg-slate-900 px-2.5 py-1 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50 md:min-h-0"
+                                className="btn-secondary"
+                                aria-label="Kiểm tra ghép"
+                                title="Kiểm tra ghép"
                               >
-                                Kiểm tra ghép
+                                <ClipboardCheck size={16} aria-hidden="true" />
                               </button>
                               <button
                                 type="button"
@@ -484,17 +549,19 @@ function BankMatchSuggestionsWorkspace({
                                         }
                                   )
                                 }
-                                className="min-h-10 rounded-md border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 md:min-h-0"
+                                className="btn-secondary"
+                                aria-label={isRejecting ? 'Đóng' : 'Từ chối'}
+                                title={isRejecting ? 'Đóng' : 'Từ chối'}
                               >
-                                {isRejecting ? 'Đóng' : 'Từ chối'}
+                                <X size={16} aria-hidden="true" />
                               </button>
                             </div>
                             {isRejecting && rejectTarget ? (
-                              <div className="mt-2 flex flex-wrap items-end gap-2 rounded-lg border border-slate-200 bg-slate-50 p-2">
+                              <div className="mt-2 flex flex-wrap items-end gap-2 rounded-lg border border-(--border-subtle) bg-(--bg-subtle) p-2">
                                 <div>
                                   <label
                                     htmlFor={`bnk02-reason-${rowKey}`}
-                                    className="block text-xs font-medium text-slate-700"
+                                    className="block text-xs font-medium text-(--text-secondary)"
                                   >
                                     Lý do từ chối
                                   </label>
@@ -508,7 +575,7 @@ function BankMatchSuggestionsWorkspace({
                                         reasonCode: e.target.value as RejectReasonCode,
                                       })
                                     }
-                                    className="mt-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900"
+                                    className="modern-input mt-1 w-full"
                                   >
                                     {REJECT_REASON_CODES.map((code) => (
                                       <option key={code} value={code}>
@@ -528,7 +595,7 @@ function BankMatchSuggestionsWorkspace({
                                       rejectTarget.reasonCode
                                     )
                                   }
-                                  className="rounded-md bg-rose-700 px-2.5 py-1 text-xs font-medium text-white hover:bg-rose-800 disabled:opacity-50"
+                                  className="btn-secondary"
                                 >
                                   Gửi từ chối
                                 </button>
@@ -541,12 +608,12 @@ function BankMatchSuggestionsWorkspace({
                   </tbody>
                 </table>
               </div>
-            </section>
+            </SectionCard>
           ))}
         </div>
       )}
 
-      {state.correlationId ? <CorrelationId value={state.correlationId} /> : null}
+      {state.correlationId ? <CorrelationId disclosure value={state.correlationId} /> : null}
       {confirmTarget ? (
         <Sheet
           open
@@ -560,17 +627,20 @@ function BankMatchSuggestionsWorkspace({
             <dl className="space-y-2 text-sm">
               <div>
                 <dt className="text-(--text-secondary)">Giao dịch ngân hàng</dt>
-                <dd className="break-all font-mono">{confirmTarget.line.transaction_id}</dd>
+                <dd className="break-all font-mono text-meta text-(--text-muted)">
+                  {confirmTarget.line.transaction_id}
+                </dd>
               </div>
               <div>
                 <dt className="text-(--text-secondary)">Hãng và bảng kê</dt>
                 <dd className="break-words font-mono">
-                  {confirmTarget.candidate.carrier_code} · {confirmTarget.candidate.batch_ref}
+                  {CARRIER_LABELS[confirmTarget.candidate.carrier_code]} ·{' '}
+                  {confirmTarget.candidate.batch_ref}
                 </dd>
               </div>
               <div>
                 <dt className="text-(--text-secondary)">Mã tài khoản hãng</dt>
-                <dd className="break-all font-mono">
+                <dd className="break-all font-mono text-meta text-(--text-muted)">
                   {confirmTarget.candidate.carrier_account_id}
                 </dd>
               </div>
@@ -609,8 +679,10 @@ function BankMatchSuggestionsWorkspace({
 export function BankMatchSuggestionsPanel({ importId }: { importId: string }) {
   return (
     <SessionScreen
+      headerIcon={Landmark}
+      discloseReference
       title="Gợi ý ghép tiền ngân hàng với bảng kê đối soát"
-      intro="Xem các bảng kê khớp số tiền, khung ngày và tên người chuyển cho từng dòng sao kê tín dụng chưa có mã tham chiếu chính xác, rồi xác nhận hoặc từ chối có lý do."
+      intro="Gợi ý dựa trên số tiền khớp chính xác, ngày ghi có trong 14 ngày sau bảng kê và tên người chuyển đã che một phần. Kế toán xác nhận hoặc từ chối từng gợi ý."
     >
       {(token, onSessionInvalid) => (
         <BankMatchSuggestionsWorkspace

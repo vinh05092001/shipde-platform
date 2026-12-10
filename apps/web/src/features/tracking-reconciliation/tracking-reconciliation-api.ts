@@ -41,7 +41,7 @@ const isNonNegInt = (v: unknown): v is number =>
 
 export function validateMerchantIdInput(merchantId: string): string | null {
   if (!isUuidString(merchantId.trim())) {
-    return 'Mã cửa hàng (merchant_id) phải là UUID hợp lệ.';
+    return 'Mã cửa hàng không hợp lệ. Hãy sao chép đúng mã từ danh sách cửa hàng.';
   }
   return null;
 }
