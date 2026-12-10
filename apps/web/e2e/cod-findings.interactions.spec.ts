@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { allow, failure, registerLedgerHarness, SECRET, serve } from './cod-ledger-harness';
 
 test.describe.configure({ mode: 'serial' });
@@ -33,9 +33,8 @@ registerLedgerHarness(APP);
 
 const API_MATCH = new RegExp(`/api/v1/carrier-statements/imports/${IMPORT_ID}/cod-findings`);
 
-test('runs initial body-free COD check after 409 COD_CHECK_NOT_RUN, filters outcome, and passes axe', async ({
-  page,
-}) => {
+async function runAndFilter(page: Page, mobile: boolean) {
+  await page.setViewportSize({ width: mobile ? 390 : 1440, height: 900 });
   allow(page, 409);
   let checked = false;
 
@@ -122,35 +121,99 @@ test('runs initial body-free COD check after 409 COD_CHECK_NOT_RUN, filters outc
     { match: API_MATCH }
   );
 
-  await expect(page.getByText('Bảng kê chưa được chạy kiểm tra COD')).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Bảng kê chưa được chạy kiểm tra COD' })
+  ).toBeVisible();
+  await expect(page.getByRole('note')).toContainText('chưa phải số tiền đã xác minh');
+  await expect(page.getByText('corr-409', { exact: true })).toBeHidden();
   await page.getByRole('button', { name: 'Chạy kiểm tra COD lần đầu' }).click();
 
-  await expect(page.getByText('Mới chạy (201)')).toBeVisible();
-  await expect(page.getByText('GHN111')).toBeVisible();
-  await expect(page.getByText('GHN999')).toBeVisible();
-  await expect(page.getByText(/-50\.000\s*[₫đ]/).first()).toBeVisible();
+  await expect(page.getByText('Vừa chạy kiểm tra', { exact: true })).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Khớp COD: 0' })).toHaveAttribute(
+    'data-tone',
+    'neutral'
+  );
+  const findings = page.getByRole('region', { name: 'Bảng kết quả đối chiếu COD' });
+  const rows = mobile
+    ? findings.getByRole('list', { name: 'Kết quả theo từng dòng' })
+    : findings.getByRole('table');
+  await expect(rows).toBeVisible();
+  if (mobile) {
+    await expect(findings.getByRole('table')).toHaveCount(0);
+    await expect(rows.getByRole('listitem')).toHaveCount(2);
+  }
+  await expect(rows.getByText('GHN111', { exact: true })).toBeVisible();
+  await expect(rows.getByText('GHN999', { exact: true })).toBeVisible();
+  await expect(rows.getByText('Đã giao', { exact: true })).toBeVisible();
+  await expect(rows.getByText('DELIVERED', { exact: true })).toHaveCount(0);
+  await expect(rows.getByText(/^-50\.000\s*[₫đ]$/)).toBeVisible();
+  const reference = page.getByText('corr-cod-list', { exact: true });
+  const disclosure = page.getByText('Chi tiết kỹ thuật', { exact: true });
+  await expect(reference).toBeHidden();
+  await disclosure.click();
+  await expect(reference).toBeVisible();
+  await disclosure.click();
 
-  await page.getByLabel('Lọc theo kết quả').selectOption('COD_SHORT');
-  await expect(page.getByText('GHN111')).toBeVisible();
-  await expect(page.getByText('GHN999')).toHaveCount(0);
-
-  const findingsTable = page.getByRole('region', { name: 'Bảng kết quả đối chiếu COD' });
-  await expect(findingsTable.getByRole('table')).toBeVisible();
-  await page.getByLabel('Lọc theo kết quả').focus();
+  const filteredRequest = page.waitForRequest((request) => {
+    const url = new URL(request.url());
+    return (
+      request.method() === 'GET' &&
+      API_MATCH.test(url.pathname) &&
+      url.searchParams.get('outcome') === 'COD_SHORT'
+    );
+  });
+  const filter = page.getByLabel('Lọc theo kết quả');
+  await filter.selectOption('COD_SHORT');
+  await filteredRequest;
+  await expect(rows.getByText('GHN111', { exact: true })).toBeVisible();
+  await expect(rows.getByText('GHN999', { exact: true })).toHaveCount(0);
+  await filter.focus();
   await page.keyboard.press('Tab');
-  await expect(findingsTable).toBeFocused();
+  await expect(findings).toBeFocused();
 
   const a11y = await new AxeBuilder({ page }).analyze();
   expect(a11y.violations).toEqual([]);
+}
+
+test('runs initial body-free COD check after 409, filters outcome, and passes axe on desktop', async ({ page }) => {
+  await runAndFilter(page, false);
+});
+
+test('shows stacked findings at 390px with the same first-run, filter and keyboard flow', async ({ page }) => {
+  await runAndFilter(page, true);
+});
+
+test('blocked imports show a localized error and hide the support reference', async ({ page }) => {
+  allow(page, 409);
+  await serve(page, () => failure(409, 'IMPORT_NOT_STAGED'), { match: API_MATCH });
+
+  const error = page.getByTestId('state-error');
+  await expect(error.getByRole('alert')).toContainText(
+    'Bảng kê này chưa ở trạng thái cho phép đối chiếu COD'
+  );
+  await expect(error.getByText(/\b(?:BLOCKED|STAGED)\b/)).toHaveCount(0);
+  await expect(error.getByText('corr-409', { exact: true })).toBeHidden();
+  await expect(error.getByRole('button', { name: 'Thử lại' })).toBeEnabled();
 });
 
 test('shows safe 403 panel without echoing raw server text', async ({ page }) => {
   allow(page, 403);
   await serve(page, () => failure(403, 'FORBIDDEN'), { match: API_MATCH });
 
-  await expect(
-    page.getByText(/Tài khoản không có đủ quyền hoặc có vận đơn trong bảng kê nằm ngoài phạm vi/)
-  ).toBeVisible();
+  const forbidden = page.getByTestId('state-forbidden');
+  await expect(forbidden.getByRole('heading', { name: 'Bạn chưa có quyền xem mục này' })).toBeVisible();
+  await expect(forbidden.getByRole('status')).toContainText(
+    /Tài khoản không có đủ quyền hoặc có vận đơn trong bảng kê nằm ngoài phạm vi/
+  );
+  await expect(forbidden.getByRole('link', { name: 'Về bảng kê hãng vận chuyển' })).toHaveAttribute(
+    'href',
+    '/reconciliation/carrier-statements'
+  );
+  await expect(forbidden.getByRole('link', { name: 'Về trang tổng quan' })).toHaveAttribute(
+    'href',
+    '/dashboard'
+  );
+  await expect(forbidden.getByText('corr-403', { exact: true })).toBeHidden();
   await expect(page.getByText(SECRET)).toHaveCount(0);
 });
 

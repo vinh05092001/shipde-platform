@@ -2,13 +2,14 @@
 
 import type { CodCheck, CodResultPage } from '@shipde/contracts';
 import Link from 'next/link';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  CorrelationId,
-  ErrorPanel,
-  ForbiddenPanel,
-  LoadingPanel,
-} from '@/components/notifications/StatePanels';
+import { ArrowLeft, ClipboardCheck, RefreshCw, TriangleAlert } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { CorrelationId, LoadingPanel } from '@/components/notifications/StatePanels';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { FilterBar } from '@/components/ui/FilterBar';
+import { SectionCard } from '@/components/ui/SectionCard';
+import { StatCard } from '@/components/ui/StatCard';
+import { StatusBadge, type StatusTone } from '@/components/ui/StatusBadge';
 import { isUuid } from '@/features/cod-ledger/cod-ledger-api';
 import { type SessionInvalid, SessionScreen } from '@/features/cod-ledger/SessionScreen';
 import { beginLedgerSession, isCurrentSession } from '@/features/cod-ledger/session-end';
@@ -20,25 +21,178 @@ import {
   runStatementCodCheck,
 } from './cod-findings-api';
 
-const OUTCOME_BADGE: Record<CodFindingOutcome, { label: string; className: string }> = {
-  MATCHED: { label: 'Khớp COD', className: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
-  COD_SHORT: {
-    label: 'HVC báo thiếu COD',
-    className: 'bg-rose-50 text-rose-800 border-rose-200',
-  },
-  COD_OVER: {
-    label: 'HVC báo thừa COD',
-    className: 'bg-amber-50 text-amber-800 border-amber-200',
-  },
-  NO_SHIPMENT: {
-    label: 'Không thấy vận đơn',
-    className: 'bg-slate-100 text-slate-700 border-slate-300',
-  },
-  UNVERIFIABLE: {
-    label: 'Chưa kiểm chứng được',
-    className: 'bg-sky-50 text-sky-800 border-sky-200',
-  },
+const OUTCOMES: Record<CodFindingOutcome, { label: string; tone: StatusTone }> = {
+  MATCHED: { label: 'Khớp COD', tone: 'ok' },
+  COD_SHORT: { label: 'HVC báo thiếu COD', tone: 'risk' },
+  COD_OVER: { label: 'HVC báo thừa COD', tone: 'warn' },
+  NO_SHIPMENT: { label: 'Không thấy vận đơn', tone: 'warn' },
+  UNVERIFIABLE: { label: 'Chưa kiểm chứng được', tone: 'info' },
 };
+
+const OUTCOME_OPTIONS = [
+  'COD_SHORT',
+  'COD_OVER',
+  'MATCHED',
+  'NO_SHIPMENT',
+  'UNVERIFIABLE',
+] as const;
+
+const SHIPMENT_STATUS: Partial<Record<string, string>> = {
+  DRAFT: 'Nháp',
+  PICKING: 'Đang lấy hàng',
+  IN_TRANSIT: 'Đang vận chuyển',
+  OUT_FOR_DELIVERY: 'Đang giao',
+  DELIVERED: 'Đã giao',
+  RETURNING: 'Đang hoàn',
+  RETURNED: 'Đã hoàn',
+  CANCELLED: 'Đã hủy',
+  LOST: 'Thất lạc',
+  DAMAGED: 'Hư hỏng',
+};
+
+const TABLE_COLUMNS = [
+  'Dòng #',
+  'Mã vận đơn',
+  'Trạng thái vận đơn',
+  'Kết quả',
+  'COD HVC báo',
+  'COD dự kiến',
+  'Chênh lệch',
+  'Nghi ngờ',
+];
+
+const DESKTOP_QUERY = '(min-width: 48rem)';
+function subscribeDesktop(onChange: () => void) {
+  const query = window.matchMedia(DESKTOP_QUERY);
+  query.addEventListener('change', onChange);
+  return () => query.removeEventListener('change', onChange);
+}
+function isDesktop() {
+  return window.matchMedia(DESKTOP_QUERY).matches;
+}
+function serverDesktop() {
+  return false;
+}
+
+function formatAmount(amount: number | null) {
+  return amount === null ? '—' : formatVnd(amount);
+}
+
+function FindingRows({ items }: { items: CodResultPage['items'] }) {
+  const desktop = useSyncExternalStore(subscribeDesktop, isDesktop, serverDesktop);
+  return (
+    <div
+      role="region"
+      aria-label="Bảng kết quả đối chiếu COD"
+      tabIndex={0}
+      className={`focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--border-focus) ${desktop ? 'overflow-x-auto rounded-lg border border-(--border-card)' : ''}`}
+    >
+      {desktop ? (
+        <table className="w-full text-sm">
+          <thead className="bg-(--bg-subtle) text-left text-xs text-(--text-secondary)">
+            <tr>
+              {TABLE_COLUMNS.map((label, index) => (
+                <th
+                  key={label}
+                  scope="col"
+                  className={`px-3 py-2 ${index >= 4 ? 'text-right' : ''}`}
+                >
+                  {label}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {items.map((item) => (
+              <tr key={item.row_number} className="border-t border-(--border-card) align-top">
+                <td className="px-3 py-2 tabular-nums">#{item.row_number}</td>
+                <td className="max-w-40 px-3 py-2 font-medium">
+                  <span className="block truncate" title={item.waybill}>
+                    {item.waybill}
+                  </span>
+                </td>
+                <td className="max-w-40 px-3 py-2">
+                  <ShipmentStatus status={item.shipment_status} />
+                </td>
+                <td className="whitespace-nowrap px-3 py-2">
+                  <StatusBadge {...OUTCOMES[item.outcome]} status={item.outcome} />
+                </td>
+                {findingAmounts(item).map(({ label, value, risk }) => (
+                  <td
+                    key={label}
+                    className={`whitespace-nowrap px-3 py-2 text-right tabular-nums ${risk ? 'font-semibold text-(--status-risk-text)' : ''}`}
+                  >
+                    {value}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <ul role="list" aria-label="Kết quả theo từng dòng" className="divide-y divide-(--border-card)">
+          {items.map((item) => (
+            <li key={item.row_number} className="space-y-2 py-3 first:pt-0 last:pb-0">
+              <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="shrink-0 text-meta tabular-nums text-(--text-muted)">
+                    #{item.row_number}
+                  </span>
+                  <strong className="truncate" title={item.waybill}>
+                    {item.waybill}
+                  </strong>
+                </div>
+                <StatusBadge {...OUTCOMES[item.outcome]} status={item.outcome} />
+              </div>
+              <dl className="space-y-1 text-sm">
+                <div className="flex justify-between gap-3">
+                  <dt className="text-(--text-secondary)">Trạng thái vận đơn</dt>
+                  <dd className="min-w-0 text-right">
+                    <ShipmentStatus status={item.shipment_status} />
+                  </dd>
+                </div>
+                {findingAmounts(item).map(({ label, value, risk }) => (
+                  <div key={label} className="flex justify-between gap-3">
+                    <dt className="text-(--text-secondary)">{label}</dt>
+                    <dd
+                      className={`whitespace-nowrap text-right tabular-nums ${risk ? 'font-semibold text-(--status-risk-text)' : ''}`}
+                    >
+                      {value}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function ShipmentStatus({ status }: { status: string | null }) {
+  const label =
+    status && Object.hasOwn(SHIPMENT_STATUS, status) ? SHIPMENT_STATUS[status] : null;
+  const fallback = status && /^[A-Z][A-Z_]{0,39}$/.test(status) ? status : '—';
+  const text = label ?? fallback;
+  return (
+    <span
+      className={`block truncate ${label ? '' : 'text-(--text-muted)'}`}
+      title={text}
+    >
+      {text}
+    </span>
+  );
+}
+
+function findingAmounts(item: CodResultPage['items'][number]) {
+  return [
+    { label: TABLE_COLUMNS[4], value: formatAmount(item.carrier_cod_vnd) },
+    { label: TABLE_COLUMNS[5], value: formatAmount(item.expected_cod_vnd) },
+    { label: TABLE_COLUMNS[6], value: formatAmount(item.difference_vnd) },
+    { label: TABLE_COLUMNS[7], value: formatAmount(item.suspected_amount_vnd), risk: true },
+  ];
+}
 
 const FORBIDDEN_LINKS = [
   { href: '/reconciliation/carrier-statements', label: 'Về bảng kê hãng vận chuyển' },
@@ -182,13 +336,11 @@ function CodFindingsContent({
   }, [importId, onSessionInvalid, outcomeFilter, reloadList, token]);
 
   return (
-    <div className="space-y-6">
+    <div className="console-stack">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Link
-          href="/reconciliation/carrier-statements"
-          className="text-sm font-medium text-sky-700 underline hover:text-sky-900"
-        >
-          ← Quay lại bảng kê hãng vận chuyển
+        <Link href="/reconciliation/carrier-statements" className="btn-secondary">
+          <ArrowLeft aria-hidden="true" size={16} />
+          Quay lại bảng kê hãng vận chuyển
         </Link>
         {validId ? (
           <button
@@ -197,8 +349,9 @@ function CodFindingsContent({
             onClick={() => {
               void handleRunCheck();
             }}
-            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50"
+            className="btn-secondary"
           >
+            <ClipboardCheck aria-hidden="true" size={16} />
             {summary ? 'Xem lại tóm tắt kiểm tra' : 'Chạy / tải tóm tắt kiểm tra COD'}
           </button>
         ) : null}
@@ -206,70 +359,52 @@ function CodFindingsContent({
 
       <div
         role="note"
-        className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+        className="flex items-start gap-2 rounded-lg border border-(--status-warn-border) bg-(--status-warn-bg) p-3 text-sm text-(--status-warn-text)"
       >
-        Số tiền chênh lệch COD chỉ mang tính nghi ngờ (suspected), chưa phải số tiền đã xác minh hay
-        chấp nhận bồi hoàn.
+        <TriangleAlert aria-hidden="true" size={16} className="mt-0.5 shrink-0" />
+        <p>
+          Số tiền chênh lệch COD chỉ mang tính nghi ngờ, chưa phải số tiền đã xác minh hay chấp nhận
+          bồi hoàn.
+        </p>
       </div>
 
       {actionError ? (
-        <div
-          role="alert"
-          className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900"
-        >
-          <p className="font-medium">{actionError.message}</p>
-          {actionError.correlationId ? (
-            <div className="mt-1">
-              <CorrelationId value={actionError.correlationId} />
-            </div>
-          ) : null}
-        </div>
+        <SectionCard>
+          <EmptyState
+            kind="error"
+            variant="plain"
+            title="Không thể tải tóm tắt kiểm tra COD"
+            description={actionError.message}
+            details={actionError.correlationId}
+          />
+        </SectionCard>
       ) : null}
 
       {summary ? (
-        <section
-          aria-labelledby="cod-check-summary-heading"
-          className="space-y-3 rounded-xl border border-slate-200 bg-white p-5 shadow-xs"
-        >
+        <section aria-labelledby="cod-check-summary-heading" className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 id="cod-check-summary-heading" className="text-base font-semibold text-slate-900">
+            <h2 id="cod-check-summary-heading" className="console-card-title">
               Tóm tắt kiểm tra COD ({summary.check.line_count} dòng)
             </h2>
-            <span className="rounded-full border border-sky-200 bg-sky-50 px-2.5 py-0.5 text-xs font-medium text-sky-800">
-              {summary.created ? 'Mới chạy (201)' : 'Bản lưu bất biến (200)'}
-            </span>
+            <StatusBadge
+              tone={summary.created ? 'ok' : 'info'}
+              label={summary.created ? 'Vừa chạy kiểm tra' : 'Kết quả đã lưu'}
+            />
           </div>
-          <div className="grid gap-3 sm:grid-cols-5">
-            <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-center">
-              <p className="text-xs text-emerald-800">Khớp</p>
-              <p className="text-lg font-semibold text-emerald-900">
-                {summary.check.counts.MATCHED}
-              </p>
-            </div>
-            <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-center">
-              <p className="text-xs text-rose-800">Báo thiếu</p>
-              <p className="text-lg font-semibold text-rose-900">
-                {summary.check.counts.COD_SHORT}
-              </p>
-            </div>
-            <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-center">
-              <p className="text-xs text-amber-800">Báo thừa</p>
-              <p className="text-lg font-semibold text-amber-900">
-                {summary.check.counts.COD_OVER}
-              </p>
-            </div>
-            <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-center">
-              <p className="text-xs text-slate-600">Không vận đơn</p>
-              <p className="text-lg font-semibold text-slate-900">
-                {summary.check.counts.NO_SHIPMENT}
-              </p>
-            </div>
-            <div className="rounded-lg border border-sky-200 bg-sky-50 p-3 text-center">
-              <p className="text-xs text-sky-800">Chưa kiểm chứng</p>
-              <p className="text-lg font-semibold text-sky-900">
-                {summary.check.counts.UNVERIFIABLE}
-              </p>
-            </div>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
+            {(Object.keys(OUTCOMES) as CodFindingOutcome[]).map((key) => {
+              const outcome = OUTCOMES[key];
+              const value = summary.check.counts[key];
+              return (
+                <StatCard
+                  key={key}
+                  label={outcome.label}
+                  value={value}
+                  valueText={String(value)}
+                  tone={value === 0 ? 'neutral' : outcome.tone}
+                />
+              );
+            })}
           </div>
         </section>
       ) : null}
@@ -279,152 +414,126 @@ function CodFindingsContent({
       ) : null}
 
       {view.kind === 'not-run' ? (
-        <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-6 shadow-xs">
-          <h2 className="text-base font-semibold text-slate-900">
-            Bảng kê chưa được chạy kiểm tra COD
-          </h2>
-          <p className="text-sm text-slate-600">
-            Nhấn nút bên dưới để chạy kiểm tra COD một lần cho bản nhập STAGED này; kết quả được lưu
-            bất biến theo từng dòng bảng kê.
-          </p>
-          {view.correlationId ? <CorrelationId value={view.correlationId} /> : null}
-          <button
-            type="button"
-            disabled={runningCheck}
-            onClick={() => {
-              void handleRunCheck();
-            }}
-            className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
-          >
-            Chạy kiểm tra COD lần đầu
-          </button>
-        </section>
+        <SectionCard>
+          <EmptyState
+            variant="plain"
+            title="Bảng kê chưa được chạy kiểm tra COD"
+            description="Chạy kiểm tra lần đầu cho bảng kê đã chuẩn bị. Kết quả được lưu cố định theo từng dòng."
+            details={view.correlationId}
+            action={
+              <button
+                type="button"
+                disabled={runningCheck}
+                onClick={() => {
+                  void handleRunCheck();
+                }}
+                className="btn-primary"
+              >
+                <ClipboardCheck aria-hidden="true" size={16} />
+                Chạy kiểm tra COD lần đầu
+              </button>
+            }
+          />
+        </SectionCard>
       ) : null}
 
       {view.kind === 'forbidden' ? (
-        <ForbiddenPanel
-          message="Tài khoản không có đủ quyền hoặc có vận đơn trong bảng kê nằm ngoài phạm vi chi nhánh/kho được cấp."
-          correlationId={view.correlationId}
-          links={FORBIDDEN_LINKS}
-        />
+        <SectionCard testId="state-forbidden">
+          <EmptyState
+            kind="forbidden"
+            variant="plain"
+            title="Bạn chưa có quyền xem mục này"
+            description="Tài khoản không có đủ quyền hoặc có vận đơn trong bảng kê nằm ngoài phạm vi chi nhánh/kho được cấp."
+            details={view.correlationId}
+            action={
+              <div className="flex flex-wrap justify-center gap-2">
+                {FORBIDDEN_LINKS.map((link) => (
+                  <Link key={link.href} href={link.href} className="btn-secondary">
+                    {link.label}
+                  </Link>
+                ))}
+              </div>
+            }
+          />
+        </SectionCard>
       ) : null}
 
       {view.kind === 'error' ? (
-        <ErrorPanel
-          title="Không thể tải kết quả đối chiếu COD"
-          error={{ message: view.message, correlationId: view.correlationId }}
-          onRetry={() => reloadList(outcomeFilter, cursor)}
-        />
+        <SectionCard testId="state-error">
+          <EmptyState
+            kind="error"
+            variant="plain"
+            title="Không thể tải kết quả đối chiếu COD"
+            description={view.message}
+            details={view.correlationId}
+            action={
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => reloadList(outcomeFilter, cursor)}
+              >
+                <RefreshCw aria-hidden="true" size={16} />
+                Thử lại
+              </button>
+            }
+          />
+        </SectionCard>
       ) : null}
 
       {view.kind === 'ready' ? (
-        <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-          <div className="flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 pb-4">
-            <div>
-              <h2 className="text-base font-semibold text-slate-900">
-                Danh sách kết quả đối chiếu COD theo từng dòng ({view.page.items.length})
-              </h2>
-              <div className="mt-1">
-                <CorrelationId value={view.correlationId} />
-              </div>
-            </div>
-
-            <div>
-              <label
-                htmlFor="cod-outcome-filter"
-                className="block text-xs font-medium text-slate-600"
-              >
-                Lọc theo kết quả
-              </label>
-              <select
-                id="cod-outcome-filter"
-                value={outcomeFilter}
-                onChange={(e) => {
-                  const next = e.target.value as 'ALL' | CodFindingOutcome;
-                  reloadList(next, null);
-                }}
-                className="mt-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900"
-              >
-                <option value="ALL">Tất cả kết quả</option>
-                <option value="COD_SHORT">HVC báo thiếu COD</option>
-                <option value="COD_OVER">HVC báo thừa COD</option>
-                <option value="MATCHED">Khớp COD</option>
-                <option value="NO_SHIPMENT">Không thấy vận đơn</option>
-                <option value="UNVERIFIABLE">Chưa kiểm chứng được</option>
-              </select>
-            </div>
-          </div>
-
-          {view.page.items.length === 0 ? (
-            <p className="text-sm text-slate-600">Không có dòng nào phù hợp bộ lọc hiện tại.</p>
-          ) : (
-            <div
-              role="region"
-              aria-label="Bảng kết quả đối chiếu COD"
-              tabIndex={0}
-              className="overflow-x-auto rounded-lg border border-slate-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--border-focus)"
+        <SectionCard
+          title={`Danh sách kết quả đối chiếu COD theo từng dòng (${view.page.items.length})`}
+        >
+          <div className="space-y-4">
+            <CorrelationId disclosure value={view.correlationId} />
+            <FilterBar
+              label="Lọc đối chiếu COD"
+              idPrefix="cod-findings"
+              fields={[]}
+              onChange={() => {}}
+              onClear={() => reloadList('ALL', null)}
+              showClear={false}
             >
-              <table className="min-w-max w-full divide-y divide-slate-200 text-sm">
-                <thead className="bg-slate-50 text-left text-xs font-semibold text-slate-600">
-                  <tr>
-                    <th className="px-3 py-2">Dòng #</th>
-                    <th className="px-3 py-2">Mã vận đơn</th>
-                    <th className="px-3 py-2">Trạng thái vận đơn</th>
-                    <th className="px-3 py-2">Kết quả</th>
-                    <th className="px-3 py-2">COD HVC báo</th>
-                    <th className="px-3 py-2">COD dự kiến</th>
-                    <th className="px-3 py-2">Chênh lệch</th>
-                    <th className="px-3 py-2">Nghi ngờ</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200 bg-white">
-                  {view.page.items.map((item) => (
-                    <tr key={`${item.row_number}-${item.waybill}`}>
-                      <td className="px-3 py-2 font-mono text-xs text-slate-900">
-                        #{item.row_number}
-                      </td>
-                      <td className="px-3 py-2 font-medium text-slate-900">{item.waybill}</td>
-                      <td className="px-3 py-2 font-mono text-xs text-slate-700">
-                        {item.shipment_status ?? '—'}
-                      </td>
-                      <td className="px-3 py-2">
-                        <span
-                          className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${OUTCOME_BADGE[item.outcome].className}`}
-                        >
-                          {OUTCOME_BADGE[item.outcome].label}
-                        </span>
-                      </td>
-                      <td className="px-3 py-2">{formatVnd(item.carrier_cod_vnd)}</td>
-                      <td className="px-3 py-2">
-                        {item.expected_cod_vnd !== null ? formatVnd(item.expected_cod_vnd) : '—'}
-                      </td>
-                      <td className="px-3 py-2 font-semibold text-slate-900">
-                        {item.difference_vnd !== null ? formatVnd(item.difference_vnd) : '—'}
-                      </td>
-                      <td className="px-3 py-2 font-semibold text-rose-800">
-                        {item.suspected_amount_vnd !== null
-                          ? formatVnd(item.suspected_amount_vnd)
-                          : '—'}
-                      </td>
-                    </tr>
+              <div className="filter-bar-field">
+                <label htmlFor="cod-outcome-filter">Lọc theo kết quả</label>
+                <select
+                  id="cod-outcome-filter"
+                  value={outcomeFilter}
+                  onChange={(event) => {
+                    reloadList(event.target.value as 'ALL' | CodFindingOutcome, null);
+                  }}
+                  className="modern-input h-10 w-full rounded-md px-3"
+                >
+                  <option value="ALL">Tất cả kết quả</option>
+                  {OUTCOME_OPTIONS.map((outcome) => (
+                    <option key={outcome} value={outcome}>
+                      {OUTCOMES[outcome].label}
+                    </option>
                   ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+                </select>
+              </div>
+            </FilterBar>
+            {view.page.items.length === 0 ? (
+              <EmptyState
+                variant="plain"
+                kind={outcomeFilter === 'ALL' ? 'first-use' : 'filtered'}
+                title="Không có dòng nào phù hợp bộ lọc hiện tại."
+              />
+            ) : (
+              <FindingRows items={view.page.items} />
+            )}
 
-          {view.page.next_cursor ? (
-            <div className="pt-2">
+            {view.page.next_cursor ? (
               <button
                 type="button"
                 onClick={() => reloadList(outcomeFilter, view.page.next_cursor)}
-                className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50"
+                className="btn-secondary"
               >
                 Tải trang tiếp theo
               </button>
-            </div>
-          ) : null}
-        </section>
+            ) : null}
+          </div>
+        </SectionCard>
       ) : null}
     </div>
   );
@@ -434,7 +543,9 @@ export function CodFindingsPanel({ importId }: { importId: string }) {
   return (
     <SessionScreen
       title="Đối chiếu chênh lệch COD trên bảng kê"
-      intro="Chạy đối chiếu COD cho bảng kê STAGED và rà soát từng dòng theo trạng thái khớp, thiếu, thừa hoặc chưa kiểm chứng."
+      intro="Chạy đối chiếu COD cho bảng kê đã chuẩn bị và rà soát từng dòng theo kết quả."
+      headerIcon={ClipboardCheck}
+      discloseReference
     >
       {(token, onSessionInvalid) => (
         <CodFindingsContent importId={importId} token={token} onSessionInvalid={onSessionInvalid} />
