@@ -177,3 +177,6 @@ From `apps/api`: `pnpm exec tsx --tsconfig tsconfig.json --test src/rate-version
 ## Form error verification
 
 When the effective rate lookup rejects the form before sending, the first rejected field (carrier account, service code, business date or RFC 3339 instant) now carries `aria-invalid="true"` and `aria-describedby` pointing at the error, which keeps `role="alert"`, and keyboard focus moves to that field. Editing the field clears the mark. A new interactions test submits an empty account and asserts the mark, the description link, the focus and the cleared mark after typing; typecheck, targeted lint and format passed locally.
+### Effective rate lookup design follow-up
+- Use the shared header, filter form, coverage badge, cards and recovery states.
+- Preserve exact requests, validation focus and date conversion; disclose technical references on demand.
