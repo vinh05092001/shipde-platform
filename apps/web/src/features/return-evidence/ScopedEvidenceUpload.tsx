@@ -94,6 +94,7 @@ export function ScopedEvidenceUpload({
   onAmbiguousRejection,
   initialError,
   onUploaded,
+  inputId,
 }: {
   owner: SessionOwner;
   entityId: string;
@@ -104,6 +105,7 @@ export function ScopedEvidenceUpload({
   onAmbiguousRejection?: (error: EvidenceError) => void;
   initialError?: EvidenceError;
   onUploaded: () => void;
+  inputId?: string;
 }) {
   const sizeHintId = useId();
   const isStatement = entityType === 'STATEMENT';
@@ -201,7 +203,9 @@ export function ScopedEvidenceUpload({
   return (
     <form
       onSubmit={(event) => void submit(event)}
-      className="space-y-3 border-t border-(--border-subtle) pt-3"
+      className={
+        isStatement ? 'space-y-3 text-sm' : 'space-y-3 border-t border-(--border-subtle) pt-3'
+      }
     >
       <div className="flex flex-wrap items-end gap-3">
         <label className="w-full min-w-0 space-y-1 sm:w-auto sm:flex-1">
@@ -218,6 +222,7 @@ export function ScopedEvidenceUpload({
               {file?.name ?? 'Chưa chọn tệp'}
             </span>
             <input
+              id={inputId}
               ref={input}
               type="file"
               className="absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-default"
@@ -251,7 +256,7 @@ export function ScopedEvidenceUpload({
               {isStatement ? 'Tệp' : 'Ảnh'} trước đó có thể đã được lưu. Hãy kiểm tra danh sách tệp.
             </p>
           )}
-          <CorrelationId value={error.correlationId} />
+          <CorrelationId disclosure={isStatement} value={error.correlationId} />
         </div>
       )}
       {saved && (
