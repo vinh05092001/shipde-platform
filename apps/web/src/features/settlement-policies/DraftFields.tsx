@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useId, useState } from 'react';
+import { CorrelationId } from '@/components/notifications/StatePanels';
 import { isDate } from '@/features/claim-policies/claim-policies-api';
 import {
   CarrierAccountField,
@@ -94,24 +95,74 @@ export function DraftFields({
     setHoliday('');
   };
 
+  const accountId = id('carrier_account_id');
+  const accountNote = `${accountId}-accounts-note`;
+  const accountState = namesState(names, namesFailure);
+  const accountValue = values.carrier_account_id;
+  const visibleAccountState =
+    accountState.kind === 'ok' &&
+    accountValue &&
+    !accountState.options.some(({ id }) => id === accountValue)
+      ? {
+          ...accountState,
+          options: [
+            ...accountState.options,
+            { id: accountValue, label: `Tài khoản chưa có tên · …${accountValue.slice(-6)}` },
+          ],
+        }
+      : accountState;
+  const accountDescription = problems.carrier_account_id ? `${accountId}-error` : undefined;
+
   return (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
       <div className="space-y-1 sm:col-span-2">
         <label htmlFor={id('carrier_account_id')}>Tài khoản hãng</label>
-        <CarrierAccountField
-          state={namesState(names, namesFailure)}
-          id={id('carrier_account_id')}
-          className={INPUT}
-          value={values.carrier_account_id}
-          onChange={(value) =>
-            setValues((previous) => ({ ...previous, carrier_account_id: value }))
-          }
-          disabled={disabled}
-          invalid={Boolean(problems.carrier_account_id)}
-          describedBy={
-            problems.carrier_account_id ? `${id('carrier_account_id')}-error` : undefined
-          }
-        />
+        {namesFailure && names === null ? (
+          <>
+            <div
+              id={accountNote}
+              role="alert"
+              data-testid={
+                namesFailure.forbidden ? 'account-picker-forbidden' : 'account-picker-failed'
+              }
+              className="space-y-1 text-xs text-(--text-secondary)"
+            >
+              <p>
+                {namesFailure.forbidden
+                  ? 'Bạn không có quyền xem danh sách tài khoản hãng.'
+                  : 'Không tải được danh sách tài khoản hãng.'}{' '}
+                Nhập mã tài khoản hãng bên dưới.
+              </p>
+              <CorrelationId disclosure value={namesFailure.correlationId} />
+            </div>
+            <input
+              id={accountId}
+              className={`${INPUT} font-mono`}
+              placeholder="Mã tài khoản hãng"
+              autoComplete="off"
+              spellCheck={false}
+              disabled={disabled}
+              value={accountValue}
+              aria-invalid={problems.carrier_account_id ? true : undefined}
+              aria-describedby={[accountDescription, accountNote].filter(Boolean).join(' ')}
+              onChange={text('carrier_account_id').onChange}
+            />
+          </>
+        ) : (
+          <CarrierAccountField
+            state={visibleAccountState}
+            id={accountId}
+            className={INPUT}
+            placeholder="Mã tài khoản hãng"
+            value={accountValue}
+            onChange={(value) =>
+              setValues((previous) => ({ ...previous, carrier_account_id: value }))
+            }
+            disabled={disabled}
+            invalid={Boolean(problems.carrier_account_id)}
+            describedBy={accountDescription}
+          />
+        )}
         {error('carrier_account_id')}
       </div>
       <div className="space-y-1">

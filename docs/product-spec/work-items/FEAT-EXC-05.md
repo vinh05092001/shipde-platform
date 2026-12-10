@@ -173,3 +173,7 @@ git diff --check
 ## Residual limitations
 
 Metrics stay zero in production until FEAT-EXC-01…04 create and resolve cases. Time to outcome uses `updated_at` (D1). Time to acknowledge and the avoided return fee are not measured (A2). The HTTP + PostgreSQL suites (including the backfill row) were not executed locally. Shop roles copied from the earlier Finance template keep 403 on these reads until their owner adds the view (D8).
+
+### Follow-up — Visual alignment of the exception outcomes report
+- Use shared period, KPI, report and state patterns without changing scope, presets or report requests.
+- Keep the responsive breakdown keyboard accessible and support references collapsed; verify at 390 px and desktop.

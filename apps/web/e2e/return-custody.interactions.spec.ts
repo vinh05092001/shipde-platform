@@ -100,17 +100,27 @@ test('shows sealed custody chain, records handover with Idempotency-Key and pass
   );
 
   await expect(page.getByTestId('custody-seal-badge')).toContainText('Chuỗi niêm phong nguyên vẹn');
-  await expect(page.getByTestId('custody-current-holder')).toHaveText(USER_A);
+  const holder = page.getByTestId('custody-current-holder');
+  const holderDetails = holder.getByText('Chi tiết kỹ thuật', { exact: true });
+  await expect(holder.getByText(USER_A, { exact: true })).toBeHidden();
+  await holderDetails.click();
+  await expect(holder.getByText(USER_A, { exact: true })).toBeVisible();
+  await holderDetails.click();
 
   const submit = page.getByRole('button', { name: 'Ghi nhận bàn giao' });
   await expect(submit).toBeDisabled();
 
-  const recipient = page.getByLabel('Mã nhân sự nhận bàn giao (UUID)');
+  const recipient = page.getByLabel('Mã nhân sự nhận bàn giao', { exact: true });
   await recipient.fill(USER_B);
   await expect(submit).toBeEnabled();
   await submit.click();
 
-  await expect(page.getByTestId('custody-current-holder')).toHaveText(USER_B);
+  await expect(holder).toContainText(USER_B);
+  await expect(holder.getByText(USER_B, { exact: true })).toBeHidden();
+  await holderDetails.click();
+  await expect(holder.getByText(USER_B, { exact: true })).toBeVisible();
+  await expect(holder.getByText(USER_A, { exact: true })).toHaveCount(0);
+  await holderDetails.click();
   expect(handoverCalls.length).toBe(1);
   expect(handoverCalls[0].body).toEqual({ to_user_id: USER_B });
   expect(handoverCalls[0].key?.length).toBeGreaterThanOrEqual(16);
@@ -121,6 +131,10 @@ test('shows sealed custody chain, records handover with Idempotency-Key and pass
   await page.keyboard.press('Tab');
   await expect(history).toBeFocused();
   await expect(history).toHaveAttribute('tabindex', '0');
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(history.getByRole('row').nth(1)).toHaveClass(/(^| )grid( |$)/);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 });
 
@@ -145,7 +159,7 @@ test('handles 409 CUSTODY_SAME_HOLDER without leaking server text', async ({ pag
     options
   );
 
-  await page.getByLabel('Mã nhân sự nhận bàn giao (UUID)').fill(USER_A);
+  await page.getByLabel('Mã nhân sự nhận bàn giao', { exact: true }).fill(USER_A);
   await page.getByRole('button', { name: 'Ghi nhận bàn giao' }).click();
 
   const warn = page.getByTestId('handover-feedback-warn');
@@ -157,7 +171,11 @@ test('404 shows not-found panel and 401 ends session cleanly', async ({ page }) 
   allow(page, 404);
   await serve(page, () => failure(404, 'RESOURCE_NOT_FOUND'), options);
   await expect(page.getByTestId('state-not-found')).toBeVisible();
-  await expect(page.getByText('corr-404')).toBeVisible();
+  const missing = page.getByTestId('state-not-found');
+  const reference = missing.getByText('corr-404', { exact: true });
+  await expect(reference).toBeHidden();
+  await missing.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(reference).toBeVisible();
 });
 
 test('403 shows forbidden panel and hides custody history', async ({ page }) => {
@@ -171,5 +189,9 @@ test('401 ends session and displays sign-in recovery', async ({ page }) => {
   allow(page, 401);
   await serve(page, () => failure(401, 'UNAUTHORIZED'), options);
   await expect(page.getByTestId('signed-out')).toBeVisible();
-  await expect(page.getByText('corr-401')).toBeVisible();
+  const signedOut = page.getByTestId('signed-out');
+  const reference = signedOut.getByText('corr-401', { exact: true });
+  await expect(reference).toBeHidden();
+  await signedOut.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(reference).toBeVisible();
 });

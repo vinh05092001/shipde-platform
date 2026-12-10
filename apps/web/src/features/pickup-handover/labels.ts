@@ -32,7 +32,7 @@ export const FAILURE_TEXT: Record<HandoverFailure, [string, string]> = {
   expired: ['Phiên đăng nhập đã hết hạn', 'Hãy đăng nhập lại. Không có gì được ghi nhận.'],
   forbidden: [
     'Bạn không có quyền bàn giao yêu cầu lấy hàng này (403)',
-    'Cần quyền in/bàn giao vận đơn (shipment:print_handover) trên kho và tài khoản hãng của yêu cầu. Liên hệ chủ cửa hàng để được cấp quyền.',
+    'Cần quyền in và bàn giao vận đơn tại kho và tài khoản hãng của yêu cầu. Liên hệ chủ cửa hàng để được cấp quyền.',
   ],
   not_found: [
     'Không tìm thấy yêu cầu lấy hàng',

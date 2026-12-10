@@ -81,12 +81,22 @@ test('loads ACCEPTED_UNPAID case, records bank-proven recovery installment into 
   );
 
   await expect(page.getByText('Chưa có đợt thu hồi nào được ghi nhận.')).toBeVisible();
-  await page.getByLabel('Mã dòng sao kê ngân hàng (bank_line_id UUID)').fill(LINE_ID);
-  await page.getByLabel('Số tiền thu hồi (VND nguyên dương)').fill('300000');
+  await page.getByLabel('Mã dòng sao kê ngân hàng').fill(LINE_ID);
+  await page.getByLabel('Số tiền thu hồi (đồng)').fill('300000');
   await page.getByRole('button', { name: 'Ghi nhận đợt thu hồi' }).click();
 
-  await expect(page.getByRole('status')).toContainText('Trạng thái hồ sơ: RECOVERED_FULL');
-  await expect(page.getByText(LINE_ID)).toBeVisible();
+  await expect(page.getByRole('status')).toContainText('Trạng thái hồ sơ: Đã thu hồi toàn bộ');
+  await expect(page.getByRole('status')).not.toContainText('RECOVERED_FULL');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
+  const table = page.getByRole('table', { name: 'Các đợt thu hồi' });
+  const row = table.getByRole('row', { name: /Đợt 1/ });
+  await expect(row.getByRole('cell', { name: '300.000 đ' })).toBeVisible();
+  const lineReference = row.getByText(LINE_ID, { exact: true });
+  await expect(lineReference).toBeHidden();
+  await row.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(lineReference).toBeVisible();
+  await row.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(lineReference).toBeHidden();
 
   const axe = await new AxeBuilder({ page }).analyze();
   expect(axe.violations).toEqual([]);
@@ -96,7 +106,12 @@ test('shows safe 403 panel without echoing raw server text', async ({ page }) =>
   allow(page, 403);
   await serve(page, () => failure(403, 'FORBIDDEN'), { match: API_MATCH });
 
-  await expect(page.getByText(/reconciliation:run_review_audit/i)).toBeVisible();
+  const forbidden = page.getByTestId('state-forbidden');
+  await expect(
+    forbidden.getByRole('heading', { name: 'Bạn không có quyền xem các đợt thu hồi' })
+  ).toBeVisible();
+  await expect(page.getByText(/reconciliation:run_review_audit/i)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Ghi nhận đợt thu hồi' })).toHaveCount(0);
   await expect(page.getByText(SECRET)).toHaveCount(0);
 });
 
@@ -148,6 +163,32 @@ function recoverySnapshot(
   };
 }
 
+test('390px renders stacked recovery cards and keeps technical references collapsed', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const seen = await serve(
+    page,
+    () => ({
+      status: 200,
+      json: recoverySnapshot({ amountVnd: 150000 }),
+    }),
+    { match: API_MATCH }
+  );
+  const history = page.getByRole('list', { name: 'Lịch sử các đợt thu hồi' });
+  const card = history.getByRole('listitem');
+  await expect(card.getByRole('heading', { name: 'Đợt 1' })).toBeVisible();
+  await expect(card.getByText('150.000 đ', { exact: true })).toBeVisible();
+  await expect(card.getByText('Ngày tiền về', { exact: true })).toBeVisible();
+  await expect(card.getByText('Thời điểm ghi nhận', { exact: true })).toBeVisible();
+  await expect(page.getByRole('table', { name: 'Các đợt thu hồi' })).toHaveCount(0);
+  const rawReference = card.getByText(LINE_ID, { exact: true });
+  await expect(rawReference).toBeHidden();
+  await card.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(rawReference).toBeVisible();
+  expect(seen).toHaveLength(1);
+});
+
 test('does not render a valid snapshot for a different finding', async ({ page }) => {
   await serve(
     page,
@@ -182,13 +223,20 @@ test('a POST snapshot without the exact amount must be settled by scoped GET', a
     { match: API_MATCH }
   );
 
-  await page.getByLabel('Mã dòng sao kê ngân hàng (bank_line_id UUID)').fill(LINE_ID);
-  await page.getByLabel('Số tiền thu hồi (VND nguyên dương)').fill('150000');
+  await page.getByLabel('Mã dòng sao kê ngân hàng').fill(LINE_ID);
+  await page.getByLabel('Số tiền thu hồi (đồng)').fill('150000');
   await page.getByRole('button', { name: 'Ghi nhận đợt thu hồi' }).click();
 
   await expect(page.getByRole('status')).toContainText('Đã kiểm tra và thấy đợt thu hồi');
   expect(methods).toEqual(['GET', 'POST', 'GET']);
-  await expect(page.getByRole('row').filter({ hasText: LINE_ID })).toContainText(/150.000/);
+  const row = page
+    .getByRole('table', { name: 'Các đợt thu hồi' })
+    .getByRole('row', { name: /Đợt 1/ });
+  await expect(row.getByRole('cell', { name: '150.000 đ' })).toBeVisible();
+  const lineReference = row.getByText(LINE_ID, { exact: true });
+  await expect(lineReference).toBeHidden();
+  await row.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(lineReference).toBeVisible();
 });
 
 test('keeps retry locked until rechecking the original case has succeeded', async ({ page }) => {
@@ -211,9 +259,9 @@ test('keeps retry locked until rechecking the original case has succeeded', asyn
     { match: API_MATCH }
   );
 
-  const amount = page.getByLabel('Số tiền thu hồi (VND nguyên dương)');
+  const amount = page.getByLabel('Số tiền thu hồi (đồng)');
   const submit = page.getByRole('button', { name: 'Ghi nhận đợt thu hồi' });
-  await page.getByLabel('Mã dòng sao kê ngân hàng (bank_line_id UUID)').fill(LINE_ID);
+  await page.getByLabel('Mã dòng sao kê ngân hàng').fill(LINE_ID);
   await amount.fill('150000');
   await submit.click();
 

@@ -99,31 +99,51 @@ for (const viewport of viewports) {
       pending.resolve();
     }
     await expect(page.getByText('Cửa hàng A', { exact: true })).toBeVisible();
+    await expect(page.getByRole('main')).toHaveCSS(
+      'padding-left',
+      viewport.width === 390 ? '16px' : '24px'
+    );
+    const tiles = page.getByRole('group');
     await expect(
-      page
-        .locator('dl > div')
-        .filter({ has: page.getByText('Cửa hàng đã đăng ký', { exact: true }) })
-        .locator('dd')
-        .first()
+      tiles.filter({ hasText: 'Cửa hàng đã đăng ký' }).getByTestId('overview-shops')
     ).toHaveText('2');
-    await expect(
-      page
-        .locator('dl > div')
-        .filter({ has: page.getByText('Tài khoản', { exact: true }) })
-        .locator('dd')
-        .first()
-    ).toHaveText('5');
-    await expect(page.getByText('Chưa có nguồn hạch toán')).toBeVisible();
+    await expect(tiles.filter({ hasText: 'Tài khoản' }).getByTestId('overview-users')).toHaveText(
+      '5'
+    );
+    await expect(page.getByText('Hoạt động · 2')).toBeVisible();
+    await expect(page.getByText('Quản trị nền tảng · 1')).toBeVisible();
+    await expect(page.getByRole('img', { name: /đăng ký theo kỳ/i })).toBeVisible();
+    const shopName = page.getByRole('rowheader', { name: 'Cửa hàng A' });
+    const shopRole = page.getByRole('cell', { name: 'Chủ cửa hàng · 4' });
+    const nameBox = (await shopName.boundingBox())!;
+    const roleBox = (await shopRole.boundingBox())!;
+    if (viewport.width === 390) {
+      expect(roleBox.y).toBeGreaterThanOrEqual(nameBox.y + nameBox.height);
+    } else {
+      expect(roleBox.x).toBeGreaterThanOrEqual(nameBox.x + nameBox.width);
+    }
+    const revenue = tiles.filter({ hasText: 'Doanh thu' });
+    await expect(revenue.getByText('—', { exact: true })).toBeVisible();
+    await expect(revenue.getByText('Chưa có nguồn hạch toán')).toBeVisible();
     await expect(page.getByText('0 ₫')).toHaveCount(0);
-    await page.getByText('Chi tiết đăng ký theo kỳ').click();
+    await page.getByRole('button', { name: 'Chi tiết đăng ký theo kỳ' }).click();
     await expect(page.getByRole('columnheader', { name: 'Ngày đầu kỳ' })).toBeVisible();
+    const periodRow = page
+      .getByRole('table', { name: 'Chi tiết đăng ký theo kỳ' })
+      .getByRole('row')
+      .last();
+    if (viewport.width === 390) {
+      const date = (await periodRow.getByRole('rowheader').boundingBox())!;
+      const count = (await periodRow.getByRole('cell').boundingBox())!;
+      expect(count.y).toBeGreaterThanOrEqual(date.y + date.height);
+    }
     await captureAndAudit(page, info, `admin-overview-${size}`, viewport.width);
     await page.getByRole('button', { name: 'Trang tiếp' }).click();
     await expect(page.getByText('Cửa hàng B', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Về trang đầu' }).click();
     await expect(page.getByText('Cửa hàng A', { exact: true })).toBeVisible();
-    await page.getByLabel('Nhóm theo').selectOption('month');
-    await page.getByLabel('Kỳ đăng ký').selectOption('7');
+    await page.getByRole('combobox', { name: 'Nhóm theo' }).selectOption('month');
+    await page.getByRole('combobox', { name: 'Kỳ đăng ký' }).selectOption('7');
     await expect.poll(() => seen.at(-1)?.get('group')).toBe('month');
     await expect
       .poll(() => {

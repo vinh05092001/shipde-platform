@@ -11,7 +11,10 @@ const RUN_ID = '22222222-2222-4222-8222-222222222222';
 describe('tracking-reconciliation-api', () => {
   it('validates merchant_id UUID format before firing body-free reconciliation POST', () => {
     assert.equal(validateMerchantIdInput(MERCHANT_ID), null);
-    assert.notEqual(validateMerchantIdInput('not-a-uuid'), null);
+    assert.equal(
+      validateMerchantIdInput('not-a-uuid'),
+      'Mã cửa hàng không hợp lệ. Hãy sao chép đúng mã từ danh sách cửa hàng.'
+    );
   });
 
   it('decodes TrackingReconciliationResult strictly and rejects unknown outcome keys or negative counts', () => {

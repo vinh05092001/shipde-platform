@@ -177,3 +177,8 @@ git diff --check
 ## Residual limitations
 
 Nothing is sent to a carrier until A3 (D10): a CARRIER_COMMAND request waits in PENDING_DISPATCH. A2 trusts the operator's ticks: the checklist records that the carrier was asked, it does not prove the carrier will reattempt. No case exists in production until FEAT-EXC-01 creates them. The strict body reader and canonical filter follow the FEAT-EXC-03 pattern; once both are merged they can share one exceptions transport. The HTTP + PostgreSQL suite was not executed locally.
+
+## Redelivery screen visual follow-up (2026-12-10)
+- Use the console icon header, white request and result sections, semantic status pills and a checklist progress tile.
+- Keep the case and support references under technical details; display the carrier command and case states in Vietnamese without changing their API values.
+- Preserve the permission gates, confirmation, version sync, retry and checklist behavior; cover pending dispatch and reference disclosure at 390 px.

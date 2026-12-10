@@ -1,7 +1,9 @@
 'use client';
 
 import React, { useCallback } from 'react';
+import { ClipboardList } from 'lucide-react';
 import { SignInPanel } from '@/components/notifications/StatePanels';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { useAuth } from '@/context/AuthContext';
 import { storedSessionToken } from '@/features/branch-activity/api';
 import { MissingStatementsPanel } from './MissingStatementsPanel';
@@ -16,20 +18,18 @@ export function MissingStatementsPage() {
   }, [token, logout]);
   if (isHydrating) return null;
   return (
-    <div className="mx-auto max-w-7xl space-y-4">
-      <header>
-        <h1 className="text-2xl font-bold">Vận đơn đã giao chưa có trên bảng kê</h1>
-        <p className="mt-1 text-sm text-[var(--text-secondary)]">
-          Vận đơn đã giao mà hãng chưa báo trên bảng kê đã khớp, chia theo sáu trạng thái. Chỉ trạng
-          thái quá hạn là cảnh báo; các trạng thái khác là tiền chưa tới hạn chuyển.
-        </p>
-      </header>
+    <main className="console-page console-stack px-4! md:px-6!">
+      <PageHeader
+        icon={ClipboardList}
+        title="Vận đơn đã giao chưa có trên bảng kê"
+        description="Theo dõi hạn chuyển COD của các vận đơn hãng chưa báo trên bảng kê đã khớp."
+      />
       {token ? (
         // Remounted per session, so no row of one session is shown in another.
         <MissingStatementsPanel key={token} token={token} onExpired={onExpired} />
       ) : (
         <SignInPanel />
       )}
-    </div>
+    </main>
   );
 }

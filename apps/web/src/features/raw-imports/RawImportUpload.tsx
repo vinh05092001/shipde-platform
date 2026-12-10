@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import type { RawSourceType } from '@shipde/contracts';
 import { CorrelationId } from '@/components/notifications/StatePanels';
+import { SectionCard } from '@/components/ui/SectionCard';
 import { clientRequestId } from '@/features/claim-policies/claim-policies-api';
 import {
   RawImportApiError,
@@ -60,79 +61,78 @@ export function RawImportUpload({
   };
 
   return (
-    <section aria-labelledby="raw-upload-title" className="modern-card space-y-4 p-6">
-      <h2 id="raw-upload-title" className="font-semibold">
-        Tải lên tệp gốc
-      </h2>
-      <p className="text-sm text-(--text-secondary)">
-        Ship Dễ giữ nguyên từng byte của tệp kèm mã SHA-256; tệp đã lưu không thể bị sửa hay thay.
-      </p>
-      <form
-        className="flex flex-wrap items-end gap-3"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (file && !sending) send({ source, file });
-        }}
-      >
-        <label className="flex flex-col gap-1 text-sm font-semibold">
-          Loại nguồn
-          <select
-            className="modern-input"
-            value={source}
-            disabled={sending}
-            onChange={(event) => setSource(event.target.value as RawSourceType)}
-          >
-            {SOURCE_TYPES.map((type) => (
-              <option key={type} value={type}>
-                {SOURCE_LABEL[type]}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="flex flex-col gap-1 text-sm font-semibold">
-          Tệp (.csv hoặc .xlsx)
-          <input
-            type="file"
-            accept=".csv,.xlsx"
-            className="modern-input"
-            disabled={sending}
-            onChange={(event) => setFile(event.target.files?.[0] ?? null)}
-          />
-        </label>
-        <button type="submit" className="btn-primary" disabled={!file || sending}>
-          {sending ? 'Đang tải lên…' : 'Tải lên'}
-        </button>
-      </form>
-      {status.kind === 'sending' && (
-        <p role="status" className="text-sm">
-          Đang gửi {status.command.file.name}…
-        </p>
-      )}
-      {status.kind === 'done' && <UploadResult outcome={status.outcome} />}
-      {status.kind === 'failed' && !status.error.kind.endsWith('session') && (
-        <div role="alert" data-testid="upload-failed" className="space-y-2 text-sm">
-          <p className="font-semibold">
-            {status.error.kind === 'validation' ? 'Tệp chưa được nhận' : status.error.message}
-          </p>
-          {status.error.kind === 'validation' && (
-            <ul className="list-disc pl-5">
-              {(status.error.fieldMessages.length
-                ? status.error.fieldMessages
-                : ['Tệp không hợp lệ. Chưa có gì được lưu.']
-              ).map((message) => (
-                <li key={message}>{message}</li>
+    <SectionCard
+      title="Tải lên tệp gốc"
+      description="Ship Dễ giữ nguyên từng byte của tệp kèm mã SHA-256; tệp đã lưu không thể bị sửa hay thay."
+    >
+      <div className="space-y-4">
+        <form
+          className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (file && !sending) send({ source, file });
+          }}
+        >
+          <label className="flex flex-col gap-1 text-sm font-semibold">
+            Loại nguồn
+            <select
+              className="modern-input"
+              value={source}
+              disabled={sending}
+              onChange={(event) => setSource(event.target.value as RawSourceType)}
+            >
+              {SOURCE_TYPES.map((type) => (
+                <option key={type} value={type}>
+                  {SOURCE_LABEL[type]}
+                </option>
               ))}
-            </ul>
-          )}
-          <CorrelationId value={status.error.correlationId} />
-          {status.error.kind === 'unavailable' && (
-            <button type="button" className="btn-secondary" onClick={() => send(status.command)}>
-              Thử lại với cùng tệp
-            </button>
-          )}
-        </div>
-      )}
-    </section>
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 text-sm font-semibold">
+            Tệp (.csv hoặc .xlsx)
+            <input
+              type="file"
+              accept=".csv,.xlsx"
+              className="modern-input"
+              disabled={sending}
+              onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+            />
+          </label>
+          <button type="submit" className="btn-primary" disabled={!file || sending}>
+            {sending ? 'Đang tải lên…' : 'Tải lên'}
+          </button>
+        </form>
+        {status.kind === 'sending' && (
+          <p role="status" className="text-sm">
+            Đang gửi {status.command.file.name}…
+          </p>
+        )}
+        {status.kind === 'done' && <UploadResult outcome={status.outcome} />}
+        {status.kind === 'failed' && !status.error.kind.endsWith('session') && (
+          <div role="alert" data-testid="upload-failed" className="space-y-2 text-sm">
+            <p className="font-semibold">
+              {status.error.kind === 'validation' ? 'Tệp chưa được nhận' : status.error.message}
+            </p>
+            {status.error.kind === 'validation' && (
+              <ul className="list-disc pl-5">
+                {(status.error.fieldMessages.length
+                  ? status.error.fieldMessages
+                  : ['Tệp không hợp lệ. Chưa có gì được lưu.']
+                ).map((message) => (
+                  <li key={message}>{message}</li>
+                ))}
+              </ul>
+            )}
+            <CorrelationId disclosure value={status.error.correlationId} />
+            {status.error.kind === 'unavailable' && (
+              <button type="button" className="btn-secondary" onClick={() => send(status.command)}>
+                Thử lại với cùng tệp
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    </SectionCard>
   );
 }
 

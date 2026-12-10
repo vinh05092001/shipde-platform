@@ -179,3 +179,8 @@ git diff --check
 ## Residual limitations
 
 A2 wires the selection route, but the capture seam has no real adapter until CAR-04, so in production every selection answers 503 CARRIER_UNAVAILABLE and nothing is recorded. The selection's route and parcel come from the body (an order stores address names, not administrative codes); the carrier prices that route, and the snapshot keeps the exact request sent, so a mismatch with the order's address is visible in evidence but not refused. The service trusts the adapter to derive the option from the response body it hands over; it cannot check that link for an opaque provider format. Credential detection is by key name and Bearer/Basic values; a secret under an innocent key name is not detected, so adapter redaction (CAR-04) remains required. No purge job exists yet; deleting a shop with snapshots needs the purge flag.
+
+## Quote snapshot visual follow-up (2026-12-10)
+- Present the immutable quote with the console header, localized integrity pill, summary tiles and separate evidence sections.
+- Keep both digests visible; put available raw bodies, normalized evidence and internal references behind disclosures without changing the API or privacy gating.
+- Preserve session and retry behavior; cover verified and mismatched evidence, masked bodies and disclosure in the existing interaction spec.

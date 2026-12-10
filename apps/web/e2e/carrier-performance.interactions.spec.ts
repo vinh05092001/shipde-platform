@@ -68,6 +68,7 @@ test('AC-DASH-02-06: default load renders carrier comparison table, null rates a
   await expect(page.getByTestId('carrier-success-rate-VIETTEL_POST')).toContainText('—');
   await expect(page.getByTestId('carrier-success-rate-VIETTEL_POST')).not.toContainText('0,00%');
   await expect(page.getByTestId('carrier-return-rate-VIETTEL_POST')).toContainText('—');
+  await expect(page.getByRole('group').filter({ hasText: 'Số hãng trong kỳ' })).toContainText('3');
 
   const axe = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
@@ -240,6 +241,10 @@ test('AC-DASH-02-10: 403 renders dedicated ForbiddenPanel with correlation_id', 
   const forbidden = page.getByTestId('state-forbidden');
   await expect(forbidden).toBeVisible();
   await expect(forbidden).toContainText('corr-403');
+  await expect(forbidden.getByText('corr-403', { exact: true })).toBeHidden();
+  await forbidden.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(forbidden.getByText('corr-403', { exact: true })).toBeVisible();
+  await expect(forbidden.getByText('shipment:track_exceptions', { exact: true })).toBeVisible();
   await expect(page.getByTestId('carrier-performance-table')).toHaveCount(0);
 });
 

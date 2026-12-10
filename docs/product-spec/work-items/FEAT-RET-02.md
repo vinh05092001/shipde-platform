@@ -41,6 +41,14 @@ The dashboard now opens SCR-RET-01 through **Mở bàn quét nhập hàng hoàn*
 
 The register still tracks the broader feature lifecycle. The receipt producer from #1061 and the COM06 B7 evidence panel remain part of the verified base.
 
+### 2026-12-10 — Returns desk and scan layout
+
+- Operator-approved follow-up, Codex on `pool/1210-design-ops2`, base `7191d535760f896d051b27e23d04c60b020da5a4`. The returns desk opens on saved evidence. Switching to upload or issue reporting preserves form state. The scan handoff follows the existing server grant.
+- AC-RET-02-09/10: count distinct committed receipts and unsuccessful scan attempts in this session. A successful retry counts as one receipt. Each row shows the waybill, server receipt time in Vietnam and one action opening both downstream links. Support references remain available under **Chi tiết kỹ thuật**. Warehouse-wide totals and camera capture are outside this receipt slice.
+- AC-RET-02-09 keeps the carrier code visible beneath its Vietnamese name. Each count filters the session list. The embedded evidence list groups permitted file actions behind one button. AC-COM-06-26 retains the attachment ID and checksum as secondary upload receipt metadata. Case IDs and evidence metadata remain available in the case disclosure for AC-RET-06-14.
+- Additional allowed paths under `apps/web` for presentation, accessibility and coverage: `src/components/ReturnScanTab.module.css`, `src/components/ui/{PageHeader,StatCard}.tsx`, `src/components/notifications/StatePanels.tsx`, `src/features/cod-ledger/SessionScreen.tsx`, `src/features/return-evidence/{ReturnEvidenceListPanel,ReturnEvidencePanel}.tsx`, `src/features/return-issues/{ReturnIssuePanel.tsx,labels.ts}`, and `e2e/return-issue.interactions.spec.ts`.
+- Verification: the retry interaction first failed because the receipt count could not filter the list. Mobile axe caught two task labels that differed from their accessible names. After the fixes, 44 Chromium interactions and five production-route checks passed, including axe and keyboard use at 1440px and 390px. The production build, web typecheck, all 257 unit-test files, changed-file Biome/Oxlint and the style guard passed. Browser checks used stubbed API responses.
+
 ## Business outcome
 
 A warehouse operator scans the waybill of a parcel the carrier brought back. The shop gets one receipt for that parcel, stamped with the server time and the operator; scanning it again, on the same or another device, or replaying a scan that was queued offline, never creates a second receipt. A waybill of another shop, of a warehouse the operator is not granted, or of a parcel that is not on its way back is refused. [Feature catalog](../docs/01-product/MASTER-FEATURE-CATALOG.md) · [SCR-RET-01 Return receiving](../docs/03-ux/SCREEN-SPECIFICATIONS.md)

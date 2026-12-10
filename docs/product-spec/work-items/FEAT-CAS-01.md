@@ -187,3 +187,7 @@ git diff --check
 ## Residual limitations
 
 Cases can be opened only once findings exist; the audit run that produces them is another feature. A finding with a negative or out-of-range amount cannot be opened until its data is corrected (D5). The HTTP + PostgreSQL suite was not executed locally.
+
+## Follow-up: finding case presentation (2026-12-10)
+- Use the shared icon header, status pills, white section cards, empty states and separate semantic money tiles.
+- Keep lookup codes and the recorded opener available behind technical disclosures; requests, grants and case actions are unchanged.

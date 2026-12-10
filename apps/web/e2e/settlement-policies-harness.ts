@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
-import { test, expect, type Page, type Route } from '@playwright/test';
+import { test, expect, type Locator, type Page, type Route } from '@playwright/test';
 import type { SettlementPolicy } from '@shipde/contracts';
 
 // FEAT-SET-01 Slice B1: the real page, AuthProvider and fetch decoding run in Chromium; only the
@@ -70,6 +70,14 @@ export const roles = (...codes: string[]) => ({
     },
   },
 });
+
+/** A lookup code is reachable through its disclosure, never visible by default. */
+export async function openTechnicalReference(panel: Locator, value: string) {
+  const ref = panel.getByText(value, { exact: true });
+  await expect(ref).toBeHidden();
+  await panel.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(ref).toBeVisible();
+}
 
 let script: string;
 
