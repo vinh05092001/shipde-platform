@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { SourceOrder } from '@shipde/contracts';
+import { OrderDraftEntry } from '@/features/shipment-drafts/OrderDraftEntry';
 import {
   fetchSourceOrder,
   fetchWarehouse,
@@ -113,6 +114,10 @@ export function SourceOrderDetail({
           <span className="tabular-nums">{new Date(order.created_at).toLocaleString('vi-VN')}</span>
         </Row>
       </dl>
+      {/* FEAT-SHP-01 Slice C (D14): the order's next step, its shipment draft. */}
+      <div className="mt-6">
+        <OrderDraftEntry orderId={order.id} />
+      </div>
     </section>
   );
 }

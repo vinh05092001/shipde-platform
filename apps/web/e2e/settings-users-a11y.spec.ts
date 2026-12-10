@@ -4,6 +4,7 @@
 // and non-authorized state with narrowly scoped synthetic authenticated fixtures.
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page, type TestInfo, test } from '@playwright/test';
+import { warehouse } from './warehouse-list-fixtures';
 
 const WCAG_AA_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
 
@@ -229,9 +230,9 @@ for (const viewport of VIEWPORTS) {
             });
           }
 
-          // The mobile permission editor can load the active branch and warehouse directories.
+          // The invite dialog (both viewports) and the mobile permission editor load the active
+          // branch and warehouse directories.
           if (
-            viewport.width === 390 &&
             request.method() === 'GET' &&
             (url.pathname === '/api/v1/branches' || url.pathname === '/api/v1/warehouses')
           ) {
@@ -246,8 +247,13 @@ for (const viewport of VIEWPORTS) {
               headers: corsHeaders,
               json: {
                 success: true,
-                data: isBranch ? { branches: [], can_edit: true } : [],
-                meta: { correlation_id: 'corr-staff-scope', page: 1, limit: 100, total: 0 },
+                data: isBranch ? { branches: [], can_edit: true } : [warehouse(1)],
+                meta: {
+                  correlation_id: 'corr-staff-scope',
+                  page: 1,
+                  limit: 100,
+                  total: isBranch ? 0 : 1,
+                },
               },
             });
           }
@@ -351,8 +357,11 @@ for (const viewport of VIEWPORTS) {
       await captureEvidence(page, testInfo, `users-invite-modal-${viewport.name}`);
 
       await page.locator('#invite-email').fill('moi.nhanvien@example.test');
-      await page.locator('#invite-store-scopes').fill('store-01');
-      await page.locator('#invite-warehouse-scopes').fill('wh-north');
+      // Scopes come from the live lists (no free text); this shop has one warehouse, no branch.
+      await page
+        .getByTestId('invite-warehouse-scopes')
+        .getByRole('checkbox', { name: 'Kho số 1 (WH-1)' })
+        .check();
       await page.getByRole('button', { name: 'Gửi Lời Mời', exact: true }).click();
 
       await expect(page.getByText('Đã gửi lời mời thành công', { exact: true })).toBeVisible();
@@ -364,8 +373,8 @@ for (const viewport of VIEWPORTS) {
         body: {
           email: 'moi.nhanvien@example.test',
           role: 'OPS_CSKH',
-          store_scopes: ['store-01'],
-          warehouse_scopes: ['wh-north'],
+          store_scopes: [],
+          warehouse_scopes: [warehouse(1).id],
         },
         authHeader: `Bearer ${token}`,
       });
