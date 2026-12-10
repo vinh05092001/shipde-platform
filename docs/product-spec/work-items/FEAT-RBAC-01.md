@@ -258,3 +258,23 @@ UI QA per role on main found menu gaps, menu entries that led to 403 pages, and 
 **Page gates (shared `PermissionGate`).** `/shipping-options/quotes` needs `shipment:quote_carrier`; `/pickups/new` needs `shipment:print_handover`; `/orders/new` needs `order:view_create` (ACCOUNTANT no longer sees "Chưa có kho gửi"), and without `iam:shop_config` the missing-warehouse hint says to ask the owner instead of linking to "Quản lý kho"; `/settings/roles` needs `iam:manage_users` (the API is unchanged so the shell keeps reading `/roles`). The users-page invite button is left to the users bulk-scope PR, and the prototype `/?view=` entries to the prototype-removal PR.
 
 Limitations: `/returns/scans/[id]` breadcrumbs still read "Trang hiện tại"; the statement-history and bank-allocation account lookups still take a typed UUID; Playwright specs were updated but run only in CI.
+
+## Follow-up: page gates for screens the API refuses (2026-12-10)
+
+UI QA round 2 (10/12) found shop screens that still mounted working forms for roles the API refuses (403 only on save). Each screen now uses the shared `PermissionGate` with the permission its API checks, so a denied role sees the forbidden state, Platform Admin sees "Không áp dụng cho quản trị nền tảng", unknown grants show the pending state, and no request is sent:
+
+| Screen | Permission (API constant) | Denied system roles |
+|---|---|---|
+| `/returns/scan` | `shipment:receive_return` (RETURN_SCAN_PERMISSION) | OPS_CSKH, ACCOUNTANT, FINANCE, Platform Admin |
+| `/reconciliation/carrier-statements` | `reconciliation:import_settlement_bank` (IMPORT_PERMISSION; upload, promotion and history reads) | OPS_CSKH, WAREHOUSE, Platform Admin |
+| `/shipment-drafts/bulk-create` | `shipment:create_update` (SHIPMENT_DRAFT_PERMISSION) | WAREHOUSE, ACCOUNTANT, FINANCE, Platform Admin |
+| `/pickups` | `shipment:print_handover` (PICKUP_PERMISSION) | OPS_CSKH, ACCOUNTANT, FINANCE, Platform Admin |
+| `/shipments/labels` | `shipment:print_handover` (LABEL_PERMISSION) | OPS_CSKH, ACCOUNTANT, FINANCE, Platform Admin |
+| `/support`, `/support/[id]` | `support:request_read` | Platform Admin (the support API refuses platform operators) |
+| `/support/new` | `support:request_create` | Platform Admin |
+
+ACCOUNTANT keeps `/reconciliation/carrier-statements`: it holds `reconciliation:import_settlement_bank`, and its round-2 blocker there was the missing carrier account, not the page.
+
+`/settings/routing-policy` and `/settings/recommendation-weights` stay readable with `shipment:quote_carrier`; without `iam:shop_config` (the POST permission of both) the inputs are disabled, presets, "Đặt lại" and the save button are hidden, and the page says "Chỉ xem. Cần quyền cấu hình cửa hàng…", like `/settings/privacy`. The API is unchanged and still decides.
+
+Evidence: `apps/web/src/tests/page-permission-gates.test.tsx` (denied, allowed and pending cases for five more screens; the `/returns/scan` cases fail on the old page), `apps/web/e2e/page-gates-merchant-only.interactions.spec.ts` (Platform Admin on `/returns/scan`, `/support`, `/support/new`; accountant on `/returns/scan`; OPS on carrier statements; no request sent), read-only cases in `routing-policy` and `recommendation-weights` interaction specs. `return-scan`, `routing-policy` and `recommendation-weights` specs now give the shell role the permission the page needs.
