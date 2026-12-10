@@ -16,15 +16,17 @@ export type BatchHit = {
   line_cod_vnd: bigint;
   net_vnd: bigint | null;
   allocated_vnd: bigint;
+  pending_statement_import_id?: string | null;
 };
 
 /** D16/D17 bank leg with the received amount kept exact for the summary. */
 export type BankLeg = { leg: CodLedgerBankLeg; received: bigint | null };
 
 /**
- * D15: the batches whose latest STAGED revision has a non-ERROR line naming the shipment's waybill
- * on the shipment's own carrier account. A revision some later STAGED revision replaced for that
- * reference never counts. Net and allocations use FEAT-BNK-03's rule (D4) and its live links only,
+ * D15: the batches whose effective STAGED revision names the shipment's waybill on its account.
+ * For a closed period, only the pin counts (no pin means no bank leg). A newer revision is
+ * reported separately, even if it removes the waybill. Net and allocations use FEAT-BNK-03's rule
+ * (D4) and its live links only,
  * so a reversed allocation (deleted, FEAT-BNK-03 D13) never counts. Every table is filtered by the
  * session shop; values are bound, never interpolated.
  */
@@ -40,6 +42,7 @@ export async function batchHits(
   return tx.$queryRaw<BatchHit[]>`
     WITH hit AS (
       SELECT s.id AS shipment_id, i.carrier_account_id, i.id AS import_id, l.batch_ref,
+             i.revision, p.status = 'CLOSED' AS closed,
              COALESCE(SUM(l.cod_vnd), 0)::bigint AS line_cod_vnd
       FROM unnest(${ids}::uuid[], ${codes}::text[], ${accounts}::uuid[]) AS s(id, code, account_id)
       JOIN carrier_statement_import_lines l
@@ -48,13 +51,19 @@ export async function batchHits(
       JOIN carrier_statement_imports i
         ON i.id = l.import_id AND i.merchant_id = l.merchant_id
        AND i.status = 'STAGED' AND i.carrier_account_id = s.account_id
-      WHERE NOT EXISTS (
+      LEFT JOIN settlement_batches b
+        ON b.merchant_id = i.merchant_id AND b.carrier_account_id = i.carrier_account_id
+       AND b.external_batch_ref = l.batch_ref
+      LEFT JOIN audit_periods p ON p.merchant_id = b.merchant_id AND p.id = b.period_id
+      WHERE CASE WHEN p.status = 'CLOSED' THEN i.id = b.closed_statement_import_id
+        ELSE NOT EXISTS (
         SELECT 1 FROM carrier_statement_imports n
         JOIN carrier_statement_import_lines nl ON nl.import_id = n.id AND nl.merchant_id = n.merchant_id
         WHERE n.merchant_id = i.merchant_id AND n.carrier_account_id = i.carrier_account_id
           AND n.status = 'STAGED' AND n.revision > i.revision
           AND nl.status <> 'ERROR' AND nl.batch_ref = l.batch_ref)
-      GROUP BY s.id, i.carrier_account_id, i.id, l.batch_ref
+      END
+      GROUP BY s.id, i.carrier_account_id, i.id, i.revision, l.batch_ref, p.status
     )
     SELECT h.shipment_id::text AS shipment_id, h.import_id::text AS carrier_statement_import_id,
            h.batch_ref, h.line_cod_vnd,
@@ -64,7 +73,17 @@ export async function batchHits(
                AND b.batch_ref = h.batch_ref AND b.status <> 'ERROR') AS net_vnd,
            (SELECT COALESCE(SUM(a.amount_vnd), 0)::bigint FROM bank_allocations a
              WHERE a.merchant_id = ${merchant_id}::uuid AND a.carrier_account_id = h.carrier_account_id
-               AND a.batch_ref = h.batch_ref) AS allocated_vnd
+               AND a.batch_ref = h.batch_ref) AS allocated_vnd,
+           CASE WHEN h.closed THEN (
+             SELECT n.id::text FROM carrier_statement_imports n
+             WHERE n.merchant_id = ${merchant_id}::uuid AND n.carrier_account_id = h.carrier_account_id
+               AND n.status = 'STAGED' AND n.revision > h.revision
+               AND EXISTS (
+                 SELECT 1 FROM carrier_statement_import_lines nl
+                 WHERE nl.import_id = n.id AND nl.merchant_id = n.merchant_id
+                   AND nl.batch_ref = h.batch_ref AND nl.status <> 'ERROR')
+             ORDER BY n.revision DESC
+             LIMIT 1) END AS pending_statement_import_id
     FROM hit h`;
 }
 
@@ -103,6 +122,9 @@ export function bankLeg(shipmentId: string, granted: boolean, all: BatchHit[]): 
         carrier_statement_import_id: hit.carrier_statement_import_id,
         net_vnd: vnd(hit.net_vnd),
         allocated_vnd: vnd(hit.allocated_vnd),
+        ...(hit.pending_statement_import_id && {
+          pending_statement_import_id: hit.pending_statement_import_id,
+        }),
       },
     },
     received,

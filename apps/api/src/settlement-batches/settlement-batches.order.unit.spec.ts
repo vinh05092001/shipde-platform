@@ -136,7 +136,15 @@ test('AC-BAT-02-04 a wrong-period batch id is the canonical 404 even in a closed
       status
     );
     assert.deepEqual(
-      await statusOf(() => service.recordBankMatch(actor, PERIOD, BATCH, 5, 'c')),
+      await statusOf(() =>
+        service.recordBankMatch(
+          actor,
+          PERIOD,
+          BATCH,
+          { received_amount_vnd: 5, reason: 'fixture', expected_version: 0 },
+          'c'
+        )
+      ),
       { status: 404, code: 'NOT_FOUND' },
       status
     );

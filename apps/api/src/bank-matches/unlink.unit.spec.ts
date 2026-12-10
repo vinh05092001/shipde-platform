@@ -60,6 +60,7 @@ function fakeDb(opts: {
   link?: object | null;
   unlink?: object | null;
   account?: boolean;
+  deleteCount?: number;
 }) {
   const calls = {
     steps: [] as string[],
@@ -101,9 +102,10 @@ function fakeDb(opts: {
         assert.equal(where.merchant_id, SHOP);
         return opts.link === null ? null : { ...link, ...opts.link };
       },
-      delete: async (args: unknown) => {
+      deleteMany: async (args: unknown) => {
         calls.steps.push('delete');
         calls.deleted.push(args);
+        return { count: opts.deleteCount ?? 1 };
       },
     },
     bankReferenceUnlink: {
@@ -144,6 +146,21 @@ function fakeDb(opts: {
 const run = (db: ReturnType<typeof fakeDb>, over: Partial<UnlinkInput> = {}, id = LINK) =>
   db.service.unlink(actor, id, { ...input, ...over }, CORR);
 
+test('a zero-row scoped unlink delete returns the existing not-found error without audit', async () => {
+  const missed = fakeDb({ deleteCount: 0 });
+  const absent = fakeDb({ link: null, unlink: null });
+  const result = async (p: Promise<unknown>) =>
+    p.then(
+      () => assert.fail('expected 404'),
+      (err: CanonicalApiException) => ({ status: err.getStatus(), body: err.getResponse() })
+    );
+  const expected = await result(run(absent));
+  assert.equal(expected.status, 404);
+  assert.deepEqual(await result(run(missed)), expected);
+  assert.deepEqual(missed.calls.deleted, [{ where: { id: LINK, merchant_id: SHOP } }]);
+  assert.deepEqual(missed.calls.audits, []);
+});
+
 async function rejectsWith(p: Promise<unknown>, status: number, code: string) {
   await assert.rejects(p, (err: unknown) => {
     assert.ok(err instanceof CanonicalApiException);
@@ -178,7 +195,7 @@ test('AC-BNK-01-09 a Finance approver unlinks: copied, deleted, masked audit; re
       note: input.note,
     },
   ]);
-  assert.deepEqual(db.calls.deleted, [{ where: { id: LINK } }]);
+  assert.deepEqual(db.calls.deleted, [{ where: { id: LINK, merchant_id: SHOP } }]);
   assert.equal(result.data.unlinked_at, new Date(1000).toISOString());
   assert.equal(result.data.note, input.note);
   const [audit] = db.calls.audits;

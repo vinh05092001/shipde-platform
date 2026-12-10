@@ -138,6 +138,10 @@ interface InvitationDetails {
   warehouse_scopes?: string[];
 }
 
+function scopeSummary(scopes: readonly string[], singular: string): string {
+  return scopes.includes('*') ? `Tất cả ${singular}` : `${new Set(scopes).size} ${singular}`;
+}
+
 function AcceptInvitationContent() {
   const [token, setToken] = useState<string | null>(null);
   const tokenRef = useRef<string | null>(null);
@@ -290,6 +294,8 @@ function AcceptInvitationContent() {
         return 'Kho hàng';
       case 'ACCOUNTANT':
         return 'Kế toán';
+      case 'PLATFORM_ADMIN':
+        return 'Quản trị nền tảng';
       default:
         return 'Vai trò được mời';
     }

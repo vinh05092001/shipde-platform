@@ -200,3 +200,41 @@ test('AC6 pending and invalid responses clear amounts and stale cross-tab sessio
   await expect(page.getByRole('link', { name: 'Đăng nhập' })).toBeVisible();
   await expect(page.getByText('4.500', { exact: false })).toHaveCount(0);
 });
+
+test('records an external refund only with evidence and reason, then refreshes the queue', async ({
+  page,
+}) => {
+  allow(page, 503);
+  const payloads: unknown[] = [];
+  const row = { sepay_id: '1234', amount_vnd: 107999, code: 'SDABCDEFGH', refund_eligible: true };
+  await page.route('**/api/v1/admin/billing/unmatched?page=1', (route) =>
+    route.fulfill({ json: { data: payloads.length < 2 ? [row] : [] } })
+  );
+  await page.route('**/api/v1/admin/billing/transactions/1234/refund-outside-system', (route) => {
+    expect(route.request().method()).toBe('POST');
+    expect(route.request().headers().authorization).toBe('Bearer session-token');
+    payloads.push(route.request().postDataJSON());
+    return route.fulfill(
+      payloads.length === 1
+        ? failure(503, 'SERVICE_UNAVAILABLE')
+        : { json: { data: { refunded: true } } }
+    );
+  });
+  await serve(page, (url) => report(url.searchParams.get('period')!, 'COMPLETE'), { list: path });
+  await page.getByRole('button', { name: 'Đối soát giao dịch gia hạn' }).click();
+  await page.getByRole('button', { name: 'Ghi nhận hoàn tiền' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Ghi nhận đã hoàn tiền ngoài hệ thống' });
+  const confirm = dialog.getByRole('button', { name: 'Xác nhận đã hoàn tiền' });
+  await expect(confirm).toBeDisabled();
+  await dialog.getByLabel('Mã tham chiếu chứng từ hoàn tiền').fill('  BANK-REF-1  ');
+  await expect(confirm).toBeDisabled();
+  await dialog.getByLabel('Lý do ghi nhận').fill('Hoàn khoản sai số tiền');
+  await confirm.click();
+  await expect(dialog.getByRole('alert')).toContainText('Chưa xác nhận được kết quả');
+  await confirm.click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText('Đã ghi nhận khoản hoàn tiền ngoài hệ thống.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Ghi nhận hoàn tiền' })).toHaveCount(0);
+  const expected = { evidence_reference: 'BANK-REF-1', reason: 'Hoàn khoản sai số tiền' };
+  expect(payloads).toEqual([expected, expected]);
+});

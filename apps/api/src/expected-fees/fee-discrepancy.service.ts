@@ -3,7 +3,7 @@ import { accountScope } from '../carrier-accounts/carrier-account-scope';
 import { EFFECTIVE_STATUS } from '../rate-versions/rate-effective.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { ExpectedFeeService, type FeeSnapshot } from './expected-fee.service';
-import { feeDiscrepancyReport, MAX_LINES } from './fee-discrepancy-rules';
+import { feeDiscrepancyReport, MAX_LINES, type StatementFeeLine } from './fee-discrepancy-rules';
 import { vatRuleOf } from './fee-vat-rule';
 
 const LINE_SELECT = {
@@ -76,8 +76,45 @@ export class FeeDiscrepancyService {
       take: MAX_LINES + 1,
       select: LINE_SELECT,
     });
+    // Resolve effective batches independently of the bounded history page. In particular, a
+    // newer staged revision that removed this waybill still supersedes its old rows.
+    const effective = await this.effectiveLines(tx, merchant_id, shipment);
     const vat = vatRuleOf(await this.vatTerms(tx, merchant_id, shipment, inputs.rate_date));
-    return feeDiscrepancyReport(inputs, shipment.current_status, rows, vat);
+    return feeDiscrepancyReport(inputs, shipment.current_status, rows, vat, effective);
+  }
+
+  private async effectiveLines(
+    tx: FeeSnapshot['tx'],
+    merchantId: string,
+    shipment: FeeSnapshot['shipment']
+  ): Promise<StatementFeeLine[]> {
+    const rows = await tx.$queryRaw<Array<Omit<StatementFeeLine, 'import'> & { revision: number }>>`
+      SELECT l.import_id, l.row_number, l.batch_ref, l.reported_on, l.charged_weight_g,
+             l.fee_base_vnd, l.fee_surcharge_vnd, l.fee_cod_vnd, l.fee_insurance_vnd,
+             l.fee_return_vnd, l.fee_vat_vnd, i.revision
+        FROM carrier_statement_import_lines l
+        JOIN carrier_statement_imports i
+          ON i.id = l.import_id AND i.merchant_id = l.merchant_id
+       WHERE l.merchant_id = ${merchantId}::uuid
+         AND i.carrier_account_id = ${shipment.carrier_account_id}::uuid
+         AND l.waybill = ${shipment.tracking_code}
+         AND l.status <> 'ERROR' AND i.status = 'STAGED'
+         AND NOT EXISTS (
+           SELECT 1
+             FROM carrier_statement_imports newer
+             JOIN carrier_statement_import_lines batch_line
+               ON batch_line.import_id = newer.id AND batch_line.merchant_id = newer.merchant_id
+            WHERE newer.merchant_id = i.merchant_id
+              AND newer.carrier_account_id = i.carrier_account_id
+              AND newer.status = 'STAGED'
+              AND newer.revision > i.revision
+              AND batch_line.batch_ref = l.batch_ref
+              AND batch_line.status <> 'ERROR'
+         )
+       ORDER BY i.revision ASC, l.row_number ASC
+       LIMIT ${MAX_LINES}
+    `;
+    return rows.map(({ revision, ...line }) => ({ ...line, import: { revision } }));
   }
 
   /**

@@ -1,3 +1,4 @@
+import { ThrottleBucket } from '../throttle/throttle.policy';
 import {
   Controller,
   Get,
@@ -34,6 +35,7 @@ export class CodCheckController {
 
   /** 201 when this request ran the check, 200 with the stored results when it had already run. */
   @Post('imports/:id/cod-findings')
+  @ThrottleBucket('finance-write')
   @RequirePermissions(RUN_AUDIT_PERMISSION)
   async check(@Req() req: CheckRequest, @Param('id') id: string, @Res() res: Response) {
     const actor = shopActor(req);

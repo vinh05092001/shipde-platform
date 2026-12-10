@@ -186,7 +186,14 @@ async function runQualityGatesNegativeFixtureTests() {
       count: async () => 3,
     },
   };
-  const seedResult = await seedDatabase(mockPrismaClient);
+  const seedResult = await seedDatabase(
+    {
+      NODE_ENV: 'test',
+      SHIPDE_ALLOW_DEMO_SEED: '1',
+      DATABASE_URL: 'postgresql://localhost/shipde_test',
+    },
+    () => ({ prisma: mockPrismaClient, close: async () => {} })
+  );
   assert.equal(seedResult.merchantsCount, 1, 'Seeded merchants count must match');
   assert.equal(seedResult.usersCount, 3, 'Seeded users count must match');
   assert.equal(seedResult.accountsCount, 3, 'Seeded carrier accounts count must match');

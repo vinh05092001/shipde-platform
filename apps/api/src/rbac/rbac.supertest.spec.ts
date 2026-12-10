@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import {
   describeDatabaseTarget,
   createApiTestModule,
+  seedApiTestFixtures,
   isLocalTestDb,
   skipLocalDbTest,
   skipSecretsScanWhenGitleaksMissing,
@@ -22,7 +23,7 @@ import {
   createValidTestConfig,
   assertNoSensitiveData,
 } from '@shipde/testkit';
-import { seedDatabase, SEED_MERCHANT_ID } from '../../../../infra/docker/seed';
+import { SEED_MERCHANT_ID } from '../../../../infra/docker/seed';
 import { SYSTEM_ROLE_IDS, RbacService } from './rbac.service';
 import { PLATFORM_PERMISSIONS } from './rbac.constants';
 import { RoleEnum } from '@prisma/client';
@@ -73,7 +74,7 @@ async function main() {
   }
 
   // Ensure seed data exists
-  await seedDatabase(prisma);
+  await seedApiTestFixtures(prisma, databaseUrl);
 
   // Deploy real migrations against the test database (Finding 3 / Round 12)
   // The local helper has already applied these exact migrations in-process.

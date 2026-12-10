@@ -131,12 +131,14 @@ async function finding(merchant: string, key: string, ref: string) {
   findings[key] = row.id;
 }
 
-const postJson = (path: string, token: string, payload: object) =>
-  request(app.getHttpServer())
+const postJson = (path: string, token: string, payload: object, key?: string) => {
+  const req = request(app.getHttpServer())
     .post(path)
     .set('Authorization', `Bearer ${token}`)
-    .set('Content-Type', 'application/json')
-    .send(JSON.stringify(payload));
+    .set('Content-Type', 'application/json');
+  if (key) req.set('Idempotency-Key', key);
+  return req.send(JSON.stringify(payload));
+};
 
 async function bankStatement(token: string, merchant: string, rows: string[]) {
   const content = Buffer.from([BANK_HEADER, ...rows].join('\r\n'), 'utf8').toString('base64');
@@ -176,12 +178,17 @@ const money = (key: string, body: object) =>
 const move = (key: string, from: string, to: string) =>
   postJson(`/api/v1/findings/${findings[key]}/case/transitions`, owner, { from, to });
 const allocate = (n: number, amount_vnd: number) =>
-  postJson('/api/v1/bank-allocations', owner, {
-    bank_line_id: line(n),
-    carrier_account_id: account,
-    batch_ref: REF,
-    amount_vnd,
-  });
+  postJson(
+    '/api/v1/bank-allocations',
+    owner,
+    {
+      bank_line_id: line(n),
+      carrier_account_id: account,
+      batch_ref: REF,
+      amount_vnd,
+    },
+    randomUUID()
+  );
 
 /** Opens the case, records the accepted amount through the API and sets ACCEPTED_UNPAID. */
 async function accepted(key: string, accepted_vnd: number) {

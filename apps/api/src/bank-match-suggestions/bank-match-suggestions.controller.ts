@@ -1,3 +1,4 @@
+import { ThrottleBucket } from '../throttle/throttle.policy';
 import {
   Controller,
   Get,
@@ -95,6 +96,7 @@ export class BankMatchSuggestionsController {
 
   /** D11–D17: confirm a suggestion as a SUGGESTED link or reject it; 200 for a replay too. */
   @Post(':import_id/match-suggestions/decisions')
+  @ThrottleBucket('finance-write')
   @RequirePermissions(ALLOCATE_PERMISSION)
   async decide(
     @Req() req: SuggestionRequest,

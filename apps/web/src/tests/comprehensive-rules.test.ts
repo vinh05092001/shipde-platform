@@ -1556,9 +1556,9 @@ export async function runComprehensiveRulesAudit(): Promise<{
       'User Management Scope',
       'FEAT-USR-01-SCOPE-01',
       'Empty store_scopes phải hiển thị "không gán phạm vi" thay vì toàn bộ chi nhánh',
-      formatStoreScopeLabel([]) === 'không gán phạm vi' &&
-        formatStoreScopeLabel(null) === 'không gán phạm vi' &&
-        formatStoreScopeLabel(undefined) === 'không gán phạm vi',
+      formatStoreScopeLabel([]) === 'Không gán phạm vi' &&
+        formatStoreScopeLabel(null) === 'Không gán phạm vi' &&
+        formatStoreScopeLabel(undefined) === 'Không gán phạm vi',
       'Chặn nhận vơ quyền toàn bộ chi nhánh khi người dùng chưa được gán phạm vi.'
     );
 
@@ -1566,8 +1566,10 @@ export async function runComprehensiveRulesAudit(): Promise<{
       'User Management Scope',
       'FEAT-USR-01-SCOPE-02',
       'Gán đúng danh sách chi nhánh khi store_scopes có phần tử',
-      formatStoreScopeLabel(['HCM-Q3', 'HN-CG']) === 'HCM-Q3, HN-CG',
-      'Hiển thị chính xác danh sách chi nhánh được gán.'
+      formatStoreScopeLabel(['HCM-Q3', 'HN-CG']) === '2 chi nhánh' &&
+        formatStoreScopeLabel(['HCM-Q3', 'HCM-Q3']) === '1 chi nhánh' &&
+        formatStoreScopeLabel(['*']) === 'Tất cả chi nhánh',
+      'Hiển thị số chi nhánh riêng biệt, không lộ mã nội bộ và không nhầm phạm vi đầy đủ.'
     );
 
     assertTest(

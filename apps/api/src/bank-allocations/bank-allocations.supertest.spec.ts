@@ -95,12 +95,14 @@ const line = (n: number, status = 'STAGED') => lines[`${status}:FT${run}${n}`];
 const allocate = (
   token: string | null,
   payload: object | string,
-  contentType = 'application/json'
+  contentType = 'application/json',
+  key: string | null = randomUUID()
 ) => {
   const req = request(app.getHttpServer())
     .post(PATH)
     .set('x-correlation-id', randomUUID())
     .set('Content-Type', contentType);
+  if (key !== null) req.set('Idempotency-Key', key);
   const auth = token === null ? req : req.set('Authorization', `Bearer ${token}`);
   return auth.send(typeof payload === 'string' ? payload : JSON.stringify(payload));
 };
@@ -203,7 +205,8 @@ after(async () => {
 });
 
 test('AC-BNK-03-01…04 a line splits across batches, a batch takes several lines, never over', async () => {
-  const first = await allocate(owner, link(1, accountA, REF_A, 80_000));
+  const key = randomUUID();
+  const first = await allocate(owner, link(1, accountA, REF_A, 80_000), undefined, key);
   assert.equal(first.status, 201);
   assert.equal(first.headers['cache-control'], 'private, no-store');
   assert.equal(first.headers.etag, undefined);
@@ -235,6 +238,14 @@ test('AC-BNK-03-01…04 a line splits across batches, a batch takes several line
     where: { merchant_id: shop, bank_line_id: line(1), batch_ref: REF_A },
   });
   assert.equal(replay.body.data.id, stored?.id);
+  const recorded = await allocate(owner, link(1, accountA, REF_A, 80_000), undefined, key);
+  assert.equal(recorded.status, 200);
+  assert.deepEqual(recorded.body.data, data);
+  denied(
+    await allocate(owner, link(1, accountA, REF_A, 80_001), undefined, key),
+    409,
+    'IDEMPOTENCY_CONFLICT'
+  );
   denied(await allocate(owner, link(1, accountA, REF_A, 80_001)), 409, 'ALLOCATION_EXISTS');
   assert.equal(await allocations(), 3);
 });
@@ -290,6 +301,10 @@ test('AC-BNK-03-05 denials, other shops, scope, eligibility and session', async 
 test('AC-BNK-03-06 malformed, inexact or oversized bodies get the canonical envelope', async () => {
   const before = await allocations();
   const ok = JSON.stringify(link(2, accountB, REF_B, 1_000));
+  const noKey = await allocate(owner, ok, undefined, null);
+  denied(noKey, 400, 'VALIDATION_ERROR');
+  assert.equal(noKey.body.error.fields[0].field, 'Idempotency-Key');
+  assert.equal(noKey.body.error.fields[0].code, 'REQUIRED');
   const inexact = await allocate(owner, ok.replace('"amount_vnd":1000', '"amount_vnd":1000.0'));
   denied(inexact, 400, 'VALIDATION_ERROR');
   assert.equal(inexact.body.error.fields[0].code, 'INVALID_AMOUNT');

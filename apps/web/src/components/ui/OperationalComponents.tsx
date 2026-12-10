@@ -128,7 +128,7 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, className = ''
   const s = String(status).toUpperCase();
 
   let tone: BadgeTone = 'info';
-  let label = status;
+  let label = 'Chưa rõ trạng thái';
 
   if (
     s === 'DELIVERED' ||
@@ -141,7 +141,8 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, className = ''
     if (s === 'DELIVERED') label = 'Giao Thành Công';
     else if (s === 'RESOLVED') label = 'Đã Đối Soát';
     else if (s === 'MATCHED') label = 'Đã Khớp Mã';
-    else if (s === 'ACCEPTED') label = 'Hãng Đã Chấp Thuận';
+    else if (s === 'ACCEPTED') label = 'Hãng đã chấp thuận';
+    else if (s === 'ACTIVE') label = 'Đang hoạt động';
   } else if (s === 'OUT_FOR_DELIVERY') {
     tone = 'warn';
     label = 'Đang Giao Hàng';
@@ -197,7 +198,7 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, className = ''
     else if (s === 'OPEN') label = 'Chờ Xử Lý';
     else if (s === 'ASSIGNED') label = 'Đã Phân Công';
     else if (s === 'SUBMITTED') label = 'Đã Gửi Hãng';
-    else if (s === 'PENDING') label = 'Chờ Duyệt';
+    else if (s === 'PENDING' || s === 'PENDING_REVIEW') label = 'Chờ duyệt';
   } else if (s.includes('REATTEMPT')) {
     tone = 'info';
     label = 'Đã Gửi Lệnh Giao Lại';

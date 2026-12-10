@@ -1,3 +1,4 @@
+import { ThrottleBucket } from '../throttle/throttle.policy';
 import { createHash } from 'node:crypto';
 import {
   Controller,
@@ -66,6 +67,7 @@ export class SourceOrderImportsController {
   /** A2: 201 for a new revision, 200 with the stored one when the same bytes were staged (D12). */
   @UseGuards(ShopLifecycleGuard)
   @Post()
+  @ThrottleBucket('bulk')
   @RequirePermissions(ORDER_CREATE)
   async stage(@Req() req: ShopRequest, @Res() res: Response) {
     const { actor, csv } = await this.shopCsv(req);
@@ -86,6 +88,7 @@ export class SourceOrderImportsController {
   }
 
   @Post('profile')
+  @ThrottleBucket('bulk')
   @HttpCode(200)
   @Header('Cache-Control', 'private, no-store')
   @RequirePermissions(ORDER_CREATE)

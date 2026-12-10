@@ -58,7 +58,13 @@ const fees = (base: bigint, ret: bigint) => ({
   fee_vat_vnd: 2_400n,
 });
 
-async function statement(status: 'STAGED' | 'BLOCKED', revision: number, base: bigint) {
+async function statement(
+  status: 'STAGED' | 'BLOCKED',
+  revision: number,
+  base: bigint,
+  options: { batch?: string; tracking?: string; returnFee?: bigint } = {}
+) {
+  const returnFee = options.returnFee ?? 15_000n;
   const row = await db.carrierStatementImport.create({
     data: {
       merchant_id: shop,
@@ -86,12 +92,12 @@ async function statement(status: 'STAGED' | 'BLOCKED', revision: number, base: b
       status: 'VALID',
       raw_payload: {},
       raw_sha256: '0'.repeat(64),
-      waybill,
-      batch_ref: 'B1',
+      waybill: options.tracking ?? waybill,
+      batch_ref: options.batch ?? 'B1',
       reported_on: new Date('2026-12-01T00:00:00Z'),
       cod_vnd: 0n,
-      ...fees(base, 15_000n),
-      fee_total_vnd: base + 17_400n,
+      ...fees(base, returnFee),
+      fee_total_vnd: base + returnFee + 2_400n,
       charged_weight_g: 1200,
     },
   });
@@ -210,7 +216,7 @@ before(async () => {
   shipmentId = shipment.id;
   await statement('STAGED', 1, 34_000n);
   // A BLOCKED import never reaches the comparison.
-  await statement('BLOCKED', 2, 99_000n);
+  await statement('BLOCKED', 4, 99_000n);
 });
 
 after(async () => {
@@ -335,4 +341,53 @@ test('AC-AUD-03-05 no session, no permission or a body are refused', async () =>
     .set('Content-Type', 'application/json')
     .send('{"x":');
   denied(withBody, 400, 'VALIDATION_ERROR');
+});
+
+test('only the latest staged version per batch contributes; history remains readable', async () => {
+  await db.carrierStatementImportLine.updateMany({
+    where: {
+      merchant_id: shop,
+      waybill,
+      import: { merchant_id: shop, carrier_account_id: accountId, revision: 1 },
+    },
+    data: { fee_base_vnd: 40_000n, fee_return_vnd: 0n, fee_total_vnd: 42_400n },
+  });
+  await statement('STAGED', 2, 35_000n, { returnFee: 0n });
+
+  async function report() {
+    const response = await read(owner, shipmentId);
+    assert.equal(response.status, 200);
+    return (response.body as FeeDiscrepancyResponse).data;
+  }
+  const compared = await report();
+  assert.deepEqual(
+    compared.lines.map((line) => [
+      line.import_revision,
+      line.components.find((component) => component.component === 'FREIGHT')?.difference_vnd,
+    ]),
+    [
+      [1, 10_000],
+      [2, 5_000],
+    ]
+  );
+  assert.equal(compared.suspected_overcharge_vnd, 5_000);
+  assert.equal(compared.counts.OVERCHARGED, 1);
+
+  // The effective import for B1 removed this parcel; do not revive revision 2.
+  await statement('STAGED', 3, 30_000n, { tracking: 'OTHER-WAYBILL', returnFee: 0n });
+  const removed = await report();
+  assert.deepEqual(
+    removed.lines.map((line) => line.import_revision),
+    [1, 2]
+  );
+  assert.equal(removed.suspected_overcharge_vnd, 0);
+
+  // A distinct batch is independent, even at a later account-wide revision.
+  await statement('STAGED', 5, 32_000n, { batch: 'B2', returnFee: 0n });
+  const independent = await report();
+  assert.deepEqual(
+    independent.lines.map((line) => line.import_revision),
+    [1, 2, 5]
+  );
+  assert.equal(independent.suspected_overcharge_vnd, 2_000);
 });

@@ -34,6 +34,7 @@ function harness(grants: Grants, periodStatus = 'OPEN') {
     carrier_reported_on: null,
     bank_status: 'NO_DATA',
     bank_received_amount_vnd: null,
+    bank_observation_version: 0,
     created_by: 'u-0',
     created_at: new Date('2026-11-01T00:00:00Z'),
     updated_at: new Date('2026-11-01T00:00:00Z'),
@@ -62,12 +63,20 @@ function harness(grants: Grants, periodStatus = 'OPEN') {
       const sql = strings.join('?');
       if (sql.includes('FROM audit_periods'))
         return [{ carrier_account_id: ACCOUNT, status: periodStatus }];
+      if (sql.includes('JOIN bank_allocations')) return [];
       return [{ id: BATCH }];
     },
     settlementBatch: {
       create: async ({ data }: any) => (writes.push('create'), { ...batch, ...data }),
       findFirstOrThrow: async () => ({ ...batch }),
-      update: async ({ data }: any) => (writes.push('update'), { ...batch, ...data }),
+      update: async ({ data }: any) => {
+        writes.push('update');
+        return {
+          ...batch,
+          ...data,
+          bank_observation_version: data.bank_observation_version ? 1 : 0,
+        };
+      },
     },
     auditLog: { create: async () => writes.push('audit') },
   };
@@ -108,7 +117,14 @@ const routes = {
     ),
   'carrier-transfer': (s: SettlementBatchesService) =>
     s.reportTransfer(actor, PERIOD, BATCH, day, 'c'),
-  'bank-match': (s: SettlementBatchesService) => s.recordBankMatch(actor, PERIOD, BATCH, 900, 'c'),
+  'bank-match': (s: SettlementBatchesService) =>
+    s.recordBankMatch(
+      actor,
+      PERIOD,
+      BATCH,
+      { received_amount_vnd: 900, reason: 'fixture', expected_version: 0 },
+      'c'
+    ),
 };
 
 const outside: Record<string, Grants> = {

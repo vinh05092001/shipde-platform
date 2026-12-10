@@ -11,7 +11,11 @@ import {
   readAllocationBody,
   registerAllocationBodyParser,
 } from './allocation-body-parser';
-import { allocationInput, type AllocationInput } from './allocation-input';
+import {
+  allocationIdempotencyKey,
+  allocationInput,
+  type AllocationInput,
+} from './allocation-input';
 import { refuseAllocation, safeVnd } from './allocation-rules';
 import { BankAllocationsController } from './bank-allocations.controller';
 import { ALLOCATE_PERMISSION, BankAllocationsService } from './bank-allocations.service';
@@ -26,6 +30,7 @@ const LINE = '33333333-3333-4333-8333-333333333333';
 const ACC = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const CSI = '44444444-4444-4444-8444-444444444444';
 const SESSION = '55555555-5555-4555-8555-555555555555';
+const KEY = 'bank-allocation-test-key';
 const actor = { merchantId: SHOP, userId: USER, sessionId: SESSION };
 const input = (over: Partial<AllocationInput> = {}): AllocationInput => ({
   bank_line_id: LINE,
@@ -40,6 +45,12 @@ type Calls = {
   lineLocks: string[];
   created: object[];
   audits: Array<Record<string, any>>;
+  receipts: Array<{
+    merchant_id: string;
+    idempotency_key: string;
+    request_hash: string;
+    result_snapshot: unknown;
+  }>;
 };
 
 function fakeDb(opts: {
@@ -52,7 +63,7 @@ function fakeDb(opts: {
   same?: object | null;
   sums?: { line: bigint; batch: bigint };
 }) {
-  const calls: Calls = { sql: [], lineLocks: [], created: [], audits: [] };
+  const calls: Calls = { sql: [], lineLocks: [], created: [], audits: [], receipts: [] };
   const tx = {
     productCapability: capabilities,
     deviceSession: {
@@ -114,6 +125,24 @@ function fakeDb(opts: {
       if (text.includes('FROM bank_allocations')) return [opts.sums ?? { line: 0n, batch: 0n }];
       throw new Error(`unexpected SQL ${text}`);
     },
+    bankAllocationCommand: {
+      findUnique: async ({
+        where,
+      }: {
+        where: { merchant_id_idempotency_key: { merchant_id: string; idempotency_key: string } };
+      }) => {
+        const query = where.merchant_id_idempotency_key;
+        return (
+          calls.receipts.find(
+            (r) =>
+              r.merchant_id === query.merchant_id && r.idempotency_key === query.idempotency_key
+          ) ?? null
+        );
+      },
+      create: async ({ data }: { data: Calls['receipts'][number] }) => {
+        calls.receipts.push(structuredClone(data));
+      },
+    },
     bankAllocation: {
       findFirst: async () => opts.same ?? null,
       create: async ({ data }: { data: Record<string, unknown> }) => {
@@ -142,7 +171,7 @@ function fakeDb(opts: {
 }
 
 const run = (db: ReturnType<typeof fakeDb>, over: Partial<AllocationInput> = {}) =>
-  db.service.allocate(actor, input(over), '77777777-7777-4777-8777-777777777777');
+  db.service.allocate(actor, input(over), KEY, '77777777-7777-4777-8777-777777777777');
 
 async function rejectsWith(p: Promise<unknown>, status: number, code: string) {
   await assert.rejects(p, (err: unknown) => {
@@ -186,7 +215,7 @@ test('AC-BNK-03-01 a confirmed link keeps its amount and both sides totals, audi
   assert.ok(at('l.transaction_id') < at('pg_advisory'), order.join(' | '));
   assert.ok(at('pg_advisory') < at('COALESCE'), order.join(' | '));
   // A request that waited for the batch lock checks against the net committed meanwhile.
-  assert.ok(at('pg_advisory') < at('SELECT i.id::text'), order.join(' | '));
+  assert.ok(at('pg_advisory') < at('WITH closed AS'), order.join(' | '));
 });
 
 test('AC-BNK-03-02 a line is never allocated beyond its amount, across batches', async () => {
@@ -247,6 +276,45 @@ test('AC-BNK-03-04 the same link with the same amount is a replay; another amoun
   assert.deepEqual(replay.calls.created, []);
   assert.deepEqual(replay.calls.audits, []);
   await rejectsWith(run(fakeDb({ same }), { amount_vnd: 400_001 }), 409, 'ALLOCATION_EXISTS');
+});
+
+test('accepted commands read the recorded snapshot before checking mutable eligibility or balances', async () => {
+  const line = { import_status: 'STAGED' };
+  const db = fakeDb({ line });
+  const original = await run(db);
+  assert.equal(original.created, true);
+  assert.equal(db.calls.receipts.length, 1);
+  assert.equal(db.calls.receipts[0].merchant_id, SHOP);
+  assert.equal(db.calls.receipts[0].idempotency_key, KEY);
+  assert.match(db.calls.receipts[0].request_hash, /^[0-9a-f]{64}$/);
+  assert.deepEqual(db.calls.receipts[0].result_snapshot, original.data);
+
+  line.import_status = 'BLOCKED';
+  assert.deepEqual(await run(db), { created: false, data: original.data });
+  await rejectsWith(run(db, { amount_vnd: 400_001 }), 409, 'IDEMPOTENCY_CONFLICT');
+  assert.equal(db.calls.created.length, 1);
+  assert.equal(db.calls.audits.length, 1);
+  assert.equal(db.calls.receipts.length, 1);
+});
+
+test('allocation idempotency header is required, bounded and not echoed in validation errors', () => {
+  assert.equal(allocationIdempotencyKey(KEY), KEY);
+  for (const candidate of [undefined, '', 'x'.repeat(129), KEY + ', ' + KEY, [KEY]]) {
+    assert.throws(
+      () => allocationIdempotencyKey(candidate),
+      (error: unknown) => {
+        assert.ok(error instanceof CanonicalApiException);
+        assert.equal(error.getStatus(), 400);
+        assert.equal(error.fields?.[0]?.field, 'Idempotency-Key');
+        assert.equal(
+          error.fields?.[0]?.code,
+          candidate === undefined ? 'REQUIRED' : 'INVALID_FORMAT'
+        );
+        assert.doesNotMatch(JSON.stringify(error.getResponse()), /bank-allocation-test-key/);
+        return true;
+      }
+    );
+  }
 });
 
 test('AC-BNK-03-05 denials, scope, eligibility and fail-closed amounts', async () => {
@@ -393,7 +461,7 @@ test('FEAT-ADM-06 a shop without COD_BANK_RECONCILIATION is refused before any w
   try {
     const db = fakeDb({});
     await rejectsWith(
-      db.service.allocate({ ...actor }, input(), '77777777-7777-4777-8777-777777777777'),
+      db.service.allocate({ ...actor }, input(), KEY, '77777777-7777-4777-8777-777777777777'),
       403,
       'CAPABILITY_DISABLED'
     );

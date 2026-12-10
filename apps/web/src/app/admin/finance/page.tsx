@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { motion, useReducedMotion } from 'framer-motion';
 import { ArrowDownLeft, ArrowUpRight, Layers, ReceiptText, RefreshCw } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
+import { RenewalRefundQueue } from '@/features/billing-usage/RenewalRefundQueue';
 import { useStoredToken } from '@/features/admin-jobs/useOutboxEvents';
 import { checkUsage, currentMonth, labels, monthPattern, zone, type Usage } from './usage';
 
@@ -32,6 +33,7 @@ export default function FinancePage() {
   const token = session === stored ? session : null;
   const reduced = useReducedMotion();
   const [period, setPeriod] = useState('');
+  const [showRenewals, setShowRenewals] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [result, setResult] = useState<Result>();
   const [selected, select] = useState<Kind | null>(null);
@@ -316,6 +318,19 @@ export default function FinancePage() {
             </dl>
           </section>
         </motion.div>
+      )}
+      {token && !denied && (
+        <div className="grid justify-items-start gap-3">
+          <button
+            type="button"
+            className="btn-secondary"
+            aria-expanded={showRenewals}
+            onClick={() => setShowRenewals((open) => !open)}
+          >
+            Đối soát giao dịch gia hạn
+          </button>
+          {showRenewals && <RenewalRefundQueue key={token} token={token} />}
+        </div>
       )}
     </section>
   );

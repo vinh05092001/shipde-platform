@@ -1,3 +1,4 @@
+import { ThrottleBucket } from '../throttle/throttle.policy';
 import { Controller, Inject, Param, Post, Req, Res, UseFilters, UseGuards } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { normalizeCorrelationId } from '@shipde/config';
@@ -20,6 +21,7 @@ export class BankPromotionController {
 
   /** 201 for a new promotion, 200 with the stored promotion when the import was already promoted. */
   @Post('imports/:import_id/promotion')
+  @ThrottleBucket('finance-write')
   @RequirePermissions(IMPORT_PERMISSION)
   async promote(
     @Req() req: PromotionRequest,

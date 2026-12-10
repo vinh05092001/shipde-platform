@@ -219,3 +219,7 @@ A rejected allocation or lookup submit now marks the field the message is about 
 - Desktop shows the source and destination side by side and lists confirmed allocations in a table. At 390 px the rows stack. Balances are totals for the selected line or batch, including allocations outside the visible list where D11 requires it.
 - Additional allowed path for this follow-up is `apps/web/src/features/cod-ledger/SessionScreen.tsx` for an optional page icon and support-reference renderer. The route uses the shared title and session recovery flow.
 - Verification: the new unit assertion failed on the old over-allocation warning and passes with Vietnamese copy. Web typecheck, all 257 web unit test files, six Chromium interactions, axe at 1440 and 390 px, Biome, oxlint and the style/VND guard passed.
+
+### 2026-12-10 — Allocation command receipts
+Require one Idempotency-Key per create action. Persist its shop-scoped request hash and successful result atomically, independently of the live link; reversal does not discard the receipt.
+Same-command retries return the original snapshot, not current balances. A changed input with a used key conflicts. Historical commands have no keys to backfill; release the API migration and updated clients together.

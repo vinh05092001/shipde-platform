@@ -8556,6 +8556,7 @@ paths:
     get:
       operationId: listUnmatchedSepayReceipts
       tags: [Billing]
+      description: Lists unsettled receipts excluding receipts recorded as refunded outside the system.
       parameters:
         - { name: page, in: query, schema: { type: integer, minimum: 1, maximum: 99999, default: 1 } }
       responses:
@@ -8574,7 +8575,7 @@ paths:
     post:
       operationId: matchSepayReceipt
       tags: [Billing]
-      description: FEAT-BIL-03 D20. Under the shop lock, settles an unsettled exact receipt against a PENDING, EXPIRED, REVIEW or MISMATCH intent and renews. A receipt already linked to an intent can only resolve that intent; an unlinked one may match any shop. A settled receipt or a PAID intent answers 409.
+      description: FEAT-BIL-03 D20. Under the shop lock, settles an unsettled exact receipt against a PENDING, EXPIRED, REVIEW or MISMATCH intent and renews. A receipt already linked to an intent can only resolve that intent; an unlinked one may match any shop. A settled or refunded receipt or a PAID intent answers 409.
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
       requestBody:
@@ -8588,6 +8589,35 @@ paths:
           content:
             application/json:
               schema: { type: object, required: [data, meta], properties: { data: { $ref: '#/components/schemas/RenewalMatch' }, meta: { $ref: '#/components/schemas/Meta' } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /admin/billing/transactions/{id}/refund-outside-system:
+    post:
+      operationId: recordSepayExternalRefund
+      tags: [Billing]
+      description: >-
+        FEAT-BIL-03 D20. Fresh platform-admin MFA required. Records a refund already performed
+        outside Ship Dễ, without moving money or granting a term. Applies only to a linked, unsettled
+        receipt under review or an extra receipt on a paid intent. Repeating the same normalized
+        evidence and reason returns success without another audit row; conflicting evidence returns 409.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SepayExternalRefundRequest' }
+      responses:
+        '200':
+          description: recordSepayExternalRefund
+          content:
+            application/json:
+              schema: { type: object, required: [data, meta], properties: { data: { $ref: '#/components/schemas/SepayExternalRefund' }, meta: { $ref: '#/components/schemas/Meta' } } }
         '400': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
@@ -9352,10 +9382,9 @@ paths:
       tags: [Reconciliation]
       operationId: recordSettlementBatchBankMatch
       description: >-
-        FEAT-BAT-02. Bank dimension only: records the bank total for the batch. 0 is UNMATCHED;
-        otherwise MATCHED_FULL, RECEIVED_SHORT or RECEIVED_OVER against carrier_reported_amount_vnd,
-        whatever the carrier transfer status. The carrier status is not changed. Requires
-        reconciliation:allocate_bank_receipt.
+        FEAT-BAT-02. Records a manual observation only, not a verified receipt or allocation.
+        A stale expected_version returns 409 VERSION_CONFLICT even if the amount is unchanged.
+        Requires reconciliation:allocate_bank_receipt.
       parameters:
         - name: id
           in: path
@@ -9377,7 +9406,7 @@ paths:
               $ref: '#/components/schemas/SettlementBatchBankMatchInput'
       responses:
         '200':
-          description: Bank match recorded
+          description: Manual observation recorded
           content:
             application/json:
               schema:
@@ -10212,9 +10241,18 @@ paths:
         batch never exceeds its net transfer (COD minus fees). The same link with the same amount
         returns the stored allocation with 200; another amount is 409 ALLOCATION_EXISTS. Requires
         reconciliation:allocate_bank_receipt; carrier accounts outside the caller's grants are not
-        found. FEAT-BAT-03 A2: a new link to a batch reference that has a settlement batch in a
+        found. Repeating the same accepted Idempotency-Key and body returns the original result
+        snapshot with 200 without creating a link, even if that link is no longer active. A key
+        reused for different input returns 409 IDEMPOTENCY_CONFLICT. Use GET for current allocations.
+        FEAT-BAT-03 A2: a new link to a batch reference that has a settlement batch in a
         CLOSED settlement period, whether promoted from a statement or registered by hand, is 409
         PERIOD_CLOSED; a replay of an existing link still returns it.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: One key per allocation action; reuse it when retrying the same request.
+          schema: { type: string, pattern: '^[!-+--~]{16,128}$', minLength: 16, maxLength: 128 }
       requestBody:
         required: true
         content:
@@ -10223,7 +10261,7 @@ paths:
               $ref: '#/components/schemas/BankLineAllocationInput'
       responses:
         '200':
-          description: The same link with the same amount already exists
+          description: Recorded result for a previous command, or an equivalent live link
           content:
             application/json:
               schema:
@@ -10246,7 +10284,7 @@ paths:
           description: >-
             IMPORT_NOT_STAGED, LINE_NOT_ELIGIBLE, ALLOCATION_EXISTS, PERIOD_CLOSED (the batch
             reference has a promoted or manually registered settlement batch in a CLOSED period),
-            LINE_OVER_ALLOCATED, BATCH_OVER_ALLOCATED, or CONFLICT (retryable) when a concurrent
+            LINE_OVER_ALLOCATED, BATCH_OVER_ALLOCATED, IDEMPOTENCY_CONFLICT, or CONFLICT (retryable) when a concurrent
             write won.
           content:
             application/json:
@@ -15447,6 +15485,7 @@ components:
         paid_at: { type: [string, 'null'], format: date-time }
         status: { type: string, enum: [PENDING, CHECKING, PAID, EXPIRED, MISMATCH, REVIEW], description: 'FEAT-BIL-03 D13. CHECKING is an elapsed intent inside the settlement grace window (BILLING_SETTLEMENT_GRACE_MINUTES, default 30) whose on-time transfer may still be notified; it has no bank details and the shop must not pay again. D20. REVIEW is money received for this intent that did not settle automatically and waits for platform review; MISMATCH is the legacy wrong-amount state and is treated the same. bank is present only while PENDING.' }
         bank: { anyOf: [{ $ref: '#/components/schemas/RenewalBank' }, { type: 'null' }] }
+        refunded: { const: true, description: 'Present only when the request was closed by an external refund. The compatible status is EXPIRED with no bank details.' }
     RenewalPeriod:
       type: object
       additionalProperties: false
@@ -15508,6 +15547,20 @@ components:
         transaction_date_fallback: { type: boolean }
         intent_id: { type: [string, 'null'] }
         settled: { type: boolean }
+        refund_eligible: { type: boolean, description: 'A linked, unsettled receipt under review or extra receipt on a paid intent.' }
+    SepayExternalRefundRequest:
+      type: object
+      additionalProperties: false
+      required: [evidence_reference, reason]
+      properties:
+        evidence_reference: { type: string, minLength: 1, maxLength: 128 }
+        reason: { type: string, minLength: 1, maxLength: 240 }
+    SepayExternalRefund:
+      type: object
+      additionalProperties: false
+      required: [refunded]
+      properties:
+        refunded: { const: true }
     RenewalMatchRequest:
       type: object
       additionalProperties: false
@@ -21669,18 +21722,28 @@ components:
     SettlementBatchBankMatchInput:
       type: object
       additionalProperties: false
-      required: [received_amount_vnd]
+      required: [received_amount_vnd, reason, expected_version]
       properties:
         received_amount_vnd:
-          description: Integer VND the bank shows received for the batch; 0 means nothing matched.
+          description: Số nhập tay, chưa đối chiếu (integer VND).
           type: integer
           minimum: 0
           maximum: 9007199254740991
+        reason:
+          description: Reason for entering or changing the manual observation.
+          type: string
+          minLength: 1
+          maxLength: 500
+        expected_version:
+          description: Current bank_observation_version from the batch.
+          type: integer
+          minimum: 0
+          maximum: 2147483647
     SettlementBatch:
       type: object
       additionalProperties: false
       # prettier-ignore
-      required: [id, period_id, carrier_account_id, external_batch_ref, carrier_reported_amount_vnd, carrier_reported_waybill_count, carrier_transfer_status, carrier_reported_on, bank_status, bank_received_amount_vnd, created_at, updated_at]
+      required: [id, period_id, carrier_account_id, external_batch_ref, carrier_reported_amount_vnd, carrier_reported_waybill_count, carrier_transfer_status, carrier_reported_on, bank_status, bank_received_amount_vnd, bank_observed_amount_vnd, bank_observation_version, created_at, updated_at]
       properties:
         id:
           type: string
@@ -21712,9 +21775,20 @@ components:
           type: string
           enum: [NO_DATA, UNMATCHED, MATCHED_FULL, RECEIVED_SHORT, RECEIVED_OVER]
         bank_received_amount_vnd:
+          description: Sum of live bank allocations in integer VND; null when there are no links.
           type: [integer, 'null']
           minimum: 0
           maximum: 9007199254740991
+        bank_observed_amount_vnd:
+          description: Số nhập tay, chưa đối chiếu; excluded from the official bank total.
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 9007199254740991
+        bank_observation_version:
+          description: Version of the manual observation, starting at zero.
+          type: integer
+          minimum: 0
+          maximum: 2147483647
         created_at:
           type: string
           format: date-time
@@ -21764,7 +21838,7 @@ components:
     SettlementBatchPeriodTotals:
       description: >-
         FEAT-BAT-01 A2. Control totals over every batch of the period, whatever the page. A missing
-        waybill count or bank observation is counted separately, never added as 0.
+        waybill count or absence of bank allocations is counted separately.
       type: object
       additionalProperties: false
       # prettier-ignore
@@ -21787,7 +21861,7 @@ components:
           type: integer
           minimum: 0
         bank_received_amount_vnd:
-          description: Sum of the bank totals recorded for the batches, integer VND.
+          description: Sum of the batches' live bank allocations, integer VND.
           type: integer
           minimum: 0
           maximum: 9007199254740991
@@ -22625,7 +22699,7 @@ components:
         carrier_statement_import_id:
           type: string
           format: uuid
-          description: The latest STAGED carrier statement revision that carries the batch.
+          description: The close-time STAGED revision for a closed period; otherwise the latest STAGED revision that carries the batch.
         net_vnd: { type: integer, description: COD minus fees of that revision; may be zero or less. }
         allocated_vnd: { type: integer, minimum: 0 }
         remaining_vnd: { type: integer, description: Negative only when the batch is over-allocated. }
@@ -22646,6 +22720,10 @@ components:
           oneOf: [{ $ref: '#/components/schemas/BankAllocationLineTotals' }, { type: 'null' }]
         batch:
           oneOf: [{ $ref: '#/components/schemas/BankAllocationBatchTotals' }, { type: 'null' }]
+        pending_statement_import_id:
+          type: string
+          format: uuid
+          description: A newer staged revision awaiting reopen; excluded from all totals. Both sides are null when no revision existed at close.
     BankAllocationListResponse:
       type: object
       additionalProperties: false
@@ -24856,7 +24934,7 @@ components:
         carrier_statement_import_id:
           type: string
           format: uuid
-          description: The latest STAGED carrier statement revision that carries the batch.
+          description: The close-time STAGED revision for a closed period; otherwise the latest STAGED revision that carries the batch.
         net_vnd:
           type: integer
           description: COD minus fees of the batch's non-error lines, integer VND; may be negative.
@@ -24864,6 +24942,10 @@ components:
           type: integer
           minimum: 0
           description: Sum of the live confirmed bank allocations to the batch, integer VND.
+        pending_statement_import_id:
+          type: string
+          format: uuid
+          description: A newer staged revision awaiting reopen; excluded from all totals.
     CodLedgerBankLeg:
       type: object
       additionalProperties: false

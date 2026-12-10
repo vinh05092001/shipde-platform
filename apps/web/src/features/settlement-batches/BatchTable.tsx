@@ -17,6 +17,7 @@ import {
   tableClass,
 } from './BatchCells';
 import { BANK_BADGE, TRANSFER_BADGE, formatDate } from './labels';
+import { BANK_OBSERVATION_LABEL } from './record-labels';
 
 /** FEAT-BAT-02 Slice B plugs its record actions in here, one cell per batch row (D21). */
 export type BatchActions = (batch: SettlementBatch) => React.ReactNode;
@@ -28,7 +29,7 @@ export function PeriodTotals({ totals }: { totals: SettlementBatchPeriodTotals }
     ['Tổng hãng báo', totals.carrier_reported_amount_vnd, 'info', true],
     ['Vận đơn hãng khai', totals.carrier_reported_waybill_count, 'info'],
     ['Lô không khai số vận đơn', totals.batches_without_waybill_count, 'warn'],
-    ['Tổng ngân hàng ghi nhận', totals.bank_received_amount_vnd, 'ok', true],
+    ['Tổng tiền ngân hàng đã phân bổ', totals.bank_received_amount_vnd, 'ok', true],
     ['Lô chưa có dữ liệu ngân hàng', totals.batches_without_bank_data, 'warn'],
   ];
   return (
@@ -137,6 +138,12 @@ export function BatchTable({
                 />
                 {batch.bank_received_amount_vnd !== null && (
                   <BatchMoney amount={batch.bank_received_amount_vnd} />
+                )}
+                {batch.bank_observed_amount_vnd !== null && (
+                  <div className="text-sm">
+                    <span>{BANK_OBSERVATION_LABEL}: </span>
+                    <BatchMoney amount={batch.bank_observed_amount_vnd} />
+                  </div>
                 )}
               </BatchCell>
               <BatchCell label="Thao tác">

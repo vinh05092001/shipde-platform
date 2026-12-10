@@ -328,6 +328,7 @@ async function runOnboardingWebTestSuite() {
       !forbiddenHtml.includes('iam:shop_config'),
     'Must explain the capability requirement without exposing its internal code'
   );
+  assert.ok(!forbiddenHtml.includes('iam:shop_config'), 'Do not expose the internal permission');
   assert.ok(
     !forbiddenHtml.includes('Đặt lại tiến độ'),
     'Must not display Reset action for view-only user'
