@@ -2,6 +2,9 @@
 
 import React from 'react';
 import Link from 'next/link';
+import { Truck } from 'lucide-react';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { useAuth } from '@/context/AuthContext';
 import { PickupHandoverPanel } from './PickupHandoverPanel';
 
@@ -10,8 +13,8 @@ export function PickupHandoverPage({ requestId }: { requestId: string }) {
   const { token, isHydrating, logout } = useAuth();
   if (isHydrating) return null;
   return (
-    <main className="mx-auto max-w-5xl space-y-4 px-4 py-8 sm:px-6">
-      <h1 className="text-2xl font-bold">Bàn giao lấy hàng</h1>
+    <main className="console-page console-stack min-w-0 md:p-6!">
+      <PageHeader title="Bàn giao lấy hàng" icon={Truck} />
       {token ? (
         <PickupHandoverPanel
           key={`${token}:${requestId}`}
@@ -20,16 +23,16 @@ export function PickupHandoverPage({ requestId }: { requestId: string }) {
           onSignedOut={logout}
         />
       ) : (
-        <div
-          role="alert"
-          data-testid="handover-signed-out"
-          className="modern-card max-w-3xl space-y-2 p-5 text-sm"
-        >
-          <p>Phiên đăng nhập đã hết hạn hoặc bạn chưa đăng nhập. Không có gì được ghi nhận.</p>
-          <Link className="btn-secondary" href="/">
-            Đăng nhập
-          </Link>
-        </div>
+        <EmptyState
+          kind="error"
+          testId="handover-signed-out"
+          title="Phiên đăng nhập đã hết hạn hoặc bạn chưa đăng nhập. Không có gì được ghi nhận."
+          action={
+            <Link className="btn-secondary" href="/">
+              Đăng nhập
+            </Link>
+          }
+        />
       )}
     </main>
   );

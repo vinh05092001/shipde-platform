@@ -1,7 +1,7 @@
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 
 // FEAT-PUP-02 Slice B (AC-PUP-02-08): the real handover page, AuthProvider and fetch decoding run in
 // Chromium; only getPickupRequest, getPickupHandover and recordPickupHandover answers are stubbed
@@ -75,6 +75,25 @@ test.beforeAll(async () => {
       resolveDir: resolve(process.cwd()),
       loader: 'tsx',
     },
+    plugins: [
+      {
+        name: 'next-navigation-stub',
+        setup(stub: {
+          onResolve: (o: object, f: () => object) => void;
+          onLoad: (o: object, f: () => object) => void;
+        }) {
+          stub.onResolve({ filter: /^next\/navigation$/ }, () => ({
+            path: 'nav',
+            namespace: 'stub',
+          }));
+          stub.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({
+            contents: `export const usePathname = () => window.location.pathname;
+            export const useSearchParams = () => new URLSearchParams(window.location.search);
+            export const useRouter = () => ({ push() {}, replace() {}, prefetch() {} });`,
+          }));
+        },
+      },
+    ],
     bundle: true,
     write: false,
     platform: 'browser',
@@ -138,8 +157,16 @@ async function serve(page: Page, answers: Answers) {
   return sent;
 }
 
+async function expectLookup(panel: Locator, value: string) {
+  const reference = panel.getByText(value, { exact: true });
+  await expect(reference).toHaveCount(1);
+  await expect(reference).toBeHidden();
+  await panel.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(reference).toBeVisible();
+}
+
 async function confirmFirst(page: Page) {
-  await page.getByLabel(S1).check();
+  await page.getByLabel('Kiện 1', { exact: true }).check();
   await page.getByTestId('handover-open').click();
   await expect(page.getByTestId('handover-dialog-counts')).toContainText('Giao cho tài xế: 1');
   await page.getByRole('button', { name: 'Xác nhận bàn giao' }).dblclick();
@@ -150,7 +177,10 @@ test('the keeper ticks parcels, confirms once and sees expected against handed o
 }) => {
   const sent = await serve(page, {});
   await expect(page.getByTestId('handover-request')).toContainText('GHN');
-  await expect(page.getByTestId('handover-checklist').getByRole('checkbox')).toHaveCount(2);
+  const checklist = page.getByTestId('handover-checklist');
+  await expect(checklist.getByRole('checkbox')).toHaveCount(2);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Bàn giao lấy hàng');
+  await expectLookup(checklist.getByRole('listitem').filter({ hasText: 'Kiện 1' }), S1);
   await page.getByTestId('handover-open').click();
   await expect(page.getByTestId('handover-dialog-counts')).toContainText('Không giao: 2');
   await page.getByRole('button', { name: 'Quay lại' }).click();
@@ -159,9 +189,16 @@ test('the keeper ticks parcels, confirms once and sees expected against handed o
   await confirmFirst(page);
   const result = page.getByTestId('handover-partial');
   await expect(result).toContainText('Bàn giao thiếu');
-  await expect(result).toContainText('corr-201');
-  await expect(page.getByTestId('handover-counts')).toContainText('Dự kiến2');
-  await expect(page.getByTestId('handover-item')).toHaveCount(2);
+  await expectLookup(result.getByRole('status'), 'corr-201');
+  const counts = page.getByTestId('handover-counts');
+  await expect(counts.getByRole('group', { name: 'Dự kiến: 2' })).toBeVisible();
+  await expect(counts.getByRole('group', { name: 'Đã giao: 1' })).toBeVisible();
+  await expect(counts.getByRole('group', { name: 'Không giao: 1' })).toBeVisible();
+  const items = page.getByTestId('handover-item');
+  await expect(items).toHaveCount(2);
+  const first = items.filter({ hasText: 'Kiện 1' });
+  await expect(first).toContainText('Đã giao cho tài xế');
+  await expectLookup(first, S1);
   await expect(page.getByTestId('handover-checklist')).toHaveCount(0);
   expect(sent).toHaveLength(1);
   expect(sent[0].body).toEqual({ handed_over_shipment_ids: [S1] });
@@ -173,7 +210,7 @@ test('a recorded handover is shown as stored, with no checklist and nothing sent
   page,
 }) => {
   const sent = await serve(page, { handover: () => ok(200, partial, 'corr-read') });
-  await expect(page.getByTestId('handover-partial')).toContainText('corr-read');
+  await expectLookup(page.getByTestId('handover-partial').getByRole('status'), 'corr-read');
   await expect(page.getByTestId('handover-open')).toHaveCount(0);
   expect(sent).toHaveLength(0);
 });
@@ -191,9 +228,9 @@ test('an unknown outcome is retried with the same key and body, never as a secon
   await page.reload();
   await mount(page);
   await expect(page.getByTestId('handover-held')).toBeVisible();
-  await expect(page.getByLabel(S1)).toBeChecked();
+  await expect(page.getByLabel('Kiện 1', { exact: true })).toBeChecked();
   await page.getByTestId('handover-retry').click();
-  await expect(page.getByTestId('handover-partial')).toContainText('corr-2');
+  await expectLookup(page.getByTestId('handover-partial').getByRole('status'), 'corr-2');
   expect(sent).toHaveLength(2);
   expect(sent[1]).toEqual(sent[0]);
 });
@@ -203,7 +240,7 @@ test('a handover before the pickup date says so and records nothing', async ({ p
   await confirmFirst(page);
   const state = page.getByTestId('handover-pickup-not-due');
   await expect(state).toContainText('Chưa tới ngày lấy hàng');
-  await expect(state).toContainText('corr-409');
+  await expectLookup(state, 'corr-409');
   await expect(state).not.toContainText(SECRET);
   await expect(page.getByTestId('handover-open')).toBeEnabled();
 });
@@ -213,8 +250,9 @@ test('a role without shipment:print_handover gets the dedicated forbidden state'
 }) => {
   await serve(page, { request: () => error(403, 'PERMISSION_DENIED') });
   const state = page.getByTestId('state-forbidden');
-  await expect(state).toContainText('shipment:print_handover');
-  await expect(state).toContainText('corr-403');
+  await expect(state).toContainText('Cần quyền in và bàn giao vận đơn');
+  await expect(state).not.toContainText('shipment:print_handover');
+  await expectLookup(state, 'corr-403');
   await expect(state).not.toContainText(SECRET);
 });
 
