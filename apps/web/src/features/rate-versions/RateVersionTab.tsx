@@ -58,34 +58,34 @@ export function RateVersionTab({
           <div className="min-w-0 flex-1 space-y-2">
             <div className="flex min-w-0 flex-wrap items-end gap-2">
               <div className="flex w-full min-w-0 max-w-sm flex-col gap-1">
-          <label htmlFor={inputId} className="text-sm font-semibold">
-            Mã phiên bản biểu giá
-          </label>
-          <input
-            ref={inputRef}
-            id={inputId}
-            className="modern-input w-full min-w-0 font-mono"
-            value={input}
-            autoComplete="off"
-            spellCheck={false}
-            aria-invalid={problem !== null}
-            aria-describedby={problem ? `${inputId}-problem` : undefined}
-            onChange={(event) => {
-              setInput(event.target.value);
-              setProblem(null);
-            }}
-          />
-        </div>
-        <button type="submit" className={opened ? 'btn-secondary' : 'btn-primary'}>
-          <Search size={16} aria-hidden="true" />
-          Mở phiên bản
-        </button>
+                <label htmlFor={inputId} className="text-sm font-semibold">
+                  Mã phiên bản biểu giá
+                </label>
+                <input
+                  ref={inputRef}
+                  id={inputId}
+                  className="modern-input w-full min-w-0 font-mono"
+                  value={input}
+                  autoComplete="off"
+                  spellCheck={false}
+                  aria-invalid={problem !== null}
+                  aria-describedby={problem ? `${inputId}-problem` : undefined}
+                  onChange={(event) => {
+                    setInput(event.target.value);
+                    setProblem(null);
+                  }}
+                />
+              </div>
+              <button type="submit" className={opened ? 'btn-secondary' : 'btn-primary'}>
+                <Search size={16} aria-hidden="true" />
+                Mở phiên bản
+              </button>
             </div>
-        {problem && (
-          <p id={`${inputId}-problem`} role="alert" className="w-full text-sm">
-            {problem}
-          </p>
-        )}
+            {problem && (
+              <p id={`${inputId}-problem`} role="alert" className="w-full text-sm">
+                {problem}
+              </p>
+            )}
           </div>
         </FilterBar>
       </SectionCard>
