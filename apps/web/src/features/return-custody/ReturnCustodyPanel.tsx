@@ -43,7 +43,14 @@ function formatTime(iso: string): string {
   return Number.isNaN(date.getTime()) ? iso : dateTimeFmt.format(date);
 }
 
-const HISTORY_COLUMNS = ['STT', 'Sự kiện', 'Người thực hiện', 'Bàn giao (Từ → Đến)', 'Thời điểm', 'Tham chiếu'];
+const HISTORY_COLUMNS = [
+  'STT',
+  'Sự kiện',
+  'Người thực hiện',
+  'Bàn giao (Từ → Đến)',
+  'Thời điểm',
+  'Tham chiếu',
+];
 
 interface HandoverFeedback {
   tone: 'success' | 'warn' | 'error';
@@ -69,11 +76,19 @@ function CustodyContent({
   onSessionInvalid: SessionInvalid;
 }) {
   const { custody } = data;
-  const people = [...new Set([
-    custody.current_holder_user_id,
-    ...custody.events.flatMap((event) => [event.actor_user_id, event.from_user_id, event.to_user_id]),
-  ].filter((id): id is string => Boolean(id)))];
-  const person = (id: string | null) => id ? `Nhân sự ${people.indexOf(id) + 1}` : '—';
+  const people = [
+    ...new Set(
+      [
+        custody.current_holder_user_id,
+        ...custody.events.flatMap((event) => [
+          event.actor_user_id,
+          event.from_user_id,
+          event.to_user_id,
+        ]),
+      ].filter((id): id is string => Boolean(id))
+    ),
+  ];
+  const person = (id: string | null) => (id ? `Nhân sự ${people.indexOf(id) + 1}` : '—');
   const [toUserId, setToUserId] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<HandoverFeedback | null>(null);
@@ -166,7 +181,11 @@ function CustodyContent({
             testId="custody-seal-badge"
             tone={custody.page_chain_intact ? 'ok' : 'risk'}
             icon={custody.page_chain_intact ? ShieldCheck : ShieldAlert}
-            label={custody.page_chain_intact ? 'Chuỗi niêm phong nguyên vẹn' : 'Phát hiện sai lệch niêm phong'}
+            label={
+              custody.page_chain_intact
+                ? 'Chuỗi niêm phong nguyên vẹn'
+                : 'Phát hiện sai lệch niêm phong'
+            }
           />
           <div className="grid grid-cols-2 gap-3">
             <StatCard
@@ -189,15 +208,22 @@ function CustodyContent({
                   <span className="font-medium">{person(custody.current_holder_user_id)}</span>
                   <details className="mt-1 text-(--text-secondary)">
                     <summary className="cursor-pointer">Chi tiết kỹ thuật</summary>
-                    <p>Mã nhân sự: <code className="break-all font-mono">{custody.current_holder_user_id}</code></p>
+                    <p>
+                      Mã nhân sự:{' '}
+                      <code className="break-all font-mono">{custody.current_holder_user_id}</code>
+                    </p>
                   </details>
                 </>
-              ) : 'Chưa có lượt bàn giao'}
+              ) : (
+                'Chưa có lượt bàn giao'
+              )}
             </dd>
           </dl>
           <details className="text-xs text-(--text-secondary)">
             <summary className="cursor-pointer">Chi tiết kỹ thuật của hồ sơ hoàn</summary>
-            <p>Mã hồ sơ hoàn: <code className="break-all font-mono">{custody.return_id}</code></p>
+            <p>
+              Mã hồ sơ hoàn: <code className="break-all font-mono">{custody.return_id}</code>
+            </p>
           </details>
         </div>
       </SectionCard>
@@ -264,34 +290,34 @@ function CustodyContent({
         description="Người nhận phải là nhân sự đang hoạt động có quyền nhận hàng hoàn tại đúng kho của kiện."
       >
         <form onSubmit={handleHandover} aria-label="Ghi nhận bàn giao kiện hoàn">
-        <div className="flex flex-wrap items-end gap-3">
-          <div className="min-w-0 flex-1 space-y-1.5">
-            <label htmlFor="handover-recipient-id" className="block text-sm font-semibold">
-              Mã nhân sự nhận bàn giao
-            </label>
-            <input
-              id="handover-recipient-id"
-              type="text"
-              value={toUserId}
-              disabled={submitting}
-              placeholder="Nhập mã nhân sự"
-              onChange={(event) => {
-                setToUserId(event.target.value);
-                keyRef.current = clientRequestId();
-              }}
-              className="w-full rounded-lg border border-(--border-subtle) px-3 py-2 font-mono text-sm focus:border-(--border-focus) focus:outline-none"
-            />
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <label htmlFor="handover-recipient-id" className="block text-sm font-semibold">
+                Mã nhân sự nhận bàn giao
+              </label>
+              <input
+                id="handover-recipient-id"
+                type="text"
+                value={toUserId}
+                disabled={submitting}
+                placeholder="Nhập mã nhân sự"
+                onChange={(event) => {
+                  setToUserId(event.target.value);
+                  keyRef.current = clientRequestId();
+                }}
+                className="w-full rounded-lg border border-(--border-subtle) px-3 py-2 font-mono text-sm focus:border-(--border-focus) focus:outline-none"
+              />
+            </div>
+            <button
+              type="submit"
+              className="btn-primary shrink-0"
+              disabled={submitting || !recipientValid}
+              aria-busy={submitting}
+            >
+              <ArrowRightLeft aria-hidden="true" className="mr-1.5 inline h-4 w-4" />
+              {submitting ? 'Đang ghi nhận…' : 'Ghi nhận bàn giao'}
+            </button>
           </div>
-          <button
-            type="submit"
-            className="btn-primary shrink-0"
-            disabled={submitting || !recipientValid}
-            aria-busy={submitting}
-          >
-            <ArrowRightLeft aria-hidden="true" className="mr-1.5 inline h-4 w-4" />
-            {submitting ? 'Đang ghi nhận…' : 'Ghi nhận bàn giao'}
-          </button>
-        </div>
         </form>
       </SectionCard>
 
@@ -301,7 +327,11 @@ function CustodyContent({
             Hiển thị {custody.events.length} sự kiện tính đến mốc #{data.asOfSeq}
           </p>
           {custody.events.length === 0 ? (
-            <EmptyState kind="first-use" variant="plain" title="Chưa có sự kiện trong chuỗi lưu giữ" />
+            <EmptyState
+              kind="first-use"
+              variant="plain"
+              title="Chưa có sự kiện trong chuỗi lưu giữ"
+            />
           ) : (
             <div
               role="region"
@@ -309,12 +339,21 @@ function CustodyContent({
               tabIndex={0}
               className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--border-focus)"
             >
-              <table role="table" aria-label="Lịch sử chuỗi lưu giữ" className="block w-full table-fixed text-sm md:table">
-                <thead role="rowgroup" className="sr-only bg-(--bg-subtle) text-(--text-secondary) md:not-sr-only md:table-header-group">
+              <table
+                role="table"
+                aria-label="Lịch sử chuỗi lưu giữ"
+                className="block w-full table-fixed text-sm md:table"
+              >
+                <thead
+                  role="rowgroup"
+                  className="sr-only bg-(--bg-subtle) text-(--text-secondary) md:not-sr-only md:table-header-group"
+                >
                   <tr role="row">
                     {HISTORY_COLUMNS.map((label) => (
                       <th key={label} scope="col" className="p-2 text-left">
-                        <span className="clamp-2" title={label}>{label}</span>
+                        <span className="clamp-2" title={label}>
+                          {label}
+                        </span>
                       </th>
                     ))}
                   </tr>
@@ -347,7 +386,11 @@ function CustodyContent({
                               {HISTORY_COLUMNS[index + 1]}
                             </span>
                             <span className="clamp-2 min-w-0 tabular-nums" title={value}>
-                              {index === 0 ? <StatusBadge tone={handover ? 'ok' : 'info'} label={value} /> : value}
+                              {index === 0 ? (
+                                <StatusBadge tone={handover ? 'ok' : 'info'} label={value} />
+                              ) : (
+                                value
+                              )}
                             </span>
                           </td>
                         ))}
@@ -355,12 +398,24 @@ function CustodyContent({
                           <details className="text-xs text-(--text-secondary)">
                             <summary className="cursor-pointer">Chi tiết kỹ thuật</summary>
                             <dl className="mt-1 break-all">
-                              <dt>Mã niêm phong</dt><dd><code>{ev.event_hash}</code></dd>
-                              <dt>Mã người thực hiện</dt><dd><code>{ev.actor_user_id ?? '—'}</code></dd>
+                              <dt>Mã niêm phong</dt>
+                              <dd>
+                                <code>{ev.event_hash}</code>
+                              </dd>
+                              <dt>Mã người thực hiện</dt>
+                              <dd>
+                                <code>{ev.actor_user_id ?? '—'}</code>
+                              </dd>
                               {handover && (
                                 <>
-                                  <dt>Mã người bàn giao</dt><dd><code>{ev.from_user_id ?? '—'}</code></dd>
-                                  <dt>Mã người nhận</dt><dd><code>{ev.to_user_id ?? '—'}</code></dd>
+                                  <dt>Mã người bàn giao</dt>
+                                  <dd>
+                                    <code>{ev.from_user_id ?? '—'}</code>
+                                  </dd>
+                                  <dt>Mã người nhận</dt>
+                                  <dd>
+                                    <code>{ev.to_user_id ?? '—'}</code>
+                                  </dd>
                                 </>
                               )}
                             </dl>
@@ -374,20 +429,20 @@ function CustodyContent({
             </div>
           )}
 
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-(--border-subtle) pt-3">
-          <span className="text-xs text-(--text-secondary)">
-            Các trang tiếp theo giữ cố định mốc #{data.asOfSeq} để lượt mở xem mới không làm lệch
-            thứ tự.
-          </span>
-          <div className="flex items-center gap-2">
-            <button type="button" className="btn-secondary" disabled={!hasPrev} onClick={onPrev}>
-              Trang trước
-            </button>
-            <button type="button" className="btn-secondary" disabled={!hasNext} onClick={onNext}>
-              Trang sau
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-(--border-subtle) pt-3">
+            <span className="text-xs text-(--text-secondary)">
+              Các trang tiếp theo giữ cố định mốc #{data.asOfSeq} để lượt mở xem mới không làm lệch
+              thứ tự.
+            </span>
+            <div className="flex items-center gap-2">
+              <button type="button" className="btn-secondary" disabled={!hasPrev} onClick={onPrev}>
+                Trang trước
+              </button>
+              <button type="button" className="btn-secondary" disabled={!hasNext} onClick={onNext}>
+                Trang sau
+              </button>
+            </div>
           </div>
-        </div>
         </div>
       </SectionCard>
     </div>
@@ -477,7 +532,11 @@ export function ReturnCustodyPanel({
           testId="state-not-found"
           title="Không tìm thấy hồ sơ hàng hoàn (404)"
           description="Hồ sơ hoàn hàng không tồn tại hoặc nằm ngoài phạm vi kho/chi nhánh bạn được cấp quyền."
-          action={<Link href="/returns/expected" className="btn-secondary">Về danh sách hàng hoàn</Link>}
+          action={
+            <Link href="/returns/expected" className="btn-secondary">
+              Về danh sách hàng hoàn
+            </Link>
+          }
         >
           <CorrelationId value={data.correlationId} disclosure />
         </EmptyState>
@@ -502,7 +561,11 @@ export function ReturnCustodyPanel({
           testId="state-forbidden"
           title="Bạn không có quyền xem nội dung này (403)"
           description="Vai trò của bạn chưa được cấp quyền xem chuỗi lưu giữ hàng hoàn."
-          action={<Link href="/" className="btn-secondary">Về bảng điều khiển</Link>}
+          action={
+            <Link href="/" className="btn-secondary">
+              Về bảng điều khiển
+            </Link>
+          }
         >
           <CorrelationId value={failure.correlationId} disclosure />
         </EmptyState>
@@ -513,7 +576,11 @@ export function ReturnCustodyPanel({
           testId="state-error"
           title="Chưa tải được chuỗi lưu giữ hàng hoàn"
           description="Hãy thử tải lại lịch sử chuỗi lưu giữ."
-          action={<button type="button" className="btn-secondary" onClick={refreshFresh}>Thử lại</button>}
+          action={
+            <button type="button" className="btn-secondary" onClick={refreshFresh}>
+              Thử lại
+            </button>
+          }
         >
           <CorrelationId value={failure.correlationId} disclosure />
         </EmptyState>
