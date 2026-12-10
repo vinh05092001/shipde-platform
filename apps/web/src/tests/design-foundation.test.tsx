@@ -6,7 +6,8 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Package, Truck } from 'lucide-react';
 import { EmptyState } from '@/components/ui/EmptyState';
-import { FilterBar, type FilterField } from '@/components/ui/FilterBar';
+import { FilterBar, type FilterField, isCompleteDate } from '@/components/ui/FilterBar';
+import { isDay } from '@/features/shipment-list/api';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { StatCard } from '@/components/ui/StatCard';
@@ -256,4 +257,12 @@ test('StatusBadge maps tones onto the status token badges and always shows the l
   assert.equal(userStatusTone('ACTIVE'), 'ok');
   assert.equal(userStatusTone('DISABLED'), 'risk');
   assert.equal(userStatusTone('INVITED'), 'brand');
+});
+
+test('dates commit only when complete: partial years typed by keyboard never apply', () => {
+  for (const partial of ['', '0002-12-09', '0020-12-09', '0202-12-09', '2026-02-30', '2026-13-01'])
+    assert.equal(isCompleteDate(partial), false, partial);
+  for (const full of ['2026-12-09', '2024-02-29', '1000-01-01']) assert.ok(isCompleteDate(full));
+  assert.equal(isDay('0202-12-09'), false);
+  assert.ok(isDay('2026-12-09'));
 });

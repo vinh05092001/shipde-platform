@@ -85,12 +85,13 @@ const isUuid = (v: unknown): v is string => typeof v === 'string' && UUID.test(v
 const isText = (v: unknown, max: number): v is string =>
   typeof v === 'string' && v.length > 0 && v.length <= max;
 
-/** A real calendar day `YYYY-MM-DD` (30 February is refused). */
+/** A real calendar day `YYYY-MM-DD` from year 1000 on (30 February is refused). */
 export function isDay(value: string): boolean {
   const m = DAY.exec(value);
   if (!m) return false;
   const [year, month, day] = m.slice(1).map(Number);
-  if (month < 1 || month > 12 || day < 1) return false;
+  // Years before 1000 are keyboard entry in progress (Chromium fills 0002 after one digit).
+  if (year < 1000 || month < 1 || month > 12 || day < 1) return false;
   const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
   const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
   return day <= days[month - 1];

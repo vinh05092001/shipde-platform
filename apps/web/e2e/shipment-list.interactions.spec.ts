@@ -307,6 +307,37 @@ test('filters apply on change, go to the API and the address; bad values stay in
   await expect(page.getByTestId('shipment-filter-clear')).toHaveCount(0);
 });
 
+test('typing a date digit by digit sends one request and one history entry', async ({ page }) => {
+  await open(page, `${SCREEN}?period=7d`);
+  await expect(row(page, 1)).toBeVisible();
+  const history = await page.evaluate(() => window.history.length);
+  await page.getByTestId('shipment-filter-more').click();
+  const from = page.getByLabel('Tạo từ ngày', { exact: true });
+  // Chromium reports 0002-12-09, 0020-12-09 and 0202-12-09 before the year is complete.
+  await from.focus();
+  await from.pressSequentially('12092026', { delay: 30 });
+  await expect.poll(() => queries.length).toBe(2);
+  expect(queries[1]).toEqual({ limit: '20', created_from: '2026-12-09' });
+  await from.blur();
+  await page.waitForTimeout(300);
+  expect(queries).toHaveLength(2);
+  expect(await page.evaluate(() => window.history.length)).toBe(history + 1);
+  expect(new URL(page.url()).searchParams.get('created_from')).toBe('2026-12-09');
+});
+
+test('a date left with a partial year is refused on blur and never requested', async ({ page }) => {
+  await open(page);
+  await expect(row(page, 1)).toBeVisible();
+  await page.getByTestId('shipment-filter-more').click();
+  const from = page.getByLabel('Tạo từ ngày', { exact: true });
+  await from.focus();
+  await from.pressSequentially('120902', { delay: 30 });
+  await from.blur();
+  await expect(from).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.getByText('Chọn ngày hợp lệ.')).toBeVisible();
+  expect(queries).toHaveLength(1);
+});
+
 test('an empty filtered list offers Xóa lọc as its next action', async ({ page }) => {
   handler = (route, q) => route.fulfill(q.status ? list([], null) : list([item(1)], null));
   await open(page, `${SCREEN}?status=LOST`);

@@ -37,8 +37,8 @@ export interface FilterBarProps {
   idPrefix: string;
   fields: FilterField[];
   /**
-   * Called when a field's value is committed: selects and dates on change, text and search on
-   * Enter or when the field loses focus (the DOM `change` moment). The owner validates and either
+   * Called when a field's value is committed: selects on change, dates once complete, text and
+   * search on Enter or when the field loses focus (the DOM `change` moment). The owner validates and either
    * applies the new filters at once or shows the field's `error`; there is no separate "Lọc" step.
    */
   onChange: (id: string, value: string) => void;
@@ -96,6 +96,64 @@ function CommitInput({
   );
 }
 
+/** A complete, real calendar date from year 1000 on (`YYYY-MM-DD`). */
+export function isCompleteDate(value: string): boolean {
+  const m = /^([1-9]\d{3})-(\d{2})-(\d{2})$/.exec(value);
+  if (!m) return false;
+  const [year, month, day] = m.slice(1).map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
+/**
+ * Date input with a local draft. Typing a year digit by digit makes Chromium report 0002-…,
+ * 0020-…, 0202-… before 2026-…, so a change commits only once the value is a complete plausible
+ * date; anything else (a cleared field, a still-partial year) commits on Enter or blur.
+ */
+function DateInput({
+  field,
+  inputId,
+  describe,
+  onCommit,
+}: {
+  field: FilterField;
+  inputId: string;
+  describe: Record<string, string | boolean | undefined>;
+  onCommit: (value: string) => void;
+}) {
+  const [draft, setDraft] = useState(field.value);
+  const [source, setSource] = useState(field.value);
+  if (field.value !== source) {
+    setSource(field.value);
+    setDraft(field.value);
+  }
+  const commit = (value: string) => {
+    if (value !== field.value || field.error) onCommit(value);
+  };
+  return (
+    <input
+      id={inputId}
+      name={field.name ?? field.id}
+      type="date"
+      className="modern-input h-10 w-full rounded-md px-3"
+      value={draft}
+      onChange={(event) => {
+        const value = event.target.value;
+        setDraft(value);
+        if (isCompleteDate(value)) commit(value);
+      }}
+      onBlur={() => commit(draft)}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          commit(draft);
+        }
+      }}
+      {...describe}
+    />
+  );
+}
+
 /**
  * Shared list filter row: search + main selects, a "Thêm bộ lọc" disclosure for the rest, chips for
  * the filters in force (each removable) and "Xóa lọc". Every change applies on its own.
@@ -145,14 +203,11 @@ export function FilterBar({
       );
     } else if (field.kind === 'date') {
       input = (
-        <input
-          id={inputId}
-          name={field.name ?? field.id}
-          type="date"
-          className="modern-input h-10 w-full rounded-md px-3"
-          value={field.value}
-          onChange={(event) => onChange(field.id, event.target.value)}
-          {...describe}
+        <DateInput
+          field={field}
+          inputId={inputId}
+          describe={describe}
+          onCommit={(value) => onChange(field.id, value)}
         />
       );
     } else {

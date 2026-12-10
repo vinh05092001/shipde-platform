@@ -123,7 +123,8 @@ function tilesOf(
         key: 'exceptions-open',
         label: 'Ngoại lệ mở',
         icon: AlertTriangle,
-        tone: 'info',
+        // Tone follows the figure: open cases need work (warn), none is the good state (ok).
+        tone: exceptions.open > 0 ? 'warn' : 'ok',
         value: exceptions.open,
         href: '/exceptions',
         footnote: `Mới hôm nay: ${formatCount(exceptions.opened_today)}`,
@@ -147,7 +148,8 @@ function tilesOf(
       key: 'returns',
       label: 'Hoàn chờ nhận',
       icon: RotateCcw,
-      tone: 'info',
+      // Returns waiting to be received are pending work; none waiting stays neutral.
+      tone: returns.expected > 0 ? 'warn' : 'neutral',
       value: returns.expected,
       href: '/returns/expected',
       footnote: `Nhận hôm nay: ${formatCount(returns.received_today)}`,

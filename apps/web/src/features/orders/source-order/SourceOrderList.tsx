@@ -20,7 +20,8 @@ import { formatVnd } from './form-model';
 import { LoadFailure } from './LoadFailure';
 
 export const ORDER_LIST_PAGE_SIZE = 20;
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
+/** A full date from year 1000 on: Chromium reports 0002-… while the year is still being typed. */
+const DATE = /^[1-9]\d{3}-\d{2}-\d{2}$/;
 /** Characters the API rejects in a name filter (it matches the name literally). */
 const LIKE_SPECIAL = /[%_\\]/;
 
