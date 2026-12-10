@@ -9,8 +9,8 @@ export default function ClaimsPage() {
   const { merchant } = useAuth();
   return (
     <SessionScreen
-      title="Khiếu nại"
-      intro="Theo dõi trạng thái, hạn nộp và số tiền hãng chấp nhận cho từng vận đơn."
+      title="Hàng đợi khiếu nại"
+      intro="So sánh thời hạn, người phụ trách và số tiền ngay trên một bảng."
       headerIcon={FileText}
       discloseReference
     >
