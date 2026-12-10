@@ -347,12 +347,16 @@ test('AC-DASH-01-10: 503 busy, off-contract 200 and network failure recover on r
 
   const busy = page.getByTestId('role-dashboard-error-busy');
   await expect(busy).toBeVisible();
-  await expect(busy).toContainText('corr-503');
+  await expect(busy.getByText('corr-503', { exact: true })).toBeHidden();
+  await busy.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(busy.getByText('corr-503', { exact: true })).toBeVisible();
   await busy.getByRole('button', { name: 'Thử lại' }).click();
 
   const offContract = page.getByTestId('role-dashboard-error-unavailable');
   await expect(offContract).toBeVisible();
-  await expect(offContract).toContainText('corr-mismatch');
+  await expect(offContract.getByText('corr-mismatch', { exact: true })).toBeHidden();
+  await offContract.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(offContract.getByText('corr-mismatch', { exact: true })).toBeVisible();
   await offContract.getByRole('button', { name: 'Thử lại' }).click();
 
   await expect(page.getByTestId('role-dashboard-error-unavailable')).toBeVisible();
@@ -377,8 +381,13 @@ test('AC-DASH-01-11: signed-out makes zero requests, 403 renders ForbiddenPanel,
   await openPage(page, script, h, { signedIn: true });
   const forbidden = page.getByTestId('state-forbidden');
   await expect(forbidden).toBeVisible();
-  await expect(forbidden).toContainText('order:view');
-  await expect(forbidden).toContainText('corr-403');
+  await expect(
+    forbidden.getByRole('heading', { name: 'Bạn không có quyền xem tổng quan' })
+  ).toBeVisible();
+  await expect(forbidden).not.toContainText('order:view');
+  await expect(forbidden.getByText('corr-403', { exact: true })).toBeHidden();
+  await forbidden.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(forbidden.getByText('corr-403', { exact: true })).toBeVisible();
 
   // 401 when another tab already replaced localStorage token: preserve newer token, show reload prompt
   let send401!: () => void;
@@ -402,7 +411,9 @@ test('AC-DASH-01-11: signed-out makes zero requests, 403 renders ForbiddenPanel,
   send401();
   const expired = page.getByTestId('role-dashboard-error-expired');
   await expect(expired).toBeVisible();
-  await expect(expired).toContainText('corr-401');
+  await expect(expired.getByText('corr-401', { exact: true })).toBeHidden();
+  await expired.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(expired.getByText('corr-401', { exact: true })).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBe(NEWER_TOKEN);
 
   // 200 arriving after another tab already replaced localStorage token: drops stale tenant counts

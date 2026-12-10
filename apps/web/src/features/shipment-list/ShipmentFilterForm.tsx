@@ -9,7 +9,6 @@ import {
   STATUSES,
   filterErrors,
   hasFilters,
-  shortId,
   type ShipmentCarrier,
   type ShipmentFilters,
   type ShipmentStatus,
@@ -90,9 +89,7 @@ export function ShipmentFilterForm({ applied, warehouses, onApply }: ShipmentFil
   const appliedUnknown =
     applied.warehouseId !== null && !options.some((option) => option.id === applied.warehouseId);
   const warehouseOptions = [
-    ...(appliedUnknown
-      ? [{ value: applied.warehouseId!, label: `Kho ${shortId(applied.warehouseId!)}` }]
-      : []),
+    ...(appliedUnknown ? [{ value: applied.warehouseId!, label: 'Chưa rõ tên kho' }] : []),
     ...options.map((option) => ({ value: option.id, label: option.name })),
   ];
   const field = (id: Field) => ({

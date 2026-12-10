@@ -6,6 +6,7 @@ import {
   Clock,
   FileSpreadsheet,
   LayoutDashboard,
+  Lock,
   Package,
   RotateCcw,
   Plus,
@@ -15,7 +16,7 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { ShellPermissions } from '@/components/shell/AppShell';
-import { CorrelationId, ForbiddenPanel } from '@/components/notifications/StatePanels';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { StatTile, type StatTileProps } from '@/components/ui/StatTile';
@@ -71,35 +72,42 @@ function PeriodChips({ period, onChange }: { period: Period; onChange?: (p: Peri
 }
 
 function FailurePanel({ error, onReload }: { error: RoleDashboardError; onReload: () => void }) {
-  if (error.kind === 'forbidden') {
-    return (
-      <ForbiddenPanel
-        message={FAILURE_TEXT.forbidden}
-        correlationId={error.correlationId}
-        links={[{ href: '/', label: 'Về bảng điều khiển' }]}
-        onRetry={onReload}
-      />
-    );
-  }
+  const forbidden = error.kind === 'forbidden';
   return (
-    <section
-      role="alert"
-      data-testid={`role-dashboard-error-${error.kind}`}
-      className="modern-card console-card-pad space-y-3"
-    >
-      <h2 className="console-card-title text-(--text-primary)">{FAILURE_TITLE[error.kind]}</h2>
-      <p className="text-sm text-(--text-secondary)">{FAILURE_TEXT[error.kind]}</p>
-      <CorrelationId value={error.correlationId} />
-      {error.kind === 'expired' ? (
-        <button type="button" className="btn-secondary" onClick={() => window.location.reload()}>
-          Tải lại trang
-        </button>
-      ) : (
-        <button type="button" className="btn-secondary" onClick={onReload}>
-          Thử lại
-        </button>
-      )}
-    </section>
+    <EmptyState
+      kind="error"
+      icon={forbidden ? Lock : undefined}
+      testId={forbidden ? 'state-forbidden' : `role-dashboard-error-${error.kind}`}
+      title={forbidden ? 'Bạn không có quyền xem tổng quan' : FAILURE_TITLE[error.kind]}
+      description={
+        forbidden
+          ? 'Liên hệ chủ cửa hàng để được cấp quyền xem tổng quan.'
+          : FAILURE_TEXT[error.kind]
+      }
+      details={error.correlationId}
+      action={
+        <div className="flex flex-wrap gap-2">
+          {forbidden && (
+            <Link href="/" className="btn-secondary">
+              Về bảng điều khiển
+            </Link>
+          )}
+          {error.kind === 'expired' ? (
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => window.location.reload()}
+            >
+              Tải lại trang
+            </button>
+          ) : (
+            <button type="button" className="btn-secondary" onClick={onReload}>
+              Thử lại
+            </button>
+          )}
+        </div>
+      }
+    />
   );
 }
 
