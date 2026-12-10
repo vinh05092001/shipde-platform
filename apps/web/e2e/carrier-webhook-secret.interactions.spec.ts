@@ -443,11 +443,18 @@ async function mountSettingsPage(page: Page, token = 'tok-owner-1') {
   await expect(page.getByTestId(`carrier-account-${ACC_ACTIVE}`)).toBeVisible();
 }
 
+async function openAccountControls(page: Page) {
+  for (const account of ACCOUNTS_LIST) {
+    await page.getByRole('button', { name: `Quản lý ${account.alias}`, exact: true }).click();
+  }
+}
+
 async function renderSettingsPage(page: Page) {
   const { pageScript, css } = await (assets ??= buildAssets());
   await page.addStyleTag({ content: css });
   await page.addScriptTag({ content: pageScript });
   await page.evaluate(() => (window as unknown as { mountSettings: () => void }).mountSettings());
+  await openAccountControls(page);
 }
 
 async function mountSwitchHarness(page: Page) {
@@ -513,6 +520,7 @@ if (preview && process.env.TRK01_SHOTS) {
       const response = await page.goto(`${ORIGIN}/settings/carriers`);
       expect(response?.status()).toBe(200);
       expect(await page.locator('script[src*="/_next/static/"]').count()).toBeGreaterThan(0);
+      await openAccountControls(page);
       const opener = page.getByTestId(`webhook-secret-open-${ACC_ACTIVE}`);
       await opener.focus();
       await page.keyboard.press('Enter');
@@ -926,6 +934,7 @@ test('AC-TRK-01-07 full reload reconciles the committed rotation without shorten
       { shop: SHOP_A, user: USER_OWNER }
     );
     await page.goto(`${ORIGIN}/settings/carriers`);
+    await openAccountControls(page);
   } else {
     await mountSettingsPage(page);
   }
@@ -946,7 +955,8 @@ test('AC-TRK-01-07 full reload reconciles the committed rotation without shorten
   await page.evaluate(() => Object.assign(window, { beforeWebhookReload: true }));
   await page.reload();
   expect(await page.evaluate(() => 'beforeWebhookReload' in window)).toBe(false);
-  if (!preview) await renderSettingsPage(page);
+  if (preview) await openAccountControls(page);
+  else await renderSettingsPage(page);
   await expect(dialog).toHaveCount(0);
   await page.getByTestId(`webhook-secret-open-${ACC_SECOND}`).click();
   await expect(dialog.getByTestId('webhook-secret-error-unknown')).toHaveCount(0);
@@ -965,7 +975,8 @@ test('AC-TRK-01-07 full reload reconciles the committed rotation without shorten
   await expect(dialog.getByTestId('webhook-secret-revealed-value')).toHaveCount(0);
 
   await page.reload();
-  if (!preview) await renderSettingsPage(page);
+  if (preview) await openAccountControls(page);
+  else await renderSettingsPage(page);
   await openAccount.click();
   await openRotate.click();
   await expect(ack).toBeEnabled();

@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { TechnicalReference } from './TechnicalReference';
 import React, { useEffect, useRef, useState } from 'react';
 import { useDialogFocus } from '../catalog/useDialogFocus';
 import {
@@ -12,6 +13,7 @@ import {
 } from './api';
 import {
   EMPTY_DRAFT,
+  ENVIRONMENT_LABEL,
   connectBody,
   failureText,
   validateDraft,
@@ -295,7 +297,7 @@ export function ConnectAccountDialog(props: Props) {
                 disabled={locked && draft.permission_profile !== profile}
                 onChange={() => set('permission_profile', profile)}
               />
-              {profile === 'OBSERVE' ? 'Chỉ theo dõi (OBSERVE)' : 'Cho phép thao tác (ACTION)'}
+              {profile === 'OBSERVE' ? 'Chỉ theo dõi' : 'Cho phép thao tác'}
             </label>
           ))}
           <p id="car-acc-profile-help" className="text-sm text-(--text-secondary)">
@@ -324,7 +326,7 @@ export function ConnectAccountDialog(props: Props) {
                 disabled={locked && draft.environment !== env}
                 onChange={() => set('environment', env)}
               />
-              {env === 'sandbox' ? 'Thử nghiệm (sandbox)' : 'Thật (production)'}
+              {ENVIRONMENT_LABEL[env]}
             </label>
           ))}
           {errors.environment && (
@@ -335,7 +337,7 @@ export function ConnectAccountDialog(props: Props) {
         </fieldset>
         {field(
           'external_account_ref',
-          'Mã cửa hàng GHN (Shop ID)',
+          'Mã cửa hàng GHN',
           <input {...inputProps('external_account_ref')} inputMode="numeric" />
         )}
         {field(
@@ -360,11 +362,7 @@ export function ConnectAccountDialog(props: Props) {
                 Yêu cầu có dữ liệu không hợp lệ ngoài các trường trên.
               </p>
             )}
-            {failure.correlationId && (
-              <p className="text-(--text-secondary)">
-                Mã tra cứu: <span className="font-mono">{failure.correlationId}</span>
-              </p>
-            )}
+            <TechnicalReference key={failure.correlationId} id={failure.correlationId} />
             {(failure.kind === 'expired' || failure.kind === 'mfa_required') && (
               <Link href="/" className="btn-secondary" onClick={props.onSignIn}>
                 Đăng nhập lại
