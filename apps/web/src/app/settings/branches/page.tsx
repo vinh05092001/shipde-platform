@@ -3,6 +3,7 @@
 import React, { useCallback, useState } from 'react';
 import { BranchManagementView } from '@/components/BranchManagementView';
 import { BranchListPanel } from '@/features/branch-list/BranchListPanel';
+import { requireBranchWrite } from '@/features/branch-list/branch-mutation-error';
 import { BranchActivityPanel } from '@/features/branch-activity/BranchActivityPanel';
 import { useStoredSessionToken } from '@/features/branch-activity/useBranchActivity';
 import { useAuth } from '@/context/AuthContext';
@@ -72,9 +73,7 @@ export default function BranchesSettingsPage({
       body: JSON.stringify(input),
     });
 
-    if (!res.ok) {
-      throw new Error('Không thể tạo mới chi nhánh');
-    }
+    await requireBranchWrite(res, 'Không thể tạo mới chi nhánh');
   };
 
   // Update Branch Handler
@@ -92,9 +91,7 @@ export default function BranchesSettingsPage({
       body: JSON.stringify(input),
     });
 
-    if (!res.ok) {
-      throw new Error('Không thể cập nhật chi nhánh');
-    }
+    await requireBranchWrite(res, 'Không thể cập nhật chi nhánh');
   };
 
   // Activate Branch Handler
