@@ -105,3 +105,6 @@ Polish P2s from the second review (10/12):
 
 - Decision: use one “Ngày tạo” calendar under “Thêm bộ lọc” on both lists. Keep the two independently removable date chips, including their labels and test IDs. A one-sided shipment link shows “Từ” or “Đến” on the picker.
 - Acceptance: a finished range or preset applies both `created_from` and `created_to` in one request. Dismissing a partial choice keeps the applied filters. Shipments add one history entry per change and restore the previous bounds on Back. Orders keep filters out of the address.
+
+- Presets and the calendar highlight resolve the current Vietnam civil day each time the picker opens; manually picked dates keep their original calendar values.
+- Either open-ended action applies one bound and clears the other in one request (and one shipment history entry); dismissing an unfinished choice still changes nothing.
