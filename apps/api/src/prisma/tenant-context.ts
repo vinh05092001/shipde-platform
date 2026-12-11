@@ -24,3 +24,11 @@ export function runAsMoneyOperator<T>(callback: () => T): T {
 export function isMoneyOperator(): boolean {
   return moneyOperatorStorage.getStore() === true;
 }
+
+export type MoneyRlsMode = 'off' | 'audit' | 'enforce';
+
+export function moneyRlsMode(env: NodeJS.ProcessEnv = process.env): MoneyRlsMode {
+  const mode = env.DB_RLS_MODE ?? 'off';
+  if (mode === 'off' || mode === 'audit' || mode === 'enforce') return mode;
+  throw new Error('DB_RLS_MODE phải là off, audit hoặc enforce.');
+}

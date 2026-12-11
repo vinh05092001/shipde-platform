@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common';
 import { Prisma, PrismaClient } from '@prisma/client';
 import { serverLimits, withPostgresSessionTimeouts } from '@shipde/config';
-import { getTenantId, isMoneyOperator } from './tenant-context';
+import { getTenantId, isMoneyOperator, moneyRlsMode, type MoneyRlsMode } from './tenant-context';
 import { tenantRlsExtension } from './tenant-rls.extension';
 
 /**
@@ -20,17 +20,18 @@ import { tenantRlsExtension } from './tenant-rls.extension';
 export function defaultPrismaOptions(
   env: NodeJS.ProcessEnv = process.env
 ): ConstructorParameters<typeof PrismaClient>[0] {
-  return optionsForDatabase(env.DATABASE_URL, env);
+  const url = env.DATABASE_URL;
+  if (!url) return undefined;
+  const timed = timedDatabaseUrl(url, env);
+  return timed === url ? undefined : { datasources: { db: { url: timed } } };
 }
 
-function optionsForDatabase(url: string | undefined, env: NodeJS.ProcessEnv) {
-  if (!url) return undefined;
+function timedDatabaseUrl(url: string, env: NodeJS.ProcessEnv) {
   const limits = serverLimits(env, []);
-  const timed = withPostgresSessionTimeouts(url, {
+  return withPostgresSessionTimeouts(url, {
     statementTimeoutMs: limits.DB_STATEMENT_TIMEOUT_MS,
     idleInTransactionTimeoutMs: limits.DB_IDLE_IN_TRANSACTION_TIMEOUT_MS,
   });
-  return { datasources: { db: { url: timed } } };
 }
 
 function dbOperation(target: PrismaClient | ExtendedPrismaClient, key: string): unknown {
@@ -38,8 +39,8 @@ function dbOperation(target: PrismaClient | ExtendedPrismaClient, key: string): 
   return typeof value === 'function' ? value.bind(target) : value;
 }
 
-function createExtendedClient(client: PrismaClient) {
-  return client.$extends(tenantRlsExtension(client));
+function createExtendedClient(client: PrismaClient, mode: MoneyRlsMode) {
+  return client.$extends(tenantRlsExtension(client, mode));
 }
 
 export type ExtendedPrismaClient = ReturnType<typeof createExtendedClient>;
@@ -73,12 +74,18 @@ const protectedMoneyTables = [
 // login that could SET ROLE even if it does not inherit the policy role directly.
 export async function moneyConnectionRoleReady(
   db: PrismaClient,
-  operator: boolean
+  operator: boolean,
+  mode: Exclude<MoneyRlsMode, 'off'> = 'enforce'
 ): Promise<'up' | 'down'> {
   const [row] = await db.$queryRaw<{ allowed: boolean }[]>`
-    SELECT NOT r.rolsuper AND NOT r.rolbypassrls AND NOT r.rolcreaterole AND
+    SELECT NOT r.rolsuper AND NOT r.rolbypassrls AND NOT r.rolcreaterole AND NOT r.rolcreatedb
+      AND NOT r.rolreplication AND
       CASE WHEN ${operator}::boolean THEN pg_has_role(current_user, bypass.oid, 'USAGE')
-      ELSE NOT pg_has_role(current_user, bypass.oid, 'MEMBER') AND (
+        AND NOT pg_has_role(current_user, audit.oid, 'MEMBER')
+      ELSE NOT pg_has_role(current_user, bypass.oid, 'MEMBER')
+        AND CASE WHEN ${mode} = 'audit' THEN pg_has_role(current_user, audit.oid, 'USAGE')
+                 ELSE NOT pg_has_role(current_user, audit.oid, 'MEMBER') END
+        AND (
         SELECT count(*) = ${protectedMoneyTables.length}::integer
         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
         WHERE n.nspname = current_schema()
@@ -86,9 +93,20 @@ export async function moneyConnectionRoleReady(
           AND c.relrowsecurity AND c.relforcerowsecurity
           AND NOT pg_has_role(current_user, c.relowner, 'MEMBER')
           AND EXISTS (SELECT FROM pg_policy p WHERE p.polrelid = c.oid AND p.polname = 'money_tenant')
+          AND EXISTS (SELECT FROM pg_policy p WHERE p.polrelid = c.oid
+                      AND p.polname = 'money_operator' AND p.polroles = ARRAY[bypass.oid])
+          AND CASE WHEN ${mode} = 'audit' THEN EXISTS (
+            SELECT FROM pg_policy p WHERE p.polrelid = c.oid
+              AND p.polname = 'money_audit' AND p.polroles = ARRAY[audit.oid]
+          ) ELSE NOT EXISTS (
+            SELECT FROM pg_policy p WHERE p.polrelid = c.oid AND p.polname = 'money_audit'
+          ) END
+          AND NOT EXISTS (SELECT FROM pg_policy p WHERE p.polrelid = c.oid
+                          AND p.polname NOT IN ('money_tenant', 'money_operator', 'money_audit'))
       ) END AS allowed
-    FROM pg_roles r CROSS JOIN pg_roles bypass
+    FROM pg_roles r CROSS JOIN pg_roles bypass CROSS JOIN pg_roles audit
     WHERE r.rolname = current_user AND bypass.rolname = 'shipde_money_bypass'
+      AND audit.rolname = 'shipde_money_audit'
   `;
   return row?.allowed ? 'up' : 'down';
 }
@@ -107,17 +125,21 @@ const dbOperations = new Set([
 export class PrismaService extends PrismaClient implements OnModuleInit, OnModuleDestroy {
   readonly extended: ExtendedPrismaClient;
   private readonly moneyOperator?: PrismaClient;
+  private readonly mode: MoneyRlsMode;
 
   constructor(@Optional() options?: ConstructorParameters<typeof PrismaClient>[0]) {
     super(options ?? defaultPrismaOptions());
-    const scoped = createExtendedClient(this);
+    this.mode = moneyRlsMode();
+    const scoped = createExtendedClient(this, this.mode);
     this.extended = scoped;
+    if (this.mode === 'off') return;
 
-    const operatorOptions = optionsForDatabase(
-      process.env.MONEY_RLS_OPERATOR_DATABASE_URL,
-      process.env
-    );
-    this.moneyOperator = operatorOptions ? new PrismaClient(operatorOptions) : undefined;
+    const operatorUrl = process.env.MONEY_RLS_OPERATOR_DATABASE_URL;
+    if (operatorUrl) {
+      this.moneyOperator = new PrismaClient({
+        datasources: { db: { url: timedDatabaseUrl(operatorUrl, process.env) } },
+      });
+    }
 
     return new Proxy(this, {
       get: (base, key) => {
@@ -128,12 +150,10 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
           if (getTenantId()) {
             throw new Error('Cannot use a money operator connection inside a tenant context');
           }
-          if (!base.moneyOperator && process.env.NODE_ENV === 'production') {
+          if (!base.moneyOperator) {
             throw new ServiceUnavailableException('Dịch vụ tài chính tạm thời gián đoạn.');
           }
-          // With no configured operator only local/test can use the ordinary connection;
-          // the database policy still grants nothing to an unprivileged role.
-          const target = base.moneyOperator ?? base;
+          const target = base.moneyOperator;
           return key === 'extended' ? target : dbOperation(target, key);
         }
         return getTenantId() && dbOperations.has(key)
@@ -156,22 +176,22 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     await Promise.allSettled([this.$disconnect(), this.moneyOperator?.$disconnect()]);
   }
 
-  /** Bounded readiness; production requires distinct least-privilege pools. */
+  /** Off preserves the legacy readiness probe. Active modes require both configured roles. */
   async checkReadiness(timeoutMs = 2000): Promise<'up' | 'down'> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const timeout = new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(new Error('Database check timed out')), timeoutMs);
       });
-      if (process.env.NODE_ENV !== 'production') {
+      if (this.mode === 'off') {
         await Promise.race([this.$queryRaw`SELECT 1`, timeout]);
         return 'up';
       }
       if (!this.moneyOperator) return 'down';
       const [api, operator] = await Promise.race([
         Promise.all([
-          moneyConnectionRoleReady(this, false),
-          moneyConnectionRoleReady(this.moneyOperator, true),
+          moneyConnectionRoleReady(this, false, this.mode),
+          moneyConnectionRoleReady(this.moneyOperator, true, this.mode),
         ]),
         timeout,
       ]);

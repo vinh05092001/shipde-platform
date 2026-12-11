@@ -1,16 +1,19 @@
--- First money slice. Group membership is provisioned by the DBA, not this migration.
--- It is NOT PostgreSQL BYPASSRLS; its allow policy is restricted to these tables.
-DO $$
+-- Stage the tenant predicate only. The existing login and data path are unchanged until
+-- infra/prod/db/rls-roles.sql explicitly enables RLS. No CREATEROLE privilege is required.
+CREATE FUNCTION money_rls_audit_allow(allowed boolean) RETURNS boolean
+LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog
+AS $function$
 BEGIN
-  IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'shipde_money_bypass') THEN
-    CREATE ROLE shipde_money_bypass NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
+  IF allowed IS NOT TRUE
+    AND current_setting('shipde.money_audit_logged', true) IS DISTINCT FROM '1' THEN
+    PERFORM set_config('shipde.money_audit_logged', '1', true);
+    RAISE LOG 'shipde_money_rls_would_deny';
   END IF;
-  IF EXISTS (SELECT FROM pg_catalog.pg_roles
-    WHERE rolname = 'shipde_money_bypass'
-      AND (rolcanlogin OR rolsuper OR rolbypassrls OR rolcreatedb OR rolcreaterole)) THEN
-    RAISE EXCEPTION 'shipde_money_bypass must be an unprivileged NOLOGIN group';
-  END IF;
-END $$;
+  RETURN true;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION money_rls_audit_allow(boolean) FROM PUBLIC;
 
 DO $$
 DECLARE
@@ -27,8 +30,6 @@ BEGIN
     'carrier_statements', 'carrier_statement_imports', 'carrier_statement_import_lines',
     'carrier_statement_promotions', 'cod_findings', 'statement_rows'
   ] LOOP
-    EXECUTE format('ALTER TABLE %I.%I ENABLE ROW LEVEL SECURITY', schema_name, relation_name);
-    EXECUTE format('ALTER TABLE %I.%I FORCE ROW LEVEL SECURITY', schema_name, relation_name);
     IF relation_name = 'statement_rows' THEN
       -- Legacy statement rows have no merchant_id. Authorize the immutable parent tenant.
       merchant_check := format(
@@ -39,10 +40,6 @@ BEGIN
     EXECUTE format(
       'CREATE POLICY money_tenant ON %I.%I FOR ALL TO PUBLIC USING (%s) WITH CHECK (%s)',
       schema_name, relation_name, merchant_check, merchant_check
-    );
-    EXECUTE format(
-      'CREATE POLICY money_operator ON %I.%I FOR ALL TO shipde_money_bypass USING (true) WITH CHECK (true)',
-      schema_name, relation_name
     );
   END LOOP;
 END $$;

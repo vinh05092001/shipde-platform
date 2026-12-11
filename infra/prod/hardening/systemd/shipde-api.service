@@ -12,7 +12,7 @@ WorkingDirectory=/opt/shipde/current/apps/api
 # Non-secret settings and secrets come from root-owned 0640 files readable by group shipde.
 EnvironmentFile=/etc/shipde/common.env
 EnvironmentFile=/etc/shipde/api.env
-Environment=NODE_ENV=production PORT=3001 LISTEN_HOST=127.0.0.1
+Environment=NODE_ENV=production PORT=3001 LISTEN_HOST=127.0.0.1 DB_RLS_MODE=off
 ExecStart=/usr/local/bin/bun dist/main.js
 Restart=on-failure
 RestartSec=5

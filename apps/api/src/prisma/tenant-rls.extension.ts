@@ -19,9 +19,21 @@
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { Prisma, PrismaClient } from '@prisma/client';
-import { getTenantId, MONEY_TENANT_SETTING, TENANT_SETTING } from './tenant-context';
+import {
+  getTenantId,
+  MONEY_TENANT_SETTING,
+  TENANT_SETTING,
+  type MoneyRlsMode,
+} from './tenant-context';
 
-function bindTenant(tx: Pick<Prisma.TransactionClient, '$executeRaw'>, tenantId: string) {
+function bindTenant(
+  tx: Pick<Prisma.TransactionClient, '$executeRaw'>,
+  tenantId: string,
+  mode: MoneyRlsMode
+) {
+  if (mode === 'off') {
+    return tx.$executeRaw`SELECT set_config(${TENANT_SETTING}, ${tenantId}, true)`;
+  }
   return tx.$executeRaw`SELECT set_config(${TENANT_SETTING}, ${tenantId}, true),
                             set_config(${MONEY_TENANT_SETTING}, ${tenantId}, true)`;
 }
@@ -31,9 +43,25 @@ function bindTenant(tx: Pick<Prisma.TransactionClient, '$executeRaw'>, tenantId:
  * transaction as the two local settings. Callback transactions get the native tx client;
  * array transactions keep original PrismaPromises and their options on the same connection.
  */
-export function tenantRlsExtension(base: PrismaClient) {
+export function tenantRlsExtension(base: PrismaClient, mode: MoneyRlsMode = 'off') {
   const baseTransaction = base.$transaction.bind(base) as (...args: unknown[]) => Promise<unknown>;
   const configured = new AsyncLocalStorage<true>();
+
+  async function scopedOperation({
+    args,
+    query,
+  }: {
+    args: unknown;
+    query: (args: unknown) => Promise<unknown>;
+  }) {
+    const tenantId = getTenantId();
+    if (!tenantId || configured.getStore()) return query(args);
+    const [, result] = (await baseTransaction([bindTenant(base, tenantId, mode), query(args)])) as [
+      unknown,
+      unknown,
+    ];
+    return result;
+  }
 
   return Prisma.defineExtension({
     name: 'tenant-rls',
@@ -43,29 +71,31 @@ export function tenantRlsExtension(base: PrismaClient) {
         if (!tenantId) return baseTransaction(...args);
         const [first, options] = args;
         if (Array.isArray(first)) {
+          if (mode === 'off') return baseTransaction(...args);
           return configured.run(true, async () => {
             const [, ...results] = (await baseTransaction(
-              [bindTenant(base, tenantId), ...first],
+              [bindTenant(base, tenantId, mode), ...first],
               options
             )) as unknown[];
             return results;
           });
         }
         return baseTransaction(async (tx: Prisma.TransactionClient) => {
-          await bindTenant(tx, tenantId);
+          await bindTenant(tx, tenantId, mode);
           return (first as (txClient: Prisma.TransactionClient) => Promise<unknown>)(tx);
         }, options);
       },
     },
     query: {
-      async $allOperations({ args, query }) {
-        const tenantId = getTenantId();
-        if (!tenantId || configured.getStore()) return query(args);
-        const [, result] = (await baseTransaction([bindTenant(base, tenantId), query(args)])) as [
-          unknown,
-          unknown,
-        ];
-        return result;
+      order: {
+        $allOperations(operation) {
+          if (mode !== 'off') return operation.query(operation.args);
+          return scopedOperation(operation);
+        },
+      },
+      $allOperations(operation) {
+        if (mode === 'off') return operation.query(operation.args);
+        return scopedOperation(operation);
       },
     },
   });
