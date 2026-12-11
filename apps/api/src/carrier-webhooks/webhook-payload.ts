@@ -56,8 +56,12 @@ function scans(code: unknown, status: unknown, at: unknown): ParsedWebhook {
  * detail `log` carries) and `Time` (RFC 3339). GHTK posts `label_id`, numeric `status_id` and
  * `action_time` (an explicit offset or Vietnam local wall time). Any other carrier has no reader yet.
  */
+export function parseGhnScan(body: unknown): ParsedWebhook {
+  return scans(field(body, 'OrderCode'), field(body, 'Status'), field(body, 'Time'));
+}
+
 const READERS: Partial<Record<CarrierCodeEnum, (body: unknown) => ParsedWebhook>> = {
-  GHN: (body) => scans(field(body, 'OrderCode'), field(body, 'Status'), field(body, 'Time')),
+  GHN: parseGhnScan,
   GHTK: (body) => {
     const time = field(body, 'action_time');
     // Unzoned GHTK action times are Vietnam local time.

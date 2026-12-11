@@ -6,7 +6,7 @@ import { Test } from '@nestjs/testing';
 import request from 'supertest';
 
 const injectedUrl = process.env.DATABASE_URL?.trim();
-test('signed callbacks share the polling ledger, survive competing claims and expire only the bytes', async (t) => {
+test('signed and native GHN callbacks share the polling ledger, survive competing claims and expire only the bytes', async (t) => {
   const url =
     injectedUrl ||
     (process.env.GITHUB_ACTIONS === 'true'
@@ -22,6 +22,7 @@ test('signed callbacks share the polling ledger, survive competing claims and ex
   const { CarrierWebhooksController } = await import('./carrier-webhooks.controller');
   const { CarrierWebhooksService } = await import('./carrier-webhooks.service');
   const { CarrierWebhookProcessor } = await import('./webhook-processor');
+  const { ghnCallbackCredential } = await import('./ghn-webhook-auth');
   const { ViettelStatus } = await import('../viettel-post/viettel-status');
   const { registerWebhookBodyReader } = await import('./webhook-body-reader');
   const { sign, EVENT_ID_HEADER, TIMESTAMP_HEADER, SIGNATURE_HEADER } = await import(
@@ -68,6 +69,7 @@ test('signed callbacks share the polling ledger, survive competing claims and ex
         carrier_code: 'GHN',
         label: randomUUID(),
         encrypted_credentials: '-',
+        external_account_ref: merchant_id === shop ? '1042' : '2042',
       },
     });
   const own = await account(shop);
@@ -112,6 +114,22 @@ test('signed callbacks share the polling ledger, survive competing claims and ex
         'v1=' + sign(vault.webhookSecret(acct), timestamp, id, Buffer.from(body))
       )
       .send(body);
+  };
+  const nativeHeader = (acct: string, version = 1) =>
+    `Bearer v${version}.${ghnCallbackCredential(vault.webhookSecret(acct, version)).toString('hex')}`;
+  const nativeBody = {
+    ShopID: 1042,
+    OrderCode: shipment.tracking_code,
+    Type: 'switch_status',
+    Status: 'delivered',
+    Time: new Date(when.getTime() + 1000).toISOString(),
+  };
+  const native = (acct: string, authorization: string | null, body = nativeBody) => {
+    const req = request(app.getHttpServer())
+      .post('/api/v1/carrier-webhooks/ghn/' + acct)
+      .set('Content-Type', 'application/json');
+    if (authorization) req.set('Authorization', authorization);
+    return req.send(body);
   };
   const worker = new CarrierWebhookProcessor(db, { CARRIER_WEBHOOK_RETENTION_DAYS: 2 });
   const replica = new CarrierWebhookProcessor(db, { CARRIER_WEBHOOK_RETENTION_DAYS: 2 });
@@ -159,7 +177,58 @@ test('signed callbacks share the polling ledger, survive competing claims and ex
   );
 
   const delivered = new Date(when.getTime() + 1000);
-  await send('delivered', randomUUID(), own.id, delivered).expect(202);
+  await request(app.getHttpServer())
+    .post('/api/v1/carrier-webhooks/' + own.id)
+    .set('Authorization', nativeHeader(own.id))
+    .send(nativeBody)
+    .expect(401);
+  await native(own.id, null).expect(401);
+  await native(other.id, nativeHeader(own.id)).expect(401);
+  await native(own.id, nativeHeader(own.id), { ...nativeBody, ShopID: 2042 }).expect(401);
+  await native(own.id, nativeHeader(own.id), { ...nativeBody, Type: 'cod' }).expect(400);
+  await native(own.id, nativeHeader(own.id, 2)).expect(401);
+  await native(own.id, 'Bearer v1.' + vault.webhookSecret(own.id).toString('hex')).expect(401);
+  assert.equal(
+    await db.carrierWebhookEvent.count({
+      where: { signed_at: null, merchant_id: { in: [shop, foreign] } },
+    }),
+    0
+  );
+  const nativeId = (await native(own.id, nativeHeader(own.id)).expect(202)).body.data.event_id;
+  const saved = await row(nativeId);
+  assert.equal(saved.signed_at, null);
+  assert.equal(saved.sender_signature, null);
+  assert.equal(saved.timestamp_text, null);
+  assert.ok(saved.raw_body);
+  assert.ok(!Buffer.from(saved.raw_body).includes(nativeHeader(own.id)));
+  const nativeReplay = await native(own.id, nativeHeader(own.id)).expect(200);
+  assert.equal(nativeReplay.body.data.event_id, nativeId);
+  await native(own.id, nativeHeader(own.id), { ...nativeBody, Status: 'returned' }).expect(409);
+  await db.carrierAccount.update({
+    where: { id: own.id },
+    data: {
+      webhook_secret_version: 2,
+      webhook_secret_previous_version: 1,
+      webhook_secret_previous_expires_at: new Date(Date.now() + 60_000),
+    },
+  });
+  await native(own.id, nativeHeader(own.id, 1)).expect(200);
+  await native(own.id, nativeHeader(own.id, 2)).expect(200);
+  await db.carrierAccount.update({
+    where: { id: own.id },
+    data: { webhook_secret_previous_expires_at: new Date(Date.now() - 60_000) },
+  });
+  await native(own.id, nativeHeader(own.id, 1)).expect(401);
+  // Leave the signed fixture on its initial version for the rest of this test.
+  await db.carrierAccount.update({
+    where: { id: own.id },
+    data: {
+      webhook_secret_version: 1,
+      webhook_secret_previous_version: null,
+      webhook_secret_previous_expires_at: null,
+    },
+  });
+  // The separately signed path still accepts its own credentials; projection dedupes the scan.
   await send('delivered', randomUUID(), own.id, delivered).expect(202);
   await Promise.all([worker.run(), replica.run()]);
   await send('picked', randomUUID(), own.id, new Date(when.getTime() - 1000)).expect(202);

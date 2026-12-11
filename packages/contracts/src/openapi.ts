@@ -308,6 +308,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/carrier-webhooks/ghn/{account_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Receive a native GHN status callback
+     * @description GHN custom Authorization header with a per-account, versioned bearer credential distinct from the signed webhook key. Only active GHN accounts and the matching ShopID are accepted. GHN create and switch_status deliveries enter the existing inbox; retries are keyed on OrderCode, Type and Time. The signed webhook endpoint remains independent.
+     */
+    post: operations['receiveGhnStatus'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/carrier-webhooks/{account_id}': {
     parameters: {
       query?: never;
@@ -16715,6 +16735,58 @@ export interface operations {
       503: components['responses']['Error'];
     };
   };
+  receiveGhnStatus: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        account_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description Uncompressed GHN JSON object up to 64 KiB. */
+    requestBody: {
+      content: {
+        'application/json': {
+          ShopID: number;
+          OrderCode: string;
+          /** @enum {string} */
+          Type: 'create' | 'switch_status';
+          /** Format: date-time */
+          Time: string;
+          Status: string;
+        } & {
+          [key: string]: unknown;
+        };
+      };
+    };
+    responses: {
+      /** @description Redelivery of a stored callback */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierWebhookReceiptResponse'];
+        };
+      };
+      /** @description New callback stored */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierWebhookReceiptResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      429: components['responses']['RateLimited'];
+      503: components['responses']['Error'];
+    };
+  };
   receiveCarrierWebhook: {
     parameters: {
       query?: never;
@@ -23657,10 +23729,7 @@ export interface operations {
         period: string;
         page?: number;
         page_size?: number;
-        /**
-         * @description Opt into source discriminator and original import-line pointer.
-         * @enum {string}
-         */
+        /** @description Opt into source discriminator and original import-line pointer. */
         evidence_source?: '1';
       };
       header?: never;
