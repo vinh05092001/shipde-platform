@@ -1,17 +1,18 @@
 import type { CarrierCreateRequest } from '../shipment-create/carrier-create-gateway';
+import { ghtkAddress } from './ghtk-address';
 
 /** One packed parcel has one measured weight. Keep item names and counts in its description. */
 export function ghtkOrder(r: CarrierCreateRequest) {
-  const { pickup, recipient, recipient_address: destination } = r;
+  const { pickup, recipient } = r;
+  const destination = ghtkAddress(r.recipient_address);
   if (
     !pickup ||
     !recipient ||
-    !destination.district ||
-    !destination.province ||
+    !destination ||
     !pickup.contact_name ||
     !pickup.contact_phone ||
     !pickup.address_line ||
-    !pickup.district ||
+    !pickup.ward ||
     !pickup.city ||
     !recipient.recipient_name ||
     !recipient.recipient_phone ||
@@ -36,14 +37,14 @@ export function ghtkOrder(r: CarrierCreateRequest) {
       pick_tel: pickup.contact_phone,
       pick_address: pickup.address_line,
       pick_province: pickup.city,
-      pick_district: pickup.district,
-      pick_ward: pickup.ward ?? undefined,
+      ...(pickup.district && { pick_district: pickup.district }),
+      pick_ward: pickup.ward,
       name: recipient.recipient_name,
       tel: recipient.recipient_phone,
       address: recipient.recipient_address,
       province: destination.province,
-      district: destination.district,
-      ward: destination.ward ?? undefined,
+      ...(destination.district && { district: destination.district }),
+      ward: destination.ward,
       hamlet: 'Khác',
       pick_money: r.cod_vnd,
       value: r.declared_value_vnd,
