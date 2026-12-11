@@ -5,6 +5,9 @@ import { PrismaModule } from '../prisma/prisma.module';
 import { RbacModule } from '../rbac/rbac.module';
 import { SessionModule } from '../session/session.module';
 import { CarrierAccountsController } from './carrier-accounts.controller';
+import { GhnLinkController } from './ghn-link.controller';
+import { GhnLinkService, GHN_AFFILIATE_CLIENT } from './ghn-link.service';
+import { GhnAffiliate } from '../ghn/ghn-affiliate';
 import { CarrierAccountsService } from './carrier-accounts.service';
 import { CarrierProfileService } from './carrier-profile.service';
 import { ConnectQueueConsumer } from './connect-consumer';
@@ -14,9 +17,11 @@ import { CAN_SERVICE_TEST, VerificationQueue } from './verification-queue';
 
 @Module({
   imports: [GhnModule, PrismaModule, RbacModule, SessionModule, CarrierCapabilitiesModule],
-  controllers: [CarrierAccountsController, ConnectionTestController],
+  controllers: [GhnLinkController, CarrierAccountsController, ConnectionTestController],
   providers: [
     CarrierAccountsService,
+    GhnLinkService,
+    { provide: GHN_AFFILIATE_CLIENT, useValue: (base: string) => new GhnAffiliate(base) },
     CarrierProfileService,
     VerificationQueue,
     // FEAT-CAR-04 A2 (D9): connect opens only where the queue consumer can test the account.

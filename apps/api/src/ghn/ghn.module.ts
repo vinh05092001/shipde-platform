@@ -83,7 +83,10 @@ function binding<T>(
         registry: CapabilityRegistry
       ) =>
         config.CARRIER_MODE === 'live'
-          ? new GhnClient(config.GHN_API_BASE_URL, accountCredentials(db, vault, registry))
+          ? new GhnClient(
+              config.GHN_API_BASE_URL,
+              accountCredentials(db, vault, registry, 'GHN', config)
+            )
           : null,
     },
     {
