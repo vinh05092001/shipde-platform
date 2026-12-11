@@ -9,6 +9,10 @@ import request from 'supertest';
 import type { PrismaService } from '../prisma/prisma.service';
 import { resolveAccessTokenSecret, signAccessToken } from '../auth/token.util';
 import { CarrierVault } from './carrier-vault';
+import { GHN_STAGING } from '@shipde/config';
+import { GhnClient } from '../ghn/ghn-client';
+import { accountCredentials } from '../ghn/ghn-credentials';
+import { CapabilityRegistry } from '../carrier-capabilities/capability-registry';
 
 /** FEAT-RBAC-01 follow-up 2026-12-09: the account picker read for non-connect roles. */
 const tenants: string[] = [];
@@ -16,6 +20,7 @@ const vault = new CarrierVault(randomBytes(32));
 const route = '/api/v1/carrier-accounts';
 let app: INestApplication;
 let db: PrismaService;
+let stationCalls = 0;
 
 before(async () => {
   const ciDatabaseUrl =
@@ -38,6 +43,17 @@ before(async () => {
   const module = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(CarrierVault)
     .useValue(vault)
+    .overrideProvider(GhnClient)
+    .useFactory({
+      inject: [PrismaService, CarrierVault, CapabilityRegistry],
+      factory: (prisma: PrismaService, secrets: CarrierVault, registry: CapabilityRegistry) =>
+        new GhnClient(GHN_STAGING, accountCredentials(prisma, secrets, registry), async (url) => {
+          stationCalls++;
+          return new URL(url).searchParams.get('district_id') === '2'
+            ? Response.json({ code: 422, code_message: 'SECURITY_CHECK_FAILED' }, { status: 422 })
+            : Response.json({ code: 200, data: [] });
+        }),
+    })
     .overrideProvider(CAN_SERVICE_TEST)
     .useValue((_carrier: string, env: string) => env === 'sandbox')
     .compile();
@@ -120,6 +136,57 @@ const options = (token: string) =>
   request(app.getHttpServer())
     .get(route + '/options?page=1&page_size=200')
     .set('Authorization', 'Bearer ' + token);
+
+test('station lookup enforces live merchant and account scope on cache hits and returns canonical errors', async () => {
+  const s = await shop();
+  const id = await connect(s.owner, s.id);
+  const get = (token: string, query = 'district_id=1') =>
+    request(app.getHttpServer())
+      .get(route + '/' + id + '/stations?' + query)
+      .set('Authorization', 'Bearer ' + token);
+  await db.carrierAccount.update({
+    where: { merchant_id_id: { merchant_id: s.id, id } },
+    data: { status: 'ACTIVE' },
+  });
+  const ok = await get(s.owner).expect(200);
+  assert.equal(ok.body.source, 'GHN station/get');
+  assert.deepEqual(ok.body.stations, []);
+  assert.equal(ok.headers['cache-control'], 'private, no-store');
+  assert.deepEqual((await get(await login(s.id, 'OPS_CSKH', [id])).expect(200)).body, ok.body);
+  for (const [actor, status] of [
+    [(await shop()).owner, 404],
+    [await login(s.id, 'OPS_CSKH', []), 404],
+    [await login(s.id, 'WAREHOUSE'), 403],
+    [await login(s.id, 'OWNER', ['*'], true), 401],
+  ] as const)
+    await get(actor).expect(status);
+  for (const query of [
+    '',
+    'district_id=0',
+    'district_id=3.5',
+    'district_id=1&ward_code=a&ward_code=b',
+  ]) {
+    assert.equal((await get(s.owner, query).expect(400)).body.error.code, 'VALIDATION_ERROR');
+  }
+  assert.equal(stationCalls, 1);
+  const denied = await get(s.owner, 'district_id=2').expect(422);
+  assert.equal(denied.body.error.code, 'CARRIER_STATION_PERMISSION_REQUIRED');
+  assert.equal(
+    denied.body.error.message,
+    'GHN chưa cấp quyền tra bưu cục cho tài khoản này — liên hệ GHN để mở'
+  );
+  await db.carrierCredentialVersion.updateMany({
+    where: { merchant_id: s.id, account_id: id },
+    data: { expires_at: new Date(0) },
+  });
+  assert.equal((await get(s.owner).expect(503)).body.error.code, 'CARRIER_UNAVAILABLE');
+  await db.carrierAccount.update({
+    where: { merchant_id_id: { merchant_id: s.id, id } },
+    data: { carrier_code: 'GHTK' },
+  });
+  assert.equal((await get(s.owner).expect(409)).body.error.code, 'CARRIER_STATIONS_UNSUPPORTED');
+  assert.equal(stationCalls, 2);
+});
 
 test('picker lists non-secret account metadata for roles whose job picks an account', async () => {
   const s = await shop();

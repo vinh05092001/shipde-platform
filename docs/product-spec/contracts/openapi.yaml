@@ -4241,6 +4241,34 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /carrier-accounts/{id}/stations:
+    get:
+      tags: [Carriers]
+      operationId: listCarrierAccountStations
+      description: >-
+        Requires iam:carrier_catalog:read and live account scope. Returns the first 50 GHN
+        results for the district and optional ward. Successful lookups are cached for 24 hours.
+        Other carriers return 409 CARRIER_STATIONS_UNSUPPORTED. A GHN station permission refusal
+        returns 422 CARRIER_STATION_PERMISSION_REQUIRED.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - { name: district_id, in: query, required: true, schema: { type: integer, minimum: 1, maximum: 2147483647 } }
+        - { name: ward_code, in: query, schema: { type: string, pattern: '^\S+$', minLength: 1, maxLength: 64 } }
+      responses:
+        '200':
+          description: Locations and fetch time from the connected account
+          headers:
+            Cache-Control: { schema: { type: string, const: 'private, no-store' } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CarrierStationResponse' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
   /carrier-accounts/{id}/permission-profile:
     put:
       tags: [Carriers]
@@ -18772,6 +18800,29 @@ components:
         permission_profile: { type: string, enum: [OBSERVE, ACTION] }
         status: { type: string }
         warehouse_id: { type: [string, 'null'], format: uuid }
+    CarrierStationResponse:
+      type: object
+      additionalProperties: false
+      required: [stations, source, fetched_at]
+      properties:
+        source: { type: string, const: 'GHN station/get' }
+        fetched_at: { type: string, format: date-time }
+        stations:
+          type: array
+          maxItems: 50
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, name, address, ward, district, province, lat, lng]
+            properties:
+              id: { type: integer, minimum: 1 }
+              name: { type: [string, 'null'] }
+              address: { type: [string, 'null'] }
+              ward: { type: [string, 'null'] }
+              district: { type: [string, 'null'] }
+              province: { type: [string, 'null'] }
+              lat: { type: number, minimum: -90, maximum: 90 }
+              lng: { type: number, minimum: -180, maximum: 180 }
     CarrierAccountOptionListResponse:
       type: object
       required: [data, meta]

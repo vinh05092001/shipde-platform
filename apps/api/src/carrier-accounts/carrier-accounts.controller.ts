@@ -25,6 +25,7 @@ import { pageInput } from './carrier-account-input';
 import { CONNECT_PERMISSION } from './carrier-account-scope';
 import { CarrierAccountsExceptionFilter } from './carrier-accounts-exception.filter';
 import { CarrierAccountsService } from './carrier-accounts.service';
+import { CarrierStationsService, STATION_READ } from '../ghn/carrier-stations.service';
 
 import { CarrierProfileService, GRANT_PROFILE } from './carrier-profile.service';
 import { ShopLifecycleGuard } from '../shop-lifecycle/shop-lifecycle.guard';
@@ -44,6 +45,7 @@ type ShopRequest = Request & {
 export class CarrierAccountsController {
   constructor(
     @Inject(CarrierAccountsService) private readonly accounts: CarrierAccountsService,
+    @Inject(CarrierStationsService) private readonly stations: CarrierStationsService,
     @Inject(CarrierProfileService) private readonly profiles: CarrierProfileService,
     @Inject(RbacService) private readonly rbac: RbacService
   ) {}
@@ -96,6 +98,24 @@ export class CarrierAccountsController {
       .setHeader('Content-Type', 'application/json; charset=utf-8')
       .setHeader('Cache-Control', 'private, no-store')
       .end(JSON.stringify({ data, meta: { correlation_id, ...paging } }));
+  }
+
+  @Get(':id/stations')
+  @UseGuards(PermissionsGuard)
+  @RequirePermissions(STATION_READ)
+  async listStations(
+    @Param('id') id: string,
+    @Query('district_id') district: unknown,
+    @Query('ward_code') ward: unknown,
+    @Req() req: ShopRequest,
+    @Res() res: Response
+  ) {
+    const result = await this.stations.list(await this.actor(req), id, district, ward);
+    res
+      .status(200)
+      .setHeader('Content-Type', 'application/json; charset=utf-8')
+      .setHeader('Cache-Control', 'private, no-store')
+      .end(JSON.stringify(result));
   }
 
   @Put(':id/permission-profile')
