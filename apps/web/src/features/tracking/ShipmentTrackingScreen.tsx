@@ -24,6 +24,7 @@ import {
 import { storedSessionToken, type TrackingError, type TrackingRead } from './tracking-api';
 import { TrackingTimeline } from './TrackingTimeline';
 import { useShipmentTracking } from './useShipmentTracking';
+import { OpenClaimAction } from '@/features/claim-deadlines/OpenClaimAction';
 import { ShareTrackingLinkAction } from '../recipient-tracking/ShareTrackingLinkAction';
 
 function SignIn({
@@ -160,9 +161,12 @@ function Loaded({ read }: { read: TrackingRead }) {
             {tracking.tracking_code}
           </span>
         </h2>
-        <p className="text-xs text-(--text-muted)">
-          Mã đơn hàng: <code className="font-mono break-all">{tracking.order_id}</code>
-        </p>
+        <details className="text-xs text-(--text-muted)">
+          <summary className="cursor-pointer">Chi tiết kỹ thuật</summary>
+          <p>
+            Mã đơn hàng: <code className="font-mono break-all">{tracking.order_id}</code>
+          </p>
+        </details>
       </div>
       <Summary tracking={tracking} evaluatedAt={read.evaluatedAt} />
       <div className="space-y-2 border-t border-(--border-subtle) pt-4">
@@ -218,6 +222,14 @@ function TrackingBody({
             <RefreshCw aria-hidden="true" className="h-4 w-4" />
             {pending ? 'Đang làm mới…' : 'Làm mới'}
           </button>
+          <OpenClaimAction
+            token={token}
+            shipmentId={read.tracking.shipment_id}
+            carrierCode={read.tracking.carrier_code}
+            trackingStatus={read.tracking.current_status}
+            onSessionInvalid={onSessionInvalid}
+            disabled={pending}
+          />
           <ShareTrackingLinkAction
             token={token}
             shipmentId={read.tracking.shipment_id}
