@@ -402,6 +402,8 @@ for (const [label, path, code] of [
     await expect(row(page, 'DATA_EXPORT')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Lưu hạn mức' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Tải lại quyền' })).toBeDisabled();
+    // The emptied card says why instead of staying blank.
+    await expect(page.getByTestId('capabilities-withheld')).toBeVisible();
     const signIn = alert(page).getByRole('link', {
       name: 'Đăng nhập lại với xác thực hai yếu tố',
     });
