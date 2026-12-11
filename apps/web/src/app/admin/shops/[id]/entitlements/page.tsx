@@ -581,6 +581,11 @@ function Control({ id, token, logout }: { id: string; token: string; logout: () 
             <Skeleton className="h-14 rounded" />
             <Skeleton className="h-14 rounded" />
           </div>
+        ) : locked ? (
+          <p data-testid="capabilities-withheld" className="text-sm text-(--text-secondary)">
+            Danh sách quyền đang ẩn để không dùng dữ liệu cũ. Làm theo thông báo phía trên rồi
+            mở lại trang này.
+          </p>
         ) : null}
         {!pending && !locked && !ready && (
           <button
