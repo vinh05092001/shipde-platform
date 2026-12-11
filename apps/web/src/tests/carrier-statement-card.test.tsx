@@ -149,7 +149,7 @@ test('AC-IMP-04-20: each failure kind has its fixed panel; only unknown offers a
   assert.match(session, /Phiên đăng nhập đã hết hạn/);
   assert.match(session, /Đăng nhập lại/);
   assert.doesNotMatch(session, /Thử lại/);
-  assert.match(render('forbidden'), /reconciliation:import_settlement_bank/);
+  assert.match(render('forbidden'), /Liên hệ chủ cửa hàng/);
   assert.match(render('too-large'), /Tệp quá lớn/);
   const unknown = render('unknown');
   assert.match(unknown, /Thử lại cùng tệp/);

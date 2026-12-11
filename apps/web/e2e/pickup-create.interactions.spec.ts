@@ -121,6 +121,20 @@ const mount = (page: Page) =>
     `${S1},${S2}`
   );
 
+test('uses accessible date/shift labels and defaults to an open Vietnam shift', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(new Date('2026-12-04T06:00:00Z'));
+  await serve(page, () => ({ status: 500 }));
+  const date = page.getByRole('combobox', { name: 'Ngày lấy hàng', exact: true });
+  const shift = page.getByRole('combobox', { name: 'Ca lấy hàng', exact: true });
+  await expect(date).toHaveValue('2026-12-04');
+  await expect(shift).toHaveValue('AFTERNOON');
+  await expect(shift.getByRole('option', { name: /Ca sáng/ })).toHaveCount(0);
+  await date.selectOption('2026-12-05');
+  await expect(shift).toHaveValue('MORNING');
+});
+
 async function fill(page: Page, shift = 'MORNING') {
   await expect(page.getByTestId('pickup-create-count')).toHaveText('2 vận đơn');
   await page.getByTestId('pickup-create-date').selectOption('2026-12-05');
@@ -187,8 +201,11 @@ test('AC-15: a lost answer and the remount after a 401 resend the same key; a ne
   await expect(signedOut).toBeVisible();
   await expect(signedOut).not.toContainText('corr-401');
   await signIn(page);
+  // The held morning shift has now ended; an exact replay must still use it.
+  await page.clock.setFixedTime(new Date('2026-12-05T06:00:00Z'));
   await mount(page);
   await expect(page.getByTestId('pickup-create-held')).toBeVisible();
+  await expect(page.getByTestId('pickup-create-shift')).toHaveValue('MORNING');
   await expect(page.getByTestId('pickup-create-date')).toHaveValue('2026-12-05');
   await page.getByTestId('pickup-create-submit').click();
   const replay = page.getByTestId('pickup-created');

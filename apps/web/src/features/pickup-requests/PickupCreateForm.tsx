@@ -3,7 +3,7 @@
 import type { PickupRequest } from '@shipde/contracts';
 import { PackageCheck } from 'lucide-react';
 import Link from 'next/link';
-import React, { useState } from 'react';
+import React, { useEffect, useId, useState } from 'react';
 import { CorrelationId } from '@/components/notifications/StatePanels';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { SectionCard } from '@/components/ui/SectionCard';
@@ -12,8 +12,8 @@ import { CARRIER_LABEL, SHIFT_LABEL, TONE_CLASS } from '../pickup-handover/label
 import { formatVietnamTime } from '../tracking/timestamp';
 import { CREATE_FAILURE_TEXT, refusalLines } from './create-labels';
 import { STATUS_LABEL, STATUS_TONE } from './list-labels';
-import { bookableDates, type CreateError, parseIds, SHIFTS, type Shift } from './pickup-create-api';
-import { vietnamToday } from './pickup-list-api';
+import { type CreateError, keepsKey, parseIds, sameInput, type Shift } from './pickup-create-api';
+import { pickupSchedule, type PickupSlot } from './pickup-schedule';
 import { useCreatePickup } from './useCreatePickup';
 
 /**
@@ -26,19 +26,43 @@ export function PickupCreateForm(props: {
   onSignedOut: () => void;
 }) {
   const { held, state, send } = useCreatePickup(props.token, props.onSignedOut);
-  const [today] = useState(vietnamToday);
+  const inputId = useId();
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    // All cutoffs are on the minute; refresh immediately when returning to a suspended tab.
+    const refresh = () => setNow(new Date());
+    const nextMinute = (Math.floor(now.getTime() / 60_000) + 1) * 60_000;
+    const timer = window.setTimeout(refresh, Math.max(0, nextMinute - Date.now()));
+    window.addEventListener('focus', refresh);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [now]);
   const [idsText, setIdsText] = useState(() =>
     (held?.ids ?? props.rawIds.split(','))
       .map((id) => id.trim())
       .filter(Boolean)
       .join('\n')
   );
-  const [date, setDate] = useState(held?.date ?? today);
-  const [shift, setShift] = useState<Shift>(held?.shift ?? 'MORNING');
-  const dates = bookableDates(today);
-  if (!dates.includes(date)) dates.unshift(date);
+  const [selection, setSelection] = useState<PickupSlot | null>(held);
   const ids = parseIds(idsText);
   const sending = state.phase === 'sending';
+  const retry =
+    state.phase === 'failed' && keepsKey(state.error.kind)
+      ? state.sent
+      : state.phase === 'idle'
+        ? held
+        : null;
+  // The API replays a recorded request before checking its window. Never roll its body forward.
+  const exactRetry = retry && selection && ids && sameInput(retry, { ids, ...selection });
+  const pinned = sending || exactRetry ? selection : null;
+  const schedule = pickupSchedule(now, selection);
+  const { date, shift } = pinned ?? schedule.slot;
+  const dates =
+    pinned && !schedule.dates.includes(date) ? [date, ...schedule.dates] : schedule.dates;
+  const openShifts = date === schedule.slot.date ? schedule.shifts : [];
+  const shifts = pinned && !openShifts.includes(shift) ? [shift, ...openShifts] : openShifts;
   if (state.phase === 'created')
     return <Created request={state.answer.data} correlationId={state.answer.correlationId} />;
   return (
@@ -48,7 +72,15 @@ export function PickupCreateForm(props: {
         className="space-y-4 text-sm"
         onSubmit={(e) => {
           e.preventDefault();
-          if (ids && !sending) send({ ids, date, shift });
+          if (!ids || sending) return;
+          const clock = new Date();
+          const current = pickupSchedule(clock, { date, shift }).slot;
+          if (!exactRetry && (current.date !== date || current.shift !== shift)) {
+            setNow(clock);
+            return;
+          }
+          setSelection({ date, shift });
+          send({ ids, date, shift });
         }}
       >
         {held && state.phase === 'idle' && (
@@ -80,38 +112,47 @@ export function PickupCreateForm(props: {
             : 'Danh sách vận đơn chưa hợp lệ: cần 1–100 mã vận đơn hợp lệ.'}
         </p>
         <div className="flex flex-wrap items-end gap-3">
-          <label className="space-y-1">
-            <span className="block font-medium">Ngày lấy hàng</span>
+          <div className="space-y-1">
+            <label htmlFor={inputId + '-date'} className="block font-medium">
+              Ngày lấy hàng
+            </label>
             <select
+              id={inputId + '-date'}
               className="modern-input"
               value={date}
               disabled={sending}
               data-testid="pickup-create-date"
-              onChange={(e) => setDate(e.target.value)}
+              onChange={(e) => {
+                setSelection(pickupSchedule(now, { date: e.target.value, shift: 'MORNING' }).slot);
+              }}
             >
               {dates.map((d) => (
                 <option key={d} value={d}>
-                  {d === today ? `${d} (hôm nay)` : d}
+                  {d === schedule.today ? `${d} (hôm nay)` : d}
                 </option>
               ))}
             </select>
-          </label>
-          <label className="space-y-1">
-            <span className="block font-medium">Ca lấy hàng</span>
+          </div>
+          <div className="space-y-1">
+            <label htmlFor={inputId + '-shift'} className="block font-medium">
+              Ca lấy hàng
+            </label>
             <select
+              id={inputId + '-shift'}
               className="modern-input"
               value={shift}
               disabled={sending}
               data-testid="pickup-create-shift"
-              onChange={(e) => setShift(e.target.value as Shift)}
+              onChange={(e) => setSelection({ date, shift: e.target.value as Shift })}
             >
-              {SHIFTS.map((s) => (
+              {shifts.map((s) => (
                 <option key={s} value={s}>
                   {SHIFT_LABEL[s]}
+                  {!openShifts.includes(s) && ' (gửi lại yêu cầu trước)'}
                 </option>
               ))}
             </select>
-          </label>
+          </div>
         </div>
         <p className="text-xs text-(--text-secondary)">
           Tài khoản hãng và kho lấy hàng lấy theo các vận đơn; mọi vận đơn phải cùng một tài khoản

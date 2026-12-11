@@ -26,3 +26,19 @@ export const closedPeriod = {
   created_by: ACTOR_ID,
   created_at: '2026-10-01T00:00:00.000Z',
 };
+
+export const accountLabel = 'GHN · Kho miền Bắc · …0000c1';
+export const accountOptions = {
+  data: [
+    {
+      id: CARRIER_ACC_ID,
+      carrier_code: 'GHN',
+      alias: 'Kho miền Bắc',
+      environment: 'production',
+      permission_profile: 'ACTION',
+      status: 'ACTIVE',
+      warehouse_id: null,
+    },
+  ],
+  meta: { correlation_id: 'corr-account-options', page: 1, page_size: 200 },
+};

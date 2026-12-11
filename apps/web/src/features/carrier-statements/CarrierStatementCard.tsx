@@ -2,18 +2,24 @@
 
 import React, { useEffect, useId, useRef, useState } from 'react';
 import Link from 'next/link';
+import type { CarrierStatementImport } from '@shipde/contracts';
 import { Paperclip, Upload } from 'lucide-react';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { CorrelationId } from '@/components/notifications/StatePanels';
-import { CarrierAccountPicker } from '@/features/carriers/accounts/CarrierAccountPicker';
+import {
+  CarrierAccountField,
+  useCarrierAccountOptions,
+} from '@/features/carriers/accounts/CarrierAccountPicker';
 import { FAILURE_TEXT, FAILURE_TITLE, FILE_PROBLEM_TEXT, fieldMessages } from './labels';
-import { StatementPromotionSection } from './StatementPromotionSection';
+import { StatementPromotionView } from './StatementPromotionSection';
 import { StatementResult } from './StatementResult';
 import { isAccountId, readStatementFile, type ReadFile } from './statement-file';
 import type { StatementUploadBody, UploadFailure, UploadResult } from './statement-upload-api';
+import { statementAccountLabel } from './statement-display';
 import { createUploadSession } from './upload-session';
 import { StatementValidationPanel } from './ValidationPanel';
+import { useStatementPromotion } from './useStatementPromotion';
 
 /** The failure panel (D33): fixed text per kind, the correlation id, and the one safe action. */
 export function UploadFailurePanel({
@@ -33,13 +39,8 @@ export function UploadFailurePanel({
       testId={`upload-${failure.kind}`}
       title={FAILURE_TITLE[failure.kind]}
       description={lines.join(' ')}
-      details={failure.correlationId && <CorrelationId value={failure.correlationId} />}
+      details={failure.correlationId && <CorrelationId disclosure value={failure.correlationId} />}
     >
-      {failure.kind === 'forbidden' && (
-        <code className="break-all font-mono text-xs text-(--text-secondary)">
-          reconciliation:import_settlement_bank
-        </code>
-      )}
       {failure.kind === 'unknown' && onRetry && (
         <button type="button" className="btn-secondary" onClick={onRetry}>
           Thử lại cùng tệp
@@ -59,6 +60,7 @@ export function UploadFailurePanel({
  * Mount with `key={token}` so a new sign-in starts empty.
  */
 export function CarrierStatementCard({ token, onSignIn }: { token: string; onSignIn: () => void }) {
+  const accounts = useCarrierAccountOptions(token);
   const accountInputId = useId();
   const fileInputId = useId();
   const uploadSession = useRef<ReturnType<typeof createUploadSession> | null>(null);
@@ -130,9 +132,9 @@ export function CarrierStatementCard({ token, onSignIn }: { token: string; onSig
             <label htmlFor={accountInputId} className="block text-sm font-medium">
               Tài khoản hãng
             </label>
-            <CarrierAccountPicker
+            <CarrierAccountField
               discloseReference
-              token={token}
+              state={accounts}
               id={accountInputId}
               value={accountId}
               onChange={setAccountId}
@@ -190,20 +192,11 @@ export function CarrierStatementCard({ token, onSignIn }: { token: string; onSig
         />
       )}
       {result?.ok === true && (
-        // FEAT-IMP-04 Slice B3 (D39): promotion action for STAGED, read-only no-write for BLOCKED.
-        <StatementPromotionSection
+        <UploadedStatementChecks
           key={`${result.data.id}:${result.data.revision}`}
           token={token}
           statement={result.data}
-          onSignIn={onSignIn}
-        />
-      )}
-      {result?.ok === true && (
-        // FEAT-IMP-02 B1 (D13): the A1 report of the import just shown; a new answer remounts it.
-        <StatementValidationPanel
-          key={result.data.id}
-          token={token}
-          importId={result.data.id}
+          accountLabel={statementAccountLabel(accounts, result.data.carrier_account_id)}
           onSignIn={onSignIn}
         />
       )}
@@ -215,5 +208,41 @@ export function CarrierStatementCard({ token, onSignIn }: { token: string; onSig
         />
       )}
     </div>
+  );
+}
+
+/** One session and import revision own both the promotion action and its validation copy. */
+function UploadedStatementChecks({
+  token,
+  statement,
+  accountLabel,
+  onSignIn,
+}: {
+  token: string;
+  statement: CarrierStatementImport;
+  accountLabel?: string;
+  onSignIn: () => void;
+}) {
+  const promo = useStatementPromotion(token, statement);
+  const receipt =
+    !promo.submitting && promo.promotionOutcome?.kind === 'promoted'
+      ? promo.promotionOutcome.data
+      : undefined;
+
+  return (
+    <>
+      <StatementPromotionView
+        statement={statement}
+        accountLabel={accountLabel}
+        onSignIn={onSignIn}
+        promo={promo}
+      />
+      <StatementValidationPanel
+        token={token}
+        importId={statement.id}
+        onSignIn={onSignIn}
+        promotionReceipt={receipt}
+      />
+    </>
   );
 }

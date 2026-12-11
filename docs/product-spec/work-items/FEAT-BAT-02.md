@@ -191,3 +191,5 @@ và số mới đều là **Số nhập tay, chưa đối chiếu**, không ản
 Endpoint ghi ngân hàng giữ đường dẫn và tên trường số tiền; bắt buộc gửi lý do và
 `expected_version` lấy từ `bank_observation_version`. Sai phiên bản trả 409;
 thay đổi số tiền và nhật ký chứa số cũ/mới cùng lý do được ghi trong một giao dịch.
+
+Decision 2026-12-11 (UAT, owner-delegated): the settlement period, batch and threshold screens showed carrier accounts as ordinals ("Tài khoản 1", "Tài khoản hãng 1"), which tells an accountant nothing once a shop has two GHN accounts. They now load the same scoped carrier-account options the statement upload picker uses and show `GHN · <account name> · …<last 6>`; a failed options request falls back to the short reference only and never blocks a reconciliation action.

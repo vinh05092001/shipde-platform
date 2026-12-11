@@ -5,6 +5,8 @@ import { expect, test } from '@playwright/test';
 
 import {
   ACTOR_ID,
+  accountLabel,
+  accountOptions,
   closedPeriod,
   openPeriod,
   PERIOD_CLOSED_ID,
@@ -51,6 +53,9 @@ test.beforeAll(async () => {
 });
 
 test.beforeEach(async ({ page }) => {
+  await page.route(`${ORIGIN}/api/v1/carrier-accounts/options?*`, (route) =>
+    route.fulfill({ json: accountOptions })
+  );
   await page.route(`${ORIGIN}/`, (route) =>
     route.fulfill({
       contentType: 'text/html',
@@ -106,6 +111,11 @@ test('lists open & closed periods, closes an open period with Idempotency-Key, p
 
   await expect(page.getByTestId(`period-${PERIOD_OPEN_ID}`)).toBeVisible();
   await expect(page.getByTestId(`period-${PERIOD_CLOSED_ID}`)).toBeVisible();
+  const open = page.getByTestId(`period-${PERIOD_OPEN_ID}`);
+  await expect(open.getByTitle(accountLabel)).toBeVisible();
+  await expect(
+    open.getByText(openPeriod.carrier_account_id, { exact: true }).filter({ visible: true })
+  ).toHaveCount(0);
 
   const axe = await new AxeBuilder({ page }).analyze();
   expect(axe.violations).toEqual([]);

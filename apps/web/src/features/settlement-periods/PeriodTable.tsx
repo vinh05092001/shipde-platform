@@ -14,9 +14,11 @@ import type { PeriodError } from './period-api';
 /** D13: every OPEN row offers Close and every CLOSED row offers Reopen; A1 decides on the server. */
 export function PeriodTable({
   periods,
+  accountLabel,
   onAction,
 }: {
   periods: SettlementPeriod[];
+  accountLabel: (id: string) => string;
   onAction: (period: SettlementPeriod) => void;
 }) {
   if (periods.length === 0) {
@@ -28,8 +30,6 @@ export function PeriodTable({
       />
     );
   }
-  // The list contract has account references, but no display names.
-  const accounts = [...new Set(periods.map((period) => period.carrier_account_id))];
   return (
     <SectionCard title="Danh sách kỳ đối soát">
       <table
@@ -58,7 +58,7 @@ export function PeriodTable({
         </thead>
         <tbody role="rowgroup" className="grid gap-3 md:table-row-group">
           {periods.map((p) => {
-            const account = `Tài khoản ${accounts.indexOf(p.carrier_account_id) + 1}`;
+            const account = accountLabel(p.carrier_account_id);
             const status = STATUS_LABEL[p.status];
             const closedAt = p.closed_at ? formatTime(p.closed_at) : '—';
             const range = `${formatDate(p.period_start)} – ${formatDate(p.period_end)}`;

@@ -1,20 +1,14 @@
 'use client';
 
-import React, { useId } from 'react';
+import React from 'react';
 import Link from 'next/link';
 import type { CarrierStatementImport, SettlementPeriod } from '@shipde/contracts';
-import { AlertTriangle, RefreshCw } from 'lucide-react';
-import { CorrelationId, LoadingPanel } from '@/components/notifications/StatePanels';
+import { CorrelationId } from '@/components/notifications/StatePanels';
 import { Sheet } from '@/components/ui/sheet';
 import type { PeriodListOutcome, PromotionOutcome } from './promotion-api';
-import { summarizeStatementNetVnd } from './promotion-decode';
-import {
-  formatBigIntVnd,
-  formatPeriodRange,
-  periodListFailureCopy,
-  promotionFailureCopy,
-} from './promotion-labels';
-import { isAccountId } from './statement-file';
+import { promotionFailureCopy } from './promotion-labels';
+import { PromotionConfirmation } from './PromotionConfirmation';
+import { PromotionPeriodPicker } from './PromotionPeriodPicker';
 
 const TONE_CLASS = {
   warn: 'border-(--status-warn-border) bg-(--status-warn-bg) text-(--status-warn-text)',
@@ -23,6 +17,7 @@ const TONE_CLASS = {
 
 export interface PromoteStatementDialogProps {
   statement: CarrierStatementImport;
+  accountLabel?: string;
   periodsLoading: boolean;
   periodsOutcome: PeriodListOutcome | null;
   openPeriods: readonly SettlementPeriod[];
@@ -58,6 +53,7 @@ export interface PromoteStatementDialogProps {
  */
 export function PromoteStatementDialogBody({
   statement,
+  accountLabel,
   periodsLoading,
   periodsOutcome,
   openPeriods,
@@ -86,13 +82,6 @@ export function PromoteStatementDialogBody({
   onClose,
   onSignIn,
 }: PromoteStatementDialogProps) {
-  const periodSelectId = useId();
-  const manualInputId = useId();
-  const net = summarizeStatementNetVnd(statement.batches);
-  const periodFailure =
-    periodsOutcome && periodsOutcome.kind !== 'loaded'
-      ? periodListFailureCopy(periodsOutcome)
-      : null;
   const promoteFailure =
     promotionOutcome && promotionOutcome.kind !== 'promoted'
       ? promotionFailureCopy(promotionOutcome)
@@ -101,7 +90,6 @@ export function PromoteStatementDialogBody({
   const isUnknownRetry = frozenPeriodId !== null && promotionOutcome?.kind === 'unknown';
   const sessionReplaced =
     periodsOutcome?.kind === 'replaced' || promotionOutcome?.kind === 'replaced';
-  const manualInvalid = manualMode && manualPeriodId.trim() !== '' && !isAccountId(manualPeriodId);
 
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -117,292 +105,42 @@ export function PromoteStatementDialogBody({
     >
       <div className="shell-command-results flex-1">
         <div className="space-y-4 p-3">
-          <div className="space-y-3 border-b border-(--border-subtle) pb-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="font-semibold">Chọn kỳ đối soát mở cho cùng tài khoản hãng</p>
-              {!sessionReplaced && !promotionLocked && !isUnknownRetry && (
-                <button
-                  type="button"
-                  data-testid="promotion-periods-reload"
-                  className="btn-secondary min-h-10 px-3 py-1.5 text-xs"
-                  disabled={periodsLoading || submitting}
-                  onClick={onReloadPeriods}
-                >
-                  <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />
-                  <span>{periodsLoading ? 'Đang tải…' : 'Tải lại kỳ mở'}</span>
-                </button>
-              )}
-            </div>
+          <PromotionPeriodPicker
+            periodsLoading={periodsLoading}
+            periodsOutcome={periodsOutcome}
+            openPeriods={openPeriods}
+            closedPeriodsCount={closedPeriodsCount}
+            hasMorePeriods={hasMorePeriods}
+            manualMode={manualMode}
+            selectedPeriodId={selectedPeriodId}
+            manualPeriodId={manualPeriodId}
+            missingPeriod={missingPeriod}
+            submitting={submitting}
+            frozenPeriodId={frozenPeriodId}
+            promotionLocked={promotionLocked}
+            onSelectPeriod={onSelectPeriod}
+            onChangeManualPeriod={onChangeManualPeriod}
+            onReloadPeriods={onReloadPeriods}
+            onLoadMorePeriods={onLoadMorePeriods}
+            onSignIn={onSignIn}
+            isUnknownRetry={isUnknownRetry}
+            sessionReplaced={sessionReplaced}
+          />
 
-            {periodsLoading && !periodsOutcome && (
-              <LoadingPanel label="Đang tải danh sách kỳ đối soát mở" />
-            )}
-
-            {periodFailure && periodsOutcome && periodsOutcome.kind !== 'loaded' && (
-              <div
-                role="alert"
-                data-testid={`promotion-periods-${periodsOutcome.kind}`}
-                className={`space-y-1.5 rounded-lg border p-3 ${TONE_CLASS[periodFailure.tone]}`}
-              >
-                <p className="font-semibold">{periodFailure.title}</p>
-                <p>{periodFailure.detail}</p>
-                {periodFailure.permissions && (
-                  <code className="block break-all font-mono text-xs text-(--text-secondary)">
-                    {periodFailure.permissions}
-                  </code>
-                )}
-                <CorrelationId disclosure value={periodsOutcome.correlationId} />
-                {periodsOutcome.kind === 'session' && (
-                  <div className="pt-1">
-                    <Link href="/" className="btn-secondary" onClick={onSignIn}>
-                      Đăng nhập lại
-                    </Link>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {periodsOutcome?.kind === 'loaded' && openPeriods.length > 0 && (
-              <div className="space-y-1.5">
-                <label htmlFor={periodSelectId} className="block font-medium">
-                  Kỳ đối soát đang mở
-                </label>
-                <select
-                  id={periodSelectId}
-                  data-testid="promotion-period-select"
-                  value={frozenPeriodId ?? selectedPeriodId}
-                  disabled={submitting || isUnknownRetry || promotionLocked || periodsLoading}
-                  aria-invalid={missingPeriod}
-                  onChange={(event) => onSelectPeriod(event.target.value)}
-                  className="modern-input min-h-10 w-full"
-                >
-                  <option value="">Chọn một kỳ đối soát đang mở…</option>
-                  {openPeriods.map((period) => (
-                    <option key={period.id} value={period.id}>
-                      {formatPeriodRange(period)} · Đang mở
-                    </option>
-                  ))}
-                </select>
-                {closedPeriodsCount > 0 && (
-                  <p
-                    data-testid="promotion-closed-periods-note"
-                    className="text-xs text-(--text-secondary)"
-                  >
-                    Tài khoản này còn{' '}
-                    <span className="tabular-nums font-medium">{closedPeriodsCount}</span> kỳ đã
-                    đóng và không được phép chọn để chuyển bảng kê.
-                  </p>
-                )}
-                {hasMorePeriods && !isUnknownRetry && (
-                  <button
-                    type="button"
-                    data-testid="promotion-periods-more"
-                    className="btn-secondary min-h-10 px-3 py-1.5 text-xs"
-                    disabled={periodsLoading || submitting}
-                    onClick={onLoadMorePeriods}
-                  >
-                    {periodsLoading ? 'Đang tải thêm…' : 'Tải thêm kỳ đối soát'}
-                  </button>
-                )}
-              </div>
-            )}
-
-            {periodsOutcome?.kind === 'loaded' && openPeriods.length === 0 && (
-              <div
-                role="status"
-                data-testid="promotion-no-open-periods"
-                className="space-y-2 rounded-lg border border-(--border-subtle) bg-(--bg-subtle) p-3"
-              >
-                <p className="font-medium">
-                  {closedPeriodsCount > 0
-                    ? `Tài khoản hãng này chỉ có ${closedPeriodsCount} kỳ đã đóng, chưa có kỳ nào đang mở.`
-                    : 'Tài khoản hãng này chưa có kỳ đối soát đang mở.'}
-                </p>
-                <p className="text-xs text-(--text-secondary)">
-                  Chỉ có thể chuyển bảng kê vào kỳ đang mở thuộc đúng tài khoản hãng này. Hãy mở kỳ
-                  mới hoặc nhờ người duyệt mở lại kỳ.
-                </p>
-                <Link
-                  href="/reconciliation/settlement-periods"
-                  className="inline-block font-semibold text-(--primary) underline"
-                >
-                  Mở kỳ đối soát
-                </Link>
-              </div>
-            )}
-
-            {manualMode && !sessionReplaced && (
-              <div className="space-y-1.5">
-                <label htmlFor={manualInputId} className="block font-medium">
-                  Mã kỳ đối soát đang mở (nhập thủ công)
-                </label>
-                <input
-                  id={manualInputId}
-                  data-testid="promotion-manual-period-input"
-                  value={frozenPeriodId ?? manualPeriodId}
-                  disabled={submitting || isUnknownRetry || promotionLocked}
-                  aria-invalid={manualInvalid || missingPeriod}
-                  autoComplete="off"
-                  spellCheck={false}
-                  placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
-                  onChange={(event) => onChangeManualPeriod(event.target.value)}
-                  className="modern-input min-h-10 w-full font-mono"
-                />
-                {manualInvalid && (
-                  <p
-                    role="alert"
-                    data-testid="promotion-manual-period-invalid"
-                    className="text-xs text-(--status-risk-text)"
-                  >
-                    Mã kỳ đối soát không đúng định dạng.
-                  </p>
-                )}
-              </div>
-            )}
-
-            {missingPeriod && (
-              <p
-                role="alert"
-                data-testid="promotion-period-required"
-                className="text-xs font-medium text-(--status-risk-text)"
-              >
-                Hãy chọn một kỳ đối soát đang mở hợp lệ trước khi xác nhận chuyển bảng kê.
-              </p>
-            )}
-          </div>
-
-          <div className="space-y-3 border-b border-(--border-subtle) pb-4">
-            <p className="font-semibold">Xác nhận phạm vi, bản nhập và quy tắc áp dụng</p>
-            <dl className="grid grid-cols-1 gap-x-4 gap-y-2 rounded-lg border border-(--border-subtle) bg-(--bg-subtle) p-3 sm:grid-cols-2">
-              <div>
-                <dt className="text-xs text-(--text-secondary)">Kỳ đối soát đích</dt>
-                <dd data-testid="promotion-summary-period" className="break-all font-medium">
-                  {selectedPeriod ? (
-                    <span>
-                      {formatPeriodRange(selectedPeriod)} <span className="badge-ok">Đang mở</span>
-                      <span className="mt-0.5 block font-mono text-xs text-(--text-secondary)">
-                        {selectedPeriod.id}
-                      </span>
-                    </span>
-                  ) : activePeriodId ? (
-                    <span className="font-mono text-xs">{activePeriodId}</span>
-                  ) : (
-                    <span className="text-(--text-secondary)">Chưa chọn kỳ</span>
-                  )}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-xs text-(--text-secondary)">Tài khoản hãng</dt>
-                <dd
-                  data-testid="promotion-summary-account"
-                  className="break-all font-mono text-xs text-(--text-secondary)"
-                >
-                  {statement.carrier_account_id}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-xs text-(--text-secondary)">Bảng kê &amp; phiên bản</dt>
-                <dd data-testid="promotion-summary-revision" className="tabular-nums font-medium">
-                  Bản {statement.revision}
-                  <span className="mt-0.5 block break-all font-mono text-xs font-normal text-(--text-secondary)">
-                    {statement.id}
-                  </span>
-                </dd>
-              </div>
-              <div>
-                <dt className="text-xs text-(--text-secondary)">
-                  Quy mô &amp; tổng ròng dự kiến (VND)
-                </dt>
-                <dd data-testid="promotion-summary-totals" className="tabular-nums">
-                  <span className="font-medium">
-                    {statement.batches.length} lô · {statement.line_count} dòng
-                  </span>
-                  {statement.warning_line_count > 0 && (
-                    <span> ({statement.warning_line_count} cảnh báo)</span>
-                  )}
-                  <span className="mt-0.5 block text-xs text-(--text-secondary)">
-                    COD {formatBigIntVnd(net.totalCodVnd)} − Phí {formatBigIntVnd(net.totalFeeVnd)}{' '}
-                    = Ròng{' '}
-                    <strong className="text-(--text-primary)">
-                      {formatBigIntVnd(net.totalNetVnd)}
-                    </strong>
-                  </span>
-                </dd>
-              </div>
-            </dl>
-
-            {net.negativeBatchRefs.length > 0 && (
-              <div
-                role="status"
-                data-testid="promotion-negative-net-warning"
-                className="flex items-start gap-2 rounded-lg border border-(--status-warn-border) bg-(--status-warn-bg) p-3 text-xs text-(--status-warn-text)"
-              >
-                <AlertTriangle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
-                <p>
-                  Có lô có tổng phí lớn hơn COD (
-                  <span className="font-mono">{net.negativeBatchRefs.join(', ')}</span>). Máy chủ từ
-                  chối giá trị ròng âm và sẽ không ghi lô nào.
-                </p>
-              </div>
-            )}
-
-            <div
-              data-testid="promotion-options-summary"
-              className="space-y-1.5 text-xs text-(--text-secondary)"
-            >
-              <p className="font-medium text-(--text-primary)">
-                Tùy chọn &amp; quy tắc chuyển dữ liệu:
-              </p>
-              <ul className="list-disc space-y-1 pl-5">
-                <li>
-                  <strong className="text-(--text-primary)">Giao dịch toàn phần:</strong> Tạo lô đối
-                  soát và dòng đối soát cho toàn bộ bảng kê; một lô xung đột sẽ hủy toàn bộ lượt
-                  chuyển.
-                </li>
-                <li>
-                  <strong className="text-(--text-primary)">Thay thế bản cũ hơn:</strong> Mã lô đã
-                  chuyển từ bản cũ hơn trong cùng kỳ mở sẽ được cập nhật dòng mới, số tiền đối soát
-                  và tính lại trạng thái ngân hàng; dòng bản cũ vẫn được lưu làm bằng chứng.
-                </li>
-                <li>
-                  <strong className="text-(--text-primary)">Liên kết tệp gốc tự động:</strong> Máy
-                  chủ tự gắn tệp gốc có mã kiểm tra trùng khớp (nếu có). Bạn chỉ cần chọn hoặc nhập
-                  mã kỳ đối soát.
-                </li>
-                <li>
-                  <strong className="text-(--text-primary)">Chống trùng lặp:</strong> Gửi lại đúng
-                  cùng bảng kê và cùng kỳ đối soát trả về kết quả đã lưu, không ghi trùng.
-                </li>
-              </ul>
-            </div>
-
-            <label className="flex items-start gap-3 pt-1">
-              <input
-                type="checkbox"
-                data-testid="promotion-confirm-checkbox"
-                className="mt-1 h-4 w-4 shrink-0"
-                checked={isUnknownRetry || confirmed}
-                disabled={
-                  submitting || isUnknownRetry || promotionLocked || sessionReplaced || !periodReady
-                }
-                onChange={(event) => onConfirmChange(event.target.checked)}
-              />
-              <span>
-                Tôi xác nhận chuyển <strong>Bảng kê bản {statement.revision}</strong> vào kỳ đối
-                soát đã chọn theo tài khoản, số tiền và quy tắc nêu trên.
-              </span>
-            </label>
-
-            {missingConfirm && !isUnknownRetry && (
-              <p
-                role="alert"
-                data-testid="promotion-confirm-required"
-                className="text-xs font-medium text-(--status-risk-text)"
-              >
-                Hãy đánh dấu ô xác nhận phạm vi và quy tắc trước khi gửi yêu cầu chuyển bảng kê.
-              </p>
-            )}
-          </div>
+          <PromotionConfirmation
+            statement={statement}
+            accountLabel={accountLabel}
+            selectedPeriod={selectedPeriod}
+            activePeriodId={activePeriodId}
+            confirmed={confirmed}
+            missingConfirm={missingConfirm}
+            submitting={submitting}
+            promotionLocked={promotionLocked}
+            periodReady={periodReady}
+            onConfirmChange={onConfirmChange}
+            isUnknownRetry={isUnknownRetry}
+            sessionReplaced={sessionReplaced}
+          />
 
           {promoteFailure && promotionOutcome && promotionOutcome.kind !== 'promoted' && (
             <div
@@ -416,11 +154,6 @@ export function PromoteStatementDialogBody({
             >
               <p className="font-semibold">{promoteFailure.title}</p>
               <p>{promoteFailure.detail}</p>
-              {promoteFailure.permissions && (
-                <code className="block break-all font-mono text-xs text-(--text-secondary)">
-                  {promoteFailure.permissions}
-                </code>
-              )}
               <CorrelationId disclosure value={promotionOutcome.correlationId} />
               {promotionOutcome.kind === 'session' && (
                 <div className="pt-1">
