@@ -92,7 +92,7 @@ function ScopedWebhookSecretAction(props: WebhookSecretActionProps) {
           className="text-(--text-muted)"
           data-testid={`webhook-secret-forbidden-${account.id}`}
         >
-          Chỉ chủ cửa hàng (vai trò hệ thống OWNER) mới được xem hoặc xoay bí mật webhook.
+          Chỉ chủ cửa hàng mới được xem hoặc xoay bí mật webhook.
         </p>
       ) : ownerStatus === 'expired' ? (
         <div className="flex flex-wrap items-center gap-2">

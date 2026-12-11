@@ -4,6 +4,7 @@ import Link from 'next/link';
 import React, { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Copy, Eye, EyeOff, KeyRound, RefreshCw, ShieldAlert } from 'lucide-react';
 import { useDialogFocus } from '../catalog/useDialogFocus';
+import { GhnCallbackCard } from './GhnCallbackCard';
 import { ownerEpoch, stillOwns } from '@/features/claim-policies/session-request';
 import {
   DEFAULT_OVERLAP_SECONDS,
@@ -67,6 +68,19 @@ const OK_CLASS =
   'rounded-lg border border-(--status-ok-border) bg-(--status-ok-bg) p-3 text-sm space-y-1';
 const FOCUS_RING =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--border-focus)';
+
+function WebhookReference({ id }: { id: string }) {
+  return (
+    <details className="text-(--text-secondary)">
+      <summary tabIndex={0} className="cursor-pointer font-medium">
+        Chi tiết kỹ thuật
+      </summary>
+      <p>
+        Mã tra cứu: <span className="font-mono break-all">{id}</span>
+      </p>
+    </details>
+  );
+}
 
 /**
  * FEAT-TRK-01 Slice B (AC-TRK-01-07): owner dialog for revealing the current derived webhook
@@ -467,9 +481,7 @@ export function WebhookSecretDialog(props: WebhookSecretDialogProps) {
               <span className="font-mono tabular-nums">{ephemeral.secret.signature_prefix}</span>.
             </p>
             <p className="text-(--text-secondary)">{formatOverlapSummary(ephemeral.secret)}</p>
-            <p className="text-(--text-secondary)">
-              Mã tra cứu: <span className="font-mono break-all">{ephemeral.correlationId}</span>
-            </p>
+            <WebhookReference key={ephemeral.correlationId} id={ephemeral.correlationId} />
           </div>
         )}
 
@@ -529,20 +541,12 @@ export function WebhookSecretDialog(props: WebhookSecretDialogProps) {
                   </dd>
                 </div>
                 {ephemeral.source === 'reveal' && (
-                  <>
-                    <div className="sm:col-span-2">
-                      <dt className="text-(--text-secondary) font-medium">Chuyển tiếp khóa cũ</dt>
-                      <dd className="text-(--text-primary)">
-                        {formatOverlapSummary(ephemeral.secret)}
-                      </dd>
-                    </div>
-                    <div className="sm:col-span-2">
-                      <dt className="text-(--text-secondary) font-medium">Mã tra cứu</dt>
-                      <dd className="font-mono text-(--text-primary) break-all">
-                        {ephemeral.correlationId}
-                      </dd>
-                    </div>
-                  </>
+                  <div className="sm:col-span-2">
+                    <dt className="text-(--text-secondary) font-medium">Chuyển tiếp khóa cũ</dt>
+                    <dd className="text-(--text-primary)">
+                      {formatOverlapSummary(ephemeral.secret)}
+                    </dd>
+                  </div>
                 )}
               </dl>
             ) : (
@@ -550,6 +554,10 @@ export function WebhookSecretDialog(props: WebhookSecretDialogProps) {
                 Khóa chỉ hiện khi bạn chọn xem. Đóng hộp thoại hoặc đổi phiên sẽ xóa khóa khỏi màn
                 hình.
               </p>
+            )}
+
+            {ephemeral?.source === 'reveal' && (
+              <WebhookReference key={ephemeral.correlationId} id={ephemeral.correlationId} />
             )}
 
             <div className="flex flex-wrap gap-2">
@@ -649,6 +657,10 @@ export function WebhookSecretDialog(props: WebhookSecretDialogProps) {
               </p>
             )}
           </section>
+        )}
+
+        {!showRotate && !busy && account.carrier === 'GHN' && ephemeral?.source === 'reveal' && (
+          <GhnCallbackCard reveal={ephemeral.secret} canUse={currentSession} />
         )}
 
         {/* Rotation confirmation form with bounded overlap */}
@@ -874,9 +886,7 @@ export function WebhookSecretDialog(props: WebhookSecretDialogProps) {
               />
               <span>{failureText(failure.operation, failure.kind, failure.afterUnknown)}</span>
             </p>
-            <p className="text-(--text-secondary)">
-              Mã tra cứu: <span className="font-mono break-all">{failure.correlationId}</span>
-            </p>
+            <WebhookReference key={failure.correlationId} id={failure.correlationId} />
             {needsSignIn && (
               <div className="flex flex-wrap gap-2 pt-1">
                 <Link
