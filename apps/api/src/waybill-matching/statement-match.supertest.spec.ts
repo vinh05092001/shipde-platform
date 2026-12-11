@@ -374,7 +374,7 @@ test('AC-MIS-02-21 committed automatic match reevaluates tracked waybills in the
   assert.equal((await missingStatementHistory(db, shop, tracked)).length, 2);
 });
 
-test('a matched and promoted CSV supplies the carrier COD leg and its evidence without billing', async () => {
+test('a promoted CSV meters only on explicit conclusion and keeps its first charge evidence', async () => {
   const tracking = `COD-LIVE-${randomUUID().slice(0, 8).toUpperCase()}`;
   const shipmentId = await shipment(tracking, account, 'WH-A', new Date('2026-11-30T03:00:00Z'));
   await db.shipment.update({ where: { id: shipmentId }, data: { cod_amount: 250_000n } });
@@ -417,10 +417,28 @@ test('a matched and promoted CSV supplies the carrier COD leg and its evidence w
       .send({ period_id: period.id });
 
   assert.equal((await read()).state, 'AWAITING_CARRIER_REPORT');
+  await promote(initial.id).expect(201);
+  const batch = await db.settlementBatch.findFirstOrThrow({
+    where: { merchant_id: shop, period_id: period.id, source_import_id: initial.id },
+  });
+  const base = `/api/v1/audit-periods/${period.id}/settlement-batches/${batch.id}`;
+  const inspect = () =>
+    request(app.getHttpServer()).get(`${base}/conclusion`).set('Authorization', `Bearer ${owner}`);
+  const conclude = (revision: string, token = owner) =>
+    request(app.getHttpServer())
+      .post(`${base}/conclusions/${revision}`)
+      .set('Authorization', `Bearer ${token}`);
+  assert.equal((await inspect().expect(200)).body.data.state, 'INCOMPLETE');
+  denied(await conclude(initial.id), 409, 'MATCH_SNAPSHOT_INCOMPLETE');
+  await conclude(initial.id, otherOwner).expect(404);
+  const charges = () =>
+    db.billableEvent.findMany({ where: { merchant_id: shop, waybill: tracking } });
+  assert.equal((await charges()).length, 0);
+  assert.equal((await read()).state, 'AWAITING_CARRIER_REPORT');
   const matched = await check(owner, initial.id).expect(201);
   assert.equal((matched.body as StatementWaybillMatchResponse).data.counts.MATCHED, 1);
-  assert.equal((await read()).state, 'AWAITING_CARRIER_REPORT');
-  await promote(initial.id).expect(201);
+  assert.equal((await inspect().expect(200)).body.data.state, 'READY');
+  assert.equal((await charges()).length, 0);
 
   const short = await read();
   assert.equal(short.state, 'SHORT');
@@ -443,6 +461,47 @@ test('a matched and promoted CSV supplies the carrier COD leg and its evidence w
   assert.equal(originalEvidence.source_rows[0].cod_paid_at, null);
   assert.equal(originalEvidence.source_rows[0].evidence.file_sha256, source.file_sha256.trim());
 
+  const price = await db.billingPriceVersion.create({
+    data: {
+      merchant_id: shop,
+      code: 'CSV-PROOF',
+      unit_price_vnd: 1500,
+      effective_from: new Date('2020-01-01T00:00:00Z'),
+    },
+  });
+  const replies = await Promise.all([conclude(initial.id), conclude(initial.id)]);
+  assert.deepEqual(replies.map((r) => r.status).sort(), [200, 201]);
+  assert.deepEqual(replies[0].body.data, replies[1].body.data);
+  const [first] = await charges();
+  assert.ok(first);
+  assert.equal((await charges()).length, 1);
+  const expectedLine = await db.carrierStatementImportLine.findFirstOrThrow({
+    where: { merchant_id: shop, import_id: initial.id },
+  });
+  assert.equal(first.source_type, 'PROMOTED_IMPORT_LINE');
+  assert.equal(first.source_import_line_id, expectedLine.id);
+  assert.equal(first.statement_id, initial.id);
+  assert.equal(first.recorded_at.toISOString(), replies[0].body.data.concluded_at);
+  const usagePeriod = new Date(first.recorded_at.getTime() + 7 * 60 * 60 * 1000)
+    .toISOString()
+    .slice(0, 7);
+  const usage = async () =>
+    (
+      await request(app.getHttpServer())
+        .get('/api/v1/billing/usage-statement')
+        .query({ period: usagePeriod, evidence_source: '1' })
+        .set('Authorization', `Bearer ${owner}`)
+        .expect(200)
+    ).body.data;
+  const billed = await usage();
+  assert.equal(billed.totals.amount_vnd, 1500);
+  assert.equal(billed.lines.length, 1);
+  assert.equal(billed.lines[0].amount_vnd, 1500);
+  assert.equal(billed.lines[0].price_version.id, price.id);
+  assert.equal(billed.lines[0].evidence.source_type, 'PROMOTED_IMPORT_LINE');
+  assert.equal(billed.lines[0].evidence.source_import_line_id, expectedLine.id);
+  assert.equal(billed.lines[0].evidence.line_number, expectedLine.row_number);
+
   const correction = await stage(owner, content(250_000n));
   await check(owner, correction.id).expect(201);
   assert.deepEqual((await read()).statement_reports, short.statement_reports);
@@ -455,8 +514,21 @@ test('a matched and promoted CSV supplies the carrier COD leg and its evidence w
   ]);
   assert.deepEqual((await drill()).summary, current);
   assert.equal(await db.carrierStatement.count({ where: { merchant_id: shop } }), 0);
+  assert.deepEqual((await conclude(initial.id).expect(200)).body.data, replies[0].body.data);
+  const later = await conclude(correction.id).expect(201);
+  assert.equal(later.body.data.recorded_count, 0);
+  assert.deepEqual(await charges(), [first]);
+  assert.deepEqual(await usage(), billed);
+  const receipts = await db.batchConclusion.findMany({
+    where: { merchant_id: shop, batch_id: batch.id },
+  });
+  assert.equal(receipts.length, 2);
   assert.equal(
-    await db.billableEvent.count({ where: { merchant_id: shop, waybill: tracking } }),
-    0
+    (
+      receipts.find((row) => row.import_id === initial.id)?.evidence as Array<{
+        import_line_id: string;
+      }>
+    )[0].import_line_id,
+    expectedLine.id
   );
 });

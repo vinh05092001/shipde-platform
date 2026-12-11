@@ -87,7 +87,11 @@ const IDLE: RecorderView = { phase: 'idle' };
  * SCR-BATCH-01 with the FEAT-BAT-02 Slice B record actions plugged into the FEAT-BAT-01 B slots
  * (D11). Mount with `key={token}`: a new sign-in starts with no pending command.
  */
-export function SettlementBatchesWithRecorder(props: { token: string; onSession: () => void }) {
+export function SettlementBatchesWithRecorder(props: {
+  token: string;
+  onSession: () => void;
+  enableConclusions?: boolean;
+}) {
   const { token, onSession } = props;
   const [state, setState] = useState<State>({ periodId: '', view: IDLE, target: null, form: 0 });
   const [closed, setClosed] = useState<string[]>([]);
@@ -165,6 +169,7 @@ export function SettlementBatchesWithRecorder(props: { token: string; onSession:
       onSession={onSession}
       renderActions={renderActions}
       renderPeriodActions={renderPeriodActions}
+      enableConclusions={props.enableConclusions}
     />
   );
 }
