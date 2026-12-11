@@ -73,8 +73,13 @@ test('AC-ADR-01-11: a pinned two-tier release parses into a labelled version the
   );
   assert.equal(match({ province: 'HCM', ward: 'Xã Củ Chi' }).candidates[0]?.ward?.code, '27496');
   assert.equal(match({ province: 'HCM', ward: 'Côn Đảo' }).status, 'MATCHED');
-  // The two-tier release has no districts: a supplied district is an explicit miss, not ignored.
-  assert.equal(match({ province: 'HCM', district: 'Quận 1' }).unmatched_level, 'DISTRICT');
+  // The two-tier release has no districts: the required district text is kept but not matched
+  // (D12.4, decision 2026-12-11), so the preview agrees with what a save stores.
+  assert.equal(match({ province: 'HCM', district: 'Quận 1' }).unmatched_level, null);
+  assert.equal(
+    match({ province: 'HCM', district: 'Quận 1', ward: 'Xã Củ Chi' }).candidates[0]?.ward?.code,
+    '27496'
+  );
 });
 
 test('AC-ADR-01-11: a checksum mismatch or an unpinned provenance rejects the whole file', () => {
