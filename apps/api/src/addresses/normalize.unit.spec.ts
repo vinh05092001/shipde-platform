@@ -171,3 +171,33 @@ test('AC-ADR-01-08: the preview body accepts only bounded province, district and
   assert.deepEqual(rejected({ province: 'HCM', district: 7 }), ['district:INVALID_TYPE']);
   assert.deepEqual(rejected({ province: 'x'.repeat(129) }), ['province:TOO_LONG']);
 });
+
+test('D12.4: a release without districts keeps the district text but matches province and ward', () => {
+  const units: ReferenceUnit[] = [
+    {
+      code: '79',
+      level: 'PROVINCE',
+      type: 'Thành phố',
+      name: 'Hồ Chí Minh',
+      parent: null,
+      aliases: [],
+    },
+    { code: '26740', level: 'WARD', type: 'Phường', name: 'Sài Gòn', parent: '79', aliases: [] },
+  ];
+  const withDistrict = normalizeAddress(
+    { province: 'Hồ Chí Minh', district: 'Quận 1', ward: 'Phường Sài Gòn' },
+    units,
+    'v-two-tier'
+  );
+  assert.equal(withDistrict.status, 'MATCHED');
+  assert.deepEqual(
+    withDistrict.candidates.map((c) => [c.province.code, c.district, c.ward?.code]),
+    [['79', null, '26740']]
+  );
+  const without = normalizeAddress(
+    { province: 'Hồ Chí Minh', ward: 'Sài Gòn' },
+    units,
+    'v-two-tier'
+  );
+  assert.deepEqual(without.candidates, withDistrict.candidates);
+});

@@ -87,8 +87,11 @@ export function normalizeAddress(
   const provinces = find('PROVINCE', input.province, new Set());
   if (!provinces.length) return result([], 'PROVINCE');
 
+  // A release without districts (D11.9) keeps the district text but never matches it (D12.4),
+  // the same rule the save path applies, so a preview and the save agree.
+  const hasDistricts = units.some((unit) => unit.level === 'DISTRICT');
   let districts: ReferenceUnit[] | null = null;
-  if (given(input.district)) {
+  if (hasDistricts && given(input.district)) {
     districts = find('DISTRICT', input.district, new Set(provinces.map((p) => p.code)));
     if (!districts.length) return result([], 'DISTRICT');
   }
