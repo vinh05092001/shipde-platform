@@ -13,11 +13,17 @@
 | Difficulty | `L2` |
 | Reuse Decision | `IN_REPO` |
 | Risk | MEDIUM. A wrong badge steers an operator to a dearer or slower carrier; an expired price must never be presented as bookable. |
-| Allowed paths | Slice B: `apps/web/src/features/quote-comparison/**`, `apps/web/src/app/shipping-options/compare/**`, `apps/web/src/tests/quote-comparison.test.ts`, `apps/web/e2e/quote-comparison.interactions.spec.ts`, this Work Item, its register row and its traceability row. A1 (merged): `apps/api/src/quotes/**`, `apps/api/src/quote-normalization/quote-normalizer.ts`, `apps/api/test-manifest/1200-quote-comparison.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`. |
+| Allowed paths | Task C: this item, quote comparison API/module/tests, carrier-performance service/module/view, web comparison components/decoder/tests and interaction spec, OpenAPI and generated contracts. Slice B: `apps/web/src/features/quote-comparison/**`, `apps/web/src/app/shipping-options/compare/**`, `apps/web/src/tests/quote-comparison.test.ts`, `apps/web/e2e/quote-comparison.interactions.spec.ts`, this Work Item, its register row and its traceability row. A1 (merged): `apps/api/src/quotes/**`, `apps/api/src/quote-normalization/quote-normalizer.ts`, `apps/api/test-manifest/1200-quote-comparison.txt`, `docs/product-spec/contracts/openapi.yaml`, `packages/contracts/src/openapi.ts`. |
 | Reviewer | Operator standing authorization (2026-12-05) — self-review at exact pushed head while Codex is on quota cooldown |
 | Branch | `feat/feat-sel-01-b-comparison-ui` |
 | Implementation checkout | Slice B: `.worktrees/20261206-mimi-delivery` from `origin/main` at `8a26cee3c`. A1: `.worktrees/sel01`. |
 | Pull Request | A1 merged. Slice B pending, proposed title `[FEAT-SEL-01] Slice B: live quote comparison UI (cheapest, fastest, balanced on SCR-QUOTE-01)`. |
+
+## Task C — Shop carrier reliability (2026-12-11)
+
+Owner-assigned implementation on `feat/1211-qtemap-c`, checkout `.worktrees/1211-qtemap-c`, base `b3fd125114f8979e735eb02c97d1513dcb9c4743`.
+
+The comparison reads DASH-02 outcome counts in the eligibility transaction. The cohort uses shipment creation dates, today plus the previous 29 Asia/Ho_Chi_Minh calendar days, the session merchant, and the caller's authorized order origins. Returned includes RETURNING. Permission and entitlement denials hide counts and rate. Each bookable service of a carrier gets the same shop/carrier sample. The legacy history envelope and ranking retain their existing contract.
 
 ## Business outcome
 
@@ -87,6 +93,9 @@ AC IDs are local to this plan. Each ID names one executable test.
 | AC-SEL-01-07 | A1. No session, WAREHOUSE role, negative COD, malformed JSON. | 401, 403, 400 naming the field, 400 canonical; no carrier asked. | integration, HTTP + PostgreSQL |
 | AC-SEL-01-08 | Slice B. Operator compares live quotes on `/shipping-options/compare` (SCR-QUOTE-01) with mixed fees, SLAs, and a timed-out carrier account. | Renders `Rẻ nhất`/`Nhanh nhất`/`Cân bằng` badges, integer VND totals, secondary balanced score, quiet "no performance history yet" note (`history.available === false`), and isolated `UNKNOWN_ERROR`/`TIMEOUT` account row; passes axe 0 violations. | unit + Playwright Chromium + axe |
 | AC-SEL-01-09 | Slice B. Partial dimensions blocked client-side, `403` missing permission, `503 QUOTE_BUDGET_EXHAUSTED`, and `401` session expiry. | Client guard blocks partial dimensions; `403` displays safe warning banner without leaking raw server text; `401` ends session cleanly via `SessionScreen`. | unit + Playwright Chromium + axe |
+| AC-SEL-01-10 | 0, 29, 30, 99 and 100 settled observations | Hide rate below 30, mark 30–99 indicative and 100+ rankable. Rate is the delivered fraction in [0,1]. | API unit |
+| AC-SEL-01-11 | Multiple GHN services, foreign shop, excluded dates/statuses, report entitlement disabled | Counts agree across services and exclude other shops and out-of-window shipments. Denied readers see null counts and rate. | HTTP + PostgreSQL |
+| AC-SEL-01-12 | Compare with eligible and small samples or a legacy payload | Show percentage, sample and 30-day scope, label indicative rates, show “Chưa đủ dữ liệu” for small samples. Legacy responses still decode. | web unit + Chromium + axe |
 
 ## UI states
 
@@ -102,7 +111,7 @@ Slice B (`/shipping-options/compare`, SCR-QUOTE-01) renders:
 |---|---|
 | A1 — Comparison API (merged) | Route, SLA pass-through, badges, score, contract. AC-01 through AC-07. |
 | B — Badges on SCR-QUOTE-01 (this branch) | `/shipping-options/compare` live quote comparison UI with cheapest/fastest/balanced badges, secondary score, quiet history note, and per-account fan-out status (AC-08…09). |
-| Later | DASH-02 fills `historical_performance` behind a minimum sample; SEL-02 replaces fixed weights. |
+| C — Shop carrier reliability | Scoped DASH-02 counts enrich the comparison via the separate `reliability` field (AC-10…12). |
 
 - [x] T01 — Record D1–D6 and the matrix.
 - [x] T02 — Write unit tests; observe RED by mutation.
@@ -119,6 +128,12 @@ Slice B (`/shipping-options/compare`, SCR-QUOTE-01) renders:
 - [x] RED observed before GREEN on the unit rows.
 
 ## Verify & RED
+
+Task C, 2026-12-11. RED on the real comparison endpoint returned no `reliability`, and the closed web decoder rejected the enriched option. A full-report projection also reproduced HTTP 500 when aggregate fees exceeded the report's safe integer range. The comparison now reads only scoped settled counts.
+
+- `bun test` on the comparison and carrier-performance unit and Supertest files in `apps/api` passed all 27 cases against disposable PostgreSQL 16.
+- Web display of reliability ships with FEAT-QTE-MAP slice A (`quote-facts.ts` decodes `reliability`, `QuoteOptionRow.tsx` shows rate, sample and 30-day scope; covered by `quote-comparison.interactions.spec.ts`). This API slice therefore lands after slice A, because the pre-A closed web decoder rejects the enriched option. The duplicate web refactor from the Task C lane was dropped.
+- API and web `bunx tsgo --noEmit`, API spec typecheck, both app lint scripts, formatting, OpenAPI regeneration/drift check, UI audit and the native Gitleaks scan passed.
 
 A1 writer receipt, 2026-12-03. The unit file runs locally; the supertest runs in the isolated gate:
 
@@ -161,7 +176,7 @@ Review rounds:
 
 ## Residual limitations
 
-No carrier is reachable until adapters bind, so production comparisons are empty. Weights are fixed at 50/50. Historical performance is absent until DASH-02 merges. `estimated_delivery_at` is not compared; only day ranges are.
+A1 originally had no deployed adapters or performance source. Task C exposes authorized DASH-02 history as a separate metric. Comparison badge weights remain fixed at 50/50. `estimated_delivery_at` is not compared; only day ranges are.
 
 ## Field error verification
 
