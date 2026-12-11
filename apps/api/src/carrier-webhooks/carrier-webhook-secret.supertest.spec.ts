@@ -13,6 +13,7 @@ import { CarrierAccountsController } from '../carrier-accounts/carrier-accounts.
 import { CarrierAccountsService } from '../carrier-accounts/carrier-accounts.service';
 import { CONNECT_PERMISSION } from '../carrier-accounts/carrier-account-scope';
 import { CarrierProfileService } from '../carrier-accounts/carrier-profile.service';
+import { CarrierStationsService } from '../ghn/carrier-stations.service';
 import { CarrierVault } from '../carrier-accounts/carrier-vault';
 import { VerificationQueue } from '../carrier-accounts/verification-queue';
 import { APP_CONFIG } from '../config.token';
@@ -546,6 +547,7 @@ async function createApp() {
     providers: [
       CarrierAccountsService,
       { provide: CarrierProfileService, useValue: {} },
+      { provide: CarrierStationsService, useValue: {} },
       { provide: VerificationQueue, useValue: {} },
       { provide: CarrierVault, useValue: vault },
       // FEAT-CAR-12: CarrierAccountsService reads CARRIER_MODE; this root module must provide it.
