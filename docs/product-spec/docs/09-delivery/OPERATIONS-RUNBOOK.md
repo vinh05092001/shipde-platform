@@ -66,3 +66,10 @@
 4. Follow notification/legal policy.
 5. Correct, test and document root cause.
 
+
+## API release admission and rollback
+
+1. Use the [slot rollout procedure](../../../../infra/prod/README.md#api-rollout-with-a-readiness-gate) after the recovery-point and migration preflight. Record the old/new slots, release identifiers, and start time. Never repoint the selected release.
+2. An unsuccessful probe leaves the old selector unchanged. A post-switch failure triggers a selector restore and Caddy reload. Confirm the selector, direct readiness, and the API response through the edge before restarting or stopping anything.
+3. If rollback cannot reload, keep both slots and escalate to the on-call operator. Under the same rollout lock, verify the previous slot is healthy, restore the one-line selector atomically, validate and reload Caddy over its restricted local socket, and confirm the edge response. Do not automatically reverse schema changes or stop either backend while the active target is uncertain.
+4. Once healthy, record the final slot, reason, and evidence. Retain the previous release until the observation window and in-flight request drain are complete.

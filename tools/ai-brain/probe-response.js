@@ -14,17 +14,17 @@ function completionSummary(response, body) {
     choice?.finish_reason === 'tool_calls' || message?.tool_calls !== undefined;
   const valid = Boolean(
     response.ok &&
-    !eventStream &&
-    parsed &&
-    !Object.prototype.hasOwnProperty.call(parsed, 'error') &&
-    Array.isArray(parsed.choices) &&
-    choice &&
-    typeof choice === 'object' &&
-    message?.role === 'assistant' &&
-    typeof message.content === 'string' &&
-    !unexpectedTool &&
-    (choice.finish_reason === 'length' ||
-      (choice.finish_reason === 'stop' && message.content.trim().length > 0))
+      !eventStream &&
+      parsed &&
+      !Object.prototype.hasOwnProperty.call(parsed, 'error') &&
+      Array.isArray(parsed.choices) &&
+      choice &&
+      typeof choice === 'object' &&
+      message?.role === 'assistant' &&
+      typeof message.content === 'string' &&
+      !unexpectedTool &&
+      (choice.finish_reason === 'length' ||
+        (choice.finish_reason === 'stop' && message.content.trim().length > 0))
   );
   return {
     valid,

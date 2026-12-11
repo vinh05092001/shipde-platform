@@ -32,7 +32,10 @@ export interface CanonicalStatusSeedItem {
   catalog_revision: string;
   code: string;
   category:
-    'COMMAND' | 'OPERATIONAL_PRE_TRANSIT' | 'OPERATIONAL_IN_TRANSIT' | 'OPERATIONAL_TERMINAL';
+    | 'COMMAND'
+    | 'OPERATIONAL_PRE_TRANSIT'
+    | 'OPERATIONAL_IN_TRANSIT'
+    | 'OPERATIONAL_TERMINAL';
   label: string;
   description: string;
   stage_order: number;

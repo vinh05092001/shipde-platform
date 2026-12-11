@@ -52,34 +52,30 @@ test('sandbox breaker handles split and oversized JSONL records', () => {
   assert.equal(feed(handshakeFailure('second')), true);
 });
 
-test(
-  'Windows sandbox breaker keeps the job host alive until the whole job is empty',
-  {
-    skip: process.platform !== 'win32',
-  },
-  async () => {
-    const pidFile = path.join(dir, 'breaker-child.pid');
-    const events = handshakeFailure('first') + handshakeFailure('second');
-    const result = await runWithTimeout(
-      node,
-      ['-e', spawnGrandchild(pidFile, false) + `process.stdout.write(${JSON.stringify(events)});`],
-      {
-        cwd: dir,
-        env: process.env,
-        timeoutMs: 90_000,
-        logFile: log('breaker'),
-        circuitBreaker: createSandboxBreaker(),
-      }
-    );
-    assert.equal(result.error, SANDBOX_LOOP);
-    assert.equal(result.circuitBreakerTripped, true);
-    assert.equal(result.stoppedVerified, true);
-    assert.equal(result.receipt.activeAfter, 0);
-    assert.equal(result.exitCode, 124);
-    assert.equal(result.timedOut, false);
-    assert.equal(isAlive(Number(fs.readFileSync(pidFile, 'utf8'))), false);
-  }
-);
+test('Windows sandbox breaker keeps the job host alive until the whole job is empty', {
+  skip: process.platform !== 'win32',
+}, async () => {
+  const pidFile = path.join(dir, 'breaker-child.pid');
+  const events = handshakeFailure('first') + handshakeFailure('second');
+  const result = await runWithTimeout(
+    node,
+    ['-e', spawnGrandchild(pidFile, false) + `process.stdout.write(${JSON.stringify(events)});`],
+    {
+      cwd: dir,
+      env: process.env,
+      timeoutMs: 90_000,
+      logFile: log('breaker'),
+      circuitBreaker: createSandboxBreaker(),
+    }
+  );
+  assert.equal(result.error, SANDBOX_LOOP);
+  assert.equal(result.circuitBreakerTripped, true);
+  assert.equal(result.stoppedVerified, true);
+  assert.equal(result.receipt.activeAfter, 0);
+  assert.equal(result.exitCode, 124);
+  assert.equal(result.timedOut, false);
+  assert.equal(isAlive(Number(fs.readFileSync(pidFile, 'utf8'))), false);
+});
 
 test('exit code and output are captured', async () => {
   const r = await runWithTimeout(node, ['-e', 'console.log(\'a "quoted" arg\'); process.exit(3)'], {
@@ -118,23 +114,21 @@ test('on timeout the whole tree, including a detached grandchild, is stopped', a
   assert.equal(isAlive(grandchild), false, `grandchild ${grandchild} survived`);
 });
 
-test(
-  'a descendant left behind after a normal exit is stopped too',
-  { skip: process.platform !== 'win32' && 'Job Object behaviour is Windows-only' },
-  async () => {
-    const pidFile = path.join(dir, 'grandchild-orphan.pid');
-    const r = await runWithTimeout(node, ['-e', spawnGrandchild(pidFile, true)], {
-      cwd: dir,
-      env: process.env,
-      timeoutMs: 30_000,
-      logFile: log('orphan'),
-    });
-    assert.equal(r.exitCode, 0);
-    assert.equal(r.stoppedVerified, true);
-    const grandchild = Number(fs.readFileSync(pidFile, 'utf8'));
-    assert.equal(isAlive(grandchild), false, `orphan ${grandchild} survived`);
-  }
-);
+test('a descendant left behind after a normal exit is stopped too', {
+  skip: process.platform !== 'win32' && 'Job Object behaviour is Windows-only',
+}, async () => {
+  const pidFile = path.join(dir, 'grandchild-orphan.pid');
+  const r = await runWithTimeout(node, ['-e', spawnGrandchild(pidFile, true)], {
+    cwd: dir,
+    env: process.env,
+    timeoutMs: 30_000,
+    logFile: log('orphan'),
+  });
+  assert.equal(r.exitCode, 0);
+  assert.equal(r.stoppedVerified, true);
+  const grandchild = Number(fs.readFileSync(pidFile, 'utf8'));
+  assert.equal(isAlive(grandchild), false, `orphan ${grandchild} survived`);
+});
 
 test('Windows argument quoting round-trips the hard cases', () => {
   assert.equal(quoteWindowsArg('plain'), 'plain');
@@ -159,30 +153,28 @@ test('a failing callback after spawn does not break supervision', async () => {
   if (process.platform === 'win32') assert.deepEqual(r.callbackErrors, ['disk full']);
 });
 
-test(
-  'nothing is started when the launch cannot be recorded',
-  { skip: process.platform !== 'win32' && 'launch records are Windows job-host only' },
-  async () => {
-    const marker = path.join(dir, 'must-not-exist.txt');
-    const r = await runWithTimeout(
-      node,
-      ['-e', `require('fs').writeFileSync(${JSON.stringify(marker)}, 'x')`],
-      {
-        cwd: dir,
-        env: process.env,
-        timeoutMs: 30_000,
-        logFile: log('norecord'),
-        onLaunch: () => {
-          throw new Error('cannot persist');
-        },
-      }
-    );
-    assert.equal(r.launched, false);
-    assert.match(r.error, /LAUNCH_RECORD_FAILED/);
-    await new Promise((res) => setTimeout(res, 500));
-    assert.equal(fs.existsSync(marker), false);
-  }
-);
+test('nothing is started when the launch cannot be recorded', {
+  skip: process.platform !== 'win32' && 'launch records are Windows job-host only',
+}, async () => {
+  const marker = path.join(dir, 'must-not-exist.txt');
+  const r = await runWithTimeout(
+    node,
+    ['-e', `require('fs').writeFileSync(${JSON.stringify(marker)}, 'x')`],
+    {
+      cwd: dir,
+      env: process.env,
+      timeoutMs: 30_000,
+      logFile: log('norecord'),
+      onLaunch: () => {
+        throw new Error('cannot persist');
+      },
+    }
+  );
+  assert.equal(r.launched, false);
+  assert.match(r.error, /LAUNCH_RECORD_FAILED/);
+  await new Promise((res) => setTimeout(res, 500));
+  assert.equal(fs.existsSync(marker), false);
+});
 
 test('a child exit drains both pipes and keeps only stdout in usage evidence', async () => {
   const r = await runWithTimeout(

@@ -44,13 +44,11 @@ test('a goal Work Item id satisfies the PR title rule', { skip: !python }, () =>
   assert.deepEqual(titleErrors('[GOAL-AUTOCLAW-REPOS-1] Tool manifest reports real evidence'), []);
 });
 
-test(
-  'existing Work Item ids still satisfy it and a title without one still fails',
-  { skip: !python },
-  () => {
-    assert.deepEqual(titleErrors('[TASK-AI-142] Something'), []);
-    assert.deepEqual(titleErrors('[FEAT-AUTH-05] Something'), []);
-    assert.equal(titleErrors('No work item here').length, 1);
-    assert.equal(titleErrors('[GOAL-AUTOCLAW-REPOS] missing the item number').length, 1);
-  }
-);
+test('existing Work Item ids still satisfy it and a title without one still fails', {
+  skip: !python,
+}, () => {
+  assert.deepEqual(titleErrors('[TASK-AI-142] Something'), []);
+  assert.deepEqual(titleErrors('[FEAT-AUTH-05] Something'), []);
+  assert.equal(titleErrors('No work item here').length, 1);
+  assert.equal(titleErrors('[GOAL-AUTOCLAW-REPOS] missing the item number').length, 1);
+});

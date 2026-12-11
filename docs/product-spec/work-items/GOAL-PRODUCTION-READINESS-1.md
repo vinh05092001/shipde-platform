@@ -13,7 +13,7 @@
 | Difficulty | `L4` |
 | Reuse Decision | `EXTERNAL_OSS https://github.com/caddyserver/caddy pin:v2.11.9 SPDX:Apache-2.0` |
 | Risk | `HIGH` |
-| Allowed paths | `infra/prod/**`, `docs/product-spec/work-items/GOAL-PRODUCTION-READINESS-1.md`, `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`, `apps/api/src/main.ts`, `apps/api/src/environment-mode.unit.spec.ts`, `apps/worker/src/main.ts`, `packages/config/src/index.ts`, `.env.example` |
+| Allowed paths | `infra/prod/**`, `docs/product-spec/docs/09-delivery/OPERATIONS-RUNBOOK.md`, `docs/product-spec/work-items/GOAL-PRODUCTION-READINESS-1.md`, `docs/product-spec/docs/10-ai-collaboration/FEATURE-DELIVERY-REGISTER.csv`, `apps/api/src/main.ts`, `apps/api/src/environment-mode.unit.spec.ts`, `apps/worker/src/main.ts`, `packages/config/src/index.ts`, `.env.example` |
 | Reviewer | Fresh independent high-tier cross-family reviewer |
 | Branch | `feat/task-found-08-proxy-topology` |
 | Checkout | `20261206-infra-edge-topology` |
@@ -137,3 +137,8 @@ Review fixes (Codex review of `289df8826`):
 - The complete, ordered input chain must equal the shipped chain rendered from `ADMIN_IFACE` and `WIREGUARD_PORT` in the installed `nftables.conf` (no WireGuard rule when the define is absent). The loose allowlist is gone; the test checks the template against `nftables.conf`.
 - The include and last good copy are written through a same-directory temp file, flushed and renamed. Recovery stages the last good copy, checks it with `nft -c` and loads it before it replaces the include; a rejected copy or load leaves the include as it was.
 - The timeout budget uses Cloudflare's documented 125 s default proxy read timeout and keeps the 524 unknown-outcome note.
+
+## API rollout readiness follow-up (2026-12-11)
+
+- Add the systemd slot and sandbox, bounded consecutive readiness and unauthenticated liveness checks before Caddy reload, selector rollback, and passive transport failure detection.
+- Exercise the probe with local fake upstreams; use staging for the real Caddy/systemd cutover and document rollback in the operations runbook.

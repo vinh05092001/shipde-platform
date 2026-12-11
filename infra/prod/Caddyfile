@@ -1,5 +1,5 @@
 {
-	admin off
+	admin {$EDGE_ADMIN:off}
 	auto_https off
 	persist_config off
 	# P0-1: resolve the real client once. Only the authenticated ingress (default: same-host
@@ -9,6 +9,10 @@
 		trusted_proxies_strict
 		client_ip_headers CF-Connecting-IP
 	}
+}
+
+(edge_api_default_target) {
+	to {$API_UPSTREAM}
 }
 
 (private_proxy) {
@@ -52,13 +56,17 @@ http://:{$EDGE_PORT} {
 		handle @apiHost {
 			@api path /api/v1/* /auth/*
 			handle @api {
-				reverse_proxy {$API_UPSTREAM} {
+				reverse_proxy {
+					import {$EDGE_API_TARGET:edge_api_default_target}
 					import private_proxy
 					import upstream_transport
 					health_uri /health/ready
 					health_interval 2s
 					health_timeout 1s
 					health_status 200
+					# Passive transport failures only; application 4xx/5xx do not eject the API.
+					fail_duration 5s
+					max_fails 1
 				}
 			}
 			handle {

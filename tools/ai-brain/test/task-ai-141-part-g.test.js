@@ -369,8 +369,7 @@ test('G2 planning and author lanes stay independent and governed run requires it
           };
         },
         rankPlanner: async () => (
-          calls.push('rank'),
-          { eligible: true, candidateKey: 'planner-candidate' }
+          calls.push('rank'), { eligible: true, candidateKey: 'planner-candidate' }
         ),
         runIsolatedPlanner: async () => (calls.push('write'), { success: true }),
         reviewPlan: async () => (calls.push('review'), { verdict: 'PASS' }),

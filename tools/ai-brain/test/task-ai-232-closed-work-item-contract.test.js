@@ -708,22 +708,20 @@ const V2_POLICY_FIXTURE = JSON.stringify(
   2
 );
 
-test(
-  'v2: deleting declared dead web component and updating real inventory passes as Tier G on v2 base',
-  { skip: !python },
-  () => {
-    const r = makeRepo({ policyText: V2_POLICY_FIXTURE });
-    try {
-      r.remove('apps/web/src/components/SourceMatchingTab.tsx');
-      r.write('docs/product-spec/evidence/CURRENT-IMPLEMENTATION-INVENTORY.md', '# updated\n');
-      const res = r.run('chore(web): delete unused SourceMatchingTab', GOVERNANCE_BODY);
-      assert.equal(res.status, 0, res.out);
-      assert.match(res.out, /Tier G/);
-    } finally {
-      r.cleanup();
-    }
+test('v2: deleting declared dead web component and updating real inventory passes as Tier G on v2 base', {
+  skip: !python,
+}, () => {
+  const r = makeRepo({ policyText: V2_POLICY_FIXTURE });
+  try {
+    r.remove('apps/web/src/components/SourceMatchingTab.tsx');
+    r.write('docs/product-spec/evidence/CURRENT-IMPLEMENTATION-INVENTORY.md', '# updated\n');
+    const res = r.run('chore(web): delete unused SourceMatchingTab', GOVERNANCE_BODY);
+    assert.equal(res.status, 0, res.out);
+    assert.match(res.out, /Tier G/);
+  } finally {
+    r.cleanup();
   }
-);
+});
 
 scenario(
   'v2: deleting declared dead acceptance script and reconciling manifests passes as Tier G',
@@ -765,24 +763,22 @@ scenario(
   }
 );
 
-test(
-  'v2 negative: deleting a live acceptance script outside declared list stays Tier B on v2 base',
-  { skip: !python },
-  () => {
-    const r = makeRepo({ policyText: V2_POLICY_FIXTURE });
-    try {
-      r.remove('tools/ai-brain/acceptance/ac-31-03-live.js');
-      const res = r.run('chore(tools): delete live acceptance', GOVERNANCE_BODY);
-      assert.equal(res.status, 1);
-      assert.match(
-        res.out,
-        /Tier B: path outside maintenance scope: tools\/ai-brain\/acceptance\/ac-31-03-live\.js/
-      );
-    } finally {
-      r.cleanup();
-    }
+test('v2 negative: deleting a live acceptance script outside declared list stays Tier B on v2 base', {
+  skip: !python,
+}, () => {
+  const r = makeRepo({ policyText: V2_POLICY_FIXTURE });
+  try {
+    r.remove('tools/ai-brain/acceptance/ac-31-03-live.js');
+    const res = r.run('chore(tools): delete live acceptance', GOVERNANCE_BODY);
+    assert.equal(res.status, 1);
+    assert.match(
+      res.out,
+      /Tier B: path outside maintenance scope: tools\/ai-brain\/acceptance\/ac-31-03-live\.js/
+    );
+  } finally {
+    r.cleanup();
   }
-);
+});
 
 scenario(
   'v2 negative: changing CI pin in ecosystem-manifest.json fails manifest invariant',
@@ -898,114 +894,104 @@ scenario('v2 negative: mixing scoped governance with apps/api edit stays Tier B'
   assert.match(res.out, /Tier B: protected path: apps\/api\/src\/auth\.ts/);
 });
 
-test(
-  'v2 negative: v1 policy declaring scoped_governance_rules fails closed',
-  { skip: !python },
-  () => {
-    const p = JSON.parse(fs.readFileSync(path.join(repo, POLICY), 'utf8'));
-    p.version = 1;
-    const r = makeRepo({ policyText: JSON.stringify(p) });
-    try {
-      r.write('AGENTS.md', '# edited\n');
-      const res = r.run('docs: edit agents', GOVERNANCE_BODY);
-      assert.equal(res.status, 1);
-      assert.match(res.out, /v1 must not declare scoped_governance_rules/);
-    } finally {
-      r.cleanup();
-    }
+test('v2 negative: v1 policy declaring scoped_governance_rules fails closed', {
+  skip: !python,
+}, () => {
+  const p = JSON.parse(fs.readFileSync(path.join(repo, POLICY), 'utf8'));
+  p.version = 1;
+  const r = makeRepo({ policyText: JSON.stringify(p) });
+  try {
+    r.write('AGENTS.md', '# edited\n');
+    const res = r.run('docs: edit agents', GOVERNANCE_BODY);
+    assert.equal(res.status, 1);
+    assert.match(res.out, /v1 must not declare scoped_governance_rules/);
+  } finally {
+    r.cleanup();
   }
-);
+});
 
-test(
-  'v2 negative: v2 policy missing scoped_governance_rules fails closed',
-  { skip: !python },
-  () => {
-    const p = JSON.parse(fs.readFileSync(path.join(repo, POLICY), 'utf8'));
-    delete p.scoped_governance_rules;
-    const r = makeRepo({ policyText: JSON.stringify(p) });
-    try {
-      r.write('docs/notes.md', 'x\n');
-      const res = r.run('docs: edit notes', MAINTENANCE_BODY);
-      assert.equal(res.status, 1);
-      assert.match(res.out, /v[23] requires non-empty scoped_governance_rules/);
-    } finally {
-      r.cleanup();
-    }
+test('v2 negative: v2 policy missing scoped_governance_rules fails closed', {
+  skip: !python,
+}, () => {
+  const p = JSON.parse(fs.readFileSync(path.join(repo, POLICY), 'utf8'));
+  delete p.scoped_governance_rules;
+  const r = makeRepo({ policyText: JSON.stringify(p) });
+  try {
+    r.write('docs/notes.md', 'x\n');
+    const res = r.run('docs: edit notes', MAINTENANCE_BODY);
+    assert.equal(res.status, 1);
+    assert.match(res.out, /v[23] requires non-empty scoped_governance_rules/);
+  } finally {
+    r.cleanup();
   }
-);
+});
 
-test(
-  'v2 negative: invalid scoped_governance_rules kind in base policy fails closed',
-  { skip: !python },
-  () => {
-    const basePolicy = JSON.parse(fs.readFileSync(path.join(repo, POLICY), 'utf8'));
-    basePolicy.scoped_governance_rules = [{ path: 'AGENTS.md', kinds: ['R'] }];
-    const r = makeRepo({ policyText: JSON.stringify(basePolicy) });
-    try {
-      r.write('AGENTS.md', '# edited\n');
-      const res = r.run('docs: edit agents', GOVERNANCE_BODY);
-      assert.equal(res.status, 1);
-      assert.match(
-        res.out,
-        /unreadable contract input: base policy scoped_governance_rules\[0\]\.kinds is invalid/
-      );
-    } finally {
-      r.cleanup();
-    }
+test('v2 negative: invalid scoped_governance_rules kind in base policy fails closed', {
+  skip: !python,
+}, () => {
+  const basePolicy = JSON.parse(fs.readFileSync(path.join(repo, POLICY), 'utf8'));
+  basePolicy.scoped_governance_rules = [{ path: 'AGENTS.md', kinds: ['R'] }];
+  const r = makeRepo({ policyText: JSON.stringify(basePolicy) });
+  try {
+    r.write('AGENTS.md', '# edited\n');
+    const res = r.run('docs: edit agents', GOVERNANCE_BODY);
+    assert.equal(res.status, 1);
+    assert.match(
+      res.out,
+      /unreadable contract input: base policy scoped_governance_rules\[0\]\.kinds is invalid/
+    );
+  } finally {
+    r.cleanup();
   }
-);
+});
 
-test(
-  'v2 negative: modifying policy/validator from v1 or v2 base stays strictly Tier B (no self-bootstrap)',
-  { skip: !python },
-  () => {
-    const v3Policy = JSON.parse(fs.readFileSync(path.join(repo, POLICY), 'utf8'));
-    const v1Policy = { ...v3Policy, version: 1 };
-    delete v1Policy.scoped_governance_rules;
-    delete v1Policy.governance_body_headings;
-    delete v1Policy.dependency_only_paths;
-    delete v1Policy.lockfile_path;
-    delete v1Policy.strict_protected_paths;
-    const r = makeRepo({ policyText: JSON.stringify(v1Policy, null, 2) + '\n' });
-    try {
-      r.write(POLICY, JSON.stringify(v3Policy, null, 2) + '\n');
-      const res = r.run('chore(governance): attempt self-upgrade without WI', GOVERNANCE_BODY);
-      assert.equal(res.status, 1, res.out);
-      assert.match(
-        res.out,
-        /Tier B: protected path: docs\/product-spec\/scripts\/pr_contract_policy\.json/
-      );
-    } finally {
-      r.cleanup();
-    }
+test('v2 negative: modifying policy/validator from v1 or v2 base stays strictly Tier B (no self-bootstrap)', {
+  skip: !python,
+}, () => {
+  const v3Policy = JSON.parse(fs.readFileSync(path.join(repo, POLICY), 'utf8'));
+  const v1Policy = { ...v3Policy, version: 1 };
+  delete v1Policy.scoped_governance_rules;
+  delete v1Policy.governance_body_headings;
+  delete v1Policy.dependency_only_paths;
+  delete v1Policy.lockfile_path;
+  delete v1Policy.strict_protected_paths;
+  const r = makeRepo({ policyText: JSON.stringify(v1Policy, null, 2) + '\n' });
+  try {
+    r.write(POLICY, JSON.stringify(v3Policy, null, 2) + '\n');
+    const res = r.run('chore(governance): attempt self-upgrade without WI', GOVERNANCE_BODY);
+    assert.equal(res.status, 1, res.out);
+    assert.match(
+      res.out,
+      /Tier B: protected path: docs\/product-spec\/scripts\/pr_contract_policy\.json/
+    );
+  } finally {
+    r.cleanup();
   }
-);
+});
 
 // Governance v3: general maintenance/tooling/dependency-pin PR-only route without TASK-AI-* ceremony,
 // while preserving strict Tier B on product code, security/gate configs, and the contract itself.
-test(
-  'v3 transition: migrating v2 base to v3 head stays Tier B (refuses PR-only, passes with TASK-AI-238 addendum)',
-  { skip: !python },
-  () => {
-    const v3Policy = fs.readFileSync(path.join(repo, POLICY), 'utf8');
-    const r = makeRepo({ policyText: V2_POLICY_FIXTURE });
-    try {
-      r.write(POLICY, v3Policy);
-      r.write('docs/product-spec/work-items/TASK-AI-238.md', '# TASK-AI-238\n\n## Addendum v3\n');
-      const refused = r.run('chore(governance): upgrade to v3 without WI', GOVERNANCE_BODY);
-      assert.equal(refused.status, 1);
-      assert.match(refused.out, /Tier B/);
-      const passed = r.check(
-        '[TASK-AI-238] Upgrade PR contract to v3 maintenance route',
-        WORK_ITEM_BODY('TASK-AI-238')
-      );
-      assert.equal(passed.status, 0, passed.out);
-      assert.match(passed.out, /Tier B/);
-    } finally {
-      r.cleanup();
-    }
+test('v3 transition: migrating v2 base to v3 head stays Tier B (refuses PR-only, passes with TASK-AI-238 addendum)', {
+  skip: !python,
+}, () => {
+  const v3Policy = fs.readFileSync(path.join(repo, POLICY), 'utf8');
+  const r = makeRepo({ policyText: V2_POLICY_FIXTURE });
+  try {
+    r.write(POLICY, v3Policy);
+    r.write('docs/product-spec/work-items/TASK-AI-238.md', '# TASK-AI-238\n\n## Addendum v3\n');
+    const refused = r.run('chore(governance): upgrade to v3 without WI', GOVERNANCE_BODY);
+    assert.equal(refused.status, 1);
+    assert.match(refused.out, /Tier B/);
+    const passed = r.check(
+      '[TASK-AI-238] Upgrade PR contract to v3 maintenance route',
+      WORK_ITEM_BODY('TASK-AI-238')
+    );
+    assert.equal(passed.status, 0, passed.out);
+    assert.match(passed.out, /Tier B/);
+  } finally {
+    r.cleanup();
   }
-);
+});
 
 scenario(
   'v3 preflight: DSH retirement (non-control files) with baseline shrink and manifest removal passes as Tier G',

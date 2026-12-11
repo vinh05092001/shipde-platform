@@ -125,8 +125,8 @@ function isUnverifiedProbe(result) {
 function unverifiedRecord(record) {
   return Boolean(
     record &&
-    (record.status === 'PROBE_NO_RESPONSE' ||
-      (record.status === 'UNAVAILABLE_NOW' && !record.httpStatus && !record.probeCause))
+      (record.status === 'PROBE_NO_RESPONSE' ||
+        (record.status === 'UNAVAILABLE_NOW' && !record.httpStatus && !record.probeCause))
   );
 }
 
@@ -820,8 +820,8 @@ function isDue(store, modelId, routeId, now) {
   const record = getPathRecord(store, modelId, routeId);
   return Boolean(
     record &&
-    record.status !== 'AVAILABLE' &&
-    (unverifiedRecord(record) || dueAt(record, Number(now) || Date.now()))
+      record.status !== 'AVAILABLE' &&
+      (unverifiedRecord(record) || dueAt(record, Number(now) || Date.now()))
   );
 }
 
@@ -908,7 +908,7 @@ function isRouteHealthy(store, modelId, routeId) {
 function hasProbeEvidence(store, modelId, routeId, options) {
   return Boolean(
     getPathRecord(store, modelId, routeId) ||
-    (options && options.probeEvidence && options.probeEvidence(modelId, routeId.id || routeId))
+      (options && options.probeEvidence && options.probeEvidence(modelId, routeId.id || routeId))
   );
 }
 

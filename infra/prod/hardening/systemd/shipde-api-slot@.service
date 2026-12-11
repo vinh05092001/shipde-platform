@@ -1,0 +1,26 @@
+# Instantiate only on ports 3001 and 3002; see infra/prod/README.md.
+[Unit]
+Description=Ship De API slot %i (loopback)
+Wants=network-online.target
+Requires=nftables.service
+After=network-online.target nftables.service postgresql.service redis-server.service
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/shipde/api-slots/%i/apps/api
+EnvironmentFile=/etc/shipde/common.env
+EnvironmentFile=/etc/shipde/api.env
+EnvironmentFile=/etc/shipde/api-slots/%i.env
+# Explicit here so no shared environment file can override the bind address/port.
+ExecStart=/usr/bin/env NODE_ENV=production PORT=%i LISTEN_HOST=127.0.0.1 /usr/local/bin/bun --no-env-file dist/main.js
+Restart=on-failure
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=30
+LimitNOFILE=65536
+StateDirectory=shipde-api-%i
+StateDirectoryMode=0700
+ReadWritePaths=/var/lib/shipde-api-%i
+
+[Install]
+WantedBy=multi-user.target
