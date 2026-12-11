@@ -2590,7 +2590,10 @@ model Claim {
   accepted_amount      BigInt            @default(0)
   recovered_amount     BigInt            @default(0) // Chỉ ghi khi tiền thực về (Sổ 1)
   status               ClaimStatusEnum   @default(DRAFT)
-  deadline_at          DateTime          @db.Timestamptz
+  deadline_at          DateTime?         @db.Timestamptz
+  intake_key           String?           @db.VarChar(128)
+  intake_hash          String?           @db.Char(64)
+  intake_note          String?           @db.Text
   evidence_pack_url    String?           @db.VarChar(512)
   // FEAT-CLM-01 A2: the approved policy version and recorded trigger the deadline came from.
   deadline_policy_version_id String?       @db.Uuid
@@ -2608,6 +2611,7 @@ model Claim {
   tracking_events      ClaimTrackingEvent[]
   unpaid_alerts        ClaimUnpaidAlert[]
 
+  @@unique([merchant_id, intake_key], map: "claims_merchant_intake_key")
   @@index([merchant_id, status, deadline_at])
   @@index([deadline_policy_version_id])
   @@map("claims")

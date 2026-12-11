@@ -71,7 +71,7 @@ function item(v: unknown): v is ClaimQueueItem {
     count(v.evidence_count) &&
     isTimestamp(v.created_at) &&
     isTimestamp(v.updated_at) &&
-    isTimestamp(v.deadline_at)
+    (v.deadline_at === null || isTimestamp(v.deadline_at))
   );
 }
 

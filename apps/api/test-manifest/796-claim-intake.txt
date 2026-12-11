@@ -1,0 +1,2 @@
+# Shipment claim intake (FEAT-CLM-01)
+bun test ./src/claim-submissions/claim-intake.unit.spec.ts && bun test ./src/claim-submissions/claim-intake.supertest.spec.ts

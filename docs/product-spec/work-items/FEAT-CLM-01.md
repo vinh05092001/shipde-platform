@@ -236,3 +236,7 @@ Recorded in the PR receipt: elapsed READY→merge, repair rounds, gate time, cle
 ### UI follow-up
 The claim deadline screen uses the shared header, cards, status treatments, and technical reference disclosures.
 The calculator and draft recording retain their requests, permissions, and selectors.
+
+### 2026-12-11 — Claim intake, Slice A
+
+Closes the deferred claim-create deadline hookup from A2 (UC-CLM-01 begins by classifying a claim; BR-CLM-01 still forbids guessed periods). This slice adds the shipment-bound DRAFT command, not a carrier submission. There is no complete intake eligibility matrix in the baseline; the conservative rule is matching tracked LOST/DAMAGED, a matching received-return issue (MISSING_ITEM/DAMAGED), or a delivered/returned shipment with an in-scope FEE/COD finding. Do not infer damage from a normal delivery or relabel a wrong item as damage. Deny cancellation. Require the existing claim grant, shop capability and write scope; one open claim per shipment/category (REJECTED can still be supplemented). Positive, safe whole VND; for goods claims enforce a known positive declared value. Record an applicable approved policy and trigger in the creation transaction, otherwise leave the deadline null; null rows remain visible and cannot be submitted. No carrier call or financial action. The opening dialog remains Slice B.

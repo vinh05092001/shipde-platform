@@ -44,6 +44,7 @@ function VisibleText({ value, className = '' }: { value: string; className?: str
 }
 
 function urgency(row: ClaimQueueItem, now: number) {
+  if (row.deadline_at === null) return null;
   if (row.status !== 'DRAFT' && row.status !== 'SUBMITTED' && row.status !== 'IN_REVIEW')
     return null;
   const remaining = Date.parse(row.deadline_at.toUpperCase().replace(/(\.\d{1,3})\d*/, '$1')) - now;
@@ -81,8 +82,8 @@ export function QueueTable({ items }: { items: ClaimQueueItem[] }) {
         <tbody className="block divide-y divide-(--border-card) @4xl:table-row-group">
           {items.map((row) => {
             const tracking = publicCode(row.tracking_code) ?? 'Vận đơn';
-            const deadline = formatVietnamTime(row.deadline_at);
-            const [time, date] = deadline.split(' ');
+            const deadline = row.deadline_at ? formatVietnamTime(row.deadline_at) : null;
+            const [time, date] = (deadline ?? '').split(' ');
             const due = urgency(row, now);
             return (
               <tr
@@ -109,13 +110,17 @@ export function QueueTable({ items }: { items: ClaimQueueItem[] }) {
                 </td>
                 <td className={cell + ' col-start-2 row-start-2'}>
                   <span className={mobileLabel}>Hạn khiếu nại</span>
-                  <time
-                    dateTime={row.deadline_at}
-                    title={deadline}
-                    className="block truncate tabular-nums"
-                  >
-                    <span>{date}</span> <span className={quiet}>{time}</span>
-                  </time>
+                  {row.deadline_at && deadline ? (
+                    <time
+                      dateTime={row.deadline_at}
+                      title={deadline}
+                      className="block truncate tabular-nums"
+                    >
+                      <span>{date}</span> <span className={quiet}>{time}</span>
+                    </time>
+                  ) : (
+                    <VisibleText value="Chưa xác định" className={quiet} />
+                  )}
                   {due && (
                     <VisibleText
                       value={due.label}
@@ -209,7 +214,10 @@ export function QueueTable({ items }: { items: ClaimQueueItem[] }) {
                     (selected.carrier_ticket ? 'Xem chi tiết kỹ thuật' : 'Chưa có'),
                 ],
                 ['Người phụ trách', publicCode(selected.assignee_display_name) ?? 'Chưa phân công'],
-                ['Hạn khiếu nại', formatVietnamTime(selected.deadline_at)],
+                [
+                  'Hạn khiếu nại',
+                  selected.deadline_at ? formatVietnamTime(selected.deadline_at) : 'Chưa xác định',
+                ],
                 ['Bằng chứng', `${selected.evidence_count} tệp`],
                 ['Ngày tạo', formatVietnamTime(selected.created_at)],
                 ['Cập nhật', formatVietnamTime(selected.updated_at)],

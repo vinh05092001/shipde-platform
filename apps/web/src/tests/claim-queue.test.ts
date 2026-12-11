@@ -77,6 +77,9 @@ test('rejects malformed records rather than presenting bad money or a false empt
     decodeList(envelope({ page: 1, page_size: 25, total: 1, items }));
   assert.deepEqual(list([item])?.items, [item]);
   assert.equal(list([{ ...item, accepted_amount: 1.4 }]), null);
+  assert.deepEqual(list([{ ...item, status: 'DRAFT', deadline_at: null }])?.items, [
+    { ...item, status: 'DRAFT', deadline_at: null },
+  ]);
   assert.equal(list([{ ...item, deadline_at: 'invalid' }]), null);
   assert.equal(list([{ ...item, id: '/outside' }]), null);
   assert.equal(list(null), null);

@@ -11478,6 +11478,44 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+    post:
+      tags: [Claims]
+      operationId: createClaim
+      summary: Open a shipment claim as a draft
+      description: >-
+        Requires claim:verify_submit and the shop CLAIMS capability. The shipment and any linked
+        finding must be in the shop and writable within the user's location grants. LOST and DAMAGED
+        use the corresponding tracking state or a matching documented received-return issue; FEE and
+        COD need a matching active finding on a delivered or returned shipment. A cancelled shipment
+        cannot be claimed. One open claim per shipment and category; otherwise 409 CLAIM_ALREADY_OPEN.
+        A matching idempotent replay returns the same claim ID; a changed request returns
+        409 IDEMPOTENCY_CONFLICT. No carrier submission or financial movement occurs. If an approved
+        policy cannot be pinned to a recorded covered trigger, the draft may have a null deadline.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ClaimIntakeRequest' }
+      responses:
+        '201':
+          description: Draft created, or the original claim returned on replay
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClaimIntakeResponse' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
   /claims/summary:
     get:
       tags: [Claims]
@@ -23280,6 +23318,50 @@ components:
     ClaimQueueStatus:
       type: string
       enum: [DRAFT, SUBMITTED, IN_REVIEW, ACCEPTED, REJECTED, CLOSED]
+    ClaimIntakeRequest:
+      type: object
+      additionalProperties: false
+      required: [shipment_id, claim_type, requested_amount_vnd]
+      properties:
+        shipment_id: { type: string, format: uuid }
+        claim_type: { $ref: '#/components/schemas/ClaimPolicyCategory' }
+        requested_amount_vnd:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740991
+          description: Whole VND; a loss or damage draft cannot exceed a known declared item value.
+        discrepancy_id:
+          type: string
+          format: uuid
+          description: Required for FEE and COD. Optional for a documented return issue only.
+        note:
+          type: string
+          maxLength: 2000
+          description: Optional single-line note, at most 500 code points after NFC and trimming.
+    ClaimIntakeResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [id, shipment_id, claim_type, carrier_code, status, requested_amount_vnd, deadline_at]
+          properties:
+            id: { type: string, format: uuid }
+            shipment_id: { type: string, format: uuid }
+            claim_type: { $ref: '#/components/schemas/ClaimPolicyCategory' }
+            carrier_code: { $ref: '#/components/schemas/ClaimPolicyCarrier' }
+            status: { $ref: '#/components/schemas/ClaimQueueStatus' }
+            requested_amount_vnd: { type: integer, minimum: 1, maximum: 9007199254740991 }
+            deadline_at: { type: [string, 'null'], format: date-time }
+        meta:
+          type: object
+          additionalProperties: false
+          required: [correlation_id, replayed]
+          properties:
+            correlation_id: { type: string }
+            replayed: { type: boolean }
     ClaimQueueItem:
       type: object
       additionalProperties: false
@@ -23297,7 +23379,7 @@ components:
         evidence_count: { type: integer, minimum: 0 }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
-        deadline_at: { type: string, format: date-time }
+        deadline_at: { type: [string, 'null'], format: date-time }
     ClaimQueueListResponse:
       type: object
       additionalProperties: false

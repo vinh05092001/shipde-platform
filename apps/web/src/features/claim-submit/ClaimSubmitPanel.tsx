@@ -18,6 +18,7 @@ const TITLE = 'Xác nhận gửi khiếu nại';
 const CLOSED = Symbol('closed');
 const OUTCOME_PANELS: Partial<Record<SubmitKind, EmptyStateKind>> = {
   expired: 'error',
+  'deadline-unset': 'error',
   incomplete: 'error',
   policy: 'error',
   evidence: 'error',

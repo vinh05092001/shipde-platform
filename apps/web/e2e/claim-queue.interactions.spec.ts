@@ -76,6 +76,18 @@ async function openQueue(page: Page, answer: (url: URL) => unknown = reply, perm
   );
 }
 
+test('an undated intake draft stays visible', async ({ page }) => {
+  const items = [{ ...claim, status: 'DRAFT', deadline_at: null }];
+  await openQueue(page, (url) =>
+    url.pathname === summaryPath
+      ? ok({ by_status: { ...counts, ACCEPTED: 0, DRAFT: 1 }, total: 1 })
+      : ok({ items, total: 1, page: 1, page_size: 25 })
+  );
+  const row = page.getByRole('row', { name: /VC-1001/ });
+  await expect(row.getByText('Chưa xác định')).toBeVisible();
+  await expect(row).not.toContainText('Quá hạn');
+});
+
 test('summary counts, exact searches, immediate filters and removable chips', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-12-10T12:00:00Z'));
   const reads = await openQueue(page);
