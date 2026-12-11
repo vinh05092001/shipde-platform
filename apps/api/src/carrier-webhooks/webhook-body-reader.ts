@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { CORRELATION_ID_HEADER, normalizeCorrelationId } from '@shipde/config';
 
 /** The receiver route as Express matches it: case-insensitive, optional trailing slash. */
-export const WEBHOOK_PATH = /^\/api\/v1\/carrier-webhooks\/(?:viettel-post\/)?([^/]+)\/?$/i;
+export const WEBHOOK_PATH = /^\/api\/v1\/carrier-webhooks\/(?:(?:ghn|viettel-post)\/)?([^/]+)\/?$/i;
 /** Carrier status callbacks are a few KiB; anything larger is not one (D4). */
 export const WEBHOOK_BODY_LIMIT = 64 * 1024;
 /** The one parameter allowed: `charset=utf-8`, as a token or a fully quoted string. */

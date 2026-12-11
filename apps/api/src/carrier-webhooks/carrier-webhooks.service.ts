@@ -3,6 +3,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { CanonicalApiException } from '../auth/auth.service';
 import { CarrierVault } from '../carrier-accounts/carrier-vault';
 import { PrismaService } from '../prisma/prisma.service';
+import { readGhnCallback, verifyGhnAuthorization } from './ghn-webhook-auth';
 import { signatureRejected, verifyDelivery } from './webhook-signature';
 
 type Headers = Record<string, string | string[] | undefined>;
@@ -27,7 +28,7 @@ function invalidBody(): CanonicalApiException {
 }
 
 /** Strict reading after verification: invalid UTF-8 or anything but a JSON object is a 400. */
-export function assertJsonObject(raw: Buffer): void {
+export function assertJsonObject(raw: Buffer): Record<string, unknown> {
   let parsed: unknown;
   try {
     parsed = JSON.parse(UTF8.decode(raw));
@@ -35,6 +36,7 @@ export function assertJsonObject(raw: Buffer): void {
     throw invalidBody();
   }
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) throw invalidBody();
+  return parsed as Record<string, unknown>;
 }
 
 function isUniqueViolation(err: unknown): boolean {
@@ -110,6 +112,50 @@ export class CarrierWebhooksService {
     ) {
       throw signatureRejected();
     }
+    return this.store(account, raw, delivery);
+  }
+
+  async ingestGhn(accountId: string, authorization: unknown, raw: Buffer, nowMs = Date.now()) {
+    const verified = verifyGhnAuthorization(
+      (id, version) => this.vault.webhookSecret(id, version),
+      accountId,
+      authorization
+    );
+    const account = await this.prisma.carrierAccount.findFirst({
+      where: { id: verified.accountId, carrier_code: 'GHN', status: 'ACTIVE' },
+      select: {
+        id: true,
+        merchant_id: true,
+        external_account_ref: true,
+        webhook_secret_version: true,
+        webhook_secret_previous_version: true,
+        webhook_secret_previous_expires_at: true,
+      },
+    });
+    if (!account || !isKeyVersionAccepted(account, verified.version, nowMs))
+      throw signatureRejected();
+    const callback = readGhnCallback(assertJsonObject(raw), nowMs);
+    if (String(callback.shopId) !== account.external_account_ref) throw signatureRejected();
+    // Custom headers must not be echoed into the inbox. GHN carries no auth data in its body.
+    if (raw.includes(verified.token)) throw invalidBody();
+    return this.store(account, raw, {
+      eventId: callback.eventId,
+      signedAt: null,
+      timestampText: null,
+      senderSignature: null,
+    });
+  }
+
+  private async store(
+    account: { id: string; merchant_id: string },
+    raw: Buffer,
+    delivery: {
+      eventId: string | null;
+      signedAt: Date | null;
+      timestampText: string | null;
+      senderSignature: string | null;
+    }
+  ): Promise<WebhookReceipt> {
     const body_sha256 = createHash('sha256').update(raw).digest('hex');
     const dedupe_key = delivery.eventId ? `event:${delivery.eventId}` : `sha256:${body_sha256}`;
     const where = {

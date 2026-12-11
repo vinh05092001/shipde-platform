@@ -60,6 +60,22 @@ export class CarrierWebhooksController {
     this.respond(res, 200, data, req.correlationId);
   }
 
+  @Post('ghn/:accountId')
+  async receiveGhn(
+    @Req() req: Request & { correlationId?: string },
+    @Res() res: Response,
+    @Param('accountId') accountId: string
+  ) {
+    const raw = await this.checkedBody(req);
+    const values = req.headersDistinct.authorization;
+    const data = await this.webhooks.ingestGhn(
+      accountId,
+      values?.length === 1 ? values[0] : undefined,
+      raw
+    );
+    this.respond(res, data.status === 'ACCEPTED' ? 202 : 200, data, req.correlationId);
+  }
+
   @Post(':accountId')
   async receive(
     @Req() req: Request & { correlationId?: string },

@@ -664,6 +664,52 @@ paths:
         '413': { $ref: '#/components/responses/Error' }
         '429': { $ref: '#/components/responses/RateLimited' }
         '503': { $ref: '#/components/responses/Error' }
+  /carrier-webhooks/ghn/{account_id}:
+    post:
+      tags: [Tracking]
+      operationId: receiveGhnStatus
+      summary: Receive a native GHN status callback
+      description: >-
+        GHN custom Authorization header with a per-account, versioned bearer credential distinct from
+        the signed webhook key. Only active GHN accounts and the matching ShopID are accepted. GHN
+        create and switch_status deliveries enter the existing inbox; retries are keyed on OrderCode,
+        Type and Time. The signed webhook endpoint remains independent.
+      security:
+        - ghnCallbackAuth: []
+      parameters:
+        - { name: account_id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        description: Uncompressed GHN JSON object up to 64 KiB.
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+              required: [ShopID, OrderCode, Type, Time, Status]
+              properties:
+                ShopID: { type: integer, minimum: 1 }
+                OrderCode: { type: string }
+                Type: { type: string, enum: [create, switch_status] }
+                Time: { type: string, format: date-time }
+                Status: { type: string }
+      responses:
+        '202':
+          description: New callback stored
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CarrierWebhookReceiptResponse' }
+        '200':
+          description: Redelivery of a stored callback
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CarrierWebhookReceiptResponse' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Error' }
   /carrier-webhooks/{account_id}:
     post:
       tags: [Tracking]
@@ -15305,6 +15351,11 @@ paths:
           $ref: '#/components/responses/Error'
 components:
   securitySchemes:
+    ghnCallbackAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: 'v<version>.<64 lowercase hex>'
+      description: Domain-separated GHN callback credential stored as a custom Authorization header.
     sepayKey:
       type: apiKey
       in: header

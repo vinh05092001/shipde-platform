@@ -143,7 +143,7 @@ test('FEAT-TRK-01 carrier webhook ingestion over HTTP + PostgreSQL', async (t) =
       assert.equal(row.provider_event_id, eventId);
       assert.equal(row.timestamp_text, timestamp);
       assert.ok(row.sender_signature === signature);
-      assert.equal(row.signed_at.getTime(), Number(timestamp) * 1000);
+      assert.equal(row.signed_at?.getTime(), Number(timestamp) * 1000);
       assert.ok(!JSON.stringify(row).includes(unrelated));
       assert.deepEqual(Object.keys(res.body.data).sort(), ['event_id', 'received_at', 'status']);
       assert.deepEqual(Object.keys(res.body.meta), ['correlation_id']);
