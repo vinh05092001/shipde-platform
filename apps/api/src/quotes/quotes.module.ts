@@ -1,9 +1,14 @@
 import { type MiddlewareConsumer, Module, type NestModule } from '@nestjs/common';
+import type { AppConfig } from '@shipde/config';
+import { APP_CONFIG } from '../config.token';
+import { GhnClient } from '../ghn/ghn-client';
+import { GhnModule } from '../ghn/ghn.module';
 import { CarrierAddressMappingModule } from '../carrier-address-mapping/carrier-address-mapping.module';
 import { PrismaModule } from '../prisma/prisma.module';
 import { RbacModule } from '../rbac/rbac.module';
 import { SessionModule } from '../session/session.module';
-import { CARRIER_QUOTE_CLIENT, UnconfiguredCarrierQuoteClient } from './carrier-quote-client';
+import { CARRIER_QUOTE_CLIENT } from './carrier-quote-client';
+import { dispatchCarrierQuotes } from './dispatch-carrier-quotes';
 import { LiveQuotesController } from './live-quotes.controller';
 import { QuoteComparisonController } from './quote-comparison.controller';
 import { RoutingDecisionController } from './routing-decision.controller';
@@ -14,7 +19,7 @@ import { FANOUT_LIMITS, LiveQuotesService } from './live-quotes.service';
 import { DEFAULT_LIMITS } from './quote-fanout';
 
 @Module({
-  imports: [PrismaModule, RbacModule, SessionModule, CarrierAddressMappingModule],
+  imports: [PrismaModule, RbacModule, SessionModule, CarrierAddressMappingModule, GhnModule],
   controllers: [
     LiveQuotesController,
     QuoteComparisonController,
@@ -24,8 +29,12 @@ import { DEFAULT_LIMITS } from './quote-fanout';
   providers: [
     LiveQuotesService,
     RoutingPolicyService,
-    // D4: real adapters replace this binding; until then every account answers ADAPTER_UNAVAILABLE.
-    { provide: CARRIER_QUOTE_CLIENT, useClass: UnconfiguredCarrierQuoteClient },
+    {
+      provide: CARRIER_QUOTE_CLIENT,
+      inject: [APP_CONFIG, GhnClient],
+      useFactory: (config: AppConfig, client: GhnClient | null) =>
+        dispatchCarrierQuotes(config.CARRIER_MODE, client),
+    },
     { provide: FANOUT_LIMITS, useValue: DEFAULT_LIMITS },
   ],
 })

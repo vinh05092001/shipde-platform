@@ -1,0 +1,79 @@
+import { record } from '../ghn/ghn-client';
+import { type CarrierQuoteFeeLine, InvalidCarrierQuoteResponseError } from './carrier-quote-client';
+import { MAX_QUOTE_FEE_VND, MAX_QUOTE_OPTIONS } from './quote-options';
+
+export function positiveInteger(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+}
+
+export function readServices(raw: unknown) {
+  if (!Array.isArray(raw) || raw.length > MAX_QUOTE_OPTIONS) {
+    throw new InvalidCarrierQuoteResponseError();
+  }
+  const seen = new Set<number>();
+  return raw.map((value) => {
+    const { service_id, service_type_id } = record(value);
+    if (!positiveInteger(service_id) || !positiveInteger(service_type_id) || seen.has(service_id)) {
+      throw new InvalidCarrierQuoteResponseError();
+    }
+    seen.add(service_id);
+    // The catalog's standard/express examples are buckets, not pinned GHN service IDs.
+    return { code: `GHN_${service_id}`, type: service_type_id };
+  });
+}
+
+const feeFields = {
+  SURCHARGE: [
+    'pick_station_fee',
+    'r2s_fee',
+    'document_return',
+    'double_check',
+    'change_to_address_fee',
+    'change_return_address_fee',
+  ],
+  REMOTE_AREA_SURCHARGE: ['pick_remote_areas_fee', 'deliver_remote_areas_fee'],
+  COD_FEE: ['cod_fee', 'cod_failed_fee'],
+  INSURANCE_FEE: ['insurance_fee'],
+  RETURN_FEE: ['return_again', 'return'],
+};
+
+function vnd(value: unknown): number {
+  if (
+    typeof value !== 'number' ||
+    !Number.isSafeInteger(value) ||
+    value < 0 ||
+    value > MAX_QUOTE_FEE_VND
+  ) {
+    throw new InvalidCarrierQuoteResponseError();
+  }
+  return value;
+}
+
+export function readFee(raw: unknown) {
+  const data = record(raw);
+  const total_fee_vnd = vnd(data.total);
+  const fees: CarrierQuoteFeeLine[] = [{ code: 'BASE_FREIGHT', amount_vnd: vnd(data.service_fee) }];
+  for (const [code, fields] of Object.entries(feeFields)) {
+    const amount_vnd = fields.reduce(
+      (sum, key) => sum + (Object.hasOwn(data, key) ? vnd(data[key]) : 0),
+      0
+    );
+    if (amount_vnd > 0) fees.push({ code, amount_vnd });
+  }
+  // No coupon was requested. The catalog cannot express a negative discount line. Do not
+  // disguise a discount, unknown fee, or VAT as freight to force the numbers to reconcile.
+  if (
+    (Object.hasOwn(data, 'coupon_value') && vnd(data.coupon_value) !== 0) ||
+    fees.reduce((sum, fee) => sum + fee.amount_vnd, 0) !== total_fee_vnd
+  ) {
+    throw new InvalidCarrierQuoteResponseError();
+  }
+  return { total_fee_vnd, fees };
+}
+
+export function readLeadtime(raw: unknown) {
+  const { leadtime } = record(raw);
+  // Normalize the provider's absolute estimate, not a guaranteed min/max SLA.
+  if (!positiveInteger(leadtime) || leadtime > 253_402_300_799) return null;
+  return new Date(leadtime * 1000).toISOString();
+}

@@ -330,6 +330,7 @@ function binding<T>(
   ],
   exports: [
     APP_CONFIG,
+    GhnClient,
     JtClient,
     ViettelStatus,
     CarrierVault,

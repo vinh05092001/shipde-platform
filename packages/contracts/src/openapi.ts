@@ -8299,8 +8299,11 @@ export interface components {
     };
     AdministrativeCodes: {
       province_code: string;
-      district_code: string;
+      /** @description Null for two-tier addresses. */
+      district_code: string | null;
       ward_code: string;
+      /** @description Optional detailed street line without administrative names for a two-tier GHN quote. */
+      street_line?: string;
     };
     LiveQuoteRequest: {
       origin: components['schemas']['AdministrativeCodes'];
@@ -23657,10 +23660,7 @@ export interface operations {
         period: string;
         page?: number;
         page_size?: number;
-        /**
-         * @description Opt into source discriminator and original import-line pointer.
-         * @enum {string}
-         */
+        /** @description Opt into source discriminator and original import-line pointer. */
         evidence_source?: '1';
       };
       header?: never;

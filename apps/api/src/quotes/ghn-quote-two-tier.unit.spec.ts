@@ -1,0 +1,189 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { GHN_STAGING } from '@shipde/config';
+import { GHN_QUOTE_PATH, GhnClient } from '../ghn/ghn-client';
+import { dispatchCarrierQuotes } from './dispatch-carrier-quotes';
+import type { CarrierQuoteClient, QuoteAccount } from './carrier-quote-client';
+import type { QuoteAddressIds } from './quote-address';
+import { fanOutQuotes } from './quote-fanout';
+import { liveQuoteInput } from './quote-input';
+
+const account: QuoteAccount = {
+  id: 'ghn-account',
+  merchant_id: 'merchant',
+  carrier_code: 'GHN',
+  environment: 'sandbox',
+};
+const address: QuoteAddressIds = {
+  origin: { mapping_version: 'legacy', province: '1', district: '1452', ward: '021007' },
+  destination: { mapping_version: 'legacy', province: '2', district: '1444', ward: 'A0308' },
+};
+const request = liveQuoteInput({
+  origin: { province_code: 'CN_01', district_code: null, ward_code: 'CN_02' },
+  destination: { province_code: 'CN_03', district_code: null, ward_code: 'CN_04' },
+  parcel: {
+    weight_gram: 600,
+    length_cm: 25,
+    width_cm: 20,
+    height_cm: 8,
+    declared_value_vnd: 285000,
+  },
+  cod_amount_vnd: 130000,
+});
+const services = [{ service_id: 53320, service_type_id: 2 }];
+const token = 'synthetic-ghn-fixture';
+const ok = (data: unknown) => Response.json({ code: 200, data });
+type Exchange = { path: string; body: Record<string, unknown> };
+
+function fixture(reply: (call: Exchange) => Response) {
+  const calls: Exchange[] = [];
+  const opens: Array<readonly unknown[]> = [];
+  const transport = new GhnClient(
+    GHN_STAGING,
+    async (...args) => {
+      opens.push(args);
+      return { token, shopId: '92837' };
+    },
+    async (url, init) => {
+      const parsed = new URL(url);
+      assert.equal(parsed.origin, GHN_STAGING);
+      const path = parsed.pathname.replace('/shiip/public-api/v2/', '');
+      const body = init.body ? JSON.parse(String(init.body)) : {};
+      assert.equal(init.method, path === 'shop/all' ? 'GET' : 'POST');
+      const call = { path, body };
+      calls.push(call);
+      return reply(call);
+    }
+  );
+  return { client: dispatchCarrierQuotes('live', transport), transport, opens, calls };
+}
+
+async function quote(client: CarrierQuoteClient, { mapped }: { mapped: QuoteAddressIds }) {
+  const [result] = await fanOutQuotes(
+    client,
+    [account],
+    request,
+    { accountTimeoutMs: 1000, budgetMs: 1000 },
+    Date.now(),
+    new Map([[account.carrier_code, { ids: mapped }]])
+  );
+  return result;
+}
+
+const twoTier: QuoteAddressIds = {
+  origin: { mapping_version: 'v3', province: '1000001', district: null, ward: '1003646' },
+  destination: { mapping_version: 'v3', province: '1000002', district: null, ward: '1003430' },
+  ghnAddressV2: {
+    origin: '72 Đường Mẫu, Phường Sài Gòn, Hồ Chí Minh',
+    destination: 'Phường Ba Đình, Hà Nội',
+  },
+};
+const fromNew = {
+  is_new_from_address: true,
+  from_ward_id_v2: 1003646,
+  from_address_v2: twoTier.ghnAddressV2!.origin,
+};
+const toNew = {
+  is_new_to_address: true,
+  to_ward_id_v2: 1003430,
+  to_address_v2: twoTier.ghnAddressV2!.destination,
+};
+
+test('both two-tier and both mixed directions send exactly the per-end fields and skip EDD', async () => {
+  for (const [mapped, discovery, feeAddress] of [
+    [twoTier, { ...fromNew, ...toNew }, { ...fromNew, ...toNew }],
+    [
+      { ...twoTier, origin: address.origin },
+      { from_district: 1452, ...toNew },
+      { from_district_id: 1452, from_ward_code: '021007', ...toNew },
+    ],
+    [
+      { ...twoTier, destination: address.destination },
+      { ...fromNew, to_district: 1444 },
+      { ...fromNew, to_district_id: 1444, to_ward_code: 'A0308' },
+    ],
+  ] as const) {
+    const f = fixture(({ path }) =>
+      path === GHN_QUOTE_PATH.services
+        ? ok(services.slice(0, 1))
+        : ok({ total: 70400, service_fee: 70400, insurance_fee: 0, cod_fee: 0 })
+    );
+    const result = await quote(f.client, { mapped });
+    assert.deepEqual([result.availability, result.reason_code], ['AVAILABLE', null]);
+    assert.equal(result.options[0].total_fee_vnd, 70400);
+    assert.equal(result.options[0].normalized?.sla.estimated_delivery_at, null);
+    assert.deepEqual(
+      f.calls.map(({ path }) => path),
+      [GHN_QUOTE_PATH.services, GHN_QUOTE_PATH.fee]
+    );
+    assert.deepEqual(f.calls[0].body, { ...discovery, shop_id: 92837 });
+    assert.deepEqual(f.calls[1].body, {
+      ...feeAddress,
+      weight: 600,
+      length: 25,
+      width: 20,
+      height: 8,
+      service_type_id: 2,
+      insurance_value: 285000,
+      cod_value: 130000,
+      coupon: null,
+    });
+    assert.deepEqual(
+      f.opens.map(([, , cap]) => cap),
+      ['QUOTE', 'QUOTE']
+    );
+  }
+});
+
+test('WARD_IS_INVALID from discovery or fee is an unknown provider result, with no fallback call', async () => {
+  for (const failed of [GHN_QUOTE_PATH.services, GHN_QUOTE_PATH.fee]) {
+    const f = fixture(({ path }) =>
+      path === failed
+        ? Response.json(
+            {
+              code: 400,
+              code_message: 'WARD_IS_INVALID',
+              message: twoTier.ghnAddressV2!.destination,
+            },
+            { status: 400 }
+          )
+        : ok(services.slice(0, 1))
+    );
+    const result = await quote(f.client, { mapped: twoTier });
+    assert.deepEqual(
+      [result.availability, result.reason_code],
+      ['UNKNOWN_ERROR', 'PROVIDER_ERROR']
+    );
+    assert.deepEqual(result.options, []);
+    assert.equal(f.calls.length, failed === GHN_QUOTE_PATH.services ? 1 : 2);
+    assert.ok(!JSON.stringify(result).includes('Ba Đình'));
+  }
+});
+
+test('creation preflight forwards the new-address text with the mapped ward ID for each end', async () => {
+  for (const explicitPickup of [false, true]) {
+    const f = fixture(({ path }) =>
+      path === 'shop/all'
+        ? ok({ shops: [{ _id: '92837', district_id: explicitPickup ? null : 10 }] })
+        : path === GHN_QUOTE_PATH.services
+          ? ok(services)
+          : ok({ order_code: 'GHN123' })
+    );
+    const result = await f.transport.call(
+      {
+        merchant_id: account.merchant_id,
+        carrier_account_id: account.id,
+        carrier_code: account.carrier_code,
+        environment: 'sandbox',
+      },
+      'shipping-order/create',
+      { ...toNew, ...(explicitPickup && fromNew), service_type_id: 2 },
+      true
+    );
+    assert.deepEqual(result, { kind: 'OK', data: { order_code: 'GHN123' } });
+    assert.deepEqual(f.calls[1], {
+      path: GHN_QUOTE_PATH.services,
+      body: { shop_id: 92837, ...(explicitPickup ? fromNew : { from_district: 10 }), ...toNew },
+    });
+  }
+});

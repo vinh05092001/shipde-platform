@@ -1,2 +1,4 @@
 # FEAT-QTE-02 Slice A2: normalized fee breakdown on live quote options
 bun test ./src/quotes/quote-options.unit.spec.ts ./src/quotes/live-quotes-normalization.http.unit.spec.ts
+bun test ./src/quotes/ghn-quote-client.unit.spec.ts
+bun test ./src/quotes/ghn-quote-two-tier.unit.spec.ts

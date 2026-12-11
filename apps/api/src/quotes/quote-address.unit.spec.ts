@@ -6,7 +6,7 @@ import type { CarrierAddressReader } from '../carrier-address-mapping/carrier-ad
 import { buildResolution, type MappingEntryRow } from '../carrier-address-mapping/resolution';
 import type { CarrierQuoteClient, QuoteAccount } from './carrier-quote-client';
 import { LiveQuotesService } from './live-quotes.service';
-import type { QuoteAddressIds } from './quote-address';
+import { quoteAddresses, type QuoteAddressIds } from './quote-address';
 import { liveQuoteInput } from './quote-input';
 
 const version = {
@@ -113,4 +113,91 @@ test('AC-ADR-02-09: a quote asks only accounts whose carrier maps both ends; the
     asked.map((a) => a.carrier),
     ['JT', 'GHN', 'GHN', 'GHTK', 'GHTK', 'VIETTEL_POST']
   );
+});
+
+test('GHN uses active canonical names and any optional street only for districtless ends', async () => {
+  const read: CarrierAddressReader = async (_tx, q) =>
+    buildResolution(q, version, [
+      { level: 'PROVINCE', canonicalCode: '79', carrierIdentifier: '1000001' },
+      { level: 'WARD', canonicalCode: '26734', carrierIdentifier: '1003646' },
+      ...both.filter((e) => !['79', '26734', '00001'].includes(e.canonicalCode)),
+      { level: 'WARD', canonicalCode: '00001', carrierIdentifier: '1003430' },
+    ]);
+  const reads: unknown[] = [];
+  let wardParent = '79';
+  const tx = {
+    addressReferenceVersion: {
+      findFirst: async (query: unknown) => (reads.push(query), { id: 'active-v5' }),
+    },
+    addressReferenceUnit: {
+      findMany: async (query: unknown) => {
+        reads.push(query);
+        return [
+          { code: '79', level: 'PROVINCE', name: 'Hồ Chí Minh', parent_code: null },
+          {
+            code: '26734',
+            level: 'WARD',
+            name: 'Sài Gòn',
+            unit_type: 'Phường',
+            parent_code: wardParent,
+          },
+          { code: '01', level: 'PROVINCE', name: 'Hà Nội', parent_code: null },
+          { code: '00001', level: 'WARD', name: 'Ba Đình', unit_type: 'Phường', parent_code: '01' },
+        ];
+      },
+    },
+  };
+  const input = {
+    origin: {
+      province_code: '79',
+      district_code: null,
+      ward_code: '26734',
+      street_line: ' 72 Đường Mẫu ',
+    },
+    destination: { province_code: '01', district_code: null, ward_code: '00001' },
+    parcel: { weight_gram: 800, declared_value_vnd: 450000 },
+    cod_amount_vnd: 450000,
+  };
+  const accounts = (['GHN', 'GHTK'] as const).map((carrier_code) => ({
+    id: randomUUID(),
+    merchant_id: randomUUID(),
+    carrier_code,
+    environment: 'sandbox',
+  }));
+  const results = await quoteAddresses(
+    read,
+    tx as never,
+    accounts,
+    liveQuoteInput(input),
+    new Date()
+  );
+  const ghn = results.get('GHN');
+  assert.ok(ghn && 'ids' in ghn);
+  assert.equal(ghn.ids.origin.ward, '1003646');
+  assert.deepEqual(ghn.ids.ghnAddressV2, {
+    origin: '72 Đường Mẫu, Phường Sài Gòn, Hồ Chí Minh',
+    destination: 'Phường Ba Đình, Hà Nội',
+  });
+  const other = results.get('GHTK');
+  assert.ok(other && 'ids' in other);
+  assert.equal(other.ids.ghnAddressV2, undefined);
+  assert.deepEqual(reads, [
+    { where: { status: 'ACTIVE' }, select: { id: true } },
+    {
+      where: { version_id: 'active-v5', code: { in: ['79', '26734', '01', '00001'] } },
+      select: { code: true, level: true, name: true, unit_type: true, parent_code: true },
+    },
+  ]);
+  wardParent = '01';
+  const refused = await quoteAddresses(
+    read,
+    tx as never,
+    accounts,
+    liveQuoteInput(input),
+    new Date()
+  );
+  assert.deepEqual(refused.get('GHN'), {
+    refusal: { availability: 'UNKNOWN_ERROR', reason_code: 'ADDRESS_MAPPING_UNAVAILABLE' },
+  });
+  assert.ok('ids' in refused.get('GHTK')!);
 });

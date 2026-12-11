@@ -4,7 +4,7 @@ import { uuid } from '../carrier-accounts/carrier-account-input';
 export const MAX_ACCOUNTS = 25;
 export const CODE = /^[A-Za-z0-9_-]{1,32}$/;
 const MAX_VND = 1_000_000_000_000;
-const ADDRESS = ['province_code', 'district_code', 'ward_code'] as const;
+const ADDRESS = ['province_code', 'district_code', 'ward_code', 'street_line'] as const;
 const PARCEL = ['weight_gram', 'length_cm', 'width_cm', 'height_cm', 'declared_value_vnd'];
 const BODY = ['origin', 'destination', 'parcel', 'cod_amount_vnd', 'service_codes', 'account_ids'];
 
@@ -34,12 +34,26 @@ function int(value: unknown, field: string, min: number, max: number) {
 
 function address(value: unknown, name: string) {
   const a = record(value, ADDRESS, name);
-  for (const key of ADDRESS)
+  for (const key of ['province_code', 'district_code', 'ward_code'] as const) {
+    if (key === 'district_code' && a[key] === null) continue;
     if (typeof a[key] !== 'string' || !CODE.test(a[key])) invalid(`${name}.${key}`);
+  }
+  let street_line: string | undefined;
+  if (a.street_line !== undefined) {
+    if (
+      typeof a.street_line !== 'string' ||
+      !a.street_line.trim() ||
+      a.street_line.length > 512 ||
+      /\p{Cc}/u.test(a.street_line)
+    )
+      invalid(`${name}.street_line`);
+    street_line = a.street_line.trim();
+  }
   return {
     province_code: a.province_code as string,
-    district_code: a.district_code as string,
+    district_code: a.district_code as string | null,
     ward_code: a.ward_code as string,
+    ...(street_line === undefined ? {} : { street_line }),
   };
 }
 

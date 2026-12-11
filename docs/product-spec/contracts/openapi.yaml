@@ -18704,8 +18704,13 @@ components:
       required: [province_code, district_code, ward_code]
       properties:
         province_code: { type: string, pattern: '^[A-Za-z0-9_-]{1,32}$' }
-        district_code: { type: string, pattern: '^[A-Za-z0-9_-]{1,32}$' }
+        district_code: { type: [string, 'null'], pattern: '^[A-Za-z0-9_-]{1,32}$', description: Null for two-tier addresses. }
         ward_code: { type: string, pattern: '^[A-Za-z0-9_-]{1,32}$' }
+        street_line:
+          type: string
+          minLength: 1
+          maxLength: 512
+          description: Optional detailed street line without administrative names for a two-tier GHN quote.
     LiveQuoteRequest:
       type: object
       additionalProperties: false

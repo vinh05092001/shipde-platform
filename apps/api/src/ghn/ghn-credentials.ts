@@ -12,7 +12,7 @@ export type GhnCredentials = { token: string; shopId: string };
 export type OpenCredentials = (
   target: AccountTarget,
   mutation: boolean,
-  capability?: 'SERVICEABILITY' | 'LOOKUP_BY_CLIENT_REF' | 'TRACKING_POLL'
+  capability?: 'SERVICEABILITY' | 'LOOKUP_BY_CLIENT_REF' | 'TRACKING_POLL' | 'QUOTE' | 'EDD'
 ) => Promise<
   | GhnCredentials
   | null

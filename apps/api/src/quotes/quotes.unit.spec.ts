@@ -190,6 +190,9 @@ test('AC-QTE-01-04 invalid quote input is a 400 naming fields, never echoing val
     [{ ...body, cod_amount_vnd: 1000.5 }, 'cod_amount_vnd'],
     [{ ...body, parcel: { ...body.parcel, length_cm: 10 } }, 'parcel.length_cm'],
     [{ ...body, origin: { ...address, ward_code: '<script>' } }, 'origin.ward_code'],
+    [{ ...body, origin: { ...address, district_code: undefined } }, 'origin.district_code'],
+    [{ ...body, origin: { ...address, street_line: '  ' } }, 'origin.street_line'],
+    [{ ...body, origin: { ...address, street_line: 'x'.repeat(513) } }, 'origin.street_line'],
     [{ ...body, merchant_id: randomUUID() }, 'body'],
     [{ ...body, account_ids: ['not-a-uuid'] }, 'account_ids'],
   ];

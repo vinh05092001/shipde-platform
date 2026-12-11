@@ -164,3 +164,12 @@ No real carrier is reachable until adapters bind the client, so production answe
 ## Field error verification
 
 On `/shipping-options/quotes`, a rejected "Hỏi báo giá song song" now marks every field the check names (for example each missing or invalid GSO code) `aria-invalid`, ties it to the `role="alert"` message through `aria-describedby` and moves focus to the first one. Nothing is sent. A mark clears as soon as that field's value changes. `buildLiveQuotePayload` now names the rejected fields; its messages and rules are unchanged. `apps/web/e2e/live-quotes.interactions.spec.ts` covers an empty origin district and destination ward; it failed on the original build. Typecheck, `live-quotes.test.ts`, Biome and Oxlint passed, and the spec file passed 7/7 locally in Chromium.
+
+### 2026-12-11: GHN live quote adapter
+
+In `CARRIER_MODE=live`, GHN uses the configured connector environment and the scoped account's current credential, respecting the QUOTE capability gate (production requires verified account evidence). Service discovery uses both mapped districts; fee and optional EDD use the mapped districts and ward codes. GHN's districtless API needs full street addresses, which the quote request does not carry; those mappings return no price rather than defaulting the route. Service codes use `GHN_<service_id>` (request filters and routing overrides use those same codes); GHN fee and EDD calls use the returned `service_type_id`. Integer fee components must reconcile to the provider total; undeclared VAT remains unknown. EDD is optional and separately capability-gated. Other carriers and non-live modes keep the unconfigured adapter. No change to quote capture, snapshots, tenant scope, or provider evidence.
+
+### 2026-12-11 — GHN quote slice B: two-tier routes
+
+- Quote addresses accept an explicit null district and an optional street line. GHN's province/ward labels come from the active canonical reference snapshot; the ward must belong directly to that province. Effective carrier mappings supply the GHN v3 IDs. A missing street uses only the official ward and province names, so GHN can still refuse an ambiguous route; a rejection is not a verified price or a definitive serviceability result.
+- Fee and service discovery compose each end independently (legacy or two-tier). Any two-tier end disables standalone lead time without discarding the fee. Create's service-discovery preflight also forwards the new-address text. Existing integer-VND and fan-out rules remain unchanged.
