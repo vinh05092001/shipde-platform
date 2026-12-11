@@ -51,13 +51,15 @@ function ledgerSql(merchant_id: string, from: string, to: string) {
   return Prisma.sql`
     SELECT 'CHARGE' AS kind, e.id, e.recorded_at AS occurred_at, e.id AS billable_event_id,
            e.waybill, e.carrier_account_id, e.shipment_id, e.statement_id, e.statement_row_id,
+           e.source_type, e.source_import_line_id, e.source_line_number,
            e.recorded_at AS billed_at, NULL::varchar AS reason_code, 1 AS units
       FROM billable_events e
      WHERE e.merchant_id = ${merchant_id}::uuid
        AND e.recorded_at >= ${from}::timestamptz AND e.recorded_at < ${to}::timestamptz
     UNION ALL
     SELECT a.kind, a.id, a.created_at, e.id, e.waybill, e.carrier_account_id, e.shipment_id,
-           e.statement_id, e.statement_row_id, e.recorded_at, a.reason_code,
+           e.statement_id, e.statement_row_id, e.source_type, e.source_import_line_id,
+            e.source_line_number, e.recorded_at, a.reason_code,
            CASE a.kind WHEN 'WAIVER' THEN -1 WHEN 'REINSTATEMENT' THEN 1 END
       FROM billing_adjustments a
       JOIN billable_events e ON e.merchant_id = a.merchant_id AND e.id = a.billable_event_id
@@ -89,14 +91,15 @@ export class UsageStatementService {
   async statement(actor: ActorContext & { merchantId: string }, query: Record<string, unknown>) {
     return inScopeSnapshot(this.db, async (tx: Tx) => {
       await authorize(tx, this.rbac, actor);
-      return this.read(tx, actor.merchantId, usageQuery(query));
+      return this.read(tx, actor.merchantId, usageQuery(query), query.evidence_source === '1');
     });
   }
 
   private async read(
     tx: Tx,
     merchant_id: string,
-    q: ReturnType<typeof usageQuery>
+    q: ReturnType<typeof usageQuery>,
+    includeSource: boolean
   ): Promise<{ data: UsageStatement; total: number; page: number; page_size: number }> {
     const inPeriod = { gte: q.from, lt: q.to };
     // Sequential: one interactive transaction runs one query at a time.
@@ -126,7 +129,15 @@ export class UsageStatementService {
     // The evidence row's line number, read through its statement of the same shop.
     const evidence = await tx.statementRow.findMany({
       where: {
-        id: { in: [...new Set(rows.map((r) => r.statement_row_id))] },
+        id: {
+          in: [
+            ...new Set(
+              rows
+                .filter((r) => r.source_type !== 'PROMOTED_IMPORT_LINE')
+                .map((r) => r.statement_row_id)
+            ),
+          ],
+        },
         statement: { merchant_id },
       },
       select: { id: true, line_number: true },
@@ -139,7 +150,7 @@ export class UsageStatementService {
         period_start: q.from.toISOString(),
         period_end: q.to.toISOString(),
         totals: { ...usageTotals(charges, waivers, reinstatements), ...amountTotals(amounts[0]) },
-        lines: rows.map((row) => ledgerLine(row, lineNumbers)),
+        lines: rows.map((row) => ledgerLine(row, lineNumbers, includeSource)),
       },
       total: charges + waivers + reinstatements,
       page: q.page,

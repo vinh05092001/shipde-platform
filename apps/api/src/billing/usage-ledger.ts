@@ -90,6 +90,9 @@ export type LedgerRow = PriceColumns & {
   shipment_id: string;
   statement_id: string;
   statement_row_id: string;
+  source_type?: string;
+  source_import_line_id?: string | null;
+  source_line_number?: number | null;
   billed_at: Date;
   reason_code: string | null;
 };
@@ -99,7 +102,18 @@ export type LedgerRow = PriceColumns & {
  * its kind and reason and points at the charge it adjusts, whose evidence it repeats. The line
  * number is null once the evidence row no longer exists (the ledger is never rewritten).
  */
-export function ledgerLine(row: LedgerRow, lineNumbers: ReadonlyMap<string, number>) {
+export function ledgerLine(
+  row: LedgerRow,
+  lineNumbers: ReadonlyMap<string, number>,
+  includeSource = false
+) {
+  const sourceType = row.source_type ?? 'LEGACY_STATEMENT_ROW';
+  const promoted = sourceType === 'PROMOTED_IMPORT_LINE';
+  if (
+    (!promoted && sourceType !== 'LEGACY_STATEMENT_ROW') ||
+    (promoted && (!row.source_import_line_id || !row.source_line_number))
+  )
+    throw new Error('Unknown usage evidence source');
   const charge = row.kind === 'CHARGE';
   const units = charge
     ? 1
@@ -120,7 +134,13 @@ export function ledgerLine(row: LedgerRow, lineNumbers: ReadonlyMap<string, numb
     evidence: {
       statement_id: row.statement_id,
       statement_row_id: row.statement_row_id,
-      line_number: lineNumbers.get(row.statement_row_id) ?? null,
+      line_number: promoted
+        ? (row.source_line_number ?? null)
+        : (lineNumbers.get(row.statement_row_id) ?? null),
+      ...(includeSource && {
+        source_type: sourceType,
+        ...(promoted && { source_import_line_id: row.source_import_line_id ?? undefined }),
+      }),
       shipment_id: row.shipment_id,
       billed_at: row.billed_at.toISOString(),
     },

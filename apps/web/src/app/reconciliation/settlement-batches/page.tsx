@@ -19,7 +19,12 @@ export default function SettlementBatchesPage() {
         description="Chọn một kỳ để xem số tiền hãng báo, tình trạng chuyển tiền, tình trạng ngân hàng và vận đơn trong từng lô."
       />
       {token ? (
-        <SettlementBatchesWithRecorder key={token} token={token} onSession={logout} />
+        <SettlementBatchesWithRecorder
+          key={token}
+          token={token}
+          onSession={logout}
+          enableConclusions
+        />
       ) : (
         <SignInPanel />
       )}
