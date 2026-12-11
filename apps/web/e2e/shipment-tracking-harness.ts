@@ -73,13 +73,19 @@ export function registerTrackingHarness() {
         import { createRoot } from 'react-dom/client';
         import { ShipmentTrackingScreen } from './src/features/tracking/ShipmentTrackingScreen';
         import { AuthProvider, useAuth } from './src/context/AuthContext';
+        import { ShellPermissions } from './src/components/shell/AppShell';
+        import { ShopEntitlementsContext } from './src/features/shop-entitlements/shop-entitlements';
         // As AppShell: a session wraps the page, none leaves it bare, so logout remounts it.
         function Shell({ children }) {
           const { token } = useAuth();
           return token ? <div data-testid="shell-wrapped">{children}</div> : <>{children}</>;
         }
-        window.mountTracking = () => createRoot(document.getElementById('root')).render(
-          <AuthProvider><Shell><ShipmentTrackingScreen shipmentId="${SHIPMENT}" /></Shell></AuthProvider>);`,
+        window.mountTracking = ({ permissions = null, capability = null } = {}) => createRoot(document.getElementById('root')).render(
+          <AuthProvider><Shell><ShellPermissions.Provider value={permissions}>
+            <ShopEntitlementsContext.Provider value={{ capabilities: capability === null ? null : { CLAIMS: capability }, limits: null }}>
+              <ShipmentTrackingScreen shipmentId="${SHIPMENT}" />
+            </ShopEntitlementsContext.Provider>
+          </ShellPermissions.Provider></Shell></AuthProvider>);`,
         resolveDir: resolve(process.cwd()),
         loader: 'tsx',
       },
@@ -138,7 +144,11 @@ export function registerTrackingHarness() {
  * Routes getTracking, mounts the screen and counts requests. `answer` gets the request number
  * (from 1) and may hold the route (return a promise) to keep a request pending.
  */
-export async function serve(page: Page, answer: (n: number, route: Route) => unknown) {
+export async function serve(
+  page: Page,
+  answer: (n: number, route: Route) => unknown,
+  options: { permissions?: string[]; capability?: boolean | null } = {}
+) {
   const seen = { count: 0 };
   await page.route(`${ORIGIN}${PATH}`, async (route) => {
     seen.count += 1;
@@ -148,6 +158,12 @@ export async function serve(page: Page, answer: (n: number, route: Route) => unk
     if (reply) await route.fulfill(reply as Parameters<Route['fulfill']>[0]).catch(() => {});
   });
   await page.addScriptTag({ content: script });
-  await page.evaluate(() => (window as unknown as { mountTracking: () => void }).mountTracking());
+  await page.evaluate(
+    (settings) =>
+      (window as unknown as { mountTracking: (value: typeof options) => void }).mountTracking(
+        settings
+      ),
+    options
+  );
   return seen;
 }
