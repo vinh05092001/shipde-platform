@@ -4,6 +4,7 @@ import { AlertTriangle, ChevronDown, ChevronUp, Clock, RefreshCw } from 'lucide-
 import { useId, useState } from 'react';
 import { formatTimestamp } from '@/features/cod-ledger/labels';
 import { formatVnd } from '@/features/finding-cases/case-labels';
+import { QuoteDeliveryTime } from './QuoteDeliveryTime';
 import { quoteServiceLabel } from './quote-service-label';
 import type { LiveQuoteOptionView } from './live-quotes-api';
 import {
@@ -12,7 +13,6 @@ import {
   FEE_COMPONENT_LABELS,
   formatPickupWindow,
   formatRemainingExpiry,
-  formatSlaDays,
   type NormalizedQuoteVat,
   VAT_STATE_META,
 } from './normalized-quote';
@@ -73,10 +73,7 @@ export function LiveQuoteOptionRow({
               <span className="badge-info">Báo giá cơ bản</span>
             </div>
             <p className="text-xs text-(--text-secondary)">
-              SLA:{' '}
-              {option.sla_days
-                ? formatSlaDays(option.sla_days.min_days, option.sla_days.max_days)
-                : 'Hãng không cam kết'}
+              <QuoteDeliveryTime days={option.sla_days} />
               {option.expires_at ? (
                 <> · Hết hạn: {formatTimestamp(option.expires_at)}</>
               ) : (
@@ -116,7 +113,7 @@ export function LiveQuoteOptionRow({
           </div>
 
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-(--text-secondary)">
-            <span>SLA: {formatSlaDays(normalized.sla.min_days, normalized.sla.max_days)}</span>
+            <QuoteDeliveryTime days={option.sla_days} />
             {normalized.sla.estimated_delivery_at ? (
               <span>· Giao dự kiến: {formatTimestamp(normalized.sla.estimated_delivery_at)}</span>
             ) : null}
@@ -254,9 +251,9 @@ export function LiveQuoteOptionRow({
 
           <dl className="grid gap-3 border-t border-(--border-subtle) pt-3 text-xs sm:grid-cols-2 lg:grid-cols-3">
             <div className="space-y-0.5">
-              <dt className="font-medium text-(--text-secondary)">Cam kết thời gian giao (SLA)</dt>
+              <dt className="font-medium text-(--text-secondary)">Thời gian giao dự kiến</dt>
               <dd className="font-semibold text-(--text-primary)">
-                {formatSlaDays(normalized.sla.min_days, normalized.sla.max_days)}
+                <QuoteDeliveryTime days={option.sla_days} />
               </dd>
             </div>
             <div className="space-y-0.5">

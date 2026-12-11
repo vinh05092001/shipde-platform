@@ -421,6 +421,7 @@ test('AC-QTE-02-16: renders normalized fee components, truthful SEPARATE/INCLUDE
   const stdBreakdown = page.getByTestId('quote-breakdown-STANDARD');
   await expect(stdBreakdown).toBeVisible();
   await expect(stdBreakdown).toContainText('Cước chính');
+  await expect(stdBreakdown).toContainText('Giao trong 2–3 ngày');
   await expect(stdBreakdown).toContainText('25.000 đ');
   await expect(stdBreakdown).toContainText('Phụ phí vùng xa');
   await expect(stdBreakdown).toContainText('Phí thu hộ');
@@ -435,6 +436,7 @@ test('AC-QTE-02-16: renders normalized fee components, truthful SEPARATE/INCLUDE
   // Keyboard toggle for EXPRESS (INCLUDED VAT): Space expands, Enter collapses
   const expressRow = page.getByTestId('quote-option-EXPRESS');
   await expect(expressRow).toContainText('Đã gồm VAT');
+  await expect(expressRow).toContainText('Giao trong 1 ngày');
   const expressToggle = expressRow.getByRole('button', {
     name: /^(Xem chi tiết phí|Thu gọn chi tiết)$/,
   });
@@ -451,6 +453,7 @@ test('AC-QTE-02-16: renders normalized fee components, truthful SEPARATE/INCLUDE
   // Expand VTP_SAVER (UNKNOWN VAT) via Enter
   const saverRow = page.getByTestId('quote-option-VTP_SAVER');
   await expect(saverRow).toContainText('Chưa nêu VAT');
+  await expect(saverRow).toContainText('Hãng chưa báo thời gian giao');
   const saverToggle = saverRow.getByRole('button', { name: 'Xem chi tiết phí' });
   await saverToggle.focus();
   await page.keyboard.press('Enter');

@@ -4,6 +4,8 @@ import { GHN_STAGING } from '@shipde/config';
 import { GHN_QUOTE_PATH, GhnClient } from '../ghn/ghn-client';
 import { dispatchCarrierQuotes } from './dispatch-carrier-quotes';
 import type { CarrierQuoteClient, QuoteAccount } from './carrier-quote-client';
+import { GhnQuoteClient } from './ghn-quote-client';
+import { compareQuotes } from './quote-comparison';
 import type { QuoteAddressIds } from './quote-address';
 import { fanOutQuotes } from './quote-fanout';
 import { liveQuoteInput } from './quote-input';
@@ -112,6 +114,7 @@ test('both two-tier and both mixed directions send exactly the per-end fields an
     assert.deepEqual([result.availability, result.reason_code], ['AVAILABLE', null]);
     assert.equal(result.options[0].total_fee_vnd, 70400);
     assert.equal(result.options[0].normalized?.sla.estimated_delivery_at, null);
+    assert.equal(result.options[0].sla_days, null);
     assert.deepEqual(
       f.calls.map(({ path }) => path),
       [GHN_QUOTE_PATH.services, GHN_QUOTE_PATH.fee]
@@ -186,4 +189,47 @@ test('creation preflight forwards the new-address text with the mapped ward ID f
       body: { shop_id: 92837, ...(explicitPickup ? fromNew : { from_district: 10 }), ...toNew },
     });
   }
+});
+
+test('GHN leadtime ranks by Vietnam calendar days, not UTC or elapsed 24-hour periods', async () => {
+  const instants = [
+    '2026-12-11T17:30:00Z', // Dec 12 00:30 in Vietnam: 1 despite the same UTC date
+    '2026-12-11T16:30:00Z', // Dec 11 23:30 in Vietnam: 0
+    '2026-12-10T16:30:00Z', // past local day: floor at 0
+    '2027-03-01T16:30:00Z', // more than 60 days: cap at 60
+    null,
+  ];
+  const now = () => Date.parse('2026-12-11T00:05:00Z');
+  const f = fixture(({ path, body }) => {
+    if (path === GHN_QUOTE_PATH.services) {
+      return ok(instants.map((_, i) => ({ service_id: i + 1, service_type_id: i + 1 })));
+    }
+    const i = Number(body.service_type_id) - 1;
+    if (path === GHN_QUOTE_PATH.leadtime) {
+      const iso = instants[i];
+      return ok({ leadtime: iso ? Date.parse(iso) / 1000 : 'not-a-timestamp' });
+    }
+    const fee = 20_000 + i * 5000;
+    return ok({ total: fee, service_fee: fee });
+  });
+  const result = await quote(new GhnQuoteClient(f.transport, now), { mapped: address });
+  assert.equal(result.availability, 'AVAILABLE');
+  assert.deepEqual(
+    result.options.map((o) => o.sla_days),
+    [1, 0, 0, 60, null].map((d) => (d === null ? null : { min_days: d, max_days: d }))
+  );
+  assert.equal(result.options[1].normalized?.sla.estimated_delivery_at, '2026-12-11T16:30:00.000Z');
+  assert.equal(result.options[4].normalized?.sla.estimated_delivery_at, null);
+
+  // Compare the two current options plus the one with no estimate.
+  const comparison = compareQuotes(
+    [{ ...result, options: [result.options[0], result.options[1], result.options[4]] }],
+    Date.now()
+  );
+  assert.equal(comparison.options.find((o) => o.badges.includes('FASTEST'))?.service_code, 'GHN_2');
+  assert.equal(
+    comparison.options.find((o) => o.badges.includes('CHEAPEST'))?.service_code,
+    'GHN_1'
+  );
+  assert.equal(comparison.options.find((o) => o.service_code === 'GHN_5')?.balanced_score, null);
 });

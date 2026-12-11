@@ -1,7 +1,13 @@
 import { GHN_QUOTE_PATH, type GhnClient } from '../ghn/ghn-client';
 import type { AccountTarget } from '../ghn/ghn-credentials';
 import type { CarrierQuoteClient, CarrierQuoteOutcome, QuoteAccount } from './carrier-quote-client';
-import { positiveInteger, readFee, readLeadtime, readServices } from './ghn-quote-answer';
+import {
+  positiveInteger,
+  readFee,
+  readLeadtime,
+  readServices,
+  slaFromLeadtime,
+} from './ghn-quote-answer';
 import type { QuoteAddressIds } from './quote-address';
 import type { LiveQuoteRequest } from './quote-input';
 
@@ -52,7 +58,10 @@ function refusal(answer: Exclude<Reply, { kind: 'OK' }>) {
 }
 
 export class GhnQuoteClient implements CarrierQuoteClient {
-  constructor(private readonly transport: Pick<GhnClient, 'call' | 'environment'>) {}
+  constructor(
+    private readonly transport: Pick<GhnClient, 'call' | 'environment'>,
+    private readonly now: () => number = Date.now
+  ) {}
 
   async quote(
     account: QuoteAccount,
@@ -138,6 +147,7 @@ export class GhnQuoteClient implements CarrierQuoteClient {
           options: options.map(({ option }) => ({ ...option, estimated_delivery_at: null })),
         };
       }
+      const nowMs = this.now();
       const edd = new AbortController();
       const eddSignal = AbortSignal.any([active, edd.signal]);
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -160,7 +170,12 @@ export class GhnQuoteClient implements CarrierQuoteClient {
                 .then((answer) => (answer.kind === 'OK' ? readLeadtime(answer.data) : null));
               estimates.set(body.service_type_id, estimated);
             }
-            return { ...option, estimated_delivery_at: await Promise.race([estimated, missing]) };
+            const estimated_delivery_at = await Promise.race([estimated, missing]);
+            return {
+              ...option,
+              estimated_delivery_at,
+              sla_days: slaFromLeadtime(estimated_delivery_at, nowMs),
+            };
           })
         );
       } finally {
