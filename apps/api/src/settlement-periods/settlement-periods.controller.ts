@@ -1,3 +1,4 @@
+import { ThrottleBucket } from '../throttle/throttle.policy';
 import {
   Body,
   Controller,
@@ -64,6 +65,7 @@ export class SettlementPeriodsController {
   }
 
   @Post()
+  @ThrottleBucket('finance-write')
   @RequirePermissions(PERIOD_PERMISSION)
   async create(@Req() req: PeriodRequest, @Res() res: Response, @Body() body: unknown) {
     const actor = this.actor(req);
@@ -75,6 +77,7 @@ export class SettlementPeriodsController {
 
   /** FEAT-BAT-03 D2: closing is part of running the audit. */
   @Post(':id/close')
+  @ThrottleBucket('finance-write')
   @HttpCode(200)
   @RequirePermissions(PERIOD_PERMISSION)
   async close(@Req() req: PeriodRequest, @Res() res: Response, @Param('id') id: unknown) {
@@ -89,6 +92,7 @@ export class SettlementPeriodsController {
 
   /** FEAT-BAT-03 D3: reopening needs the finance approver grant and a reason. */
   @Post(':id/reopen')
+  @ThrottleBucket('finance-write')
   @HttpCode(200)
   @RequirePermissions(REOPEN_PERMISSION)
   async reopen(@Req() req: PeriodRequest, @Res() res: Response, @Param('id') id: unknown) {

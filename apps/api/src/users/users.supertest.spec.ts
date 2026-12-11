@@ -1,5 +1,9 @@
 import 'reflect-metadata';
-import { describeDatabaseTarget, createApiTestModule } from '../../test-support/test-module';
+import {
+  describeDatabaseTarget,
+  createApiTestModule,
+  seedApiTestFixtures,
+} from '../../test-support/test-module';
 import * as assert from 'node:assert';
 import * as path from 'node:path';
 import { execSync } from 'node:child_process';
@@ -18,7 +22,7 @@ import {
   createValidTestConfig,
   assertNoSecretValues,
 } from '@shipde/testkit';
-import { seedDatabase, SEED_MERCHANT_ID } from '../../../../infra/docker/seed';
+import { SEED_MERCHANT_ID } from '../../../../infra/docker/seed';
 import { RbacService } from '../rbac/rbac.service';
 import { UsersService } from './users.service';
 import { RoleEnum } from '@prisma/client';
@@ -161,7 +165,7 @@ export async function runUsersSupertestSuite() {
   }
 
   // Ensure DB seed and migrations
-  await seedDatabase(prisma);
+  await seedApiTestFixtures(prisma, databaseUrl);
   await rbacService.ensurePlatformSeed();
 
   // Create isolated secondary merchant

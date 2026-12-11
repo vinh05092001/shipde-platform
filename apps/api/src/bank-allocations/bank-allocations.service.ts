@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { Prisma, type BankAllocation as AllocationRow } from '@prisma/client';
 import type { BankAllocation } from '@shipde/contracts';
@@ -36,8 +37,9 @@ interface LineRow {
 }
 
 interface BatchRow {
-  carrier_statement_import_id: string;
+  carrier_statement_import_id: string | null;
   net_vnd: bigint | null;
+  pending_statement_import_id: string | null;
 }
 
 /** FEAT-BNK-03 A1: confirm the allocation of part of an inbound bank line to a carrier batch. */
@@ -48,14 +50,33 @@ export class BankAllocationsService {
     @Inject(RbacService) private readonly rbac: RbacService
   ) {}
 
-  async allocate(actor: AllocationActor, input: AllocationInput, correlationId: string) {
+  async allocate(
+    actor: AllocationActor,
+    input: AllocationInput,
+    key: string,
+    correlationId: string
+  ) {
     const { merchantId, userId } = actor;
+    const requestHash = createHash('sha256')
+      .update(
+        JSON.stringify([
+          input.bank_line_id,
+          input.carrier_account_id,
+          input.batch_ref,
+          String(input.amount_vnd),
+        ])
+      )
+      .digest('hex');
     try {
       return await this.db.$transaction(
         async (tx) => {
           await this.rbac.lockAndAuthorizeActor(tx, actor, [ALLOCATE_PERMISSION]);
           await assertSession(tx, actor);
           await requireCapability(tx, merchantId, 'COD_BANK_RECONCILIATION', actor);
+          // Serialize the shop's key even when two requests target different lines or batches.
+          // Take it before either data lock. READ COMMITTED gives the waiter a fresh receipt read.
+          const lockKey = `bnk03-command:${merchantId}:${key}`;
+          await tx.$queryRaw`SELECT 1 AS command_locked FROM pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
           // D5: serialize allocations from this line while permitting the reversal's FK key-share lock.
           const [line] = await tx.$queryRaw<LineRow[]>`
             SELECT l.transaction_id, l.amount_vnd, l.direction, l.status, l.is_duplicate,
@@ -65,6 +86,39 @@ export class BankAllocationsService {
             WHERE l.id = ${input.bank_line_id}::uuid AND l.merchant_id = ${merchantId}::uuid
             FOR NO KEY UPDATE OF l`;
           if (!line) notFound('bank_line_id');
+          // A receipt can outlive its link, but cannot bypass current grants.
+          if (!(await accountInScope(tx, actor, input.carrier_account_id))) batchNotFound();
+          const receipt = await tx.bankAllocationCommand.findUnique({
+            where: {
+              merchant_id_idempotency_key: { merchant_id: merchantId, idempotency_key: key },
+            },
+            select: { request_hash: true, result_snapshot: true },
+          });
+          if (receipt) {
+            if (receipt.request_hash !== requestHash) {
+              throw new CanonicalApiException(
+                409,
+                'IDEMPOTENCY_CONFLICT',
+                'Mã yêu cầu này đã được dùng cho lần phân bổ khác',
+                false
+              );
+            }
+            // This is the recorded result, not a claim that the allocation is still active.
+            return { created: false, data: receipt.result_snapshot as BankAllocation };
+          }
+          const recordResult = async (data: BankAllocation) => {
+            await tx.bankAllocationCommand.create({
+              data: {
+                merchant_id: merchantId,
+                bank_line_id: input.bank_line_id,
+                idempotency_key: key,
+                request_hash: requestHash,
+                result_snapshot: data,
+              },
+              select: { merchant_id: true },
+            });
+            return data;
+          };
           if (line.import_status !== 'STAGED') {
             throw new CanonicalApiException(409, 'IMPORT_NOT_STAGED', 'Sao kê bị chặn', false);
           }
@@ -72,15 +126,17 @@ export class BankAllocationsService {
             const message = 'Chỉ phân bổ giao dịch nhận tiền hợp lệ, không trùng lặp';
             throw new CanonicalApiException(409, 'LINE_NOT_ELIGIBLE', message, false);
           }
-          // D4: the batch is read only when the account is inside the caller's grants.
-          if (!(await accountInScope(tx, actor, input.carrier_account_id))) batchNotFound();
           // D5: then the batch lock serializes every allocation to this batch. Locks are always
           // taken line first, then batch, and each request takes one of each, so no cycle forms.
           // FEAT-BAT-03 D11: the same reference lock promotion and registration take.
           await lockBatchReference(tx, merchantId, input.carrier_account_id, input.batch_ref);
           // Read after the lock: READ COMMITTED gives this statement a fresh snapshot, so a
           // request that waited checks against the revision committed meanwhile, not a stale net.
-          const batch = await this.latestBatch(tx, merchantId, input);
+          const batch = await this.findBatch(tx, merchantId, input);
+          if (!batch?.carrier_statement_import_id) {
+            await assertBatchPeriodOpen(tx, merchantId, input.carrier_account_id, input.batch_ref);
+            batchNotFound();
+          }
           const totals = await this.totals(tx, merchantId, input, line.amount_vnd, batch.net_vnd);
           const link = {
             merchant_id: merchantId,
@@ -95,7 +151,10 @@ export class BankAllocationsService {
               const message = 'Liên kết này đã được phân bổ với số tiền khác';
               throw new CanonicalApiException(409, 'ALLOCATION_EXISTS', message, false);
             }
-            return { created: false, data: view(same, line.transaction_id!, totals) };
+            return {
+              created: false,
+              data: await recordResult(view(same, line.transaction_id!, totals)),
+            };
           }
           // FEAT-BAT-03 D10/D12: a new link to a batch of a CLOSED period is refused; replays above.
           await assertBatchPeriodOpen(tx, merchantId, input.carrier_account_id, input.batch_ref);
@@ -134,7 +193,10 @@ export class BankAllocationsService {
               reason: UUID.test(correlationId) ? `correlation_id:${correlationId}` : null,
             },
           });
-          return { created: true, data: view(row, line.transaction_id!, after) };
+          return {
+            created: true,
+            data: await recordResult(view(row, line.transaction_id!, after)),
+          };
         },
         {
           isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
@@ -150,29 +212,45 @@ export class BankAllocationsService {
     }
   }
 
-  /**
-   * D4: (carrier account, batch reference) of the account's latest STAGED carrier statement
-   * revision that carries it. Called only after the batch lock (D5).
-   */
-  async latestBatch(
+  /** D4: latest staged revision for an open/unattached batch, or its immutable close-time pin. */
+  async findBatch(
     tx: Tx,
     merchantId: string,
     input: Pick<AllocationInput, 'carrier_account_id' | 'batch_ref'>
-  ): Promise<BatchRow> {
+  ): Promise<BatchRow | undefined> {
     const [batch] = await tx.$queryRaw<BatchRow[]>`
-      SELECT i.id::text AS carrier_statement_import_id,
-             (SUM(l.cod_vnd) - SUM(l.fee_total_vnd))::bigint AS net_vnd
-      FROM carrier_statement_imports i
-      JOIN carrier_statement_import_lines l ON l.import_id = i.id AND l.merchant_id = i.merchant_id
-      WHERE i.merchant_id = ${merchantId}::uuid
-        AND i.carrier_account_id = ${input.carrier_account_id}::uuid
-        AND i.status = 'STAGED'
-        AND l.status <> 'ERROR'
-        AND l.batch_ref = ${input.batch_ref}
-      GROUP BY i.id, i.revision
-      ORDER BY i.revision DESC
-      LIMIT 1`;
-    if (!batch) batchNotFound();
+      WITH closed AS (
+        SELECT b.closed_statement_import_id
+        FROM settlement_batches b
+        JOIN audit_periods p ON p.id = b.period_id AND p.merchant_id = b.merchant_id
+        WHERE b.merchant_id = ${merchantId}::uuid AND p.status = 'CLOSED'
+          AND b.carrier_account_id = ${input.carrier_account_id}::uuid
+          AND b.external_batch_ref = ${input.batch_ref}
+      ), candidates AS (
+        SELECT i.id, i.revision
+        FROM carrier_statement_imports i
+        WHERE i.merchant_id = ${merchantId}::uuid
+          AND i.carrier_account_id = ${input.carrier_account_id}::uuid
+          AND i.status = 'STAGED'
+          AND EXISTS (
+            SELECT 1 FROM carrier_statement_import_lines l
+            WHERE l.import_id = i.id AND l.merchant_id = i.merchant_id
+              AND l.batch_ref = ${input.batch_ref} AND l.status <> 'ERROR')
+      ), effective AS (
+        SELECT i.id, i.revision FROM candidates i
+        WHERE NOT EXISTS (SELECT 1 FROM closed) OR i.id = (SELECT closed_statement_import_id FROM closed)
+        ORDER BY i.revision DESC
+        LIMIT 1
+      )
+      SELECT (SELECT id::text FROM effective) AS carrier_statement_import_id,
+             (SELECT (SUM(l.cod_vnd) - SUM(l.fee_total_vnd))::bigint
+              FROM effective e JOIN carrier_statement_import_lines l ON l.import_id = e.id
+              WHERE l.merchant_id = ${merchantId}::uuid AND l.batch_ref = ${input.batch_ref}
+                AND l.status <> 'ERROR') AS net_vnd,
+             (SELECT i.id::text FROM candidates i
+              WHERE EXISTS (SELECT 1 FROM closed)
+                AND i.revision > COALESCE((SELECT revision FROM effective), 0)
+              ORDER BY i.revision DESC LIMIT 1) AS pending_statement_import_id`;
     return batch;
   }
 

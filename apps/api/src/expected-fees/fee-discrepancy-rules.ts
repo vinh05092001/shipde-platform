@@ -116,11 +116,25 @@ function lineView(inputs: FeeInputs, line: StatementFeeLine) {
   return expectedFeeView({ ...inputs, shipment });
 }
 
+function lineComparison(
+  inputs: FeeInputs,
+  status: ShipmentStatus,
+  line: StatementFeeLine,
+  vat: VatRule
+) {
+  const view = lineView(inputs, line);
+  const components = (Object.keys(FEE_COMPONENTS) as FeeComponent[]).map((c) =>
+    compare(c, line[FEE_COMPONENTS[c]], expectedFor(c, view.expected_total, status, vat, line))
+  );
+  return { view, components };
+}
+
 export function feeDiscrepancyReport(
   inputs: FeeInputs,
   status: ShipmentStatus,
   rows: readonly StatementFeeLine[],
-  vat: VatRule
+  vat: VatRule,
+  effectiveRows: readonly StatementFeeLine[] = rows
 ): FeeDiscrepancyReport {
   const counts = Object.fromEntries(OUTCOMES.map((o) => [o, 0])) as Record<
     ComponentOutcome,
@@ -128,20 +142,17 @@ export function feeDiscrepancyReport(
   >;
   let over = 0n;
   let under = 0n;
-  const lines = rows.slice(0, MAX_LINES).map((line): Line => {
-    const view = lineView(inputs, line);
-    const components = (Object.keys(FEE_COMPONENTS) as FeeComponent[]).map((c) => {
-      const result = compare(
-        c,
-        line[FEE_COMPONENTS[c]],
-        expectedFor(c, view.expected_total, status, vat, line)
-      );
+  for (const line of effectiveRows.slice(0, MAX_LINES)) {
+    for (const result of lineComparison(inputs, status, line, vat).components) {
       counts[result.outcome] += 1;
       const d = BigInt(result.difference_vnd ?? 0);
       if (d > 0n) over += d;
       else under -= d;
-      return result;
-    });
+    }
+  }
+
+  const lines = rows.slice(0, MAX_LINES).map((line): Line => {
+    const { view, components } = lineComparison(inputs, status, line, vat);
     return {
       import_id: line.import_id,
       import_revision: line.import.revision,

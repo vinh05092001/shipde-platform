@@ -25,6 +25,7 @@ registerLedgerHarness(`import React from 'react';
 
 const listPath = '/api/v1/claims';
 const summaryPath = listPath + '/summary';
+const assignee = { id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', display_name: 'Nguyễn Hà' };
 const grants = ['shipment:track_exceptions'];
 const claim: ClaimQueueItem = {
   id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
@@ -47,6 +48,7 @@ function reply(url: URL) {
   const q = url.searchParams;
   const matches =
     (!q.has('carrier') || q.get('carrier') === claim.carrier_code) &&
+    (!q.has('type') || q.get('type') === claim.claim_type) &&
     (!q.has('q') || [claim.tracking_code, claim.carrier_ticket].includes(q.get('q')));
   if (url.pathname === summaryPath)
     return ok({ by_status: { ...counts, ACCEPTED: Number(matches) }, total: Number(matches) });
@@ -59,6 +61,10 @@ async function openQueue(page: Page, answer: (url: URL) => unknown = reply, perm
     throw new Error(
       'Unexpected API request ' + route.request().method() + ' ' + route.request().url()
     );
+  });
+  await page.route(ORIGIN + '/api/v1/exceptions/assignees', (route) => {
+    expect(route.request().method()).toBe('GET');
+    return route.fulfill(ok([assignee]));
   });
   return serve(
     page,
@@ -73,6 +79,23 @@ async function openQueue(page: Page, answer: (url: URL) => unknown = reply, perm
 test('summary counts, exact searches, immediate filters and removable chips', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-12-10T12:00:00Z'));
   const reads = await openQueue(page);
+  const overview = page.getByRole('region', { name: 'Tổng quan theo bộ lọc' });
+  await expect(overview.getByRole('group', { name: 'Hồ sơ trong phạm vi: 1' })).toHaveAttribute(
+    'data-tone',
+    'brand'
+  );
+  await expect(overview.getByRole('group', { name: 'Đã gửi: 0' })).toHaveAttribute(
+    'data-tone',
+    'neutral'
+  );
+  await expect(overview.getByRole('group', { name: 'Đang xem xét: 0' })).toHaveAttribute(
+    'data-tone',
+    'neutral'
+  );
+  await expect(overview.getByRole('group', { name: 'Đã chấp nhận: 1' })).toHaveAttribute(
+    'data-tone',
+    'ok'
+  );
   const accepted = page.getByRole('radio', { name: /Đã chấp nhận\s*1/ });
   const all = page.getByRole('radio', { name: /Tất cả\s*1/ });
   await expect(all).toBeChecked();
@@ -91,8 +114,13 @@ test('summary counts, exact searches, immediate filters and removable chips', as
   expect(summaries().at(-1)?.search).toBe('?carrier=JT');
   await search.press('Enter');
   await expect(page.getByTestId('claims-chip-q')).toContainText('YC-001');
+  const advanced = page.getByRole('button', { name: 'Thêm bộ lọc' });
+  await expect(advanced).toHaveAttribute('aria-expanded', 'false');
+  await advanced.click();
+  await expect(advanced).toHaveAttribute('aria-expanded', 'true');
   await page.getByTestId('claims-created_from').click();
-  await page.getByRole('button', { name: '7 ngày', exact: true }).click();
+  // The interaction harness has no stylesheet, so the popover sits outside the viewport; use the keyboard.
+  await page.getByRole('button', { name: '7 ngày', exact: true }).press('Enter');
   await expect(page.getByTestId('claims-chip-created_from')).toContainText('04/12/2026');
   await expect(page.getByRole('table')).toBeVisible();
   const shared = {
@@ -115,6 +143,47 @@ test('summary counts, exact searches, immediate filters and removable chips', as
   await expect(all).toBeChecked();
   await expect(search).toHaveValue('');
   await expect(page.getByRole('list', { name: 'Bộ lọc đang áp dụng' })).toHaveCount(0);
+  await search.fill('VC-1001');
+  await page.getByRole('button', { name: 'Áp dụng mã tìm kiếm' }).click();
+  await expect(page.getByTestId('claims-chip-q')).toContainText('VC-1001');
+  await expect(page.getByRole('row').filter({ hasText: 'VC-1001' })).toBeVisible();
+  expect(Object.fromEntries(summaries().at(-1)!.searchParams)).toEqual({ q: 'VC-1001' });
+  await page.getByRole('combobox', { name: 'Loại khiếu nại' }).selectOption('DAMAGED');
+  await expect(page.getByTestId('claims-chip-type')).toContainText('Hư hỏng');
+  await expect(page.getByRole('table')).toBeVisible();
+  expect(Object.fromEntries(summaries().at(-1)!.searchParams)).toEqual({
+    q: 'VC-1001',
+    type: 'DAMAGED',
+  });
+  const beforeSort = summaries().length;
+  await page.getByRole('combobox', { name: 'Sắp xếp' }).selectOption('carrier_deadline:asc');
+  await expect(page.getByRole('table')).toBeVisible();
+  expect(
+    Object.fromEntries(reads.filter((url) => url.pathname === listPath).at(-1)!.searchParams)
+  ).toEqual({ q: 'VC-1001', type: 'DAMAGED', sort: 'carrier_deadline:asc', page: '1' });
+  expect(summaries()).toHaveLength(beforeSort);
+  await page.getByRole('button', { name: 'Thêm bộ lọc' }).click();
+  const owner = page.getByRole('combobox', { name: 'Người phụ trách' });
+  await expect(owner).toBeEnabled();
+  await owner.selectOption(assignee.id);
+  const ownerChip = page.getByTestId('claims-chip-assignee_id');
+  await expect(ownerChip).toContainText(assignee.display_name);
+  await expect(ownerChip).not.toContainText(assignee.id);
+  await expect(page.getByRole('table')).toBeVisible();
+  expect(Object.fromEntries(summaries().at(-1)!.searchParams)).toEqual({
+    q: 'VC-1001',
+    type: 'DAMAGED',
+    assignee_id: assignee.id,
+  });
+  expect(
+    Object.fromEntries(reads.filter((url) => url.pathname === listPath).at(-1)!.searchParams)
+  ).toEqual({
+    q: 'VC-1001',
+    type: 'DAMAGED',
+    assignee_id: assignee.id,
+    sort: 'carrier_deadline:asc',
+    page: '1',
+  });
 });
 
 test('desktop table and 390px cards show separate VND, local date and a keyboard-accessible detail action', async ({
@@ -126,10 +195,17 @@ test('desktop table and 390px cards show separate VND, local date and a keyboard
   const action = row.getByRole('button', { name: 'Xem hồ sơ VC-1001' });
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 844 });
-    await expect(page.getByRole('heading', { level: 1, name: 'Khiếu nại' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Hàng đợi khiếu nại' })).toBeVisible();
     await expect(page.getByRole('main')).toHaveCSS('padding-left', width === 390 ? '16px' : '24px');
     await expect(row).toHaveCSS('display', width === 390 ? 'grid' : 'table-row');
-    for (const label of ['Hư hỏng', 'J&T Express', '13/12/2026', 'Đã chấp nhận'])
+    for (const label of [
+      'Hư hỏng',
+      'J&T Express',
+      '13/12/2026',
+      'Đã chấp nhận',
+      'Chưa phân công',
+      '3 tệp',
+    ])
       await expect(row.getByText(label, { exact: true })).toBeVisible();
     await expect(row.getByRole('cell', { name: /1\.200\.000 ₫$/ })).toHaveCSS(
       'text-align',
@@ -145,6 +221,10 @@ test('desktop table and 390px cards show separate VND, local date and a keyboard
     await action.press('Enter');
     const sheet = page.getByRole('dialog', { name: 'Hồ sơ khiếu nại' });
     await expect(sheet).toContainText('Chưa phân công');
+    await expect(sheet.getByRole('heading', { name: 'VC-1001' })).toBeVisible();
+    await expect(sheet.getByText('1.200.000 ₫', { exact: true })).toBeVisible();
+    await expect(sheet.getByText('900.000 ₫', { exact: true })).toBeVisible();
+    await expect(sheet.getByRole('note')).toContainText('không phải là số tiền đã thu hồi');
     await expect(sheet.getByRole('link', { name: 'Mở chi tiết khiếu nại' })).toHaveAttribute(
       'href',
       '/claims/cases/' + claim.id
@@ -154,6 +234,43 @@ test('desktop table and 390px cards show separate VND, local date and a keyboard
     await page.keyboard.press('Escape');
     await expect(action).toBeFocused();
   }
+});
+
+test('a UUID-shaped carrier reference stays in the technical disclosure', async ({ page }) => {
+  const ref = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  await openQueue(page, (url) =>
+    url.pathname === summaryPath
+      ? reply(url)
+      : ok({ items: [{ ...claim, carrier_ticket: ref }], total: 1, page: 1, page_size: 25 })
+  );
+  const row = page.getByRole('row').filter({ hasText: claim.tracking_code });
+  await expect(row).not.toContainText(ref);
+  await row.getByRole('button', { name: 'Xem hồ sơ VC-1001' }).click();
+  const sheet = page.getByRole('dialog');
+  const code = sheet.getByText(ref, { exact: true });
+  await expect(code).toBeHidden();
+  await sheet.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(code).toBeVisible();
+  await expect(sheet).not.toContainText(claim.id);
+  await expect(sheet.getByRole('link')).toHaveCount(0);
+});
+
+test('only open claims show the deadline urgency label', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-12T20:00:00Z'));
+  const openClaim = {
+    ...claim,
+    id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+    tracking_code: 'VC-1002',
+    status: 'SUBMITTED',
+  };
+  await openQueue(page, (url) =>
+    url.pathname === summaryPath
+      ? ok({ by_status: { ...counts, SUBMITTED: 1 }, total: 2 })
+      : ok({ items: [claim, openClaim], total: 2, page: 1, page_size: 25 })
+  );
+  const table = page.getByRole('table', { name: 'Hồ sơ khiếu nại' });
+  await expect(table.getByRole('row').filter({ hasText: 'VC-1002' })).toContainText('Quá hạn');
+  await expect(table.getByRole('row').filter({ hasText: 'VC-1001' })).not.toContainText('Quá hạn');
 });
 
 test('loading, private error detail, retry and first-use empty state', async ({ page }) => {

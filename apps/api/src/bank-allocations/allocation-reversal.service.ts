@@ -85,7 +85,10 @@ export class AllocationReversalService {
               note: input.note,
             },
           });
-          await tx.bankAllocation.delete({ where: { id: row.id } });
+          const deleted = await tx.bankAllocation.deleteMany({
+            where: { id: row.id, merchant_id: merchantId },
+          });
+          if (deleted.count !== 1) linkNotFound();
           // D15: ids, amount and reason code only; the free-text note stays in the reversal row.
           await tx.auditLog.create({
             data: {

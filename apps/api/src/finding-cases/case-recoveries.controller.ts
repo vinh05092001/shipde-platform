@@ -1,3 +1,4 @@
+import { ThrottleBucket } from '../throttle/throttle.policy';
 import {
   Controller,
   Get,
@@ -61,6 +62,7 @@ export class CaseRecoveriesController {
 
   /** 201 when this request recorded the installment, 200 when it was already recorded (D19). */
   @Post(':id/case/recoveries')
+  @ThrottleBucket('finance-write')
   @RequirePermissions(CASE_PERMISSION, TRANSITION_PERMISSION, RECOVERY_PERMISSION)
   async record(@Req() req: ShopRequest, @Res() res: Response, @Param('id') id: string) {
     const actor = shopActor(req);

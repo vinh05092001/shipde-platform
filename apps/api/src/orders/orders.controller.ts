@@ -114,6 +114,7 @@ export class OrdersController {
   /** FEAT-SRC-02: a batch of OMS/POS orders, each idempotent by its external id; 200 with per-row outcomes. */
   @UseGuards(ShopLifecycleGuard)
   @Post('ingestions')
+  @ThrottleBucket('bulk')
   @HttpCode(200)
   @RequirePermissions(ORDER_CREATE)
   async ingest(@Req() req: ShopRequest, @Body() body: unknown) {
@@ -124,6 +125,7 @@ export class OrdersController {
   /** FEAT-SRC-02 A3: the order rows of a stored source file, with file, checksum and row lineage. */
   @UseGuards(ShopLifecycleGuard)
   @Post('ingestions/files')
+  @ThrottleBucket('bulk')
   @HttpCode(200)
   @RequirePermissions(ORDER_CREATE)
   async ingestFile(@Req() req: ShopRequest, @Body() body: unknown) {

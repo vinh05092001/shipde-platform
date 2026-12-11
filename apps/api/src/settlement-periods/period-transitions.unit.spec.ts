@@ -125,7 +125,9 @@ function harness(status: string, perms = ['reconciliation:run_review_audit'], sc
   const transitions: Record<string, unknown>[] = [];
   const audits: Record<string, unknown>[] = [];
   const tx = {
-    $queryRaw: async () => [{ id }],
+    $queryRaw: async (sql: TemplateStringsArray) =>
+      sql[0].includes('statement_timestamp') ? [{ closed_at: new Date() }] : [{ id }],
+    $executeRaw: async () => 0,
     auditPeriodTransition: {
       findUnique: async ({ where }: any) =>
         transitions.find(

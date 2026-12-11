@@ -46,6 +46,7 @@ test('shop checkout, concurrent bank delivery, isolation, reconciliation and exp
     other = randomUUID(),
     legacy = randomUUID(),
     graceShop = randomUUID(),
+    refundShop = randomUUID(),
     first = randomInt(1000000000, 2000000000);
   const users: string[] = [];
   const http = request(app.getHttpServer());
@@ -738,25 +739,159 @@ test('shop checkout, concurrent bank delivery, isolation, reconciliation and exp
     assert.match(check?.def ?? '', /'REVIEW'/);
     assert.doesNotMatch(check?.def ?? '', /SUPERSEDED/);
     assert.equal(await db.merchant.count({ where: { id: legacy } }), 0);
+
+    // Wrong amounts stay held until *both* linked receipts have an evidenced refund.
+    await db.merchant.create({
+      data: { id: refundShop, name: 'Refund fixture', code: refundShop },
+    });
+    const refundOwner = await session(refundShop, 'OWNER');
+    const refundCheckout = () =>
+      http
+        .post(root + 'payment-intents')
+        .set('Authorization', refundOwner)
+        .send({ price_id: plan.id });
+    const heldIntent = (await refundCheckout().expect(201)).body.data;
+    const [receiptA, receiptB, receiptLate] = [22, 23, 24].map((n) => first + n);
+    await receive(receiptA, heldIntent.payment_code, heldIntent.amount_vnd - 1);
+    await receive(receiptB, heldIntent.payment_code, heldIntent.amount_vnd + 1);
+    await refundCheckout().expect(409);
+    const command = { evidence_reference: 'BANK-REFUND-A', reason: 'Hoàn khoản nhận sai số tiền' };
+    const refund = (id: number, body: object = command, auth = admin) =>
+      http
+        .post('/api/v1/admin/billing/transactions/' + id + '/refund-outside-system')
+        .set('Authorization', auth)
+        .send(body);
+    await refund(receiptA, command, refundOwner).expect(403);
+    await refund(first).expect(409); // settled receipt, on the unrelated PAID intent
+    await refund(receiptA, { ...command, evidence_reference: '  ' }).expect(400);
+    await refund(receiptA, { ...command, reason: '' }).expect(400);
+    const adminUser = users[2]!;
+    const adminSession = await db.deviceSession.findFirstOrThrow({ where: { user_id: adminUser } });
+    await db.deviceSession.update({
+      where: { id: adminSession.id },
+      data: { mfa_verified_at: new Date(Date.now() - 31 * 60_000) },
+    });
+    assert.equal((await refund(receiptA).expect(403)).body.error.code, 'MFA_FRESH_AUTH_REQUIRED');
+    await db.deviceSession.update({
+      where: { id: adminSession.id },
+      data: { mfa_verified_at: new Date() },
+    });
+    await Promise.all([
+      refund(receiptA).expect(200),
+      refund(receiptA, { ...command, evidence_reference: ' BANK-REFUND-A ' }).expect(200),
+    ]);
+    await refund(receiptA, { ...command, reason: 'Một lý do khác' }).expect(409);
+    await refundCheckout().expect(409);
+    const pendingAfterFirst = (await http.get(queue).set('Authorization', admin).expect(200)).body
+      .data;
+    assert.equal(
+      pendingAfterFirst.find((r: { sepay_id: string }) => r.sepay_id === String(receiptB))
+        ?.refund_eligible,
+      true
+    );
+    assert.ok(
+      !pendingAfterFirst.some((r: { sepay_id: string }) => r.sepay_id === String(receiptA))
+    );
+
+    await refund(receiptB, { ...command, evidence_reference: 'BANK-REFUND-B' }).expect(200);
+    const closed = (await get('payment-intents/' + heldIntent.id, refundOwner).expect(200)).body
+      .data;
+    assert.equal(closed.status, 'EXPIRED'); // stable wire status, with additive resolution bit
+    assert.equal(closed.refunded, true);
+    assert.equal(closed.expires_at, heldIntent.expires_at);
+    assert.equal(closed.bank, null);
+    assert.equal((await get('subscription', refundOwner).expect(200)).body.data.pending, null);
+    await get('payment-intents/' + heldIntent.id + '/qr', refundOwner).expect(409);
+    const replacement = (await refundCheckout().expect(201)).body.data;
+    assert.notEqual(replacement.id, heldIntent.id);
+
+    const original = await db.billingBankTransaction.findUniqueOrThrow({
+      where: { sepay_id: String(receiptA) },
+    });
+    assert.equal(original.intent_id, heldIntent.id);
+    assert.equal(original.amount_vnd, BigInt(heldIntent.amount_vnd - 1));
+    assert.equal(original.content, 'Payment ' + heldIntent.payment_code);
+    assert.equal(original.refund_evidence_reference, command.evidence_reference);
+    assert.equal(original.refund_reason, command.reason);
+    assert.ok(original.refunded_at);
+    assert.equal(original.settled, false);
+    await http
+      .post('/api/v1/admin/billing/transactions/' + receiptA + '/match')
+      .set('Authorization', admin)
+      .send({ intent_id: heldIntent.id, reason: 'Retry' })
+      .expect(409);
+    const audited = await db.auditLog.findMany({
+      where: { merchant_id: refundShop, action: 'PAYMENT_REFUNDED_OUTSIDE_SYSTEM' },
+    });
+    assert.equal(audited.length, 2);
+    const auditA = audited.find(
+      (r) => (r.new_value as { sepay_id?: string })?.sepay_id === String(receiptA)
+    )!;
+    assert.equal(auditA.user_id, adminUser);
+    assert.equal(auditA.entity_id, heldIntent.id);
+    assert.equal(auditA.reason, command.reason);
+    assert.equal(
+      (auditA.new_value as { evidence_reference?: string }).evidence_reference,
+      command.evidence_reference
+    );
+
+    await receive(receiptA, heldIntent.payment_code, heldIntent.amount_vnd - 1);
+    assert.equal(
+      (await get('payment-intents/' + heldIntent.id, refundOwner)).body.data.refunded,
+      true
+    );
+    await receive(receiptLate, heldIntent.payment_code, heldIntent.amount_vnd);
+    assert.equal(
+      (await get('payment-intents/' + heldIntent.id, refundOwner)).body.data.status,
+      'REVIEW'
+    );
+    assert.equal(
+      (await get('payment-intents/' + replacement.id, refundOwner)).body.data.bank,
+      null
+    );
+    await refundCheckout().expect(409);
+    assert.equal(await db.shopSubscription.count({ where: { merchant_id: refundShop } }), 0);
+    assert.equal(
+      await db.auditLog.count({
+        where: { merchant_id: refundShop, action: 'SUBSCRIPTION_RENEWED' },
+      }),
+      0
+    );
+    // Finance may record an extra receipt on an already-paid intent even while renewal is closed.
+    const paidTerm = await db.shopSubscription.findUniqueOrThrow({ where: { merchant_id: shop } });
+    process.env.BILLING_RENEWAL_ENABLED = 'false';
+    await refund(first + 1, { ...command, evidence_reference: 'BANK-REFUND-EXTRA' }).expect(200);
+    assert.deepEqual(
+      await db.shopSubscription.findUniqueOrThrow({ where: { merchant_id: shop } }),
+      paidTerm
+    );
+    assert.equal(
+      (await db.paymentIntent.findUniqueOrThrow({ where: { id: next.id } })).status,
+      'PAID'
+    );
+    assert.equal((await refundCheckout().expect(409)).body.error.code, 'RENEWAL_NOT_ACTIVE');
   } finally {
     await db.billingBankTransaction.deleteMany({
       where: {
         sepay_id: {
-          in: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21].map(
-            (n) => String(first + n)
-          ),
+          in: [
+            0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
+            24,
+          ].map((n) => String(first + n)),
         },
       },
     });
     await db.paymentIntent.deleteMany({
-      where: { merchant_id: { in: [shop, other, legacy, graceShop] } },
+      where: { merchant_id: { in: [shop, other, legacy, graceShop, refundShop] } },
     });
     await db.shopSubscription.deleteMany({
-      where: { merchant_id: { in: [shop, other, legacy, graceShop] } },
+      where: { merchant_id: { in: [shop, other, legacy, graceShop, refundShop] } },
     });
     await db.deviceSession.deleteMany({ where: { user_id: { in: users } } });
     await db.user.deleteMany({ where: { id: { in: users } } });
-    await db.merchant.deleteMany({ where: { id: { in: [shop, other, legacy, graceShop] } } });
+    await db.merchant.deleteMany({
+      where: { id: { in: [shop, other, legacy, graceShop, refundShop] } },
+    });
     await app.close();
     for (const [k, v] of Object.entries({
       ...previous,

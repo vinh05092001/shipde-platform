@@ -115,6 +115,23 @@ test('AC-AUD-03-01 every component is compared on its own; offsetting errors nev
   assert.equal(r.lines[0].reported_on, '2026-12-01');
 });
 
+test('effective rows own the KPI even when the superseded lines fill the history page', () => {
+  const history = Array.from({ length: MAX_LINES }, (_, i) =>
+    line({ row_number: i + 2, fee_base_vnd: 40_000n })
+  );
+  const current = line({ import: { revision: 2 }, fee_base_vnd: 35_000n });
+  const report = feeDiscrepancyReport(inputs, 'DELIVERED', [...history, current], NO_VAT, [
+    current,
+  ]);
+  assert.equal(report.lines.length, MAX_LINES);
+  assert.equal(report.lines_truncated, true);
+  assert.ok(report.lines.every((row) => row.import_revision === 1));
+  assert.equal(outcome(report, 0, 'FREIGHT')?.difference_vnd, 10_000);
+  assert.equal(report.suspected_overcharge_vnd, 5_000);
+  assert.equal(report.suspected_undercharge_vnd, 0);
+  assert.equal(report.counts.OVERCHARGED, 1);
+});
+
 test('AC-AUD-03-02 a missing expectation or charge is UNVERIFIABLE, never compared', () => {
   const r = feeDiscrepancyReport(
     { ...inputs, cards: [] },
@@ -206,7 +223,14 @@ function fixture(accountScopes: string[], permissions = PERMS, vatGroups: VatTer
     rateContractVersion: {
       groupBy: async (args: unknown) => (vatQueries.push(args), vatGroups),
     },
-    $queryRaw: async () => [{ now: NOW }],
+    $queryRaw: async (parts: TemplateStringsArray) => {
+      if (!parts.join('').includes('FROM carrier_statement_import_lines')) return [{ now: NOW }];
+      const {
+        import: { revision },
+        ...effective
+      } = line();
+      return [{ ...effective, revision }];
+    },
   };
   const db = {
     extended: { $transaction: async (run: (t: unknown) => unknown) => run(tx) },

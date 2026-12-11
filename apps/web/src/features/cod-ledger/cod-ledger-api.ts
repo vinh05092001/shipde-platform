@@ -176,9 +176,14 @@ export function decodeLedger(body: unknown, page: number): CodLedgerEntry[] | nu
 }
 
 function isBankBatch(v: unknown): v is NonNullable<CodLedgerBankLeg['bank_batch']> {
+  if (!isObject(v)) return false;
+  const keys = ['batch_ref', 'carrier_statement_import_id', 'net_vnd', 'allocated_vnd'];
+  if (Object.hasOwn(v, 'pending_statement_import_id')) {
+    if (!isUuid(v.pending_statement_import_id)) return false;
+    keys.push('pending_statement_import_id');
+  }
   return (
-    isObject(v) &&
-    closed(v, ['batch_ref', 'carrier_statement_import_id', 'net_vnd', 'allocated_vnd']) &&
+    closed(v, keys) &&
     typeof v.batch_ref === 'string' &&
     v.batch_ref.length > 0 &&
     isUuid(v.carrier_statement_import_id) &&

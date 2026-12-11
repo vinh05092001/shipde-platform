@@ -1,3 +1,4 @@
+import { ThrottleBucket } from '../throttle/throttle.policy';
 import { Body, Controller, Inject, Post, Req, Res, UseFilters, UseGuards } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { normalizeCorrelationId } from '@shipde/config';
@@ -26,6 +27,7 @@ export class LabelPrintController {
 
   /** The guard checks the permission; the service locks and re-reads it with the scope (D1). */
   @Post('print')
+  @ThrottleBucket('bulk')
   @RequirePermissions(LABEL_PERMISSION)
   async print(@Req() req: ShopRequest, @Res() res: Response, @Body() body: unknown) {
     const actor = req.actorContext;

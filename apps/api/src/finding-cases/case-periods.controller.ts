@@ -1,3 +1,4 @@
+import { ThrottleBucket } from '../throttle/throttle.policy';
 import {
   Controller,
   Get,
@@ -56,6 +57,7 @@ export class CasePeriodsController {
 
   /** 201 when this request linked the period, 200 when the case was already carried into it. */
   @Put(':id/case/periods/:period')
+  @ThrottleBucket('finance-write')
   @RequirePermissions(CASE_PERMISSION)
   async carry(
     @Req() req: ShopRequest,

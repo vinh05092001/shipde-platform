@@ -1,3 +1,4 @@
+import { ThrottleBucket } from '../throttle/throttle.policy';
 import {
   Controller,
   Get,
@@ -64,6 +65,7 @@ export class ImportsController {
   }
 
   @Post('upload')
+  @ThrottleBucket('bulk')
   @RequirePermissions('iam:shop_config')
   async uploadImport(
     @Body() body: any,
@@ -222,6 +224,7 @@ export class ImportsController {
   }
 
   @Post(':id/promote')
+  @ThrottleBucket('bulk')
   @RequirePermissions('iam:shop_config')
   async promoteImport(
     @Param('id') id: string,

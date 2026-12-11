@@ -54,6 +54,7 @@ export type BankAllocationFailureKind =
   | 'line-over-allocated'
   | 'batch-over-allocated'
   | 'allocation-exists'
+  | 'idempotency-conflict'
   | 'allocation-reversed'
   | 'import-not-staged'
   | 'line-not-eligible'
@@ -102,6 +103,8 @@ export function bankAllocationErrorMessage(kind: BankAllocationFailureKind): str
       return 'Số tiền phân bổ vượt quá số tiền còn phải thu của đợt đối soát hãng vận chuyển.';
     case 'allocation-exists':
       return 'Cặp giao dịch ngân hàng và đợt đối soát này đã có liên kết với số tiền khác. Hãy hoàn tác trước khi phân bổ lại.';
+    case 'idempotency-conflict':
+      return 'Yêu cầu này không khớp với lần xác nhận trước. Hãy kiểm tra lại các khoản đã phân bổ.';
     case 'allocation-reversed':
       return 'Liên kết phân bổ này đã bị hoàn tác với lý do khác trước đó.';
     case 'import-not-staged':
@@ -159,8 +162,8 @@ export function buildBankAllocationInput(form: {
   }
   return {
     input: {
-      bank_line_id: bankLineId,
-      carrier_account_id: carrierAccountId,
+      bank_line_id: bankLineId.toLowerCase(),
+      carrier_account_id: carrierAccountId.toLowerCase(),
       batch_ref: batchRef,
       amount_vnd: amount,
     },
@@ -295,16 +298,30 @@ function decodeBatchTotals(raw: unknown): BankAllocationBatchTotals {
 
 export function decodeBankAllocationList(raw: unknown): BankAllocationList {
   if (!isObject(raw)) throw new Error('invalid');
-  if (!closed(raw, ['items', 'has_more', 'line', 'batch'])) throw new Error('invalid');
+  const pending = raw.pending_statement_import_id;
+  const keys = ['items', 'has_more', 'line', 'batch'];
+  if (Object.hasOwn(raw, 'pending_statement_import_id')) keys.push('pending_statement_import_id');
+  if (!closed(raw, keys)) throw new Error('invalid');
+  if (
+    Object.hasOwn(raw, 'pending_statement_import_id') &&
+    (!isUuidString(pending) || raw.line !== null)
+  ) {
+    throw new Error('invalid');
+  }
   if (!Array.isArray(raw.items) || raw.items.length > 200 || typeof raw.has_more !== 'boolean') {
     throw new Error('invalid');
   }
-  if ((raw.line === null) === (raw.batch === null)) throw new Error('invalid');
+  if ((raw.line === null) === (raw.batch === null)) {
+    if (!isUuidString(pending) || raw.line !== null || raw.items.length !== 0 || raw.has_more) {
+      throw new Error('invalid');
+    }
+  }
   return {
     items: raw.items.map(decodeLink),
     has_more: raw.has_more,
     line: raw.line === null ? null : decodeLineTotals(raw.line),
     batch: raw.batch === null ? null : decodeBatchTotals(raw.batch),
+    ...(isUuidString(pending) && { pending_statement_import_id: pending }),
   };
 }
 
@@ -450,6 +467,8 @@ function classifyError(status: number, body: unknown, fallbackCid: string): Bank
     if (code === 'BATCH_OVER_ALLOCATED')
       return new BankAllocationError('batch-over-allocated', cid);
     if (code === 'ALLOCATION_EXISTS') return new BankAllocationError('allocation-exists', cid);
+    if (code === 'IDEMPOTENCY_CONFLICT')
+      return new BankAllocationError('idempotency-conflict', cid);
     if (code === 'ALLOCATION_REVERSED') return new BankAllocationError('allocation-reversed', cid);
     if (code === 'IMPORT_NOT_STAGED') return new BankAllocationError('import-not-staged', cid);
     if (code === 'LINE_NOT_ELIGIBLE') return new BankAllocationError('line-not-eligible', cid);
@@ -522,6 +541,7 @@ export async function fetchBankAllocations(
 
 export async function createBankAllocation(
   input: BankLineAllocationInputView,
+  idempotencyKey: string,
   signal?: AbortSignal
 ): Promise<{ allocation: BankAllocation; replayed: boolean; correlationId: string }> {
   const token = storedSessionToken();
@@ -536,6 +556,7 @@ export async function createBankAllocation(
         Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json',
         'X-Correlation-Id': requestId,
+        'Idempotency-Key': idempotencyKey,
       },
       body: JSON.stringify(input),
       cache: 'no-store',

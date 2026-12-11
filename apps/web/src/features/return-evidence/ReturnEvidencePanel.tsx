@@ -258,17 +258,22 @@ export function ReturnEvidencePanel() {
         >
           <p>
             Đã lưu tệp <strong className="break-all">{state.done.fileName}</strong> (
-            <span className="tabular-nums">{sizeText(state.done.size)}</span>) vào hồ sơ{' '}
-            <code className="font-mono break-all">{state.done.returnRef}</code>
+            <span className="tabular-nums">{sizeText(state.done.size)}</span>) vào hồ sơ hàng hoàn
             {state.done.expiresAt ? `, lưu đến ${dateText(state.done.expiresAt)}` : ''}.
           </p>
-          <p className="break-all text-xs text-(--text-secondary)">
-            Mã kiểm tra SHA-256: <code className="font-mono">{state.done.checksum}</code>
-          </p>
-          <p className="text-xs text-(--text-secondary)">
-            Mã tệp: <code className="font-mono">{state.done.attachmentId}</code>
-          </p>
-          <CorrelationId value={state.done.correlationId} />
+          <details className="space-y-1 text-meta text-(--text-secondary)">
+            <summary className="cursor-pointer">Chi tiết kỹ thuật</summary>
+            <p className="break-all">
+              Mã hồ sơ: <code className="font-mono">{state.done.returnRef}</code>
+            </p>
+            <p className="break-all">
+              SHA-256: <code className="font-mono">{state.done.checksum}</code>
+            </p>
+            <p className="break-all">
+              Mã tệp: <code className="font-mono">{state.done.attachmentId}</code>
+            </p>
+            <CorrelationId value={state.done.correlationId} />
+          </details>
           <button type="button" className="btn-secondary" onClick={dismissDone}>
             Đã hiểu
           </button>

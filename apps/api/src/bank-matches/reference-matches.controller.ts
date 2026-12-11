@@ -1,3 +1,4 @@
+import { ThrottleBucket } from '../throttle/throttle.policy';
 import {
   Controller,
   Get,
@@ -88,6 +89,7 @@ export class ReferenceMatchesController {
 
   /** D13–D16: a Finance approver unlinks; 200 for a new unlink and for a same-reason replay. */
   @Post(':id/unlink')
+  @ThrottleBucket('finance-write')
   @RequirePermissions(...UNLINK_PERMISSIONS)
   async unlink(@Req() req: MatchRequest, @Res() res: Response, @Param('id') id: unknown) {
     const actor = shopActor(req);

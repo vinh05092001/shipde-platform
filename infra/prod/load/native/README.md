@@ -8,7 +8,7 @@ The coordinator uses this harness to test two built Ship Dễ APIs and two built
 | k6 fixture       | PR #1229 merged at `c61d3a13a75b4b3fc770e8a3fb9822fcd3289d51`, `GOAL-PRODUCTION-READINESS-3`                                 | Bounded requests to fixture responders with a fixture marker                                                                                   |
 | Actual-app proof | This runner, selected app SHA, API entrypoint SHA-256 and Next `BUILD_ID`                                                    | Real dependency readiness, replica distribution, API A failover and bounded loopback request measurements when the coordinator completes a run |
 
-The roadmap names `/healthz` and `/readyz`. This proof uses the implemented private `/health/ready` and verifies that the public edge route denies it. The report applies only to the native loopback run. Approved staging requires separate authorization and evidence for its deployed environment, ingress, TLS, CDN, traffic and operating capacity. Worker claims and recovery drills have separate acceptance criteria. [Merged k6 fixture](../README.md)
+The roadmap names `/healthz` and `/readyz`. This proof uses the implemented private `/health/ready` and verifies that the public edge route denies it. The API children use synthetic, loopback-only SMTP settings for the production configuration check; no relay starts and this workload does not test email or SMS. The report applies only to the native loopback run. Approved staging requires separate authorization and evidence for its deployed environment, ingress, TLS, CDN, traffic and operating capacity. Worker claims and recovery drills have separate acceptance criteria. [Merged k6 fixture](../README.md)
 
 ## Coordinator inputs
 

@@ -1,3 +1,4 @@
+import { ThrottleBucket } from '../throttle/throttle.policy';
 import {
   Body,
   Controller,
@@ -65,6 +66,7 @@ export class RawImportsController {
   }
 
   @Post()
+  @ThrottleBucket('bulk')
   async upload(
     @Body() body: unknown,
     @Query() query: Record<string, unknown>,
@@ -107,6 +109,7 @@ export class RawImportsController {
 
   /** A3 D15: replace file `id` with an uploaded corrected file; the body is read after 401/403. */
   @Post(':id/supersede')
+  @ThrottleBucket('bulk')
   async supersede(@Param('id') id: string, @Req() req: ShopRequest, @Res() res: Response) {
     const correlationId = req.correlationId || normalizeCorrelationId();
     const actor = actorOf(req);

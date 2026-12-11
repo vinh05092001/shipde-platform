@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { createApiTestModule } from '../../test-support/test-module';
+import { createApiTestModule, seedApiTestFixtures } from '../../test-support/test-module';
 import * as assert from 'node:assert';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -14,7 +14,7 @@ import { RoleEnum } from '@prisma/client';
 import { VERIFICATION_ADAPTER } from '../auth/auth.tokens';
 import { MockVerificationDeliveryAdapter } from '@shipde/testkit';
 import { signAccessToken, resolveAccessTokenSecret } from '../auth/token.util';
-import { seedDatabase, SEED_MERCHANT_ID, SEED_USERS } from '../../../../infra/docker/seed';
+import { SEED_MERCHANT_ID, SEED_USERS } from '../../../../infra/docker/seed';
 
 const TEST_USER_ID = SEED_USERS[1].id; // OPS_CSKH in the canonical seed
 const TEST_PASSWORD = 'TestPassword123!'; // Documented test-only seed credential (see auth.login supertest)
@@ -73,7 +73,7 @@ async function runMeSupertestSuite() {
   const prisma = app.get(PrismaService);
 
   // Ensure DB has seed
-  await seedDatabase(prisma);
+  await seedApiTestFixtures(prisma, databaseUrl);
 
   // Create helper to mint valid bearer token with active session
   const createSessionToken = async (

@@ -1,3 +1,4 @@
+import { ThrottleBucket } from '../throttle/throttle.policy';
 import {
   Body,
   Controller,
@@ -51,6 +52,7 @@ export class ShipmentCreateController {
   /** FEAT-SHP-03: many drafts in one request, one outcome per row (no all-or-nothing answer). */
   @UseGuards(ShopLifecycleGuard)
   @Post('bulk-create')
+  @ThrottleBucket('bulk')
   @RequirePermissions(SHIPMENT_DRAFT_PERMISSION)
   async bulkCreate(
     @Req() req: ShopRequest,
@@ -66,6 +68,7 @@ export class ShipmentCreateController {
   /** FEAT-SHP-03 A2: up to 100 drafts as a background job; 202 with the job (D9). */
   @UseGuards(ShopLifecycleGuard)
   @Post('bulk-create-jobs')
+  @ThrottleBucket('bulk')
   @RequirePermissions(SHIPMENT_DRAFT_PERMISSION)
   async startBulkJob(
     @Req() req: ShopRequest,

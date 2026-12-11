@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { Prisma } from '@prisma/client';
 import { CanonicalApiException } from '../auth/auth.service';
 import { moneyLevelsInput, parseCaseMoneyBody } from './case-money';
 import { FindingCasesController } from './finding-cases.controller';
@@ -17,7 +18,13 @@ const DAY = 24 * 3600 * 1000;
 const JSON_TYPE = 'application/json';
 
 type Row = Record<string, unknown>;
-type Options = { permissions?: string[]; wh?: string; status?: string; noCase?: boolean };
+type Options = {
+  permissions?: string[];
+  wh?: string;
+  status?: string;
+  noCase?: boolean;
+  missUpdate?: boolean;
+};
 
 /** One shop: an ACCOUNTANT granted WH_A only, one finding at `wh` and its open case. */
 function fixture(o: Options = {}) {
@@ -81,8 +88,20 @@ function fixture(o: Options = {}) {
     },
     findingCase: {
       findFirst: async () => (o.noCase ? null : { ...stored }),
-      update: async ({ where, data }: { where: { id: string }; data: Row }) => {
+      update: async ({
+        where,
+        data,
+      }: {
+        where: { id: string; merchant_id: string };
+        data: Row;
+      }) => {
         updates.push({ where, data });
+        if (o.missUpdate || where.id !== stored.id || where.merchant_id !== SHOP) {
+          throw new Prisma.PrismaClientKnownRequestError('record not found', {
+            code: 'P2025',
+            clientVersion: 'test',
+          });
+        }
         Object.assign(stored, data);
         return { ...stored };
       },
@@ -120,12 +139,28 @@ test('AC-CAS-02-01 each named level is recorded on its own; the others are uncha
   assert.equal(view.verified_vnd, 120000);
   assert.equal(view.accepted_vnd, 90000);
   assert.equal(view.received_vnd, null);
-  assert.deepEqual(f.updates, [{ where: { id: 'case-1' }, data: { verified_vnd: 120000n } }]);
+  assert.deepEqual(f.updates, [
+    { where: { id: 'case-1', merchant_id: SHOP }, data: { verified_vnd: 120000n } },
+  ]);
   assert.equal(f.locks.length, 1);
   assert.equal(f.audits.length, 1);
   assert.equal(f.audits[0].action, 'finding_case.money_recorded');
   assert.deepEqual(f.audits[0].old_value, { finding_id: FINDING, verified_vnd: null });
   assert.deepEqual(f.audits[0].new_value, { finding_id: FINDING, verified_vnd: 120000 });
+});
+
+test('a missed tenant-scoped money update returns CASE_NOT_OPENED without audit', async () => {
+  const missed = fixture({ missUpdate: true });
+  const absent = fixture({ noCase: true });
+  const data = { verified_vnd: 120000n };
+  const expected = await failure(absent.service.recordMoney(absent.actor, FINDING, data));
+  assert.deepEqual([expected.status, expected.code], [404, 'CASE_NOT_OPENED']);
+  assert.deepEqual(
+    await failure(missed.service.recordMoney(missed.actor, FINDING, data)),
+    expected
+  );
+  assert.deepEqual(missed.updates, [{ where: { id: 'case-1', merchant_id: SHOP }, data }]);
+  assert.deepEqual(missed.audits, []);
 });
 
 test('AC-CAS-02-02 an unchanged level writes nothing; only changed levels are audited', async () => {

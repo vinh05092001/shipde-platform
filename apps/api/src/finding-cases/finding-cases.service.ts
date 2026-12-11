@@ -169,11 +169,17 @@ export class FindingCasesService {
       if (!changed.length) return caseView(row, finding);
       const data: Prisma.FindingCaseUncheckedUpdateInput = {};
       for (const k of changed) data[k] = levels[k];
-      const updated = await tx.findingCase.update({
-        where: { id: row.id },
-        data,
-        select: CASE_SELECT,
-      });
+      const updated = await tx.findingCase
+        .update({
+          where: { id: row.id, merchant_id: merchantId },
+          data,
+          select: CASE_SELECT,
+        })
+        .catch((err: unknown) => {
+          if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2025')
+            throw new CanonicalApiException(404, 'CASE_NOT_OPENED', 'Phát hiện này chưa có hồ sơ');
+          throw err;
+        });
       // D7: ids, level names and integer amounts only; never client text or a correlation id.
       const amounts = (from: Record<MoneyLevel, bigint | null>) =>
         Object.fromEntries(changed.map((k) => [k, from[k] === null ? null : Number(from[k])]));

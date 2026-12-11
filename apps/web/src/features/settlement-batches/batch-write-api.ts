@@ -1,5 +1,5 @@
 import { sessionFetch as fetch } from '@/lib/session-transport';
-import type { SettlementBatch } from '@shipde/contracts';
+import type { SettlementBatch, SettlementBatchBankMatchInput } from '@shipde/contracts';
 import { correlationOf, isBatch } from './batch-api';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
@@ -16,7 +16,7 @@ export type BatchCommand =
       };
     }
   | { kind: 'transfer'; periodId: string; batchId: string; body: { reported_on: string } }
-  | { kind: 'bank'; periodId: string; batchId: string; body: { received_amount_vnd: number } };
+  | { kind: 'bank'; periodId: string; batchId: string; body: SettlementBatchBankMatchInput };
 
 export type FailReason =
   | 'invalid'
@@ -41,6 +41,8 @@ const FIELDS = [
   'carrier_reported_waybill_count',
   'reported_on',
   'received_amount_vnd',
+  'reason',
+  'expected_version',
 ];
 const CONFLICTS: Record<string, FailReason> = {
   BATCH_EXISTS: 'batch-exists',
@@ -75,7 +77,11 @@ function answers(command: BatchCommand, v: unknown): v is SettlementBatch {
     );
   if (v.id !== command.batchId) return false;
   if (command.kind === 'transfer') return v.carrier_reported_on === command.body.reported_on;
-  return v.bank_received_amount_vnd === command.body.received_amount_vnd;
+  return (
+    v.bank_observed_amount_vnd === command.body.received_amount_vnd &&
+    (v.bank_observation_version === command.body.expected_version ||
+      v.bank_observation_version === command.body.expected_version + 1)
+  );
 }
 
 /** D14: the error's code and a known field name only; the server's message is never kept. */

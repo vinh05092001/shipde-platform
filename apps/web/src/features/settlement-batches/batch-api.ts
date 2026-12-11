@@ -64,7 +64,7 @@ const PERIOD_KEYS = keys(
   'id carrier_account_id period_start period_end status closed_at closed_by created_by created_at'
 );
 const BATCH_KEYS = keys(
-  'id period_id carrier_account_id external_batch_ref carrier_reported_amount_vnd carrier_reported_waybill_count carrier_transfer_status carrier_reported_on bank_status bank_received_amount_vnd created_at updated_at'
+  'id period_id carrier_account_id external_batch_ref carrier_reported_amount_vnd carrier_reported_waybill_count carrier_transfer_status carrier_reported_on bank_status bank_received_amount_vnd bank_observed_amount_vnd bank_observation_version created_at updated_at'
 );
 const PERIOD_TOTAL_KEYS = keys(
   'batch_count carrier_reported_amount_vnd carrier_reported_waybill_count batches_without_waybill_count bank_received_amount_vnd batches_without_bank_data'
@@ -116,6 +116,8 @@ export function isBatch(v: unknown, periodId: string): v is SettlementBatch {
     oneOf(v.carrier_transfer_status, ['NOT_REPORTED', 'REPORTED']) &&
     (reported ? isDate(v.carrier_reported_on) : v.carrier_reported_on === null) &&
     (v.bank_received_amount_vnd === null || isInt(v.bank_received_amount_vnd, 0)) &&
+    (v.bank_observed_amount_vnd === null || isInt(v.bank_observed_amount_vnd, 0)) &&
+    isInt(v.bank_observation_version, 0, 2_147_483_647) &&
     v.bank_status ===
       bankStatusFor(v.carrier_reported_amount_vnd as number, v.bank_received_amount_vnd as never) &&
     isTime(v.created_at) &&

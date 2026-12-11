@@ -275,3 +275,18 @@ Architecture review of 09/12, finding 3 (P1), and the environment principles in 
 ### Follow-up: config specs after the fail-closed default (09/12)
 
 After the fail-closed default landed, two config specs merged alongside it (`apps/api/src/ghn/ghn-client.unit.spec.ts` and `apps/api/src/tracking-poll/tracking-throughput.unit.spec.ts`) still built their `validateConfig` fixture without `NODE_ENV`, so they validated as production and failed on missing production secrets. Both fixtures now set `NODE_ENV: 'test'`. Verification: each spec passes with `NODE_ENV` unset in the shell; a sweep of every api and worker spec calling `validateConfig` found no others.
+
+### 2026-12-10 · Redis outage throttle (go-live P1)
+
+When Redis is unavailable, unclassified and read routes retain their default and named quotas
+in a per-replica fixed-window LRU (maximum 10,000 keys). Redis is still tried first on every
+request. Counters are not shared or backfilled; an evicted key loses its local count.
+The private metrics listener reports `shipde_throttle_fallback_requests_total`, and each
+replica logs fallback at most once per 30 seconds without publishing request identities.
+
+Auth and exports still return 503. Classified bulk operations (bulk actions, import profiling, ingestion
+and promotion, shipment batches/jobs, label batches, attachment bulk delete, tracking
+reconciliation) and finance writes (billing/payment intake and matching, bank/carrier
+statements, allocations and matching decisions, settlement/thresholds, recovery cases
+and rate changes) now use the same fail-closed response. Neighboring GET routes are unchanged.
+The new labels do not add quotas when Redis is healthy.

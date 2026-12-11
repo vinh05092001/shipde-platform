@@ -104,11 +104,18 @@ export class PeriodTransitionsService {
         if (current.status !== rule.from)
           throw new CanonicalApiException(409, rule.conflict[0], rule.conflict[1], false);
         const closing = cmd.action === 'CLOSE';
+        const closedAt = closing ? await pinStatementVersions(tx, merchantId, cmd.periodId) : null;
+        if (!closing) {
+          await tx.$executeRaw`
+            UPDATE settlement_batches SET closed_statement_import_id = NULL
+            WHERE merchant_id = ${merchantId}::uuid AND period_id = ${cmd.periodId}::uuid
+              AND closed_statement_import_id IS NOT NULL`;
+        }
         const row: AuditPeriod = await tx.auditPeriod.update({
           where,
           data: {
             status: rule.to,
-            closed_at: closing ? new Date() : null,
+            closed_at: closedAt,
             closed_by: closing ? userId : null,
           },
         });
@@ -153,4 +160,29 @@ export class PeriodTransitionsService {
       { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted }
     );
   }
+}
+
+/** Called under the period lock. Pick all versions from one statement snapshot, not by import time. */
+async function pinStatementVersions(
+  tx: Prisma.TransactionClient,
+  merchantId: string,
+  periodId: string
+) {
+  const [row] = await tx.$queryRaw<{ closed_at: Date }[]>`
+    WITH pinned AS (
+      UPDATE settlement_batches b
+      SET closed_statement_import_id = (
+        SELECT i.id FROM carrier_statement_imports i
+        WHERE i.merchant_id = b.merchant_id AND i.carrier_account_id = b.carrier_account_id
+          AND i.status = 'STAGED'
+          AND EXISTS (
+            SELECT 1 FROM carrier_statement_import_lines l
+            WHERE l.import_id = i.id AND l.merchant_id = i.merchant_id
+              AND l.batch_ref = b.external_batch_ref AND l.status <> 'ERROR')
+        ORDER BY i.revision DESC
+        LIMIT 1)
+      WHERE b.merchant_id = ${merchantId}::uuid AND b.period_id = ${periodId}::uuid
+    )
+    SELECT statement_timestamp() AS closed_at`;
+  return row.closed_at;
 }

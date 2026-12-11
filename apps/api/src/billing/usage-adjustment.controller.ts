@@ -1,3 +1,4 @@
+import { ThrottleBucket } from '../throttle/throttle.policy';
 import { Controller, Inject, Param, Post, Req, Res, UseFilters, UseGuards } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { normalizeCorrelationId } from '@shipde/config';
@@ -26,6 +27,7 @@ export class UsageAdjustmentController {
 
   /** D14: 201 for a new adjustment, 200 when the same key and request replay the stored one. */
   @Post('adjustments')
+  @ThrottleBucket('finance-write')
   async adjust(
     @Param('merchantId') merchantId: string,
     @Req() req: AdjustRequest,

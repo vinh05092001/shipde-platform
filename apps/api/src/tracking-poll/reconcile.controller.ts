@@ -1,3 +1,4 @@
+import { ThrottleBucket } from '../throttle/throttle.policy';
 import {
   Controller,
   HttpCode,
@@ -31,6 +32,7 @@ export class TrackingReconcileController {
 
   // SessionGuard proves the session; the service re-reads it and the PLATFORM_ADMIN role.
   @Post(':merchantId/tracking-reconciliation')
+  @ThrottleBucket('bulk')
   @HttpCode(200)
   async reconcile(
     @Req() req: OperatorRequest,
