@@ -3,6 +3,8 @@
 import type { SettlementPeriod } from '@shipde/contracts';
 import React, { useEffect, useRef, useState } from 'react';
 import { CorrelationId, LoadingPanel } from '@/components/notifications/StatePanels';
+import { Button } from '@/components/ui/button';
+import { OpenPeriodDialog } from './OpenPeriodDialog';
 import { StatCard } from '@/components/ui/StatCard';
 import { formatDate, STATUS_LABEL } from './labels';
 import { ListFailure, PeriodTable } from './PeriodTable';
@@ -19,12 +21,15 @@ type Result = { query: Query; periods: SettlementPeriod[] | null; failure: Perio
 export function SettlementPeriodsScreen({
   token,
   onSession,
+  canOpen = false,
 }: {
   token: string;
   onSession: () => void;
+  canOpen?: boolean;
 }) {
   const [query, setQuery] = useState<Query>({ page: 1 });
   const [result, setResult] = useState<Result | null>(null);
+  const [opening, setOpening] = useState(false);
   const [active, setActive] = useState<SettlementPeriod | null>(null);
   const [notice, setNotice] = useState<{ text: string; correlationId: string | null } | null>(null);
   const session = useRef(onSession);
@@ -71,6 +76,19 @@ export function SettlementPeriodsScreen({
 
   return (
     <div className="space-y-4">
+      {canOpen && (
+        <div className="flex justify-end">
+          <Button
+            type="button"
+            onClick={() => {
+              setNotice(null);
+              setOpening(true);
+            }}
+          >
+            Mở kỳ đối soát
+          </Button>
+        </div>
+      )}
       {notice && (
         <div
           role="status"
@@ -130,6 +148,19 @@ export function SettlementPeriodsScreen({
             </nav>
           )}
         </>
+      )}
+      {canOpen && opening && (
+        <OpenPeriodDialog
+          token={token}
+          onSession={onSession}
+          onClose={() => setOpening(false)}
+          onRefresh={() => reload(1)}
+          onDone={(correlationId) => {
+            setOpening(false);
+            setNotice({ text: 'Đã mở kỳ đối soát.', correlationId });
+            reload(1);
+          }}
+        />
       )}
       {active && (
         <TransitionDialog

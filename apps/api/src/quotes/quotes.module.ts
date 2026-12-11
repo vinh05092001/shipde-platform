@@ -4,6 +4,7 @@ import { CarrierAddressMappingModule } from '../carrier-address-mapping/carrier-
 import { CapabilityRegistry } from '../carrier-capabilities/capability-registry';
 import { CarrierCapabilitiesModule } from '../carrier-capabilities/carrier-capabilities.module';
 import { APP_CONFIG } from '../config.token';
+import { GhtkClient } from '../ghtk/ghtk-client';
 import { GhnClient } from '../ghn/ghn-client';
 import { GhnModule } from '../ghn/ghn.module';
 import { JtClient } from '../jt/jt-client';
@@ -42,23 +43,28 @@ import { DEFAULT_LIMITS } from './quote-fanout';
     RoutingPolicyService,
     {
       provide: CARRIER_QUOTE_CLIENT,
-      inject: [APP_CONFIG, GhnClient, JtClient, PrismaService, CapabilityRegistry],
+      inject: [APP_CONFIG, GhnClient, GhtkClient, JtClient, PrismaService, CapabilityRegistry],
       useFactory: (
         config: AppConfig,
         client: GhnClient | null,
+        ghtk: GhtkClient | null,
         jt: JtClient | null,
         db: PrismaService,
         registry: CapabilityRegistry
       ) =>
-        dispatchCarrierQuotes(config.CARRIER_MODE, client, jt, async (account) => {
-          const decision = await db.$transaction((tx) =>
-            registry.check(tx, {
-              merchant_id: account.merchant_id,
-              account_id: account.id,
-              capability: 'QUOTE',
-            })
-          );
-          return decision.allowed;
+        dispatchCarrierQuotes(config.CARRIER_MODE, client, {
+          ghtk,
+          jt,
+          canQuoteJt: async (account) => {
+            const decision = await db.$transaction((tx) =>
+              registry.check(tx, {
+                merchant_id: account.merchant_id,
+                account_id: account.id,
+                capability: 'QUOTE',
+              })
+            );
+            return decision.allowed;
+          },
         }),
     },
     { provide: FANOUT_LIMITS, useValue: DEFAULT_LIMITS },

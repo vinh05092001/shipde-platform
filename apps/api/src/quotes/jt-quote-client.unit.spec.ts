@@ -65,7 +65,10 @@ function fixture(reply: () => Response, allowed = true) {
       return reply();
     }
   );
-  const client = dispatchCarrierQuotes('live', null, transport, async () => allowed);
+  const client = dispatchCarrierQuotes('live', null, {
+    jt: transport,
+    canQuoteJt: async () => allowed,
+  });
   const quote = async (input = request, ids = address) => {
     const [result] = await fanOutQuotes(
       client,

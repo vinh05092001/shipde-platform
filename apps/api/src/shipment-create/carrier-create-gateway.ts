@@ -38,7 +38,7 @@ export interface CarrierCreateRequest {
     contact_phone: string;
     address_line: string;
     ward: string | null;
-    district: string;
+    district: string | null;
     city: string;
   }> | null;
   recipient?: Readonly<{

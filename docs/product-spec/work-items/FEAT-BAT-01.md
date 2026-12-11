@@ -237,3 +237,12 @@ Periods cannot be closed, edited or deleted yet (FEAT-BAT-03), and nothing attac
 ### Follow-up — SCR-BATCH-01 visual alignment
 - Move the batch and member-waybill views to the shared header, period filter, cards and responsive tables; leave the batch commands and reads unchanged.
 - Present the two batch statuses independently, keep lookup references collapsed, and verify keyboard, 390 px layout, and no exposure of carrier account IDs.
+
+## Open a period from the web console (2026-12-11)
+
+Holders of `reconciliation:run_review_audit` can open a period using the scoped account options list.
+Defaults use the Vietnam business month; this form caps the inclusive range at 365 dates.
+Only a matching 201 refreshes the list as a confirmed create. The promotion dialog links to this
+screen when there is no open period. The browser holds an Idempotency-Key for identical uncertain
+retries, but create does not store replay receipts: the account lock and overlap check prevent
+duplicate periods. A 409 remains an overlap, not proof that the previous request committed.

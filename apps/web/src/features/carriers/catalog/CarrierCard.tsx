@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { CARRIER_LAUNCH_STATUS, comingSoonNote, isComingSoon } from '../carrier-launch';
 import { Truck, ShieldCheck, AlertTriangle, ExternalLink } from 'lucide-react';
 import { CarrierResponse, CarrierEvidenceLevel } from './types';
 import { EVIDENCE_LEVEL_LABELS, CARRIER_MONOGRAM_COLORS } from './types';
@@ -28,6 +29,7 @@ export const CarrierCard: React.FC<CarrierCardProps> = ({
   showServicesButton = true,
   className = '',
 }) => {
+  const comingSoon = isComingSoon(carrier.code);
   const isConfirmationRequired = carrier.evidence_level === 'CONFIRMATION_REQUIRED';
   const monogramColor =
     CARRIER_MONOGRAM_COLORS[carrier.code as keyof typeof CARRIER_MONOGRAM_COLORS] || 'bg-slate-600';
@@ -79,7 +81,10 @@ export const CarrierCard: React.FC<CarrierCardProps> = ({
               <span
                 className={`w-1.5 h-1.5 rounded-full ${carrier.is_active ? 'bg-emerald-500' : 'bg-slate-400'}`}
               />
-              <span>{carrier.is_active ? 'Đang hoạt động' : 'Tạm ngưng'}</span>
+              <span>
+                {comingSoon && 'Danh mục hãng: '}
+                {carrier.is_active ? 'Đang hoạt động' : 'Tạm ngưng'}
+              </span>
             </span>
 
             <span
@@ -124,6 +129,12 @@ export const CarrierCard: React.FC<CarrierCardProps> = ({
           )}
         </div>
       </div>
+
+      {comingSoon && (
+        <p data-testid="carrier-launch-status" className="mt-3 text-xs text-(--text-secondary)">
+          <strong>Tích hợp ShipDe: {CARRIER_LAUNCH_STATUS}.</strong> {comingSoonNote(carrier.code)}
+        </p>
+      )}
 
       {onClick && (
         <div className="absolute top-4 right-4 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">

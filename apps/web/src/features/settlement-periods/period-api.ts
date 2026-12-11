@@ -1,5 +1,5 @@
 import { sessionFetch as fetch } from '@/lib/session-transport';
-import type { AuditPeriodReopenInput, SettlementPeriod } from '@shipde/contracts';
+import type { AuditPeriodInput, AuditPeriodReopenInput, SettlementPeriod } from '@shipde/contracts';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 export const PAGE_SIZE = 50;
@@ -23,6 +23,7 @@ export type FailureKind =
   | 'invalid'
   | 'already-closed'
   | 'already-open'
+  | 'overlap'
   | 'unavailable';
 
 /** D16: a failure is a kind and a lookup code; server text is never kept. */
@@ -84,6 +85,7 @@ export function failureOf(status: number, body: unknown): FailureKind {
     const code = isObject(body) && isObject(body.error) ? body.error.code : null;
     if (code === 'PERIOD_CLOSED') return 'already-closed';
     if (code === 'PERIOD_NOT_CLOSED') return 'already-open';
+    if (code === 'PERIOD_OVERLAP') return 'overlap';
     return 'unavailable';
   }
   const byStatus: Record<number, FailureKind> = {
@@ -96,7 +98,13 @@ export function failureOf(status: number, body: unknown): FailureKind {
   return byStatus[status] ?? 'unavailable';
 }
 
-async function call(token: string, path: string, init: RequestInit, signal: AbortSignal) {
+async function call(
+  token: string,
+  path: string,
+  init: RequestInit,
+  signal: AbortSignal,
+  expectedStatus = 200
+) {
   let res: Response;
   try {
     res = await fetch(`${API_BASE}/api/v1${path}`, {
@@ -112,7 +120,8 @@ async function call(token: string, path: string, init: RequestInit, signal: Abor
   const body: unknown = await res.json().catch(() => null);
   if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
   const correlationId = correlationOf(res, body);
-  if (res.status !== 200) throw new PeriodError(failureOf(res.status, body), correlationId);
+  if (res.status !== expectedStatus)
+    throw new PeriodError(failureOf(res.status, body), correlationId);
   return { body, correlationId };
 }
 
@@ -200,4 +209,43 @@ export function noteProblem(note: string): string | null {
   if (CONTROL.test(nfc)) return 'Ghi chú: không được chứa ký tự điều khiển hoặc xuống dòng.';
   if ([...nfc].length > 500) return 'Ghi chú: tối đa 500 ký tự.';
   return null;
+}
+
+/** Only the 201 for these exact dates and account proves that this create succeeded. */
+export async function createPeriod(
+  token: string,
+  input: AuditPeriodInput,
+  key: string,
+  signal: AbortSignal
+) {
+  const { body, correlationId } = await call(
+    token,
+    '/audit-periods',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
+      body: JSON.stringify(input),
+    },
+    signal,
+    201
+  );
+  const period =
+    isObject(body) &&
+    exactly(body, ['data', 'meta']) &&
+    isObject(body.meta) &&
+    exactly(body.meta, ['correlation_id']) &&
+    typeof body.meta.correlation_id === 'string' &&
+    SAFE_ID.test(body.meta.correlation_id)
+      ? body.data
+      : null;
+  if (
+    !isPeriod(period) ||
+    period.status !== 'OPEN' ||
+    period.carrier_account_id.toLowerCase() !== input.carrier_account_id.toLowerCase() ||
+    period.period_start !== input.period_start ||
+    period.period_end !== input.period_end
+  ) {
+    throw new PeriodError('unavailable', correlationId);
+  }
+  return { period, correlationId };
 }

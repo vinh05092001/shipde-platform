@@ -7,6 +7,8 @@ import {
   decodeBankAllocationList,
 } from '../features/bank-allocations/bank-allocations-api';
 
+import { businessLabel, defaultAllocationAmount } from '../features/bank-allocations/picker-data';
+
 const LINE_ID = '11111111-1111-4111-8111-111111111111';
 const ACCOUNT_ID = '22222222-2222-4222-8222-222222222222';
 const IMPORT_ID = '33333333-3333-4333-8333-333333333333';
@@ -111,4 +113,16 @@ describe('bank-allocations-api', () => {
       decodeBankAllocationList({ ...pending, pending_statement_import_id: 'bad-id' })
     );
   });
+});
+
+it('only prefills a positive whole-VND amount within both available balances', () => {
+  assert.equal(defaultAllocationAmount(600000, 750000), '600000');
+  assert.equal(defaultAllocationAmount(700000, 400000), '400000');
+  assert.equal(
+    defaultAllocationAmount(Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER),
+    String(Number.MAX_SAFE_INTEGER)
+  );
+  for (const unavailable of [null, 0, -10000, 1.5, NaN])
+    assert.equal(defaultAllocationAmount(100, unavailable), '');
+  assert.equal(businessLabel(`Đợt ${LINE_ID}`), 'Đợt Mã kỹ thuật');
 });
