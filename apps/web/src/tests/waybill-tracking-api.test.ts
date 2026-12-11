@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { decodeTracking } from '../features/tracking/tracking-api';
 import {
   buildWaybillLookupQuery,
   decodeTrackingEventPageResponse,
@@ -79,6 +80,22 @@ describe('decodeWaybillTrackingResponse', () => {
     assert.ok(decoded !== null);
     assert.equal(decoded.tracking.shipment_id, SHIPMENT_ID);
     assert.equal(decoded.tracking.events_truncated, true);
+  });
+
+  it('accepts the precise failed-delivery view but rejects it as a recorded shipment state', () => {
+    const query = { waybill: 'GHN-2026-001', carrier: 'GHN' } as const;
+    const data = { ...TRACKING_PAYLOAD.data, current_status: 'DELIVERY_FAILED' };
+    assert.equal(decodeTracking(data, SHIPMENT_ID)?.current_status, 'DELIVERY_FAILED');
+    assert.equal(
+      decodeWaybillTrackingResponse({ ...TRACKING_PAYLOAD, data }, query)?.tracking.current_status,
+      'DELIVERY_FAILED'
+    );
+    const invalid = { ...data, recorded_status: 'DELIVERY_FAILED' };
+    assert.equal(decodeTracking(invalid, SHIPMENT_ID), null);
+    assert.equal(
+      decodeWaybillTrackingResponse({ ...TRACKING_PAYLOAD, data: invalid }, query),
+      null
+    );
   });
 
   it('rejects mismatched waybill, mismatched carrier filter, or inconsistent truncation flag', () => {

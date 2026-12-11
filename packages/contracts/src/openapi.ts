@@ -13180,7 +13180,8 @@ export interface components {
       order_id: string;
       carrier_code: components['schemas']['CarrierCode'];
       tracking_code: string;
-      current_status: components['schemas']['ShipmentStatus'];
+      /** @description Latest event status, with mapped delivery failures reported precisely. */
+      current_status: components['schemas']['ShipmentStatus'] | 'DELIVERY_FAILED';
       /** @enum {string} */
       current_status_source: 'EVENT' | 'SHIPMENT_RECORD';
       /**
@@ -23657,10 +23658,7 @@ export interface operations {
         period: string;
         page?: number;
         page_size?: number;
-        /**
-         * @description Opt into source discriminator and original import-line pointer.
-         * @enum {string}
-         */
+        /** @description Opt into source discriminator and original import-line pointer. */
         evidence_source?: '1';
       };
       header?: never;

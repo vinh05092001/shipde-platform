@@ -34,6 +34,7 @@ export type UnmappedReason = 'NO_EFFECTIVE_VERSION' | 'RAW_STATUS_NOT_MAPPED';
 export type StoredScan = CheckedEvent & { normalized_status: ShipmentStatusEnum };
 export type MappedScans = {
   events: StoredScan[];
+  failedAttempts: CheckedEvent[];
   /** Scans no version maps; they are not stored (D4, D20). */
   unmappedScans: number;
   /** Distinct unmapped raw statuses with the reason of their newest-occurring scan (D20). */
@@ -86,7 +87,12 @@ export function mapScans(
   versions: readonly StatusMappingVersion[],
   scans: readonly CheckedEvent[]
 ): MappedScans {
-  const out: MappedScans = { events: [], unmappedScans: 0, unmapped: new Map() };
+  const out: MappedScans = {
+    events: [],
+    failedAttempts: [],
+    unmappedScans: 0,
+    unmapped: new Map(),
+  };
   const newestUnmapped = new Map<string, number>();
   for (const scan of scans) {
     const result = mapTrackingStatus(versions, {
@@ -94,6 +100,7 @@ export function mapScans(
       rawStatus: scan.raw_status,
       at: scan.occurred_at,
     });
+    if (result.canonical_status === 'DELIVERY_FAILED') out.failedAttempts.push(scan);
     if (result.canonical_status !== null) {
       out.events.push({ ...scan, normalized_status: STORED_STATUS[result.canonical_status] });
       continue;
@@ -115,4 +122,20 @@ export async function mapPolledScans(
   scans: readonly CheckedEvent[]
 ): Promise<MappedScans> {
   return mapScans(carrier, await loadVersions(tx, carrier, scans), scans);
+}
+
+/** Resolve using the same exact carrier, raw key and event-time version as intake. */
+export async function isFailedDelivery(
+  tx: Prisma.TransactionClient,
+  carrier: CarrierCodeEnum,
+  event: StoredScan | null | undefined
+): Promise<boolean> {
+  if (event?.normalized_status !== STORED_STATUS.DELIVERY_FAILED) return false;
+  return (
+    mapTrackingStatus(await loadVersions(tx, carrier, [event]), {
+      carrierCode: carrier,
+      rawStatus: event.raw_status,
+      at: event.occurred_at,
+    }).canonical_status === 'DELIVERY_FAILED'
+  );
 }

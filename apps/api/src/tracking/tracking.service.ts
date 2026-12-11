@@ -11,6 +11,7 @@ import { eventsPage } from './tracking-events';
 import { eventPage, normalizeWaybill, trackingCarrier } from './tracking-lookup';
 import { EVENT_ORDER, MAX_EVENTS, eventView, trackingView } from './tracking-view';
 import { auditCorrelationId } from '../audit/audit-correlation';
+import { isFailedDelivery } from '../tracking-poll/version-mapping';
 
 /** RBAC matrix "Track/view exceptions"; no new permission. */
 export const TRACK_PERMISSION = 'shipment:track_exceptions';
@@ -141,8 +142,16 @@ export class TrackingService {
       _max: { received_at: true },
     });
     const [{ now }] = await tx.$queryRaw<{ now: Date }[]>`SELECT now() AS now`;
+    const failedDelivery = await isFailedDelivery(tx, shipment.carrier_code, events[0]);
     return {
-      view: trackingView(shipment, events, stats._count._all, stats._max.received_at, now),
+      view: trackingView(
+        shipment,
+        events,
+        stats._count._all,
+        stats._max.received_at,
+        now,
+        failedDelivery
+      ),
       evaluated_at: now.toISOString(),
     };
   }

@@ -280,3 +280,53 @@ test('AC-TRK-04-05 no session, no permission, a body or a revoked session are re
   denied(res, 401, 'SESSION_INVALID');
   assert.equal(res.body.error.next_action, 'LOGIN');
 });
+
+test('tracking exposes the precise latest failure and keeps the recorded projection separate', async () => {
+  await shipment(shop, 'failedDelivery', null);
+  const shipment_id = shipments.failedDelivery;
+  await db.shipment.update({ where: { id: shipment_id }, data: { current_status: 'IN_TRANSIT' } });
+  const { applyCarrierScans } = await import('../tracking-poll/apply-scans');
+  const target = { id: shipment_id, merchant_id: shop, carrier_code: 'GHN' as const };
+  await db.$transaction((tx) =>
+    applyCarrierScans(
+      tx,
+      target,
+      [{ raw_status: 'delivery_fail', occurred_at: new Date(Date.now() - 60000) }],
+      'POLLING'
+    )
+  );
+  const response = await read(owner, shipment_id).expect(200);
+  assert.equal(data(response).current_status, 'DELIVERY_FAILED');
+  assert.equal(data(response).recorded_status, 'IN_TRANSIT');
+  assert.equal(data(response).current_status_source, 'EVENT');
+  const queue = await request(app.getHttpServer())
+    .get('/api/v1/exceptions')
+    .set('Authorization', `Bearer ${owner}`)
+    .expect(200);
+  assert.ok(
+    queue.body.data.some(
+      (item: { shipment_id: string; exception_type: string }) =>
+        item.shipment_id === shipment_id && item.exception_type === 'DELIVERY_FAIL'
+    )
+  );
+  const foreignQueue = await request(app.getHttpServer())
+    .get('/api/v1/exceptions')
+    .set('Authorization', `Bearer ${otherOwner}`)
+    .expect(200);
+  assert.equal(
+    foreignQueue.body.data.some(
+      (item: { shipment_id: string }) => item.shipment_id === shipment_id
+    ),
+    false
+  );
+
+  await db.$transaction((tx) =>
+    applyCarrierScans(
+      tx,
+      target,
+      [{ raw_status: 'delivering', occurred_at: new Date(Date.now() - 1000) }],
+      'POLLING'
+    )
+  );
+  assert.equal(data(await read(owner, shipment_id).expect(200)).current_status, 'OUT_FOR_DELIVERY');
+});

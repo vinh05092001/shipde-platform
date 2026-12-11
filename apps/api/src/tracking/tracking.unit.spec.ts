@@ -130,6 +130,7 @@ function fixture(wh: string, permissions = ['shipment:track_exceptions']) {
           ? { ...shipmentRow, branch_id: null, warehouse_id: wh }
           : null,
     },
+    trackingStatusMappingVersion: { findMany: async () => [] },
     shipmentEvent: {
       findMany: async () => [
         event('e1', 'IN_TRANSIT', '2026-12-02T09:00:00Z', '2026-12-02T09:00:01Z'),
@@ -281,4 +282,12 @@ test('D7 a zero Content-Length in any decimal spelling is no body; others are re
     assert.equal(passes({ 'content-length': length }), false, length);
   assert.equal(passes({ 'transfer-encoding': 'chunked' }), false);
   assert.equal(passes({ 'content-length': '00', 'transfer-encoding': 'chunked' }), false);
+});
+
+test('the tracking view presents a mapped failure separately from the coarser shipment status', () => {
+  const failed = event('failure', 'IN_TRANSIT', '2026-12-02T08:00:00Z', '2026-12-02T08:01:00Z');
+  const view = trackingView(shipmentRow, [failed], 1, failed.received_at, NOW, true);
+  assert.equal(view.current_status, 'DELIVERY_FAILED');
+  assert.equal(currentState('IN_TRANSIT', failed).status, 'IN_TRANSIT');
+  assert.equal(freshnessState('DELIVERY_FAILED', failed.received_at, NOW), 'FRESH');
 });

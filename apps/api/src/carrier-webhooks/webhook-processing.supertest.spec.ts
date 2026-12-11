@@ -158,6 +158,40 @@ test('signed callbacks share the polling ledger, survive competing claims and ex
     [['POLLING', 'IN_TRANSIT']]
   );
 
+  const staleAt = new Date(when.getTime() - 500);
+  const staleFailure = (await send('delivery_fail', randomUUID(), own.id, staleAt).expect(202)).body
+    .data.event_id;
+  await worker.run();
+  assert.equal((await row(staleFailure)).status, 'PROCESSED');
+  assert.equal(await db.exceptionCase.count({ where: { shipment_id: shipment.id } }), 0);
+
+  const failedAt = new Date(when.getTime() + 500);
+  const failure = (await send('delivery_fail', randomUUID(), own.id, failedAt).expect(202)).body
+    .data.event_id;
+  await send('delivery_fail', randomUUID(), own.id, failedAt).expect(202);
+  await Promise.all([worker.run(), replica.run()]);
+  assert.equal((await row(failure)).status, 'PROCESSED');
+  assert.equal((await current()).current_status, 'IN_TRANSIT'); // The booking projection is coarse.
+  const cases = await db.exceptionCase.findMany({ where: { shipment_id: shipment.id } });
+  assert.equal(cases.length, 1);
+  assert.equal(cases[0].exception_type, 'DELIVERY_FAIL');
+  assert.equal(cases[0].merchant_id, shop);
+  assert.equal(cases[0].status, 'OPEN');
+  assert.equal(cases[0].carrier_raw_reason, 'delivery_fail');
+  assert.deepEqual(cases[0].deadline_at, new Date(failedAt.getTime() + 12 * 3600000));
+  assert.equal(
+    await db.auditLog.count({
+      where: { merchant_id: shop, entity_id: cases[0].id, action: 'EXCEPTION_CASE_OPENED' },
+    }),
+    1
+  );
+  assert.equal(
+    (await events()).filter(
+      (e) => e.raw_status === 'delivery_fail' && e.occurred_at.getTime() === failedAt.getTime()
+    ).length,
+    1
+  );
+
   const delivered = new Date(when.getTime() + 1000);
   await send('delivered', randomUUID(), own.id, delivered).expect(202);
   await send('delivered', randomUUID(), own.id, delivered).expect(202);
@@ -173,7 +207,9 @@ test('signed callbacks share the polling ledger, survive competing claims and ex
     (await events()).map((e) => [e.source, e.raw_status]),
     [
       ['WEBHOOK', 'picked'],
+      ['WEBHOOK', 'delivery_fail'],
       ['POLLING', 'transporting'],
+      ['WEBHOOK', 'delivery_fail'],
       ['WEBHOOK', 'delivered'],
     ]
   );
@@ -199,7 +235,7 @@ test('signed callbacks share the polling ledger, survive competing claims and ex
   const rolledBack = await row(returnedId);
   assert.equal(rolledBack.last_error, 'PROCESSING_ERROR');
   assert.equal(rolledBack.status, 'FAILED');
-  assert.equal((await events()).length, 3);
+  assert.equal((await events()).length, 5);
   assert.equal((await current()).current_status, 'DELIVERED');
   await db.shipment.update({ where: { id: shipment.id }, data: { version: latest.version } });
   await db.carrierWebhookEvent.update({
@@ -209,7 +245,7 @@ test('signed callbacks share the polling ledger, survive competing claims and ex
   await worker.run();
   assert.equal((await row(returnedId)).status, 'PROCESSED');
   assert.equal((await row(returnedId)).attempts, 2);
-  assert.equal((await events()).length, 4);
+  assert.equal((await events()).length, 6);
   assert.equal((await current()).current_status, 'RETURNED');
 
   await db.carrierWebhookEvent.update({

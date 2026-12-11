@@ -56,9 +56,13 @@ export function currentState(recorded: ShipmentStatusEnum, latest: TrackingEvent
  * D4: NO_EVENTS before the first event, FINAL once the current status is final, STALE when the
  * last event was received more than STALE_AFTER_HOURS before `now`, else FRESH.
  */
-export function freshnessState(status: ShipmentStatusEnum, lastReceived: Date | null, now: Date) {
+export function freshnessState(
+  status: ShipmentStatusEnum | 'DELIVERY_FAILED',
+  lastReceived: Date | null,
+  now: Date
+) {
   if (!lastReceived) return 'NO_EVENTS' as const;
-  if (FINAL.has(status)) return 'FINAL' as const;
+  if (status !== 'DELIVERY_FAILED' && FINAL.has(status)) return 'FINAL' as const;
   const age = now.getTime() - lastReceived.getTime();
   return age > STALE_AFTER_HOURS * 3600 * 1000 ? ('STALE' as const) : ('FRESH' as const);
 }
@@ -84,20 +88,23 @@ export function trackingView(
   events: TrackingEventRow[],
   total: number,
   lastReceived: Date | null,
-  now: Date
+  now: Date,
+  failedDelivery = false
 ) {
   const current = currentState(shipment.current_status, events[0]);
+  const status: ShipmentStatusEnum | 'DELIVERY_FAILED' =
+    failedDelivery && current.source === 'EVENT' ? 'DELIVERY_FAILED' : current.status;
   return {
     shipment_id: shipment.id,
     order_id: shipment.order_id,
     carrier_code: shipment.carrier_code,
     tracking_code: shipment.tracking_code,
-    current_status: current.status,
+    current_status: status,
     current_status_source: current.source,
     current_status_at: current.at,
     recorded_status: shipment.current_status,
     freshness: {
-      state: freshnessState(current.status, lastReceived, now),
+      state: freshnessState(status, lastReceived, now),
       last_received_at: lastReceived ? lastReceived.toISOString() : null,
       stale_after_hours: STALE_AFTER_HOURS,
     },

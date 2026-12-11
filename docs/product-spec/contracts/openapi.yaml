@@ -27770,7 +27770,11 @@ components:
           $ref: '#/components/schemas/CarrierCode'
         tracking_code: { type: string }
         current_status:
-          $ref: '#/components/schemas/ShipmentStatus'
+          description: Latest event status, with mapped delivery failures reported precisely.
+          oneOf:
+            - $ref: '#/components/schemas/ShipmentStatus'
+            - type: string
+              enum: [DELIVERY_FAILED]
         current_status_source:
           type: string
           enum: [EVENT, SHIPMENT_RECORD]
