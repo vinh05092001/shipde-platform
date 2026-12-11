@@ -208,3 +208,4 @@ D16 specifies 1–100 shipment UUIDs in the editable field on `/pickups/new`. AC
 - UI follow-up: /pickups and /pickups/new use the shared page header, white sections and status pills; the list retains URL-backed filters and stacks rows on narrow screens.
 - Pickup creation still posts the same selected IDs, date and shift. The editable selection and lookup references are behind disclosures; refusal feedback identifies a shipment by its position.
 - No API, eligibility, permission, pagination or retry change. /pickups/[id]/handover is unchanged and remains owned by FEAT-PUP-02.
+- 2026-12-11: The pickup form excludes elapsed Vietnam shifts using the D3 closing times, defaults to the first open shift (tomorrow when today is full), and gives both selects explicit labels. Exact retries still use the original request.
