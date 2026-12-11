@@ -7,6 +7,7 @@ import { CarrierAddressMappingModule } from '../carrier-address-mapping/carrier-
 import { PrismaModule } from '../prisma/prisma.module';
 import { RbacModule } from '../rbac/rbac.module';
 import { SessionModule } from '../session/session.module';
+import { ViettelPostClient } from '../viettel-post/viettel-client';
 import { CARRIER_QUOTE_CLIENT } from './carrier-quote-client';
 import { dispatchCarrierQuotes } from './dispatch-carrier-quotes';
 import { LiveQuotesController } from './live-quotes.controller';
@@ -31,9 +32,9 @@ import { DEFAULT_LIMITS } from './quote-fanout';
     RoutingPolicyService,
     {
       provide: CARRIER_QUOTE_CLIENT,
-      inject: [APP_CONFIG, GhnClient],
-      useFactory: (config: AppConfig, client: GhnClient | null) =>
-        dispatchCarrierQuotes(config.CARRIER_MODE, client),
+      inject: [APP_CONFIG, GhnClient, ViettelPostClient],
+      useFactory: (config: AppConfig, ghn: GhnClient | null, vtp: ViettelPostClient | null) =>
+        dispatchCarrierQuotes(config.CARRIER_MODE, ghn, vtp),
     },
     { provide: FANOUT_LIMITS, useValue: DEFAULT_LIMITS },
   ],

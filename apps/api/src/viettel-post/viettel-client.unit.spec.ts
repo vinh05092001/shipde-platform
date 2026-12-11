@@ -98,8 +98,11 @@ test('create binds the selected inventory, route, offered service and stable ord
       assert.ok(init.signal);
     }
     const body = f.calls[2].body;
+    assert.equal(Object.hasOwn(body!, 'TYPE'), false);
+    const quoteBody = { ...f.calls[1].body };
+    delete quoteBody.TYPE;
     assert.deepEqual(body, {
-      ...f.calls[1].body,
+      ...quoteBody,
       GROUPADDRESS_ID: 21,
       ORDER_NUMBER: order.client_reference,
       ORDER_SERVICE: 'VCN',
@@ -128,20 +131,45 @@ test('create binds the selected inventory, route, offered service and stable ord
       PRODUCT_PRICE: 30000,
       PRODUCT_TYPE: 'HH',
       MONEY_COLLECTION: cod,
+      TYPE: 1,
+      PRODUCT_LENGTH: 10,
+      PRODUCT_WIDTH: 7,
+      PRODUCT_HEIGHT: 4,
     });
   }
 });
 
-test('two-level mapped address sends numeric province and ward without a district', async () => {
-  const f = fixture([ok([store]), ok([{ MA_DV_CHINH: 'VCN' }]), ok({ ORDER_NUMBER: 'VTP123' })]);
+test('V3 create sends null districts for both mapped endpoints without a pickup appointment', async () => {
+  const f = fixture([
+    ok([{ ...store, provinceId: 36, districtId: null, wardsId: 51284 }]),
+    ok([{ MA_DV_CHINH: 'VCN' }]),
+    ok({ ORDER_NUMBER: 'VTP123' }),
+  ]);
   const result = await f.client.create({
     ...order,
-    recipient_address: { ...order.recipient_address, province: '01', ward: '003', district: null },
+    recipient_address: { ...order.recipient_address, province: '1', ward: '49902', district: null },
   });
   assert.equal(result.kind, 'SUCCEEDED');
-  assert.equal(f.calls[2].body?.RECEIVER_PROVINCE, 1);
-  assert.equal(f.calls[2].body?.RECEIVER_WARD, 3);
-  assert.ok(!Object.hasOwn(f.calls[2].body!, 'RECEIVER_DISTRICT'));
+  for (const { body } of f.calls.slice(1)) {
+    assert.equal(body?.SENDER_PROVINCE, 36);
+    assert.equal(body?.SENDER_DISTRICT, null);
+    assert.equal(body?.SENDER_WARD, 51284);
+    assert.equal(body?.RECEIVER_PROVINCE, 1);
+    assert.equal(body?.RECEIVER_DISTRICT, null);
+    assert.equal(body?.RECEIVER_WARD, 49902);
+    assert.equal(Object.hasOwn(body!, 'PICKUP_DATE'), false);
+    assert.equal(Object.hasOwn(body!, 'PICKUP_CODE'), false);
+  }
+});
+
+test('V3 create stops before price lookup if the selected inventory is legacy', async () => {
+  const f = fixture([ok([store])]);
+  const result = await f.client.create({
+    ...order,
+    recipient_address: { ...order.recipient_address, district: null },
+  });
+  assert.deepEqual(result, { kind: 'NOT_SENT', failure_code: 'CARRIER_UNAVAILABLE' });
+  assert.equal(f.calls.length, 1);
 });
 
 test('missing service prevents create, missing waybill after submission leaves the result unknown', async () => {

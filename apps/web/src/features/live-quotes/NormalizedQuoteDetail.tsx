@@ -4,6 +4,7 @@ import { AlertTriangle, ChevronDown, ChevronUp, Clock, RefreshCw } from 'lucide-
 import { useId, useState } from 'react';
 import { formatTimestamp } from '@/features/cod-ledger/labels';
 import { formatVnd } from '@/features/finding-cases/case-labels';
+import { quoteServiceLabel } from './quote-service-label';
 import type { LiveQuoteOptionView } from './live-quotes-api';
 import {
   EXPIRY_SOURCE_LABEL,
@@ -60,6 +61,7 @@ export function LiveQuoteOptionRow({
   const [expanded, setExpanded] = useState(defaultExpanded);
   const detailId = useId();
   const normalized = option.normalized;
+  const serviceLabel = quoteServiceLabel(option.service_code);
 
   if (!normalized) {
     return (
@@ -68,7 +70,7 @@ export function LiveQuoteOptionRow({
           <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-mono text-sm font-semibold text-(--text-primary)">
-                {option.service_code}
+                {serviceLabel}
               </span>
               <span className="badge-info">Báo giá cơ bản</span>
             </div>
@@ -108,7 +110,7 @@ export function LiveQuoteOptionRow({
         <div className="min-w-0 flex-1 space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-mono text-sm font-semibold text-(--text-primary)">
-              {option.service_code}
+              {serviceLabel}
             </span>
             <span className={isExpired ? 'badge-risk' : 'badge-ok'}>
               {isExpired ? 'Đã hết hạn' : 'Còn hiệu lực'}
@@ -188,13 +190,13 @@ export function LiveQuoteOptionRow({
       {expanded ? (
         <section
           id={detailId}
-          aria-label={`Chi tiết báo giá chuẩn hóa ${carrierLabel} ${option.service_code}`}
+          aria-label={`Chi tiết báo giá chuẩn hóa ${carrierLabel} ${serviceLabel}`}
           data-testid={`quote-breakdown-${option.service_code}`}
           className="space-y-3 rounded-lg border border-(--border-subtle) bg-(--bg-subtle) p-3.5 sm:p-4"
         >
           <table className="w-full text-sm">
             <caption className="sr-only">
-              Bảng thành phần phí chuẩn hóa dịch vụ {option.service_code} của {carrierLabel}
+              Bảng thành phần phí chuẩn hóa dịch vụ {serviceLabel} của {carrierLabel}
             </caption>
             <thead>
               <tr className="border-b border-(--border-strong) text-xs font-semibold text-(--text-secondary)">
