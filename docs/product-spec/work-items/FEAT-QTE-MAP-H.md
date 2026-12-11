@@ -7,7 +7,7 @@
 | Work Item ID | FEAT-QTE-MAP-H |
 | Feature ID | FEAT-QTE-MAP (child H) |
 | Status | READY_FOR_CODEX |
-| Delivery order | 433 |
+| Delivery order | 436 |
 | Dependencies | FEAT-QTE-MAP, FEAT-QTE-MAP-E, FEAT-ADR-02 |
 | Assigned author | Codex, direct operator assignment |
 | Branch | feat/1211-qtemap-h |
