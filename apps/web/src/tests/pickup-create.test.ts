@@ -10,6 +10,7 @@ import {
   keepsKey,
   parseIds,
 } from '@/features/pickup-requests/pickup-create-api';
+import { pickupSchedule } from '@/features/pickup-requests/pickup-schedule';
 import {
   dropHeldCreate,
   holdCreate,
@@ -210,4 +211,32 @@ test('AC-15: refused shipments are named by submitted index with fixed text, nev
   assert.equal(mixed[0], 'Các vận đơn phải cùng một kho lấy hàng.');
   assert.match(mixed[1], /^Ca lấy hàng này đã kết thúc/);
   assert.match(mixed[2], /^Có thông tin chưa hợp lệ/);
+});
+
+test('pickup defaults use Vietnam time and close each shift at its end', () => {
+  const cases = [
+    ['04:59:59', '2026-12-04', 'MORNING'],
+    ['05:00:00', '2026-12-04', 'AFTERNOON'],
+    ['06:00:00', '2026-12-04', 'AFTERNOON'],
+    ['10:00:00', '2026-12-04', 'EVENING'],
+    ['14:00:00', '2026-12-05', 'MORNING'],
+    ['17:00:00', '2026-12-05', 'MORNING'],
+  ];
+  for (const [time, date, shift] of cases) {
+    const schedule = pickupSchedule(new Date(`2026-12-04T${time}Z`));
+    assert.deepEqual(schedule.slot, { date, shift });
+  }
+  const now = new Date('2026-12-04T06:00:00Z');
+  const today = pickupSchedule(now, { date: '2026-12-04', shift: 'MORNING' });
+  assert.deepEqual(today.shifts, ['AFTERNOON', 'EVENING']);
+  assert.equal(today.slot.shift, 'AFTERNOON');
+  assert.deepEqual(pickupSchedule(now, { date: '2026-12-05', shift: 'MORNING' }).shifts, [
+    'MORNING',
+    'AFTERNOON',
+    'EVENING',
+  ]);
+  assert.equal(
+    pickupSchedule(new Date('2026-12-04T14:00:00Z')).dates.includes('2026-12-04'),
+    false
+  );
 });
