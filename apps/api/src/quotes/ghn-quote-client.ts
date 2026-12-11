@@ -14,23 +14,29 @@ const authRequired = {
 const EDD_TIMEOUT_MS = 500;
 const SERVICE_BATCH_SIZE = 4;
 
-function district(value: string | null) {
-  return value && /^[1-9]\d*$/.test(value) ? Number(value) : null;
+function mappedId(value: string | null) {
+  if (!value || !/^[1-9]\d*$/.test(value)) return null;
+  const id = Number(value);
+  return positiveInteger(id) ? id : null;
 }
 
-function legacyRoute(address: QuoteAddressIds) {
-  const from_district_id = district(address.origin.district);
-  const to_district_id = district(address.destination.district);
-  const from_ward_code = address.origin.ward;
-  const to_ward_code = address.destination.ward;
-  if (
-    !positiveInteger(from_district_id) ||
-    !positiveInteger(to_district_id) ||
-    !from_ward_code ||
-    !to_ward_code
-  )
-    return null;
-  return { from_district_id, from_ward_code, to_district_id, to_ward_code };
+function routeEnd(prefix: 'from' | 'to', address: QuoteAddressIds['origin'], addressV2?: string) {
+  if (address.district === null) {
+    const ward = mappedId(address.ward);
+    if (ward === null || mappedId(address.province) === null || !addressV2) return null;
+    const fields = {
+      [`is_new_${prefix}_address`]: true,
+      [`${prefix}_ward_id_v2`]: ward,
+      [`${prefix}_address_v2`]: addressV2,
+    };
+    return { fee: fields, services: fields };
+  }
+  const id = mappedId(address.district);
+  if (id === null || !address.ward) return null;
+  return {
+    fee: { [`${prefix}_district_id`]: id, [`${prefix}_ward_code`]: address.ward },
+    services: { [`${prefix}_district`]: id },
+  };
 }
 
 type Reply = Awaited<ReturnType<GhnClient['call']>>;
@@ -40,7 +46,8 @@ function refusal(answer: Exclude<Reply, { kind: 'OK' }>) {
   if (answer.kind === 'NOT_SENT' && answer.failure_code === 'CARRIER_UNSUPPORTED')
     return unsupported('CARRIER_UNSUPPORTED');
   // Unrecognized provider replies, transport failures and temporary catalog refusals do not
-  // show up as route refusals. The fan-out owns TIMEOUT based on the request/account deadline.
+  // show up as route refusals. In particular, WARD_IS_INVALID can mean GHN could not
+  // resolve a names-only address. The fan-out owns TIMEOUT based on the account deadline.
   throw new Error('PROVIDER_ERROR');
 }
 
@@ -56,10 +63,11 @@ export class GhnQuoteClient implements CarrierQuoteClient {
     signal.throwIfAborted();
     if (account.carrier_code !== 'GHN' || account.environment !== this.transport.environment)
       return unsupported('CARRIER_UNSUPPORTED');
-    const route = legacyRoute(address);
-    // GHN's two-level endpoints need full street addresses. Do not fall back to canonical codes
-    // or omit a mapped ID (GHN would otherwise default pickup to the account's registered shop).
-    if (!route) return unsupported('ADDRESS_FORMAT_UNSUPPORTED');
+    const origin = routeEnd('from', address.origin, address.ghnAddressV2?.origin);
+    const destination = routeEnd('to', address.destination, address.ghnAddressV2?.destination);
+    // Never fall back to canonical IDs or omit pickup (GHN would use the registered shop instead).
+    if (!origin || !destination) return unsupported('ADDRESS_FORMAT_UNSUPPORTED');
+    const twoTier = address.origin.district === null || address.destination.district === null;
 
     const target: AccountTarget = {
       merchant_id: account.merchant_id,
@@ -73,10 +81,7 @@ export class GhnQuoteClient implements CarrierQuoteClient {
       const services = await this.transport.call(
         target,
         GHN_QUOTE_PATH.services,
-        {
-          from_district: route.from_district_id,
-          to_district: route.to_district_id,
-        },
+        { ...origin.services, ...destination.services },
         false,
         active
       );
@@ -97,7 +102,12 @@ export class GhnQuoteClient implements CarrierQuoteClient {
       for (let i = 0; i < selected.length; i += SERVICE_BATCH_SIZE) {
         const batch = await Promise.all(
           selected.slice(i, i + SERVICE_BATCH_SIZE).map(async (service) => {
-            const body = { ...route, ...parcel, service_type_id: service.type };
+            const body = {
+              ...origin.fee,
+              ...destination.fee,
+              ...parcel,
+              service_type_id: service.type,
+            };
             const answer = await this.transport.call(
               target,
               GHN_QUOTE_PATH.fee,
@@ -120,6 +130,13 @@ export class GhnQuoteClient implements CarrierQuoteClient {
           if (result.failure) return result.failure;
           options.push(result);
         }
+      }
+      if (twoTier) {
+        // The standalone GHN leadtime endpoint documents only legacy addresses.
+        return {
+          kind: 'QUOTED',
+          options: options.map(({ option }) => ({ ...option, estimated_delivery_at: null })),
+        };
       }
       const edd = new AbortController();
       const eddSignal = AbortSignal.any([active, edd.signal]);

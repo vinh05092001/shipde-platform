@@ -110,17 +110,28 @@ export class GhnClient extends GhnProbe {
     );
     if (shop.kind === 'REJECTED') return auth;
     if (shop.kind !== 'AUTHENTICATED') return unknown;
-    if (!shop.pickupDistrict) return unavailable;
+    const fromNew = body.is_new_from_address === true;
+    if (!fromNew && !shop.pickupDistrict) return unavailable;
     if (!Number.isSafeInteger(Number(account.shopId))) return unsupported;
     const response = await this.request(
       account,
       'shipping-order/available-services',
       {
         shop_id: Number(account.shopId),
-        from_district: shop.pickupDistrict,
-        to_district: body.to_district_id,
-        is_new_to_address: body.is_new_to_address,
-        to_ward_id_v2: body.to_ward_id_v2,
+        ...(fromNew
+          ? {
+              is_new_from_address: true,
+              from_ward_id_v2: body.from_ward_id_v2,
+              from_address_v2: body.from_address_v2,
+            }
+          : { from_district: shop.pickupDistrict }),
+        ...(body.is_new_to_address === true
+          ? {
+              is_new_to_address: true,
+              to_ward_id_v2: body.to_ward_id_v2,
+              to_address_v2: body.to_address_v2,
+            }
+          : { to_district: body.to_district_id }),
       },
       signal
     );

@@ -10,15 +10,18 @@ import request from 'supertest';
 import type { PrismaService } from '../prisma/prisma.service';
 import { resolveAccessTokenSecret, signAccessToken } from '../auth/token.util';
 import type { CarrierQuoteClient, CarrierQuoteOutcome } from './carrier-quote-client';
+import type { QuoteAddressIds } from './quote-address';
 
 const tenants: string[] = [];
 const route = '/api/v1/shipping-options/live-quotes';
 /** Accounts the stub was asked about, and how each answers; unknown accounts never settle. */
 const asked: string[] = [];
 const answers = new Map<string, CarrierQuoteOutcome>();
+const observedAddress = new Map<string, QuoteAddressIds>();
 const stub: CarrierQuoteClient = {
-  quote: (account) => {
+  quote: (account, _input, _signal, address) => {
     asked.push(account.id);
+    observedAddress.set(account.id, address);
     const answer = answers.get(account.id);
     return answer ? Promise.resolve(answer) : new Promise(() => undefined);
   },
@@ -274,4 +277,86 @@ test('AC-QTE-02-11 normalized D2 live-quote options expose breakdown, VAT, SLA, 
     [bad.availability, bad.reason_code, bad.options],
     ['UNKNOWN_ERROR', 'INVALID_RESPONSE', []]
   );
+});
+
+test('HTTP accepts null district and resolves official two-tier names without exposing street text', async () => {
+  const s = await shop();
+  const id = await account(s.id);
+  const version = randomUUID();
+  const previous = await db.$transaction(async (tx) => {
+    const active = await tx.addressReferenceVersion.findFirst({
+      where: { status: 'ACTIVE' },
+      select: { id: true },
+    });
+    if (active)
+      await tx.addressReferenceVersion.update({
+        where: { id: active.id },
+        data: { status: 'INACTIVE' },
+      });
+    await tx.addressReferenceVersion.create({
+      data: {
+        id: version,
+        label: version,
+        source: 'synthetic',
+        dataset_version: 'fixture',
+        sha256: createHash('sha256').update(version).digest('hex'),
+        province_count: 2,
+        district_count: 0,
+        ward_count: 2,
+        status: 'ACTIVE',
+        activated_at: new Date(),
+        imported_by: 'quote-fixture',
+      },
+    });
+    await tx.addressReferenceUnit.createMany({
+      data: [
+        {
+          code: '79',
+          level: 'PROVINCE',
+          unit_type: 'Thành phố',
+          name: 'Hồ Chí Minh',
+          parent_code: null,
+        },
+        { code: '26734', level: 'WARD', unit_type: 'Phường', name: 'Sài Gòn', parent_code: '79' },
+        {
+          code: '01',
+          level: 'PROVINCE',
+          unit_type: 'Thành phố',
+          name: 'Hà Nội',
+          parent_code: null,
+        },
+        { code: '00001', level: 'WARD', unit_type: 'Phường', name: 'Ba Đình', parent_code: '01' },
+      ].map((unit) => ({ ...unit, version_id: version, aliases: [] })),
+    });
+    return active?.id;
+  });
+  try {
+    answers.set(id, {
+      kind: 'QUOTED',
+      options: [{ service_code: 'STANDARD', total_fee_vnd: 70400, expires_at: null }],
+    });
+    const response = await post(s.owner, {
+      ...body,
+      origin: { ...body.origin, district_code: null, street_line: '12 Đường Mẫu' },
+      destination: { ...body.destination, district_code: null },
+    }).expect(200);
+    assert.equal(response.body.data.results[0].options[0].total_fee_vnd, 70400);
+    assert.deepEqual(observedAddress.get(id)?.ghnAddressV2, {
+      origin: '12 Đường Mẫu, Phường Sài Gòn, Hồ Chí Minh',
+      destination: 'Phường Ba Đình, Hà Nội',
+    });
+    assert.ok(!response.text.includes('12 Đường Mẫu'));
+  } finally {
+    observedAddress.delete(id);
+    answers.delete(id);
+    await db.$transaction(async (tx) => {
+      await tx.addressReferenceUnit.deleteMany({ where: { version_id: version } });
+      await tx.addressReferenceVersion.delete({ where: { id: version } });
+      if (previous)
+        await tx.addressReferenceVersion.update({
+          where: { id: previous },
+          data: { status: 'ACTIVE' },
+        });
+    });
+  }
 });

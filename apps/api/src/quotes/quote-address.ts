@@ -13,6 +13,8 @@ import type { LiveQuoteRequest } from './quote-input';
 export interface QuoteAddressIds {
   origin: CarrierAddressIds;
   destination: CarrierAddressIds;
+  /** GHN only: canonical full or approximate two-tier address text from the same read snapshot. */
+  ghnAddressV2?: { origin?: string; destination?: string };
 }
 
 /** Why a carrier is not asked: the availability and reason its accounts answer with. */
@@ -36,6 +38,54 @@ export function quoteRefusal(
   return { availability: 'UNSUPPORTED', reason_code: `${side}_${what}` } as const;
 }
 
+const quoteSides = ['origin', 'destination'] as const;
+
+/** Look up only the needed official units, never a name from another version or user input. */
+async function ghnAddressV2(
+  tx: Prisma.TransactionClient,
+  request: LiveQuoteRequest
+): Promise<QuoteAddressIds['ghnAddressV2'] | null> {
+  const sides = quoteSides.filter((side) => request[side].district_code === null);
+  if (!sides.length) return undefined;
+  const version = await tx.addressReferenceVersion.findFirst({
+    where: { status: 'ACTIVE' },
+    select: { id: true },
+  });
+  if (!version) return null;
+  const codes = [
+    ...new Set(
+      sides.flatMap((side) => {
+        const { province_code, ward_code } = request[side];
+        return [province_code, ward_code];
+      })
+    ),
+  ];
+  const units = await tx.addressReferenceUnit.findMany({
+    where: { version_id: version.id, code: { in: codes } },
+    select: { code: true, level: true, name: true, unit_type: true, parent_code: true },
+  });
+  const byCode = new Map(units.map((unit) => [unit.code, unit]));
+  const result: NonNullable<QuoteAddressIds['ghnAddressV2']> = {};
+  for (const side of sides) {
+    const a = request[side];
+    const province = byCode.get(a.province_code);
+    const ward = byCode.get(a.ward_code);
+    if (
+      province?.level !== 'PROVINCE' ||
+      ward?.level !== 'WARD' ||
+      ward.parent_code !== province.code ||
+      !province.name.trim() ||
+      !ward.name.trim() ||
+      !ward.unit_type.trim()
+    )
+      return null;
+    result[side] = [a.street_line, `${ward.unit_type} ${ward.name}`, province.name]
+      .filter(Boolean)
+      .join(', ');
+  }
+  return result;
+}
+
 /**
  * Resolves origin and destination once per carrier of the eligible accounts, at the request's
  * receipt instant, on the eligibility transaction (D10). The destination is read only when the
@@ -56,12 +106,24 @@ export async function quoteAddresses(
       continue;
     }
     const destination = await gateAddress(read, tx, carrier, request.destination, at);
-    byCarrier.set(
-      carrier,
-      destination.mapped
-        ? { ids: { origin: origin.ids, destination: destination.ids } }
-        : { refusal: quoteRefusal('DESTINATION', destination) }
-    );
+    if (!destination.mapped) {
+      byCarrier.set(carrier, { refusal: quoteRefusal('DESTINATION', destination) });
+      continue;
+    }
+    const names = carrier === 'GHN' ? await ghnAddressV2(tx, request) : undefined;
+    if (names === null) {
+      byCarrier.set(carrier, {
+        refusal: { availability: 'UNKNOWN_ERROR', reason_code: 'ADDRESS_MAPPING_UNAVAILABLE' },
+      });
+      continue;
+    }
+    byCarrier.set(carrier, {
+      ids: {
+        origin: origin.ids,
+        destination: destination.ids,
+        ...(names && { ghnAddressV2: names }),
+      },
+    });
   }
   return byCarrier;
 }
