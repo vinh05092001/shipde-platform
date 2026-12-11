@@ -11,7 +11,7 @@ export const BALANCED_WEIGHTS = { price: 50, speed: 50 } as const;
 /** Non-negative price and speed weights; FEAT-SEL-03 D10 passes a shop's SEL-02 cost and speed. */
 export type BalancedWeights = { price: number; speed: number };
 
-/** D5: no carrier performance source is deployed (FEAT-DASH-02 is not on main). */
+/** Legacy D5 history envelope shared with routing. */
 export const HISTORY_UNAVAILABLE = {
   available: false,
   reason_code: 'PERFORMANCE_SOURCE_UNAVAILABLE',
@@ -27,7 +27,7 @@ export interface ComparedOption {
   /** 0..100; null when the option states no SLA, so it cannot be weighed on speed (D3). */
   balanced_score: number | null;
   badges: ComparisonBadge[];
-  /** Null while no performance source exists; never affects badges in A1 (BR-SEL-03). */
+  /** Legacy field retained for comparison and routing consumers. */
   historical_performance: null;
 }
 

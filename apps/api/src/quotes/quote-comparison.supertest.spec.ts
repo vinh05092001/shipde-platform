@@ -9,6 +9,7 @@ import type { RoleEnum } from '@prisma/client';
 import request from 'supertest';
 import type { PrismaService } from '../prisma/prisma.service';
 import { resolveAccessTokenSecret, signAccessToken } from '../auth/token.util';
+import { seedCarrierOutcomes } from './quote-reliability.fixture';
 import type { CarrierQuoteClient, CarrierQuoteOutcome } from './carrier-quote-client';
 
 const tenants: string[] = [];
@@ -84,7 +85,7 @@ after(async () => {
   }
 });
 
-async function login(merchant_id: string, role: RoleEnum = 'OWNER') {
+async function login(merchant_id: string, role: RoleEnum = 'OWNER', carrierScopes: string[] = []) {
   const user = await db.user.create({
     data: {
       merchant_id,
@@ -95,7 +96,7 @@ async function login(merchant_id: string, role: RoleEnum = 'OWNER') {
       password_hash: 'unused',
       store_scopes: ['*'],
       warehouse_scopes: ['*'],
-      carrier_account_scopes: [],
+      carrier_account_scopes: carrierScopes,
     },
   });
   const sid = randomUUID();
@@ -123,11 +124,11 @@ async function shop() {
   await db.merchant.create({ data: { id, name: 'Comparison test', code: id } });
   return { id, owner: await login(id) };
 }
-async function account(merchant_id: string) {
+async function account(merchant_id: string, carrier_code: 'GHN' | 'GHTK' = 'GHN') {
   const row = await db.carrierAccount.create({
     data: {
       merchant_id,
-      carrier_code: 'GHN',
+      carrier_code,
       label: randomUUID(),
       encrypted_credentials: randomUUID(),
       tier: 'L0_OBSERVE',
@@ -166,7 +167,23 @@ test('AC-SEL-01-05 owner gets cheapest, fastest and balanced badges over the liv
       { service_code: 'STD', total_fee_vnd: 30000, expires_at: null, sla_days: sla(2, 3) },
     ],
   });
+  const foreign = await shop();
+  await seedCarrierOutcomes(db, s.id, cheap, 30);
+  await seedCarrierOutcomes(db, foreign.id, await account(foreign.id), 71);
   const res = await post(s.owner).expect(200);
+  assert.equal(res.body.data.options.length, 3);
+  for (const option of res.body.data.options) {
+    assert.equal(option.historical_performance, null);
+    assert.deepEqual(option.reliability, {
+      metric: 'DELIVERY_SUCCESS_RATE',
+      scope: 'SHOP_CARRIER',
+      window_days: 30,
+      delivered: 26,
+      settled: 30,
+      rate: 26 / 30,
+      level: 'INDICATIVE',
+    });
+  }
   assert.equal(res.body.meta.correlation_id, res.headers['x-correlation-id']);
   assert.equal(res.body.data.results.length, 3);
   const timedOut = res.body.data.results.find(
@@ -180,6 +197,45 @@ test('AC-SEL-01-05 owner gets cheapest, fastest and balanced badges over the liv
     ])
   );
   assert.deepEqual(badges, { ECO: ['CHEAPEST'], EXP: ['FASTEST'], STD: ['BALANCED'] });
+  const otherCarrier = await account(s.id, 'GHTK');
+  answers.set(otherCarrier, {
+    kind: 'QUOTED',
+    options: [{ service_code: 'ECO', total_fee_vnd: 10000, expires_at: null }],
+  });
+  const empty = await post(s.owner, { ...body, account_ids: [otherCarrier] }).expect(200);
+  assert.deepEqual(empty.body.data.options[0].reliability, {
+    metric: 'DELIVERY_SUCCESS_RATE',
+    scope: 'SHOP_CARRIER',
+    window_days: 30,
+    delivered: 0,
+    settled: 0,
+    level: 'HIDDEN',
+    rate: null,
+  });
+  const quoteOnly = await login(s.id, 'ACCOUNTANT', [cheap]);
+  const denied = await post(quoteOnly).expect(200);
+  assert.equal(denied.body.data.options.length, 1);
+  await db.shopEntitlement.create({
+    data: {
+      merchant_id: s.id,
+      capability_id: 'CARRIER_PERFORMANCE_READ',
+      enabled: false,
+      version: 1,
+    },
+  });
+  const restricted = await post(s.owner, { ...body, account_ids: [cheap, fast] }).expect(200);
+  assert.equal(restricted.body.data.options.length, 3);
+  for (const option of [...restricted.body.data.options, ...denied.body.data.options]) {
+    assert.deepEqual(option.reliability, {
+      metric: 'DELIVERY_SUCCESS_RATE',
+      scope: 'SHOP_CARRIER',
+      window_days: 30,
+      delivered: null,
+      settled: null,
+      rate: null,
+      level: 'HIDDEN',
+    });
+  }
   assert.ok(!Number.isNaN(Date.parse(res.body.data.compared_at)));
   assert.deepEqual(res.body.data.history, {
     available: false,

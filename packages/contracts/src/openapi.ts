@@ -2716,7 +2716,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description FEAT-SEL-01. Runs the getLiveQuotes read (same body, body reader, guards, permission shipment:quote_carrier, account scope, budget and errors) and compares every AVAILABLE option that has not expired when the last carrier answered. CHEAPEST is the lowest total payable fee (BR-SEL-01); FASTEST the lowest guaranteed sla_days.max_days, then min_days; BALANCED the highest balanced_score, an integer 0..100 weighing price and speed equally across the options that state an SLA. Ties: CHEAPEST falls to the lower sla_days.max_days (an option without an SLA last), then input order; FASTEST to the lower fee, then input order; BALANCED to the lower fee, then the lower sla_days.max_days, then input order. Input order is account creation, then carrier answer order. min_days breaks ties for FASTEST only. An option without an SLA can be CHEAPEST but never FASTEST or BALANCED. Historical carrier performance is not yet connected, so history is unavailable and never changes a badge. A read: nothing is chosen, routed or stored. */
+    /** @description FEAT-SEL-01. Runs the getLiveQuotes read (same body, body reader, guards, permission shipment:quote_carrier, account scope, budget and errors) and compares every AVAILABLE option that has not expired when the last carrier answered. CHEAPEST is the lowest total payable fee (BR-SEL-01); FASTEST the lowest guaranteed sla_days.max_days, then min_days; BALANCED the highest balanced_score, an integer 0..100 weighing price and speed equally across the options that state an SLA. Ties: CHEAPEST falls to the lower sla_days.max_days (an option without an SLA last), then input order; FASTEST to the lower fee, then input order; BALANCED to the lower fee, then the lower sla_days.max_days, then input order. Input order is account creation, then carrier answer order. min_days breaks ties for FASTEST only. An option without an SLA can be CHEAPEST but never FASTEST or BALANCED. Reliability uses the authorized shop/carrier cohort over the last 30 Vietnam calendar days. Legacy history fields and all three badges retain their semantics. A read: nothing is chosen, routed or stored. */
     post: operations['compareQuotes'];
     delete?: never;
     options?: never;
@@ -8464,7 +8464,26 @@ export interface components {
       };
       meta: components['schemas']['Meta'];
     };
-    ComparedQuoteOption: {
+    /** @description Delivery outcomes for the actor's visible shop shipments created during the last 30 Vietnam calendar days, including today. Counts are null when access to performance is unavailable. */
+    QuoteReliability: {
+      /** @constant */
+      metric: 'DELIVERY_SUCCESS_RATE';
+      /** @constant */
+      scope: 'SHOP_CARRIER';
+      /** @constant */
+      window_days: 30;
+      delivered: number | null;
+      settled: number | null;
+      /** @description Delivered divided by settled (delivered, returned/returning, lost or damaged). Null below 30 or without access. */
+      rate: number | null;
+      /**
+       * @description HIDDEN below 30 or without access, INDICATIVE for 30–99, RANKABLE from 100.
+       * @enum {string}
+       */
+      level: 'HIDDEN' | 'INDICATIVE' | 'RANKABLE';
+    };
+    ComparedQuoteOption: components['schemas']['ComparedQuoteFields'];
+    ComparedQuoteFields: {
       /** Format: uuid */
       carrier_account_id: string;
       /** @enum {string} */
@@ -8477,7 +8496,7 @@ export interface components {
       /** @description Null when the option states no SLA. */
       balanced_score: number | null;
       badges: ('CHEAPEST' | 'FASTEST' | 'BALANCED')[];
-      /** @description No carrier performance source is connected yet (see history). */
+      /** @description Legacy history field retained for compatibility. */
       historical_performance: null;
     };
     QuoteComparisonResponse: {
@@ -8490,7 +8509,9 @@ export interface components {
          */
         compared_at: string;
         /** @description Bookable options in account creation and carrier order. */
-        options: components['schemas']['ComparedQuoteOption'][];
+        options: (components['schemas']['ComparedQuoteFields'] & {
+          reliability: components['schemas']['QuoteReliability'];
+        })[];
         history: {
           /** @constant */
           available: false;

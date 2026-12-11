@@ -8,6 +8,7 @@ import { CarrierPerformanceService } from './carrier-performance.service';
 @Module({
   imports: [PrismaModule, RbacModule, SessionModule],
   controllers: [CarrierPerformanceController],
+  exports: [CarrierPerformanceService],
   providers: [CarrierPerformanceService],
 })
 export class CarrierPerformanceModule {}
