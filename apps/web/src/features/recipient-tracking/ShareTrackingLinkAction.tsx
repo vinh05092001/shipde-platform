@@ -1,5 +1,6 @@
 'use client';
 
+import { isBrowserSessionStorageKey } from '@/lib/session-transport';
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { AlertTriangle, Check, Copy, Lock, Share2 } from 'lucide-react';
 import type { ShipmentTracking } from '@shipde/contracts';
@@ -101,12 +102,12 @@ function ShareTrackingLinkActionInner({
     };
   }, [cancelInFlight]);
 
-  // If another tab changes or clears shipde_session_ref while this dialog is open, wipe any in-memory
+  // If another tab changes or clears the stored session while this dialog is open, wipe any in-memory
   // link immediately and drop any in-flight issue.
   useEffect(() => {
     if (!open) return;
     const onStorage = (event: StorageEvent) => {
-      if (event.key !== null && event.key !== 'shipde_session_ref') return;
+      if (!isBrowserSessionStorageKey(event.key)) return;
       if (storedSessionToken() === token) return;
       cancelInFlight();
       setState({ phase: 'error', error: new TrackingError('session_changed') });

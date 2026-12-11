@@ -1,6 +1,6 @@
 'use client';
 
-import { sessionFetch as fetch } from '@/lib/session-transport';
+import { readBrowserSession, sessionFetch as fetch } from '@/lib/session-transport';
 import { PermissionGate } from '@/components/shell/PermissionGate';
 import React, { useState, useEffect, useCallback } from 'react';
 import { ShopProfileForm } from '@/components/ShopProfileForm';
@@ -31,7 +31,7 @@ function ShopSettingsPageContent({
   initialError = null,
 }: ShopSettingsPageProps) {
   const { user } = useAuth();
-  const token = typeof window !== 'undefined' ? localStorage.getItem('shipde_session_ref') : null;
+  const token = typeof window !== 'undefined' ? readBrowserSession() : null;
 
   // By default, OWNER and OPS_CSKH can edit, WAREHOUSE/ORDER_OPERATOR cannot
   const derivedCanEdit =

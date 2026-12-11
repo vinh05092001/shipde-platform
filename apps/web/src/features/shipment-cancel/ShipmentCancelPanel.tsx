@@ -1,5 +1,6 @@
 'use client';
 
+import { readBrowserSession } from '@/lib/session-transport';
 import Link from 'next/link';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { CorrelationId } from '@/components/notifications/StatePanels';
@@ -32,7 +33,7 @@ const CLOSED = new Set<CancelFailure>([
 ]);
 const isCurrentToken = (token: string) => {
   try {
-    return window.localStorage.getItem('shipde_session_ref') === token;
+    return readBrowserSession(window.localStorage) === token;
   } catch {
     return false;
   }

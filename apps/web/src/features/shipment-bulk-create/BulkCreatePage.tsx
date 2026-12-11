@@ -1,5 +1,6 @@
 'use client';
 
+import { readBrowserSession } from '@/lib/session-transport';
 import Link from 'next/link';
 import React, { useCallback, useEffect } from 'react';
 import { useAuth } from '@/context/AuthContext';
@@ -9,7 +10,7 @@ import { BulkCreatePanel } from './BulkCreatePanel';
 /** The session the next request in this tab would carry; logout() removes it before re-render. */
 function liveToken(): string | null {
   try {
-    return localStorage.getItem('shipde_session_ref');
+    return readBrowserSession();
   } catch {
     return null;
   }

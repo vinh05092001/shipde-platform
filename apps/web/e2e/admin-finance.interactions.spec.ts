@@ -117,6 +117,7 @@ test('AC6 month, aggregate navigation, coverage, failed switch, retry and sessio
   await page.getByRole('button', { name: 'Kiểm tra quyền' }).click();
   await expect(page.getByRole('link', { name: 'Đăng nhập' })).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
+  expect(await page.evaluate(() => localStorage.getItem('shipde_session_ref'))).toBeNull();
   expect(seen.every((url) => url.pathname === path)).toBe(true);
 });
 
@@ -194,7 +195,10 @@ test('AC6 pending and invalid responses clear amounts and stale cross-tab sessio
   await page.getByRole('button', { name: 'Tải lại kỳ' }).click();
   await expect(page.getByText('Đủ đơn giá')).toBeVisible();
   await page.evaluate(() => {
-    localStorage.setItem('shipde_token', 'replacement');
+    localStorage.setItem(
+      'shipde_session_ref',
+      'cookie-session.22222222-2222-4222-8222-222222222222.4102444800'
+    );
     window.dispatchEvent(new Event('storage'));
   });
   await expect(page.getByRole('link', { name: 'Đăng nhập' })).toBeVisible();

@@ -470,6 +470,7 @@ test('AC-DASH-04-09: 401 signs out and keeps the correlation id', async ({ page 
   await openReference(page, 'corr-401');
   await expect(signedOut).toContainText('corr-401');
   expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
+  expect(await page.evaluate(() => localStorage.getItem('shipde_session_ref'))).toBeNull();
 });
 
 test('AC-DASH-04-09: 503 and figures that disagree are retryable errors without figures', async ({

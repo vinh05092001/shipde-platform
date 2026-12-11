@@ -1,6 +1,6 @@
 'use client';
 
-import { sessionFetch as fetch } from '@/lib/session-transport';
+import { readBrowserSession, sessionFetch as fetch } from '@/lib/session-transport';
 import React, { useState, useEffect, useCallback } from 'react';
 import { OnboardingFlow } from '@/components/OnboardingFlow';
 import { useAuth } from '@/context/AuthContext';
@@ -36,8 +36,7 @@ export function OnboardingScreen({
   const token =
     initialToken !== null
       ? initialToken
-      : (authToken ??
-        (typeof window !== 'undefined' ? localStorage.getItem('shipde_session_ref') : null));
+      : (authToken ?? (typeof window !== 'undefined' ? readBrowserSession() : null));
 
   const [state, setState] = useState<OnboardingStateResponseDto | null>(initialState);
   const [loading, setLoading] = useState<boolean>(initialState ? false : (initialLoading ?? true));

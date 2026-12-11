@@ -10,10 +10,11 @@ import React, {
 } from 'react';
 import {
   activeBrowserReference,
-  storeBrowserSession,
-  removeLegacyBrowserCredential,
-  sessionFetch as fetch,
+  LEGACY_BEARER_KEY,
+  readBrowserSession,
   SESSION_REFERENCE_KEY,
+  sessionFetch as fetch,
+  storeBrowserSession,
 } from '@/lib/session-transport';
 import { User, Merchant, Role } from '@/types/domain';
 import { emitAuthTokenChange } from './auth-events';
@@ -287,20 +288,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // screen that owns them is not mounted (FEAT-COD-01 D14).
   useEffect(() => emitAuthTokenChange(token), [token]);
 
-  // The persistent handle is only a stale-tab binding; only the HttpOnly cookie authenticates.
+  // New sign-ins restore a cookie binding. Existing bearer-only sessions stay usable in slice 1.
   useEffect(() => {
     const restore = () => {
       try {
-        removeLegacyBrowserCredential(localStorage);
         const savedUser = localStorage.getItem('shipde_user');
         const savedMerchant = localStorage.getItem('shipde_merchant');
         const reference = localStorage.getItem(SESSION_REFERENCE_KEY);
-        if (savedUser && savedMerchant && activeBrowserReference(reference)) {
+        const session = readBrowserSession();
+        if (
+          savedUser &&
+          savedMerchant &&
+          session &&
+          (reference === null || activeBrowserReference(reference))
+        ) {
           setUser(mapUser(JSON.parse(savedUser)));
           setMerchant(mapMerchant(JSON.parse(savedMerchant)));
-          setToken(reference);
+          setToken(session);
         } else {
-          localStorage.removeItem(SESSION_REFERENCE_KEY);
           setUser(null);
           setMerchant(null);
           setToken(null);
@@ -315,6 +320,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
     Promise.resolve().then(restore);
     const changed = (event: StorageEvent) => {
+      // Legacy screens stay pinned to their mounted session while their storage listeners
+      // discard stale responses and offer recovery. Rehydrate only on cookie-binding changes or clear().
       if (event.key === SESSION_REFERENCE_KEY || event.key === null) {
         setSetupToken(null);
         restore();
@@ -895,8 +902,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setSetupToken(null);
     localStorage.removeItem('shipde_user');
     localStorage.removeItem('shipde_merchant');
+    localStorage.removeItem(LEGACY_BEARER_KEY);
     localStorage.removeItem(SESSION_REFERENCE_KEY);
-    removeLegacyBrowserCredential(localStorage);
   };
 
   const switchRole = (newRole: Role) => {

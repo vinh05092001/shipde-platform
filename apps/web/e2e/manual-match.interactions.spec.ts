@@ -1,6 +1,8 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import {
+  LEDGER_SESSION_ID,
+  REPLACEMENT_SESSION_REFERENCE,
   allow,
   failure,
   problems,
@@ -265,10 +267,10 @@ test('supports arrow, Home, and End keyboard navigation across queue mode tabs',
   expect(statesRequested).toContain('LINKED');
 });
 
-test('uses the active screen session token even if localStorage token changes in another tab', async ({
+test('binds the match to the active screen session even if storage has a replacement', async ({
   page,
 }) => {
-  const linkAuthHeaders: string[] = [];
+  const linkBindings: string[] = [];
   allow(page);
   await serve(
     page,
@@ -305,7 +307,7 @@ test('uses the active screen session token even if localStorage token changes in
         url.pathname === `/api/v1/carrier-statement-lines/${LINE_ID}/matches` &&
         req.method() === 'POST'
       ) {
-        linkAuthHeaders.push(req.headers().authorization ?? '');
+        linkBindings.push(req.headers()['x-shipde-session'] ?? '');
         return {
           status: 201,
           json: {
@@ -334,17 +336,16 @@ test('uses the active screen session token even if localStorage token changes in
 
   await expect(page.getByText('GHN112233')).toBeVisible();
 
-  const originalToken = await page.evaluate(() => window.localStorage.getItem('shipde_token'));
-  await page.evaluate(() => {
-    window.localStorage.setItem('shipde_token', 'other-tab-account-token');
-  });
+  await page.evaluate((replacement) => {
+    window.localStorage.setItem('shipde_session_ref', replacement);
+  }, REPLACEMENT_SESSION_REFERENCE);
 
   await page.getByRole('button', { name: 'Liên kết vận đơn' }).click();
   await page.getByLabel('Mã vận đơn cần liên kết', { exact: true }).fill(SHIPMENT_ID);
   await page.getByLabel('Lý do khớp thủ công (3–500 ký tự)').fill('Kiểm tra cô lập phiên');
   await page.getByRole('button', { name: 'Xác nhận liên kết' }).click();
 
-  await expect.poll(() => linkAuthHeaders).toEqual([`Bearer ${originalToken}`]);
+  await expect.poll(() => linkBindings).toEqual([LEDGER_SESSION_ID]);
 });
 
 test('shows safe 409 IMPORT_NOT_STAGED banner without echoing raw server text', async ({

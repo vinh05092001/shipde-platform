@@ -1,3 +1,4 @@
+import { readBrowserSession } from '@/lib/session-transport';
 import {
   discardDraft,
   readDraft,
@@ -60,7 +61,7 @@ export function ownedDraft(merchantId: string | null, userId: string | null): Dr
 /** The session the next request would carry (AuthContext's stored token and shop). */
 function storedSession(): { token: string; merchantId: string } | null {
   try {
-    const token = localStorage.getItem('shipde_session_ref');
+    const token = readBrowserSession();
     const merchant: unknown = JSON.parse(localStorage.getItem('shipde_merchant') ?? 'null');
     const id = typeof merchant === 'object' && merchant !== null && 'id' in merchant;
     const merchantId = id ? (merchant as { id: unknown }).id : null;

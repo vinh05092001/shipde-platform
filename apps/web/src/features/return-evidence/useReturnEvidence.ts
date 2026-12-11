@@ -1,5 +1,6 @@
 'use client';
 
+import { readBrowserSession } from '@/lib/session-transport';
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { EvidenceError, postReturnEvidence, type EvidenceDone } from './evidence-api';
 import type { EvidenceCommand } from './evidence-command';
@@ -57,7 +58,7 @@ function set(next: EvidenceState) {
 function liveToken(): string | null {
   if (typeof window === 'undefined') return null;
   try {
-    return localStorage.getItem('shipde_session_ref');
+    return readBrowserSession();
   } catch {
     return null;
   }

@@ -1,6 +1,6 @@
 'use client';
 
-import { sessionFetch as fetch } from '@/lib/session-transport';
+import { readBrowserSession, sessionFetch as fetch } from '@/lib/session-transport';
 import Link from 'next/link';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '@/context/AuthContext';
@@ -658,7 +658,7 @@ export function SessionsTab({
                   if (
                     contextToken &&
                     recoveryToken.current === contextToken &&
-                    localStorage.getItem('shipde_session_ref') === contextToken
+                    readBrowserSession() === contextToken
                   ) {
                     logout();
                   }

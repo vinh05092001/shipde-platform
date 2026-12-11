@@ -207,6 +207,8 @@ Explicit sign-out in the account menu uses the bounded current-session revocatio
 
 ### 2026-12-11 — Session cookie, slice 1
 Authenticated browser sign-ins set a host-only Secure/HttpOnly/Lax cookie. Mutations using that cookie require the configured web Origin. The web keeps only display state and a non-credential session reference; setup credentials stay in memory. Existing JSON and explicit bearer clients remain compatible.
-Slice 2 replaces the feature transport shim, removes the legacy admin bridge when no callers remain, and stops returning JSON session bearers to browser clients after supported non-browser clients have migrated to a separate contract.
+Slice 2 removes the browser's legacy storage fallback, replaces the feature transport shim, removes the legacy admin bridge when no callers remain, and stops returning JSON session bearers to browser clients after supported non-browser clients have migrated to a separate contract.
 
-Deploy on HTTPS with the console and API on the same schemeful site and the exact console origin in `FRONTEND_URL`. Reload/re-authenticate legacy tabs once; there is no browser fallback to a bearer saved by the previous build. The private Paseo tool does not receive the Ship Dễ API cookie or session reference.
+Deploy on HTTPS with the console and API on the same schemeful site and the exact console origin in `FRONTEND_URL`. The private Paseo tool does not receive the Ship Dễ API cookie or session reference.
+
+- 2026-12-10 (PR #1581): Slice 1 keeps existing bearer-only browser sessions until sign-in, logout or expiry. A new sign-in writes only a cookie binding and display data, and replaces the legacy bearer. Session checks and cross-tab cleanup recognize either storage key.

@@ -1,5 +1,6 @@
 'use client';
 
+import { readBrowserSession } from '@/lib/session-transport';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { returnRefProblem, type EvidenceProblem } from './evidence-command';
 import {
@@ -140,7 +141,7 @@ function recordEvidenceFilter(value: string) {
 function liveToken(): string | null {
   if (typeof window === 'undefined') return null;
   try {
-    return localStorage.getItem('shipde_session_ref');
+    return readBrowserSession();
   } catch {
     return null;
   }

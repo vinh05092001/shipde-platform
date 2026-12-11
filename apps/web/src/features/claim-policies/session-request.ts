@@ -1,6 +1,9 @@
-import { sessionFetch as fetch } from '@/lib/session-transport';
+import {
+  readBrowserSession,
+  isBrowserSessionStorageKey,
+  sessionFetch as fetch,
+} from '@/lib/session-transport';
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
-const TOKEN_KEY = 'shipde_session_ref';
 const MERCHANT_KEY = 'shipde_merchant';
 
 /** A signed-in session: AuthContext's stored token AND shop. Requests are bound to both (D22). */
@@ -13,7 +16,7 @@ export interface SessionOwner {
 export function storedOwner(): SessionOwner | null {
   if (typeof window === 'undefined') return null;
   try {
-    const token = window.localStorage.getItem(TOKEN_KEY);
+    const token = readBrowserSession(window.localStorage);
     const merchant: unknown = JSON.parse(window.localStorage.getItem(MERCHANT_KEY) ?? 'null');
     const id =
       typeof merchant === 'object' && merchant !== null && 'id' in merchant ? merchant.id : null;
@@ -45,7 +48,7 @@ const merchantIdOf = (value: string | null | undefined): unknown => {
 export function ownerChangeIn(event: Event): boolean {
   const { key, oldValue, newValue } = event as StorageEvent;
   if (key === null) return true;
-  if (key === TOKEN_KEY) return oldValue !== newValue;
+  if (isBrowserSessionStorageKey(key)) return oldValue !== newValue;
   if (key === MERCHANT_KEY) return merchantIdOf(oldValue) !== merchantIdOf(newValue);
   return false;
 }

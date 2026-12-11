@@ -1,4 +1,4 @@
-import { sessionFetch as fetch } from '@/lib/session-transport';
+import { readBrowserSession, sessionFetch as fetch } from '@/lib/session-transport';
 import type {
   SourceOrder,
   SourceOrderCreateInput,
@@ -41,7 +41,7 @@ export function newRequestId(): string {
 
 function headers(extra: Record<string, string> = {}): Record<string, string> {
   const out: Record<string, string> = { 'Content-Type': 'application/json', ...extra };
-  const token = typeof window === 'undefined' ? null : localStorage.getItem('shipde_session_ref');
+  const token = typeof window === 'undefined' ? null : readBrowserSession();
   if (token) out.Authorization = `Bearer ${token}`;
   return out;
 }

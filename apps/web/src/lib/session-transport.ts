@@ -52,8 +52,21 @@ export function sessionFetch(input: RequestInfo | URL, init?: RequestInit): Prom
   return fetch(input, { ...init, headers, credentials: 'include', redirect: 'error' });
 }
 
-export function removeLegacyBrowserCredential(storage: Pick<Storage, 'removeItem'>): void {
-  storage.removeItem(LEGACY_BEARER_KEY);
+/**
+ * Slice 1: use a cookie binding if one was installed; otherwise keep an existing
+ * bearer-only session working until it expires or signs in again. Never copy the
+ * bearer into the reference key. An expired reference is not a reason to downgrade.
+ */
+export function readBrowserSession(
+  storage: Pick<Storage, 'getItem'> | undefined = typeof localStorage === 'undefined'
+    ? undefined
+    : localStorage
+): string | null {
+  return storage?.getItem(SESSION_REFERENCE_KEY) ?? storage?.getItem(LEGACY_BEARER_KEY) ?? null;
+}
+
+export function isBrowserSessionStorageKey(key: string | null): boolean {
+  return key === null || key === SESSION_REFERENCE_KEY || key === LEGACY_BEARER_KEY;
 }
 
 export function storeBrowserSession(
@@ -62,11 +75,11 @@ export function storeBrowserSession(
   user: unknown,
   merchant: unknown
 ): string | null {
-  removeLegacyBrowserCredential(storage);
   const reference = browserSessionReference(accessToken);
   if (!reference) return null;
   storage.setItem('shipde_user', JSON.stringify(user));
   storage.setItem('shipde_merchant', JSON.stringify(merchant));
   storage.setItem(SESSION_REFERENCE_KEY, reference);
+  storage.removeItem(LEGACY_BEARER_KEY);
   return reference;
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import { sessionFetch as fetch } from '@/lib/session-transport';
+import { readBrowserSession, sessionFetch as fetch } from '@/lib/session-transport';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Search,
@@ -167,8 +167,7 @@ export const GlobalSearchContent: React.FC<GlobalSearchProps> = ({
       abortControllerRef.current = controller;
 
       try {
-        const token =
-          typeof window !== 'undefined' ? localStorage.getItem('shipde_session_ref') : null;
+        const token = typeof window !== 'undefined' ? readBrowserSession() : null;
         const url = new URL(`${resolvedApiBase}/api/v1/search`);
         url.searchParams.set('q', trimmed);
         if (filterType && filterType !== 'ALL') {

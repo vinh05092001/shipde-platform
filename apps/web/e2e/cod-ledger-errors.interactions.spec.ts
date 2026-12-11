@@ -58,6 +58,9 @@ test('401 for the current session signs out and keeps the correlation id', async
 });
 
 test('a sign-in elsewhere discards the 401 code before Back to the ledger', async ({ page }) => {
+  const sid = '22222222-2222-4222-8222-222222222222';
+  const exp = 4102444800;
+  const accessToken = `v1.${Buffer.from(JSON.stringify({ sid, exp })).toString('base64url')}.fixture`;
   // Codex round 2 repro: A's ledger gets a 401; sign in as B and sign out on another screen
   // without opening the ledger, then go Back to it. A's lookup code must be gone (D14).
   allow(page, 401);
@@ -65,7 +68,8 @@ test('a sign-in elsewhere discards the 401 code before Back to the ledger', asyn
     route.fulfill({
       json: {
         data: {
-          access_token: 'token-b',
+          status: 'AUTHENTICATED',
+          access_token: accessToken,
           user: { id: 'u2', full_name: 'Kế toán B' },
           merchant: { id: 'm2', name: 'Shop B' },
         },
@@ -85,7 +89,8 @@ test('a sign-in elsewhere discards the 401 code before Back to the ledger', asyn
   );
   await expect
     .poll(() => page.evaluate(() => localStorage.getItem('shipde_session_ref')))
-    .toBe('token-b');
+    .toBe(`cookie-session.${sid}.${exp}`);
+  expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
   // B's shell navigation must have loaded: signing out aborts its /me and /roles reads.
   await expect(
     page

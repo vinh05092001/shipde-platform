@@ -1,5 +1,6 @@
 'use client';
 
+import { readBrowserSession } from '@/lib/session-transport';
 import type { PickupHandover, PickupRequest } from '@shipde/contracts';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { type Answer, getHandover, getRequest, HandoverError } from './handover-api';
@@ -12,7 +13,7 @@ export type HandoverView =
 
 export const isCurrentToken = (token: string) => {
   try {
-    return window.localStorage.getItem('shipde_session_ref') === token;
+    return readBrowserSession(window.localStorage) === token;
   } catch {
     return false;
   }
