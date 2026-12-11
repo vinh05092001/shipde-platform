@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { test, expect, type Page } from '@playwright/test';
 import { draftHarness } from './shipment-draft-harness';
-import { draft, failure, versions, type Stub } from './shipment-draft-fixtures';
+import { draft, failure, versions, type Stub, USER } from './shipment-draft-fixtures';
 
 // FEAT-SHP-01 Slice B (AC-SHP-01-09): the real DraftSection against stubbed draft answers, each
 // checked against its OpenAPI response schema by the harness before it is served.
@@ -20,6 +20,12 @@ test('a save sends only the change from the loaded version and shows the new one
 }) => {
   const reply = deferred();
   await open(page, { patch: [reply.promise] });
+  const section = page.getByTestId('draft-section');
+  await expect(section.getByRole('link', { name: 'Xem đơn gốc' })).toHaveAttribute(
+    'href',
+    `/orders/${USER}`
+  );
+  await expect(section).not.toContainText(USER);
   await expect(page.getByTestId('draft-versions').getByRole('row')).toHaveCount(4);
   await cod(page).fill('260000');
   await page.getByLabel('Người trả phí').selectOption('SHOP');

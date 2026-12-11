@@ -444,10 +444,12 @@ export function availabilityGuidance(
     if (reasonCode?.includes('NOT_MAPPED')) {
       return 'Địa chỉ gửi hoặc nhận chưa có mã tương ứng trên danh mục hãng vận chuyển này. Hãy kiểm tra lại địa chỉ hoặc chọn hãng khác.';
     }
-    return 'Hãng không phục vụ tuyến hoặc cấu hình kiện hàng này. Bạn có thể chỉnh thông số kiện hàng hoặc chọn phương án từ hãng khác.';
+    const label = reasonCode && reasonCode !== 'ROUTE_NOT_SERVED' ? 'Lý do khác. ' : '';
+    return `${label}Hãng không phục vụ tuyến hoặc cấu hình kiện hàng này. Bạn có thể chỉnh thông số kiện hàng hoặc chọn phương án từ hãng khác.`;
   }
   if (availability === 'ACCOUNT_ACTION_REQUIRED') {
-    return 'Tài khoản hãng đang cần xác thực lại thông tin kết nối hoặc quyền sử dụng trước khi lấy báo giá.';
+    const label = reasonCode && reasonCode !== 'TOKEN_EXPIRED' ? 'Lý do khác. ' : '';
+    return `${label}Tài khoản hãng đang cần xác thực lại thông tin kết nối hoặc quyền sử dụng trước khi lấy báo giá.`;
   }
   switch (reasonCode) {
     case 'ADAPTER_UNAVAILABLE':
@@ -458,7 +460,9 @@ export function availabilityGuidance(
       return 'Chưa có bảng ánh xạ địa chỉ đang hiệu lực cho hãng này — không phải từ chối tuyến. Vui lòng kiểm tra cấu hình ánh xạ địa chỉ hoặc thử lại sau.';
     case 'TIMEOUT':
       return 'Hãng quá thời gian phản hồi trong ngân sách chờ — trạng thái này không có nghĩa là tuyến bị từ chối. Bạn có thể thử hỏi lại riêng tài khoản này hoặc chọn hãng khác đang sẵn sàng.';
-    default:
-      return 'Hãng chưa kịp phản hồi hoặc gặp sự cố tạm thời — trạng thái này không có nghĩa là tuyến bị từ chối. Bạn có thể thử hỏi lại riêng tài khoản này hoặc chọn phương án từ hãng khác đang sẵn sàng.';
+    default: {
+      const label = reasonCode && reasonCode !== 'PROVIDER_ERROR' ? 'Lý do khác. ' : '';
+      return `${label}Hãng chưa kịp phản hồi hoặc gặp sự cố tạm thời — trạng thái này không có nghĩa là tuyến bị từ chối. Bạn có thể thử hỏi lại riêng tài khoản này hoặc chọn phương án từ hãng khác đang sẵn sàng.`;
+    }
   }
 }

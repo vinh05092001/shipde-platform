@@ -667,13 +667,11 @@ function LiveQuotesContent({
                           </span>
                         </div>
                         <p className="text-xs text-(--text-secondary)">
-                          Tài khoản:{' '}
-                          <span className="font-mono break-all">{acct.carrier_account_id}</span> ·
-                          Độ trễ: <span className="tabular-nums">{acct.latency_ms} ms</span>
-                          {acct.reason_code ? (
+                          Tài khoản {carrierLabel}
+                          {acct.latency_ms > 0 ? (
                             <>
                               {' '}
-                              · Mã lý do: <span className="font-mono">{acct.reason_code}</span>
+                              · Độ trễ: <span className="tabular-nums">{acct.latency_ms} ms</span>
                             </>
                           ) : null}
                         </p>

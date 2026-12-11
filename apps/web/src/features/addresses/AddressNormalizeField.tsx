@@ -3,6 +3,7 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { CheckCircle2, SearchX } from 'lucide-react';
 import type { AddressNormalizeResult } from '@shipde/contracts';
+import { TechnicalDetails } from '@/components/notifications/StatePanels';
 import { isAddressRequestError, previewAddress, type AddressRequestError } from './api';
 import {
   ADDRESS_FIELDS,
@@ -265,9 +266,11 @@ function ConfirmedAddress({
         <p className="font-medium text-[var(--status-ok-text)]">Đã xác nhận địa chỉ chuẩn</p>
         <p className="text-[var(--text-primary)]">{candidateLabel(candidate)}</p>
         {missing && <p className="text-[var(--text-secondary)]">{missing}</p>}
-        <p className="break-all font-mono text-xs text-[var(--text-muted)]">
-          {candidateCodes(candidate)} · {referenceVersion}
-        </p>
+        <TechnicalDetails>
+          <p className="break-all font-mono text-xs text-[var(--text-muted)]">
+            {candidateCodes(candidate)} · {referenceVersion}
+          </p>
+        </TechnicalDetails>
       </div>
       {onChoose && (
         <button type="button" className="btn-secondary" onClick={onChoose}>

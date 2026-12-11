@@ -136,7 +136,10 @@ async function confirmSecond(page: Page) {
   await page.getByRole('button', { name: 'Kiểm tra địa chỉ' }).click();
   await page.getByRole('radio', { name: /Xã An Bình/ }).check();
   await page.getByRole('button', { name: 'Xác nhận địa chỉ' }).click();
-  await expect(page.getByTestId('warehouse-pickup-confirmed')).toBeVisible();
+  const confirmed = page.getByTestId('warehouse-pickup-confirmed');
+  await expect(confirmed.getByText('Xã An Bình', { exact: false })).toBeVisible();
+  await expect(confirmed.getByText('Chi tiết kỹ thuật', { exact: true })).toBeVisible();
+  await expect(confirmed.getByText(choice.reference_version, { exact: false })).toBeHidden();
 }
 
 async function capture(page: Page, info: TestInfo) {
