@@ -1,8 +1,11 @@
 'use client';
 
+import { X } from 'lucide-react';
 import Link from 'next/link';
-import { TechnicalReference } from './TechnicalReference';
 import React, { useEffect, useRef, useState } from 'react';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { DialogBody, DialogFooter, DialogHeader } from '@/components/ui/dialog';
 import { useDialogFocus } from '../catalog/useDialogFocus';
 import {
   connectAccount,
@@ -11,15 +14,16 @@ import {
   type AccountWarehouse,
   type Failure,
 } from './api';
+import { ConnectAccountChoices } from './ConnectAccountChoices';
 import {
   EMPTY_DRAFT,
-  ENVIRONMENT_LABEL,
   connectBody,
   failureText,
   validateDraft,
   type ConnectDraft,
   type FieldErrors,
 } from './form';
+import { TechnicalReference } from './TechnicalReference';
 
 interface Props {
   shopId: string;
@@ -64,6 +68,7 @@ export function ConnectAccountDialog(props: Props) {
   // Once an outcome was unknown, an account may exist even if a later attempt is rejected.
   const [uncertain, setUncertain] = useState(false);
   const alive = useRef(true);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const warehouseButton = useRef<HTMLButtonElement>(null);
   const moveWarehouseFocus = useRef(false);
   const warehouseFeedback = useRef<HTMLParagraphElement>(null);
@@ -83,6 +88,10 @@ export function ConnectAccountDialog(props: Props) {
     moveWarehouseFocus.current = false;
     (warehouseSelect.current ?? warehouseFeedback.current)?.focus();
   }, [warehouseView]);
+
+  useEffect(() => {
+    if (failure && bodyRef.current) bodyRef.current.scrollTop = 0;
+  }, [failure]);
 
   const loadWarehouses = async () => {
     if (locked || warehouseView.kind === 'loading') return;
@@ -150,7 +159,7 @@ export function ConnectAccountDialog(props: Props) {
   };
 
   const field = (name: keyof ConnectDraft, label: string, input: React.ReactNode) => (
-    <div className="space-y-1">
+    <div className="min-w-0 space-y-1">
       <label htmlFor={`car-acc-${name}`} className={LABEL}>
         {label}
       </label>
@@ -181,42 +190,109 @@ export function ConnectAccountDialog(props: Props) {
       role="dialog"
       aria-modal="true"
       aria-labelledby="connect-account-title"
-      className="fixed inset-0 z-50 bg-(--text-primary)/50 flex items-center justify-center p-4"
+      aria-describedby="connect-account-description"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-(--text-primary)/70 p-3 sm:p-4"
       data-testid="connect-account-dialog"
     >
       <form
         noValidate
         onSubmit={submit}
-        className="bg-(--bg-card) text-(--text-primary) rounded-xl w-full max-w-lg max-h-full overflow-y-auto border border-(--border-subtle) p-5 space-y-4"
+        className="flex max-h-full w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-border bg-card text-card-foreground shadow-popover"
       >
-        <div className="flex items-start justify-between gap-3">
-          <h2 id="connect-account-title" className="text-base font-bold">
+        <DialogHeader className="relative shrink-0 gap-1.5 px-4 pr-14 sm:px-6 sm:pr-16">
+          <Badge tone="brand" className="self-start">
+            GHN
+          </Badge>
+          <h2 id="connect-account-title" className="text-lg font-bold leading-tight">
             Kết nối tài khoản GHN
           </h2>
-          <button type="button" className="btn-secondary" onClick={dismiss}>
-            Đóng
-          </button>
-        </div>
-        <dl className="grid grid-cols-3 gap-x-4 gap-y-1 text-sm text-(--text-secondary)">
-          <dt className="font-semibold">Hãng</dt>
-          <dd className="col-span-2">Giao Hàng Nhanh (GHN)</dd>
-          <dt className="font-semibold">Phạm vi</dt>
-          <dd className="col-span-2 break-words">
-            {selectedWarehouse ? `Kho: ${selectedWarehouse.name}` : `Toàn cửa hàng: ${shopName}`}
-          </dd>
-        </dl>
-        <div className="space-y-2">
-          {(['idle', 'loading', 'error'] as const).some((kind) => kind === warehouseView.kind) && (
-            <button
-              ref={warehouseButton}
-              type="button"
-              className="btn-secondary"
-              aria-disabled={locked || warehouseView.kind === 'loading'}
-              onClick={loadWarehouses}
+          <p id="connect-account-description" className="text-sm text-(--text-secondary)">
+            Thiết lập phạm vi và quyền sử dụng tài khoản GHN trên ShipDe.
+          </p>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            className="absolute top-3 right-3"
+            aria-label="Đóng"
+            title="Đóng"
+            onClick={dismiss}
+          >
+            <X aria-hidden="true" />
+          </Button>
+        </DialogHeader>
+        <DialogBody ref={bodyRef} className="space-y-3 overscroll-contain px-4 sm:px-6">
+          {failure && (
+            <div
+              role="alert"
+              className="space-y-1 rounded-lg border border-(--status-risk-border) bg-(--status-risk-bg) p-3 text-sm"
             >
-              {warehouseView.kind === 'error' ? 'Thử tải lại danh sách kho' : 'Chọn kho'}
-            </button>
+              <p className="text-(--status-risk-text)">
+                {failureText(failure.kind, failure.afterUnknown)}
+              </p>
+              {failure.kind === 'invalid' && failure.other && (
+                <p className="text-(--status-risk-text)">
+                  Yêu cầu có dữ liệu không hợp lệ ngoài các trường trên.
+                </p>
+              )}
+              <TechnicalReference key={failure.correlationId} id={failure.correlationId} />
+              {(failure.kind === 'expired' || failure.kind === 'mfa_required') && (
+                <Link href="/" className="btn-secondary" onClick={props.onSignIn}>
+                  Đăng nhập lại
+                </Link>
+              )}
+            </div>
           )}
+          {warehouseView.kind === 'expired' && (
+            <div className="space-y-2">
+              <p ref={warehouseFeedback} tabIndex={-1} role="alert" className={ERROR}>
+                Phiên đăng nhập đã hết hạn.
+              </p>
+              <Link href="/" className="btn-secondary" onClick={props.onSignIn}>
+                Đăng nhập lại
+              </Link>
+            </div>
+          )}
+          <dl className="grid gap-2 text-sm sm:grid-cols-[1.3fr_1fr]">
+            <div className="min-w-0 rounded-lg border border-border bg-(--bg-stripe) px-3 py-2">
+              <dt className="text-xs font-semibold text-(--text-secondary)">Phạm vi</dt>
+              <dd className="flex flex-wrap items-center gap-x-3">
+                <span className="min-w-0 font-semibold wrap-anywhere">
+                  {selectedWarehouse
+                    ? `Kho: ${selectedWarehouse.name}`
+                    : `Toàn cửa hàng: ${shopName}`}
+                </span>
+                {(['idle', 'loading', 'error'] as const).some(
+                  (kind) => kind === warehouseView.kind
+                ) && (
+                  <Button
+                    ref={warehouseButton}
+                    type="button"
+                    variant="link"
+                    className="min-h-11 whitespace-normal px-0 sm:min-h-8 text-left underline-offset-4 hover:underline aria-disabled:opacity-60"
+                    aria-disabled={locked || warehouseView.kind === 'loading'}
+                    onClick={loadWarehouses}
+                  >
+                    {warehouseView.kind === 'error' ? 'Thử tải lại danh sách kho' : 'Chọn kho'}
+                  </Button>
+                )}
+              </dd>
+            </div>
+            <div className="min-w-0 rounded-lg border border-border bg-(--bg-stripe) px-3 py-2">
+              <dt className="text-xs font-semibold text-(--text-secondary)">Hãng</dt>
+              <dd className="flex flex-wrap items-center gap-x-3">
+                <span className="font-semibold">Giao Hàng Nhanh (GHN)</span>
+                <Button
+                  type="button"
+                  variant="link"
+                  className="min-h-11 whitespace-normal px-0 sm:min-h-8 text-left underline-offset-4 hover:underline"
+                  onClick={() => props.onOpenCatalog(sending || uncertain)}
+                >
+                  Xem GHN trong danh mục
+                </Button>
+              </dd>
+            </div>
+          </dl>
           {warehouseView.kind === 'error' && (
             <p role="status" className={ERROR}>
               Chưa tải được danh sách kho.
@@ -231,16 +307,6 @@ export function ConnectAccountDialog(props: Props) {
             <p ref={warehouseFeedback} tabIndex={-1} role="status" className={ERROR}>
               Bạn không có quyền xem danh sách kho.
             </p>
-          )}
-          {warehouseView.kind === 'expired' && (
-            <div className="space-y-2">
-              <p ref={warehouseFeedback} tabIndex={-1} role="alert" className={ERROR}>
-                Phiên đăng nhập đã hết hạn.
-              </p>
-              <Link href="/" className="btn-secondary" onClick={props.onSignIn}>
-                Đăng nhập lại
-              </Link>
-            </div>
           )}
           {warehouseView.kind === 'ready' && warehouses.length === 0 && (
             <p
@@ -274,117 +340,43 @@ export function ConnectAccountDialog(props: Props) {
                 ))}
               </select>
             )}
-        </div>
-        <button
-          type="button"
-          className="btn-secondary"
-          onClick={() => props.onOpenCatalog(sending || uncertain)}
-        >
-          Xem GHN trong danh mục
-        </button>
-        {field('alias', 'Tên gợi nhớ', <input {...inputProps('alias')} maxLength={128} />)}
-        <fieldset
-          className="space-y-1"
-          aria-describedby={`car-acc-profile-help${errors.permission_profile ? ' car-acc-permission_profile-error' : ''}`}
-        >
-          <legend className={LABEL}>Quyền tài khoản</legend>
-          {(['OBSERVE', 'ACTION'] as const).map((profile) => (
-            <label key={profile} className="flex items-center gap-2 text-sm min-h-10">
-              <input
-                type="radio"
-                name="permission_profile"
-                checked={draft.permission_profile === profile}
-                disabled={locked && draft.permission_profile !== profile}
-                onChange={() => set('permission_profile', profile)}
-              />
-              {profile === 'OBSERVE' ? 'Chỉ theo dõi' : 'Cho phép thao tác'}
-            </label>
-          ))}
-          <p id="car-acc-profile-help" className="text-sm text-(--text-secondary)">
-            {draft.permission_profile === 'ACTION'
-              ? 'Cần quyền cấp phép và xác thực hai yếu tố gần đây. ShipDe chỉ có thể tạo, cập nhật hoặc huỷ vận đơn sau khi kết nối được xác minh và hãng hỗ trợ thao tác.'
-              : 'ShipDe chỉ đọc dữ liệu và không gửi lệnh vận đơn qua tài khoản này.'}
-          </p>
-          {errors.permission_profile && (
-            <p id="car-acc-permission_profile-error" className={ERROR}>
-              {errors.permission_profile}
-            </p>
-          )}
-        </fieldset>
-        <fieldset
-          className="space-y-1"
-          aria-describedby={errors.environment ? 'car-acc-environment-error' : undefined}
-        >
-          <legend className={LABEL}>Môi trường</legend>
-          {(['sandbox', 'production'] as const).map((env, i) => (
-            <label key={env} className="flex items-center gap-2 text-sm min-h-10">
-              <input
-                type="radio"
-                name="environment"
-                id={i === 0 ? 'car-acc-environment' : undefined}
-                checked={draft.environment === env}
-                disabled={locked && draft.environment !== env}
-                onChange={() => set('environment', env)}
-              />
-              {ENVIRONMENT_LABEL[env]}
-            </label>
-          ))}
-          {errors.environment && (
-            <p id="car-acc-environment-error" className={ERROR}>
-              {errors.environment}
-            </p>
-          )}
-        </fieldset>
-        {field(
-          'external_account_ref',
-          'Mã cửa hàng GHN',
-          <input {...inputProps('external_account_ref')} inputMode="numeric" />
-        )}
-        {field(
-          'token',
-          'API token GHN',
-          <input {...inputProps('token')} type="password" autoComplete="off" spellCheck={false} />
-        )}
-        <p className="text-sm text-(--text-muted)">
-          Token chỉ được gửi tới máy chủ để lưu mã hoá; trình duyệt không lưu lại. Sau khi gửi, tài
-          khoản ở trạng thái chờ kiểm tra và chưa được xác minh.
-        </p>
-        {failure && (
-          <div
-            role="alert"
-            className="p-3 border border-(--status-risk-border) bg-(--status-risk-bg) rounded-lg text-sm space-y-1"
-          >
-            <p className="text-(--status-risk-text)">
-              {failureText(failure.kind, failure.afterUnknown)}
-            </p>
-            {failure.kind === 'invalid' && failure.other && (
-              <p className="text-(--status-risk-text)">
-                Yêu cầu có dữ liệu không hợp lệ ngoài các trường trên.
-              </p>
+          {field('alias', 'Tên gợi nhớ', <input {...inputProps('alias')} maxLength={128} />)}
+          <ConnectAccountChoices draft={draft} errors={errors} locked={locked} onChange={set} />
+          <div className="grid gap-3 sm:grid-cols-2">
+            {field(
+              'external_account_ref',
+              'Mã cửa hàng GHN',
+              <input {...inputProps('external_account_ref')} inputMode="numeric" />
             )}
-            <TechnicalReference key={failure.correlationId} id={failure.correlationId} />
-            {(failure.kind === 'expired' || failure.kind === 'mfa_required') && (
-              <Link href="/" className="btn-secondary" onClick={props.onSignIn}>
-                Đăng nhập lại
-              </Link>
+            {field(
+              'token',
+              'API token GHN',
+              <input
+                {...inputProps('token')}
+                type="password"
+                autoComplete="off"
+                spellCheck={false}
+              />
             )}
           </div>
-        )}
-        <div className="flex flex-wrap justify-end gap-2">
-          <button type="button" className="btn-secondary" onClick={dismiss}>
+          <p className="text-sm text-(--text-muted)">
+            Token được mã hoá trên máy chủ, không lưu trên trình duyệt. Tài khoản chờ xác minh.
+          </p>
+        </DialogBody>
+        <DialogFooter className="shrink-0 flex-row flex-wrap justify-end px-4 sm:px-6">
+          <Button type="button" variant="secondary" onClick={dismiss}>
             Huỷ
-          </button>
-          <button
+          </Button>
+          <Button
             type="submit"
-            className="btn-primary"
             disabled={
               sending || warehouseView.kind === 'loading' || warehouseView.kind === 'expired'
             }
             aria-busy={sending}
           >
             {sending ? 'Đang gửi…' : pending ? 'Gửi lại yêu cầu' : 'Kết nối'}
-          </button>
-        </div>
+          </Button>
+        </DialogFooter>
       </form>
     </div>
   );
