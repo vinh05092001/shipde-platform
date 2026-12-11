@@ -7,6 +7,7 @@ import { CorrelationId } from '@/components/notifications/StatePanels';
 import type { SessionInvalid } from '@/features/cod-ledger/SessionScreen';
 import { beginLedgerSession, isCurrentSession } from '@/features/cod-ledger/session-end';
 import { formatVnd } from '@/features/finding-cases/case-labels';
+import { QuoteDeliveryTime } from '@/features/live-quotes/QuoteDeliveryTime';
 import { quoteServiceLabel } from '@/features/live-quotes/quote-service-label';
 import {
   buildQuoteComparisonRequest,
@@ -451,7 +452,7 @@ export function QuoteComparisonPanel({
             <Info aria-hidden="true" className="h-4 w-4 shrink-0" />
             <span>
               Chưa có dữ liệu hiệu suất lịch sử hãng vận chuyển — xếp hạng hiện chỉ dựa trên tổng
-              cước và SLA cam kết tại thời điểm {formatDateTime(output.comparison.compared_at)}.
+              cước và thời gian giao dự kiến tại {formatDateTime(output.comparison.compared_at)}.
             </span>
           </section>
 
@@ -500,7 +501,7 @@ export function QuoteComparisonPanel({
                         Tổng cước (VND)
                       </th>
                       <th scope="col" className="pb-2 px-2 text-left">
-                        SLA cam kết
+                        Thời gian giao dự kiến
                       </th>
                       <th scope="col" className="pb-2 px-2 text-right">
                         Điểm cân bằng
@@ -540,9 +541,7 @@ export function QuoteComparisonPanel({
                           {formatVnd(opt.total_fee_vnd)}
                         </td>
                         <td className="py-2.5 px-2 tabular-nums">
-                          {opt.sla_days
-                            ? `${opt.sla_days.min_days}–${opt.sla_days.max_days} ngày`
-                            : 'Không nêu SLA'}
+                          <QuoteDeliveryTime days={opt.sla_days} />
                         </td>
                         <td className="py-2.5 px-2 text-right tabular-nums text-(--text-secondary)">
                           {opt.balanced_score !== null ? `${opt.balanced_score}/100` : '—'}

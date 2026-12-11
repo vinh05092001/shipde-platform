@@ -1,5 +1,10 @@
 import { record } from '../ghn/ghn-client';
-import { type CarrierQuoteFeeLine, InvalidCarrierQuoteResponseError } from './carrier-quote-client';
+import { MAX_SLA_DAYS } from '../quote-normalization/quote-normalizer';
+import {
+  type CarrierQuoteFeeLine,
+  InvalidCarrierQuoteResponseError,
+  type SlaDays,
+} from './carrier-quote-client';
 import { MAX_QUOTE_FEE_VND, MAX_QUOTE_OPTIONS } from './quote-options';
 
 export function positiveInteger(value: unknown): value is number {
@@ -76,4 +81,18 @@ export function readLeadtime(raw: unknown) {
   // Normalize the provider's absolute estimate, not a guaranteed min/max SLA.
   if (!positiveInteger(leadtime) || leadtime > 253_402_300_799) return null;
   return new Date(leadtime * 1000).toISOString();
+}
+
+const DAY_MS = 86_400_000;
+// Asia/Ho_Chi_Minh has no DST and is UTC+07:00 for modern shipping dates.
+const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
+const vnDay = (ms: number) => Math.floor((ms + VN_OFFSET_MS) / DAY_MS);
+
+/** Rank on the quoted EDD's local day, not hours in transit or a carrier guarantee. */
+export function slaFromLeadtime(estimate: string | null, nowMs: number): SlaDays | null {
+  if (estimate === null || !Number.isFinite(nowMs)) return null;
+  const etaMs = Date.parse(estimate);
+  if (!Number.isFinite(etaMs)) return null;
+  const days = Math.max(0, Math.min(MAX_SLA_DAYS, vnDay(etaMs) - vnDay(nowMs)));
+  return { min_days: days, max_days: days };
 }

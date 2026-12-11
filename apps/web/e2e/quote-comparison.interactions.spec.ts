@@ -125,7 +125,7 @@ test('renders cheapest/fastest/balanced badges, quiet history note, timed-out ac
 
   const vtpRow = page.getByRole('row', { name: /Viettel Post — EXP/ });
   await expect(vtpRow).toContainText('Nhanh nhất');
-  await expect(vtpRow).toContainText('1–2 ngày');
+  await expect(vtpRow).toContainText('Giao trong 1–2 ngày');
 
   const ghtkRow = page.getByRole('row', { name: /GHTK/ });
   await expect(ghtkRow).toContainText('Chưa xác định');
