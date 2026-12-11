@@ -73,3 +73,9 @@ Against merge `1e1bdee0c`, the six D8–D11 regression cases in `jt-client.unit.
 Offline protocol fixtures establish the request bytes and local outcomes. J&T sandbox payloads, merchant grants and per-interface production approval require partner verification.
 
 The inherited `carrier-accounts.service.unit.spec.ts` vault-provider lookup failed on the base because FEAT-CAR-10 moved the `CarrierVault` provider into `GhnModule`. The spec now reads the providers of both modules.
+
+## Launch readiness decision (2026-12-11)
+
+- Launch with GHN only (end-to-end verified on GHN staging through the ShipDe UI on 2026-12-11). Show GHTK, Viettel Post and J&T Express Vietnam as **Sắp ra mắt** in merchant setup and catalog discovery (`apps/web/src/features/carriers/carrier-launch.ts`). Each leaves that list only after a full run on the carrier's own sandbox: connect, live quote, create, label, cancel, tracking and status callback. An active catalog record does not establish that the ShipDe integration is live. Keep existing partner-provisioned accounts, backend controls, and shipment history unchanged.
+- Before general availability, certify partner account onboarding and operation permissions, verify two-tier pickup/delivery/return addresses and the fee inquiry, and confirm the print request's client reference and PDF with Vietnam partner staging. A ShipDe-normalized label is not a J&T carrier document.
+- Keep the signed callback and COD statement workflows out of the launch promise until the Vietnam partner contract, response fixtures, and bank reconciliation have been verified. Existing trace polling remains scoped to verified accounts.

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { CARRIER_LAUNCH_STATUS, isComingSoon } from '../carrier-launch';
 import { ArrowUpRight, ChevronDown, Clock3, ShieldQuestion, Truck } from 'lucide-react';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { StatusBadge } from '@/components/ui/StatusBadge';
@@ -61,6 +62,11 @@ export function CarrierSetup({
                 label={status}
                 title={hint}
               />
+              {isComingSoon(code) && (
+                <p className="mt-1 text-xs font-medium text-(--text-secondary)">
+                  Tích hợp ShipDe: {CARRIER_LAUNCH_STATUS}
+                </p>
+              )}
             </div>
             {codes.includes(code) && (
               <button
@@ -94,6 +100,10 @@ export function CarrierSetup({
         >
           <p>Chưa hỗ trợ xác minh kết nối GHTK.</p>
           <p>Viettel Post và J&amp;T Express cần hãng xác nhận quyền kết nối.</p>
+          <p>
+            Các hãng này sẽ mở kết nối sau khi ShipDe chạy thử đầy đủ trên môi trường thử nghiệm của
+            hãng.
+          </p>
           <p>Có thể nhập mã vận đơn thủ công và dùng tệp sao kê để đối soát.</p>
         </div>
       </div>

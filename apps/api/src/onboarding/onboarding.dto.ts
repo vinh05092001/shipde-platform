@@ -54,7 +54,7 @@ export const ONBOARDING_STEPS_CATALOG: readonly StepDefinition[] = [
     order: 4,
     title: 'Kết nối tài khoản vận chuyển',
     description:
-      'Liên kết tài khoản đối tác vận chuyển (GHN, GHTK, Viettel Post, J&T...) để tra cứu giá và tạo đơn.',
+      'Kết nối tài khoản hãng đã được hỗ trợ. Kiểm tra khả năng báo giá và tạo vận đơn trước khi sử dụng.',
     required: true,
     prerequisites: [OnboardingStepId.SHOP_PROFILE],
   },
