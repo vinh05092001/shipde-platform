@@ -121,15 +121,21 @@ export class JtGateways {
   }
 
   async label(r: CarrierLabelRequest, signal: AbortSignal) {
+    if (!r.create_reference) return unsupported;
     const result = await this.client.call(
       r,
       '/order/printOrder',
-      { billCode: r.tracking_code },
+      { txlogisticId: r.create_reference },
       signal
     );
     if (result.kind !== 'OK') return result;
     const data = object(result.data);
-    if (data.billCode !== undefined && data.billCode !== r.tracking_code) return unknown;
+    if (
+      (data.txlogisticId !== undefined && data.txlogisticId !== r.create_reference) ||
+      (data.billCode !== undefined && data.billCode !== r.tracking_code)
+    ) {
+      return unknown;
+    }
     // A URL-only reply falls through to the label service's normalized shipment label.
     const answer = {
       kind: 'SUCCEEDED',

@@ -173,3 +173,8 @@ In `CARRIER_MODE=live`, GHN uses the configured connector environment and the sc
 
 - Quote addresses accept an explicit null district and an optional street line. GHN's province/ward labels come from the active canonical reference snapshot; the ward must belong directly to that province. Effective carrier mappings supply the GHN v3 IDs. A missing street uses only the official ward and province names, so GHN can still refuse an ambiguous route; a rejection is not a verified price or a definitive serviceability result.
 - Fee and service discovery compose each end independently (legacy or two-tier). Any two-tier end disables standalone lead time without discarding the fee. Create's service-discovery preflight also forwards the new-address text. Existing integer-VND and fan-out rules remain unchanged.
+
+### 2026-12-11 — J&T Vietnam sandbox fee quote
+
+- Reuse the scoped J&T transport and effective carrier-address mapping for one `JT_EXPRESS` quote. Only the sandbox connector is enabled in this slice. Keep the J&T total as basic integer VND; do not infer VAT, a fee split, delivery promise or validity period.
+- Recognize the documented `data.price` in the connection test. Verify the mapping's provider values and authorized sandbox account before making a real call. J&T label reads, where already enabled, use the original successful booking reference; missing references keep the normalized fallback. No onboarding expansion or carrier-label activation is included.

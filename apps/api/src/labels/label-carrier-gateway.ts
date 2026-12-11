@@ -11,6 +11,7 @@ export interface CarrierLabelRequest {
   readonly carrier_code: string;
   readonly environment: string;
   readonly tracking_code: string;
+  readonly create_reference?: string;
 }
 
 export interface CarrierLabelGateway {

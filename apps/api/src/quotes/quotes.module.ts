@@ -1,10 +1,14 @@
 import { type MiddlewareConsumer, Module, type NestModule } from '@nestjs/common';
 import type { AppConfig } from '@shipde/config';
+import { CarrierAddressMappingModule } from '../carrier-address-mapping/carrier-address-mapping.module';
+import { CapabilityRegistry } from '../carrier-capabilities/capability-registry';
+import { CarrierCapabilitiesModule } from '../carrier-capabilities/carrier-capabilities.module';
 import { APP_CONFIG } from '../config.token';
 import { GhnClient } from '../ghn/ghn-client';
 import { GhnModule } from '../ghn/ghn.module';
-import { CarrierAddressMappingModule } from '../carrier-address-mapping/carrier-address-mapping.module';
+import { JtClient } from '../jt/jt-client';
 import { PrismaModule } from '../prisma/prisma.module';
+import { PrismaService } from '../prisma/prisma.service';
 import { RbacModule } from '../rbac/rbac.module';
 import { SessionModule } from '../session/session.module';
 import { CARRIER_QUOTE_CLIENT } from './carrier-quote-client';
@@ -19,7 +23,14 @@ import { FANOUT_LIMITS, LiveQuotesService } from './live-quotes.service';
 import { DEFAULT_LIMITS } from './quote-fanout';
 
 @Module({
-  imports: [PrismaModule, RbacModule, SessionModule, CarrierAddressMappingModule, GhnModule],
+  imports: [
+    PrismaModule,
+    RbacModule,
+    SessionModule,
+    CarrierAddressMappingModule,
+    CarrierCapabilitiesModule,
+    GhnModule,
+  ],
   controllers: [
     LiveQuotesController,
     QuoteComparisonController,
@@ -31,9 +42,24 @@ import { DEFAULT_LIMITS } from './quote-fanout';
     RoutingPolicyService,
     {
       provide: CARRIER_QUOTE_CLIENT,
-      inject: [APP_CONFIG, GhnClient],
-      useFactory: (config: AppConfig, client: GhnClient | null) =>
-        dispatchCarrierQuotes(config.CARRIER_MODE, client),
+      inject: [APP_CONFIG, GhnClient, JtClient, PrismaService, CapabilityRegistry],
+      useFactory: (
+        config: AppConfig,
+        client: GhnClient | null,
+        jt: JtClient | null,
+        db: PrismaService,
+        registry: CapabilityRegistry
+      ) =>
+        dispatchCarrierQuotes(config.CARRIER_MODE, client, jt, async (account) => {
+          const decision = await db.$transaction((tx) =>
+            registry.check(tx, {
+              merchant_id: account.merchant_id,
+              account_id: account.id,
+              capability: 'QUOTE',
+            })
+          );
+          return decision.allowed;
+        }),
     },
     { provide: FANOUT_LIMITS, useValue: DEFAULT_LIMITS },
   ],

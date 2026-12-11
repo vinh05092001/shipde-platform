@@ -59,6 +59,7 @@ export type Opts = {
   voids?: Array<{ carrier_code: string; tracking_code: string; reason: string }>;
   /** The shipment's carrier; GHN unless a spec reads another carrier's label. */
   carrier?: string;
+  createCommandId?: string;
 };
 
 /** A one-shop database: a WAREHOUSE user granted WH_A, one shipment stored at `wh`. */
@@ -145,6 +146,19 @@ export function fixture(opts: Opts = {}) {
         return where.id === ACCOUNT && where.merchant_id === SHOP
           ? { environment: opts.environment === undefined ? 'production' : opts.environment }
           : null;
+      },
+    },
+    shipmentCreateCommand: {
+      findFirst: async ({ where }: { where: Record<string, unknown> }) => {
+        reads.push('create-command');
+        assert.deepEqual(where, {
+          merchant_id: SHOP,
+          carrier_account_id: ACCOUNT,
+          shipment_id: SHIPMENT,
+          waybill_code: opts.trackingCode ?? shipmentRow.tracking_code,
+          status: 'CREATED',
+        });
+        return opts.createCommandId ? { id: opts.createCommandId } : null;
       },
     },
     $queryRaw: async () => {

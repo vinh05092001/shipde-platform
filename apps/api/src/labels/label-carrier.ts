@@ -2,6 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { formatStructuredLog } from '@shipde/config';
 import type { CapabilityRegistry } from '../carrier-capabilities/capability-registry';
 import { EXPIRED, settle, within } from '../shipment-cancel/cancel-gateway';
+import { clientReference } from '../shipment-create/shipment-create-policy';
 import {
   LABEL_DEADLINE_MS,
   normalizeCarrierLabel,
@@ -10,7 +11,12 @@ import {
   type CarrierLabelRequest,
 } from './label-carrier-gateway';
 
-type Waybill = { carrier_code: string; carrier_account_id: string; tracking_code: string };
+type Waybill = {
+  shipment_id: string;
+  carrier_code: string;
+  carrier_account_id: string;
+  tracking_code: string;
+};
 
 /**
  * D10 point 2: the carrier request for an already authorised, scoped and printable shipment, or null
@@ -36,7 +42,23 @@ export async function carrierLabelTarget(
     capability: 'LABEL',
   });
   if (!decision.allowed) return null;
+  let createReference: string | undefined;
+  if (waybill.carrier_code === 'JT') {
+    const command = await tx.shipmentCreateCommand.findFirst({
+      where: {
+        merchant_id,
+        carrier_account_id: waybill.carrier_account_id,
+        shipment_id: waybill.shipment_id,
+        waybill_code: waybill.tracking_code,
+        status: 'CREATED',
+      },
+      select: { id: true },
+    });
+    if (!command) return null;
+    createReference = clientReference(command.id);
+  }
   return Object.freeze({
+    ...(createReference && { create_reference: createReference }),
     merchant_id,
     carrier_account_id: waybill.carrier_account_id,
     carrier_code: waybill.carrier_code,
