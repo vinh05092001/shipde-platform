@@ -3,6 +3,7 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import type { components } from '@shipde/contracts';
 import { Button } from '@/components/ui/button';
+import { readBrowserSession, sessionFetch as fetch } from '@/lib/session-transport';
 import {
   DecisionDialog,
   DialogBody,
@@ -18,7 +19,7 @@ const vnd = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' 
 const pageSize = 50;
 const unavailable = 'Chưa tải được giao dịch. Vui lòng tải lại.';
 const denied = 'Bạn không có quyền xử lý giao dịch gia hạn.';
-const current = (token: string) => localStorage.getItem('shipde_token') === token;
+const current = (token: string) => readBrowserSession() === token;
 
 export function RenewalRefundQueue({ token }: { token: string }) {
   const [page, setPage] = useState(1);

@@ -212,3 +212,5 @@ Slice 2 removes the browser's legacy storage fallback, replaces the feature tran
 Deploy on HTTPS with the console and API on the same schemeful site and the exact console origin in `FRONTEND_URL`. The private Paseo tool does not receive the Ship Dễ API cookie or session reference.
 
 - 2026-12-10 (PR #1581): Slice 1 keeps existing bearer-only browser sessions until sign-in, logout or expiry. A new sign-in writes only a cookie binding and display data, and replaces the legacy bearer. Session checks and cross-tab cleanup recognize either storage key.
+
+- 2026-12-11 (PR #1581 follow-up): Drop expired and setup-only legacy storage, keep MFA recovery codes visible through the cookie upgrade, and send no notification requests during MFA setup. Renewal refund reads and recording use the shared session transport. Production-build browser fixtures cover credentialed CORS, shop-switch stale responses and unchanged refund evidence/retry rules.

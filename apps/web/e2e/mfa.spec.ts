@@ -168,6 +168,7 @@ async function installFakeAuthApi(page: Page, opts: { enrolled?: boolean } = {})
       });
     }
     if (path === '/auth/mfa/setup/verify') {
+      expect(req.headers().authorization).toBe(`Bearer ${SETUP_TOKEN}`);
       if (!state.setupStarted || !accept(String(body.code))) {
         return json(route, 400, {
           error: {
@@ -252,6 +253,7 @@ test.describe('FEAT-AUTH-05 MFA UI (AC-AUTH-05-17)', () => {
     // 1. Owner password login -> enrollment required notice
     await submitPasswordLogin(page);
     await expect(page.getByTestId('mfa-enrollment-notice')).toBeVisible();
+    expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
     await expectNoAxeViolations(page, testInfo, 'enrollment-notice');
     await shot(page, testInfo, '01-enrollment-required');
 
@@ -345,9 +347,21 @@ test.describe('FEAT-AUTH-05 MFA UI (AC-AUTH-05-17)', () => {
   test('an expired stored token is dropped on load instead of replayed', async ({ page }) => {
     await installFakeAuthApi(page);
     const expired = fakeJwt({ scope: 'setup', exp: 1 });
-    await page.addInitScript((value) => localStorage.setItem('shipde_token', value), expired);
+    const replays: string[] = [];
+    page.on('request', (request) => {
+      if (request.headers().authorization === `Bearer ${expired}`) replays.push(request.url());
+    });
+    await page.addInitScript(
+      ([value, user, merchant]) => {
+        localStorage.setItem('shipde_token', value);
+        localStorage.setItem('shipde_user', user);
+        localStorage.setItem('shipde_merchant', merchant);
+      },
+      [expired, JSON.stringify(USER), JSON.stringify(MERCHANT)]
+    );
     await page.goto('/');
     await expect(page.getByPlaceholder('••••••••')).toBeVisible();
-    expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
+    expect(replays).toEqual([]);
   });
 });

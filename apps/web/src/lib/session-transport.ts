@@ -5,10 +5,31 @@ export const BROWSER_API = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:
 const REFERENCE =
   /^cookie-session\.([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.([1-9]\d{0,11})$/i;
 
+function browserTokenClaims(accessToken: string) {
+  const payload = accessToken.split('.')[1];
+  return JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/'))) as {
+    sid?: unknown;
+    exp?: unknown;
+    scope?: unknown;
+  };
+}
+
+export function purgeUnusableLegacyBearer(storage: Pick<Storage, 'getItem' | 'removeItem'>): void {
+  const bearer = storage.getItem(LEGACY_BEARER_KEY);
+  if (!bearer) return;
+  try {
+    const { exp, scope } = browserTokenClaims(bearer);
+    if (scope === 'setup' || (typeof exp === 'number' && exp * 1000 <= Date.now())) {
+      storage.removeItem(LEGACY_BEARER_KEY);
+    }
+  } catch {
+    // The API still validates the signature and claims of any legacy bearer it receives.
+  }
+}
+
 export function browserSessionReference(accessToken: string): string | null {
   try {
-    const payload = accessToken.split('.')[1];
-    const { sid, exp, scope } = JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/')));
+    const { sid, exp, scope } = browserTokenClaims(accessToken);
     if (scope === 'setup' || typeof sid !== 'string' || !Number.isSafeInteger(exp)) return null;
     const ref = `cookie-session.${sid}.${exp}`;
     return activeBrowserReference(ref) ? ref : null;

@@ -504,7 +504,7 @@ export function AppShell({
   defaultOpen: boolean;
   children: React.ReactNode;
 }) {
-  const { isAuthenticated, isHydrating, token, logout } = useAuth();
+  const { isAuthenticated, isHydrating, isMfaSetupPending, token, logout } = useAuth();
   const logoutInFlight = useRef(false);
   const [logoutPending, setLogoutPending] = useState(false);
   const [logoutUnconfirmed, setLogoutUnconfirmed] = useState(false);
@@ -559,11 +559,16 @@ export function AppShell({
     '/recipient-tracking',
     '/paseo',
   ].some((p) => pathname === p || pathname.startsWith(p + '/'));
+  // Frame the MFA page before verification so installing the full session does not
+  // unmount its one-time recovery codes. No setup bearer leaves AuthProvider.
+  const setupRoute = pathname === '/settings/security' && isMfaSetupPending;
   useEffect(() => {
-    if (!token || publicRoute) {
-      // A sign-out must not leave the previous account's navigation behind.
+    if (!token || publicRoute || setupRoute) {
+      // Keep the setup frame stable while grants load; never reuse a previous account's navigation.
       // eslint-disable-next-line react-hooks/set-state-in-effect -- session transition cleanup
-      setNavigation(null);
+      setNavigation(
+        setupRoute ? { token: '', permissions: [], targets: [], setupOnly: true } : null
+      );
       return;
     }
     if (!isAuthenticated) {
@@ -641,12 +646,12 @@ export function AppShell({
     };
     void load();
     return () => abort.abort();
-  }, [isAuthenticated, token, retry, publicRoute]);
+  }, [isAuthenticated, token, retry, publicRoute, setupRoute]);
   // Wrapping follows the session token, not the user object: the MFA setup-to-full
   // upgrade flips the user mid-flow and must never remount the active page.
   // The console route itself stays unframed until a full session exists so the
   // login/enrollment views keep their chromeless presentation and local state.
-  const sessionScoped = pathname === '/' ? isAuthenticated : !!token;
+  const sessionScoped = pathname === '/' ? isAuthenticated : !!token || setupRoute;
   if (publicRoute || (!isHydrating && !sessionScoped)) {
     return (
       <>
@@ -712,7 +717,7 @@ export function AppShell({
             </button>
           </section>
         )}
-        {navigation.setupOnly && (
+        {navigation.setupOnly && !isAuthenticated && (
           <section role="status" className="m-4 modern-card p-4">
             <p className="font-semibold">
               Tài khoản cần hoàn tất thiết lập xác thực hai yếu tố trước khi truy cập ứng dụng.

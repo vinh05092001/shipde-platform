@@ -11,6 +11,7 @@ import React, {
 import {
   activeBrowserReference,
   LEGACY_BEARER_KEY,
+  purgeUnusableLegacyBearer,
   readBrowserSession,
   SESSION_REFERENCE_KEY,
   sessionFetch as fetch,
@@ -40,6 +41,8 @@ interface AuthContextType {
   isAuthenticated: boolean;
   /** True only during the single localStorage restore tick. Screens return null while this is set. */
   isHydrating: boolean;
+  /** A setup-only credential exists in memory; it is not an authenticated session. */
+  isMfaSetupPending?: boolean;
   token: string | null;
   login: (
     emailOrPhone: string,
@@ -292,6 +295,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     const restore = () => {
       try {
+        purgeUnusableLegacyBearer(localStorage);
         const savedUser = localStorage.getItem('shipde_user');
         const savedMerchant = localStorage.getItem('shipde_merchant');
         const reference = localStorage.getItem(SESSION_REFERENCE_KEY);
@@ -1003,6 +1007,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         merchant,
         isAuthenticated: !!user && !!token,
         isHydrating,
+        isMfaSetupPending: !!setupToken,
         token,
         login,
         requestLoginOtp,
@@ -1039,6 +1044,7 @@ const SERVER_VIEW = {
   token: null,
   isAuthenticated: false,
   isHydrating: true,
+  isMfaSetupPending: false,
 } as const;
 const subscribeToNothing = () => () => {};
 

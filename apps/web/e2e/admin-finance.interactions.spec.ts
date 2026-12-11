@@ -1,5 +1,11 @@
 import { test, expect } from '@playwright/test';
-import { allow, failure, registerLedgerHarness, serve } from './cod-ledger-harness';
+import {
+  allow,
+  failure,
+  LEDGER_SESSION_ID,
+  registerLedgerHarness,
+  serve,
+} from './cod-ledger-harness';
 
 const path = '/api/v1/admin/finance/usage-preview';
 registerLedgerHarness(`import React from 'react'; import {createRoot} from 'react-dom/client';
@@ -211,12 +217,15 @@ test('records an external refund only with evidence and reason, then refreshes t
   allow(page, 503);
   const payloads: unknown[] = [];
   const row = { sepay_id: '1234', amount_vnd: 107999, code: 'SDABCDEFGH', refund_eligible: true };
-  await page.route('**/api/v1/admin/billing/unmatched?page=1', (route) =>
-    route.fulfill({ json: { data: payloads.length < 2 ? [row] : [] } })
-  );
+  await page.route('**/api/v1/admin/billing/unmatched?page=1', (route) => {
+    expect(route.request().headers().authorization).toBeUndefined();
+    expect(route.request().headers()['x-shipde-session']).toBe(LEDGER_SESSION_ID);
+    return route.fulfill({ json: { data: payloads.length < 2 ? [row] : [] } });
+  });
   await page.route('**/api/v1/admin/billing/transactions/1234/refund-outside-system', (route) => {
     expect(route.request().method()).toBe('POST');
-    expect(route.request().headers().authorization).toBe('Bearer session-token');
+    expect(route.request().headers().authorization).toBeUndefined();
+    expect(route.request().headers()['x-shipde-session']).toBe(LEDGER_SESSION_ID);
     payloads.push(route.request().postDataJSON());
     return route.fulfill(
       payloads.length === 1

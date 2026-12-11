@@ -5,6 +5,7 @@ import {
   LEGACY_BEARER_KEY,
   SESSION_REFERENCE_KEY,
   isBrowserSessionStorageKey,
+  purgeUnusableLegacyBearer,
   readBrowserSession,
   sessionFetch,
   storeBrowserSession,
@@ -75,4 +76,22 @@ test('existing bearer-only sessions restore without writing a token or sending a
   assert.ok(isBrowserSessionStorageKey(SESSION_REFERENCE_KEY));
   assert.ok(isBrowserSessionStorageKey(null));
   assert.equal(isBrowserSessionStorageKey('shipde_user'), false);
+});
+
+test('hydration removes expired full and persisted setup tokens but preserves live legacy sessions', () => {
+  const legacy = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => legacy.get(key) ?? null,
+    removeItem: legacy.delete.bind(legacy),
+  };
+  const expired = `v1.${btoa(JSON.stringify({ sid: SID, exp: 1 }))}.test-only`;
+  for (const value of [expired, token('setup')]) {
+    legacy.set(LEGACY_BEARER_KEY, value);
+    purgeUnusableLegacyBearer(storage);
+    assert.equal(readBrowserSession(storage), null);
+    assert.equal(legacy.has(LEGACY_BEARER_KEY), false);
+  }
+  legacy.set(LEGACY_BEARER_KEY, token());
+  purgeUnusableLegacyBearer(storage);
+  assert.equal(readBrowserSession(storage), token());
 });
