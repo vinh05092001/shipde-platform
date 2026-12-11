@@ -44,8 +44,10 @@ export function pickSenderWarehouse<T extends SenderWarehouse>(
   );
 }
 
-export const initialValues = (warehouseId: string): DraftValues => ({
+export const initialValues = (warehouseId: string, defaultFeePayer?: unknown): DraftValues => ({
   warehouse_id: warehouseId,
+  ...(typeof defaultFeePayer === 'string' &&
+    Object.hasOwn(FEE_PAYER_LABELS, defaultFeePayer) && { fee_payer: defaultFeePayer }),
   'parcels[0].declared_value_vnd': '0',
   expected_cod_vnd: '0',
 });

@@ -146,6 +146,9 @@ export function registerOrderHarness() {
     await page.route('**/api/v1/me/preferences', (route) =>
       route.fulfill({ json: { data: { default_warehouse_id: null } } })
     );
+    await page.route('**/api/v1/shops/profile', (route) =>
+      route.fulfill({ json: { success: true, data: {} } })
+    );
     await page.goto(`${ORIGIN}/orders/new`);
     await page.addScriptTag({ content: script });
   });

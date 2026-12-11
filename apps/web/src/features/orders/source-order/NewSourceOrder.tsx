@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import React, { useCallback, useContext, useEffect, useState } from 'react';
-import type { SourceOrder } from '@shipde/contracts';
+import type { ShopProfile, SourceOrder } from '@shipde/contracts';
 import { ClipboardPlus } from 'lucide-react';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PageHeader } from '@/components/ui/PageHeader';
@@ -10,6 +10,7 @@ import { ShellPermissions } from '@/components/shell/AppShell';
 import {
   fetchPreferredWarehouseId,
   fetchSenderWarehouses,
+  fetchShopDefaultFeePayer,
   requestError,
   type OrderRequestError,
   type WarehouseOption,
@@ -19,12 +20,23 @@ import { SourceOrderDetail } from './SourceOrderDetail';
 import { SourceOrderForm } from './SourceOrderForm';
 
 /**
- * `/orders/new`: loads sender warehouses and the user's profile default warehouse, then the form. A saved order opens in place and the
- * address bar moves to `/orders/{id}` so a reload reads it back from the API.
+ * `/orders/new`: loads sender warehouses and optional profile defaults before mounting the form.
+ * A saved order opens in place and the address bar moves to `/orders/{id}`.
  */
 export function NewSourceOrder() {
   const [warehouses, setWarehouses] = useState<WarehouseOption[] | null>(null);
   const [preferredId, setPreferredId] = useState<string | null>(null);
+  const [defaultFeePayer, setDefaultFeePayer] = useState<ShopProfile['default_fee_payer'] | null>(
+    null
+  );
+  const permissions = useContext(ShellPermissions);
+  // A grant refresh must not restart initialization and discard the current draft.
+  const [canReadShopProfile] = useState(
+    () =>
+      permissions === null ||
+      permissions.includes('iam:shop_view') ||
+      permissions.includes('iam:shop_config')
+  );
   const [failure, setFailure] = useState<OrderRequestError | null>(null);
   const [saved, setSaved] = useState<SourceOrder | null>(null);
   const [formKey, setFormKey] = useState(0);
@@ -33,17 +45,19 @@ export function NewSourceOrder() {
     setWarehouses(null);
     setFailure(null);
     try {
-      // The profile default is optional: its failure never blocks the form (FEAT-PRO-01).
-      const [list, preferred] = await Promise.all([
+      // A missing or inaccessible profile falls back to the normal manual form.
+      const [list, preferred, payer] = await Promise.all([
         fetchSenderWarehouses(),
         fetchPreferredWarehouseId(),
+        canReadShopProfile ? fetchShopDefaultFeePayer() : null,
       ]);
       setPreferredId(preferred);
+      setDefaultFeePayer(payer);
       setWarehouses(list);
     } catch (caught) {
       setFailure(requestError(caught));
     }
-  }, []);
+  }, [canReadShopProfile]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- initial warehouse fetch
@@ -96,6 +110,7 @@ export function NewSourceOrder() {
           key={formKey}
           warehouses={warehouses}
           preferredWarehouseId={preferredId}
+          defaultFeePayer={defaultFeePayer}
           onCreated={opened}
         />
       )}

@@ -27,6 +27,12 @@ test.afterEach(async ({ page }) => {
 const alias = (page: Page) => page.getByLabel('Tên gợi nhớ');
 const items = (page: Page) => page.getByTestId('accounts-list').locator('tbody');
 
+test('carrier settings exposes one main landmark around the accounts tab', async ({ page }) => {
+  await mount(page);
+  await expect(page.getByRole('main')).toHaveCount(1);
+  await expect(page.getByRole('main').getByTestId('carrier-accounts-tab')).toBeVisible();
+});
+
 test('accepted ACTION displays an account still waiting for connection verification', async ({
   page,
 }) => {

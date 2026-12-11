@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import type { SourceOrder } from '@shipde/contracts';
+import type { ShopProfile, SourceOrder } from '@shipde/contracts';
 import { Banknote, Package, Save, UserRound } from 'lucide-react';
 import { SectionCard } from '@/components/ui/SectionCard';
 import {
@@ -44,6 +44,7 @@ interface Props {
   warehouses: WarehouseOption[];
   /** The user's profile default warehouse; used only when it is one of `warehouses`. */
   preferredWarehouseId?: string | null;
+  defaultFeePayer?: ShopProfile['default_fee_payer'] | null;
   onCreated: (order: SourceOrder) => void;
 }
 
@@ -61,9 +62,16 @@ function fieldErrorsFor(error: OrderRequestError): FieldErrors {
 }
 
 /** SCR-ORD-02. Saves one manual order; a retry of the same content reuses its Idempotency-Key. */
-export function SourceOrderForm({ warehouses, preferredWarehouseId, onCreated }: Props) {
+export function SourceOrderForm({
+  warehouses,
+  preferredWarehouseId,
+  defaultFeePayer,
+  onCreated,
+}: Props) {
   const fallback = pickSenderWarehouse(warehouses, preferredWarehouseId);
-  const [values, setValues] = useState<DraftValues>(() => initialValues(fallback?.id ?? ''));
+  const [values, setValues] = useState<DraftValues>(() =>
+    initialValues(fallback?.id ?? '', defaultFeePayer)
+  );
   const [items, setItems] = useState<ItemDraft[]>(() => [emptyItem()]);
   const [address, setAddress] = useState<{ draft: AddressDraft; resolution: AddressResolution }>({
     draft: EMPTY_DRAFT,

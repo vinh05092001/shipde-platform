@@ -235,3 +235,5 @@ Only one parcel per order until A4. An edit can race the first shipment draft of
 ## Follow-up: order form and detail presentation (2026-12-10)
 - Manual creation uses the shared page header and section cards; warehouse states put lookup references behind a disclosure.
 - The detail uses semantic payment tiles; request data, permissions, focus and form behavior stay unchanged.
+
+UAT follow-up (2026-12-11): a new manual order now starts "Bên trả phí" at the shop profile's default payer when it maps to an existing option, the same way the default warehouse is preselected. The field stays required, a user's choice is never overwritten, and saved orders keep their recorded payer. `source-order-payer.interactions.spec.ts` covers prefill, no default and user choice; it failed before the change. The carrier settings route also gains its `<main>` landmark like branches and warehouses.
