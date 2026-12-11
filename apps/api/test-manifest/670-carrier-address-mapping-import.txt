@@ -1,2 +1,3 @@
 # FEAT-ADR-02 Carrier address mapping snapshot import
+bun test ./src/carrier-address-mapping/ghn-mapping-build.unit.spec.ts
 bun test ./src/carrier-address-mapping/mapping-snapshot.unit.spec.ts && bun test ./src/carrier-address-mapping/mapping-import.unit.spec.ts && bun test ./src/carrier-address-mapping/mapping-import.integration.spec.ts
