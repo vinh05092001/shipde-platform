@@ -13,6 +13,7 @@ import {
   fetchPeriods,
   fetchWaybills,
 } from './batch-api';
+import { BatchConclusion } from './BatchConclusion';
 import { BatchTable, PeriodTotals } from './BatchTable';
 import { WaybillTable, WaybillTotals } from './BatchWaybills';
 import { PERIOD_STATUS, formatDate } from './labels';
@@ -36,6 +37,7 @@ function WaybillsPanel(props: {
   token: string;
   period: SettlementPeriod;
   batch: SettlementBatch;
+  enableConclusions?: boolean;
   onSession: () => void;
   onBack: () => void;
 }) {
@@ -55,6 +57,14 @@ function WaybillsPanel(props: {
       >
         Vận đơn của lô {batch.external_batch_ref}
       </h2>
+      {props.enableConclusions && (
+        <BatchConclusion
+          token={token}
+          periodId={period.id}
+          batchId={batch.id}
+          onSession={onSession}
+        />
+      )}
       {read.loading && <LoadingPanel label="Đang tải vận đơn của lô" />}
       {read.failure && (
         <ReadFailure
@@ -93,6 +103,7 @@ function BatchesPanel(props: {
   onBack: () => void;
   renderActions?: RowActions;
   renderPeriodActions?: PeriodActions;
+  enableConclusions?: boolean;
 }) {
   const { token, period, onSession, onBack, renderActions, renderPeriodActions } = props;
   const [page, setPage] = useState(1);
@@ -155,6 +166,7 @@ function BatchesPanel(props: {
           token={token}
           period={period}
           batch={open}
+          enableConclusions={props.enableConclusions}
           onSession={onSession}
           onBack={onBack}
         />
@@ -173,11 +185,13 @@ export function SettlementBatchesScreen({
   onSession,
   renderActions,
   renderPeriodActions,
+  enableConclusions,
 }: {
   token: string;
   onSession: () => void;
   renderActions?: RowActions;
   renderPeriodActions?: PeriodActions;
+  enableConclusions?: boolean;
 }) {
   const [periodId, setPeriodId] = useState('');
   const loadPeriods = useCallback((signal: AbortSignal) => fetchPeriods(token, signal), [token]);
@@ -243,6 +257,7 @@ export function SettlementBatchesScreen({
           onBack={back}
           renderActions={renderActions}
           renderPeriodActions={renderPeriodActions}
+          enableConclusions={enableConclusions}
         />
       )}
     </div>

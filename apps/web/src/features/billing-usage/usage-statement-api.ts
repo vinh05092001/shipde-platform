@@ -180,10 +180,35 @@ export function decodeUsageStatementLine(raw: unknown): UsageStatementLine | nul
   if (kind === 'WAIVER' && units !== -1) return null;
   if ((kind === 'CHARGE' || kind === 'REINSTATEMENT') && units !== 1) return null;
 
-  if (!isObject(raw.evidence) || !closed(raw.evidence, EVIDENCE_KEYS)) return null;
+  // Legacy rows carry no source fields; newer rows add source_type, promoted lines also the line id.
+  if (
+    !isObject(raw.evidence) ||
+    !(
+      closed(raw.evidence, EVIDENCE_KEYS) ||
+      closed(raw.evidence, [...EVIDENCE_KEYS, 'source_type']) ||
+      closed(raw.evidence, [...EVIDENCE_KEYS, 'source_type', 'source_import_line_id'])
+    )
+  )
+    return null;
   const statementId = asNonEmptyString(raw.evidence.statement_id);
   const statementRowId = asNonEmptyString(raw.evidence.statement_row_id);
   const lineNumber = asNullableInt(raw.evidence.line_number);
+  const sourceType = raw.evidence.source_type;
+  const sourceLineId = raw.evidence.source_import_line_id;
+  if (
+    sourceType !== undefined &&
+    sourceType !== 'LEGACY_STATEMENT_ROW' &&
+    sourceType !== 'PROMOTED_IMPORT_LINE'
+  )
+    return null;
+  if (
+    sourceType === 'PROMOTED_IMPORT_LINE'
+      ? typeof sourceLineId !== 'string' ||
+        sourceLineId !== statementRowId ||
+        typeof lineNumber !== 'number'
+      : sourceLineId !== undefined
+  )
+    return null;
   const shipmentId = asNonEmptyString(raw.evidence.shipment_id);
   const billedAt = asNonEmptyString(raw.evidence.billed_at);
   if (
@@ -220,6 +245,8 @@ export function decodeUsageStatementLine(raw: unknown): UsageStatementLine | nul
     evidence: {
       statement_id: statementId,
       statement_row_id: statementRowId,
+      ...(sourceType !== undefined && { source_type: sourceType }),
+      ...(typeof sourceLineId === 'string' && { source_import_line_id: sourceLineId }),
       line_number: lineNumber,
       shipment_id: shipmentId,
       billed_at: billedAt,
@@ -366,6 +393,7 @@ export async function fetchUsageStatement(
     period: params.period,
     page: String(params.page),
     page_size: String(params.pageSize),
+    evidence_source: '1',
   });
   const reqId = clientRequestId();
   let response: Response;

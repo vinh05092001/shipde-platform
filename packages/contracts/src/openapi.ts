@@ -14129,7 +14129,17 @@ export interface components {
         statement_id: string;
         /** Format: uuid */
         statement_row_id: string;
-        /** @description Null once the evidence row no longer exists */
+        /**
+         * @description Returned when evidence_source=1.
+         * @enum {string}
+         */
+        source_type?: 'LEGACY_STATEMENT_ROW' | 'PROMOTED_IMPORT_LINE';
+        /**
+         * Format: uuid
+         * @description Stable original import-line UUID for promoted evidence.
+         */
+        source_import_line_id?: string;
+        /** @description Null once a legacy evidence row no longer exists; frozen for promoted evidence. */
         line_number: number | null;
         /** Format: uuid */
         shipment_id: string;
@@ -23647,6 +23657,11 @@ export interface operations {
         period: string;
         page?: number;
         page_size?: number;
+        /**
+         * @description Opt into source discriminator and original import-line pointer.
+         * @enum {string}
+         */
+        evidence_source?: '1';
       };
       header?: never;
       path?: never;

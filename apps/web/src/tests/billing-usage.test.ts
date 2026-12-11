@@ -165,3 +165,40 @@ assert.equal(
 );
 
 console.log('billing-usage decode tests passed');
+
+// FEAT-COD-01 slice B: promoted import lines carry their source; legacy rows may name theirs.
+{
+  const ev = VALID_CHARGE_LINE.evidence;
+  const promoted = {
+    ...VALID_CHARGE_LINE,
+    evidence: {
+      ...ev,
+      source_type: 'PROMOTED_IMPORT_LINE',
+      source_import_line_id: ev.statement_row_id,
+      line_number: ev.line_number ?? 1,
+    },
+  };
+  const okPromoted = decodeUsageStatement({
+    ...VALID_STATEMENT,
+    lines: [promoted, VALID_WAIVER_LINE],
+  });
+  assert.ok(okPromoted);
+  assert.equal(okPromoted.lines[0].evidence.source_type, 'PROMOTED_IMPORT_LINE');
+  const legacy = { ...VALID_CHARGE_LINE, evidence: { ...ev, source_type: 'LEGACY_STATEMENT_ROW' } };
+  assert.ok(decodeUsageStatement({ ...VALID_STATEMENT, lines: [legacy, VALID_WAIVER_LINE] }));
+  // A promoted line must point at its own import line; an unknown source is rejected.
+  const mismatched = {
+    ...promoted,
+    evidence: { ...promoted.evidence, source_import_line_id: 'other' },
+  };
+  assert.equal(
+    decodeUsageStatement({ ...VALID_STATEMENT, lines: [mismatched, VALID_WAIVER_LINE] }),
+    null
+  );
+  const unknown = { ...VALID_CHARGE_LINE, evidence: { ...ev, source_type: 'CSV' } };
+  assert.equal(
+    decodeUsageStatement({ ...VALID_STATEMENT, lines: [unknown, VALID_WAIVER_LINE] }),
+    null
+  );
+  console.log('billing-usage source evidence tests passed');
+}
