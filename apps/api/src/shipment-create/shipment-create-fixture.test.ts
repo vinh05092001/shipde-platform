@@ -243,6 +243,12 @@ export async function createHarness(t: TestContext, load?: Extra) {
           .set('Idempotency-Key', key())
           .send({ source_order_id: order }),
       read: (id: string) => http().get(`${route}/${id}`).set('Authorization', auth),
+      label: (id: string) => http().get(`/api/v1/shipments/${id}/label`).set('Authorization', auth),
+      printLabels: (shipment_ids: string[]) =>
+        http()
+          .post('/api/v1/shipments/labels/print')
+          .set('Authorization', auth)
+          .send({ shipment_ids }),
       edit: (id: string, body: object) =>
         http().patch(`${route}/${id}`).set('Authorization', auth).send(body),
       // A string body is sent as raw JSON text, so repeated keys and fractions reach the parser.

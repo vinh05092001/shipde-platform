@@ -67,7 +67,8 @@ async function shipment(
   merchant: string,
   key: string,
   ref: string | null,
-  current_status: ShipmentStatusEnum = 'PICKING'
+  current_status: ShipmentStatusEnum = 'PICKING',
+  trackingCode = `LBL${randomUUID().replaceAll('-', '').toUpperCase()}`
 ) {
   const account = await db.carrierAccount.create({
     data: { merchant_id: merchant, carrier_code: 'GHN', label: key, encrypted_credentials: 'x' },
@@ -91,7 +92,7 @@ async function shipment(
       order_code: order.order_code,
       carrier_code: 'GHN',
       carrier_account_id: account.id,
-      tracking_code: `LBL${randomUUID().replaceAll('-', '').toUpperCase()}`,
+      tracking_code: trackingCode,
       warehouse_id: ref,
       current_status,
       cod_amount: 250000n,
@@ -163,7 +164,8 @@ before(async () => {
   ops = (await session(shop, 'OPS_CSKH')).token;
   otherOwner = (await session(other, 'OWNER')).token;
   await shipment(shop, 'ready', grantedCode);
-  await shipment(shop, 'draft', granted, 'DRAFT');
+  await shipment(shop, 'awaitingPickup', granted, 'DRAFT');
+  await shipment(shop, 'unissued', granted, 'DRAFT', '');
   await shipment(shop, 'cancelled', granted, 'CANCELLED');
   // Stored PICKING, but the latest carrier event cancelled it: /tracking reports CANCELLED.
   await shipment(shop, 'eventcancelled', granted);
@@ -213,10 +215,14 @@ test('AC-LBL-01-01 warehouse staff without pii:unmask get a masked phone', async
   assert.equal(data.recipient.phone_masked, true);
 });
 
-test('AC-LBL-01-02 DRAFT and CANCELLED shipments have no label', async () => {
-  const draft = await read(owner, shipments.draft);
-  denied(draft, 409, 'LABEL_NOT_AVAILABLE');
-  assert.equal(draft.body.error.fields[0].code, 'NOT_CREATED');
+test('AC-LBL-01-02 an issued DRAFT waybill has a label before pickup; no waybill or cancellation refuses', async () => {
+  const issued = await read(owner, shipments.awaitingPickup);
+  assert.equal(issued.status, 200);
+  assert.equal(label(issued).status, 'DRAFT');
+  assert.equal(label(issued).barcode.value, label(issued).tracking_code);
+  const unissued = await read(owner, shipments.unissued);
+  denied(unissued, 409, 'LABEL_NOT_AVAILABLE');
+  assert.equal(unissued.body.error.fields[0].code, 'NOT_CREATED');
   const cancelled = await read(owner, shipments.cancelled);
   denied(cancelled, 409, 'LABEL_NOT_AVAILABLE');
   assert.equal(cancelled.body.error.fields[0].code, 'CANCELLED');

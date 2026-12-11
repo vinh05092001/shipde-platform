@@ -9,7 +9,7 @@ type Tx = Prisma.TransactionClient;
 export const VOID_REASONS = ['SHIPMENT_CANCELLED', 'CARRIER_SWITCHED'] as const;
 export type VoidReason = (typeof VOID_REASONS)[number];
 
-/** D3: VALID may be printed; VOID never again; NOT_CREATED has no waybill yet (DRAFT). */
+/** D3: VALID may be printed; VOID never again; NOT_CREATED has no waybill yet. */
 export type LabelStatus = 'VALID' | 'VOID' | 'NOT_CREATED';
 
 export type Waybill = { carrier_code: CarrierCodeEnum; tracking_code: string };
@@ -23,7 +23,8 @@ export type LabelValidity = {
  * D3: the label rule (BR-LBL-01). `statuses` are every status the caller knows for the shipment (the
  * stored row and the status /tracking reports); any CANCELLED voids the label. Otherwise a void
  * recorded for the shipment's current waybill (carrier and tracking code) voids it: the label of a
- * switched-away waybill stays void even if that waybill is somehow current again. DRAFT has no label.
+ * switched-away waybill stays void even if that waybill is somehow current again. A materialised
+ * DRAFT shipment already has its waybill and is printable before pickup (FEAT-SHP-02 D11).
  * Pure, so FEAT-LBL-01/02 can apply it to rows they already read.
  */
 export function labelValidity(
@@ -43,7 +44,7 @@ export function labelValidity(
       : 'SHIPMENT_CANCELLED';
     return { label_status: 'VOID', void_reason: reason };
   }
-  if (statuses.length === 0 || statuses.includes('DRAFT'))
+  if (statuses.length === 0 || waybill.tracking_code.trim() === '')
     return { label_status: 'NOT_CREATED', void_reason: null };
   return { label_status: 'VALID', void_reason: null };
 }

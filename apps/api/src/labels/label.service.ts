@@ -19,13 +19,7 @@ import { currentState, EVENT_ORDER } from '../tracking/tracking-view';
 import { carrierLabelTarget, fetchCarrierLabel } from './label-carrier';
 import { CARRIER_LABEL_GATEWAY, type CarrierLabelGateway } from './label-carrier-gateway';
 import { labelValidity, readLabelVoids } from './label-validity';
-import {
-  assertLabelStatus,
-  assertLabelValid,
-  assertSender,
-  CARRIER_SOURCE,
-  labelView,
-} from './label-view';
+import { assertLabelValid, assertSender, CARRIER_SOURCE, labelView } from './label-view';
 
 /** RBAC matrix "Print labels/handover"; no new permission (D1). */
 export const LABEL_PERMISSION = 'shipment:print_handover';
@@ -176,16 +170,15 @@ export async function loadLabel(
   // D7: the merged order read rule on the shipment's own branch and warehouse.
   const origin = await orderOrigin(tx, merchant_id, shipment);
   if (!orderInScope(scopes, origin)) return null;
-  // D4: the status /tracking reports (latest event, else the stored row) and the stored row
-  // must both allow a label; the event table has no tenant column, the join pins it to the shop.
+  // D4: either stored or latest tracked cancellation blocks the label.
+  // The event table has no tenant column, so the join pins it to the shop.
   const latest = await tx.shipmentEvent.findFirst({
     where: { shipment_id: shipment.id, shipment: { merchant_id } },
     orderBy: EVENT_ORDER,
     select: EVENT_SELECT,
   });
   const status = currentState(shipment.current_status, latest ?? undefined).status;
-  assertLabelStatus(status, shipment.current_status);
-  // FEAT-LBL-03 D8: a void recorded for the current waybill refuses the label too.
+  // D8: the same rule serves reads and prints, including current-waybill voids.
   const voids = await readLabelVoids(tx, merchant_id, shipment.id);
   assertLabelValid(labelValidity([shipment.current_status, status], shipment, voids));
   const order = await tx.order.findFirst({

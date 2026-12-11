@@ -11,12 +11,6 @@ export const CARRIER_SOURCE = 'CARRIER' as const;
 /** D3: the barcode encodes the stored (already upper-case, space-free) tracking code. */
 export const BARCODE_SYMBOLOGY = 'CODE128' as const;
 
-/** D4: no waybill exists yet (DRAFT) or the label is void (CANCELLED, BR-LBL-01). */
-const NO_LABEL: Readonly<Record<string, { code: string; message: string }>> = Object.freeze({
-  DRAFT: { code: 'NOT_CREATED', message: 'Vận đơn chưa được tạo với hãng' },
-  CANCELLED: { code: 'CANCELLED', message: 'Vận đơn đã hủy, nhãn cũ không còn dùng được' },
-});
-
 export type LabelShipmentRow = {
   id: string;
   order_id: string;
@@ -60,29 +54,20 @@ function unavailable(field: string, code: string, message: string): never {
 }
 
 /**
- * D4: refuses a shipment that has no printable label, before any recipient data is read. Every
- * given status must allow a label (fail closed); CANCELLED wins over DRAFT when both appear.
- */
-export function assertLabelStatus(...statuses: ShipmentStatusEnum[]): void {
-  for (const status of ['CANCELLED', 'DRAFT'] as const) {
-    const reason = NO_LABEL[status];
-    if (reason && statuses.includes(status)) unavailable('status', reason.code, reason.message);
-  }
-}
-
-/**
- * FEAT-LBL-03 D8: refuses a label the void rule marks VOID (a switched-away or cancelled waybill),
- * before any recipient data is read. A switch keeps its own reason; any other void reads CANCELLED.
+ * D4/D8: translates the shared label-validity result before any recipient data is read.
+ * An unissued waybill and a voided one both fail closed, with their own canonical reasons.
  */
 export function assertLabelValid(validity: LabelValidity): void {
-  if (validity.label_status !== 'VOID') return;
+  if (validity.label_status === 'VALID') return;
+  if (validity.label_status === 'NOT_CREATED')
+    unavailable('status', 'NOT_CREATED', 'Vận đơn chưa được tạo với hãng');
   if (validity.void_reason === 'CARRIER_SWITCHED')
     unavailable(
       'status',
       'CARRIER_SWITCHED',
       'Vận đơn đã chuyển hãng, nhãn cũ không còn dùng được'
     );
-  unavailable('status', 'CANCELLED', NO_LABEL.CANCELLED.message);
+  unavailable('status', 'CANCELLED', 'Vận đơn đã hủy, nhãn cũ không còn dùng được');
 }
 
 /** D5: a label without its pickup warehouse names no sender and must not be printed. */

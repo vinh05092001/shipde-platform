@@ -4,7 +4,19 @@ import { carrier, createHarness } from './shipment-create-fixture.test';
 import { ShipmentCreateReconciler } from './shipment-create-reconciler';
 
 test('FEAT-SHP-02 A2 over HTTP + PostgreSQL (AC-SHP-02-09)', async (t) => {
-  const { db, app, key, member, shop, freshDraft, A, ownerA, ghn } = await createHarness(t);
+  const { db, app, key, member, shop, freshDraft, A, ownerA, ghn } = await createHarness(
+    t,
+    async () => {
+      const { LabelsModule } = await import('../labels/labels.module');
+      const { CARRIER_LABEL_GATEWAY, UnconfirmedLabelGateway } = await import(
+        '../labels/label-carrier-gateway'
+      );
+      return {
+        imports: [LabelsModule],
+        overrides: [[CARRIER_LABEL_GATEWAY, new UnconfirmedLabelGateway()]],
+      };
+    }
+  );
   const merchants = [A.merchantId];
   t.after(async () => {
     await db.outboxEvent.deleteMany({
@@ -15,16 +27,27 @@ test('FEAT-SHP-02 A2 over HTTP + PostgreSQL (AC-SHP-02-09)', async (t) => {
   const shipmentOf = (id: string) =>
     db.shipment.findFirst({ where: { id, merchant_id: A.merchantId } });
 
-  await t.test('a created command writes its shipment with the waybill', async () => {
-    const draft = await freshDraft();
-    carrier.creates.push({ kind: 'SUCCEEDED', waybill_code: 'ghnA2001' });
-    const res = await ownerA.create(draft, body, key()).expect(200);
-    assert.equal(res.body.data.status, 'CREATED');
-    const shipment = await shipmentOf(res.body.data.shipment_id);
-    assert.equal(shipment?.tracking_code, 'GHNA2001');
-    assert.equal(shipment?.carrier_account_id, ghn);
-    assert.equal(shipment?.cod_amount, 300000n);
-  });
+  await t.test(
+    'a created command writes a DRAFT shipment whose label can be read and printed before pickup',
+    async () => {
+      const draft = await freshDraft();
+      carrier.creates.push({ kind: 'SUCCEEDED', waybill_code: 'ghnA2001' });
+      const res = await ownerA.create(draft, body, key()).expect(200);
+      assert.equal(res.body.data.status, 'CREATED');
+      const shipment = await shipmentOf(res.body.data.shipment_id);
+      assert.equal(shipment?.tracking_code, 'GHNA2001');
+      assert.equal(shipment?.carrier_account_id, ghn);
+      assert.equal(shipment?.cod_amount, 300000n);
+      assert.equal(shipment?.current_status, 'DRAFT');
+      const shipmentId = res.body.data.shipment_id;
+      const label = await ownerA.label(shipmentId).expect(200);
+      assert.equal(label.body.data.status, 'DRAFT');
+      assert.deepEqual(label.body.data.barcode, { symbology: 'CODE128', value: 'GHNA2001' });
+      const printed = await ownerA.printLabels([shipmentId]).expect(200);
+      assert.equal(printed.body.data.items[0].print_number, 1);
+      assert.deepEqual(printed.body.data.items[0].label.barcode, label.body.data.barcode);
+    }
+  );
 
   await t.test(
     'an unknown outcome is notified once and settled by a person with audit',

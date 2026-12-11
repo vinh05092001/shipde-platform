@@ -31,6 +31,13 @@ test('AC-LBL-01-01 the normalized label carries sender, recipient, barcode and i
   assert.equal(view.shipment_created_at, '2026-12-03T08:00:00.000Z');
 });
 
+test('AC-SHP-02-09 a materialised DRAFT waybill is printable before its first pickup scan', async () => {
+  const f = fixture({ status: 'DRAFT' });
+  const { view } = await f.service.read(f.actor, SHIPMENT, 'c1');
+  assert.equal(view.status, 'DRAFT');
+  assert.equal(view.barcode.value, shipmentRow.tracking_code);
+});
+
 test('AC-LBL-01-01 the recipient phone is masked unless the reader holds pii:unmask', () => {
   const masked = labelView(shipmentRow, orderRow, senderRow, false).recipient;
   assert.equal(masked.phone, '091****678');
@@ -40,12 +47,13 @@ test('AC-LBL-01-01 the recipient phone is masked unless the reader holds pii:unm
   assert.equal(full.phone_masked, false);
 });
 
-test('AC-LBL-01-02 a DRAFT or CANCELLED shipment has no label and no recipient is read', async () => {
-  for (const [status, code] of [
-    ['DRAFT', 'NOT_CREATED'],
-    ['CANCELLED', 'CANCELLED'],
-  ]) {
-    const f = fixture({ status });
+test('AC-LBL-01-02 a missing waybill or a cancellation refuses before any recipient is read', async () => {
+  for (const [opts, code] of [
+    [{ status: 'DRAFT', trackingCode: '' }, 'NOT_CREATED'],
+    [{ status: 'PICKING', trackingCode: ' ' }, 'NOT_CREATED'],
+    [{ status: 'CANCELLED', trackingCode: '' }, 'CANCELLED'],
+  ] as const) {
+    const f = fixture(opts);
     const out = await failure(f.service.read(f.actor, SHIPMENT, 'c1'));
     assert.equal(out.status, 409);
     assert.equal(out.code, 'LABEL_NOT_AVAILABLE');
@@ -169,7 +177,7 @@ test('AC-LBL-03-06 a voided current waybill has no label, by its void reason; no
     ['SOMETHING_NEW', 'CANCELLED'],
   ]) {
     const voids = [{ carrier_code: 'GHN', tracking_code: 'GHN123ABC', reason }];
-    const f = fixture({ voids });
+    const f = fixture({ status: 'DRAFT', voids });
     const out = await failure(f.service.read(f.actor, SHIPMENT, 'c1'));
     assert.equal(out.status, 409, reason);
     assert.equal(out.code, 'LABEL_NOT_AVAILABLE');
