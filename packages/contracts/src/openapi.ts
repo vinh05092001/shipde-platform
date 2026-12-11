@@ -2210,6 +2210,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/carrier-accounts/{id}/stations': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description Requires iam:carrier_catalog:read and live account scope. Returns the first 50 GHN results for the district and optional ward. Successful lookups are cached for 24 hours. Other carriers return 409 CARRIER_STATIONS_UNSUPPORTED. A GHN station permission refusal returns 422 CARRIER_STATION_PERMISSION_REQUIRED. */
+    get: operations['listCarrierAccountStations'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/carrier-accounts/{id}/permission-profile': {
     parameters: {
       query?: never;
@@ -8341,6 +8358,22 @@ export interface components {
       status: string;
       /** Format: uuid */
       warehouse_id: string | null;
+    };
+    CarrierStationResponse: {
+      /** @constant */
+      source: 'GHN station/get';
+      /** Format: date-time */
+      fetched_at: string;
+      stations: {
+        id: number;
+        name: string | null;
+        address: string | null;
+        ward: string | null;
+        district: string | null;
+        province: string | null;
+        lat: number;
+        lng: number;
+      }[];
     };
     CarrierAccountOptionListResponse: {
       data: components['schemas']['CarrierAccountOption'][];
@@ -20125,6 +20158,39 @@ export interface operations {
       400: components['responses']['Error'];
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  listCarrierAccountStations: {
+    parameters: {
+      query: {
+        district_id: number;
+        ward_code?: string;
+      };
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Locations and fetch time from the connected account */
+      200: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierStationResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      422: components['responses']['Error'];
       503: components['responses']['Error'];
     };
   };
