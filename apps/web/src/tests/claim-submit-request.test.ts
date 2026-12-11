@@ -31,7 +31,7 @@ function respond(answer: () => Promise<Response>) {
 
 beforeEach(() => {
   storage.clear();
-  storage.set('shipde_token', OWNER.token);
+  storage.set('shipde_session_ref', OWNER.token);
   storage.set('shipde_merchant', JSON.stringify({ id: OWNER.merchantId }));
   sent = [];
 });
@@ -82,7 +82,7 @@ test('AC-CLM-03-15: a 503 without body code uses the x-correlation-id header', a
 
 test('AC-CLM-03-14: nothing is sent for a session another tab replaced', async () => {
   respond(async () => new Response(null, { status: 200 }));
-  storage.set('shipde_token', 'other-token');
+  storage.set('shipde_session_ref', 'other-token');
   const outcome = await submitClaim(OWNER, CLAIM, KEY, new AbortController().signal);
   assert.equal(outcome.kind, 'replaced');
   assert.equal(outcome.sent, false);

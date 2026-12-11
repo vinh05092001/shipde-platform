@@ -1,5 +1,6 @@
 'use client';
 
+import { sessionFetch as fetch } from '@/lib/session-transport';
 import type { AdminOverview } from '@shipde/contracts';
 import { LayoutDashboard } from 'lucide-react';
 import Link from 'next/link';

@@ -33,7 +33,7 @@ Object.assign(globalThis, {
 beforeEach(() => {
   resetSessionEnd();
   storage.clear();
-  storage.set('shipde_token', 'tok-a');
+  storage.set('shipde_session_ref', 'tok-a');
 });
 
 type Kind = 'list' | 'me' | 'roles';
@@ -78,7 +78,8 @@ function screen() {
     lock: (next) => {
       state.locked = nextLock(state.locked, next);
     },
-    endSession: (lookup) => reportSessionEnd('tok-a', lookup, () => storage.delete('shipde_token')),
+    endSession: (lookup) =>
+      reportSessionEnd('tok-a', lookup, () => storage.delete('shipde_session_ref')),
   };
   return { state, handlers };
 }

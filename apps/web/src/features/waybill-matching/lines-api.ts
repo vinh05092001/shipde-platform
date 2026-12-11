@@ -1,3 +1,4 @@
+import { sessionFetch as fetch } from '@/lib/session-transport';
 import type { StatementWaybillMatchLine, StatementWaybillMatchLinePage } from '@shipde/contracts';
 import {
   API_BASE,

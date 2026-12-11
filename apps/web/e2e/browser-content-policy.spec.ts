@@ -18,6 +18,7 @@ test('production documents use distinct nonces and the sign-in flow hydrates', a
   await page.route('**/auth/login', (route) => {
     const headers = {
       'access-control-allow-origin': origin,
+      'access-control-allow-credentials': 'true',
       'access-control-allow-headers': 'content-type',
     };
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });

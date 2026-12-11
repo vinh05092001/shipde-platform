@@ -1,3 +1,4 @@
+import { sessionFetch as fetch } from '@/lib/session-transport';
 import type { ShipmentLabelPrintItem } from '@shipde/contracts';
 import { isTimestamp } from '../tracking/timestamp';
 import { decodeLabel, decodeNoLabel, hasKeys, isRecord, type NoLabelReason } from './label-api';

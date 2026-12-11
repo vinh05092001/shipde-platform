@@ -6,7 +6,7 @@ import { APPROVE_PERMISSION } from '@/features/settlement-policies/review-rules'
 // FEAT-SET-01 Slice B1 (D16): the claim tab's permission check takes the code to look for; its
 // default stays the author permission, so the claim tab is unchanged.
 const storage = new Map<string, string>([
-  ['shipde_token', 'session-token'],
+  ['shipde_session_ref', 'session-token'],
   ['shipde_merchant', JSON.stringify({ id: 'shop-a' })],
 ]);
 const events = new EventTarget();

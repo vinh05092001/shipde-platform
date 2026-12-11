@@ -1,3 +1,4 @@
+import { sessionFetch as fetch } from '@/lib/session-transport';
 import { ImportStatus } from '@shipde/contracts';
 import { capabilityOffOf, type CapabilityOff } from '@/features/shop-entitlements/capability-off';
 import type { FrozenUploadCommand, ImportRequestError, ImportResult } from './import-state';

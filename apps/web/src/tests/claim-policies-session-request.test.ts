@@ -29,8 +29,8 @@ function switchShopFromOtherTab() {
 
 /** Another tab signs in: the stored token changes and this tab gets a `storage` event. */
 function swapFromOtherTab() {
-  storage.set('shipde_token', 'newer-token');
-  events.dispatchEvent(Object.assign(new Event('storage'), { key: 'shipde_token' }));
+  storage.set('shipde_session_ref', 'newer-token');
+  events.dispatchEvent(Object.assign(new Event('storage'), { key: 'shipde_session_ref' }));
 }
 
 /** A response whose headers have arrived but whose body stays open until released. */
@@ -63,7 +63,7 @@ async function settledSoon<T>(promise: Promise<T>): Promise<T | typeof PENDING> 
 
 beforeEach(() => {
   storage.clear();
-  storage.set('shipde_token', 'session-token');
+  storage.set('shipde_session_ref', 'session-token');
   storage.set('shipde_merchant', JSON.stringify({ id: 'shop-a' }));
 });
 
@@ -84,7 +84,7 @@ for (const status of STATUSES) {
   test(`${status} for a token replaced before the status line: replaced at once, body cancelled`, async () => {
     const answer = stalled(status);
     globalThis.fetch = async () => {
-      storage.set('shipde_token', 'newer-token');
+      storage.set('shipde_session_ref', 'newer-token');
       return answer.response;
     };
     const result = await settledSoon(
@@ -141,7 +141,7 @@ test('a token replaced before sending sends nothing', async () => {
     sent += 1;
     return new Response('{}');
   };
-  storage.set('shipde_token', 'newer-token');
+  storage.set('shipde_session_ref', 'newer-token');
   const result = await session.sessionRequest(OWNER, '/x', {
     signal: new AbortController().signal,
   });
@@ -160,13 +160,13 @@ test('permission check: /me network failure, swap, /roles 401 with a stalled bod
   const roles = stalled(401);
   globalThis.fetch = async (input) => {
     if (String(input).endsWith('/api/v1/me')) throw new TypeError('Failed to fetch');
-    storage.set('shipde_token', 'newer-token');
+    storage.set('shipde_session_ref', 'newer-token');
     return roles.response;
   };
   const access = loadAuthorAccess(OWNER, new AbortController().signal);
   assert.deepEqual(await settledSoon(access), { access: 'replaced' });
   assert.equal(roles.cancelled(), true);
-  assert.equal(storage.get('shipde_token'), 'newer-token');
+  assert.equal(storage.get('shipde_session_ref'), 'newer-token');
 });
 
 test('permission check: a stored-token 401 waiting for its body yields to a later swap', async () => {
@@ -182,7 +182,7 @@ test('permission check: a stored-token 401 waiting for its body yields to a late
   const access = loadAuthorAccess(OWNER, new AbortController().signal);
   assert.equal(await settledSoon(access), PENDING);
   // Same-tab swap (no storage event): the next request event still sees the token is gone.
-  storage.set('shipde_token', 'newer-token');
+  storage.set('shipde_session_ref', 'newer-token');
   failMe(new TypeError('Failed to fetch'));
   assert.deepEqual(await settledSoon(access), { access: 'replaced' });
 });

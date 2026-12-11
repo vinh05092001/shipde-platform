@@ -1,3 +1,4 @@
+import { sessionFetch as fetch } from '@/lib/session-transport';
 import { closed, isObject, isUuid } from '@/features/cod-ledger/cod-ledger-api';
 import { type CapabilityOff, capabilityOffOf } from '@/features/shop-entitlements/capability-off';
 

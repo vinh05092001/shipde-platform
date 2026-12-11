@@ -6,11 +6,13 @@ import { ME_BODY, rolesBody } from '../src/tests/exception-access-fixtures';
 
 // FEAT-EXC-02 Slice B: the real /exceptions page, AuthProvider and decoding run in Chromium; only
 // the HTTP answers of /me, /roles and /exceptions are stubbed through page.route.
-export const ORIGIN = 'http://exceptions.test';
+export const ORIGIN = 'https://exceptions.test';
 export const SECRET = 'internal detail: relation exception_cases on db-host-7';
 export const TOKEN = 'session-token';
 /** The session a test signs in with in the same tab after TOKEN's session ended. */
-export const NEXT_TOKEN = 'next-session-token';
+export const NEXT_SID = '33333333-3333-4333-8333-333333333333';
+const NEXT_EXP = 4102444800;
+const NEXT_TOKEN = `v1.${Buffer.from(JSON.stringify({ sid: NEXT_SID, exp: NEXT_EXP })).toString('base64url')}.fixture`;
 
 export const item = (n: number, over: Partial<ExceptionWorkItem> = {}): ExceptionWorkItem => ({
   id: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`,
@@ -205,14 +207,25 @@ interface Stubs {
  */
 export async function serve(page: Page, stubs: Stubs, shell = false) {
   const seen: URL[] = [];
-  const auth = (route: Route) =>
-    expect([`Bearer ${TOKEN}`, `Bearer ${NEXT_TOKEN}`]).toContain(
-      route.request().headers().authorization
-    );
+  const auth = async (route: Route) => {
+    const request = route.request();
+    const headers = request.headers();
+    if (headers.authorization !== undefined) {
+      expect(headers.authorization).toBe(`Bearer ${TOKEN}`);
+      expect(headers['x-shipde-session']).toBeUndefined();
+    } else {
+      expect(headers['x-shipde-session']).toBe(NEXT_SID);
+      expect(await request.headerValue('cookie')).toBe(`__Host-shipde_session=${NEXT_TOKEN}`);
+    }
+  };
   await page.route(`${ORIGIN}/auth/login`, (route) =>
     route.fulfill({
+      headers: {
+        'set-cookie': `__Host-shipde_session=${NEXT_TOKEN}; HttpOnly; Secure; SameSite=Lax; Path=/`,
+      },
       json: {
         data: {
+          status: 'AUTHENTICATED',
           access_token: NEXT_TOKEN,
           user: { id: 'u1', full_name: 'CSKH' },
           merchant: { id: 'm1', name: 'Shop' },
@@ -220,35 +233,35 @@ export async function serve(page: Page, stubs: Stubs, shell = false) {
       },
     })
   );
-  await page.route(`${ORIGIN}/api/v1/me`, (route) => {
-    auth(route);
+  await page.route(`${ORIGIN}/api/v1/me`, async (route) => {
+    await auth(route);
     const reply = stubs.me?.();
     if (reply === null) return;
     return route.fulfill(reply ?? { json: ME_BODY });
   });
-  await page.route(`${ORIGIN}/api/v1/roles`, (route) => {
-    auth(route);
+  await page.route(`${ORIGIN}/api/v1/roles`, async (route) => {
+    await auth(route);
     const reply = stubs.roles?.();
     if (reply === null) return;
     return route.fulfill(reply ?? roles(['shipment:track_exceptions']));
   });
   await page.route(`${ORIGIN}/api/v1/exceptions/summary*`, async (route) => {
-    auth(route);
+    await auth(route);
     const url = new URL(route.request().url());
     stubs.summarySeen?.push(url);
     const reply = stubs.summary ? await stubs.summary(url) : summary();
     if (reply) await route.fulfill(reply);
   });
-  await page.route(`${ORIGIN}/api/v1/exceptions/assignees`, (route) => {
-    auth(route);
+  await page.route(`${ORIGIN}/api/v1/exceptions/assignees`, async (route) => {
+    await auth(route);
     return route.fulfill(stubs.assignees?.() ?? assignees());
   });
-  await page.route(`${ORIGIN}/api/v1/warehouses*`, (route) => {
-    auth(route);
+  await page.route(`${ORIGIN}/api/v1/warehouses*`, async (route) => {
+    await auth(route);
     return route.fulfill(stubs.warehouses?.() ?? { json: { data: [] } });
   });
   await page.route(`${ORIGIN}/api/v1/exceptions*`, async (route) => {
-    auth(route);
+    await auth(route);
     const url = new URL(route.request().url());
     seen.push(url);
     const reply = await stubs.list(url);

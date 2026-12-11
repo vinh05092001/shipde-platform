@@ -1,3 +1,4 @@
+import { readBrowserSession, sessionFetch as fetch } from '@/lib/session-transport';
 import type { BranchActivityItem, BranchActivityState } from '@shipde/contracts';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
@@ -151,7 +152,7 @@ async function errorCorrelation(response: Response, abort: AbortController) {
 /** The session token stored for this origin now (another tab may have replaced it). */
 export function storedSessionToken(): string | null {
   try {
-    return typeof window === 'undefined' ? null : localStorage.getItem('shipde_token');
+    return typeof window === 'undefined' ? null : readBrowserSession();
   } catch {
     return null;
   }

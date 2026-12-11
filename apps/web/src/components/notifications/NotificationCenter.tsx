@@ -230,8 +230,16 @@ function CenterContent({ token, onSignIn }: { token: string; onSignIn: () => voi
 }
 
 export function NotificationCenter() {
-  const { token, isHydrating, logout } = useAuth();
+  const { token, isHydrating, isMfaSetupPending, logout } = useAuth();
   if (isHydrating) return <LoadingPanel label="Đang kiểm tra phiên đăng nhập" />;
+  if (isMfaSetupPending) {
+    return (
+      <ForbiddenPanel
+        message="Tài khoản cần thiết lập MFA trước khi truy cập"
+        links={[{ href: '/settings/security', label: 'Thiết lập ngay' }]}
+      />
+    );
+  }
   if (!token) return <SignInPanel />;
   return <CenterContent key={token} token={token} onSignIn={logout} />;
 }

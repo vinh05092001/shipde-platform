@@ -34,7 +34,7 @@ const respond = (answer: () => Promise<Response>) => {
 };
 beforeEach(() => {
   storage.clear();
-  storage.set('shipde_token', OWNER.token);
+  storage.set('shipde_session_ref', OWNER.token);
   storage.set('shipde_merchant', JSON.stringify({ id: OWNER.merchantId }));
   sent = [];
 });

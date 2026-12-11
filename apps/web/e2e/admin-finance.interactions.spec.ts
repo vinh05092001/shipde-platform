@@ -1,5 +1,11 @@
 import { test, expect } from '@playwright/test';
-import { allow, failure, registerLedgerHarness, serve } from './cod-ledger-harness';
+import {
+  allow,
+  failure,
+  LEDGER_SESSION_ID,
+  registerLedgerHarness,
+  serve,
+} from './cod-ledger-harness';
 
 const path = '/api/v1/admin/finance/usage-preview';
 registerLedgerHarness(`import React from 'react'; import {createRoot} from 'react-dom/client';
@@ -117,6 +123,7 @@ test('AC6 month, aggregate navigation, coverage, failed switch, retry and sessio
   await page.getByRole('button', { name: 'Kiểm tra quyền' }).click();
   await expect(page.getByRole('link', { name: 'Đăng nhập' })).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
+  expect(await page.evaluate(() => localStorage.getItem('shipde_session_ref'))).toBeNull();
   expect(seen.every((url) => url.pathname === path)).toBe(true);
 });
 
@@ -194,7 +201,10 @@ test('AC6 pending and invalid responses clear amounts and stale cross-tab sessio
   await page.getByRole('button', { name: 'Tải lại kỳ' }).click();
   await expect(page.getByText('Đủ đơn giá')).toBeVisible();
   await page.evaluate(() => {
-    localStorage.setItem('shipde_token', 'replacement');
+    localStorage.setItem(
+      'shipde_session_ref',
+      'cookie-session.22222222-2222-4222-8222-222222222222.4102444800'
+    );
     window.dispatchEvent(new Event('storage'));
   });
   await expect(page.getByRole('link', { name: 'Đăng nhập' })).toBeVisible();
@@ -207,12 +217,15 @@ test('records an external refund only with evidence and reason, then refreshes t
   allow(page, 503);
   const payloads: unknown[] = [];
   const row = { sepay_id: '1234', amount_vnd: 107999, code: 'SDABCDEFGH', refund_eligible: true };
-  await page.route('**/api/v1/admin/billing/unmatched?page=1', (route) =>
-    route.fulfill({ json: { data: payloads.length < 2 ? [row] : [] } })
-  );
+  await page.route('**/api/v1/admin/billing/unmatched?page=1', (route) => {
+    expect(route.request().headers().authorization).toBeUndefined();
+    expect(route.request().headers()['x-shipde-session']).toBe(LEDGER_SESSION_ID);
+    return route.fulfill({ json: { data: payloads.length < 2 ? [row] : [] } });
+  });
   await page.route('**/api/v1/admin/billing/transactions/1234/refund-outside-system', (route) => {
     expect(route.request().method()).toBe('POST');
-    expect(route.request().headers().authorization).toBe('Bearer session-token');
+    expect(route.request().headers().authorization).toBeUndefined();
+    expect(route.request().headers()['x-shipde-session']).toBe(LEDGER_SESSION_ID);
     payloads.push(route.request().postDataJSON());
     return route.fulfill(
       payloads.length === 1

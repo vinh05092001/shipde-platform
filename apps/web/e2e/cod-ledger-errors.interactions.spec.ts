@@ -52,12 +52,15 @@ test('401 for the current session signs out and keeps the correlation id', async
   const signedOut = page.getByTestId('signed-out');
   await expect(signedOut.getByTestId('state-unauthenticated')).toBeVisible();
   await revealReference(signedOut, 'corr-401');
-  expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
+  expect(await page.evaluate(() => localStorage.getItem('shipde_session_ref'))).toBeNull();
   await expect(page.getByText(SECRET)).toHaveCount(0);
   await expect(signedOut.getByRole('link', { name: 'Đăng nhập' })).toHaveAttribute('href', '/');
 });
 
 test('a sign-in elsewhere discards the 401 code before Back to the ledger', async ({ page }) => {
+  const sid = '22222222-2222-4222-8222-222222222222';
+  const exp = 4102444800;
+  const accessToken = `v1.${Buffer.from(JSON.stringify({ sid, exp })).toString('base64url')}.fixture`;
   // Codex round 2 repro: A's ledger gets a 401; sign in as B and sign out on another screen
   // without opening the ledger, then go Back to it. A's lookup code must be gone (D14).
   allow(page, 401);
@@ -65,7 +68,8 @@ test('a sign-in elsewhere discards the 401 code before Back to the ledger', asyn
     route.fulfill({
       json: {
         data: {
-          access_token: 'token-b',
+          status: 'AUTHENTICATED',
+          access_token: accessToken,
           user: { id: 'u2', full_name: 'Kế toán B' },
           merchant: { id: 'm2', name: 'Shop B' },
         },
@@ -84,8 +88,9 @@ test('a sign-in elsewhere discards the 401 code before Back to the ledger', asyn
     (window as unknown as { harnessAuth: Auth }).harnessAuth.login('b@shop.vn', 'secret')
   );
   await expect
-    .poll(() => page.evaluate(() => localStorage.getItem('shipde_token')))
-    .toBe('token-b');
+    .poll(() => page.evaluate(() => localStorage.getItem('shipde_session_ref')))
+    .toBe(`cookie-session.${sid}.${exp}`);
+  expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
   // B's shell navigation must have loaded: signing out aborts its /me and /roles reads.
   await expect(
     page
@@ -93,7 +98,9 @@ test('a sign-in elsewhere discards the 401 code before Back to the ledger', asyn
       .getByRole('link', { name: 'Sổ COD theo vận đơn', exact: true })
   ).toBeVisible();
   await page.evaluate(() => (window as unknown as { harnessAuth: Auth }).harnessAuth.logout());
-  await expect.poll(() => page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
+  await expect
+    .poll(() => page.evaluate(() => localStorage.getItem('shipde_session_ref')))
+    .toBeNull();
   await page.evaluate(show, true);
   await expect(signedOut.getByTestId('state-unauthenticated')).toBeVisible();
   await expect(signedOut).not.toContainText('corr-401');
@@ -131,7 +138,7 @@ test('a 401 signs out at its status line with the header id; the late body id re
   const signedOut = page.getByTestId('signed-out');
   await expect(signedOut.getByTestId('state-unauthenticated')).toBeVisible();
   await revealReference(signedOut, 'corr-401-header');
-  expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
+  expect(await page.evaluate(() => localStorage.getItem('shipde_session_ref'))).toBeNull();
   await page.evaluate(
     (json) => (window as unknown as { releaseBody: (text: string) => void }).releaseBody(json),
     JSON.stringify(failure(401, 'SESSION_INVALID').json)
@@ -147,13 +154,13 @@ test('a stale tab 401 does not sign out the newer session', async ({ page }) => 
   allow(page, 401);
   await serve(page, async () => {
     // Another tab signed in again while this request was in flight.
-    await page.evaluate(() => localStorage.setItem('shipde_token', 'newer-token'));
+    await page.evaluate(() => localStorage.setItem('shipde_session_ref', 'newer-token'));
     return failure(401, 'SESSION_INVALID');
   });
   const stale = page.getByTestId('state-stale-session');
   await expect(stale).toContainText('một tab khác đã đăng nhập lại');
   await revealReference(stale, 'corr-401');
-  expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBe('newer-token');
+  expect(await page.evaluate(() => localStorage.getItem('shipde_session_ref'))).toBe('newer-token');
   await expect(stale.getByRole('button', { name: 'Tải lại trang' })).toBeEnabled();
 });
 

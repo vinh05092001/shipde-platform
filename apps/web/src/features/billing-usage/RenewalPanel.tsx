@@ -1,5 +1,6 @@
 'use client';
 
+import { sessionFetch as fetch } from '@/lib/session-transport';
 import Image from 'next/image';
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { PrepaidOffer, RenewalIntent, RenewalOverview } from '@shipde/contracts';

@@ -1,3 +1,4 @@
+import { sessionFetch as fetch } from '@/lib/session-transport';
 import type { PickupHandover, PickupRequest } from '@shipde/contracts';
 import { isTimestamp } from '../tracking/timestamp';
 

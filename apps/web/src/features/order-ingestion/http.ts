@@ -1,3 +1,4 @@
+import { sessionFetch as fetch } from '@/lib/session-transport';
 export const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 /** A 100-row batch is one database transaction; this leaves it room before the screen gives up. */
 export const CLIENT_TIMEOUT_MS = 60_000;

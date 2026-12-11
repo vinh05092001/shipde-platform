@@ -45,7 +45,8 @@ function recorder() {
       // Round 10: header, else this request's own fallback, for a 401 and a 403 alike.
       const report = statusLineLookup(request, fallback, header);
       reports.push(report);
-      if (status === 401) reportSessionEnd('tok-a', report, () => storage.delete('shipde_token'));
+      if (status === 401)
+        reportSessionEnd('tok-a', report, () => storage.delete('shipde_session_ref'));
     };
   return { reports, reportFor };
 }
@@ -53,7 +54,7 @@ function recorder() {
 beforeEach(() => {
   resetSessionEnd();
   storage.clear();
-  storage.set('shipde_token', 'tok-a');
+  storage.set('shipde_session_ref', 'tok-a');
 });
 
 test('a later /roles 401 cannot replace the fallback code of /me’s first 401', async () => {

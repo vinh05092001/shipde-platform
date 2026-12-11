@@ -18,7 +18,7 @@ const realWindow = (globalThis as { window?: unknown }).window;
 function installWindow(owner: SessionOwner | null) {
   const store = new Map<string, string>();
   if (owner) {
-    store.set('shipde_token', owner.token);
+    store.set('shipde_session_ref', owner.token);
     store.set('shipde_merchant', JSON.stringify({ id: owner.merchantId }));
   }
   const listeners = new Map<string, Set<(event: Event) => void>>();
@@ -265,7 +265,7 @@ test('AC-IMP-04-28: promoteStatement classifies every A3 conflict/error code, wr
 
 test('AC-IMP-04-28: replaced session sends nothing for both period reads and promotion', async () => {
   const store = installWindow(OWNER);
-  store.set('shipde_token', 'other-tab-token');
+  store.set('shipde_session_ref', 'other-tab-token');
   let fetchCalls = 0;
   globalThis.fetch = (async () => {
     fetchCalls += 1;

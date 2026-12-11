@@ -1,5 +1,6 @@
 'use client';
 
+import { readBrowserSession } from '@/lib/session-transport';
 import Link from 'next/link';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchRecoveryPlan, RecoveryError, type RecoveryPlan } from './api';
@@ -10,10 +11,9 @@ type Result =
   | { key: string; base: string; plan: RecoveryPlan; correlationId: string; error?: undefined }
   | { key: string; base: string; error: RecoveryError; plan?: undefined };
 
-const TOKEN_KEY = 'shipde_token';
 /** A 401 ends the session only if it answered the token still stored (not a stale tab's). */
 const isCurrentToken = (token: string) =>
-  typeof window !== 'undefined' && window.localStorage.getItem(TOKEN_KEY) === token;
+  typeof window !== 'undefined' && readBrowserSession(window.localStorage) === token;
 
 /** `randomUUID` only exists on HTTPS and localhost; `getRandomValues` works on every origin. */
 const requestId = () =>

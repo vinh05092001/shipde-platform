@@ -1,5 +1,6 @@
 'use client';
 
+import { readBrowserSession, sessionFetch as fetch } from '@/lib/session-transport';
 import React, { useState } from 'react';
 import { WarehouseExportDialog } from '@/features/exports/WarehouseExportDialog';
 import { WarehouseManagementView } from '@/components/WarehouseManagementView';
@@ -32,7 +33,7 @@ export default function WarehousesSettingsPage({
   const { user } = useAuth();
   const [exportToken, setExportToken] = useState<string | null>(null);
   const canBulkEdit = useShopConfigPermission();
-  const token = typeof window !== 'undefined' ? localStorage.getItem('shipde_token') : null;
+  const token = typeof window !== 'undefined' ? readBrowserSession() : null;
 
   // Mutation access strictly requires the iam:shop_config permission, never defaults to true
   const derivedCanEdit =

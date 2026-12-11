@@ -245,7 +245,7 @@ test('AC-LBL-01-08: a stale answer of any kind shows session changed with nothin
   const read = decodeResponse(body(), SHIPMENT);
   assert.ok(read);
   const never = () => assert.fail('a stale 401 must not reach the session handler');
-  storage.set('shipde_token', 'token-b');
+  storage.set('shipde_session_ref', 'token-b');
   for (const answer of [
     { read },
     { caught: new LabelError('session', 'corr-401') },
@@ -258,7 +258,7 @@ test('AC-LBL-01-08: a stale answer of any kind shows session changed with nothin
     assert.equal(settled.error?.kind, 'session_changed');
     assert.equal(settled.error?.correlationId, null);
   }
-  storage.set('shipde_token', 'token-a');
+  storage.set('shipde_session_ref', 'token-a');
   // A 401 the session store refuses (an earlier sign-in) is dropped the same way.
   assert.equal(
     settleLabel({ caught: new LabelError('session', 'c') }, session, () => false).error?.kind,

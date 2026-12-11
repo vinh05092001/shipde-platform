@@ -1,3 +1,4 @@
+import { sessionFetch as fetch } from '@/lib/session-transport';
 import type { components } from '@shipde/contracts';
 
 export type CheckScopeRequest = components['schemas']['CheckScopeRequest'];

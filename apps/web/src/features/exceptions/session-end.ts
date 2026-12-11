@@ -1,5 +1,6 @@
 'use client';
 
+import { readBrowserSession } from '@/lib/session-transport';
 import { useSyncExternalStore } from 'react';
 import type { LookupSource } from './exceptions-api';
 
@@ -56,7 +57,7 @@ function set(next: SessionEnd | null) {
 
 const storedToken = () => {
   try {
-    return localStorage.getItem('shipde_token');
+    return readBrowserSession();
   } catch {
     return null;
   }

@@ -3,7 +3,15 @@ import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page, test } from '@playwright/test';
-import { allow, failure, ORIGIN, registerLedgerHarness, SECRET, serve } from './cod-ledger-harness';
+import {
+  LEDGER_SESSION_ID,
+  allow,
+  failure,
+  ORIGIN,
+  registerLedgerHarness,
+  SECRET,
+  serve,
+} from './cod-ledger-harness';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -20,7 +28,8 @@ async function serveTracking(page: Page, status = 200) {
   const reads: string[] = [];
   await page.route(`${ORIGIN}/api/v1/shipments/${SHIPMENT_ID}/tracking`, (route) => {
     reads.push(route.request().method());
-    expect(route.request().headers().authorization).toBe('Bearer session-token');
+    expect(route.request().headers().authorization).toBeUndefined();
+    expect(route.request().headers()['x-shipde-session']).toBe(LEDGER_SESSION_ID);
     return status === 200
       ? route.fulfill({
           json: {

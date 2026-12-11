@@ -1,3 +1,4 @@
+import { readBrowserSession } from '@/lib/session-transport';
 import { useSyncExternalStore } from 'react';
 import type { ImportTemplateType } from '@shipde/contracts';
 import { asImportRequestError, uploadBranchImport } from './api';
@@ -77,7 +78,7 @@ function set(patch: Partial<UploadSnapshot>): void {
 export function currentOwner(): UploadOwner | null {
   if (typeof window === 'undefined') return null;
   try {
-    const token = localStorage.getItem('shipde_token');
+    const token = readBrowserSession();
     const merchant: unknown = JSON.parse(localStorage.getItem('shipde_merchant') ?? 'null');
     const merchantId =
       typeof merchant === 'object' && merchant !== null && 'id' in merchant ? merchant.id : null;

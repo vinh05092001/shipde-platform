@@ -434,10 +434,10 @@ test('uploads, inspects masked lines with filters, promotes body-free, and passe
       query.get('issue_code') === 'DUPLICATE_TRANSACTION'
     );
   });
-  await page.getByLabel('Chiều giao dịch').selectOption({ label: 'Tiền vào' });
+  await page.getByLabel('Chiều giao dịch', { exact: true }).selectOption({ label: 'Tiền vào' });
   await directionRequest;
   await page.getByRole('button', { name: 'Bỏ lọc Chiều giao dịch: Tiền vào' }).click();
-  await expect(page.getByLabel('Chiều giao dịch')).toHaveValue('');
+  await expect(page.getByLabel('Chiều giao dịch', { exact: true })).toHaveValue('');
 
   await page.getByRole('button', { name: 'Chốt sang giao dịch ngân hàng' }).click();
   await expect(page.getByText(/Đã chốt phiên bản #1 thành 1 giao dịch ngân hàng/)).toBeVisible();

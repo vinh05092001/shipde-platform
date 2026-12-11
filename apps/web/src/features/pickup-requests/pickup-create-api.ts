@@ -1,3 +1,4 @@
+import { sessionFetch as fetch } from '@/lib/session-transport';
 import type { PickupRequest } from '@shipde/contracts';
 import { type Answer, decodeRequest } from '../pickup-handover/handover-api';
 import { isDate } from './pickup-list-api';

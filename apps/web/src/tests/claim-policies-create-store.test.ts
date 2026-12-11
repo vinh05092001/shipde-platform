@@ -40,7 +40,7 @@ const A = { token: 'token-a', merchantId: 'shop-1' };
 const B = { token: 'token-b', merchantId: 'shop-2' };
 
 function signIn(token: string, merchantId: string) {
-  storage.set('shipde_token', token);
+  storage.set('shipde_session_ref', token);
   storage.set('shipde_merchant', JSON.stringify({ id: merchantId, name: 'Shop' }));
 }
 
@@ -122,7 +122,7 @@ test('the same token with another shop id is another owner', async () => {
 test('a sign-out drops the held command', async () => {
   const { h } = handlers();
   await submitDraft(A, command(), FRESH, h);
-  storage.delete('shipde_token');
+  storage.delete('shipde_session_ref');
   assert.equal(draftSnapshot(A), FRESH);
   signIn('token-a', 'shop-1');
   assert.equal(draftSnapshot(A), FRESH);

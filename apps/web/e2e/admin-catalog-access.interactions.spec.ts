@@ -104,3 +104,22 @@ test('AC-ADM-01-10: off-contract answers are errors, never partial data', async 
   }
   await expect(row(page)).toBeVisible();
 });
+
+test('a legacy session signs out and restores across tabs', async ({ page, context }) => {
+  const seen = await serve(page, () => list([revision(LIVE)]));
+  await expect(row(page)).toBeVisible();
+
+  const other = await context.newPage();
+  await other.route(`${ORIGIN}/`, (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Other tab</title>' })
+  );
+  await other.goto(`${ORIGIN}/`);
+  await other.evaluate(() => localStorage.removeItem('shipde_token'));
+  await expect(page.getByTestId('signed-out')).toBeVisible();
+  await expect(row(page)).toHaveCount(0);
+
+  await other.evaluate(() => localStorage.setItem('shipde_token', 'operator-token'));
+  await expect(row(page)).toBeVisible();
+  expect(seen).toHaveLength(2);
+  expect(await page.evaluate(() => localStorage.getItem('shipde_session_ref'))).toBeNull();
+});

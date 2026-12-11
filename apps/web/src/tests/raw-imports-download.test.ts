@@ -6,7 +6,7 @@ import { downloadRawImport, sha256Hex } from '@/features/raw-imports/raw-import-
 import { RawImportApiError } from '@/features/raw-imports/raw-imports-api';
 
 // FEAT-IMP-01 Slice B2 (D23, D24): the download request, the browser-side check and fixed text.
-const storage = new Map<string, string>([['shipde_token', 'session-token']]);
+const storage = new Map<string, string>([['shipde_session_ref', 'session-token']]);
 Object.assign(globalThis, {
   localStorage: { getItem: (k: string) => storage.get(k) ?? null },
   window: { localStorage: { getItem: (k: string) => storage.get(k) ?? null } },

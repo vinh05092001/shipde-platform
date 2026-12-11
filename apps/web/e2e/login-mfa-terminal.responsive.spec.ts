@@ -40,7 +40,13 @@ const MERCHANT = {
 // Structural placeholder (header.payload.signature) built at runtime; not a credential.
 const FULL_TOKEN = [
   'e30',
-  Buffer.from(JSON.stringify({ scope: 'full', exp: 4_102_444_800 })).toString('base64url'),
+  Buffer.from(
+    JSON.stringify({
+      scope: 'full',
+      exp: 4_102_444_800,
+      sid: '11111111-1111-4111-8111-111111111111',
+    })
+  ).toString('base64url'),
   'placeholder',
 ].join('.');
 
@@ -57,7 +63,11 @@ const json = (route: Route, status: number, body: unknown) =>
   route.fulfill({
     status,
     contentType: 'application/json',
-    headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' },
+    headers: {
+      'access-control-allow-origin': route.request().headers().origin ?? 'http://127.0.0.1:3100',
+      'access-control-allow-credentials': 'true',
+      'access-control-allow-headers': 'authorization,content-type,x-shipde-session',
+    },
     body: JSON.stringify(body),
   });
 
@@ -221,7 +231,10 @@ for (const viewport of [
       await page.locator('#mfa-totp-code').fill(GOOD_CODE);
       await page.locator('#mfa-totp-code').press('Enter');
       await expect(page.getByTestId('mfa-challenge-form')).toBeHidden();
-      expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBe(FULL_TOKEN);
+      expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
+      expect(await page.evaluate(() => localStorage.getItem('shipde_session_ref'))).toMatch(
+        /^cookie-session\./
+      );
       expect(seen.verifies.at(-1)).toEqual({
         path: '/auth/mfa/challenge/verify',
         challenge: 'chal-2',
@@ -284,7 +297,10 @@ for (const viewport of [
       await totp.fill(GOOD_CODE);
       await totp.press('Enter');
       await expect(page.getByTestId('mfa-challenge-form')).toBeHidden();
-      expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBe(FULL_TOKEN);
+      expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
+      expect(await page.evaluate(() => localStorage.getItem('shipde_session_ref'))).toMatch(
+        /^cookie-session\./
+      );
       expect(new Set(seen.verifies.map((v) => v.challenge))).toEqual(new Set(['chal-1']));
       expect(seen.logins).toBe(1);
     });

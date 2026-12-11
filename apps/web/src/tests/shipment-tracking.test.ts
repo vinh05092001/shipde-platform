@@ -164,8 +164,8 @@ Object.assign(globalThis, {
   },
 });
 const signIn = (token: string | null) => {
-  if (token === null) storage.delete('shipde_token');
-  else storage.set('shipde_token', token);
+  if (token === null) storage.delete('shipde_session_ref');
+  else storage.set('shipde_session_ref', token);
   noteAuthToken(token);
 };
 
@@ -198,7 +198,7 @@ test('a late 401 from an earlier sign-in or a replaced session neither writes no
   assert.equal(reportSessionEnd(earlier, 'corr-old', logout), false);
   // Another tab stored a newer session after this request started.
   const current = beginTrackingSession('token-b');
-  storage.set('shipde_token', 'token-c');
+  storage.set('shipde_session_ref', 'token-c');
   assert.equal(reportSessionEnd(current, 'corr-stale', logout), false);
   assert.equal(readSessionEnd(), null);
 });
@@ -219,7 +219,7 @@ test('a remount keeps the record; leaving the page drops it', async () => {
 
 // D11.3 (review round 4): a stale answer is dropped whole; nothing from its response is shown.
 test('a stale answer of any kind shows session changed with no lookup code', () => {
-  storage.set('shipde_token', 'token-b');
+  storage.set('shipde_session_ref', 'token-b');
   const session = { token: 'token-a', generation: 1 };
   const read = decodeResponse(body(), SHIPMENT);
   assert.ok(read);
@@ -240,7 +240,7 @@ test('a stale answer of any kind shows session changed with no lookup code', () 
     assert.equal(settled.error?.correlationId, null, name);
   }
   // A 401 for an earlier sign-in of the stored token: refused by the handler, then dropped too.
-  storage.set('shipde_token', 'token-a');
+  storage.set('shipde_session_ref', 'token-a');
   const refused = settleAnswer(
     { caught: new TrackingError('session', 'corr-old') },
     session,

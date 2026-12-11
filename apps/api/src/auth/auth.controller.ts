@@ -5,6 +5,7 @@ import {
   UseGuards,
   Body,
   Req,
+  Header,
   Res,
   HttpCode,
   HttpStatus,
@@ -34,6 +35,7 @@ import {
 } from './auth.service';
 import { CanonicalExceptionFilter } from './canonical-exception.filter';
 import { normalizeCorrelationId } from '@shipde/config';
+import { setSessionCookie } from '../session/session-cookie';
 import { SessionGuard } from '../session/session.guard';
 import { ThrottleBucket } from '../throttle/throttle.policy';
 import { FlatScalarBodyPipe } from './flat-body.pipe';
@@ -140,11 +142,13 @@ export class AuthController {
    * 400/401/403/429 errors (INVALID_CREDENTIALS, status gates, RATE_LIMITED).
    */
   @Post('login')
+  @Header('Cache-Control', 'private, no-store')
   @HttpCode(HttpStatus.OK)
   async login(@Body() dto: LoginDto, @Req() req: Request, @Res() res: Response): Promise<Response> {
     const correlationId = (req as any).correlationId || normalizeCorrelationId();
     const clientIp = extractClientIp(req);
     const result = await this.authService.login(dto, clientIp, correlationId);
+    setSessionCookie(req, res, result);
     return res.status(HttpStatus.OK).json(result);
   }
 
@@ -171,6 +175,7 @@ export class AuthController {
    * OTP_MAX_ATTEMPTS_EXCEEDED (429), status gates (403).
    */
   @Post('login/otp/verify')
+  @Header('Cache-Control', 'private, no-store')
   @HttpCode(HttpStatus.OK)
   async verifyLoginOtp(
     @Body() dto: LoginOtpVerifyDto,
@@ -180,6 +185,7 @@ export class AuthController {
     const correlationId = (req as any).correlationId || normalizeCorrelationId();
     const clientIp = extractClientIp(req);
     const result = await this.authService.verifyLoginOtp(dto, clientIp, correlationId);
+    setSessionCookie(req, res, result);
     return res.status(HttpStatus.OK).json(result);
   }
 
@@ -215,36 +221,63 @@ export class AuthController {
    * POST /auth/mfa/setup/verify (API-AUTH-MFA-SETUP-VERIFY, FEAT-AUTH-05)
    */
   @Post('mfa/setup/verify')
+  @Header('Cache-Control', 'private, no-store')
   @UseGuards(SessionGuard)
   @HttpCode(HttpStatus.OK)
-  async verifyMfaSetup(@Body() dto: MfaSetupVerifyDto, @Req() req: any): Promise<any> {
+  async verifyMfaSetup(
+    @Body() dto: MfaSetupVerifyDto,
+    @Req() req: any,
+    @Res({ passthrough: true }) res: Response
+  ): Promise<any> {
     const correlationId = (req as any).correlationId || normalizeCorrelationId();
     const clientIp = extractClientIp(req);
     const userId = req.userId as string;
     const merchantId = req.merchantId as string;
-    return this.authService.verifyMfaSetup(userId, merchantId, dto, clientIp, correlationId);
+    const result = await this.authService.verifyMfaSetup(
+      userId,
+      merchantId,
+      dto,
+      clientIp,
+      correlationId
+    );
+    setSessionCookie(req, res, result);
+    return result;
   }
 
   /**
    * POST /auth/mfa/challenge/verify (API-AUTH-MFA-CHALLENGE-VERIFY, FEAT-AUTH-05)
    */
   @Post('mfa/challenge/verify')
+  @Header('Cache-Control', 'private, no-store')
   @HttpCode(HttpStatus.OK)
-  async verifyMfaChallenge(@Body() dto: MfaChallengeVerifyDto, @Req() req: Request): Promise<any> {
+  async verifyMfaChallenge(
+    @Body() dto: MfaChallengeVerifyDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response
+  ): Promise<any> {
     const correlationId = (req as any).correlationId || normalizeCorrelationId();
     const clientIp = extractClientIp(req);
-    return this.authService.verifyMfaChallenge(dto, clientIp, correlationId);
+    const result = await this.authService.verifyMfaChallenge(dto, clientIp, correlationId);
+    setSessionCookie(req, res, result);
+    return result;
   }
 
   /**
    * POST /auth/mfa/recovery/verify (API-AUTH-MFA-RECOVERY-VERIFY, FEAT-AUTH-05)
    */
   @Post('mfa/recovery/verify')
+  @Header('Cache-Control', 'private, no-store')
   @HttpCode(HttpStatus.OK)
-  async verifyMfaRecovery(@Body() dto: MfaRecoveryVerifyDto, @Req() req: Request): Promise<any> {
+  async verifyMfaRecovery(
+    @Body() dto: MfaRecoveryVerifyDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response
+  ): Promise<any> {
     const correlationId = (req as any).correlationId || normalizeCorrelationId();
     const clientIp = extractClientIp(req);
-    return this.authService.verifyMfaRecovery(dto, clientIp, correlationId);
+    const result = await this.authService.verifyMfaRecovery(dto, clientIp, correlationId);
+    setSessionCookie(req, res, result);
+    return result;
   }
 
   /**

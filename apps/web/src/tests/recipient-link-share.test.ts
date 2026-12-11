@@ -184,7 +184,7 @@ test('settleIssueAnswer drops stale cross-tab answers without leaking tokens or 
   const never = () => assert.fail('stale 401 must not sign out newer session');
 
   // Another tab replaced the stored session while POST was in flight.
-  storage.set('shipde_token', 'token-b');
+  storage.set('shipde_session_ref', 'token-b');
   for (const answer of [
     { issued },
     { caught: new TrackingError('session', 'corr-401') },
@@ -201,7 +201,7 @@ test('settleIssueAnswer drops stale cross-tab answers without leaking tokens or 
   }
 
   // Same stored token, but onSessionInvalid rejects an older generation 401.
-  storage.set('shipde_token', 'token-a');
+  storage.set('shipde_session_ref', 'token-a');
   const refused = settleIssueAnswer(
     { caught: new TrackingError('session', 'corr-old-401') },
     session,

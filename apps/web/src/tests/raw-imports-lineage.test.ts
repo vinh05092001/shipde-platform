@@ -8,7 +8,7 @@ import {
 import { RawImportApiError } from '@/features/raw-imports/raw-imports-api';
 
 // FEAT-IMP-01 Slice B3 (D26, D27): the lineage read, its strict decode and the replace command.
-const storage = new Map<string, string>([['shipde_token', 'session-token']]);
+const storage = new Map<string, string>([['shipde_session_ref', 'session-token']]);
 Object.assign(globalThis, {
   localStorage: { getItem: (k: string) => storage.get(k) ?? null },
   window: { localStorage: { getItem: (k: string) => storage.get(k) ?? null } },

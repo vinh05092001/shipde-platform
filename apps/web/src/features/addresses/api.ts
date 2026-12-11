@@ -1,3 +1,4 @@
+import { readBrowserSession, sessionFetch as fetch } from '@/lib/session-transport';
 import type {
   AddressNormalizeInput,
   AddressNormalizeResponse,
@@ -46,7 +47,7 @@ export async function previewAddress(
   signal?: AbortSignal
 ): Promise<AddressNormalizeResult> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  const token = typeof window !== 'undefined' ? localStorage.getItem('shipde_token') : null;
+  const token = typeof window !== 'undefined' ? readBrowserSession() : null;
   if (token) headers.Authorization = `Bearer ${token}`;
   let res: Response;
   try {

@@ -6,18 +6,10 @@ test('AC-COM-09-09: a setup-only session sees no notices or count, only the way 
 }, info) => {
   const setupToken = token('setup');
   const refused = 'Tài khoản cần thiết lập MFA trước khi truy cập';
-  // Like the real guard, every API call with a setup-only token is refused.
-  const guarded =
-    (data: unknown): Parameters<typeof installApi>[1][string] =>
-    (route) =>
-      route.request().headers().authorization === `Bearer ${setupToken}`
-        ? fail(route, 403, refused)
-        : ok(route, data);
+  // A setup credential belongs only to the MFA flow; the center must not send it.
   const calls = await installApi(page, {
-    'GET /me': guarded({ role: 'OWNER', timezone: 'Asia/Ho_Chi_Minh', email_usable: true }),
-    'GET /roles': guarded({ roles: [] }),
-    'GET /notifications': guarded({ items: [notice(1)], next_cursor: null }),
-    'GET /notifications/unread-count': guarded({ unread_count: 1 }),
+    'GET /notifications': (route) => ok(route, { items: [notice(1)], next_cursor: null }),
+    'GET /notifications/unread-count': (route) => ok(route, { unread_count: 1 }),
   });
   await page.route(/\/auth\/login$/, (route) =>
     route.request().method() === 'OPTIONS'
@@ -32,12 +24,19 @@ test('AC-COM-09-09: a setup-only session sees no notices or count, only the way 
   await page.getByTestId('state-unauthenticated').getByRole('link').click();
   await page.getByPlaceholder('email@cuahang.vn hoặc 09xx.xxx.xxx').fill('setup@example.test');
   await page.getByPlaceholder('••••••••').fill('fixture-password');
-  const login = page.waitForResponse(/\/auth\/login$/);
+  const login = page.waitForResponse(
+    (response) => response.request().method() === 'POST' && /\/auth\/login$/.test(response.url())
+  );
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
-  await login;
-  await expect
-    .poll(() => page.evaluate(() => localStorage.getItem('shipde_token')))
-    .toBe(setupToken);
+  expect((await login).status()).toBe(403);
+  await expect(page.getByTestId('mfa-enrollment-notice')).toBeVisible();
+  const expectNoSavedCredentials = async () => {
+    const stored = await page.evaluate(() => ({ ...localStorage, ...sessionStorage }));
+    expect(stored.shipde_token).toBeUndefined();
+    expect(stored.shipde_session_ref).toBeUndefined();
+    expect(Object.values(stored)).not.toContain(setupToken);
+  };
+  await expectNoSavedCredentials();
 
   // Going back keeps the setup-only token in the app's memory.
   await page.goBack();
@@ -50,14 +49,14 @@ test('AC-COM-09-09: a setup-only session sees no notices or count, only the way 
     'href',
     '/settings/security'
   );
-  expect(calls.some((call) => call.key === 'GET /notifications' && call.token === setupToken)).toBe(
-    true
-  );
+  expect(calls).toEqual([]);
+  await expectNoSavedCredentials();
   await checkState(page, info, 'center-setup-only');
 
   // Without a saved user, a reload is signed out and makes no notification request.
   calls.length = 0;
   await page.reload();
   await expect(page.getByTestId('state-unauthenticated')).toBeVisible();
-  expect(calls.filter((call) => call.key.includes('/notifications'))).toEqual([]);
+  expect(calls).toEqual([]);
+  await expectNoSavedCredentials();
 });

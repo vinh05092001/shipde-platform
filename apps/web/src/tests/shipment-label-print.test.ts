@@ -263,12 +263,12 @@ test('AC-LBL-02-08: a print answered after the session changed shows nothing fro
   const read = decodePrintResponse(ok([item(A)]), [A]);
   assert.ok(read);
   const never = () => assert.fail('a stale 401 must not reach the session handler');
-  storage.set('shipde_token', 'token-b');
+  storage.set('shipde_session_ref', 'token-b');
   for (const answer of [{ read }, { caught: new PrintError('session', 'c') }]) {
     const settled = settlePrint(answer, session, never);
     assert.deepEqual([settled.read, settled.error?.kind], [null, 'session_changed']);
   }
-  storage.set('shipde_token', 'token-a');
+  storage.set('shipde_session_ref', 'token-a');
   assert.equal(settlePrint({ read }, session, never).read, read);
   assert.equal(
     settlePrint({ caught: new PrintError('session') }, session, () => false).error?.kind,

@@ -1,3 +1,4 @@
+import { sessionFetch as fetch } from '@/lib/session-transport';
 import type { CodDashboard, PickupRequest, ShipmentListItem } from '@shipde/contracts';
 import { fetchCodDashboard, queryFromSearch } from '@/features/cod-dashboard/cod-dashboard-api';
 import { CodLedgerApiError } from '@/features/cod-ledger/cod-ledger-api';

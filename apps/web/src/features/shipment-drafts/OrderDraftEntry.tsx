@@ -1,5 +1,6 @@
 'use client';
 
+import { readBrowserSession } from '@/lib/session-transport';
 import React, { useContext, useRef, useState } from 'react';
 import { PackagePlus } from 'lucide-react';
 import { ShellPermissions } from '@/components/shell/AppShell';
@@ -31,7 +32,7 @@ type State =
 
 function liveToken(): string | null {
   try {
-    return localStorage.getItem('shipde_token');
+    return readBrowserSession();
   } catch {
     return null;
   }

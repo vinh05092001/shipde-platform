@@ -357,6 +357,7 @@ test('an expired session leaves the queue and offers sign-in', async ({ page }) 
   await expect(page.getByTestId('signed-out')).toBeVisible();
   await expect(page.getByText(claim.tracking_code)).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
+  expect(await page.evaluate(() => localStorage.getItem('shipde_session_ref'))).toBeNull();
 });
 
 test('the tracking grant opens read-only details and a shop change clears them', async ({

@@ -680,7 +680,7 @@ describe('live-quotes-api', () => {
       }) as typeof fetch;
 
       // Stale tab: localStorage switched to another tab's token -> rejects before fetch
-      store.set('shipde_token', 'newer-tab-token');
+      store.set('shipde_session_ref', 'newer-tab-token');
       await assert.rejects(
         () => requestLiveQuotes(payload, undefined, 'old-tab-token'),
         (err: unknown) => err instanceof LiveQuoteError && err.kind === 'stale-session'
@@ -688,7 +688,7 @@ describe('live-quotes-api', () => {
       assert.equal(fetchCalls, 0);
 
       // Matching token + 403 -> forbidden without echoing server message
-      store.set('shipde_token', 'active-token');
+      store.set('shipde_session_ref', 'active-token');
       await assert.rejects(
         () => requestLiveQuotes(payload, undefined, 'active-token'),
         (err: unknown) =>

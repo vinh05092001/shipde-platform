@@ -1,5 +1,6 @@
 'use client';
 
+import { readBrowserSession, sessionFetch as fetch } from '@/lib/session-transport';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import {
@@ -120,7 +121,7 @@ export function useUserList(options: UseUserListOptions) {
         return;
       }
       if (response.status === 401) {
-        const stale = localStorage.getItem('shipde_token') !== token;
+        const stale = readBrowserSession() !== token;
         if (current()) fail(stale ? 'switched' : 'session', correlationOf(null, response));
         if (!stale) signOut.current();
         return;

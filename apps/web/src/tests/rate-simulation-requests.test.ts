@@ -9,7 +9,7 @@ import { body, gx03, gx03Query } from './rate-simulation-fixture';
 // FEAT-RATE-05 Slice B1 (D14, D16): one GET with only the checked example; each failure is a fixed
 // kind with a correlation id and no server text.
 const storage = new Map<string, string>([
-  ['shipde_token', 'session-token'],
+  ['shipde_session_ref', 'session-token'],
   ['shipde_merchant', JSON.stringify({ id: 'shop-a' })],
 ]);
 const events = new EventTarget();

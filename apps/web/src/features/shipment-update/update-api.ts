@@ -1,3 +1,4 @@
+import { sessionFetch as fetch } from '@/lib/session-transport';
 import { correlationOf, isUuid } from '../shipment-create/create-api';
 import { CONTENT_KEYS, type DraftPatch } from '../shipment-drafts/draft-api';
 import { isDateTime } from '../shipment-drafts/date-time';

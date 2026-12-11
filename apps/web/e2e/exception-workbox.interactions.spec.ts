@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { test, expect } from '@playwright/test';
 import {
-  NEXT_TOKEN,
+  NEXT_SID,
   ORIGIN,
   SECRET,
   TOKEN,
@@ -195,13 +195,25 @@ test("an older session's late 401 body cannot erase the newer session's correlat
   // Every 401 status line arrives at once; each body is held until the test releases it.
   await page.evaluate((origin) => {
     const real = window.fetch.bind(window);
-    const w = window as unknown as { release: ((text: string) => void)[]; listAuth: string[] };
+    const w = window as unknown as {
+      release: ((text: string) => void)[];
+      listAuth: {
+        bearer: string | null;
+        binding: string | null;
+        credentials?: RequestCredentials;
+      }[];
+    };
     w.release = [];
     w.listAuth = [];
     window.fetch = (input, init) => {
       // Only the list request (the summary is served by its route stub).
       if (!String(input).startsWith(`${origin}/api/v1/exceptions?`)) return real(input, init);
-      w.listAuth.push(new Headers(init?.headers).get('Authorization') ?? '');
+      const headers = new Headers(init?.headers);
+      w.listAuth.push({
+        bearer: headers.get('Authorization'),
+        binding: headers.get('X-ShipDe-Session'),
+        credentials: init?.credentials,
+      });
       const body = new ReadableStream<Uint8Array>({
         start(controller) {
           w.release.push((text) => {
@@ -221,8 +233,22 @@ test("an older session's late 401 body cannot erase the newer session's correlat
   // Session B signs in in the same tab, returns to /exceptions and also gets a 401.
   await page.evaluate(() => (window as unknown as { signIn: () => Promise<unknown> }).signIn());
   await expect
-    .poll(() => page.evaluate(() => (window as unknown as { listAuth: string[] }).listAuth))
-    .toEqual([`Bearer ${TOKEN}`, `Bearer ${NEXT_TOKEN}`]);
+    .poll(() => page.evaluate(() => (window as unknown as { listAuth: unknown }).listAuth))
+    .toEqual([
+      { bearer: `Bearer ${TOKEN}`, binding: null, credentials: undefined },
+      { bearer: null, binding: NEXT_SID, credentials: 'include' },
+    ]);
+  expect(await page.context().cookies(ORIGIN)).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        name: '__Host-shipde_session',
+        httpOnly: true,
+        secure: true,
+        sameSite: 'Lax',
+      }),
+    ])
+  );
+  expect(await page.evaluate(() => document.cookie)).not.toContain('__Host-shipde_session');
   await expect(page.getByTestId('state-unauthenticated')).toBeVisible();
   const release = (index: number, correlationId: string) =>
     page.evaluate(

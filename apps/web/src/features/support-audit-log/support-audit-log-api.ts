@@ -1,3 +1,4 @@
+import { sessionFetch as fetch } from '@/lib/session-transport';
 import {
   AUDIT_PAGE_SIZE,
   type AuditEntry,

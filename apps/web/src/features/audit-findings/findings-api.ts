@@ -1,3 +1,4 @@
+import { sessionFetch as fetch } from '@/lib/session-transport';
 import type { AuditFinding, ShipmentFindings } from '@shipde/contracts';
 import { isTimestamp } from '@/features/tracking/timestamp';
 import { CARRIERS, storedSessionToken } from '@/features/tracking/tracking-api';

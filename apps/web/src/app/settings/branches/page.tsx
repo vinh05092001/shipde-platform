@@ -1,5 +1,6 @@
 'use client';
 
+import { readBrowserSession, sessionFetch as fetch } from '@/lib/session-transport';
 import React, { useCallback, useState } from 'react';
 import { BranchManagementView } from '@/components/BranchManagementView';
 import { BranchListPanel } from '@/features/branch-list/BranchListPanel';
@@ -27,7 +28,7 @@ export default function BranchesSettingsPage({
   initialScopedStores = null,
 }: BranchesSettingsPageProps) {
   const { user, logout } = useAuth();
-  const token = typeof window !== 'undefined' ? localStorage.getItem('shipde_token') : null;
+  const token = typeof window !== 'undefined' ? readBrowserSession() : null;
   const storedToken = useStoredSessionToken();
   // Each open and each successful list refresh (every mutation ends with one) reads history again.
   const [listRevision, setListRevision] = useState(0);

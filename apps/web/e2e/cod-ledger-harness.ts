@@ -7,6 +7,10 @@ import type { CodLedgerEntry } from '@shipde/contracts';
 // HTTP answers are stubbed through page.route, so no app server or database is needed.
 export const ORIGIN = 'http://cod-ledger.test';
 export const LIST = '/api/v1/cod-ledger';
+export const LEDGER_SESSION_ID = '11111111-1111-4111-8111-111111111111';
+const FIXTURE_EXP = 4102444800;
+export const LEDGER_SESSION_REFERENCE = `cookie-session.${LEDGER_SESSION_ID}.${FIXTURE_EXP}`;
+export const REPLACEMENT_SESSION_REFERENCE = `cookie-session.22222222-2222-4222-8222-222222222222.${FIXTURE_EXP}`;
 export const SECRET = 'internal detail: relation statement_rows on db-host-7';
 export const STATEMENT_A = 'aaaaaaaa-0000-4000-8000-000000000001';
 export const STATEMENT_B = 'bbbbbbbb-0000-4000-8000-000000000002';
@@ -199,11 +203,11 @@ export function registerLedgerHarness(app = LEDGER_APP) {
     // Carrier account pickers read the safe options list; a spec may route it again to override.
     await serveAccountOptions(page);
     await page.goto(`${ORIGIN}/`);
-    await page.evaluate(() => {
+    await page.evaluate((sessionReference) => {
       localStorage.setItem('shipde_user', JSON.stringify({ id: 'u1', full_name: 'Kế toán' }));
       localStorage.setItem('shipde_merchant', JSON.stringify({ id: 'm1', name: 'Shop' }));
-      localStorage.setItem('shipde_token', 'session-token');
-    });
+      localStorage.setItem('shipde_session_ref', sessionReference);
+    }, LEDGER_SESSION_REFERENCE);
   });
 
   test.afterEach(async ({ page }) => {
@@ -292,7 +296,8 @@ export async function serve(
   await page.route(options.match ?? `${ORIGIN}${options.list ?? LIST}*`, async (route) => {
     const url = new URL(route.request().url());
     seen.push(url);
-    expect(route.request().headers().authorization).toBe('Bearer session-token');
+    expect(route.request().headers().authorization).toBeUndefined();
+    expect(route.request().headers()['x-shipde-session']).toBe(LEDGER_SESSION_ID);
     const reply = await answer(url, route);
     if (reply) await route.fulfill(reply as Parameters<Route['fulfill']>[0]).catch(() => {});
   });

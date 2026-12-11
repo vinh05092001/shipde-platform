@@ -1,3 +1,4 @@
+import { sessionFetch as fetch } from '@/lib/session-transport';
 import type { ShipmentListItem } from '@shipde/contracts';
 import { CARRIER_LABEL, STATUS_LABEL } from '@/features/tracking/labels';
 import { parseTimestamp } from '@/features/tracking/timestamp';

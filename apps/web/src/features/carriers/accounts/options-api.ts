@@ -1,3 +1,4 @@
+import { sessionFetch as fetch } from '@/lib/session-transport';
 import { API_BASE, correlationOf, headers, isObject, isUuid, oneOf } from './api';
 
 /**

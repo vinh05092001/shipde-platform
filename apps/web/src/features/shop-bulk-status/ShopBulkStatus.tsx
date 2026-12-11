@@ -1,5 +1,6 @@
 'use client';
 
+import { readBrowserSession } from '@/lib/session-transport';
 import React, { createContext, useContext, useRef, useState } from 'react';
 import { LoaderCircle } from 'lucide-react';
 import type { BulkActionResponseData } from '@shipde/contracts';
@@ -106,7 +107,7 @@ function StatusSelection({
   const currentSession = () => {
     try {
       return (
-        localStorage.getItem('shipde_token') === token &&
+        readBrowserSession() === token &&
         JSON.parse(localStorage.getItem('shipde_merchant') ?? 'null')?.id === merchantId
       );
     } catch {

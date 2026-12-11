@@ -1,3 +1,4 @@
+import { sessionFetch as fetch } from '@/lib/session-transport';
 import type { WeightCheck, WeightFinding } from '@shipde/contracts';
 import { isDateTime } from '../shipment-drafts/date-time';
 import { correlationOf, failureOf, MatchError } from '../waybill-matching/api';

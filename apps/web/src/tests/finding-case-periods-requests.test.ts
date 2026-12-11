@@ -30,7 +30,7 @@ const headers = (i: number) => sent[i].init.headers as Record<string, string>;
 
 beforeEach(() => {
   storage.clear();
-  storage.set('shipde_token', OWNER.token);
+  storage.set('shipde_session_ref', OWNER.token);
   storage.set('shipde_merchant', JSON.stringify({ id: OWNER.merchantId }));
   sent = [];
 });
@@ -65,7 +65,7 @@ test('AC-CAS-04-10: a 401 is `session` with its lookup code; a replaced session 
   respond(async () => Response.json(errorBody('SESSION_INVALID'), { status: 401 }));
   const outcome = await requestPeriods(OWNER, SHOWN, '2026-12', signal());
   assert.deepEqual(outcome, { kind: 'session', correlationId: 'corr-SESSION_INVALID' });
-  storage.set('shipde_token', 'other-token');
+  storage.set('shipde_session_ref', 'other-token');
   sent = [];
   assert.equal((await requestPeriods(OWNER, SHOWN, '2026-12', signal())).kind, 'replaced');
   assert.equal(sent.length, 0);

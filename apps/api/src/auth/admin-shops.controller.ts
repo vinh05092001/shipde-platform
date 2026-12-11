@@ -20,7 +20,7 @@ import { type AdminCreateShopDto, type AdminListShopsQuery } from './admin-shops
 import { extractClientIp } from '../utils/ip.util';
 import { normalizeCorrelationId } from '@shipde/config';
 
-@Controller('admin/shops')
+@Controller(['admin/shops', 'api/v1/admin/shops'])
 @UseGuards(AdminAuthGuard)
 @UseFilters(CanonicalExceptionFilter)
 export class AdminShopsController {

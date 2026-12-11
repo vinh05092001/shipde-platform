@@ -59,16 +59,24 @@ export function delivery(
   };
 }
 
-export async function reply(route: Route, status: number, body: unknown) {
+export async function reply(
+  route: Route,
+  status: number,
+  body: unknown,
+  extraHeaders: Record<string, string> = {}
+) {
   await route.fulfill({
     status,
     contentType: 'application/json',
     headers: {
-      'access-control-allow-origin': '*',
-      'access-control-allow-headers': '*',
-      'access-control-allow-methods': '*',
+      'access-control-allow-origin':
+        route.request().headers().origin ?? new URL(route.request().url()).origin,
+      'access-control-allow-credentials': 'true',
+      'access-control-allow-headers': 'authorization, content-type, x-shipde-session',
+      'access-control-allow-methods': 'GET, POST, PATCH, DELETE, OPTIONS',
       'access-control-expose-headers': 'x-correlation-id',
       'x-correlation-id': 'fixture-correlation',
+      ...extraHeaders,
     },
     body: JSON.stringify(body),
   });
@@ -83,7 +91,8 @@ export type Handler = (route: Route, url: URL) => Promise<unknown>;
 
 /** Keys are `METHOD /path`; a later `routes[key] = ...` in a test replaces the answer. */
 export async function installApi(page: Page, routes: Record<string, Handler>, role = 'OWNER') {
-  const calls: { key: string; token: string; search: string; body: unknown }[] = [];
+  const calls: { key: string; token: string; sessionId: string; search: string; body: unknown }[] =
+    [];
   const all: Record<string, Handler> = routes;
   all['GET /me'] ??= (route) =>
     ok(route, { role, timezone: 'Asia/Ho_Chi_Minh', email_usable: true });
@@ -101,6 +110,7 @@ export async function installApi(page: Page, routes: Record<string, Handler>, ro
     calls.push({
       key,
       token: request.headers().authorization?.replace('Bearer ', '') ?? '',
+      sessionId: request.headers()['x-shipde-session'] ?? '',
       search: url.search,
       body: request.postDataJSON(),
     });

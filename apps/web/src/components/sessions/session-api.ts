@@ -1,3 +1,4 @@
+import { sessionFetch as fetch } from '@/lib/session-transport';
 import type { SessionListResponse, SessionRevokeResponse } from '@shipde/contracts';
 
 export function requestSessions(baseUrl: string, token: string, signal?: AbortSignal) {

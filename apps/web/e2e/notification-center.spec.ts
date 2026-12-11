@@ -143,19 +143,48 @@ test.describe('AC-COM-09-12: notification center states', () => {
     expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
   });
 
-  test('switching shops inside the app refetches and drops late answers', async ({ page }) => {
+  test('switching shops inside the app refetches and drops late answers', async ({
+    page,
+    baseURL,
+  }) => {
+    if (!baseURL) throw new Error('The production Next server is required');
+    // Mirror production's same-site web/API topology while retaining different origins (ports).
+    const consoleUrl = new URL(baseURL);
+    const api = new URL(process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001');
+    if (!['localhost', '127.0.0.1'].includes(api.hostname))
+      throw new Error('A loopback API hostname is required for this fixture');
+    consoleUrl.hostname = api.hostname;
+    const cookieName = '__Host-shipde_session';
+    const shopBSid = '22222222-2222-4222-8222-222222222222';
+    const shopBToken = [
+      'v1',
+      Buffer.from(JSON.stringify({ sid: shopBSid, exp: 4_102_444_800 })).toString('base64url'),
+      'test-only',
+    ].join('.');
     await signIn(page, 'a');
     let releaseA = () => {};
     const heldA = new Promise<void>((resolve) => (releaseA = resolve));
     const calls = await installApi(page, {
       'GET /notifications/unread-count': count(1),
       'GET /notifications': async (route, url) => {
-        const isA = route.request().headers().authorization === `Bearer ${token('a')}`;
+        const headers = await route.request().allHeaders();
+        const isA = headers.authorization === `Bearer ${token('a')}`;
+        const isB =
+          !headers.authorization &&
+          headers['x-shipde-session'] === shopBSid &&
+          headers.cookie?.split('; ').includes(`${cookieName}=${shopBToken}`);
+        if (!isA && !isB) {
+          return fail(route, 401, 'Phiên đăng nhập không hợp lệ');
+        }
         if (url.searchParams.has('cursor')) await heldA;
         return ok(route, {
           items: [
             notice(url.searchParams.has('cursor') ? 2 : 1, {
-              title: isA ? 'Dữ liệu shop A' : 'Dữ liệu shop B',
+              title: url.searchParams.has('cursor')
+                ? 'Phản hồi đến muộn của shop A'
+                : isA
+                  ? 'Dữ liệu shop A'
+                  : 'Dữ liệu shop B',
             }),
           ],
           next_cursor: isA ? 'fixture-cursor' : null,
@@ -165,16 +194,29 @@ test.describe('AC-COM-09-12: notification center states', () => {
     await page.route(/\/auth\/login$/, (route) =>
       route.request().method() === 'OPTIONS'
         ? reply(route, 204, {})
-        : ok(route, {
-            access_token: token('b'),
-            user: { id: 'u2', merchant_id: 'm2', full_name: 'Người dùng B', role: 'OWNER' },
-            merchant: { id: 'm2', name: 'Shop B' },
-          })
+        : reply(
+            route,
+            200,
+            {
+              data: {
+                status: 'AUTHENTICATED',
+                access_token: shopBToken,
+                user: { id: 'u2', merchant_id: 'm2', full_name: 'Người dùng B', role: 'OWNER' },
+                merchant: { id: 'm2', name: 'Shop B' },
+              },
+            },
+            {
+              'set-cookie': `${cookieName}=${shopBToken}; Path=/; HttpOnly; Secure; SameSite=Lax`,
+            }
+          )
     );
-    await page.goto(CENTER);
+    await page.goto(new URL(CENTER, consoleUrl).href);
     await expect(page.getByText('Dữ liệu shop A')).toBeVisible();
     // This request is not cancelled on leaving the page, so its answer really arrives late.
-    const lateAnswer = page.waitForResponse((response) => response.url().includes('cursor='));
+    const lateAnswer = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'GET' && new URL(response.url()).searchParams.has('cursor')
+    );
     await page.getByRole('button', { name: 'Tải thêm' }).click();
     await expect.poll(() => calls.some((call) => call.search.includes('cursor='))).toBe(true);
 
@@ -183,7 +225,7 @@ test.describe('AC-COM-09-12: notification center states', () => {
     await page.getByTestId('account-menu-trigger').click();
     await page.getByRole('menuitem', { name: 'Đăng xuất' }).click();
     // An explicit sign-out lands on the login screen in the same document.
-    await expect(page).toHaveURL('/');
+    await expect(page).toHaveURL(new URL('/', consoleUrl).href);
     await expect(page.getByText('Dữ liệu shop A')).toHaveCount(0);
     await page.getByPlaceholder('email@cuahang.vn hoặc 09xx.xxx.xxx').fill('b@example.test');
     await page.getByPlaceholder('••••••••').fill('fixture-password');
@@ -196,8 +238,22 @@ test.describe('AC-COM-09-12: notification center states', () => {
     await expect(page.getByTestId('notice')).toHaveCount(1);
     await expect(page.getByText('Dữ liệu shop A')).toHaveCount(0);
     expect(await page.evaluate(() => 'sameDocument' in window)).toBe(true);
-    expect(calls.filter((call) => call.key === 'GET /notifications').at(-1)?.token).toBe(
-      token('b')
+    await expect(page.getByText('Phản hồi đến muộn của shop A')).toHaveCount(0);
+    expect(calls.filter((call) => call.key === 'GET /notifications').at(-1)).toMatchObject({
+      token: '',
+      sessionId: shopBSid,
+    });
+    expect(await page.evaluate(() => localStorage.getItem('shipde_token'))).toBeNull();
+    expect(await page.evaluate(() => document.cookie)).not.toContain(cookieName);
+    expect(await page.context().cookies(api.origin)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          name: cookieName,
+          httpOnly: true,
+          secure: true,
+          sameSite: 'Lax',
+        }),
+      ])
     );
   });
 });

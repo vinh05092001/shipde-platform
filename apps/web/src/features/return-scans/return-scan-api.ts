@@ -1,3 +1,4 @@
+import { sessionFetch as fetch } from '@/lib/session-transport';
 import type { ReturnScanInput, ReturnScanReceipt } from '@shipde/contracts';
 import { storedSessionToken } from '@/features/branch-activity/api';
 import { closed, clientRequestId, isObject, isUuid } from '@/features/cod-ledger/cod-ledger-api';

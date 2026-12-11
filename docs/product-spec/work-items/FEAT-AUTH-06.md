@@ -204,3 +204,13 @@ Explicit sign-out in the account menu uses the bounded current-session revocatio
 - Pin the current device above a searchable, status-filtered list of other sessions grouped by last activity. Show browser and device names, Vietnamese statuses and local dates. Confirm the scope of each sign-out and exclude the current device from bulk sign-out by default.
 - AC-SESS-03/04/07/16: component and Chromium cases cover confirmed empty and retry states, responsive rows at 390px and 1440px, filtered history, cancellation, pending controls and current-device preservation. Additional allowed path: `apps/web/e2e/sessions.interactions.spec.ts`.
 - A forbidden list response clears cached devices and leaves the retry action available. Device labels omit UUIDs and raw user agents, including agents stored in the model field.
+
+### 2026-12-11 — Session cookie, slice 1
+Authenticated browser sign-ins set a host-only Secure/HttpOnly/Lax cookie. Mutations using that cookie require the configured web Origin. The web keeps only display state and a non-credential session reference; setup credentials stay in memory. Existing JSON and explicit bearer clients remain compatible.
+Slice 2 removes the browser's legacy storage fallback, replaces the feature transport shim, removes the legacy admin bridge when no callers remain, and stops returning JSON session bearers to browser clients after supported non-browser clients have migrated to a separate contract.
+
+Deploy on HTTPS with the console and API on the same schemeful site and the exact console origin in `FRONTEND_URL`. The private Paseo tool does not receive the Ship Dễ API cookie or session reference.
+
+- 2026-12-10 (PR #1581): Slice 1 keeps existing bearer-only browser sessions until sign-in, logout or expiry. A new sign-in writes only a cookie binding and display data, and replaces the legacy bearer. Session checks and cross-tab cleanup recognize either storage key.
+
+- 2026-12-11 (PR #1581 follow-up): Drop expired and setup-only legacy storage, keep MFA recovery codes visible through the cookie upgrade, and send no notification requests during MFA setup. Renewal refund reads and recording use the shared session transport. Production-build browser fixtures cover credentialed CORS, shop-switch stale responses and unchanged refund evidence/retry rules.

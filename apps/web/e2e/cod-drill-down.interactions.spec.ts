@@ -1,6 +1,14 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
-import { allow, failure, registerLedgerHarness, SECRET, serve } from './cod-ledger-harness';
+import {
+  LEDGER_SESSION_ID,
+  REPLACEMENT_SESSION_REFERENCE,
+  allow,
+  failure,
+  registerLedgerHarness,
+  SECRET,
+  serve,
+} from './cod-ledger-harness';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -148,28 +156,27 @@ test('renders SHORT summary, FEAT-COD-01/D5 rule counts, exact vs excluded fuzzy
   expect(a11y.violations).toEqual([]);
 });
 
-test('reload keeps the active screen session token even if localStorage token changes in another tab', async ({
+test('reload keeps the active screen session binding even if storage has a replacement', async ({
   page,
 }) => {
-  const authHeaders: string[] = [];
+  const requestBindings: string[] = [];
   await serve(
     page,
     (_url, route) => {
-      authHeaders.push(route.request().headers().authorization ?? '');
+      requestBindings.push(route.request().headers()['x-shipde-session'] ?? '');
       return { status: 200, json: DRILL_DOWN_RESPONSE };
     },
     { match: API_MATCH }
   );
 
   await expect(page.getByText('GHN123456 · Đơn DH-1001')).toBeVisible();
-  const originalToken = await page.evaluate(() => window.localStorage.getItem('shipde_token'));
-  await page.evaluate(() => {
-    window.localStorage.setItem('shipde_token', 'other-tab-account-token');
-  });
+  await page.evaluate((replacement) => {
+    window.localStorage.setItem('shipde_session_ref', replacement);
+  }, REPLACEMENT_SESSION_REFERENCE);
 
   await page.getByRole('button', { name: 'Tải lại dữ liệu nguồn' }).click();
-  await expect.poll(() => authHeaders.length).toBe(2);
-  expect(authHeaders).toEqual([`Bearer ${originalToken}`, `Bearer ${originalToken}`]);
+  await expect.poll(() => requestBindings.length).toBe(2);
+  expect(requestBindings).toEqual([LEDGER_SESSION_ID, LEDGER_SESSION_ID]);
 });
 
 test('shows safe 403 forbidden panel without echoing raw server text', async ({ page }) => {

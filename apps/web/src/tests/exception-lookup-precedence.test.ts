@@ -25,7 +25,7 @@ Object.assign(globalThis, {
 beforeEach(() => {
   resetSessionEnd();
   storage.clear();
-  storage.set('shipde_token', 'tok-a');
+  storage.set('shipde_session_ref', 'tok-a');
 });
 
 function stub(status: number, header: string | null, body: string | null) {
@@ -63,7 +63,7 @@ async function listRequest(request: string, onReport: (status: number, report: L
 }
 
 const endSession = (status: number, report: Lookup) => {
-  if (status === 401) reportSessionEnd('tok-a', report, () => storage.delete('shipde_token'));
+  if (status === 401) reportSessionEnd('tok-a', report, () => storage.delete('shipde_session_ref'));
 };
 
 test('list 401: header corr-header then body corr-body -> the panel shows corr-body', async () => {
