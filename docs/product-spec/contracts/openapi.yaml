@@ -710,6 +710,39 @@ paths:
         '413': { $ref: '#/components/responses/Error' }
         '429': { $ref: '#/components/responses/RateLimited' }
         '503': { $ref: '#/components/responses/Error' }
+  /carrier-webhooks/ghtk/{account_id}:
+    post:
+      tags: [Tracking]
+      operationId: receiveGhtkStatus
+      summary: Receive a native GHTK status callback
+      description: >-
+        Active GHTK accounts only. The versioned callback credential is distinct from the
+        general signing key. It authenticates possession, not body integrity. The original bytes
+        enter the inbox; same-byte redeliveries share the receipt. Do not log query strings.
+      security:
+        - ghtkCallbackAuth: []
+      parameters:
+        - { name: account_id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        description: Uncompressed UTF-8 up to 64 KiB.
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GhtkStatusNotification' }
+          application/x-www-form-urlencoded:
+            schema: { $ref: '#/components/schemas/GhtkStatusNotification' }
+      responses:
+        '200':
+          description: New or duplicate callback acknowledged
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CarrierWebhookReceiptResponse' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Error' }
   /carrier-webhooks/{account_id}:
     post:
       tags: [Tracking]
@@ -15417,6 +15450,11 @@ paths:
           $ref: '#/components/responses/Error'
 components:
   securitySchemes:
+    ghtkCallbackAuth:
+      type: apiKey
+      in: query
+      name: hash
+      description: 'Provider-only v<key_version>.<lowercase hex> credential. Treat as a password.'
     ghnCallbackAuth:
       type: http
       scheme: bearer
@@ -16256,6 +16294,16 @@ components:
         event_id: { type: string, format: uuid, description: Stored delivery; the original one for a duplicate. }
         status: { type: string, enum: [ACCEPTED, DUPLICATE] }
         received_at: { type: string, format: date-time }
+    GhtkStatusNotification:
+      type: object
+      additionalProperties: true
+      required: [label_id, status_id, action_time]
+      properties:
+        label_id: { type: string }
+        status_id:
+          oneOf: [{ type: integer }, { type: string, pattern: '^(0|-?[1-9][0-9]{0,8})$' }]
+        action_time: { type: string, description: ISO 8601 scan time }
+        partner_id: { type: string }
     CarrierWebhookReceiptResponse:
       type: object
       required: [data, meta]

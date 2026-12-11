@@ -328,6 +328,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/carrier-webhooks/ghtk/{account_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Receive a native GHTK status callback
+     * @description Active GHTK accounts only. The versioned callback credential is distinct from the general signing key. It authenticates possession, not body integrity. The original bytes enter the inbox; same-byte redeliveries share the receipt. Do not log query strings.
+     */
+    post: operations['receiveGhtkStatus'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/carrier-webhooks/{account_id}': {
     parameters: {
       query?: never;
@@ -6901,6 +6921,15 @@ export interface components {
       status: 'ACCEPTED' | 'DUPLICATE';
       /** Format: date-time */
       received_at: string;
+    };
+    GhtkStatusNotification: {
+      label_id: string;
+      status_id: number | string;
+      /** @description ISO 8601 scan time */
+      action_time: string;
+      partner_id?: string;
+    } & {
+      [key: string]: unknown;
     };
     CarrierWebhookReceiptResponse: {
       data: components['schemas']['CarrierWebhookReceipt'];
@@ -16845,6 +16874,40 @@ export interface operations {
       };
       /** @description New callback stored */
       202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierWebhookReceiptResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      429: components['responses']['RateLimited'];
+      503: components['responses']['Error'];
+    };
+  };
+  receiveGhtkStatus: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        account_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description Uncompressed UTF-8 up to 64 KiB. */
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['GhtkStatusNotification'];
+        'application/x-www-form-urlencoded': components['schemas']['GhtkStatusNotification'];
+      };
+    };
+    responses: {
+      /** @description New or duplicate callback acknowledged */
+      200: {
         headers: {
           [name: string]: unknown;
         };

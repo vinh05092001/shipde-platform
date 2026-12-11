@@ -9,6 +9,7 @@ import { extractClientIp } from '../utils/ip.util';
 import { SkipThrottle } from '../throttle/throttle.policy';
 import { CarrierWebhooksErrorFilter } from './carrier-webhooks-error.filter';
 import { CarrierWebhooksService } from './carrier-webhooks.service';
+import { takeGhtkHash, webhookMediaType } from './webhook-body-reader';
 
 /**
  * FEAT-TRK-01 Slices A1/A2a: public carrier webhook receiver. The documented public-route exception
@@ -74,6 +75,21 @@ export class CarrierWebhooksController {
       raw
     );
     this.respond(res, data.status === 'ACCEPTED' ? 202 : 200, data, req.correlationId);
+  }
+
+  @Post('ghtk/:accountId')
+  async receiveGhtk(
+    @Req() req: Request & { correlationId?: string },
+    @Res() res: Response,
+    @Param('accountId') accountId: string
+  ) {
+    const raw = await this.checkedBody(req);
+    const media = webhookMediaType(req.headers['content-type']);
+    if (!media)
+      throw new CanonicalApiException(400, 'VALIDATION_ERROR', 'Nội dung webhook không hợp lệ');
+    const data = await this.webhooks.ingestGhtk(accountId, takeGhtkHash(req), raw, media);
+    // GHTK acknowledges only 200, even for the first successful delivery.
+    this.respond(res, 200, data, req.correlationId);
   }
 
   @Post(':accountId')

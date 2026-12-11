@@ -14,6 +14,12 @@ export interface WarehouseOption {
   code: string;
   name: string;
   is_default: boolean;
+  canonical_address?: {
+    province_code: string;
+    district_code: string | null;
+    ward_code: string | null;
+    reference_version: string;
+  } | null;
 }
 
 /**
