@@ -4,7 +4,13 @@
  */
 
 export type CanonicalUiState =
-  'LOADING' | 'EMPTY' | 'ERROR' | 'FORBIDDEN' | 'PARTIAL' | 'SUCCESS' | 'RECOVERY';
+  | 'LOADING'
+  | 'EMPTY'
+  | 'ERROR'
+  | 'FORBIDDEN'
+  | 'PARTIAL'
+  | 'SUCCESS'
+  | 'RECOVERY';
 
 export interface MswScenarioConfig {
   state: CanonicalUiState;

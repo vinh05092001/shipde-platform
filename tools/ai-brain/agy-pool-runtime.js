@@ -376,9 +376,9 @@ function submitLocked(accountId, job, opts, dir) {
     if (launch.exitCode !== 0) {
       const isTimeout = Boolean(
         launch.timedOut ||
-        launch.isTimeout ||
-        (launch.error && launch.error.code === 'ETIMEDOUT') ||
-        (launch.stderr && launch.stderr.includes('ADAPTER_TIMEOUT'))
+          launch.isTimeout ||
+          (launch.error && launch.error.code === 'ETIMEDOUT') ||
+          (launch.stderr && launch.stderr.includes('ADAPTER_TIMEOUT'))
       );
       const reason = isTimeout
         ? 'ADAPTER_TIMEOUT'

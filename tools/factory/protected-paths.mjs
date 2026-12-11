@@ -65,7 +65,7 @@ export function changedPaths(base, head, cwd = process.cwd()) {
   );
   const fields = out.split('\0').filter((f) => f !== '');
   const paths = [];
-  for (let i = 0; i < fields.length;) {
+  for (let i = 0; i < fields.length; ) {
     const status = fields[i];
     if (/^[RC]/.test(status)) {
       paths.push(fields[i + 1], fields[i + 2]);

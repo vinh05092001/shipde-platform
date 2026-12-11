@@ -207,27 +207,25 @@ describe('TASK-AI-142: Register auto-sync, Goal registration, and Pinpointing', 
       assert.equal(fs.readdirSync(workerRoot).length, 0);
     });
 
-    test(
-      'validate_docs.py ignores GOAL-* feature_id to prevent feature-register-extra error',
-      { skip: !python },
-      () => {
-        const script = path.join(
-          __dirname,
-          '..',
-          '..',
-          '..',
-          'docs',
-          'product-spec',
-          'scripts',
-          'validate_docs.py'
-        );
-        const res = spawnSync(python, [script], {
-          cwd: path.resolve(__dirname, '..', '..', '..'),
-          encoding: 'utf8',
-        });
-        assert.equal(res.status, 0, `validate_docs.py failed: ${res.stdout}\n${res.stderr}`);
-      }
-    );
+    test('validate_docs.py ignores GOAL-* feature_id to prevent feature-register-extra error', {
+      skip: !python,
+    }, () => {
+      const script = path.join(
+        __dirname,
+        '..',
+        '..',
+        '..',
+        'docs',
+        'product-spec',
+        'scripts',
+        'validate_docs.py'
+      );
+      const res = spawnSync(python, [script], {
+        cwd: path.resolve(__dirname, '..', '..', '..'),
+        encoding: 'utf8',
+      });
+      assert.equal(res.status, 0, `validate_docs.py failed: ${res.stdout}\n${res.stderr}`);
+    });
   });
 
   // --- Item 9: Pre-writer Target Pinpointing ---

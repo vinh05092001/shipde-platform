@@ -456,8 +456,7 @@ function mergeFixture(extraCtx) {
         decisionDir: fs.mkdtempSync(path.join(os.tmpdir(), 'plandec-')),
         publishPlan: async () => (calls.push('publish'), { ok: true }),
         governedMerge: async (o) => (
-          calls.push('merge:' + o.workItemId),
-          { ok: true, headSha: head }
+          calls.push('merge:' + o.workItemId), { ok: true, headSha: head }
         ),
       },
       extraCtx

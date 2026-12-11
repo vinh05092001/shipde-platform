@@ -70,9 +70,8 @@ export interface ColumnFilterItem<TColumnId extends string = string> extends Col
 }
 
 declare module '@tanstack/react-table' {
-  interface ColumnFilter extends Partial<
-    Pick<ColumnFilterItem, 'operator' | 'variant' | 'filterId'>
-  > {}
+  interface ColumnFilter
+    extends Partial<Pick<ColumnFilterItem, 'operator' | 'variant' | 'filterId'>> {}
 }
 
 export type DataTableColumnConfig = {

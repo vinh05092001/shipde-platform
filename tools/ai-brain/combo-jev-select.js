@@ -380,8 +380,8 @@ async function selectComboMember(options = {}) {
     options.includeAgyPool === true ||
     Boolean(
       options.registry &&
-      options.registry.dispatch &&
-      options.registry.dispatch.agyPoolShortlistEnabled
+        options.registry.dispatch &&
+        options.registry.dispatch.agyPoolShortlistEnabled
     );
   // Fail-closed: mixed shortlist opt-in requires an explicit integer cap >= 2 so an
   // unbounded multi-lane pool is never sent to JEV when maxOptions is missing or invalid.

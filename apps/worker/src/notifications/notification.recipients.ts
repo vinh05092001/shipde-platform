@@ -73,8 +73,8 @@ export async function resolveEligibleRecipients(
       rule.eligibleBaseRoles.includes(u.role as any) ||
       Boolean(
         rule.customRolePermission &&
-        u.custom_role_id &&
-        rolePermMap.get(u.custom_role_id)?.has(rule.customRolePermission)
+          u.custom_role_id &&
+          rolePermMap.get(u.custom_role_id)?.has(rule.customRolePermission)
       );
     if (!roleMatched) return false;
 

@@ -459,10 +459,10 @@ function checkHealth(options) {
 
   const healthy = Boolean(
     snapshotPresent &&
-    ecoEntry &&
-    ecoEntry.permissions === 'ast-index-read' &&
-    Array.isArray(ecoEntry.profiles) &&
-    ecoEntry.profiles.includes('RESEARCH_ONLY')
+      ecoEntry &&
+      ecoEntry.permissions === 'ast-index-read' &&
+      Array.isArray(ecoEntry.profiles) &&
+      ecoEntry.profiles.includes('RESEARCH_ONLY')
   );
 
   return {

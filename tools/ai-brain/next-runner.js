@@ -1387,9 +1387,9 @@ async function nextLoop(options, deps) {
         (execResult.error &&
           (execResult.error.code === 'PROOF_FLOOR_NOT_MET' ||
             /PROOF_FLOOR_NOT_MET/.test(String(execResult.error.message || '')))) ||
-        (execResult.intakeResult &&
-          (execResult.intakeResult.reason === 'PROOF_FLOOR_NOT_MET' ||
-            /PROOF_FLOOR_NOT_MET/.test(JSON.stringify(execResult.intakeResult))))
+          (execResult.intakeResult &&
+            (execResult.intakeResult.reason === 'PROOF_FLOOR_NOT_MET' ||
+              /PROOF_FLOOR_NOT_MET/.test(JSON.stringify(execResult.intakeResult))))
       );
       if (proofFloorRefusal) {
         const qualificationSlot = opts.qualificationSlot || d.qualificationSlot;
