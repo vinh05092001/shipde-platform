@@ -58,6 +58,13 @@ export function PromotionStatusBanner({
   );
 }
 
+type PromotionSectionProps = {
+  statement: CarrierStatementImport;
+  accountLabel?: string;
+  onSignIn: () => void;
+  embedded?: boolean;
+};
+
 /**
  * SCR-IMPORT-01 Slice B3 (D39–D44): promotion section for one exact CarrierStatementImport.
  * - BLOCKED: shows a read-only notice with zero write controls.
@@ -66,19 +73,20 @@ export function PromotionStatusBanner({
  */
 export function StatementPromotionSection({
   token,
+  ...props
+}: PromotionSectionProps & { token: string }) {
+  const promo = useStatementPromotion(token, props.statement);
+  return <StatementPromotionView {...props} promo={promo} />;
+}
+
+export function StatementPromotionView({
   statement,
   accountLabel,
   onSignIn,
   embedded = false,
-}: {
-  token: string;
-  statement: CarrierStatementImport;
-  accountLabel?: string;
-  onSignIn: () => void;
-  embedded?: boolean;
-}) {
+  promo,
+}: PromotionSectionProps & { promo: ReturnType<typeof useStatementPromotion> }) {
   const headingId = useId();
-  const promo = useStatementPromotion(token, statement);
   const surfaceClass = embedded
     ? 'border-t border-(--border-subtle) pt-4 space-y-4 text-sm'
     : 'modern-card space-y-4 p-5 text-sm';

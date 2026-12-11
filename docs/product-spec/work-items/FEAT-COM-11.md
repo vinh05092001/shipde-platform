@@ -140,3 +140,5 @@ UAT follow-up (2026-12-11): three screens still showed raw identifiers during th
 - Carrier statement issue filters, active filters, groups, and rows show Vietnamese labels without raw codes. The original filter values and requests stay unchanged.
 - Promotion confirms the scoped carrier account label, statement revision and filename, and the period date range when known. The full IDs, source-file and replacement lineage, checksum, and lookup references remain available under collapsed “Chi tiết kỹ thuật”. Carrier-provided batch references remain visible for reconciliation.
 - The manual period entry remains available in technical details when the period list cannot be read. This changes presentation only, not authorization, the promotion payload, exact replay, or period enforcement.
+
+- 2026-12-11: The upload validation card reflects a verified 201 promotion or 200 replay for the displayed import and revision. Pending or failed requests do not change the promotion copy; validation warnings and line counts remain visible.

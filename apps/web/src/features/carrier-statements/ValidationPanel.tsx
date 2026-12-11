@@ -10,7 +10,13 @@ import { useStatementValidation } from './useStatementValidation';
 import { useValidationIssues } from './useValidationIssues';
 import { isValidationCode, isValidationField } from './validation-issues-decode';
 import { ValidationIssuesView } from './ValidationIssuesSection';
-import { REASON_TEXT, VALIDATION_MESSAGES, headlineOf, rowsLine } from './validation-labels';
+import {
+  REASON_TEXT,
+  VALIDATION_MESSAGES,
+  headlineOf,
+  rowsLine,
+  type PromotionReceipt,
+} from './validation-labels';
 
 type Report = CarrierStatementValidation;
 type Group = Report['issues'][number];
@@ -29,10 +35,12 @@ export function StatementValidationPanel({
   token,
   importId,
   onSignIn,
+  promotionReceipt,
 }: {
   token: string;
   importId: string;
   onSignIn: () => void;
+  promotionReceipt?: PromotionReceipt;
 }) {
   const { outcome, loading, reload } = useStatementValidation(token, importId);
   const report = outcome?.report ?? null;
@@ -87,7 +95,11 @@ export function StatementValidationPanel({
       )}
       {report && (
         <>
-          <ValidationReport report={report} onInspectGroup={inspectGroup} />
+          <ValidationReport
+            report={report}
+            onInspectGroup={inspectGroup}
+            promotionReceipt={promotionReceipt}
+          />
           <ValidationIssuesView
             report={report}
             filter={issues.filter}
@@ -116,11 +128,13 @@ export function StatementValidationPanel({
 export function ValidationReport({
   report,
   onInspectGroup,
+  promotionReceipt,
 }: {
   report: Report;
+  promotionReceipt?: PromotionReceipt;
   onInspectGroup?: (group: Group) => void;
 }) {
-  const headline = headlineOf(report);
+  const headline = headlineOf(report, promotionReceipt);
   const { lines, batches } = report;
   const blocking = report.issues.filter((g) => g.severity === 'BLOCKING');
   const warning = report.issues.filter((g) => g.severity === 'WARNING');
