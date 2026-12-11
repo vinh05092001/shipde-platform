@@ -1,0 +1,2 @@
+# FEAT-QTE-03 selected service in the GHN create request
+bun test ./src/ghn/ghn-selected-service.unit.spec.ts

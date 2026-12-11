@@ -6,10 +6,13 @@ import type { ShipmentDraft } from '../shipment-drafts/draft-api';
 import { OK, RISK, WARN } from '../shipment-drafts/DraftOutcome';
 import { FAILURE_TEXT, failureText, panelOf, resumesOnOpen } from './create-outcome';
 import { SettleForm } from './SettleForm';
+import type { ComparisonChoice } from './comparison-choice';
+import { quoteServiceLabel } from '../live-quotes/quote-service-label';
 import { useCreateCommand } from './useCreateCommand';
 
 export interface CreateSectionProps {
   token: string;
+  choice?: ComparisonChoice | null;
   draft: ShipmentDraft;
   /** The form has nothing unsaved or unknown, so the version on screen is what gets booked (D15). */
   ready: boolean;
@@ -30,12 +33,23 @@ const Code = ({ id }: { id: string | null }) =>
   ) : null;
 
 /** SCR-SHIP-01 create action (FEAT-SHP-02 Slice B, D15–D18). */
-export function CreateSection({ token, draft, ready, refresh, onExpired }: CreateSectionProps) {
+export function CreateSection({
+  token,
+  draft,
+  ready,
+  refresh,
+  onExpired,
+  choice,
+}: CreateSectionProps) {
   const { state, send, check, adopt } = useCreateCommand(token, draft.id, onExpired, refresh);
   const { command, error, frozen, sending } = state;
   const panel = panelOf(draft.status, command, frozen);
   const [accounts, setAccounts] = useState<Accounts>({ kind: 'loading' });
   const [chosen, setChosen] = useState('');
+  const account =
+    accounts.kind === 'ok' && choice?.kind === 'selected'
+      ? accounts.rows.find((row) => row.id === choice.account)
+      : undefined;
 
   // D16: only ACTIVE accounts with the ACTION profile are offered; the API still decides use.
   const wantAccounts = panel === 'send';
@@ -97,7 +111,7 @@ export function CreateSection({ token, draft, ready, refresh, onExpired }: Creat
           aria-busy={sending}
           onSubmit={(e) => {
             e.preventDefault();
-            if (ready && chosen) send(draft.version, chosen);
+            if (ready && chosen && !choice) send(draft.version, chosen);
           }}
         >
           {accounts.kind === 'loading' && (
@@ -127,9 +141,9 @@ export function CreateSection({ token, draft, ready, refresh, onExpired }: Creat
               </label>
               <select
                 id="create-account"
-                className="modern-input"
-                value={chosen}
-                disabled={sending}
+                className="modern-input min-h-11"
+                value={choice ? (account?.id ?? '') : chosen}
+                disabled={sending || !!choice}
                 onChange={(e) => setChosen(e.target.value)}
               >
                 <option value="">Chọn tài khoản</option>
@@ -139,6 +153,33 @@ export function CreateSection({ token, draft, ready, refresh, onExpired }: Creat
                   </option>
                 ))}
               </select>
+            </div>
+          )}
+          {choice && accounts.kind === 'ok' && (
+            <div role="status" className={WARN}>
+              {choice.kind === 'selected' && account ? (
+                <>
+                  <p>
+                    Đã chọn: {account.carrier_code} {quoteServiceLabel(choice.service)} · Chưa có dữ
+                    liệu
+                  </p>
+                  <p>
+                    {
+                      {
+                        any: 'Tất cả cách bàn giao',
+                        pickup: 'Hãng tới lấy',
+                        dropoff: 'Tự mang ra bưu cục',
+                      }[choice.handoff]
+                    }
+                  </p>
+                  {account.carrier_code !== 'GHN' && <p>Hãng tự chọn dịch vụ</p>}
+                  <p>Chưa xác minh được báo giá đã chọn. Hãy quay lại trang so sánh để kiểm tra.</p>
+                </>
+              ) : (
+                <p>
+                  Phương án từ trang so sánh không hợp lệ hoặc tài khoản hãng không còn khả dụng.
+                </p>
+              )}
             </div>
           )}
           {!ready && (
@@ -154,9 +195,9 @@ export function CreateSection({ token, draft, ready, refresh, onExpired }: Creat
           {errorBox}
           <button
             type="submit"
-            className="btn-primary"
+            className="btn-primary min-h-11"
             data-testid="create-send"
-            disabled={!ready || !chosen || sending}
+            disabled={!ready || !chosen || sending || !!choice}
           >
             {sending ? 'Đang gửi…' : `Gửi tạo vận đơn (phiên bản ${draft.version})`}
           </button>

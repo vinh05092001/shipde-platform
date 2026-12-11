@@ -36,6 +36,8 @@ export class GhnCreateGateway implements CarrierCreateGateway {
   async create(r: CarrierCreateRequest) {
     const { recipient: to, recipient_address: address } = r;
     const payer = payment(r.fee_payer);
+    const serviceId = r.service_code?.match(/^GHN_([1-9]\d*)$/)?.[1];
+    if (r.service_code !== undefined && (!serviceId || !validId(serviceId))) return unsupported;
     if (
       !isGhn(r.carrier_code) ||
       !to ||
@@ -77,7 +79,9 @@ export class GhnCreateGateway implements CarrierCreateGateway {
         cod_amount: r.cod_vnd,
         payment_type_id: payer,
         note: r.note ?? '',
-        service_type_id: r.weight_gram < 20000 ? 2 : 5,
+        ...(serviceId
+          ? { service_id: Number(serviceId) }
+          : { service_type_id: r.weight_gram < 20000 ? 2 : 5 }),
         required_note: 'KHONGCHOXEMHANG',
       },
       true

@@ -147,7 +147,11 @@ export class GhnClient extends GhnProbe {
       )
     )
       return unknown;
-    const service = services.find((s) => s.service_type_id === body.service_type_id);
+    const service = services.find((s) =>
+      body.service_id !== undefined
+        ? s.service_id === body.service_id
+        : s.service_type_id === body.service_type_id
+    );
     return service ? { kind: 'OK', data: service.service_id } : unsupported;
   }
 

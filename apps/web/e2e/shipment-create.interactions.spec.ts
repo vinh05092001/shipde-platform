@@ -26,10 +26,12 @@ test.beforeAll(async () => {
         import { createRoot } from 'react-dom/client';
         import { DraftSection } from './src/features/shipment-drafts/DraftSection';
         import { CreateSection } from './src/features/shipment-create/CreateSection';
+        import { comparisonChoice } from './src/features/shipment-create/comparison-choice';
+        const choice = comparisonChoice(Object.fromEntries(new URLSearchParams(location.search)));
         const expired = () => sessionStorage.setItem('expired', '1');
         createRoot(document.getElementById('root')).render(
           <DraftSection id="${ID}" token="tok-1" onExpired={expired}
-            action={(c) => <CreateSection token="tok-1" onExpired={expired} {...c} />} />);`,
+            action={(c) => <CreateSection token="tok-1" onExpired={expired} choice={choice} {...c} />} />);`,
       resolveDir: resolve(process.cwd()),
       loader: 'tsx',
     },
@@ -96,15 +98,30 @@ test.afterEach(async ({ page }) => {
   expect(problems.get(page)).toEqual([]);
 });
 
-async function open(page: Page, queues: { get?: Stub[]; create?: Queued[]; settle?: Queued[] }) {
+async function open(
+  page: Page,
+  queues: { get?: Stub[]; create?: Queued[]; settle?: Queued[] },
+  query = ''
+) {
   gets = queues.get ?? [];
   creates = queues.create ?? [];
   settles = queues.settle ?? [];
-  await page.goto(`${ORIGIN}/`);
+  await page.goto(`${ORIGIN}/${query}`);
   await page.addScriptTag({ content: script });
   await expect(page.getByTestId('draft-version')).toHaveText(/Phiên bản \d/);
 }
 const sendButton = (page: Page) => page.getByTestId('create-send');
+
+test('preselects the exact comparison option and blocks booking without price evidence', async ({
+  page,
+}) => {
+  await open(page, {}, `?carrier_account_id=${ACCOUNT}&service_code=GHN_23&handoff=dropoff`);
+  await expect(page.getByLabel('Tài khoản hãng vận chuyển')).toHaveValue(ACCOUNT);
+  await expect(page.getByText('Đã chọn: GHN GHN_23 · Chưa có dữ liệu')).toBeVisible();
+  await expect(page.getByText('Tự mang ra bưu cục')).toBeVisible();
+  await expect(sendButton(page)).toBeDisabled();
+  expect(sent.get(page)).toHaveLength(0);
+});
 
 test('one press books the version on screen with an ACTION account and shows the waybill', async ({
   page,

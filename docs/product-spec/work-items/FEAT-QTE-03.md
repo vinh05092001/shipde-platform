@@ -184,3 +184,15 @@ A2 wires the selection route, but the capture seam has no real adapter until CAR
 - Present the immutable quote with the console header, localized integrity pill, summary tiles and separate evidence sections.
 - Keep both digests visible; put available raw bodies, normalized evidence and internal references behind disclosures without changing the API or privacy gating.
 - Preserve session and retry behavior; cover verified and mismatched evidence, masked bodies and disclosure in the existing interaction spec.
+
+## Task D — carry the comparison choice into create (2026-12-11)
+
+Operator-assigned checkout `.worktrees/1211-qtemap-d`, branch `feat/1211-qtemap-d`, base `b3fd125114f8979e735eb02c97d1513dcb9c4743`. Local scope covers the draft page and create form, shipment create gateway, GHN client and gateway, focused tests and manifest, and this Work Item.
+
+| Acceptance case | Evidence at this checkout |
+|---|---|
+| Open a draft with the selected account, service and handoff. Restrict the account to eligible ACTION accounts. Block booking when the chosen price cannot be verified. | Web unit `shipment-comparison-choice.test.ts` and Chromium `shipment-create.interactions.spec.ts`. Before the change the account remained empty. |
+| GHN offers two service IDs of the same type. Book the chosen ID, or stop before create if the ID is unavailable. | `ghn-selected-service.unit.spec.ts`. Before the change the adapter booked ID 22 when the request selected 23, and booked 22 when the requested ID was unavailable. Existing account-only create is covered by `ghn-client.unit.spec.ts`. |
+| Verify and display the original price, refresh expired or changed inputs, confirm old and new prices, and freeze the verified selection in the create command. | Blocked. The link supplies account, service and handoff. D9 permits multiple snapshots for the same order, account and service under different capture keys. D12 still binds production selection to `UnconfiguredQuoteCaptureClient`. No exact original snapshot or production refresh is available from this handoff. |
+
+Verification of the independent changes: API and web typechecks and lint passed, including API spec typecheck. Focused Bun tests passed (25 API, 5 web), and all 9 shipment-create Chromium interactions passed. End-to-end snapshot refresh and create-command passthrough remain pending.
