@@ -69,3 +69,13 @@ test('AC-EXC-01-05 an undecodable id is rewritten; only a real body is refused',
   assert.equal(hasBody({ 'content-length': '0x1' }), true);
   assert.equal(hasBody({ 'transfer-encoding': 'chunked' }), true);
 });
+
+test('only a version-proven failed delivery opens immediately, due at carrier time + 12 hours', () => {
+  const event = { ...basis('IN_TRANSIT', 1), raw_status: 'delivery_fail' };
+  assert.equal(detect(event, NOW), null);
+  assert.deepEqual(detect(event, NOW, true), {
+    type: 'DELIVERY_FAIL',
+    deadline_at: new Date(event.occurred_at.getTime() + 12 * HOUR),
+  });
+  assert.equal(detect(basis('IN_TRANSIT', -0.1), NOW, true), null);
+});

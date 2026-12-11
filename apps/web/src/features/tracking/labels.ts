@@ -16,6 +16,7 @@ export const STATUS_LABEL: Record<Status, string> = {
   PICKING: 'Đang lấy hàng',
   IN_TRANSIT: 'Đang vận chuyển',
   OUT_FOR_DELIVERY: 'Đang giao hàng',
+  DELIVERY_FAILED: 'Giao thất bại',
   DELIVERED: 'Đã giao',
   RETURNING: 'Đang hoàn',
   RETURNED: 'Đã hoàn',

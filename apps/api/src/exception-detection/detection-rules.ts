@@ -33,8 +33,19 @@ export type Detection = { type: ExceptionTypeEnum; deadline_at: Date };
  * from the shipment record or from when detection ran). The deadline depends only on `occurred_at`,
  * so every run, early or late, computes the same deadline for the same event.
  */
-export function detect(latest: BasisEvent | undefined, now: Date): Detection | null {
-  if (!latest) return null;
+export function detect(
+  latest: BasisEvent | undefined,
+  now: Date,
+  failedDelivery = false
+): Detection | null {
+  if (!latest || latest.occurred_at > now) return null;
+  if (failedDelivery) {
+    // Existing CN-08 rescue window: 12 hours from the failed attempt, not from receipt.
+    return {
+      type: 'DELIVERY_FAIL',
+      deadline_at: new Date(latest.occurred_at.getTime() + 12 * HOUR_MS),
+    };
+  }
   const rule = Object.hasOwn(DETECTION_RULES, latest.normalized_status)
     ? DETECTION_RULES[latest.normalized_status]
     : undefined;

@@ -151,3 +151,18 @@ Nothing calls detection automatically until A2 (sweep or ingestion hook), and pr
 ## Exception detection design follow-up (2026-12-10)
 - Use the shared icon header, section cards, outcome stat and status chips; put case and support references behind the technical disclosure.
 - Keep the tracking gate and body-free detection request unchanged; cover repeat runs, 390 px layout, access states and retry in the Chromium interaction spec.
+
+## Mapped delivery failures on carrier intake (2026-12-11)
+
+An exact `DELIVERY_FAILED` mapping in force at the scan's occurrence opens the
+existing `DELIVERY_FAIL` case if the scan is the latest ledger event. Intake
+and the manual detection command use the CN-08 rescue deadline, carrier
+`occurred_at` + 12 hours, and the existing one-case-per-shipment/type key.
+Replays do not reopen or change a case. An older out-of-order event is still
+stored, but does not open a case after a more recent scan supersedes it.
+No new sweep, notification or backfill is introduced.
+
+The tracking response reports the latest mapped failure as `DELIVERY_FAILED`.
+The recorded shipment and the event storage projection remain `IN_TRANSIT`
+(FEAT-TRK-02 D19), preserving pickup/attempt metrics and redelivery eligibility.
+A later event wins normally. No enum migration is needed.

@@ -15,6 +15,7 @@ import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
 import { INACTIVITY_DAYS } from '../session/session.service';
 import { EVENT_ORDER } from '../tracking/tracking-view';
+import { isFailedDelivery } from '../tracking-poll/version-mapping';
 import { detect } from './detection-rules';
 
 /** RBAC matrix "Track/view exceptions"; no new permission (D5). */
@@ -106,7 +107,13 @@ export class DetectionService {
     if (locked.length !== 1) return null;
     const shipment = await tx.shipment.findFirstOrThrow({
       where: { id: shipment_id, merchant_id },
-      select: { id: true, tracking_code: true, branch_id: true, warehouse_id: true },
+      select: {
+        id: true,
+        tracking_code: true,
+        branch_id: true,
+        warehouse_id: true,
+        carrier_code: true,
+      },
     });
     // D6: tenant-wide search widens reads only; this write needs the shipment's own grants.
     const scopes = await orderScopes(tx, actor, permSet);
@@ -121,7 +128,11 @@ export class DetectionService {
       orderBy: EVENT_ORDER,
       select: { normalized_status: true, raw_status: true, occurred_at: true },
     });
-    const found = detect(latest ?? undefined, now);
+    const found = detect(
+      latest ?? undefined,
+      now,
+      await isFailedDelivery(tx, shipment.carrier_code, latest)
+    );
     const result: ExceptionDetection = {
       shipment_id,
       basis_status: latest?.normalized_status ?? null,

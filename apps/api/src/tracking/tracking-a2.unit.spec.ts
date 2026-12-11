@@ -60,6 +60,7 @@ function fixture(permissions = ['shipment:track_exceptions'], stored = 0) {
         return hit ? shipment : null;
       },
     },
+    trackingStatusMappingVersion: { findMany: async () => [] },
     shipmentEvent: {
       findFirst: async ({ where }: { where: { id: string } }) =>
         where.id === CURSOR ? { id: CURSOR } : null,

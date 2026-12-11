@@ -13183,7 +13183,8 @@ export interface components {
       order_id: string;
       carrier_code: components['schemas']['CarrierCode'];
       tracking_code: string;
-      current_status: components['schemas']['ShipmentStatus'];
+      /** @description Latest event status, with mapped delivery failures reported precisely. */
+      current_status: components['schemas']['ShipmentStatus'] | 'DELIVERY_FAILED';
       /** @enum {string} */
       current_status_source: 'EVENT' | 'SHIPMENT_RECORD';
       /**

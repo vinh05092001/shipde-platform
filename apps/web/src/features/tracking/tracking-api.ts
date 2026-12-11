@@ -121,7 +121,7 @@ export function decodeTracking(v: unknown, shipmentId: string): ShipmentTracking
     isUuid(v.order_id) &&
     oneOf(CARRIERS, v.carrier_code) &&
     typeof v.tracking_code === 'string' &&
-    oneOf(STATUSES, v.current_status) &&
+    (oneOf(STATUSES, v.current_status) || (fromEvent && v.current_status === 'DELIVERY_FAILED')) &&
     oneOf(['EVENT', 'SHIPMENT_RECORD'], v.current_status_source) &&
     (fromEvent ? isTimestamp(v.current_status_at) : v.current_status_at === null) &&
     oneOf(STATUSES, v.recorded_status) &&

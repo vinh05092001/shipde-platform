@@ -179,7 +179,7 @@ export function decodeWaybillTrackingResponse(
     (query.carrier === '' || v.carrier_code === query.carrier) &&
     typeof v.tracking_code === 'string' &&
     normalizeWaybillCode(v.tracking_code) === query.waybill &&
-    oneOf(STATUSES, v.current_status) &&
+    (oneOf(STATUSES, v.current_status) || (fromEvent && v.current_status === 'DELIVERY_FAILED')) &&
     oneOf(['EVENT', 'SHIPMENT_RECORD'], v.current_status_source) &&
     (fromEvent ? isTimestamp(v.current_status_at) : v.current_status_at === null) &&
     oneOf(STATUSES, v.recorded_status) &&
