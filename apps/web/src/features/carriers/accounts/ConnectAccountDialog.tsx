@@ -253,7 +253,7 @@ export function ConnectAccountDialog(props: Props) {
               </Link>
             </div>
           )}
-          <dl className="grid gap-2 text-sm sm:grid-cols-[1.3fr_1fr]">
+          <dl className="grid gap-2 text-sm sm:grid-cols-2">
             <div className="min-w-0 rounded-lg border border-border bg-(--bg-stripe) px-3 py-2">
               <dt className="text-xs font-semibold text-(--text-secondary)">Phạm vi</dt>
               <dd className="flex flex-wrap items-center gap-x-3">
