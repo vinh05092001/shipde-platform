@@ -4153,3 +4153,13 @@ model ShopLimit {
 
   @@map("shop_limits")
 }
+
+/// Platform overrides are separate from tenant carrier credentials.
+model PlatformSetting {
+  key        String   @id
+  revision   String   @db.Uuid
+  ciphertext String?
+  enabled    Boolean?
+
+  @@map("platform_settings")
+}
