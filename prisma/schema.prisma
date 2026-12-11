@@ -720,6 +720,10 @@ model RolePermission {
 // 1.1 Warehouses (FEAT-WH-01: Pickup/Return address, schedule, contacts, printer defaults)
 // ----------------------------------------------------------------------------
 
+enum WarehouseLocationSource {
+  OWNER_PIN
+}
+
 model Warehouse {
   id                          String    @id @default(uuid()) @db.Uuid
   merchant_id                 String    @db.Uuid
@@ -746,6 +750,11 @@ model Warehouse {
   province_code               String?   @db.VarChar(8)
   district_code               String?   @db.VarChar(8)
   ward_code                   String?   @db.VarChar(8)
+
+  latitude                    Decimal?  @db.Decimal(9, 6)
+  longitude                   Decimal?  @db.Decimal(9, 6)
+  location_source             WarehouseLocationSource?
+  location_pinned_at          DateTime? @db.Timestamptz
 
   // Return address (custom if use_different_return_address is true, else mirrors pickup)
   use_different_return_address Boolean   @default(false)
@@ -3862,6 +3871,20 @@ model AddressReferenceUnit {
 
   @@id([version_id, code])
   @@map("address_reference_units")
+}
+
+// Current public centroid per canonical national ward code. Address units are versioned,
+// so the importer validates codes against the named active release instead of an FK.
+model WardReferencePoint {
+  ward_code       String   @id @db.VarChar(8)
+  latitude        Decimal  @db.Decimal(9, 6)
+  longitude       Decimal  @db.Decimal(9, 6)
+  source          String   @db.VarChar(32)
+  license         String   @db.VarChar(32)
+  dataset_version String   @db.VarChar(64)
+  imported_at     DateTime @default(now()) @db.Timestamptz
+
+  @@map("ward_reference_points")
 }
 
 // ============================================================================

@@ -32,6 +32,7 @@ import {
   type WarehouseListQuery,
 } from './warehouse-list.policy';
 import { auditCorrelationReason } from '../audit/audit-correlation';
+import { warehousePin, warehousePinView } from './warehouse-location';
 
 export const SENSITIVE_WAREHOUSE_AUDIT_FIELDS = new Set([
   'contact_phone',
@@ -105,6 +106,7 @@ export class WarehousesService {
       postal_code: w.postal_code ?? null,
       address_json: (w.address_json as Record<string, unknown>) || {},
       canonical_address: warehouseCanonicalView(w),
+      ...warehousePinView(w),
       use_different_return_address: w.use_different_return_address,
       return_contact_name: w.return_contact_name ?? null,
       return_contact_phone: w.return_contact_phone ?? null,
@@ -482,7 +484,8 @@ export class WarehousesService {
     clientIp: string
   ) {
     const canonical = warehouseCanonicalChoice(dto);
-    const fieldErrors = [...validateUpdateWarehouseDto(dto), ...canonical.errors];
+    const pin = warehousePin(dto);
+    const fieldErrors = [...validateUpdateWarehouseDto(dto), ...canonical.errors, ...pin.errors];
     if (fieldErrors.length > 0) {
       throw new CanonicalApiException(
         HttpStatus.BAD_REQUEST,
@@ -706,6 +709,7 @@ export class WarehousesService {
           });
         }
 
+        if (pin.data) Object.assign(dataToUpdate, pin.data);
         const result = await tx.warehouse.update({
           where: { id_merchant_id: { id, merchant_id: merchantId } },
           data: dataToUpdate,
@@ -719,6 +723,11 @@ export class WarehousesService {
         for (const field of updatedFields) {
           beforeDiff[field] = maskWarehouseAuditValue(field, (existing as any)[field]);
           afterDiff[field] = maskWarehouseAuditValue(field, (result as any)[field]);
+        }
+
+        if (pin.data) {
+          Object.assign(beforeDiff, warehousePinView(pickup));
+          Object.assign(afterDiff, warehousePinView(result));
         }
 
         await tx.auditLog.create({

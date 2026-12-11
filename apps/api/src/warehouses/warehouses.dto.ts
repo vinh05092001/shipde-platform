@@ -33,6 +33,8 @@ export interface CreateWarehouseDto {
 }
 
 export interface UpdateWarehouseDto {
+  latitude?: number | null;
+  longitude?: number | null;
   name?: string;
   code?: string;
   status?: 'active' | 'inactive';
@@ -65,6 +67,10 @@ export interface UpdateWarehouseDto {
 }
 
 export interface FormattedWarehouse {
+  latitude: number | null;
+  longitude: number | null;
+  location_source: 'OWNER_PIN' | null;
+  location_pinned_at: string | null;
   id: string;
   merchant_id: string;
   name: string;

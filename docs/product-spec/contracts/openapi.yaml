@@ -17634,6 +17634,24 @@ components:
         - created_at
         - updated_at
       properties:
+        latitude:
+          type: number
+          nullable: true
+          minimum: 8
+          maximum: 24
+        longitude:
+          type: number
+          nullable: true
+          minimum: 102
+          maximum: 118
+        location_source:
+          type: string
+          enum: [OWNER_PIN]
+          nullable: true
+        location_pinned_at:
+          type: string
+          format: date-time
+          nullable: true
         id:
           type: string
           format: uuid
@@ -17846,6 +17864,18 @@ components:
     UpdateWarehouseInput:
       type: object
       properties:
+        latitude:
+          description: Send both coordinates, both null to clear, or omit both to preserve.
+          type: number
+          nullable: true
+          minimum: 8
+          maximum: 24
+        longitude:
+          description: Send with latitude. Stored to six decimal places.
+          type: number
+          nullable: true
+          minimum: 102
+          maximum: 118
         name:
           type: string
           minLength: 2

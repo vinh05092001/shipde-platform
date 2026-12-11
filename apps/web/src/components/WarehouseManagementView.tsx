@@ -36,6 +36,8 @@ import {
   type WarehouseColumn,
 } from '@/features/warehouse-list/saved-views';
 import { PickupConfirmationError } from '@/app/settings/warehouses/pickup-error';
+import { WarehouseLocationFields } from '@/features/warehouses/WarehouseLocationFields';
+import { coordinatePair, locationDraft } from '@/features/warehouses/location';
 import {
   Warehouse as WarehouseIcon,
   Plus,
@@ -189,6 +191,7 @@ export function WarehouseManagementView({
       initialEditingWarehouse?.printer_auto_print ?? initialFormState.printer_auto_print ?? false,
   });
 
+  const [location, setLocation] = useState(() => locationDraft(initialEditingWarehouse));
   const [pickupResolution, setPickupResolution] = useState<AddressResolution>({
     status: 'UNCHECKED',
   });
@@ -292,6 +295,7 @@ export function WarehouseManagementView({
   const handleOpenEdit = (wh: Warehouse) => {
     if (!canEdit) return;
     setEditingWarehouse(wh);
+    setLocation(locationDraft(wh));
     setActiveTab('pickup');
     setCheckWithoutDistrict(false);
     resetPickupCheck();
@@ -403,6 +407,15 @@ export function WarehouseManagementView({
       return;
     }
 
+    const pin = editingWarehouse ? coordinatePair(location) : null;
+    if (editingWarehouse && !pin) {
+      setActiveTab('pickup');
+      setModalError(
+        'Nhập cả vĩ độ và kinh độ trong phạm vi Việt Nam (8–24, 102–118), hoặc xóa cả hai.'
+      );
+      return;
+    }
+
     if (pickupResolution.status === 'NEEDS_CHOICE') {
       setActiveTab('pickup');
       setModalError('Kho chưa được lưu. Chọn đúng địa chỉ lấy hàng rồi xác nhận.');
@@ -425,8 +438,13 @@ export function WarehouseManagementView({
 
     try {
       if (editingWarehouse) {
+        const pinChanged =
+          pin &&
+          (pin.latitude !== (editingWarehouse.latitude ?? null) ||
+            pin.longitude !== (editingWarehouse.longitude ?? null));
         const updatePayload: UpdateWarehouseInput = {
           ...canonical,
+          ...(pinChanged ? pin : {}),
           name: formState.name.trim(),
           code: formState.code.trim() || undefined,
           status: formState.status,
@@ -1278,6 +1296,15 @@ export function WarehouseManagementView({
                     <p role="alert" data-testid="error-warehouse-district">
                       {validationErrors.district}
                     </p>
+                  )}
+
+                  {editingWarehouse && (
+                    <WarehouseLocationFields
+                      key={editingWarehouse.id}
+                      value={location}
+                      onChange={setLocation}
+                      disabled={submitting}
+                    />
                   )}
 
                   {/* Default & Status Checkboxes */}
