@@ -188,9 +188,9 @@ test('AC-LBL-01-10 only a well-formed label of the same waybill is accepted', ()
   }
 });
 
-test('AC-LBL-01-11 refused, cancelled, draft and out-of-scope reads never reach the carrier', async () => {
+test('AC-LBL-01-11 refused, cancelled, unissued and out-of-scope reads never reach the carrier', async () => {
   const cases: Array<[Opts, number]> = [
-    [{ status: 'DRAFT' }, 409],
+    [{ status: 'DRAFT', trackingCode: '' }, 409],
     [{ status: 'CANCELLED' }, 409],
     [{ status: 'PICKING', event: 'CANCELLED' }, 409],
     [{ wh: WH_B }, 404],

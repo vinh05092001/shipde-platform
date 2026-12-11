@@ -47,6 +47,11 @@ test('AC-LBL-03-06 the void rule decides the label refusal code; a valid label p
     check(['PICKING'], [{ ...WAYBILL, tracking_code: 'GHN0', reason: 'CARRIER_SWITCHED' }]),
     null
   );
-  // NOT_CREATED is refused earlier by assertLabelStatus; this gate only refuses VOID.
   assert.equal(check(['DRAFT'], []), null);
+  assert.deepEqual(
+    refusal(() =>
+      assertLabelValid(labelValidity(['DRAFT'], { ...WAYBILL, tracking_code: '' }, []))
+    ),
+    [409, 'LABEL_NOT_AVAILABLE', 'status:NOT_CREATED']
+  );
 });

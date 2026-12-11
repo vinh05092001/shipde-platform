@@ -46,6 +46,7 @@ export const senderRow = {
 export type Opts = {
   wh?: string | null;
   status?: string;
+  trackingCode?: string;
   event?: string;
   permissions?: string[];
   sender?: boolean;
@@ -107,6 +108,7 @@ export function fixture(opts: Opts = {}) {
           ? {
               ...shipmentRow,
               carrier_code: opts.carrier ?? shipmentRow.carrier_code,
+              tracking_code: opts.trackingCode ?? shipmentRow.tracking_code,
               current_status: opts.status ?? 'PICKING',
               carrier_account_id: ACCOUNT,
               branch_id: null,

@@ -18,13 +18,15 @@ test('AC-LBL-03-01: a cancelled shipment or a voided waybill has no usable label
   // Either the stored status or the tracked one being CANCELLED voids it, even with no void row.
   assert.deepEqual(labelValidity(['PICKING', 'CANCELLED'], waybill, []), CANCELLED);
   assert.deepEqual(labelValidity(['CANCELLED', 'DRAFT'], waybill, []), CANCELLED);
-  assert.deepEqual(labelValidity(['DRAFT'], waybill, []), {
+  assert.deepEqual(labelValidity(['DRAFT'], waybill, []), VALID);
+  assert.deepEqual(labelValidity(['DRAFT', 'PICKING'], waybill, []), VALID);
+  assert.deepEqual(labelValidity(['PICKING'], { ...waybill, tracking_code: ' ' }, []), {
     label_status: 'NOT_CREATED',
     void_reason: null,
   });
   // A switch voids the old waybill only: the new waybill's label is valid.
   const switched = [{ ...waybill, reason: 'CARRIER_SWITCHED' }];
-  assert.deepEqual(labelValidity(['PICKING'], waybill, switched), {
+  assert.deepEqual(labelValidity(['DRAFT'], waybill, switched), {
     label_status: 'VOID',
     void_reason: 'CARRIER_SWITCHED',
   });

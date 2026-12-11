@@ -93,6 +93,7 @@ test('AC-LBL-01-06: a published label decodes for the requested shipment, any UU
   const upper = '8F3E2A1B-C4D5-4E6F-A7B8-C9D0E1F2A3B4';
   assert.ok(decodeResponse(body(label({ shipment_id: upper.toLowerCase() })), upper));
   assert.ok(decodeResponse(body(label({ cod_amount: 0 })), SHIPMENT));
+  assert.equal(decodeResponse(body(label({ status: 'DRAFT' })), SHIPMENT)?.label.status, 'DRAFT');
 });
 
 test('AC-LBL-01-08: off-contract answers are refused whole', () => {

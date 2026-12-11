@@ -169,7 +169,7 @@ before(async () => {
   // OPS_CSKH does not hold shipment:print_handover.
   ops = (await session(shop, 'OPS_CSKH')).token;
   otherOwner = (await session(other, 'OWNER')).token;
-  await shipment(shop, 'ready', grantedCode);
+  await shipment(shop, 'ready', grantedCode, 'DRAFT');
   await shipment(shop, 'second', granted);
   await shipment(shop, 'cancelled', granted, 'CANCELLED');
   await shipment(shop, 'elsewhere', hidden);
@@ -201,6 +201,8 @@ test('AC-LBL-02-01 a first print is number 1 with warehouse defaults; the next i
   );
   assert.equal(item.printer_name, 'Xprinter');
   assert.equal(item.label.source, 'SHIPDE_NORMALIZED');
+  assert.equal(item.label.status, 'DRAFT');
+  assert.equal(item.label.barcode.value, item.label.tracking_code);
   const again = items(await print(scoped, { shipment_ids: [shipments.ready.toUpperCase()] }));
   assert.deepEqual([again[0].print_number, again[0].reprint], [2, true]);
   assert.equal(again[0].label.recipient.phone, '091****678');
