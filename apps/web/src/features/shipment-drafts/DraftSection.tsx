@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import React from 'react';
 import { FEE_PAYERS, type ShipmentDraft } from './draft-api';
 import { Lookup, OK, RISK, SaveOutcome, UNSURE, WARN } from './DraftOutcome';
@@ -144,7 +145,13 @@ export function DraftSection({
         </span>
       </div>
       <p className="text-sm text-[var(--text-muted)]">
-        Đơn gốc <span className="font-mono break-all">{draft.source_order_id}</span>
+        Đơn gốc:{' '}
+        <Link
+          href={`/orders/${encodeURIComponent(draft.source_order_id)}`}
+          className="font-medium text-[var(--text-primary)] underline underline-offset-2"
+        >
+          Xem đơn gốc
+        </Link>
       </p>
       {draft.status !== 'DRAFT' && (
         <p role="status" className={WARN}>

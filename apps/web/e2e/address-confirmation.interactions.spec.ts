@@ -111,10 +111,12 @@ test('abbreviated address matches once and is confirmed without a choice', async
   await field(page, 'Tỉnh/Thành phố *').fill('Tp HCM');
   await field(page, 'Phường/Xã').fill('P. Bến Nghé');
   await checkButton(page).click();
-  await expect(page.getByTestId('recipient-confirmed')).toContainText('Phường Bến Nghé, Quận 1');
-  await expect(page.getByTestId('recipient-confirmed')).toContainText(
-    '79 / 760 / 26734 · A1-SEED-1'
-  );
+  const confirmed = page.getByTestId('recipient-confirmed');
+  await expect(confirmed.getByText('Phường Bến Nghé, Quận 1', { exact: false })).toBeVisible();
+  const technical = confirmed.getByText('79 / 760 / 26734 · A1-SEED-1');
+  await expect(technical).toBeHidden();
+  await confirmed.getByText('Chi tiết kỹ thuật', { exact: true }).click();
+  await expect(technical).toBeVisible();
   await expect(page.getByRole('button', { name: 'Chọn lại' })).toHaveCount(0);
   expect(problems.get(page)?.bodies).toEqual([{ province: 'Tp HCM', ward: 'P. Bến Nghé' }]);
   expect(await resolution(page)).toMatchObject({

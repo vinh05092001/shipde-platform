@@ -291,6 +291,7 @@ for (const viewport of VIEWPORTS) {
     await expect(skipLink).toBeFocused();
     await page.keyboard.press('Enter');
     for (const control of [
+      page.getByRole('link', { name: 'Xem đơn gốc' }),
       weight,
       feePayer,
       lengthCm,

@@ -73,6 +73,14 @@ test('keeps AVAILABLE carrier usable alongside UNKNOWN_ERROR TIMEOUT, retries ti
                   latency_ms: 6000,
                   options: [],
                 },
+                {
+                  carrier_account_id: ACCT_3,
+                  carrier_code: 'JT',
+                  availability: 'UNSUPPORTED',
+                  reason_code: 'NEW_PROVIDER_REASON',
+                  latency_ms: 0,
+                  options: [],
+                },
               ],
               truncated: false,
             },
@@ -116,7 +124,18 @@ test('keeps AVAILABLE carrier usable alongside UNKNOWN_ERROR TIMEOUT, retries ti
   await expect(page.getByText(/28\.000\s*[₫đ]/).first()).toBeVisible();
   await expect(page.getByText('Báo giá cơ bản')).toBeVisible();
   await expect(page.getByText('Chưa xác định (lỗi/quá thời gian)')).toBeVisible();
-  await expect(page.getByText('TIMEOUT')).toBeVisible();
+  const available = page.getByTestId(`quote-account-${ACCT_1}`);
+  await expect(available.getByText('Tài khoản GHN', { exact: false })).toBeVisible();
+  await expect(available.getByText('145 ms')).toBeVisible();
+  await expect(available).not.toContainText(ACCT_1);
+  const timedOut = page.getByTestId(`quote-account-${ACCT_2}`);
+  await expect(timedOut.getByText(/Hãng quá thời gian phản hồi/)).toBeVisible();
+  await expect(timedOut).not.toContainText(ACCT_2);
+  await expect(timedOut).not.toContainText('TIMEOUT');
+  const unknown = page.getByTestId(`quote-account-${ACCT_3}`);
+  await expect(unknown.getByText(/Lý do khác/)).toBeVisible();
+  await expect(unknown).not.toContainText('NEW_PROVIDER_REASON');
+  await expect(unknown).not.toContainText('Độ trễ:');
 
   await page.getByRole('button', { name: 'Thử hỏi lại tài khoản này' }).click();
   await expect(page.getByText(/31\.000\s*[₫đ]/).first()).toBeVisible();
@@ -323,8 +342,8 @@ test('AC-QTE-02-16: renders normalized fee components, truthful SEPARATE/INCLUDE
                   carrier_account_id: ACCT_3,
                   carrier_code: 'GHTK',
                   availability: 'UNKNOWN_ERROR',
-                  reason_code: 'ADAPTER_UNAVAILABLE',
-                  latency_ms: 18,
+                  reason_code: 'ADDRESS_MAPPING_UNAVAILABLE',
+                  latency_ms: 0,
                   options: [],
                 },
                 {
@@ -448,9 +467,15 @@ test('AC-QTE-02-16: renders normalized fee components, truthful SEPARATE/INCLUDE
   await expect(page.getByTestId('quote-breakdown-VTP_ECO')).toContainText('Chưa gồm VAT');
 
   // Unavailable & Unsupported states stay distinct
-  await expect(page.getByText('ADAPTER_UNAVAILABLE')).toBeVisible();
-  await expect(page.getByText(/không phải từ chối tuyến/)).toBeVisible();
-  await expect(page.getByText('DESTINATION_WARD_NOT_MAPPED')).toBeVisible();
+  const unmappedCarrier = page.getByTestId(`quote-account-${ACCT_3}`);
+  await expect(
+    unmappedCarrier.getByText(/Chưa có bảng ánh xạ địa chỉ đang hiệu lực/)
+  ).toBeVisible();
+  await expect(unmappedCarrier).not.toContainText('ADDRESS_MAPPING_UNAVAILABLE');
+  await expect(unmappedCarrier).not.toContainText('Độ trễ:');
+  const unsupported = page.getByTestId(`quote-account-${ACCT_4}`);
+  await expect(unsupported.getByText(/Địa chỉ gửi hoặc nhận chưa có mã tương ứng/)).toBeVisible();
+  await expect(unsupported).not.toContainText('DESTINATION_WARD_NOT_MAPPED');
 
   // Refresh expired VTP account
   await expiredNotice.getByRole('button', { name: 'Làm mới báo giá tài khoản này' }).click();
