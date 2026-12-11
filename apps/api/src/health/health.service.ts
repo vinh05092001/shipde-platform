@@ -1,4 +1,5 @@
 import { Injectable, Inject, Optional } from '@nestjs/common';
+import { isProductionEnvironment } from '@shipde/config';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 import { StorageService } from '../storage/storage.service';
@@ -46,14 +47,19 @@ export class HealthService {
       checks.rbac = 'down';
     }
 
-    // Prior P1 #19: informational only. A missing email/SMS provider must not withdraw the API from
-    // the edge; verification flows answer 503 VERIFICATION_UNAVAILABLE instead.
-    checks.verification_delivery =
-      (this.verification as { available?: boolean } | undefined)?.available === false
-        ? 'down'
-        : 'up';
+    // Production requires a provider that explicitly reports configured delivery. Missing bindings
+    // and the development stub cannot admit traffic. No provider network call is made by this probe.
+    const production = isProductionEnvironment();
+    const available = this.verification?.available;
+    const verificationReady = production ? available === true : available !== false;
+    checks.verification_delivery = verificationReady ? 'up' : 'down';
 
-    const isReady = database === 'up' && redis === 'up' && storage === 'up' && isRbacReady;
+    const isReady =
+      database === 'up' &&
+      redis === 'up' &&
+      storage === 'up' &&
+      isRbacReady &&
+      (!production || verificationReady);
     return { isReady, checks };
   }
 }

@@ -377,7 +377,7 @@ export interface paths {
     };
     /**
      * Operational readiness probe (API-FOUND-HEALTH-READY)
-     * @description Returns 200 when all required infrastructure dependencies (PostgreSQL, Redis, S3) are healthy, or 503 if any dependency is unavailable.
+     * @description Returns 200 when PostgreSQL, Redis, S3 and RBAC are ready. In production a configured verification delivery provider is also required. Returns 503 when a required check fails. Verification delivery readiness checks configuration, not end-to-end message delivery.
      */
     get: operations['getHealthReady'];
     put?: never;
@@ -14690,6 +14690,11 @@ export interface components {
         redis: 'up' | 'down';
         /** @enum {string} */
         storage: 'up' | 'down';
+        /**
+         * @description Verification provider configuration; a blocking check only for the production API.
+         * @enum {string}
+         */
+        verification_delivery?: 'up' | 'down';
       } & {
         [key: string]: 'up' | 'down';
       };

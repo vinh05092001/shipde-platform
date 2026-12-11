@@ -56,31 +56,38 @@ function missingSmtpFields(config: Partial<AppConfig> | undefined): string[] {
  *   It is selected only when the SMTP settings are complete.
  * In production with the stub, with an unknown value, or with `smtp` but incomplete settings, the API
  * still starts, logs one error, and uses UnavailableVerificationAdapter so verification flows
- * answer 503 VERIFICATION_UNAVAILABLE.
+ * answer 503 VERIFICATION_UNAVAILABLE. In production it also fails the readiness probe.
  */
 export function createVerificationAdapter(
   config: Partial<AppConfig> | undefined,
   env: NodeJS.ProcessEnv = process.env,
   logError: (line: string) => void = (line) => console.error(line)
 ): IVerificationDeliveryAdapter {
-  const provider = env.VERIFICATION_DELIVERY_PROVIDER?.trim() || 'stub';
+  const selected = env.VERIFICATION_DELIVERY_PROVIDER?.trim();
+  const provider = selected || 'stub';
   const production = (config?.NODE_ENV ?? resolveEnvironmentMode(env)) === 'production';
   if (provider === 'stub' && !production) return new DefaultVerificationAdapter();
   const missing = missingSmtpFields(config);
   if (provider === 'smtp' && config && !missing.length)
     return new ProviderVerificationAdapter(config);
-  logError(
-    formatStructuredLog({
-      level: 'error',
-      service: 'api',
-      message:
-        provider === 'stub'
-          ? 'VERIFICATION_DELIVERY_PROVIDER=stub cannot deliver in production; verification, OTP and account notices answer 503 VERIFICATION_UNAVAILABLE'
-          : provider === 'smtp'
-            ? `Verification delivery unavailable. Check ${missing.join(', ')}.`
-            : 'VERIFICATION_DELIVERY_PROVIDER has an unsupported value; verification, OTP and account notices answer 503 VERIFICATION_UNAVAILABLE',
-    })
-  );
+  const selectionProblem =
+    provider === 'smtp'
+      ? ''
+      : !selected
+        ? 'VERIFICATION_DELIVERY_PROVIDER is missing. Set it to smtp.'
+        : provider === 'stub'
+          ? 'VERIFICATION_DELIVERY_PROVIDER=stub cannot deliver in production. Set it to smtp.'
+          : 'VERIFICATION_DELIVERY_PROVIDER is unsupported. Set it to smtp.';
+  // Only fixed text and config field names; raw setting values never reach the startup log.
+  const message = [
+    'Verification delivery unavailable.',
+    selectionProblem,
+    missing.length ? `Check ${missing.join(', ')}.` : '',
+    production ? 'Private readiness will report verification_delivery down.' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+  logError(formatStructuredLog({ level: 'error', service: 'api', message }));
   return new UnavailableVerificationAdapter();
 }
 

@@ -693,8 +693,16 @@ appendonly no
         service = "worker" if name == "worker" else "api"
         entry = self.cfg[f"{service}_entry"]
         port_key = "WORKER_HEALTH_PORT" if service == "worker" else "PORT"
+        # The API production admission gate requires SMTP settings. This loopback-only fixture
+        # starts no relay and exercises no verification sends. The worker keeps email disabled.
+        verification = {
+            "VERIFICATION_DELIVERY_PROVIDER": "smtp", "NOTIFICATION_EMAIL_PROVIDER_MODE": "smtp",
+            "SMTP_HOST": LOOPBACK, "SMTP_PORT": "1", "SMTP_SECURE": "starttls",
+            "SMTP_USER": "loopback-fixture", "SMTP_PASS": secrets.token_hex(16),
+            "SMTP_FROM": "ShipDe Fixture <sender@example.invalid>", "SMTP_TIMEOUT_MS": "1000",
+        } if service == "api" else {}
         self.start(name, "bun", self.bun() + ["--preload", self.api_wrapper, entry],
-                   {**self.api_env, **(pool_env or {}), port_key: str(self.p[name]),
+                   {**self.api_env, **verification, **(pool_env or {}), port_key: str(self.p[name]),
                     "SHIPDE_LB_PORT": str(self.p[name]), "SHIPDE_LB_APP_ENTRY": str(entry)},
                    self.cfg["asset_root"] / "apps" / service)
         self.listener(name, name)
