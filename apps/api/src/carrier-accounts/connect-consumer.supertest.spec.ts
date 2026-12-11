@@ -176,6 +176,43 @@ test('AC-CAR-04-08 connect opens for a configured environment and its request is
   assert.equal((await requestRow(b.id, other.data.command_id)).status, 'PENDING');
 });
 
+test('G1-03/05 reads only the scoped CONNECT receipt without calling the carrier again', async () => {
+  const a = await shop();
+  const b = await shop();
+  const token = 'fixture-' + randomUUID();
+  const {
+    body: { data },
+  } = await connect(a.owner, a.id, randomUUID(), token, 'sandbox').expect(202);
+  const url = `${route}/${data.resource_id}/connect-result/${data.command_id}`;
+  const read = (owner: string, path = url) =>
+    request(app.getHttpServer())
+      .get(path)
+      .set('Authorization', 'Bearer ' + owner);
+
+  const pending = await read(a.owner).expect(200).expect('Cache-Control', 'private, no-store');
+  assert.equal(pending.headers.etag, undefined);
+  assert.deepEqual(pending.body.data, { ...data, result: null });
+  await read(b.owner).expect(404);
+  await read(a.owner, url.replace(data.command_id, randomUUID())).expect(404);
+  await read(a.owner, url.replace(data.command_id, 'bad-id')).expect(400);
+  await request(app.getHttpServer()).get(url).expect(401);
+
+  const before = calls.length;
+  assert.equal((await consumer.run({ merchantId: a.id })).recorded, 1);
+  const done = await read(a.owner).expect(200);
+  assert.equal(done.body.data.status, 'SUCCEEDED');
+  assert.deepEqual(done.body.data.result.capabilities, ['AUTHENTICATE', 'SHOP_ACCESS']);
+  assert.ok(!JSON.stringify(done.body).includes(token));
+  assert.equal(calls.length, before + 1);
+
+  const manual = await request(app.getHttpServer())
+    .post(`${route}/${data.resource_id}/test`)
+    .set('Authorization', 'Bearer ' + a.owner)
+    .set('Idempotency-Key', randomUUID())
+    .expect(202);
+  await read(a.owner, url.replace(data.command_id, manual.body.data.command_id)).expect(404);
+});
+
 test('GHTK queued and manual tests use the encrypted shop token and record only authentication', async () => {
   const s = await shop();
   const token = randomBytes(32).toString('hex');

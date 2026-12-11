@@ -55,7 +55,12 @@ test('GHTK and Viettel Post are also shown as coming soon, GHN is not', () => {
   ] as const) {
     const card = renderToStaticMarkup(<CarrierCard carrier={{ ...jt, code, name }} />);
     match(card, /Tích hợp ShipDe: Sắp ra mắt/);
-    match(card, new RegExp(`ShipDe chưa mở kết nối ${name}`));
+    if (code === 'GHTK') {
+      match(card, /có thể kiểm tra token GHTK/);
+      match(card, /Gửi vận đơn qua ShipDe chưa ra mắt/);
+    } else {
+      match(card, new RegExp(`ShipDe chưa mở kết nối ${name}`));
+    }
   }
   const setup = renderToStaticMarkup(
     <CarrierSetup codes={['GHTK', 'VIETTEL_POST', 'JT']} onOpen={() => {}} />

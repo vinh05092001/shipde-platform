@@ -155,9 +155,11 @@ test('the first-account dialog returns keyboard focus to its empty-state action'
 test('capability links open only carriers the live catalog lists', async ({ page }) => {
   // An unseeded live revision lists no carriers, so no link may lead to a detail 404.
   await mount(page);
-  const guidance = page.getByRole('region', { name: 'Kết nối với hãng khác' });
+  const guidance = page.getByRole('region', { name: 'Thiết lập và khả năng của hãng' });
   await guidance.getByRole('button', { name: 'Hướng dẫn thiết lập' }).click();
-  await expect(guidance.getByText('Chưa hỗ trợ xác minh kết nối GHTK.')).toBeVisible();
+  await expect(
+    guidance.getByText('Chọn GHTK trong cửa sổ kết nối để tự kiểm tra token.')
+  ).toBeVisible();
   await expect(guidance.getByRole('button', { name: /^Xem khả năng của/ })).toHaveCount(0);
   // With GHTK published, only GHTK gets the link.
   await page.route('**/carrier-catalog/carriers', (route) =>
@@ -176,10 +178,12 @@ test('other carriers show their available setup paths without collecting credent
     route.fulfill({ json: catalogList(['GHN', 'GHTK', 'VIETTEL_POST', 'JT']) })
   );
   await mount(page);
-  const guidance = page.getByRole('region', { name: 'Kết nối với hãng khác' });
+  const guidance = page.getByRole('region', { name: 'Thiết lập và khả năng của hãng' });
   await guidance.getByRole('button', { name: 'Hướng dẫn thiết lập' }).focus();
   await page.keyboard.press('Enter');
-  await expect(guidance.getByText('Chưa hỗ trợ xác minh kết nối GHTK.')).toBeVisible();
+  await expect(
+    guidance.getByText('Chọn GHTK trong cửa sổ kết nối để tự kiểm tra token.')
+  ).toBeVisible();
   await expect(guidance.getByText('Chờ hãng xác nhận', { exact: true })).toHaveCount(2);
   await expect(
     guidance.getByText('Viettel Post và J&T Express cần hãng xác nhận quyền kết nối.')

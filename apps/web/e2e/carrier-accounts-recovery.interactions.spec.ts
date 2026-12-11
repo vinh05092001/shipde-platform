@@ -224,19 +224,24 @@ test('keyboard-only connect and recovery on a 360px screen', async ({ page }) =>
   await expect(dialog(page)).toBeVisible();
   // The app stylesheet is applied: the dialog is a fixed overlay.
   expect(await dialog(page).evaluate((d) => getComputedStyle(d).position)).toBe('fixed');
-  // Focus starts on Đóng, then moves through the scope button and catalog to the alias input.
-  await page.keyboard.press('Tab');
-  await expect(dialog(page).getByRole('button', { name: 'Chọn kho' })).toBeFocused();
-  await page.keyboard.press('Tab');
-  await page.keyboard.press('Tab');
-  await expect(alias(page)).toBeFocused();
+  const tabTo = async (target: ReturnType<Page['locator']>) => {
+    for (let i = 0; i < 12; i += 1) {
+      if (await target.evaluate((element) => element === document.activeElement)) break;
+      await page.keyboard.press('Tab');
+    }
+    await expect(target).toBeFocused();
+  };
+  await tabTo(dialog(page).getByRole('radio', { name: 'GHN', exact: true }));
+  await tabTo(dialog(page).getByRole('button', { name: 'Chọn kho' }));
+  await tabTo(alias(page));
   await page.keyboard.type('Kho điện thoại');
-  await page.keyboard.press('Tab');
-  await expect(page.getByRole('radio', { name: 'Chỉ theo dõi' })).toBeFocused();
-  await page.keyboard.press('Tab');
+  await tabTo(page.getByRole('radio', { name: 'Chỉ theo dõi' }));
+  await tabTo(page.getByText('Nâng cao', { exact: true }));
   await page.keyboard.press('Space');
+  await tabTo(page.getByRole('radio', { name: 'Thực tế' }));
+  await page.keyboard.press('ArrowLeft');
   await expect(page.getByLabel('Thử nghiệm')).toBeChecked();
-  await page.keyboard.press('Tab');
+  await tabTo(page.getByLabel('Mã cửa hàng GHN'));
   await page.keyboard.type('42');
   await page.keyboard.press('Tab');
   await page.keyboard.type(SECRET);

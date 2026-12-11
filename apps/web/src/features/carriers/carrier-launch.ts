@@ -15,6 +15,8 @@ export function isComingSoon(code: string | null | undefined): boolean {
 }
 
 export function comingSoonNote(code: string): string {
+  if (code === 'GHTK')
+    return 'Bạn có thể kiểm tra token GHTK trong Tài khoản hãng vận chuyển. Gửi vận đơn qua ShipDe chưa ra mắt; danh mục dịch vụ chỉ để tham khảo.';
   const name = COMING_SOON[code] ?? 'hãng này';
   return `ShipDe chưa mở kết nối ${name} cho cửa hàng. Danh mục dịch vụ chỉ để tham khảo.`;
 }

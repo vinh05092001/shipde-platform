@@ -2261,6 +2261,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/carrier-accounts/{id}/connect-result/{commandId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-CAR-ONB-G1. Read the recorded result of the exact asynchronous CONNECT command accepted for this account. Requires a shop session and iam:connect_observe_token; foreign, mismatched and out-of-scope identities return the same 404. Never opens a credential or starts a new carrier call. Success responses are private, no-store. */
+    get: operations['getCarrierConnectResult'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/carrier-accounts/{id}/fallback': {
     parameters: {
       query?: never;
@@ -20292,6 +20309,35 @@ export interface operations {
       404: components['responses']['Error'];
       409: components['responses']['Error'];
       429: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getCarrierConnectResult: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+        commandId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Queued or completed CONNECT receipt with safe probe metadata only. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierConnectionTestResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      500: components['responses']['Error'];
       503: components['responses']['Error'];
     };
   };

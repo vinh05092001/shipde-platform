@@ -1,12 +1,14 @@
-/** FEAT-CAR-02: pure form rules for connecting a GHN account. */
+/** FEAT-CAR-02: pure form rules for connecting a carrier account. */
 
 import type { CarrierAccountSummary, Failure, Result } from './api';
 
 export type Environment = 'sandbox' | 'production';
+export type ConnectCarrier = 'GHN' | 'GHTK';
 
 export interface ConnectDraft {
+  carrier_code: ConnectCarrier;
   alias: string;
-  environment: Environment | '';
+  environment: Environment;
   permission_profile: CarrierAccountSummary['permission_profile'];
   external_account_ref: string;
   token: string;
@@ -14,15 +16,18 @@ export interface ConnectDraft {
 }
 
 export const EMPTY_DRAFT: ConnectDraft = {
+  carrier_code: 'GHN',
   alias: '',
-  environment: '',
+  environment: 'production',
   permission_profile: 'OBSERVE',
   external_account_ref: '',
   token: '',
 };
 
 /** Field names as the API reports them, mapped to the form control that owns each one. */
-export const FIELD_OF: Record<string, keyof ConnectDraft> = {
+type ConnectField = Exclude<keyof ConnectDraft, 'carrier_code'>;
+
+export const FIELD_OF: Record<string, ConnectField> = {
   alias: 'alias',
   environment: 'environment',
   permission_profile: 'permission_profile',
@@ -33,40 +38,40 @@ export const FIELD_OF: Record<string, keyof ConnectDraft> = {
 
 export type FieldErrors = Partial<Record<keyof ConnectDraft, string>>;
 
-const MESSAGES: Record<keyof ConnectDraft, string> = {
+const MESSAGES: Record<ConnectField, string> = {
   alias: 'Nhập tên gợi nhớ (tối đa 128 ký tự, không chứa ký tự điều khiển).',
   environment: 'Chọn môi trường thử nghiệm hoặc thực tế.',
   permission_profile: 'Chọn quyền Chỉ theo dõi hoặc Cho phép thao tác.',
   external_account_ref: 'Nhập mã cửa hàng GHN chỉ gồm chữ số.',
-  token: 'Nhập API token GHN.',
+  token: 'Nhập API token của hãng.',
   warehouse_id: 'Chọn kho hợp lệ hoặc kết nối cho toàn cửa hàng.',
 };
 
-export function fieldMessage(field: keyof ConnectDraft) {
+export function fieldMessage(field: ConnectField) {
   return MESSAGES[field];
 }
 
 /** Mirrors the server rules so obvious mistakes never leave the browser. */
 export function validateDraft(draft: ConnectDraft): FieldErrors {
   const errors: FieldErrors = {};
-  const alias = draft.alias.trim();
+  const alias = draft.alias.trim().normalize('NFC');
   if (!alias || [...alias].length > 128 || /\p{Cc}/u.test(alias)) errors.alias = MESSAGES.alias;
   if (draft.environment !== 'sandbox' && draft.environment !== 'production')
     errors.environment = MESSAGES.environment;
-  if (!/^[1-9][0-9]{0,31}$/.test(draft.external_account_ref.trim()))
+  if (draft.carrier_code === 'GHN' && !/^[1-9][0-9]{0,31}$/.test(draft.external_account_ref.trim()))
     errors.external_account_ref = MESSAGES.external_account_ref;
-  if (!draft.token.trim() || draft.token.length > 4096) errors.token = MESSAGES.token;
+  if (!draft.token.trim() || [...draft.token].length > 4096) errors.token = MESSAGES.token;
   return errors;
 }
 
 /** D4: the shop comes from the signed-in session and the caller may choose a warehouse. */
 export function connectBody(draft: ConnectDraft, shopId: string) {
   return {
-    carrier_code: 'GHN',
+    carrier_code: draft.carrier_code,
     permission_profile: draft.permission_profile,
     alias: draft.alias.trim(),
     environment: draft.environment,
-    external_account_ref: draft.external_account_ref.trim(),
+    external_account_ref: draft.carrier_code === 'GHN' ? draft.external_account_ref.trim() : null,
     scope: { shop_id: shopId, warehouse_id: draft.warehouse_id || null },
     credential: { token: draft.token },
   };

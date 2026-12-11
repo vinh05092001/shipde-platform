@@ -11,8 +11,8 @@ const partners = [
     code: 'GHTK',
     name: 'GHTK',
     mark: 'GHTK',
-    status: 'Chờ hỗ trợ',
-    hint: 'Chưa hỗ trợ xác minh kết nối GHTK.',
+    status: 'Kết nối bằng token',
+    hint: 'Chọn GHTK trong cửa sổ kết nối để kiểm tra token.',
   },
   {
     code: 'VIETTEL_POST',
@@ -40,7 +40,7 @@ export function CarrierSetup({
   const [expanded, setExpanded] = useState(false);
   return (
     <SectionCard
-      title="Kết nối với hãng khác"
+      title="Thiết lập và khả năng của hãng"
       icon={Truck}
       flush
       description="Tra cứu khả năng hỗ trợ trước khi thiết lập kết nối."
@@ -98,7 +98,7 @@ export function CarrierSetup({
           hidden={!expanded}
           className="space-y-1 pb-2 text-sm text-(--text-muted)"
         >
-          <p>Chưa hỗ trợ xác minh kết nối GHTK.</p>
+          <p>Chọn GHTK trong cửa sổ kết nối để tự kiểm tra token.</p>
           <p>Viettel Post và J&amp;T Express cần hãng xác nhận quyền kết nối.</p>
           <p>
             Các hãng này sẽ mở kết nối sau khi ShipDe chạy thử đầy đủ trên môi trường thử nghiệm của
