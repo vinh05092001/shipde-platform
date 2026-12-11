@@ -72,5 +72,5 @@ test('AC-IMP-04-24: each read failure has fixed text, the correlation id and onl
   const session = render(failure('session'));
   assert.match(session, /Đăng nhập lại/);
   assert.ok(!session.includes('Đọc lại'));
-  assert.match(render(failure('forbidden')), /reconciliation:import_settlement_bank/);
+  assert.match(render(failure('forbidden')), /Liên hệ chủ cửa hàng/);
 });

@@ -137,6 +137,7 @@ test('AC-IMP-04-26/28: confirmation dialog renders period, account, revision, ne
   const loadedHtml = renderToStaticMarkup(
     <PromoteStatementDialogBody
       statement={statementFixture('STAGED')}
+      accountLabel="GHN · Kho chính · …111111"
       periodsLoading={false}
       periodsOutcome={{
         kind: 'loaded',
@@ -175,7 +176,8 @@ test('AC-IMP-04-26/28: confirmation dialog renders period, account, revision, ne
   assert.match(loadedHtml, /01\/12\/2026 – 15\/12\/2026/);
   assert.ok(loadedHtml.includes(ACCOUNT));
   assert.ok(loadedHtml.includes(IMPORT_ID));
-  assert.match(loadedHtml, /Bản 4/);
+  assert.match(loadedHtml, /Bản 4 · bang-ke-rev4.csv/);
+  assert.match(loadedHtml, /GHN · Kho chính · …111111/);
   assert.match(loadedHtml, /promotion-options-summary/);
   assert.match(loadedHtml, /Thay thế bản cũ hơn/);
   assert.match(loadedHtml, /promotion-confirm-checkbox/);
@@ -260,7 +262,7 @@ test('AC-IMP-04-27/28: result view distinguishes 201 created vs 200 duplicate re
       onSignIn={() => {}}
     />
   );
-  assert.match(forbiddenBanner, /reconciliation:import_settlement_bank/);
+  assert.match(forbiddenBanner, /Liên hệ chủ cửa hàng/);
   assert.match(forbiddenBanner, /corr-403/);
 
   const closedBanner = renderToStaticMarkup(

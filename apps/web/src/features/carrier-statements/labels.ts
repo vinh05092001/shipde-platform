@@ -46,8 +46,8 @@ const ISSUE_CODES: Record<string, string> = {
   DATA_INCOMPLETE: 'Thiếu dữ liệu (chỉ cảnh báo)',
   DUPLICATE_WAYBILL: 'Vận đơn lặp trong lô (chỉ cảnh báo)',
 };
-/** An unknown code is shown as the code itself (it is a closed UPPER_SNAKE token, not text). */
-export const issueCodeText = (code: string) => ISSUE_CODES[code] ?? code;
+export const issueCodeText = (code: string) =>
+  Object.hasOwn(ISSUE_CODES, code) ? ISSUE_CODES[code] : 'Vấn đề khác';
 
 export const FILE_PROBLEM_TEXT: Record<FileProblem, string> = {
   'not-csv': 'Chọn một tệp .csv (tên tối đa 255 ký tự).',

@@ -79,8 +79,7 @@ export const VALIDATION_MESSAGES: Record<Exclude<ValidationKind, 'loaded'>, Vali
   forbidden: {
     tone: 'risk',
     title: 'Không có quyền xem kết quả kiểm tra (403)',
-    detail:
-      'Vai trò của bạn cần quyền reconciliation:import_settlement_bank (Chủ shop, Kế toán, Tài chính).',
+    detail: 'Liên hệ chủ cửa hàng để được cấp quyền nhập bảng kê hãng.',
     canReload: false,
   },
   'not-found': {
@@ -126,7 +125,7 @@ export const ISSUE_FIELD_LABELS: Record<ValidationIssueField, string> = {
 export const issueFieldText = (field: string): string =>
   Object.hasOwn(ISSUE_FIELD_LABELS, field)
     ? ISSUE_FIELD_LABELS[field as ValidationIssueField]
-    : field;
+    : 'Cột khác';
 
 export const ISSUE_LINE_STATUS_TEXT: Record<
   CarrierStatementValidationIssueLine['status'],
@@ -167,8 +166,7 @@ export const VALIDATION_ISSUES_MESSAGES: Record<
   forbidden: {
     tone: 'risk',
     title: 'Không có quyền xem chi tiết dòng vấn đề (403)',
-    detail:
-      'Vai trò của bạn cần quyền reconciliation:import_settlement_bank (Chủ shop, Kế toán, Tài chính).',
+    detail: 'Liên hệ chủ cửa hàng để được cấp quyền nhập bảng kê hãng.',
     canRetry: false,
     canRestart: false,
   },
@@ -205,8 +203,8 @@ export const VALIDATION_ISSUES_MESSAGES: Record<
 export function activeFilterDescriptions(filter: ValidationIssueFilter): string[] {
   const parts: string[] = [];
   if (filter.severity) parts.push(`Mức độ: ${SEVERITY_TEXT[filter.severity]}`);
-  if (filter.field) parts.push(`Cột: ${issueFieldText(filter.field)} (${filter.field})`);
-  if (filter.code) parts.push(`Mã lỗi: ${issueCodeText(filter.code)} (${filter.code})`);
+  if (filter.field) parts.push(`Cột: ${issueFieldText(filter.field)}`);
+  if (filter.code) parts.push(`Vấn đề: ${issueCodeText(filter.code)}`);
   return parts;
 }
 

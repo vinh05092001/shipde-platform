@@ -6,12 +6,16 @@ import { Paperclip, Upload } from 'lucide-react';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { CorrelationId } from '@/components/notifications/StatePanels';
-import { CarrierAccountPicker } from '@/features/carriers/accounts/CarrierAccountPicker';
+import {
+  CarrierAccountField,
+  useCarrierAccountOptions,
+} from '@/features/carriers/accounts/CarrierAccountPicker';
 import { FAILURE_TEXT, FAILURE_TITLE, FILE_PROBLEM_TEXT, fieldMessages } from './labels';
 import { StatementPromotionSection } from './StatementPromotionSection';
 import { StatementResult } from './StatementResult';
 import { isAccountId, readStatementFile, type ReadFile } from './statement-file';
 import type { StatementUploadBody, UploadFailure, UploadResult } from './statement-upload-api';
+import { statementAccountLabel } from './statement-display';
 import { createUploadSession } from './upload-session';
 import { StatementValidationPanel } from './ValidationPanel';
 
@@ -33,13 +37,8 @@ export function UploadFailurePanel({
       testId={`upload-${failure.kind}`}
       title={FAILURE_TITLE[failure.kind]}
       description={lines.join(' ')}
-      details={failure.correlationId && <CorrelationId value={failure.correlationId} />}
+      details={failure.correlationId && <CorrelationId disclosure value={failure.correlationId} />}
     >
-      {failure.kind === 'forbidden' && (
-        <code className="break-all font-mono text-xs text-(--text-secondary)">
-          reconciliation:import_settlement_bank
-        </code>
-      )}
       {failure.kind === 'unknown' && onRetry && (
         <button type="button" className="btn-secondary" onClick={onRetry}>
           Thử lại cùng tệp
@@ -59,6 +58,7 @@ export function UploadFailurePanel({
  * Mount with `key={token}` so a new sign-in starts empty.
  */
 export function CarrierStatementCard({ token, onSignIn }: { token: string; onSignIn: () => void }) {
+  const accounts = useCarrierAccountOptions(token);
   const accountInputId = useId();
   const fileInputId = useId();
   const uploadSession = useRef<ReturnType<typeof createUploadSession> | null>(null);
@@ -130,9 +130,9 @@ export function CarrierStatementCard({ token, onSignIn }: { token: string; onSig
             <label htmlFor={accountInputId} className="block text-sm font-medium">
               Tài khoản hãng
             </label>
-            <CarrierAccountPicker
+            <CarrierAccountField
               discloseReference
-              token={token}
+              state={accounts}
               id={accountInputId}
               value={accountId}
               onChange={setAccountId}
@@ -195,6 +195,7 @@ export function CarrierStatementCard({ token, onSignIn }: { token: string; onSig
           key={`${result.data.id}:${result.data.revision}`}
           token={token}
           statement={result.data}
+          accountLabel={statementAccountLabel(accounts, result.data.carrier_account_id)}
           onSignIn={onSignIn}
         />
       )}

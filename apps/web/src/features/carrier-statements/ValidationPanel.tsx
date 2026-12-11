@@ -5,6 +5,7 @@ import Link from 'next/link';
 import type { CarrierStatementValidation } from '@shipde/contracts';
 import { CorrelationId, LoadingPanel } from '@/components/notifications/StatePanels';
 import { issueCodeText } from './labels';
+import { issueFieldText } from './validation-labels';
 import { useStatementValidation } from './useStatementValidation';
 import { useValidationIssues } from './useValidationIssues';
 import { isValidationCode, isValidationField } from './validation-issues-decode';
@@ -76,7 +77,7 @@ export function StatementValidationPanel({
         >
           <p className="font-semibold">{message.title}</p>
           <p>{message.detail}</p>
-          <CorrelationId value={outcome.correlationId} />
+          <CorrelationId disclosure value={outcome.correlationId} />
           {outcome.kind === 'session' && (
             <Link href="/" className="btn-primary" onClick={onSignIn}>
               Đăng nhập lại
@@ -228,7 +229,7 @@ function IssueGroups({
           {groups.map((group) => (
             <tr key={`${group.field}-${group.code}`} data-testid={testId}>
               <td className="py-2 pr-3 align-top sm:align-middle">
-                <span className="break-all font-mono sm:break-normal">{group.field}</span>
+                <span>{issueFieldText(group.field)}</span>
                 <span className="mt-1 block sm:hidden">{issueCodeText(group.code)}</span>
                 <span className="mt-1 block text-xs tabular-nums text-(--text-secondary) sm:hidden">
                   {group.issue_count} vấn đề · {group.line_count} dòng
