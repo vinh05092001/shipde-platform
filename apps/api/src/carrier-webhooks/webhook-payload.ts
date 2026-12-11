@@ -60,25 +60,63 @@ export function parseGhnScan(body: unknown): ParsedWebhook {
   return scans(field(body, 'OrderCode'), field(body, 'Status'), field(body, 'Time'));
 }
 
+export function parseGhtkScan(body: unknown): ParsedWebhook {
+  const time = field(body, 'action_time');
+  // Unzoned GHTK action times are Vietnam local time.
+  const at =
+    typeof time === 'string' && /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(time)
+      ? time.replace(' ', 'T') + '+07:00'
+      : time;
+  return scans(field(body, 'label_id'), rawStatus(field(body, 'status_id')), at);
+}
+
 const READERS: Partial<Record<CarrierCodeEnum, (body: unknown) => ParsedWebhook>> = {
   GHN: parseGhnScan,
-  GHTK: (body) => {
-    const time = field(body, 'action_time');
-    // Unzoned GHTK action times are Vietnam local time.
-    const at =
-      typeof time === 'string' && /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(time)
-        ? time.replace(' ', 'T') + '+07:00'
-        : time;
-    return scans(field(body, 'label_id'), rawStatus(field(body, 'status_id')), at);
-  },
 };
 
+function readForm(text: string): Record<string, string> {
+  const data: Record<string, string> = Object.create(null);
+  for (const pair of text.split('&')) {
+    const eq = pair.indexOf('=');
+    if (eq < 1) throw new Error('Expected form pair');
+    const decode = (value: string) => decodeURIComponent(value.replaceAll('+', ' '));
+    const key = decode(pair.slice(0, eq));
+    if (!/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(key) || Object.hasOwn(data, key))
+      throw new Error('Invalid or duplicate form field');
+    const value = pair.slice(eq + 1);
+    // GHTK's published form example leaves the '+' in the ISO 8601 offset unescaped.
+    // Preserve only that trailing offset; ordinary '+' characters still decode as spaces.
+    data[key] = decode(
+      key === 'action_time' ? value.replace(/\+(?=\d\d(?::|%3a)\d\d$)/i, '%2B') : value
+    );
+  }
+  return data;
+}
+
+/** Native intake requires the declared media type; processing selects from disjoint wire shapes. */
+export function readGhtkBody(
+  raw: Uint8Array,
+  media?: 'json' | 'form'
+): Record<string, unknown> | null {
+  try {
+    const text = UTF8.decode(raw);
+    const form = media === 'form' || (media === undefined && !text.trimStart().startsWith('{'));
+    const body: unknown = form ? readForm(text) : JSON.parse(text);
+    return body !== null && typeof body === 'object' && !Array.isArray(body)
+      ? (body as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Reads one stored delivery. The bytes were checked as a UTF-8 JSON object at ingest, but are read
- * strictly again: the stored row is the only input, and a malformed one is INVALID_PAYLOAD.
+ * Read the stored wire bytes again, preserving GHTK form support without relaxing other carriers.
+ * The stored row is the only input; malformed rows become INVALID_PAYLOAD.
  */
 export function parseWebhook(carrier: CarrierCodeEnum, raw: Uint8Array): ParsedWebhook {
   const reader = READERS[carrier];
+  if (carrier === 'GHTK') return parseGhtkScan(readGhtkBody(raw));
   if (!reader) return { kind: 'NO_ADAPTER' };
   let body: unknown;
   try {

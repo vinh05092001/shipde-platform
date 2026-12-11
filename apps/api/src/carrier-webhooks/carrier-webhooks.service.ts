@@ -3,6 +3,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { CanonicalApiException } from '../auth/auth.service';
 import { CarrierVault } from '../carrier-accounts/carrier-vault';
 import { PrismaService } from '../prisma/prisma.service';
+import { readGhtkCallback, verifyGhtkQueryHash } from './ghtk-webhook-auth';
 import { readGhnCallback, verifyGhnAuthorization } from './ghn-webhook-auth';
 import { signatureRejected, verifyDelivery } from './webhook-signature';
 
@@ -140,6 +141,39 @@ export class CarrierWebhooksService {
     if (raw.includes(verified.token)) throw invalidBody();
     return this.store(account, raw, {
       eventId: callback.eventId,
+      signedAt: null,
+      timestampText: null,
+      senderSignature: null,
+    });
+  }
+
+  async ingestGhtk(
+    accountId: string,
+    hash: unknown,
+    raw: Buffer,
+    media: 'json' | 'form',
+    nowMs = Date.now()
+  ) {
+    const verified = verifyGhtkQueryHash(
+      (id, version) => this.vault.webhookSecret(id, version),
+      accountId,
+      hash
+    );
+    const account = await this.prisma.carrierAccount.findFirst({
+      where: { id: verified.accountId, carrier_code: 'GHTK', status: 'ACTIVE' },
+      select: {
+        id: true,
+        merchant_id: true,
+        webhook_secret_version: true,
+        webhook_secret_previous_version: true,
+        webhook_secret_previous_expires_at: true,
+      },
+    });
+    if (!account || !isKeyVersionAccepted(account, verified.version, nowMs))
+      throw signatureRejected();
+    const eventId = readGhtkCallback(raw, media, verified.token, nowMs);
+    return this.store(account, raw, {
+      eventId,
       signedAt: null,
       timestampText: null,
       senderSignature: null,
