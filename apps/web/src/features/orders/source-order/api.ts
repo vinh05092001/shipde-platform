@@ -1,5 +1,6 @@
 import { readBrowserSession, sessionFetch as fetch } from '@/lib/session-transport';
 import type {
+  ShopProfile,
   SourceOrder,
   SourceOrderCreateInput,
   SourceOrderListResponse,
@@ -116,6 +117,19 @@ export async function fetchPreferredWarehouseId(): Promise<string | null> {
     });
     const id = body?.data?.default_warehouse_id;
     return typeof id === 'string' && id !== '' ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The shop's optional operational default, using the same profile endpoint as Settings. */
+export async function fetchShopDefaultFeePayer(): Promise<ShopProfile['default_fee_payer'] | null> {
+  try {
+    const body = await send<{ data?: Pick<ShopProfile, 'default_fee_payer'> }>('/shops/profile', {
+      headers: headers(),
+      signal: AbortSignal.timeout(4_000),
+    });
+    return body?.data?.default_fee_payer ?? null;
   } catch {
     return null;
   }

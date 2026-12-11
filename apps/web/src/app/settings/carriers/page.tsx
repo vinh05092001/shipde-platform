@@ -129,41 +129,43 @@ function CarriersSettingsScreen({
         title="Hãng vận chuyển"
         permission={activeTab ? tabPermission[activeTab] : undefined}
       >
-        {/* TAB 1: Accounts (FEAT-CAR-02 Slice B) */}
-        {activeTab === 'accounts' && (
-          <CarrierAccountsPanel
-            key={`${merchant?.id ?? ''}:${user?.id ?? ''}:${token ?? ''}`}
-            hydrating={isHydrating}
-            token={token}
-            shopId={merchant?.id ?? null}
-            shopName={merchant?.name ?? ''}
-            onOpenCatalog={openCatalog}
-            catalogCodes={catalogCodes}
-            onSignIn={logout}
-            revision={accountsRevision}
-            onOutcomeSettled={refreshAccounts}
-            testLocked={testLockedToken === token}
-            onTestForbidden={setTestLockedToken}
-            webhookSecretLocked={webhookSecretLockedToken === token}
-            onWebhookSecretForbidden={setWebhookSecretLockedToken}
-          />
-        )}
-
-        {/* TAB 2: Carrier Catalog (FEAT-CAR-01 Slice B) */}
-        {activeTab && canReadCatalog && (
-          <div hidden={activeTab !== 'catalog'}>
-            <CarrierCatalogView
-              carrierCode={carrierCode}
-              onReturnToCatalog={returnToCatalog}
-              onCarriersLoaded={setCatalogCodes}
-              initialCarriers={initialCarriers}
-              initialLoading={initialLoading}
-              initialError={initialError}
-              initialForbidden={initialForbidden}
-              initialCorrelationId={initialCorrelationId}
+        <main>
+          {/* TAB 1: Accounts (FEAT-CAR-02 Slice B) */}
+          {activeTab === 'accounts' && (
+            <CarrierAccountsPanel
+              key={`${merchant?.id ?? ''}:${user?.id ?? ''}:${token ?? ''}`}
+              hydrating={isHydrating}
+              token={token}
+              shopId={merchant?.id ?? null}
+              shopName={merchant?.name ?? ''}
+              onOpenCatalog={openCatalog}
+              catalogCodes={catalogCodes}
+              onSignIn={logout}
+              revision={accountsRevision}
+              onOutcomeSettled={refreshAccounts}
+              testLocked={testLockedToken === token}
+              onTestForbidden={setTestLockedToken}
+              webhookSecretLocked={webhookSecretLockedToken === token}
+              onWebhookSecretForbidden={setWebhookSecretLockedToken}
             />
-          </div>
-        )}
+          )}
+
+          {/* TAB 2: Carrier Catalog (FEAT-CAR-01 Slice B) */}
+          {activeTab && canReadCatalog && (
+            <div hidden={activeTab !== 'catalog'}>
+              <CarrierCatalogView
+                carrierCode={carrierCode}
+                onReturnToCatalog={returnToCatalog}
+                onCarriersLoaded={setCatalogCodes}
+                initialCarriers={initialCarriers}
+                initialLoading={initialLoading}
+                initialError={initialError}
+                initialForbidden={initialForbidden}
+                initialCorrelationId={initialCorrelationId}
+              />
+            </div>
+          )}
+        </main>
       </PermissionGate>
     </div>
   );
