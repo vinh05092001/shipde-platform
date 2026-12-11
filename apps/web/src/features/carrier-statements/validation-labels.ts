@@ -1,4 +1,5 @@
 import type {
+  CarrierStatementPromotion,
   CarrierStatementValidation,
   CarrierStatementValidationIssueLine,
 } from '@shipde/contracts';
@@ -31,25 +32,33 @@ export interface Headline {
   detail: string;
 }
 
-/** D16: whether the statement can go forward, in one line. Promotion itself is not on this card. */
-export function headlineOf(report: Report): Headline {
+export type PromotionReceipt = Pick<CarrierStatementPromotion, 'import_id' | 'revision'>;
+
+/** D16: keep the validation result separate from the verified promotion of this revision. */
+export function headlineOf(report: Report, receipt?: PromotionReceipt): Headline {
   if (!report.promotable)
     return {
       tone: 'risk',
       title: 'Không dùng được: bảng kê bị chặn',
       detail: 'Xem các lý do dưới đây. Không dữ liệu nào trong bảng kê này được dùng.',
     };
+  const promoted =
+    receipt?.import_id.toLowerCase() === report.import_id.toLowerCase() &&
+    receipt.revision === report.revision;
+  const promotionDetail = promoted
+    ? 'Bảng kê đã được đưa vào đối soát.'
+    : 'Bảng kê chưa được đưa vào đối soát.';
+  const title = promoted ? 'Đã đưa vào đối soát' : 'Sẵn sàng đưa vào đối soát';
   if (report.non_blocking.issue_count > 0)
     return {
       tone: 'warn',
-      title: 'Sẵn sàng đưa vào đối soát, có cảnh báo',
-      detail:
-        'Cảnh báo không chặn bảng kê; chỉ những kiểm tra cần dữ liệu bị thiếu sẽ không chạy được cho các dòng đó. Bảng kê chưa được đưa vào đối soát.',
+      title: `${title}, có cảnh báo`,
+      detail: `Cảnh báo không chặn bảng kê; chỉ những kiểm tra cần dữ liệu bị thiếu sẽ không chạy được cho các dòng đó. ${promotionDetail}`,
     };
   return {
     tone: 'ok',
-    title: 'Sẵn sàng đưa vào đối soát',
-    detail: 'Không có vấn đề chặn và mọi dòng đều có mặt. Bảng kê chưa được đưa vào đối soát.',
+    title,
+    detail: `Không có vấn đề chặn và mọi dòng đều có mặt. ${promotionDetail}`,
   };
 }
 
@@ -79,8 +88,7 @@ export const VALIDATION_MESSAGES: Record<Exclude<ValidationKind, 'loaded'>, Vali
   forbidden: {
     tone: 'risk',
     title: 'Không có quyền xem kết quả kiểm tra (403)',
-    detail:
-      'Vai trò của bạn cần quyền reconciliation:import_settlement_bank (Chủ shop, Kế toán, Tài chính).',
+    detail: 'Liên hệ chủ cửa hàng để được cấp quyền nhập bảng kê hãng.',
     canReload: false,
   },
   'not-found': {
@@ -126,7 +134,7 @@ export const ISSUE_FIELD_LABELS: Record<ValidationIssueField, string> = {
 export const issueFieldText = (field: string): string =>
   Object.hasOwn(ISSUE_FIELD_LABELS, field)
     ? ISSUE_FIELD_LABELS[field as ValidationIssueField]
-    : field;
+    : 'Cột khác';
 
 export const ISSUE_LINE_STATUS_TEXT: Record<
   CarrierStatementValidationIssueLine['status'],
@@ -167,8 +175,7 @@ export const VALIDATION_ISSUES_MESSAGES: Record<
   forbidden: {
     tone: 'risk',
     title: 'Không có quyền xem chi tiết dòng vấn đề (403)',
-    detail:
-      'Vai trò của bạn cần quyền reconciliation:import_settlement_bank (Chủ shop, Kế toán, Tài chính).',
+    detail: 'Liên hệ chủ cửa hàng để được cấp quyền nhập bảng kê hãng.',
     canRetry: false,
     canRestart: false,
   },
@@ -205,8 +212,8 @@ export const VALIDATION_ISSUES_MESSAGES: Record<
 export function activeFilterDescriptions(filter: ValidationIssueFilter): string[] {
   const parts: string[] = [];
   if (filter.severity) parts.push(`Mức độ: ${SEVERITY_TEXT[filter.severity]}`);
-  if (filter.field) parts.push(`Cột: ${issueFieldText(filter.field)} (${filter.field})`);
-  if (filter.code) parts.push(`Mã lỗi: ${issueCodeText(filter.code)} (${filter.code})`);
+  if (filter.field) parts.push(`Cột: ${issueFieldText(filter.field)}`);
+  if (filter.code) parts.push(`Vấn đề: ${issueCodeText(filter.code)}`);
   return parts;
 }
 
@@ -238,5 +245,5 @@ export function issueActionGuidance(
   if (!report.promotable) {
     return 'Sửa đúng các dòng bị chặn trong tệp CSV gốc rồi tải lên bản mới; bảng kê hiện tại vẫn bị chặn đưa vào đối soát.';
   }
-  return 'Các dòng này chỉ mang cảnh báo không chặn bảng kê: chỉ kiểm tra cần dữ liệu bị thiếu sẽ bỏ qua, bảng kê vẫn sẵn sàng đưa vào đối soát.';
+  return 'Các dòng này chỉ mang cảnh báo không chặn bảng kê: chỉ các kiểm tra cần dữ liệu bị thiếu mới bị bỏ qua.';
 }

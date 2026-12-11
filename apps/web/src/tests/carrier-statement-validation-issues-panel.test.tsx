@@ -80,11 +80,11 @@ test('AC-IMP-02-13: renders paged issue lines with Vietnamese labels, actionable
   );
   assert.ok(html.includes('Sửa đúng các dòng bị chặn trong tệp CSV gốc'));
   assert.ok(html.includes('Tiền thu hộ (COD)'));
-  assert.ok(html.includes('cod_vnd'));
+  assert.doesNotMatch(html, />cod_vnd</);
   assert.ok(html.includes('Số tiền không phải số nguyên VND hợp lệ'));
-  assert.ok(html.includes('INVALID_AMOUNT'));
+  assert.doesNotMatch(html, />INVALID_AMOUNT</);
   assert.ok(html.includes('Khối lượng tính cước'));
-  assert.ok(html.includes('DATA_INCOMPLETE'));
+  assert.match(html, /value="DATA_INCOMPLETE">Thiếu dữ liệu \(chỉ cảnh báo\)<\/option>/);
   assert.ok(html.includes('Trang 1 · Còn trang sau'));
   assert.ok(html.includes('data-testid="validation-issues-prev"'));
   assert.ok(html.includes('data-testid="validation-issues-next"'));
@@ -139,7 +139,8 @@ test('AC-IMP-02-13: renders loading, clean empty, and filtered empty states with
   assert.ok(filteredEmptyHtml.includes('data-testid="validation-issues-empty"'));
   assert.ok(filteredEmptyHtml.includes('data-testid="validation-issues-active-filters"'));
   assert.ok(filteredEmptyHtml.includes('Mức độ: Chặn'));
-  assert.ok(filteredEmptyHtml.includes('Mã vận đơn (waybill)'));
+  assert.ok(filteredEmptyHtml.includes('Cột: Mã vận đơn'));
+  assert.ok(filteredEmptyHtml.includes('Vấn đề: Thiếu giá trị'));
   assert.ok(filteredEmptyHtml.includes('data-testid="validation-issues-clear"'));
   assert.ok(filteredEmptyHtml.includes('Xóa bộ lọc'));
 });
@@ -149,7 +150,7 @@ test('AC-IMP-02-15: renders permission (403), not-found (404), session (401), re
     outcome: { kind: 'forbidden', correlationId: 'corr-403' },
   });
   assert.ok(forbidden.includes('data-testid="validation-issues-forbidden"'));
-  assert.ok(forbidden.includes('reconciliation:import_settlement_bank'));
+  assert.match(forbidden, /Liên hệ chủ cửa hàng để được cấp quyền nhập bảng kê hãng/);
   assert.ok(forbidden.includes('corr-403'));
   assert.ok(!forbidden.includes('data-testid="validation-issues-retry"'));
 

@@ -36,13 +36,8 @@ export function ReadFailurePanel({
       testId={`read-${failure.kind}`}
       title={READ_FAILURE_TITLE[failure.kind]}
       description={lines.join(' ')}
-      details={failure.correlationId && <CorrelationId value={failure.correlationId} />}
+      details={failure.correlationId && <CorrelationId disclosure value={failure.correlationId} />}
     >
-      {failure.kind === 'forbidden' && (
-        <code className="break-all font-mono text-xs text-(--text-secondary)">
-          reconciliation:import_settlement_bank
-        </code>
-      )}
       {failure.kind === 'unknown' && onRetry && (
         <button type="button" className="btn-secondary" onClick={onRetry}>
           Đọc lại

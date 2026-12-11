@@ -134,3 +134,11 @@ Static design-review P1 fixes drafted by a ChatGPT Dot (layout at 390px, raw ide
 - The first click announces “Đã chọn … · chọn ngày thứ hai” because the selected day can become either bound. `e2e/shadcn-primitives.interactions.spec.ts` checks the exact announcement, zero callbacks after the first click and one callback with both dates after the second.
 
 UAT follow-up (2026-12-11): three screens still showed raw identifiers during the real GHN staging run: the shipment draft ("Đơn gốc" + order UUID), the warehouse address confirmation ("79 / 760 / 26740 · reference label") and live-quote result cards (account UUID, reason enum, "Độ trễ: 0 ms"). They now show a "Xem đơn gốc" link, place names with codes inside "Chi tiết kỹ thuật", and the carrier label with Vietnamese reasons. Interaction suites for address confirmation, live quotes, shipment draft and warehouse pickup pass (22).
+
+### Carrier statement UAT labels and technical references (2026-12-11)
+
+- Carrier statement issue filters, active filters, groups, and rows show Vietnamese labels without raw codes. The original filter values and requests stay unchanged.
+- Promotion confirms the scoped carrier account label, statement revision and filename, and the period date range when known. The full IDs, source-file and replacement lineage, checksum, and lookup references remain available under collapsed “Chi tiết kỹ thuật”. Carrier-provided batch references remain visible for reconciliation.
+- The manual period entry remains available in technical details when the period list cannot be read. This changes presentation only, not authorization, the promotion payload, exact replay, or period enforcement.
+
+- 2026-12-11: The upload validation card reflects a verified 201 promotion or 200 replay for the displayed import and revision. Pending or failed requests do not change the promotion copy; validation warnings and line counts remain visible.
