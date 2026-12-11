@@ -28,7 +28,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         assert not self.headers.get("Authorization")
         assert not self.headers.get("Cookie")
-        with (root / "trace").open("a") as out:
+        with (root / "trace").open("a", newline="\n") as out:
             out.write(self.path + "\n")
         if self.path == "/health/ready":
             status = next(codes)
