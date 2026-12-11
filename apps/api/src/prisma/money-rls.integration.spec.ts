@@ -86,11 +86,11 @@ test('money RLS rolls from legacy to audit to enforcement and rolls back', async
     join(__dirname, '../../../../infra/prod/db/rls-roles.sql'),
     'utf8'
   );
+  // Run the checked-in DBA script the way a DBA does: whole, in one transaction with the mode set.
   function rollout(mode: MoneyRlsMode) {
-    return prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT set_config('shipde.money_rollout_mode', ${mode}, true)`;
-      await tx.$executeRawUnsafe(rolloutSql); // Checked-in DBA script, no request input.
-    });
+    return db.execSql(
+      `BEGIN;\nSELECT set_config('shipde.money_rollout_mode', '${mode}', true);\n${rolloutSql}\nCOMMIT;`
+    );
   }
   async function seed(code: string) {
     const shop = await prisma.merchant.create({ data: { code, name: code } });

@@ -94,7 +94,7 @@ forward corrective migration instead of rewriting deployed migration history.
    `shipde_money_worker`. Enable LOGIN with the DBA's credential workflow; new roles are
    deliberately NOLOGIN with no password. Keep table ownership and migration credentials separate.
    Verify the grants and authentication settings on all three logins. Do not grant
-   `shipde_money_bypass` to the API login. Check the [timeout budget](../../../../infra/prod/hardening/timeout-budget.md) for role/session limits.
+   `shipde_money_bypass` to the API login. Check the timeout budget in `infra/prod/hardening/timeout-budget.md` for role/session limits.
 3. Set API `DATABASE_URL` to the API login and `MONEY_RLS_OPERATOR_DATABASE_URL` to the
    separate operator login in `/etc/shipde/api.env`, with `DB_RLS_MODE=audit`. Set the worker's
    `DATABASE_URL` in `/etc/shipde/worker.env` to its own login. Start all instances and
