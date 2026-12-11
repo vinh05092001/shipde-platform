@@ -123,7 +123,7 @@ test('renders cheapest/fastest/balanced badges, quiet history note, timed-out ac
   await expect(ghnRow).toContainText('22.000 đ');
   await expect(ghnRow).toContainText('63/100');
 
-  const vtpRow = page.getByRole('row', { name: /VIETTEL_POST — EXP/ });
+  const vtpRow = page.getByRole('row', { name: /Viettel Post — EXP/ });
   await expect(vtpRow).toContainText('Nhanh nhất');
   await expect(vtpRow).toContainText('1–2 ngày');
 
