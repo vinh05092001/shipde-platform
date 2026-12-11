@@ -7,6 +7,7 @@ import { CorrelationId } from '@/components/notifications/StatePanels';
 import type { SessionInvalid } from '@/features/cod-ledger/SessionScreen';
 import { beginLedgerSession, isCurrentSession } from '@/features/cod-ledger/session-end';
 import { formatVnd } from '@/features/finding-cases/case-labels';
+import { quoteServiceLabel } from '@/features/live-quotes/quote-service-label';
 import {
   buildQuoteComparisonRequest,
   compareLiveQuotes,
@@ -516,7 +517,8 @@ export function QuoteComparisonPanel({
                         className="border-t border-(--border-subtle)"
                       >
                         <th scope="row" className="py-2.5 pr-3 text-left font-semibold">
-                          {opt.carrier_code} — {opt.service_code}
+                          {opt.carrier_code === 'VIETTEL_POST' ? 'Viettel Post' : opt.carrier_code}{' '}
+                          — {quoteServiceLabel(opt.service_code)}
                         </th>
                         <td className="py-2.5 px-2">
                           {opt.badges.length === 0 ? (

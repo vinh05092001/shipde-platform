@@ -6,36 +6,32 @@ import type { AccountTarget, OpenCredentials } from '../ghn/ghn-credentials';
 import { MAX_LABEL_BYTES, type CarrierLabelRequest } from '../labels/label-carrier-gateway';
 import type { CarrierCancelRequest } from '../shipment-cancel/cancel-gateway';
 import { WAYBILL, type CarrierCreateRequest } from '../shipment-create/carrier-create-gateway';
-import { boundedBytes, boundedText } from '../tracking-poll/ghn-tracking-answer';
+import { boundedBytes } from '../tracking-poll/ghn-tracking-answer';
+import { type ViettelFetch, type ViettelReply, requestViettel } from './viettel-transport';
 
-type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 const auth = { kind: 'REJECTED', failure_code: 'CARRIER_AUTH_REQUIRED' } as const;
 const rejected = { kind: 'REJECTED', failure_code: 'CARRIER_REJECTED' } as const;
 const unavailable = { kind: 'NOT_SENT', failure_code: 'CARRIER_UNAVAILABLE' } as const;
-type Reply =
-  | { kind: 'OK'; data: unknown; message: unknown }
-  | { kind: 'REFUSED'; message: unknown }
-  | { kind: 'AUTH' | 'INVALID' | 'RATE_LIMITED' | 'UNAVAILABLE' };
 /**
  * D5 (FEAT-CAR-10 D7): VTP refusal messages that prove createOrder or UpdateOrder was refused
  * without effect. VTP replies carry no machine-readable error code and no sandbox evidence names a
  * definitive one yet, so the allowlist starts empty; sandbox evidence may extend it.
  */
 const DEFINITIVE: ReadonlySet<string> = new Set<string>();
-const refused = (reply: Reply) =>
+const refused = (reply: ViettelReply) =>
   reply.kind === 'AUTH' ? auth : reply.kind === 'REFUSED' ? rejected : unknown;
 /**
  * D11: before createOrder is sent nothing can have been booked. A refusal is final, and any other
  * failure of the inventory or pricing read (outage, rate limit, timeout, malformed answer) is
  * NOT_SENT, so the shop can retry instead of waiting on a scan of a parcel that does not exist.
  */
-const preSend = (reply: Reply) =>
+const preSend = (reply: ViettelReply) =>
   reply.kind === 'AUTH' ? auth : reply.kind === 'REFUSED' ? rejected : unavailable;
 /** D12: shipment storage uppercases waybills, so our reference in any case is not a waybill. */
 export const isOwnReference = (code: string, reference: string) =>
   code.toUpperCase() === reference.toUpperCase();
 /** D5: after a create or cancel is sent, only an allowlisted refusal is final; the rest reconcile. */
-const settled = (reply: Reply) =>
+const settled = (reply: ViettelReply) =>
   reply.kind === 'AUTH'
     ? auth
     : reply.kind === 'REFUSED' && typeof reply.message === 'string' && DEFINITIVE.has(reply.message)
@@ -43,17 +39,17 @@ const settled = (reply: Reply) =>
       : unknown;
 
 export const isViettelPost = (code: string) => code === 'VIETTEL_POST';
-function id(value: unknown) {
+export function viettelId(value: unknown) {
   const numeric = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value;
   return typeof numeric === 'number' && Number.isSafeInteger(numeric) && numeric > 0
     ? numeric
     : null;
 }
 function inventoryId(row: Record<string, unknown>) {
-  return id(row.groupaddressId ?? row.GROUPADDRESS_ID);
+  return viettelId(row.groupaddressId ?? row.GROUPADDRESS_ID);
 }
 function waybill(value: unknown) {
-  const code = typeof value === 'number' && id(value) ? String(value) : value;
+  const code = typeof value === 'number' && viettelId(value) ? String(value) : value;
   return typeof code === 'string' && WAYBILL.test(code) ? code : null;
 }
 
@@ -64,7 +60,7 @@ export class ViettelPostClient implements CarrierProbe {
   constructor(
     base: string | undefined,
     private readonly credentials: OpenCredentials,
-    private readonly send: Fetch = (url, init) => fetch(url, init),
+    private readonly send: ViettelFetch = (url, init) => fetch(url, init),
     private readonly timeoutMs = 7000
   ) {
     const origin = viettelPostOrigin(base);
@@ -80,46 +76,25 @@ export class ViettelPostClient implements CarrierProbe {
   canProbe(environment: string) {
     return environment === this.environment;
   }
-  private async request(
+  private request(
     token: string,
     path: string,
     signal: AbortSignal,
     body?: Record<string, unknown>
-  ): Promise<Reply> {
+  ) {
+    return requestViettel(this.origin, this.send, token, path, signal, body);
+  }
+
+  async quoteSession(target: AccountTarget, signal: AbortSignal) {
     signal.throwIfAborted();
-    const res = await this.send(this.origin + '/v2/' + path, {
-      method: body ? 'POST' : 'GET',
-      headers: { Token: token, 'Content-Type': 'application/json' },
-      body: body && JSON.stringify(body),
-      signal,
-      redirect: 'error',
-    });
-    if (![200, 400, 422].includes(res.status)) {
-      await res.body?.cancel();
-      if (res.status === 401 || res.status === 403) return { kind: 'AUTH' };
-      return { kind: res.status === 429 ? 'RATE_LIMITED' : 'UNAVAILABLE' };
-    }
-    const text = await boundedText(res);
-    if (!text) return { kind: 'INVALID' };
+    const account = await this.account(target, false);
     signal.throwIfAborted();
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(text);
-    } catch {
-      return { kind: 'INVALID' };
-    }
-    const { status, error, data, message } = record(parsed);
-    if (status === 401 || status === 403) return { kind: 'AUTH' };
-    if (status === 429) return { kind: 'RATE_LIMITED' };
-    if (error === true && (status === 400 || status === 422)) return { kind: 'REFUSED', message };
-    // Inspect decoded strings too: provider errors can echo headers using JSON escapes.
-    if (JSON.stringify(parsed).includes(JSON.stringify(token).slice(1, -1)))
-      return { kind: 'INVALID' };
-    if (res.ok && path === 'order/getPriceAll' && Array.isArray(parsed))
-      return { kind: 'OK', data: parsed, message: null };
-    return res.ok && status === 200 && error === false
-      ? { kind: 'OK', data, message }
-      : { kind: 'INVALID' };
+    if ('kind' in account) return null;
+    return async (path: 'order/getPriceAll' | 'order/getPrice', body: Record<string, unknown>) => {
+      const reply = await this.request(account.token, path, signal, body);
+      signal.throwIfAborted();
+      return reply;
+    };
   }
 
   async probe(input: ProbeInput, parent: AbortSignal): Promise<ProbeOutcome> {
@@ -153,9 +128,9 @@ export class ViettelPostClient implements CarrierProbe {
     const { province, district, ward } = r.recipient_address;
     if (
       !to ||
-      !id(province) ||
-      !id(ward) ||
-      (district !== null && !id(district)) ||
+      !viettelId(province) ||
+      !viettelId(ward) ||
+      (district !== null && !viettelId(district)) ||
       !['SHOP', 'RECIPIENT'].includes(r.fee_payer)
     )
       return unsupported;
@@ -171,9 +146,22 @@ export class ViettelPostClient implements CarrierProbe {
         .map(record)
         .find((row) => String(inventoryId(row)) === account.shopId);
       if (!store) return unavailable;
-      const fromProvince = id(store.provinceId ?? store.SENDER_PROVINCE);
-      const fromDistrict = id(store.districtId ?? store.SENDER_DISTRICT);
-      const fromWard = id(store.wardsId ?? store.SENDER_WARD);
+      const fromProvince = viettelId(store.provinceId ?? store.SENDER_PROVINCE);
+      const inventoryDistrict = Object.hasOwn(store, 'districtId')
+        ? store.districtId
+        : store.SENDER_DISTRICT;
+      const fromDistrict = viettelId(inventoryDistrict);
+      // The V3 create sample sends explicit null district on both ends. Never pair a V3
+      // recipient with legacy or unidentified inventory IDs.
+      const twoTier = district === null;
+      if (
+        twoTier &&
+        inventoryDistrict !== null &&
+        inventoryDistrict !== 0 &&
+        inventoryDistrict !== '0'
+      )
+        return unavailable;
+      const fromWard = viettelId(store.wardsId ?? store.SENDER_WARD);
       if (
         !fromProvince ||
         !fromWard ||
@@ -184,17 +172,23 @@ export class ViettelPostClient implements CarrierProbe {
         return unavailable;
       const route = {
         SENDER_PROVINCE: fromProvince,
-        SENDER_DISTRICT: fromDistrict ?? undefined,
+        SENDER_DISTRICT: twoTier ? null : (fromDistrict ?? undefined),
         SENDER_WARD: fromWard,
-        RECEIVER_PROVINCE: id(province),
-        RECEIVER_DISTRICT: id(district) ?? undefined,
-        RECEIVER_WARD: id(ward),
+        RECEIVER_PROVINCE: viettelId(province),
+        RECEIVER_DISTRICT: twoTier ? null : (viettelId(district) ?? undefined),
+        RECEIVER_WARD: viettelId(ward),
         PRODUCT_WEIGHT: r.weight_gram,
         PRODUCT_PRICE: r.declared_value_vnd,
         PRODUCT_TYPE: 'HH',
         MONEY_COLLECTION: r.cod_vnd,
       };
-      const prices = await this.request(account.token, 'order/getPriceAll', signal, route);
+      const prices = await this.request(account.token, 'order/getPriceAll', signal, {
+        ...route,
+        TYPE: 1,
+        PRODUCT_LENGTH: r.length_cm ?? undefined,
+        PRODUCT_WIDTH: r.width_cm ?? undefined,
+        PRODUCT_HEIGHT: r.height_cm ?? undefined,
+      });
       if (prices.kind !== 'OK') return preSend(prices);
       if (!Array.isArray(prices.data)) return unavailable;
       if (!prices.data.length) return unsupported;

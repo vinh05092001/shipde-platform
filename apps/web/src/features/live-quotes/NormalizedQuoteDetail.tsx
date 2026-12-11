@@ -4,6 +4,7 @@ import { AlertTriangle, ChevronDown, ChevronUp, Clock, RefreshCw } from 'lucide-
 import { useId, useState } from 'react';
 import { formatTimestamp } from '@/features/cod-ledger/labels';
 import { formatVnd } from '@/features/finding-cases/case-labels';
+import { quoteServiceLabel } from './quote-service-label';
 import type { LiveQuoteOptionView } from './live-quotes-api';
 import {
   EXPIRY_SOURCE_LABEL,
@@ -58,8 +59,8 @@ export function LiveQuoteOptionRow({
   const [expanded, setExpanded] = useState(defaultExpanded);
   const detailId = useId();
   const normalized = option.normalized;
-  const serviceLabel =
-    option.service_code === 'JT_EXPRESS' ? 'Chuyển phát nhanh J&T' : option.service_code;
+  const serviceLabel = quoteServiceLabel(option.service_code);
+
   if (!normalized) {
     return (
       <li className="space-y-2 py-3.5" data-testid={`quote-option-${option.service_code}`}>

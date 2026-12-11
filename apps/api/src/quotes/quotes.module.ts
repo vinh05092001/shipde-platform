@@ -12,6 +12,7 @@ import { PrismaModule } from '../prisma/prisma.module';
 import { PrismaService } from '../prisma/prisma.service';
 import { RbacModule } from '../rbac/rbac.module';
 import { SessionModule } from '../session/session.module';
+import { ViettelPostClient } from '../viettel-post/viettel-client';
 import { CARRIER_QUOTE_CLIENT } from './carrier-quote-client';
 import { dispatchCarrierQuotes } from './dispatch-carrier-quotes';
 import { LiveQuotesController } from './live-quotes.controller';
@@ -43,18 +44,28 @@ import { DEFAULT_LIMITS } from './quote-fanout';
     RoutingPolicyService,
     {
       provide: CARRIER_QUOTE_CLIENT,
-      inject: [APP_CONFIG, GhnClient, GhtkClient, JtClient, PrismaService, CapabilityRegistry],
+      inject: [
+        APP_CONFIG,
+        GhnClient,
+        GhtkClient,
+        JtClient,
+        ViettelPostClient,
+        PrismaService,
+        CapabilityRegistry,
+      ],
       useFactory: (
         config: AppConfig,
         client: GhnClient | null,
         ghtk: GhtkClient | null,
         jt: JtClient | null,
+        viettel: ViettelPostClient | null,
         db: PrismaService,
         registry: CapabilityRegistry
       ) =>
         dispatchCarrierQuotes(config.CARRIER_MODE, client, {
           ghtk,
           jt,
+          viettel,
           canQuoteJt: async (account) => {
             const decision = await db.$transaction((tx) =>
               registry.check(tx, {
