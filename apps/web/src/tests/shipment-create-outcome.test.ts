@@ -2,8 +2,17 @@ import * as assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ACCOUNT, command } from '../../e2e/shipment-create-fixtures';
 import { ID } from '../../e2e/shipment-draft-fixtures';
-import { decodeCommand, type CreateFailure } from '@/features/shipment-create/create-api';
-import { keepsKey, panelOf, resumesOnOpen } from '@/features/shipment-create/create-outcome';
+import {
+  decodeCommand,
+  failureOf,
+  type CreateFailure,
+} from '@/features/shipment-create/create-api';
+import {
+  failureText,
+  keepsKey,
+  panelOf,
+  resumesOnOpen,
+} from '@/features/shipment-create/create-outcome';
 import {
   dropOtherCommandSessions,
   readCommand,
@@ -50,6 +59,8 @@ test('a key is let go only after a first send proved nothing was recorded', () =
     'exists',
     'key_conflict',
     'unsupported',
+    'address_recipient',
+    'address_pickup',
     'carrier_unavailable',
   ];
   const unknown: CreateFailure[] = ['unknown', 'unauthenticated', 'forbidden', 'not_found'];
@@ -108,4 +119,18 @@ test('the sent key survives a reload in the same session only, and a refused wri
   writeCommand('tok-a', ID, frozen, store);
   dropOtherCommandSessions(null, store);
   assert.equal(store.map.size, 0);
+});
+
+test('an unmapped address names the side to fix instead of blaming the carrier', () => {
+  const body = (field: string) => ({
+    error: { code: 'CARRIER_ADDRESS_NOT_MAPPED', fields: [{ field, code: 'NOT_CONFIRMED' }] },
+  });
+  const recipient = failureOf(422, body('recipient_address'), 'c1');
+  assert.equal(recipient.kind, 'address_recipient');
+  assert.match(failureText(recipient.kind, false, null), /Địa chỉ người nhận chưa được xác nhận/);
+  assert.equal(failureOf(422, body('pickup_address.ward'), 'c2').kind, 'address_pickup');
+  assert.equal(
+    failureOf(422, { error: { code: 'CARRIER_UNSUPPORTED' } }, 'c3').kind,
+    'unsupported'
+  );
 });
