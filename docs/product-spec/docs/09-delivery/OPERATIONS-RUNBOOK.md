@@ -66,3 +66,63 @@
 4. Follow notification/legal policy.
 5. Correct, test and document root cause.
 
+
+## Money-table row security rollout (self-hosted PostgreSQL)
+
+Default: `DB_RLS_MODE=off` in the API. The migration stages predicates but does not
+create roles, enable row security on the money tables, or change existing grants.
+The orders pilot is independent. Deploy and verify the current API/worker in off mode first.
+Use the same procedure on a disposable staging copy with two tenants before production.
+If the original draft migration was already applied to a shared DB, stop and use a
+forward corrective migration instead of rewriting deployed migration history.
+
+### Switch to audit
+
+1. Take a verified backup and record the current API/worker config revisions and readiness.
+   Ensure you can restore the existing single-role DSNs from the secret store. Confirm the
+   database you target and its app schema (the commands below assume `public`). Drain API
+   traffic and stop all API/worker replicas, scheduled writers and pooler sessions using
+   the old credentials. Do not mix off-mode API writers with active database policies.
+2. On the database host, as the DBA, use a service alias for the application database
+   (no password in the command or repository). From the checked-out release:
+   ```sh
+   PGOPTIONS='-c search_path=public -c shipde.money_rollout_mode=audit' \
+     psql -X -v ON_ERROR_STOP=1 'service=shipde_dba' -f infra/prod/db/rls-roles.sql
+   ```
+   This transaction either attaches all audit policies or none. Provision distinct credentials
+   through the secret store for `shipde_money_api`, `shipde_money_operator`, and the trusted
+   `shipde_money_worker`. Enable LOGIN with the DBA's credential workflow; new roles are
+   deliberately NOLOGIN with no password. Keep table ownership and migration credentials separate.
+   Verify the grants and authentication settings on all three logins. Do not grant
+   `shipde_money_bypass` to the API login. Check the timeout budget in `infra/prod/hardening/timeout-budget.md` for role/session limits.
+3. Set API `DATABASE_URL` to the API login and `MONEY_RLS_OPERATOR_DATABASE_URL` to the
+   separate operator login in `/etc/shipde/api.env`, with `DB_RLS_MODE=audit`. Set the worker's
+   `DATABASE_URL` in `/etc/shipde/worker.env` to its own login. Start all instances and
+   verify `/health/ready` before opening traffic. Check COD/bank paths as two distinct
+   tenants, the authorized finance operations, and the missing-statement sweep and worker.
+4. Check PostgreSQL server logs for `shipde_money_rls_would_deny`. The audit policy allows
+   the operation but logs when a candidate fails the tenant predicate, at most once per
+   transaction and without tenant IDs, amounts or credentials. The planner may evaluate
+   candidates later eliminated by other predicates. Treat this as a signal to investigate,
+   not an exact count of affected requests or rows; exercise unscoped and cross-shop
+   negatives with controlled fixtures. Audit is not an isolation boundary.
+
+### Switch to enforce or roll back
+
+1. **Enforce:** Once staging and the audit window are clean, drain/stop the same
+   consumers as above. Rerun the DBA command with `shipde.money_rollout_mode=enforce`.
+   Set API `DB_RLS_MODE=enforce`, leaving the separated credentials unchanged. Start all
+   replicas; require readiness and two-tenant positive/negative money checks before serving
+   traffic. A failure requires investigation or rollback, not an elevated tenant login.
+2. **Roll back to audit:** Drain/stop again, run the DBA command with mode `audit`,
+   set `DB_RLS_MODE=audit`, and recheck readiness and results before restoring traffic.
+3. **Roll back to the legacy deployment:** Drain/stop again; run the DBA command with
+   `shipde.money_rollout_mode=off`. This disables RLS only on the money tables and does not
+   remove the migration or data. Restore the prior API and worker DSNs, set API
+   `DB_RLS_MODE=off`, and remove the operator DSN from the API environment. Restart,
+   verify legacy readiness and money reads/writes, then reopen traffic. Retire unused
+   credentials separately. Do not change ownership or grant PostgreSQL BYPASSRLS to recover.
+4. When an active deployment adds tables requiring runtime access, refresh the
+   grants with the script in the same active mode before using them. Run migrations with
+   the approved owner/DBA connection, never a runtime DSN; any data migration touching
+   forced-RLS tables needs a reviewed maintenance identity and staging rehearsal.

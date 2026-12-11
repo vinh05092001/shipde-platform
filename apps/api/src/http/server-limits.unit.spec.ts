@@ -134,6 +134,10 @@ describe('PostgreSQL session timeouts', () => {
     );
     assert.equal(defaultPrismaOptions({}), undefined);
     assert.equal(
+      defaultPrismaOptions({ DATABASE_URL: `${DB}&options=-c%20statement_timeout%3D5000` }),
+      undefined
+    );
+    assert.equal(
       defaultPrismaOptions({
         DATABASE_URL: DB,
         DB_STATEMENT_TIMEOUT_MS: '0',

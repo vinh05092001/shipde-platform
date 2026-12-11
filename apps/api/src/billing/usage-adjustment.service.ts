@@ -6,6 +6,7 @@ import { auditCorrelationId } from '../audit/audit-correlation';
 import { CanonicalApiException } from '../auth/auth.service';
 import { isUuid } from '../orders/order-input';
 import { PrismaService } from '../prisma/prisma.service';
+import { runAsMoneyOperator } from '../prisma/tenant-context';
 import { isUserActiveStatus } from '../rbac/rbac.service';
 import { inactivityThreshold } from '../session/session.service';
 import {
@@ -80,13 +81,15 @@ export class UsageAdjustmentService {
   ): Promise<AdjustResult> {
     for (let attempt = 1; ; attempt++) {
       try {
-        return await this.db.$transaction(async (tx) => {
-          await this.authorize(tx, operator);
-          const request = input();
-          if (!isUuid(merchantId))
-            fail(404, 'RESOURCE_NOT_FOUND', 'Không tìm thấy phí sử dụng cần điều chỉnh');
-          return this.run(tx, operator, merchantId.toLowerCase(), request, correlationId);
-        });
+        return await runAsMoneyOperator(() =>
+          this.db.$transaction(async (tx) => {
+            await this.authorize(tx, operator);
+            const request = input();
+            if (!isUuid(merchantId))
+              fail(404, 'RESOURCE_NOT_FOUND', 'Không tìm thấy phí sử dụng cần điều chỉnh');
+            return this.run(tx, operator, merchantId.toLowerCase(), request, correlationId);
+          })
+        );
       } catch (err) {
         if (!isUniqueViolation(err)) throw err;
         if (attempt >= UNIQUE_ATTEMPTS)

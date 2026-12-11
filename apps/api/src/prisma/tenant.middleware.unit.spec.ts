@@ -87,6 +87,14 @@ describe('TASK-AI-154: TenantMiddleware tenant context establishment', () => {
     assert.equal(tenant, undefined);
   });
 
+  it('does not reuse an outer merchant on a request with no merchant token', async () => {
+    assert.equal(await runWithTenant(MERCHANT_A, () => runMiddleware()), undefined);
+  });
+
+  it('does not bind an invalid merchant identifier from a signed token', async () => {
+    assert.equal(await runMiddleware(`Bearer ${signToken('not-a-uuid')}`), undefined);
+  });
+
   it('establishes the token tenant even when an outer context already exists', async () => {
     const tenant = await runWithTenant(MERCHANT_A, () =>
       runMiddleware(`Bearer ${signToken(MERCHANT_B)}`)

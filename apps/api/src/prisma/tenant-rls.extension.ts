@@ -17,74 +17,85 @@
  * limitations under the License.
  */
 
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { Prisma, PrismaClient } from '@prisma/client';
-import { getTenantId, TENANT_SETTING } from './tenant-context';
+import {
+  getTenantId,
+  MONEY_TENANT_SETTING,
+  TENANT_SETTING,
+  type MoneyRlsMode,
+} from './tenant-context';
+
+function bindTenant(
+  tx: Pick<Prisma.TransactionClient, '$executeRaw'>,
+  tenantId: string,
+  mode: MoneyRlsMode
+) {
+  if (mode === 'off') {
+    return tx.$executeRaw`SELECT set_config(${TENANT_SETTING}, ${tenantId}, true)`;
+  }
+  return tx.$executeRaw`SELECT set_config(${TENANT_SETTING}, ${tenantId}, true),
+                            set_config(${MONEY_TENANT_SETTING}, ${tenantId}, true)`;
+}
 
 /**
- * Tenant RLS Prisma client extension (TASK-AI-154 pilot).
- *
- * Pattern adapted from the row-level-security example in
- * prisma/prisma-client-extensions (Apache-2.0,
- * https://github.com/prisma/prisma-client-extensions): the Postgres session
- * variable consumed by the orders row-level security policy is set with
- * `set_config('app.tenant_id', ..., true)`. The third argument `true` makes
- * the value local to the current transaction, so it is discarded on commit
- * or rollback and can never leak across pooled connections or requests.
- *
- * Pilot scope:
- * - Order operations issued on the extended client run inside a transaction
- *   that first sets `app.tenant_id` for that transaction.
- * - Interactive transactions issued on the extended client set the variable
- *   once for their whole duration; use the provided transaction client for
- *   operations inside them.
- * - Operations without a tenant context (worker jobs, seed scripts, public
- *   and platform routes) are not wrapped and keep today's behavior; the RLS
- *   policy is fail-open for such sessions until the documented rollout.
+ * All tenant queries, including raw SQL and nested relations, share the same PostgreSQL
+ * transaction as the two local settings. Callback transactions get the native tx client;
+ * array transactions keep original PrismaPromises and their options on the same connection.
  */
-export function tenantRlsExtension(base: PrismaClient) {
-  const baseTransaction = base.$transaction.bind(base) as (...inner: unknown[]) => Promise<unknown>;
+export function tenantRlsExtension(base: PrismaClient, mode: MoneyRlsMode = 'off') {
+  const baseTransaction = base.$transaction.bind(base) as (...args: unknown[]) => Promise<unknown>;
+  const configured = new AsyncLocalStorage<true>();
+
+  async function scopedOperation({
+    args,
+    query,
+  }: {
+    args: unknown;
+    query: (args: unknown) => Promise<unknown>;
+  }) {
+    const tenantId = getTenantId();
+    if (!tenantId || configured.getStore()) return query(args);
+    const [, result] = (await baseTransaction([bindTenant(base, tenantId, mode), query(args)])) as [
+      unknown,
+      unknown,
+    ];
+    return result;
+  }
 
   return Prisma.defineExtension({
     name: 'tenant-rls',
     client: {
       async $transaction(...args: unknown[]): Promise<unknown> {
         const tenantId = getTenantId();
+        if (!tenantId) return baseTransaction(...args);
         const [first, options] = args;
-        if (!tenantId) {
-          return baseTransaction(...args);
+        if (Array.isArray(first)) {
+          if (mode === 'off') return baseTransaction(...args);
+          return configured.run(true, async () => {
+            const [, ...results] = (await baseTransaction(
+              [bindTenant(base, tenantId, mode), ...first],
+              options
+            )) as unknown[];
+            return results;
+          });
         }
-        if (!Array.isArray(first)) {
-          return baseTransaction(async (tx: Prisma.TransactionClient) => {
-            await tx.$executeRaw`SELECT set_config(${TENANT_SETTING}, ${tenantId}, true)`;
-            return (first as (txClient: Prisma.TransactionClient) => Promise<unknown>)(tx);
-          }, options);
-        }
-        // Array form: pass through untouched. Each Order operation inside it
-        // still sets the tenant in its own nested transaction via the query
-        // hook below, so per-operation RLS isolation holds; batch atomicity
-        // across mixed models is not part of the pilot scope.
-        return baseTransaction(...args);
+        return baseTransaction(async (tx: Prisma.TransactionClient) => {
+          await bindTenant(tx, tenantId, mode);
+          return (first as (txClient: Prisma.TransactionClient) => Promise<unknown>)(tx);
+        }, options);
       },
     },
     query: {
       order: {
-        async $allOperations({
-          args,
-          query,
-        }: {
-          args: unknown;
-          query: (args: unknown) => Promise<unknown>;
-        }): Promise<unknown> {
-          const tenantId = getTenantId();
-          if (!tenantId) {
-            return query(args);
-          }
-          const [, result] = (await (base.$transaction as any)([
-            base.$executeRaw`SELECT set_config(${TENANT_SETTING}, ${tenantId}, true)`,
-            query(args),
-          ])) as [number, unknown];
-          return result;
+        $allOperations(operation) {
+          if (mode !== 'off') return operation.query(operation.args);
+          return scopedOperation(operation);
         },
+      },
+      $allOperations(operation) {
+        if (mode === 'off') return operation.query(operation.args);
+        return scopedOperation(operation);
       },
     },
   });

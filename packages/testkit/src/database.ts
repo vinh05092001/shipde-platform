@@ -78,6 +78,8 @@ export interface LocalTestDatabase<T extends PrismaClient> {
   migrations: readonly string[];
   reset(): Promise<void>;
   close(): Promise<void>;
+  /** Runs a checked-in SQL file (e.g. a DBA script) whole, exactly as migrations are applied. */
+  execSql(sql: string): Promise<void>;
 }
 
 /** Creates only a disposable memory database. No caller URL or data directory is accepted. */
@@ -162,6 +164,10 @@ export async function createLocalTestDatabase<T extends PrismaClient>(
         await client.$connect();
       },
       close,
+      async execSql(sql: string) {
+        if (closing) throw new Error('Cannot run SQL on a closed local test database');
+        await pg.exec(sql);
+      },
     };
   } catch (error) {
     await prisma?.$disconnect().catch(() => undefined);
