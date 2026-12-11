@@ -43,7 +43,12 @@ function fixture(replies: Response[]) {
       return next;
     }
   );
-  return { calls, opens, transport, client: dispatchCarrierQuotes('live', null, transport) };
+  return {
+    calls,
+    opens,
+    transport,
+    client: dispatchCarrierQuotes('live', null, { viettel: transport }),
+  };
 }
 
 test('dispatch prices the requested VTP service using mapped V3 IDs and the payable total', async () => {

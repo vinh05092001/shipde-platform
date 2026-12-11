@@ -9,7 +9,9 @@ import { accountCredentials } from '../ghn/ghn-credentials';
 import { MAX_LABEL_BYTES, normalizeCarrierLabel } from '../labels/label-carrier-gateway';
 import { normalizeCancel } from '../shipment-cancel/cancel-gateway';
 import { GhtkClient } from './ghtk-client';
+import { buildResolution } from '../carrier-address-mapping/resolution';
 import { createRequest } from '../shipment-create/shipment-create-account';
+import { recipientAddress } from '../shipment-create/shipment-create-address';
 
 const token = randomBytes(24).toString('hex');
 const partner = 'test-partner';
@@ -35,7 +37,7 @@ const request = {
     address_line: 'Kho A',
     district: 'Quận A',
     city: 'Tỉnh A',
-    ward: null,
+    ward: 'Phường A',
   },
   recipient: {
     recipient_name: 'Khách',
@@ -104,6 +106,7 @@ test('create maps the booked parcel, recipient, pickup, COD and stable reference
       pick_address: 'Kho A',
       pick_province: 'Tỉnh A',
       pick_district: 'Quận A',
+      pick_ward: 'Phường A',
       name: 'Khách',
       tel: '001',
       address: 'Nhà B',
@@ -120,7 +123,7 @@ test('create maps the booked parcel, recipient, pickup, COD and stable reference
   assert.equal(f.opened[0].mutation, true);
   for (const input of [
     { ...request, pickup: null },
-    { ...request, recipient_address: { ...request.recipient_address, district: null } },
+    { ...request, recipient_address: { ...request.recipient_address, ward: null } },
     { ...request, environment: 'production' },
   ])
     assert.equal((await f.client.create(input)).kind, 'NOT_SENT');
@@ -145,6 +148,16 @@ test('booking resolves the shop warehouse and refuses an unresolved origin befor
   };
   let resolves = true;
   const tx = {
+    shipmentDraft: {
+      findFirst: async () => ({
+        order: {
+          warehouse_id: 'origin-code',
+          recipient_province_code: '48',
+          recipient_district_code: null,
+          recipient_ward_code: '20194',
+        },
+      }),
+    },
     shipmentDraftVersion: {
       findFirst: async () => ({
         ...request,
@@ -158,16 +171,57 @@ test('booking resolves the shop warehouse and refuses an unresolved origin befor
       },
       findFirst: async ({ where }: { where: Record<string, unknown> }) => {
         assert.deepEqual(where, { id: warehouseId, merchant_id: request.merchant_id });
-        return request.pickup;
+        return { ...request.pickup, province_code: '01', district_code: null, ward_code: '00001' };
       },
     },
   };
-  const book = () => createRequest(tx as never, command, account, request.recipient_address);
-  assert.deepEqual((await book()).pickup, request.pickup);
+  const gate = () =>
+    recipientAddress(
+      async (_tx, q) =>
+        buildResolution(
+          q,
+          { version: 'fixture', effectiveFrom: new Date(0), effectiveTo: null, source: 'fixture' },
+          [
+            { level: 'PROVINCE', canonicalCode: '01', carrierIdentifier: 'Hà Nội' },
+            { level: 'WARD', canonicalCode: '00001', carrierIdentifier: 'Phường Ba Đình' },
+            { level: 'PROVINCE', canonicalCode: '48', carrierIdentifier: 'Đà Nẵng' },
+            { level: 'WARD', canonicalCode: '20194', carrierIdentifier: 'Phường Hải Châu' },
+          ]
+        ),
+      tx as never,
+      command,
+      'GHTK',
+      new Date()
+    );
+  const mapped = await gate();
+  assert.ok(mapped.mapped);
+  const booked = await createRequest(
+    tx as never,
+    command,
+    account,
+    mapped.ids,
+    undefined,
+    mapped.pickup
+  );
+  const f = fixture(async () =>
+    Response.json({ success: true, order: { label: request.tracking_code } })
+  );
+  assert.equal((await f.client.create(booked)).kind, 'SUCCEEDED');
+  const { order } = JSON.parse(String(f.calls[0].init.body));
+  assert.equal(order.pick_province, 'Hà Nội');
+  assert.equal(order.pick_ward, 'Phường Ba Đình');
+  assert.equal(order.province, 'Đà Nẵng');
+  assert.equal(order.ward, 'Phường Hải Châu');
+  assert.equal(Object.hasOwn(order, 'pick_district'), false);
+  assert.equal(Object.hasOwn(order, 'district'), false);
   resolves = false;
-  const f = fixture(async () => assert.fail('unresolved warehouse'));
-  assert.equal((await f.client.create(await book())).kind, 'NOT_SENT');
-  assert.equal(f.calls.length, 0);
+  assert.deepEqual(await gate(), {
+    mapped: false,
+    reason: 'NOT_CONFIRMED',
+    level: null,
+    pickupSide: true,
+  });
+  assert.equal(f.calls.length, 1);
 });
 
 test('duplicate orders require an existing valid label, including on HTTP conflict', async () => {

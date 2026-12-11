@@ -1,82 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { JT_SANDBOX, JT_PRODUCTION, jtOrigin, redactSensitiveData } from '@shipde/config';
-import { classify } from '../carrier-accounts/carrier-probe';
+import { JT_SANDBOX, JT_PRODUCTION, redactSensitiveData } from '@shipde/config';
 import { CarrierVault } from '../carrier-accounts/carrier-vault';
 import { MAX_LABEL_BYTES, normalizeCarrierLabel } from '../labels/label-carrier-gateway';
-import { NoTrackingSource } from '../tracking-poll/tracking-source';
 import { JtClient } from './jt-client';
 import { normalizeCreate } from '../shipment-create/carrier-create-gateway';
 import { createResult } from '../shipment-create/shipment-create-policy';
 import { normalizeCancel, normalizeState } from '../shipment-cancel/cancel-gateway';
 import { outcomeStatus } from '../shipment-cancel/cancel-store';
-import { openJtShop, parseJtShop } from './jt-credentials';
+import { openJtShop } from './jt-credentials';
 import { JtGateways } from './jt-gateways';
-import { withJtTracking } from './jt-trace';
-
-const platform = { JT_API_ACCOUNT: 'demo-account', JT_PRIVATE_KEY: 'demo-key' };
-const shop = { customerCode: 'demo-customer', password: 'demo & mật+' };
-const r = {
-  merchant_id: 'merchant',
-  carrier_account_id: 'account',
-  carrier_code: 'JT' as const,
-  environment: 'sandbox',
-  client_reference: 'SDCREATE',
-  tracking_code: 'JT42',
-  weight_gram: 550,
-  length_cm: 10,
-  width_cm: 6,
-  height_cm: 5,
-  declared_value_vnd: 30000,
-  cod_vnd: 20000,
-  fee_payer: 'RECIPIENT',
-  note: null,
-  sender: {
-    contact_name: 'Sender',
-    contact_phone: '000',
-    city: 'Tỉnh A',
-    district: '',
-    ward: 'Phường A',
-    address_line: 'A',
-  },
-  recipient: {
-    recipient_name: 'Receiver',
-    recipient_phone: '001',
-    recipient_address: 'B',
-    recipient_province: 'B',
-    recipient_ward: 'Ward',
-    items: [{ name: 'Box', quantity: 1 }],
-  },
-  recipient_address: {
-    mapping_version: 'sample',
-    province: 'Tỉnh B',
-    district: null,
-    ward: 'Phường B',
-  },
-};
-const signal = new AbortController().signal;
-const ok = (data: unknown) => Response.json({ code: '1', data });
-const unknown = { kind: 'OUTCOME_UNKNOWN' };
-const pdf = Buffer.from('%PDF-1.4\nfixture').toString('base64');
-function fixture(reply: (init: RequestInit) => Response | Promise<Response>, timeout = 2000) {
-  const calls: {
-    url: string;
-    headers: Headers;
-    init: RequestInit;
-    body: Record<string, unknown>;
-  }[] = [];
-  const client = new JtClient(
-    platform,
-    async () => shop,
-    async (url, init) => {
-      const json = new URLSearchParams(String(init.body)).get('bizContent')!;
-      calls.push({ url, headers: new Headers(init.headers), init, body: JSON.parse(json) });
-      return reply(init);
-    },
-    timeout
-  );
-  return { client, calls, gateway: new JtGateways(client) };
-}
+import { fixture, ok, pdf, platform, r, shop, signal, unknown } from './jt-test-fixture';
 
 test('signs the UTF-8 JSON before form encoding and accepts a bounded PDF', async () => {
   const f = fixture(() => ok({ billCode: r.tracking_code, base64EncodeContent: pdf }));
@@ -92,8 +26,12 @@ test('signs the UTF-8 JSON before form encoding and accepts a bounded PDF', asyn
   const time = Number(call.headers.get('timestamp'));
   assert.ok(time >= before && time <= Date.now());
   // Synthetic fixed vector calculated independently with Python hashlib and base64.
-  assert.deepEqual(call.body, { billCode: 'JT42', ...shop, digest: 'IBTOxvk/y2HE3rLvn2VaKQ==' });
-  assert.equal(call.headers.get('digest'), 'HmSygCUB44CArMq6UshDCA==');
+  assert.deepEqual(call.body, {
+    txlogisticId: 'SDCREATE',
+    ...shop,
+    digest: 'IBTOxvk/y2HE3rLvn2VaKQ==',
+  });
+  assert.equal(call.headers.get('digest'), 'skk/J0W8TLPL3XHW25LOMg==');
 });
 
 test('books the mapped parcel and cancels using the original booking reference', async () => {
@@ -299,138 +237,4 @@ test('the full one MiB carrier label is accepted at the size boundary', async ()
     normalizeCarrierLabel(await f.gateway.label(r, signal), r.tracking_code)?.byte_length,
     MAX_LABEL_BYTES
   );
-});
-
-test('trace feeds the poller and confirms cancellation only from the latest matching scan', async () => {
-  const details = [
-    { scanTypeCode: 105, scanTime: '2026-12-09 11:00:00' },
-    { scanTypeCode: 103, scanTime: '2026-12-09 10:00:00' },
-  ];
-  const f = fixture(() => ok([{ billCode: 'JT42', details }]));
-  const source = withJtTracking(new NoTrackingSource(), f.client, true);
-  assert.deepEqual(source.carriers, ['JT']);
-  assert.deepEqual(await source.track(r, signal), {
-    kind: 'EVENTS',
-    events: [
-      { raw_status: '105', occurred_at: new Date('2026-12-09T04:00:00Z') },
-      { raw_status: '103', occurred_at: new Date('2026-12-09T03:00:00Z') },
-    ],
-  });
-  assert.deepEqual(await f.gateway.cancelState(r, signal), { kind: 'CANCELLED' });
-  assert.ok(
-    f.calls.every((call) => call.url.endsWith('/logistics/trace') && call.body.billCodes === 'JT42')
-  );
-  details.push({ scanTypeCode: 106, scanTime: '2026-12-09 11:00:00' });
-  assert.deepEqual(await f.gateway.cancelState(r, signal), { kind: 'UNKNOWN' });
-  const mismatch = fixture(() => ok([{ billCode: 'OTHER', details }]));
-  assert.deepEqual(await mismatch.gateway.cancelState(r, signal), { kind: 'UNKNOWN' });
-});
-
-test('connection test uses a signed fee read for the stored customer and requires an actual fee', async () => {
-  const f = fixture(() => ok({ totalFee: 12345 }));
-  const input = { shopId: shop.customerCode, token: JSON.stringify(shop), environment: 'sandbox' };
-  const result = classify(await f.client.probe(input, signal), shop.customerCode);
-  assert.equal(result.status, 'SUCCEEDED');
-  assert.deepEqual(result.capabilities, ['AUTHENTICATE', 'SHOP_ACCESS']);
-  assert.equal(f.calls[0].url, JT_SANDBOX + '/webopenplatformapi/api/spmComCost/getComCost');
-  assert.equal(f.calls[0].body.customerCode, shop.customerCode);
-  assert.ok(f.calls[0].headers.get('digest'));
-  assert.deepEqual(await f.client.probe({ ...input, shopId: 'OTHER' }, signal), {
-    kind: 'INVALID_RESPONSE',
-  });
-  assert.equal(f.calls.length, 1);
-  assert.deepEqual(await fixture(() => ok({})).client.probe(input, signal), {
-    kind: 'INVALID_RESPONSE',
-  });
-});
-
-test('missing platform keys or a mismatched environment prevent both vault access and HTTP', async () => {
-  let opened = 0,
-    sent = 0;
-  for (const config of [{ JT_API_ACCOUNT: 'only-account' }, { JT_PRIVATE_KEY: 'only-key' }]) {
-    const client = new JtClient(
-      config,
-      async () => {
-        opened++;
-        return shop;
-      },
-      async () => {
-        sent++;
-        return ok({});
-      }
-    );
-    const result = await new JtGateways(client).create(r);
-    assert.equal(result.kind, 'NOT_SENT');
-    assert.match(JSON.stringify(result), /not configured/);
-    assert.deepEqual(withJtTracking(new NoTrackingSource(), client, true).carriers, []);
-  }
-  const client = new JtClient(
-    { ...platform, JT_API_BASE_URL: JT_PRODUCTION },
-    async () => {
-      opened++;
-      return shop;
-    },
-    async () => {
-      sent++;
-      return ok({});
-    }
-  );
-  assert.equal((await new JtGateways(client).create(r)).kind, 'NOT_SENT');
-  assert.equal(opened, 0);
-  assert.equal(sent, 0);
-  assert.equal(jtOrigin('https://untrusted.invalid'), null);
-  assert.equal(parseJtShop('legacy token'), null);
-});
-
-test('opens the active tenant account and its current credential and gates tracking reads', async () => {
-  const vault = new CarrierVault(Buffer.alloc(32, 7));
-  const address = {
-    merchant_id: r.merchant_id,
-    account_id: r.carrier_account_id,
-    version_id: 'version',
-  };
-  const ciphertext = vault.seal(address, JSON.stringify(shop));
-  const tx = {
-    carrierAccount: {
-      findFirst: async ({ where }: { where: Record<string, unknown> }) => {
-        assert.equal(where.merchant_id, r.merchant_id);
-        assert.equal(where.id, r.carrier_account_id);
-        assert.equal(where.environment, 'sandbox');
-        assert.equal(where.carrier_code, 'JT');
-        assert.equal(where.status, 'ACTIVE');
-        assert.equal(where.permission_profile, 'ACTION');
-        return {
-          external_account_ref: shop.customerCode,
-          encrypted_credentials: address.version_id,
-        };
-      },
-    },
-    carrierCredentialVersion: {
-      findFirst: async ({ where }: { where: Record<string, unknown> }) => {
-        assert.equal(where.merchant_id, r.merchant_id);
-        assert.equal(where.account_id, r.carrier_account_id);
-        assert.equal(where.status, 'CURRENT');
-        assert.equal(where.id, address.version_id);
-        assert.ok(Array.isArray(where.OR));
-        return { id: address.version_id, ciphertext };
-      },
-    },
-  };
-  const registry = {
-    check: async (_: unknown, target: unknown) => {
-      assert.deepEqual(target, {
-        merchant_id: r.merchant_id,
-        account_id: r.carrier_account_id,
-        capability: 'TRACKING_POLL',
-      });
-      return { allowed: false, outcome: 'UNSUPPORTED' };
-    },
-  };
-  const open = openJtShop(
-    { $transaction: (work: (t: typeof tx) => unknown) => work(tx) } as never,
-    vault,
-    registry as never
-  );
-  assert.deepEqual(await open(r, true), shop);
-  assert.equal(await open(r, true, true), 'UNSUPPORTED');
 });

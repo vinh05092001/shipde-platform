@@ -277,6 +277,7 @@ function binding<T>(
   exports: [
     APP_CONFIG,
     GhnClient,
+    GhtkClient,
     JtClient,
     ViettelStatus,
     ViettelPostClient,

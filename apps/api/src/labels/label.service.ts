@@ -133,6 +133,7 @@ export class LabelService {
     // pii:unmask gets the masked normalized label and the carrier is never asked.
     const target = unmask
       ? await carrierLabelTarget(tx, this.registry, this.gateway, actor.merchantId, {
+          shipment_id: label.shipment_id,
           carrier_code: label.view.carrier_code,
           carrier_account_id: label.carrier_account_id,
           tracking_code: label.view.tracking_code,
@@ -197,6 +198,7 @@ export async function loadLabel(
   return {
     view: labelView({ ...shipment, current_status: status }, order, checked, unmask),
     sender: checked,
+    shipment_id: shipment.id,
     carrier_account_id: shipment.carrier_account_id,
   };
 }

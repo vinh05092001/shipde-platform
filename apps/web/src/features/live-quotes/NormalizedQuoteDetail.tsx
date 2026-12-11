@@ -16,7 +16,6 @@ import {
   type NormalizedQuoteVat,
   VAT_STATE_META,
 } from './normalized-quote';
-
 function vatCaption(vat: NormalizedQuoteVat): string {
   switch (vat.state) {
     case 'SEPARATE':
@@ -42,7 +41,6 @@ function vatRowValue(vat: NormalizedQuoteVat): string {
       return 'Chưa nêu VAT (không tự giả định)';
   }
 }
-
 export function LiveQuoteOptionRow({
   carrierLabel,
   option,
@@ -103,7 +101,6 @@ export function LiveQuoteOptionRow({
   const isExpired = liveState === 'EXPIRED';
   const vatMeta = VAT_STATE_META[normalized.vat.state];
   const remainingText = formatRemainingExpiry(normalized.expires_at, nowMs);
-
   return (
     <li className="space-y-3 py-4" data-testid={`quote-option-${option.service_code}`}>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">

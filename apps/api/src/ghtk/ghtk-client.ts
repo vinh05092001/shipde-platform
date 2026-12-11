@@ -95,7 +95,7 @@ export class GhtkClient implements CarrierProbe {
       body?: unknown;
       signal?: AbortSignal;
       pdf?: boolean;
-      capability?: 'LOOKUP_BY_CLIENT_REF' | 'TRACKING_POLL';
+      capability?: 'LOOKUP_BY_CLIENT_REF' | 'TRACKING_POLL' | 'QUOTE';
     } = {}
   ) {
     if (this.configurationError) return { ...unavailable, reason: this.configurationError };
@@ -140,6 +140,13 @@ export class GhtkClient implements CarrierProbe {
     } catch {
       return unknown;
     }
+  }
+
+  quoteFee(target: AccountTarget, query: URLSearchParams, signal: AbortSignal) {
+    return this.request(target, '/services/shipment/fee?' + query.toString(), {
+      capability: 'QUOTE',
+      signal,
+    });
   }
 
   async create(request: CarrierCreateRequest) {

@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { CARRIER_LAUNCH_STATUS, comingSoonNote, isComingSoon } from '../carrier-launch';
 import { useDialogFocus } from './useDialogFocus';
 import { X, Truck, Zap, ShieldCheck, AlertTriangle, Info } from 'lucide-react';
 import { CarrierServiceResponse, CarrierEvidenceLevel } from './types';
@@ -53,6 +54,15 @@ export const CarrierServiceList: React.FC<CarrierServiceListProps> = ({
                 Dịch vụ của {carrierName} ({carrierCode})
               </h3>
               <p className="text-[11px] text-slate-500">Thông tin dịch vụ tham khảo</p>
+              {isComingSoon(carrierCode) && (
+                <p
+                  data-testid="carrier-service-launch-status"
+                  className="mt-2 text-xs text-(--text-secondary)"
+                >
+                  <strong>Tích hợp ShipDe: {CARRIER_LAUNCH_STATUS}.</strong>{' '}
+                  {comingSoonNote(carrierCode)}
+                </p>
+              )}
             </div>
           </div>
           <button
