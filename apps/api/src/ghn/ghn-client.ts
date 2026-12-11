@@ -5,6 +5,19 @@ import type { AccountTarget, OpenCredentials, GhnCredentials } from './ghn-crede
 import { printDocument } from './ghn-label';
 
 const PREFIX = '/shiip/public-api';
+export const GHN_QUOTE_PATH = {
+  services: 'shipping-order/available-services',
+  fee: 'shipping-order/fee',
+  leadtime: 'shipping-order/leadtime',
+} as const;
+
+function capabilityFor(path: string) {
+  if (path === 'shipping-order/create') return 'SERVICEABILITY';
+  if (path.startsWith('shipping-order/detail-by-client-code?')) return 'LOOKUP_BY_CLIENT_REF';
+  if (path === GHN_QUOTE_PATH.services || path === GHN_QUOTE_PATH.fee) return 'QUOTE';
+  if (path === GHN_QUOTE_PATH.leadtime) return 'EDD';
+  return undefined;
+}
 export const unknown = { kind: 'OUTCOME_UNKNOWN' } as const;
 export const unsupported = { kind: 'NOT_SENT', failure_code: 'CARRIER_UNSUPPORTED' } as const;
 const unavailable = { kind: 'NOT_SENT', failure_code: 'CARRIER_UNAVAILABLE' } as const;
@@ -61,17 +74,18 @@ export class GhnClient extends GhnProbe {
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
     const signal = parent ? AbortSignal.any([controller.signal, parent]) : controller.signal;
     try {
-      // The command services gate their own operation. These two additional reads have their own catalog entries.
-      const capability =
-        path === 'shipping-order/create'
-          ? 'SERVICEABILITY'
-          : path.startsWith('shipping-order/detail-by-client-code?')
-            ? 'LOOKUP_BY_CLIENT_REF'
-            : undefined;
-      const account = await this.credentials(target, mutation, capability).catch(() => null);
+      signal.throwIfAborted();
+      const account = await this.credentials(target, mutation, capabilityFor(path)).catch(
+        () => null
+      );
       if (signal.aborted) return unknown;
       if (!account) return unavailable;
       if ('kind' in account) return account;
+      if (path === GHN_QUOTE_PATH.services) {
+        const shopId = Number(account.shopId);
+        if (!Number.isSafeInteger(shopId) || shopId <= 0) return unavailable;
+        body = { ...body, shop_id: shopId };
+      }
       if (path === 'shipping-order/create' && body) {
         const service = await this.availableService(account, body, signal);
         if (service.kind !== 'OK') return service;
@@ -155,7 +169,12 @@ export class GhnClient extends GhnProbe {
     }
     if (envelope.code === 401 || envelope.code === 403) return auth;
     if (typeof envelope.code === 'number' && [400, 404, 422].includes(envelope.code)) {
-      if (envelope.code_message === 'CLIENT_NOT_OWNER_OF_SHOP') return auth;
+      if (
+        envelope.code_message === 'CLIENT_NOT_OWNER_OF_SHOP' ||
+        (path === GHN_QUOTE_PATH.services && envelope.code_message === 'CLIENT_NOT_BELONG_OF_SHOP')
+      ) {
+        return auth;
+      }
       if (envelope.code_message === 'ORDER_NOT_FOUND') return { kind: 'ABSENT' };
       // D7: only a listed business rejection is final. GHN can report a timeout in `message` under
       // a 400 envelope, so any other code may still have applied and goes to reconciliation.

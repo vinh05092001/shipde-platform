@@ -93,7 +93,14 @@ export class AdapterUnavailableError extends Error {
   }
 }
 
-/** D4: the production binding until real adapters land answers UNKNOWN_ERROR, never a price. */
+/** A provider replied, but its quote could not be represented without changing its meaning. */
+export class InvalidCarrierQuoteResponseError extends Error {
+  constructor() {
+    super('INVALID_RESPONSE');
+  }
+}
+
+/** D4: a mode or carrier without a live adapter never invents a price. */
 export class UnconfiguredCarrierQuoteClient implements CarrierQuoteClient {
   quote(): Promise<CarrierQuoteOutcome> {
     return Promise.reject(new AdapterUnavailableError());

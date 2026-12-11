@@ -1,5 +1,6 @@
 import {
   AdapterUnavailableError,
+  InvalidCarrierQuoteResponseError,
   type CarrierQuoteClient,
   type CarrierQuoteOutcome,
   type QuoteAccount,
@@ -113,7 +114,11 @@ async function quoteOne(
             (err: unknown): Settled => ({
               availability: 'UNKNOWN_ERROR',
               reason_code:
-                err instanceof AdapterUnavailableError ? 'ADAPTER_UNAVAILABLE' : 'PROVIDER_ERROR',
+                err instanceof AdapterUnavailableError
+                  ? 'ADAPTER_UNAVAILABLE'
+                  : err instanceof InvalidCarrierQuoteResponseError
+                    ? 'INVALID_RESPONSE'
+                    : 'PROVIDER_ERROR',
               options: [],
             })
           )
