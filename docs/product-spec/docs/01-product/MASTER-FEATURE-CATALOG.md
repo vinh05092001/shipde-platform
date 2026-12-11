@@ -74,6 +74,7 @@ All features below are in the target product. Build order is a dependency sequen
 | FEAT-QTE-01 | Parallel live quote | Query eligible connected accounts with timeout isolation |
 | FEAT-QTE-02 | Normalized quote | Components, VAT, SLA, pickup window and expiry |
 | FEAT-QTE-03 | Quote snapshot | Immutable chosen request/response and evidence metadata |
+| FEAT-QTE-MAP | Route comparison and station map | Per-route carrier comparison (price, ETA, coverage, reliability) with carrier-sourced drop-off stations |
 | FEAT-SEL-01 | Comparison | Cheapest, fastest, balanced and historical performance |
 | FEAT-SEL-02 | Explainable recommendation | Shop-configurable weights and reason display |
 | FEAT-SEL-03 | Auto-routing | Policy selection with deterministic fallback and override |
