@@ -4,6 +4,10 @@ import type { SettlementPeriod } from '@shipde/contracts';
 import React, { useEffect, useRef, useState } from 'react';
 import { CorrelationId, LoadingPanel } from '@/components/notifications/StatePanels';
 import { StatCard } from '@/components/ui/StatCard';
+import {
+  carrierAccountLabels,
+  useCarrierAccountLabels,
+} from '@/features/carriers/accounts/useCarrierAccountLabels';
 import { formatDate, STATUS_LABEL } from './labels';
 import { ListFailure, PeriodTable } from './PeriodTable';
 import { listPeriods, PAGE_SIZE, PeriodError } from './period-api';
@@ -23,6 +27,7 @@ export function SettlementPeriodsScreen({
   token: string;
   onSession: () => void;
 }) {
+  const accountLabel = carrierAccountLabels(useCarrierAccountLabels(token));
   const [query, setQuery] = useState<Query>({ page: 1 });
   const [result, setResult] = useState<Result | null>(null);
   const [active, setActive] = useState<SettlementPeriod | null>(null);
@@ -103,6 +108,7 @@ export function SettlementPeriodsScreen({
           )}
           <PeriodTable
             periods={periods}
+            accountLabel={accountLabel}
             onAction={(period) => {
               setNotice(null);
               setActive(period);

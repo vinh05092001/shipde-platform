@@ -7,6 +7,10 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { FilterBar } from '@/components/ui/FilterBar';
 import { SectionCard } from '@/components/ui/SectionCard';
 import {
+  carrierAccountLabels,
+  useCarrierAccountLabels,
+} from '@/features/carriers/accounts/useCarrierAccountLabels';
+import {
   PAGE_SIZE,
   PERIOD_PAGE_SIZE,
   fetchBatches,
@@ -27,10 +31,8 @@ export type PeriodActions = (ctx: {
   reload: () => void;
 }) => React.ReactNode;
 
-// The period list has account IDs but no account names. Use a local ordinal to distinguish
-// overlapping periods without introducing a requests/permissions dependency or showing IDs.
-const periodLabel = (p: SettlementPeriod, accountNumber: number) =>
-  `${formatDate(p.period_start)} – ${formatDate(p.period_end)} · Tài khoản hãng ${accountNumber} · ${PERIOD_STATUS[p.status]}`;
+const periodLabel = (p: SettlementPeriod, account: string) =>
+  `${formatDate(p.period_start)} – ${formatDate(p.period_end)} · ${account} · ${PERIOD_STATUS[p.status]}`;
 
 /** A3 member waybills of one batch, paged, with the whole-batch totals and both flags. */
 function WaybillsPanel(props: {
@@ -193,6 +195,7 @@ export function SettlementBatchesScreen({
   renderPeriodActions?: PeriodActions;
   enableConclusions?: boolean;
 }) {
+  const accountLabel = carrierAccountLabels(useCarrierAccountLabels(token));
   const [periodId, setPeriodId] = useState('');
   const loadPeriods = useCallback((signal: AbortSignal) => fetchPeriods(token, signal), [token]);
   const periods = useBatchRead(loadPeriods, onSession);
@@ -223,7 +226,6 @@ export function SettlementBatchesScreen({
         />
       </SectionCard>
     );
-  const accounts = [...new Set(list.map((p) => p.carrier_account_id))];
   return (
     <div className="space-y-4">
       <FilterBar
@@ -238,7 +240,7 @@ export function SettlementBatchesScreen({
             allLabel: 'Chọn một kỳ',
             options: list.map((p) => ({
               value: p.id,
-              label: periodLabel(p, accounts.indexOf(p.carrier_account_id) + 1),
+              label: periodLabel(p, accountLabel(p.carrier_account_id)),
             })),
           },
         ]}
