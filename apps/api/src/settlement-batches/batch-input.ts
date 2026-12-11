@@ -89,11 +89,26 @@ export function carrierTransferInput(body: unknown) {
   return { reported_on: d };
 }
 
-/** Bank dimension only: the total the bank shows received for the batch (0 = nothing matched). */
+/** Historical route/amount names retained; this command records an unverified observation. */
 export function bankMatchInput(body: unknown) {
-  const b = closed(body, ['received_amount_vnd']);
-  return { received_amount_vnd: vnd(b.received_amount_vnd, 'received_amount_vnd') };
+  const b = closed(body, ['received_amount_vnd', 'reason', 'expected_version']);
+  const received_amount_vnd = vnd(b.received_amount_vnd, 'received_amount_vnd');
+  const expected_version = vnd(b.expected_version, 'expected_version');
+  if (expected_version > 2_147_483_647) invalid('expected_version');
+  const reason = typeof b.reason === 'string' ? b.reason.trim() : '';
+  if (
+    !reason ||
+    Array.from(reason).length > 500 ||
+    Array.from(reason).some((c) => {
+      const n = c.charCodeAt(0);
+      return n < 32 || n === 127;
+    })
+  )
+    invalid('reason');
+  return { received_amount_vnd, reason, expected_version };
 }
+
+export type BankMatchInput = ReturnType<typeof bankMatchInput>;
 
 /**
  * D3: the bank status depends only on the bank amount and the batch control amount, never on the

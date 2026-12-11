@@ -66,6 +66,8 @@ export interface VerificationMessage {
 }
 
 export interface IVerificationDeliveryAdapter {
+  /** Explicitly true for a configured production provider, not a test stub or a liveness check. */
+  readonly available?: boolean;
   sendVerification(
     message: Omit<VerificationMessage, 'sentAt'>,
     verifiedAlternateRecipient?: string
@@ -1629,6 +1631,7 @@ export type SettlementPeriodResponse = components['schemas']['SettlementPeriodRe
 export type SettlementPeriodListResponse = components['schemas']['SettlementPeriodListResponse'];
 export type SettlementBatch = components['schemas']['SettlementBatch'];
 export type SettlementBatchInput = components['schemas']['SettlementBatchInput'];
+export type SettlementBatchBankMatchInput = components['schemas']['SettlementBatchBankMatchInput'];
 export type SettlementBatchResponse = components['schemas']['SettlementBatchResponse'];
 export type SettlementBatchListResponse = components['schemas']['SettlementBatchListResponse'];
 export type SettlementBatchPeriodTotals = components['schemas']['SettlementBatchPeriodTotals'];

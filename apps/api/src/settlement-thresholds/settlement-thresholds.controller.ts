@@ -1,3 +1,4 @@
+import { ThrottleBucket } from '../throttle/throttle.policy';
 import {
   Body,
   type CanActivate,
@@ -101,6 +102,7 @@ export class SettlementThresholdsController {
   }
 
   @Post()
+  @ThrottleBucket('finance-write')
   @RequirePermissions(AUTHOR_PERMISSION)
   async create(@Req() req: ThresholdRequest, @Res() res: Response, @Body() body: unknown) {
     const actor = this.actor(req);
@@ -145,6 +147,7 @@ export class SettlementThresholdsController {
 
   /** D10, D13: no body or `{}`; the approver must differ from the author. */
   @Post(':id/approve')
+  @ThrottleBucket('finance-write')
   @RequirePermissions(APPROVE_PERMISSION)
   async approve(@Req() req: ThresholdRequest, @Res() res: Response, @Param('id') id: string) {
     const actor = this.actor(req);
@@ -161,6 +164,7 @@ export class SettlementThresholdsController {
   }
 
   @Post('opening-carry')
+  @ThrottleBucket('finance-write')
   @RequirePermissions(AUTHOR_PERMISSION)
   async draftOpeningCarry(
     @Req() req: ThresholdRequest,
@@ -189,6 +193,7 @@ export class SettlementThresholdsController {
   }
 
   @Post('opening-carry/:id/approve')
+  @ThrottleBucket('finance-write')
   @RequirePermissions(APPROVE_PERMISSION)
   async approveOpeningCarry(
     @Req() req: ThresholdRequest,

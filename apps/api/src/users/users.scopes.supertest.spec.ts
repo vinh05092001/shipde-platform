@@ -1,5 +1,9 @@
 import 'reflect-metadata';
-import { describeDatabaseTarget, createApiTestModule } from '../../test-support/test-module';
+import {
+  describeDatabaseTarget,
+  createApiTestModule,
+  seedApiTestFixtures,
+} from '../../test-support/test-module';
 import * as assert from 'node:assert';
 import { createHash, randomUUID } from 'node:crypto';
 import request from 'supertest';
@@ -10,7 +14,7 @@ import { APP_CONFIG } from '../config.token';
 import { VERIFICATION_ADAPTER } from '../auth/auth.tokens';
 import { signAccessToken, resolveAccessTokenSecret } from '../auth/token.util';
 import { MockVerificationDeliveryAdapter, createValidTestConfig } from '@shipde/testkit';
-import { seedDatabase, SEED_MERCHANT_ID } from '../../../../infra/docker/seed';
+import { SEED_MERCHANT_ID } from '../../../../infra/docker/seed';
 import { RbacService } from '../rbac/rbac.service';
 import { UsersService } from './users.service';
 import { RoleEnum } from '@prisma/client';
@@ -77,7 +81,7 @@ async function main() {
   } catch {
     // Ignore if table/row not present yet
   }
-  await seedDatabase(prisma);
+  await seedApiTestFixtures(prisma, databaseUrl);
   await app.get(RbacService).ensurePlatformSeed();
 
   // Create additional tenant for cross-tenant testing (AC-RBAC-02-18)

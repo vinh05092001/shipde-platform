@@ -377,7 +377,7 @@ export interface paths {
     };
     /**
      * Operational readiness probe (API-FOUND-HEALTH-READY)
-     * @description Returns 200 when all required infrastructure dependencies (PostgreSQL, Redis, S3) are healthy, or 503 if any dependency is unavailable.
+     * @description Returns 200 when PostgreSQL, Redis, S3 and RBAC are ready. In production a configured verification delivery provider is also required. Returns 503 when a required check fails. Verification delivery readiness checks configuration, not end-to-end message delivery.
      */
     get: operations['getHealthReady'];
     put?: never;
@@ -3906,6 +3906,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** @description Lists unsettled receipts excluding receipts recorded as refunded outside the system. */
     get: operations['listUnmatchedSepayReceipts'];
     put?: never;
     post?: never;
@@ -3924,8 +3925,25 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description FEAT-BIL-03 D20. Under the shop lock, settles an unsettled exact receipt against a PENDING, EXPIRED, REVIEW or MISMATCH intent and renews. A receipt already linked to an intent can only resolve that intent; an unlinked one may match any shop. A settled receipt or a PAID intent answers 409. */
+    /** @description FEAT-BIL-03 D20. Under the shop lock, settles an unsettled exact receipt against a PENDING, EXPIRED, REVIEW or MISMATCH intent and renews. A receipt already linked to an intent can only resolve that intent; an unlinked one may match any shop. A settled or refunded receipt or a PAID intent answers 409. */
     post: operations['matchSepayReceipt'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/admin/billing/transactions/{id}/refund-outside-system': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description FEAT-BIL-03 D20. Fresh platform-admin MFA required. Records a refund already performed outside Ship Dễ, without moving money or granting a term. Applies only to a linked, unsettled receipt under review or an extra receipt on a paid intent. Repeating the same normalized evidence and reason returns success without another audit row; conflicting evidence returns 409. */
+    post: operations['recordSepayExternalRefund'];
     delete?: never;
     options?: never;
     head?: never;
@@ -4194,7 +4212,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description FEAT-BAT-02. Bank dimension only: records the bank total for the batch. 0 is UNMATCHED; otherwise MATCHED_FULL, RECEIVED_SHORT or RECEIVED_OVER against carrier_reported_amount_vnd, whatever the carrier transfer status. The carrier status is not changed. Requires reconciliation:allocate_bank_receipt. */
+    /** @description FEAT-BAT-02. Records a manual observation only, not a verified receipt or allocation. A stale expected_version returns 409 VERSION_CONFLICT even if the amount is unchanged. Requires reconciliation:allocate_bank_receipt. */
     post: operations['recordSettlementBatchBankMatch'];
     delete?: never;
     options?: never;
@@ -4490,7 +4508,7 @@ export interface paths {
     /** @description FEAT-BNK-03 A2. Lists the live allocations of one side of the many-to-many, oldest first, at most 200 with has_more: a bank line (bank_line_id), or a carrier batch (carrier_account_id with batch_ref, the account's latest STAGED carrier statement revision that carries it). Exactly one selector. The line side counts every link of the line in its totals and lists only links to carrier accounts inside the caller's grants; a DEBIT, ERROR or duplicate line is 409 LINE_NOT_ELIGIBLE. The batch side answers an out-of-scope account and an unknown reference with the same 404 and flags over_allocated when a later carrier revision lowered the batch net below what is allocated. Requires reconciliation:allocate_bank_receipt. */
     get: operations['listBankAllocations'];
     put?: never;
-    /** @description FEAT-BNK-03. Confirms the allocation of part of one inbound bank line (a non-duplicate CREDIT line of a STAGED bank statement import) to one carrier settlement batch: the batch reference of the carrier account's latest STAGED carrier statement revision that carries it. A line may be split across batches and a batch paid by several lines; each link keeps its own amount in integer VND. The sum allocated from a line never exceeds its amount and the sum allocated to a batch never exceeds its net transfer (COD minus fees). The same link with the same amount returns the stored allocation with 200; another amount is 409 ALLOCATION_EXISTS. Requires reconciliation:allocate_bank_receipt; carrier accounts outside the caller's grants are not found. FEAT-BAT-03 A2: a new link to a batch reference that has a settlement batch in a CLOSED settlement period, whether promoted from a statement or registered by hand, is 409 PERIOD_CLOSED; a replay of an existing link still returns it. */
+    /** @description FEAT-BNK-03. Confirms the allocation of part of one inbound bank line (a non-duplicate CREDIT line of a STAGED bank statement import) to one carrier settlement batch: the batch reference of the carrier account's latest STAGED carrier statement revision that carries it. A line may be split across batches and a batch paid by several lines; each link keeps its own amount in integer VND. The sum allocated from a line never exceeds its amount and the sum allocated to a batch never exceeds its net transfer (COD minus fees). The same link with the same amount returns the stored allocation with 200; another amount is 409 ALLOCATION_EXISTS. Requires reconciliation:allocate_bank_receipt; carrier accounts outside the caller's grants are not found. Repeating the same accepted Idempotency-Key and body returns the original result snapshot with 200 without creating a link, even if that link is no longer active. A key reused for different input returns 409 IDEMPOTENCY_CONFLICT. Use GET for current allocations. FEAT-BAT-03 A2: a new link to a batch reference that has a settlement batch in a CLOSED settlement period, whether promoted from a statement or registered by hand, is 409 PERIOD_CLOSED; a replay of an existing link still returns it. */
     post: operations['allocateBankLine'];
     delete?: never;
     options?: never;
@@ -6233,6 +6251,11 @@ export interface components {
        */
       status: 'PENDING' | 'CHECKING' | 'PAID' | 'EXPIRED' | 'MISMATCH' | 'REVIEW';
       bank: components['schemas']['RenewalBank'] | null;
+      /**
+       * @description Present only when the request was closed by an external refund. The compatible status is EXPIRED with no bank details.
+       * @constant
+       */
+      refunded?: true;
     };
     RenewalPeriod: {
       plan_name: string;
@@ -6288,6 +6311,16 @@ export interface components {
       transaction_date_fallback: boolean;
       intent_id: string | null;
       settled: boolean;
+      /** @description A linked, unsettled receipt under review or extra receipt on a paid intent. */
+      refund_eligible?: boolean;
+    };
+    SepayExternalRefundRequest: {
+      evidence_reference: string;
+      reason: string;
+    };
+    SepayExternalRefund: {
+      /** @constant */
+      refunded: true;
     };
     RenewalMatchRequest: {
       /** Format: uuid */
@@ -9987,8 +10020,12 @@ export interface components {
       reported_on: string;
     };
     SettlementBatchBankMatchInput: {
-      /** @description Integer VND the bank shows received for the batch; 0 means nothing matched. */
+      /** @description Số nhập tay, chưa đối chiếu (integer VND). */
       received_amount_vnd: number;
+      /** @description Reason for entering or changing the manual observation. */
+      reason: string;
+      /** @description Current bank_observation_version from the batch. */
+      expected_version: number;
     };
     SettlementBatch: {
       /** Format: uuid */
@@ -10007,7 +10044,12 @@ export interface components {
       carrier_reported_on: string | null;
       /** @enum {string} */
       bank_status: 'NO_DATA' | 'UNMATCHED' | 'MATCHED_FULL' | 'RECEIVED_SHORT' | 'RECEIVED_OVER';
+      /** @description Sum of live bank allocations in integer VND; null when there are no links. */
       bank_received_amount_vnd: number | null;
+      /** @description Số nhập tay, chưa đối chiếu; excluded from the official bank total. */
+      bank_observed_amount_vnd: number | null;
+      /** @description Version of the manual observation, starting at zero. */
+      bank_observation_version: number;
       /** Format: date-time */
       created_at: string;
       /** Format: date-time */
@@ -10028,7 +10070,7 @@ export interface components {
       };
       totals: components['schemas']['SettlementBatchPeriodTotals'];
     };
-    /** @description FEAT-BAT-01 A2. Control totals over every batch of the period, whatever the page. A missing waybill count or bank observation is counted separately, never added as 0. */
+    /** @description FEAT-BAT-01 A2. Control totals over every batch of the period, whatever the page. A missing waybill count or absence of bank allocations is counted separately. */
     SettlementBatchPeriodTotals: {
       batch_count: number;
       /** @description Sum of the batches' carrier-reported amounts, integer VND. */
@@ -10036,7 +10078,7 @@ export interface components {
       /** @description Sum of the stated waybill counts. */
       carrier_reported_waybill_count: number;
       batches_without_waybill_count: number;
-      /** @description Sum of the bank totals recorded for the batches, integer VND. */
+      /** @description Sum of the batches' live bank allocations, integer VND. */
       bank_received_amount_vnd: number;
       /** @description Batches whose bank status is NO_DATA. */
       batches_without_bank_data: number;
@@ -10464,7 +10506,7 @@ export interface components {
       batch_ref: string;
       /**
        * Format: uuid
-       * @description The latest STAGED carrier statement revision that carries the batch.
+       * @description The close-time STAGED revision for a closed period; otherwise the latest STAGED revision that carries the batch.
        */
       carrier_statement_import_id: string;
       /** @description COD minus fees of that revision; may be zero or less. */
@@ -10480,6 +10522,11 @@ export interface components {
       has_more: boolean;
       line: components['schemas']['BankAllocationLineTotals'] | null;
       batch: components['schemas']['BankAllocationBatchTotals'] | null;
+      /**
+       * Format: uuid
+       * @description A newer staged revision awaiting reopen; excluded from all totals. Both sides are null when no revision existed at close.
+       */
+      pending_statement_import_id?: string;
     };
     BankAllocationListResponse: {
       data: components['schemas']['BankAllocationList'];
@@ -11622,13 +11669,18 @@ export interface components {
       batch_ref: string;
       /**
        * Format: uuid
-       * @description The latest STAGED carrier statement revision that carries the batch.
+       * @description The close-time STAGED revision for a closed period; otherwise the latest STAGED revision that carries the batch.
        */
       carrier_statement_import_id: string;
       /** @description COD minus fees of the batch's non-error lines, integer VND; may be negative. */
       net_vnd: number;
       /** @description Sum of the live confirmed bank allocations to the batch, integer VND. */
       allocated_vnd: number;
+      /**
+       * Format: uuid
+       * @description A newer staged revision awaiting reopen; excluded from all totals.
+       */
+      pending_statement_import_id?: string;
     };
     CodLedgerBankLeg: {
       /** Format: uuid */
@@ -14638,6 +14690,11 @@ export interface components {
         redis: 'up' | 'down';
         /** @enum {string} */
         storage: 'up' | 'down';
+        /**
+         * @description Verification provider configuration; a blocking check only for the production API.
+         * @enum {string}
+         */
+        verification_delivery?: 'up' | 'down';
       } & {
         [key: string]: 'up' | 'down';
       };
@@ -23548,6 +23605,42 @@ export interface operations {
       503: components['responses']['Error'];
     };
   };
+  recordSepayExternalRefund: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SepayExternalRefundRequest'];
+      };
+    };
+    responses: {
+      /** @description recordSepayExternalRefund */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            data: components['schemas']['SepayExternalRefund'];
+            meta: components['schemas']['Meta'];
+          };
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['Error'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   getUsageStatement: {
     parameters: {
       query: {
@@ -24119,7 +24212,7 @@ export interface operations {
       };
     };
     responses: {
-      /** @description Bank match recorded */
+      /** @description Manual observation recorded */
       200: {
         headers: {
           [name: string]: unknown;
@@ -24731,7 +24824,10 @@ export interface operations {
   allocateBankLine: {
     parameters: {
       query?: never;
-      header?: never;
+      header: {
+        /** @description One key per allocation action; reuse it when retrying the same request. */
+        'Idempotency-Key': string;
+      };
       path?: never;
       cookie?: never;
     };
@@ -24741,7 +24837,7 @@ export interface operations {
       };
     };
     responses: {
-      /** @description The same link with the same amount already exists */
+      /** @description Recorded result for a previous command, or an equivalent live link */
       200: {
         headers: {
           [name: string]: unknown;
@@ -24763,7 +24859,7 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       404: components['responses']['Error'];
-      /** @description IMPORT_NOT_STAGED, LINE_NOT_ELIGIBLE, ALLOCATION_EXISTS, PERIOD_CLOSED (the batch reference has a promoted or manually registered settlement batch in a CLOSED period), LINE_OVER_ALLOCATED, BATCH_OVER_ALLOCATED, or CONFLICT (retryable) when a concurrent write won. */
+      /** @description IMPORT_NOT_STAGED, LINE_NOT_ELIGIBLE, ALLOCATION_EXISTS, PERIOD_CLOSED (the batch reference has a promoted or manually registered settlement batch in a CLOSED period), LINE_OVER_ALLOCATED, BATCH_OVER_ALLOCATED, IDEMPOTENCY_CONFLICT, or CONFLICT (retryable) when a concurrent write won. */
       409: {
         headers: {
           [name: string]: unknown;

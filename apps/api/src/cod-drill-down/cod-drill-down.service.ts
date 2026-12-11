@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import type { CodDrillDown } from '@shipde/contracts';
 import { CanonicalApiException } from '../auth/auth.service';
+import { promotedCodReports, promotedExactCodSource } from '../cod-ledger/cod-carrier-source';
 import { COD_LEDGER_PERMISSION } from '../cod-ledger/cod-ledger.service';
 import { ledgerEntry } from '../cod-ledger/cod-ledger-view';
 import { readActor, shipmentScope } from '../cod-ledger/cod-scope';
@@ -13,6 +14,7 @@ import {
   drillRule,
   SOURCE_ROW_LIMIT,
   sourceRow,
+  type SourceRecord,
 } from './cod-drill-down-view';
 
 const UUID = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
@@ -70,6 +72,53 @@ export class CodDrillDownService {
       },
     });
     if (!shipment) throw notFound();
+    const current = await promotedCodReports(tx, merchant_id, [id]);
+    if (current.length) {
+      const rows = await tx.$queryRaw<
+        (Omit<SourceRecord, 'statement' | 'match_status' | 'cod_paid_at' | 'fee_type'> &
+          SourceRecord['statement'])[]
+      >`
+        SELECT r.id, i.id AS statement_id, r.row_number AS line_number,
+               l.waybill AS tracking_code, r.source_order_id AS order_code,
+               l.cod_vnd AS cod_collected, i.carrier_account_id,
+               p.period_start, p.period_end, i.file_sha256 AS checksum, i.status, i.created_at
+        ${promotedExactCodSource(merchant_id, [id])}
+        ORDER BY i.created_at, i.id, r.row_number
+        LIMIT ${SOURCE_ROW_LIMIT + 1}`;
+      const counted = current.reduce((sum, report) => sum + report.row_count, 0);
+      return {
+        summary: ledgerEntry(shipment, current),
+        rule: drillRule([{ match_status: COUNTED_MATCH_STATUS, rows: counted }]),
+        source_rows: rows
+          .slice(0, SOURCE_ROW_LIMIT)
+          .map(
+            ({
+              carrier_account_id,
+              period_start,
+              period_end,
+              checksum,
+              status,
+              created_at,
+              ...row
+            }) =>
+              sourceRow({
+                ...row,
+                match_status: COUNTED_MATCH_STATUS,
+                fee_type: 'COD',
+                cod_paid_at: null,
+                statement: {
+                  carrier_account_id,
+                  period_start,
+                  period_end,
+                  checksum,
+                  status,
+                  created_at,
+                },
+              })
+          ),
+        source_rows_truncated: rows.length > SOURCE_ROW_LIMIT,
+      };
+    }
     // D3: rows linked to this shipment on this shop's statements only.
     const linked: Prisma.StatementRowWhereInput = {
       matched_shipment_id: id,

@@ -112,9 +112,13 @@ export class BillingService {
     if (!CONCLUSIVE.includes(statement.status))
       throw new CanonicalApiException(409, 'CONFLICT', 'Bảng kê chưa đối soát xong, chưa tính phí');
 
+    const statementRowsWhere: Prisma.StatementRowWhereInput = {
+      statement_id: id,
+      statement: { merchant_id },
+    };
     const rows = await tx.statementRow.findMany({
       where: {
-        statement_id: id,
+        ...statementRowsWhere,
         match_status: 'MATCHED_EXACT',
         matched_shipment_id: { not: null },
       },
@@ -133,6 +137,11 @@ export class BillingService {
     const carrier_account_id = statement.carrier_account_id;
     // D4: the unique (shop, account, waybill) key is the idempotency record; a waybill already billed
     // from any statement (rerun, revision, carry-forward) is skipped, never billed again.
+    // PostgreSQL now() is fixed at BEGIN. Stamp the whole write after acquiring the actor and
+    // statement locks so a command that waited across a billing cutoff uses the new period/price.
+    const [{ recorded_at }] = await tx.$queryRaw<[{ recorded_at: Date }]>`
+      SELECT clock_timestamp() AS recorded_at
+    `;
     const { count: recorded } = await tx.billableEvent.createMany({
       data: candidates.map((c) => ({
         ...c,
@@ -140,6 +149,7 @@ export class BillingService {
         carrier_account_id,
         statement_id: id,
         recorded_by: sessionActor.userId,
+        recorded_at,
       })),
       skipDuplicates: true,
     });
@@ -147,7 +157,7 @@ export class BillingService {
       where: { merchant_id, carrier_account_id, waybill: { in: candidates.map((c) => c.waybill) } },
       select: { waybill: true, statement_id: true },
     });
-    const total = await tx.statementRow.count({ where: { statement_id: id } });
+    const total = await tx.statementRow.count({ where: statementRowsWhere });
     const summary = billingSummary(
       id,
       candidates,

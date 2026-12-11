@@ -5,7 +5,11 @@ import { after, before, test } from 'node:test';
 import { Test } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { RoleEnum } from '@prisma/client';
-import type { CodLedgerBankLeg, CodLedgerListResponse } from '@shipde/contracts';
+import type {
+  BankAllocationList,
+  CodLedgerBankLeg,
+  CodLedgerListResponse,
+} from '@shipde/contracts';
 import request from 'supertest';
 import { resolveAccessTokenSecret, signAccessToken } from '../auth/token.util';
 import type { PrismaService } from '../prisma/prisma.service';
@@ -453,4 +457,88 @@ test('AC-COD-01-13 the summary covers every line of the period, not just the pag
     bank_received_count: 2,
     bank_received_cod_vnd: 180_000,
   });
+});
+
+test('FEAT-BAT-03 close pins bank reads even when a later staged version replaces the waybill', async () => {
+  const carrierAccount = accounts.a;
+  const original = await db.bankAllocation.findFirstOrThrow({
+    where: { merchant_id: shop, carrier_account_id: carrierAccount, batch_ref: 'B-FULL' },
+  });
+  const period = await db.auditPeriod.create({
+    data: {
+      merchant_id: shop,
+      carrier_account_id: carrierAccount,
+      period_start: new Date('2026-11-01'),
+      period_end: new Date('2026-11-30'),
+      created_by: randomUUID(),
+    },
+  });
+  // Manually attached references also need pins, not just batches with source_import_id.
+  await db.settlementBatch.createMany({
+    data: ['B-FULL', 'B-LATE'].map((external_batch_ref) => ({
+      merchant_id: shop,
+      period_id: period.id,
+      carrier_account_id: carrierAccount,
+      external_batch_ref,
+      carrier_reported_amount_vnd: 90_000n,
+      created_by: randomUUID(),
+    })),
+  });
+  const transition = (action: 'close' | 'reopen', key = randomUUID()) =>
+    request(app.getHttpServer())
+      .post(`/api/v1/audit-periods/${period.id}/${action}`)
+      .set('Authorization', `Bearer ${owner}`)
+      .set('Idempotency-Key', key)
+      .send(action === 'close' ? {} : { reason_code: 'LATE_CARRIER_DATA', note: 'Bảng kê mới' });
+  const list = async (batchRef = 'B-FULL') => {
+    const res = await request(app.getHttpServer())
+      .get('/api/v1/bank-allocations')
+      .set('Authorization', `Bearer ${owner}`)
+      .query({ carrier_account_id: carrierAccount, batch_ref: batchRef });
+    assert.equal(res.status, 200);
+    return res.body.data as BankAllocationList;
+  };
+
+  const key = randomUUID();
+  assert.equal((await transition('close', key)).status, 200);
+  const replacement = await batchImport(shop, carrierAccount, 3, [
+    [ids['none:waybill'], 'B-FULL', 45_000n, 5_000n],
+    [ids['replaced:waybill'], 'B-LATE', 30_000n, 0n],
+  ]);
+  assert.equal((await transition('close', key)).status, 200, 'a replay must not repin');
+
+  const frozen = legs(await ledger(owner));
+  assert.equal(frozen.get(ids.full)?.bank_received_cod_vnd, 100_000);
+  assert.deepEqual(frozen.get(ids.full)?.bank_batch, {
+    batch_ref: 'B-FULL',
+    carrier_statement_import_id: original.carrier_statement_import_id,
+    net_vnd: 90_000,
+    allocated_vnd: 90_000,
+    pending_statement_import_id: replacement,
+  });
+  assert.equal(frozen.get(ids.none)?.bank_status, 'NOT_IN_BATCH');
+  assert.equal(frozen.get(ids.replaced)?.bank_status, 'NOT_IN_BATCH');
+  const closedList = await list();
+  assert.equal(closedList.batch?.carrier_statement_import_id, original.carrier_statement_import_id);
+  assert.equal(closedList.batch?.remaining_vnd, 0);
+  assert.equal(closedList.batch?.over_allocated, false);
+  assert.equal(closedList.pending_statement_import_id, replacement);
+  assert.deepEqual(await list('B-LATE'), {
+    batch: null,
+    line: null,
+    items: [],
+    has_more: false,
+    pending_statement_import_id: replacement,
+  });
+
+  assert.equal((await transition('reopen')).status, 200);
+  const reopened = legs(await ledger(owner));
+  assert.equal(reopened.get(ids.full)?.bank_status, 'NOT_IN_BATCH');
+  assert.equal(reopened.get(ids.none)?.bank_batch?.carrier_statement_import_id, replacement);
+  assert.equal(reopened.get(ids.none)?.bank_batch?.pending_statement_import_id, undefined);
+  assert.equal(reopened.get(ids.replaced)?.bank_batch?.net_vnd, 30_000);
+  assert.equal((await list()).batch?.remaining_vnd, -50_000);
+  assert.equal((await list()).pending_statement_import_id, undefined);
+  assert.equal((await transition('close')).status, 200);
+  assert.equal((await list()).batch?.carrier_statement_import_id, replacement);
 });

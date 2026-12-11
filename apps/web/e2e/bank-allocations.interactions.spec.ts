@@ -55,6 +55,7 @@ test('creates allocation, queries line links, reverses link with reason, and pas
     (url, route) => {
       const method = route.request().method();
       if (method === 'POST' && url.pathname === '/api/v1/bank-allocations') {
+        expect(route.request().headers()['idempotency-key']).toMatch(/^[0-9a-f-]{36}$/);
         expect(route.request().postDataJSON()).toEqual({
           bank_line_id: LINE_ID,
           carrier_account_id: ACCOUNT_ID,
@@ -336,4 +337,38 @@ test('lookup failure can be retried and keeps the support reference behind a dis
   );
   await expect(forbidden.getByText('corr-403')).toBeHidden();
   await expect(page.getByText(SECRET)).toHaveCount(0);
+});
+
+test('an uncertain allocation keeps its key on retry; changing the command uses a fresh key', async ({
+  page,
+}) => {
+  allow(page, 503);
+  const keys: string[] = [];
+  const references: string[] = [];
+  await serve(
+    page,
+    (_url, route) => {
+      keys.push(route.request().headers()['idempotency-key']);
+      references.push(route.request().headers()['x-correlation-id']);
+      return failure(503, 'UNAVAILABLE');
+    },
+    { match: API_MATCH }
+  );
+  await page.getByLabel('Mã dòng sao kê ngân hàng').fill(LINE_ID);
+  await page.getByLabel('Mã tài khoản hãng vận chuyển').fill(ACCOUNT_ID);
+  await page.getByLabel('Mã đợt đối soát', { exact: true }).fill('BATCH-2026-12');
+  const amount = page.getByLabel('Số tiền phân bổ (đồng)');
+  await amount.fill('600000');
+  const submit = page.getByRole('button', { name: 'Xác nhận phân bổ' });
+  for (const [index, value] of ['600000', '600000', '700000'].entries()) {
+    await amount.fill(value);
+    await submit.click();
+    await expect.poll(() => keys.length).toBe(index + 1);
+    await expect(page.getByText(/tạm thời không phản hồi/)).toBeVisible();
+  }
+  expect(keys[0]).toMatch(/^[0-9a-f-]{36}$/);
+  expect(keys[1]).toBe(keys[0]);
+  expect(keys[2]).toMatch(/^[0-9a-f-]{36}$/);
+  expect(keys[2]).not.toBe(keys[0]);
+  expect(new Set(references).size).toBe(3);
 });

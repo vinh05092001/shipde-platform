@@ -1,3 +1,4 @@
+import { ThrottleBucket } from '../throttle/throttle.policy';
 import {
   Controller,
   Get,
@@ -63,6 +64,7 @@ export class FindingCasesController {
 
   /** 201 when this request opened the case, 200 when the finding already had one (D2). */
   @Post(':id/case')
+  @ThrottleBucket('finance-write')
   @RequirePermissions(CASE_PERMISSION)
   async open(@Req() req: ShopRequest, @Res() res: Response, @Param('id') id: string) {
     const actor = shopActor(req);
@@ -81,6 +83,7 @@ export class FindingCasesController {
 
   /** FEAT-CAS-03: the body (read by the transition body parser) is validated after the guards. */
   @Post(':id/case/transitions')
+  @ThrottleBucket('finance-write')
   @RequirePermissions(CASE_PERMISSION, TRANSITION_PERMISSION)
   async transition(@Req() req: ShopRequest, @Res() res: Response, @Param('id') id: string) {
     const actor = shopActor(req);
@@ -94,6 +97,7 @@ export class FindingCasesController {
    * a refused body (400/413) is raised only once the session, permission and shop checks passed.
    */
   @Patch(':id/case/money')
+  @ThrottleBucket('finance-write')
   @RequirePermissions(CASE_PERMISSION, MONEY_PERMISSION)
   async money(@Req() req: ShopRequest, @Res() res: Response, @Param('id') id: string) {
     const actor = shopActor(req);

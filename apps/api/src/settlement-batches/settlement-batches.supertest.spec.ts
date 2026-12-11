@@ -96,8 +96,12 @@ const register = (token: string | null, p: string, ref: string, amount = 1_000_0
   post(token, base(p), { external_batch_ref: ref, carrier_reported_amount_vnd: amount });
 const transfer = (token: string, p: string, id: string, reported_on = '2026-11-07') =>
   post(token, `${base(p)}/${id}/carrier-transfer`, { reported_on });
-const bank = (token: string, p: string, id: string, received: number) =>
-  post(token, `${base(p)}/${id}/bank-match`, { received_amount_vnd: received });
+const bank = (token: string, p: string, id: string, received: number, expected_version = 0) =>
+  post(token, `${base(p)}/${id}/bank-match`, {
+    received_amount_vnd: received,
+    expected_version,
+    reason: 'Kiểm tra chứng từ',
+  });
 const count = (merchant: string) => db.settlementBatch.count({ where: { merchant_id: merchant } });
 const status = (b: SettlementBatch) => [b.carrier_transfer_status, b.bank_status];
 
@@ -160,34 +164,33 @@ after(async () => {
   }
 });
 
-test('AC-BAT-02-01 carrier transfer and bank match change independently, in either order', async () => {
+test('AC-BAT-02-01 manual observations never determine the official amount or status', async () => {
   const created = await register(accountant, period, 'GHN-B1');
   assert.equal(created.status, 201);
   assert.equal(created.headers.etag, undefined);
   const b1 = created.body.data as SettlementBatch;
   assert.deepEqual(status(b1), ['NOT_REPORTED', 'NO_DATA']);
-  // Bank first: the money arrived before the carrier reported the transfer.
+  // A manual observation may precede or follow the carrier report.
   const banked = await bank(accountant, period, b1.id, 1_000_000);
   assert.equal(banked.status, 200);
-  assert.deepEqual(status(banked.body.data), ['NOT_REPORTED', 'MATCHED_FULL']);
+  assert.deepEqual(status(banked.body.data), ['NOT_REPORTED', 'NO_DATA']);
   const reported = await transfer(accountant, period, b1.id);
-  assert.deepEqual(status(reported.body.data), ['REPORTED', 'MATCHED_FULL']);
+  assert.deepEqual(status(reported.body.data), ['REPORTED', 'NO_DATA']);
   assert.equal(reported.body.data.carrier_reported_on, '2026-11-07');
-  assert.equal(reported.body.data.bank_received_amount_vnd, 1_000_000);
-  // Carrier first: reported, while the bank has nothing, then short, over and none.
+  assert.equal(reported.body.data.bank_received_amount_vnd, null);
+  assert.equal(reported.body.data.bank_observed_amount_vnd, 1_000_000);
+  // Carrier first: recording any manual amount leaves bank data absent.
   const b2 = (await register(owner, period, 'GHN-B2', 500_000)).body.data as SettlementBatch;
   assert.deepEqual(status((await transfer(owner, period, b2.id)).body.data), [
     'REPORTED',
     'NO_DATA',
   ]);
-  const expected: [number, string][] = [
-    [400_000, 'RECEIVED_SHORT'],
-    [600_000, 'RECEIVED_OVER'],
-    [0, 'UNMATCHED'],
-  ];
-  for (const [received, bankStatus] of expected) {
-    const res = await bank(owner, period, b2.id, received);
-    assert.deepEqual(status(res.body.data), ['REPORTED', bankStatus]);
+  for (const [version, received] of [400_000, 600_000, 0].entries()) {
+    const res = await bank(owner, period, b2.id, received, version);
+    assert.equal(res.status, 200);
+    assert.deepEqual(status(res.body.data), ['REPORTED', 'NO_DATA']);
+    assert.equal(res.body.data.bank_observed_amount_vnd, received);
+    assert.equal(res.body.data.bank_observation_version, version + 1);
   }
   const list = await get(accountant, base(period));
   assert.equal(list.status, 200);
@@ -195,8 +198,8 @@ test('AC-BAT-02-01 carrier transfer and bank match change independently, in eith
   assert.deepEqual(
     body.data.map((b) => [b.external_batch_ref, ...status(b)]),
     [
-      ['GHN-B2', 'REPORTED', 'UNMATCHED'],
-      ['GHN-B1', 'REPORTED', 'MATCHED_FULL'],
+      ['GHN-B2', 'REPORTED', 'NO_DATA'],
+      ['GHN-B1', 'REPORTED', 'NO_DATA'],
     ]
   );
   assert.equal((await get(owner, `${base(period)}?page=2&page_size=1`)).body.data.length, 1);
@@ -224,6 +227,12 @@ test('AC-BAT-02-02 a batch reference is unique per carrier account; audit rows a
   );
   assert.doesNotMatch(JSON.stringify(audit), /GHN-B1/);
   assert.match(audit[0].reason ?? '', /^correlation_id:[0-9a-f-]{36}$/);
+  assert.deepEqual(audit[1].old_value, { bank_observed_amount_vnd: null });
+  assert.equal(
+    (audit[1].new_value as { bank_observed_amount_vnd: number }).bank_observed_amount_vnd,
+    1_000_000
+  );
+  assert.equal(audit[1].reason, 'Kiểm tra chứng từ');
 });
 
 test('AC-BAT-02-03 repeating a transfer report is a no-op; another day is 409', async () => {
@@ -309,4 +318,56 @@ test('AC-BAT-02-07 writes outside the actor carrier-account or warehouse grants 
   // An accountant granted exactly the period's account still writes.
   const granted = (await session(shop, 'ACCOUNTANT', [carrier_account_id])).token;
   assert.equal((await register(granted, period, 'GHN-B7')).status, 201);
+});
+
+test('a manual edit requires reason and version; two writers with one version cannot overwrite', async () => {
+  const [batch] = (await get(owner, base(period))).body.data as SettlementBatch[];
+  const path = `${base(period)}/${batch.id}/bank-match`;
+  const v = batch.bank_observation_version;
+  denied(
+    await post(owner, path, { received_amount_vnd: 55, expected_version: v, reason: '  ' }),
+    400,
+    'VALIDATION_ERROR'
+  );
+  denied(
+    await post(owner, path, { received_amount_vnd: 55, reason: 'Amend' }),
+    400,
+    'VALIDATION_ERROR'
+  );
+  const events = () =>
+    db.auditLog.findMany({
+      where: { entity_id: batch.id, action: 'settlement_batch.bank_match_recorded' },
+      orderBy: { created_at: 'desc' },
+    });
+  const before = (await events()).length;
+  const writes = await Promise.all([
+    bank(owner, period, batch.id, 120_000, v),
+    bank(accountant, period, batch.id, 140_000, v),
+  ]);
+  assert.deepEqual(writes.map((write) => write.status).sort(), [200, 409]);
+  const winner = writes.find((w) => w.status === 200)!.body.data as SettlementBatch;
+  const loser = writes.find((w) => w.status === 409)!;
+  assert.equal(loser.body.error.code, 'VERSION_CONFLICT');
+  assert.equal(winner.bank_observation_version, v + 1);
+  assert.equal(winner.bank_received_amount_vnd, null);
+  const actual = await events();
+  assert.equal(actual.length, before + 1);
+  assert.deepEqual(actual[0].old_value, {
+    bank_observed_amount_vnd: batch.bank_observed_amount_vnd,
+  });
+  assert.equal(
+    (actual[0].new_value as { bank_observed_amount_vnd: number }).bank_observed_amount_vnd,
+    winner.bank_observed_amount_vnd
+  );
+  assert.equal(actual[0].reason, 'Kiểm tra chứng từ');
+  denied(
+    await bank(owner, period, batch.id, winner.bank_observed_amount_vnd!, v),
+    409,
+    'VERSION_CONFLICT'
+  );
+  assert.equal(
+    (await bank(owner, period, batch.id, winner.bank_observed_amount_vnd!, v + 1)).status,
+    200
+  );
+  assert.equal((await events()).length, before + 1);
 });

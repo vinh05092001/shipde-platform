@@ -250,3 +250,7 @@ A2 does not back-fill tiers skipped while the timer was down, and a claim accept
 
 - The claims queue adds a sixth sidebar section for a shop owner who can track exceptions, so the shell switches to the compact sidebar. In that layout only the active section lists its entries.
 - `e2e/shop-capabilities-console.interactions.spec.ts` now opens each section's own page before it checks that section's capability-gated entries.
+
+### Mockup A — claims queue
+- Map the queue to four summary tiles, shared filters and a table with stacked mobile rows; the detail view remains read-only.
+- Keep requested and carrier-accepted money separate, put technical references behind a disclosure, and preserve read-only access. The optional owner picker reuses the shop-scoped D27 roster; it lists active staff with the tracking grant, not every historical assignee. Type and assignee apply to both reads; sorting affects only the list.

@@ -52,7 +52,7 @@ const bank: BatchCommand = {
   kind: 'bank',
   periodId: PERIOD_ID,
   batchId: BATCH_ID,
-  body: { received_amount_vnd: 1_500_000 },
+  body: { received_amount_vnd: 1_500_000, reason: 'Kiểm tra', expected_version: 1 },
 };
 const registered = batch({
   id: '77777777-7777-4777-8777-777777777777',
@@ -96,9 +96,13 @@ test('AC-BAT-02-08: register is checked in the browser, then sent as the strict 
 test('AC-BAT-02-09: each dimension sends only its own field to its own route', async () => {
   assert.deepEqual(parseTransfer('2026-11-21'), { ok: true, body: transfer.body });
   assert.equal(parseTransfer('2026-02-30').ok, false);
-  assert.deepEqual(parseBank('1 500 000'), { ok: true, body: bank.body });
-  assert.deepEqual(parseBank('0'), { ok: true, body: { received_amount_vnd: 0 } });
-  assert.equal(parseBank('1.5').ok, false);
+  assert.deepEqual(parseBank('1 500 000', ' Kiểm tra ', 1), { ok: true, body: bank.body });
+  assert.deepEqual(parseBank('0', 'Kiểm tra', 1), {
+    ok: true,
+    body: { ...bank.body, received_amount_vnd: 0 },
+  });
+  assert.equal(parseBank('1.5', 'Kiểm tra', 1).ok, false);
+  assert.deepEqual(parseBank('1', '  ', 1), { ok: false, field: 'reason' });
 
   const reported = batch({ carrier_reported_on: '2026-11-21' });
   let seen = answer({ status: 200, body: ok(reported) });
@@ -106,11 +110,11 @@ test('AC-BAT-02-09: each dimension sends only its own field to its own route', a
   assert.ok(seen[0].url.endsWith(`/settlement-batches/${BATCH_ID}/carrier-transfer`));
   assert.equal(seen[0].body, '{"reported_on":"2026-11-21"}');
 
-  const full = batch({ bank_status: 'MATCHED_FULL', bank_received_amount_vnd: 1_500_000 });
+  const full = batch({ bank_observed_amount_vnd: 1_500_000, bank_observation_version: 2 });
   seen = answer({ status: 200, body: ok(full) });
   assert.equal((await sendBatchCommand('tok', bank)).status, 'done');
   assert.ok(seen[0].url.endsWith(`/settlement-batches/${BATCH_ID}/bank-match`));
-  assert.equal(seen[0].body, '{"received_amount_vnd":1500000}');
+  assert.equal(seen[0].body, JSON.stringify(bank.body));
   // An answer that does not carry the value just sent is not taken as done.
   answer({ status: 200, body: ok(batch()) });
   assert.equal((await sendBatchCommand('tok', bank)).status, 'unknown');

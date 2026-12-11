@@ -11,6 +11,7 @@ export interface ApiMetrics {
   httpRequests: Counter;
   httpDuration: Histogram;
   collectorErrors: Counter;
+  throttleFallback: Counter;
 }
 
 /** Outbox statuses reported as backlog: work not yet delivered or parked for an operator. */
@@ -42,6 +43,12 @@ export function createApiMetrics(db?: MetricsDb, collectorTimeoutMs = 2000): Api
     new Counter(
       'shipde_metrics_collector_errors_total',
       'Scrape-time collectors that failed or timed out.'
+    )
+  );
+  const throttleFallback = registry.register(
+    new Counter(
+      'shipde_throttle_fallback_requests_total',
+      'Requests evaluated by the instance-local throttle while Redis is unavailable.'
     )
   );
   const onError = (gauge: string) => collectorErrors.inc({ gauge });
@@ -87,7 +94,14 @@ export function createApiMetrics(db?: MetricsDb, collectorTimeoutMs = 2000): Api
     }
   );
 
-  const metrics = { registry, httpRequests, httpDuration, collectorErrors, webhooksInFlight: 0 };
+  const metrics = {
+    registry,
+    httpRequests,
+    httpDuration,
+    collectorErrors,
+    throttleFallback,
+    webhooksInFlight: 0,
+  };
   registry.register(
     new Gauge(
       'shipde_carrier_webhook_backlog',

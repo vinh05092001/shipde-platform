@@ -146,3 +146,8 @@ The repair re-points `SMOKE-DASH-01`, `SMOKE-SHP-01`, `SMOKE-ORD-01`, `SMOKE-LED
 - `WaybillTrackingPanel`
 
 It also refreshes the `SMOKE-EXC-01` anchors (summary cards and status tabs) and drops the `Mã tài khoản hãng (UUID)` anchor from `SMOKE-UPL-01`, because the no-raw-id rule removed that text. `SMOKE-REC-01`, `SMOKE-RET-01` and `SMOKE-RBAC-01` are unchanged. `bun run test:visual` passes 10/10.
+
+### 2026-12-10 · Chặn fixture khi go-live (AC-FOUND-04-06)
+
+- `bun run db:seed:reference` chỉ nạp danh mục chuẩn, không ghi shop, tài khoản, token hay MFA mẫu. `bun run db:seed` giữ dữ liệu demo cho dev/test nhưng từ chối trước khi mở Prisma nếu thiếu `SHIPDE_ALLOW_DEMO_SEED=1` hoặc DSN không trỏ trực tiếp tới PostgreSQL loopback với tên `shipde_dev`/`shipde_test`. Không dùng tunnel/forward tới dữ liệu thật cho lệnh này.
+- Trước phát hành, dùng role có quyền đọc tất cả năm nhóm bản ghi và chạy `bun run db:preflight:fixtures` với `DATABASE_URL` được cấp riêng. Lệnh chỉ đọc, in ID để điều tra (không in thông tin đăng nhập/token); mã thoát `0` = sạch, `1` = có fixture, `2` = chưa kiểm tra được. Coi `1` và `2` đều chặn phát hành; lệnh không tự xoá gì.

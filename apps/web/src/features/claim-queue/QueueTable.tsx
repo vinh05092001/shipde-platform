@@ -1,5 +1,5 @@
 import type { ClaimQueueItem } from '@shipde/contracts';
-import { Eye } from 'lucide-react';
+import { ChevronRight, Paperclip } from 'lucide-react';
 import Link from 'next/link';
 import { useContext, useState } from 'react';
 import { ShellPermissions } from '@/components/shell/AppShell';
@@ -10,101 +10,155 @@ import { formatVnd } from '../claim-tracking/tracking-view';
 import { formatVietnamTime } from '../exceptions/timestamp';
 import { statuses } from './queue';
 
-function ClaimType({ value }: { value: string }) {
-  if (Object.hasOwn(CATEGORY_LABEL, value))
-    return CATEGORY_LABEL[value as keyof typeof CATEGORY_LABEL];
-  return <span className="font-mono text-xs text-(--text-muted)">{value}</span>;
+function claimType(value: string) {
+  return Object.hasOwn(CATEGORY_LABEL, value)
+    ? CATEGORY_LABEL[value as keyof typeof CATEGORY_LABEL]
+    : 'Chưa phân loại';
 }
 
+const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+const publicCode = (value: string | null) => (value && !UUID.test(value) ? value : null);
 const cell = 'min-w-0 @max-4xl:border-0! @4xl:table-cell @4xl:px-2 @4xl:py-3';
-const moneyCell = cell + ' text-right tabular-nums whitespace-nowrap';
+const moneyCell = cell + ' text-right tabular-nums';
 const mobileLabel = 'block text-xs text-(--text-secondary) @4xl:hidden';
+const quiet = 'text-xs text-(--text-secondary)';
+
+const columns = [
+  { label: 'Vận đơn / Hãng', width: '@4xl:w-1/6' },
+  { label: 'Loại', width: '@4xl:w-1/9' },
+  { label: 'Trạng thái', width: '@4xl:w-1/7' },
+  { label: 'Hạn khiếu nại', width: '@4xl:w-1/8' },
+  { label: 'Yêu cầu', right: true, width: '@4xl:w-1/9' },
+  { label: 'Hãng chấp nhận', right: true, width: '@4xl:w-1/9' },
+  { label: 'Phụ trách', width: '@4xl:w-1/8' },
+  { label: 'Bằng chứng', width: '@4xl:w-1/12' },
+  { label: 'Xem', screenReaderOnly: true, width: '@4xl:w-12' },
+];
+
+function VisibleText({ value, className = '' }: { value: string; className?: string }) {
+  return (
+    <span className={`block truncate ${className}`} title={value}>
+      {value}
+    </span>
+  );
+}
+
+function urgency(row: ClaimQueueItem, now: number) {
+  if (row.status !== 'DRAFT' && row.status !== 'SUBMITTED' && row.status !== 'IN_REVIEW')
+    return null;
+  const remaining = Date.parse(row.deadline_at.toUpperCase().replace(/(\.\d{1,3})\d*/, '$1')) - now;
+  if (remaining < 0) return { label: 'Quá hạn', tone: 'risk' } as const;
+  if (remaining <= 86_400_000) return { label: 'Sắp đến hạn', tone: 'warn' } as const;
+  return null;
+}
 
 export function QueueTable({ items }: { items: ClaimQueueItem[] }) {
   const [selected, select] = useState<ClaimQueueItem | null>(null);
+  const [now] = useState(() => Date.now());
   const permissions = useContext(ShellPermissions);
   return (
     <div className="@container">
-      <table aria-label="Hồ sơ khiếu nại" className="block w-full text-left text-sm @4xl:table">
+      <table
+        aria-label="Hồ sơ khiếu nại"
+        className="block w-full text-left text-sm @4xl:table @4xl:table-fixed"
+      >
+        <caption className="sr-only">Các hồ sơ theo thứ tự đã chọn</caption>
         <thead className="sr-only bg-(--bg-subtle) text-xs text-(--text-secondary) @4xl:not-sr-only @4xl:table-header-group">
           <tr>
-            {[
-              'Vận đơn / mã hãng',
-              'Hãng / loại',
-              'Hạn nộp',
-              'Yêu cầu',
-              'Hãng chấp nhận',
-              'Trạng thái',
-              'Hồ sơ',
-            ].map((label, i) => (
+            {columns.map(({ label, right, screenReaderOnly, width }) => (
               <th
                 key={label}
                 scope="col"
-                className={i === 3 || i === 4 ? 'px-2 py-2 text-right' : 'px-2 py-2'}
+                className={`px-2 py-2 ${width} ${right ? 'text-right' : ''}`}
               >
-                {label}
+                <span className={screenReaderOnly ? 'sr-only' : 'block truncate'} title={label}>
+                  {label}
+                </span>
               </th>
             ))}
           </tr>
         </thead>
         <tbody className="block divide-y divide-(--border-card) @4xl:table-row-group">
-          {items.map((row) => (
-            <tr
-              key={row.id}
-              className="grid grid-cols-2 items-center gap-x-3 gap-y-2 p-4 @4xl:table-row"
-            >
-              <td className={cell}>
-                <span
-                  className="block max-w-40 truncate font-mono font-semibold"
-                  title={row.tracking_code}
-                >
-                  {row.tracking_code}
-                </span>
-                {row.carrier_ticket && (
-                  <span
-                    className="block max-w-40 truncate font-mono text-xs text-(--text-secondary)"
-                    title={row.carrier_ticket}
+          {items.map((row) => {
+            const tracking = publicCode(row.tracking_code) ?? 'Vận đơn';
+            const deadline = formatVietnamTime(row.deadline_at);
+            const [time, date] = deadline.split(' ');
+            const due = urgency(row, now);
+            return (
+              <tr
+                key={row.id}
+                className="grid grid-cols-2 items-start gap-x-3 gap-y-2 p-4 hover:bg-(--bg-subtle) @4xl:table-row @4xl:align-top"
+              >
+                <th scope="row" className={cell + ' text-left'}>
+                  <VisibleText value={tracking} className="font-semibold" />
+                  <VisibleText
+                    value={CARRIER_LABEL[row.carrier_code]}
+                    className={quiet + ' font-normal'}
+                  />
+                </th>
+                <td className={cell + ' col-start-1 row-start-2'}>
+                  <span className={mobileLabel}>Loại</span>
+                  <VisibleText value={claimType(row.claim_type)} />
+                </td>
+                <td className={cell + ' col-start-2 row-start-1'}>
+                  <StatusBadge
+                    {...statuses[row.status]}
+                    title={statuses[row.status].label}
+                    className="max-w-full overflow-hidden whitespace-nowrap"
+                  />
+                </td>
+                <td className={cell + ' col-start-2 row-start-2'}>
+                  <span className={mobileLabel}>Hạn khiếu nại</span>
+                  <time
+                    dateTime={row.deadline_at}
+                    title={deadline}
+                    className="block truncate tabular-nums"
                   >
-                    {row.carrier_ticket}
+                    <span>{date}</span> <span className={quiet}>{time}</span>
+                  </time>
+                  {due && (
+                    <VisibleText
+                      value={due.label}
+                      className={
+                        due.tone === 'risk'
+                          ? 'text-xs font-semibold text-(--status-risk-text)'
+                          : 'text-xs font-semibold text-(--status-warn-text)'
+                      }
+                    />
+                  )}
+                </td>
+                <td className={moneyCell}>
+                  <span className={mobileLabel}>Yêu cầu</span>
+                  <VisibleText value={formatVnd(row.requested_amount)} />
+                </td>
+                <td className={moneyCell}>
+                  <span className={mobileLabel}>Hãng chấp nhận</span>
+                  <VisibleText value={formatVnd(row.accepted_amount)} />
+                </td>
+                <td className={cell}>
+                  <span className={mobileLabel}>Phụ trách</span>
+                  <VisibleText value={publicCode(row.assignee_display_name) ?? 'Chưa phân công'} />
+                </td>
+                <td className={cell}>
+                  <span className={mobileLabel}>Bằng chứng</span>
+                  <span className="flex items-center gap-1 whitespace-nowrap tabular-nums">
+                    <Paperclip aria-hidden="true" size={14} /> {row.evidence_count} tệp
                   </span>
-                )}
-              </td>
-              <td className={cell}>
-                <span className="block whitespace-nowrap">{CARRIER_LABEL[row.carrier_code]}</span>
-                <span className="block max-w-32 truncate text-xs text-(--text-secondary)">
-                  <ClaimType value={row.claim_type} />
-                </span>
-              </td>
-              <td className={cell}>
-                <span className={mobileLabel}>Hạn nộp</span>
-                <time className="whitespace-nowrap tabular-nums" dateTime={row.deadline_at}>
-                  {formatVietnamTime(row.deadline_at).split(' ')[1]}
-                </time>
-              </td>
-              <td className={moneyCell}>
-                <span className={mobileLabel}>Yêu cầu</span>
-                {formatVnd(row.requested_amount)}
-              </td>
-              <td className={moneyCell + ' col-start-2 row-start-3'}>
-                <span className={mobileLabel}>Hãng chấp nhận</span>
-                {formatVnd(row.accepted_amount)}
-              </td>
-              <td className={cell + ' col-start-1 row-start-3'}>
-                <StatusBadge {...statuses[row.status]} />
-              </td>
-              <td className={cell + ' col-span-2 text-right'}>
-                <button
-                  type="button"
-                  className="btn-secondary size-9 p-0"
-                  title="Xem hồ sơ"
-                  aria-label={'Xem hồ sơ ' + row.tracking_code}
-                  onClick={() => select(row)}
-                >
-                  <Eye aria-hidden="true" size={16} />
-                </button>
-              </td>
-            </tr>
-          ))}
+                </td>
+                <td className={cell + ' col-span-2 text-right'}>
+                  <button
+                    type="button"
+                    className="btn-secondary size-9 p-0"
+                    title="Xem hồ sơ"
+                    aria-label={'Xem hồ sơ ' + tracking}
+                    onClick={() => select(row)}
+                  >
+                    <ChevronRight aria-hidden="true" size={16} />
+                  </button>
+                </td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
       {selected && (
@@ -116,36 +170,84 @@ export function QueueTable({ items }: { items: ClaimQueueItem[] }) {
           }}
         >
           <div className="space-y-4 p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="break-all font-mono font-semibold">{selected.tracking_code}</span>
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="min-w-0">
+                <h3
+                  className="clamp-2 font-semibold"
+                  title={publicCode(selected.tracking_code) ?? undefined}
+                >
+                  {publicCode(selected.tracking_code) ?? 'Vận đơn'}
+                </h3>
+                <VisibleText
+                  value={
+                    CARRIER_LABEL[selected.carrier_code] + ' · ' + claimType(selected.claim_type)
+                  }
+                  className={quiet}
+                />
+              </div>
               <StatusBadge {...statuses[selected.status]} />
             </div>
+            <dl className="grid grid-cols-2 gap-2">
+              <div className="min-w-0 rounded-lg bg-(--bg-subtle) p-3">
+                <dt className={quiet}>Số tiền yêu cầu</dt>
+                <dd className="font-semibold tabular-nums">
+                  <VisibleText value={formatVnd(selected.requested_amount)} />
+                </dd>
+              </div>
+              <div className="min-w-0 rounded-lg bg-(--status-ok-bg) p-3">
+                <dt className={quiet}>Hãng chấp nhận</dt>
+                <dd className="font-semibold tabular-nums">
+                  <VisibleText value={formatVnd(selected.accepted_amount)} />
+                </dd>
+              </div>
+            </dl>
             <dl className="grid grid-cols-2 gap-3 text-sm">
-              {(
+              {[
                 [
-                  ['Hãng vận chuyển', CARRIER_LABEL[selected.carrier_code]],
-                  ['Loại khiếu nại', <ClaimType key="type" value={selected.claim_type} />],
-                  [
-                    'Mã khiếu nại của hãng',
-                    <span key="ticket" className="font-mono">
-                      {selected.carrier_ticket ?? 'Chưa có'}
-                    </span>,
-                  ],
-                  ['Người phụ trách', selected.assignee_display_name ?? 'Chưa phân công'],
-                  ['Số tiền yêu cầu', formatVnd(selected.requested_amount)],
-                  ['Hãng chấp nhận', formatVnd(selected.accepted_amount)],
-                  ['Hạn nộp', formatVietnamTime(selected.deadline_at)],
-                  ['Chứng từ', selected.evidence_count],
-                  ['Ngày tạo', formatVietnamTime(selected.created_at)],
-                  ['Cập nhật', formatVietnamTime(selected.updated_at)],
-                ] as const
-              ).map(([label, value]) => (
-                <div key={label}>
-                  <dt className="text-xs text-(--text-secondary)">{label}</dt>
-                  <dd className="break-words tabular-nums">{value}</dd>
+                  'Mã khiếu nại của hãng',
+                  publicCode(selected.carrier_ticket) ??
+                    (selected.carrier_ticket ? 'Xem chi tiết kỹ thuật' : 'Chưa có'),
+                ],
+                ['Người phụ trách', publicCode(selected.assignee_display_name) ?? 'Chưa phân công'],
+                ['Hạn khiếu nại', formatVietnamTime(selected.deadline_at)],
+                ['Bằng chứng', `${selected.evidence_count} tệp`],
+                ['Ngày tạo', formatVietnamTime(selected.created_at)],
+                ['Cập nhật', formatVietnamTime(selected.updated_at)],
+              ].map(([label, value]) => (
+                <div key={label} className="min-w-0">
+                  <dt className={quiet}>{label}</dt>
+                  <dd className="clamp-2 tabular-nums" title={value}>
+                    {value}
+                  </dd>
                 </div>
               ))}
             </dl>
+            {(!publicCode(selected.tracking_code) ||
+              (selected.carrier_ticket && !publicCode(selected.carrier_ticket))) && (
+              <details className={quiet}>
+                <summary className="cursor-pointer">Chi tiết kỹ thuật</summary>
+                <dl className="mt-2 space-y-2">
+                  {!publicCode(selected.tracking_code) && (
+                    <div>
+                      <dt>Mã vận đơn</dt>
+                      <dd className="break-all font-mono">{selected.tracking_code}</dd>
+                    </div>
+                  )}
+                  {selected.carrier_ticket && !publicCode(selected.carrier_ticket) && (
+                    <div>
+                      <dt>Mã khiếu nại của hãng</dt>
+                      <dd className="break-all font-mono">{selected.carrier_ticket}</dd>
+                    </div>
+                  )}
+                </dl>
+              </details>
+            )}
+            <p
+              role="note"
+              className="rounded-lg border border-(--status-info-border) bg-(--status-info-bg) p-3 text-sm text-(--status-info-text)"
+            >
+              Số tiền hãng chấp nhận không phải là số tiền đã thu hồi.
+            </p>
             {permissions?.includes('claim:verify_submit') && (
               <Link href={'/claims/cases/' + selected.id} className="btn-secondary">
                 Mở chi tiết khiếu nại

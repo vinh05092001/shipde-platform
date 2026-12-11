@@ -1,6 +1,7 @@
 import { Injectable, Optional, Inject } from '@nestjs/common';
 import { RedisService } from '../redis/redis.service';
 import { ipRateLimitKey } from '../utils/ip.util';
+import { LocalFixedWindow } from '../throttle/local-fixed-window';
 
 /**
  * Exact slot consumed by an atomic consume call. Refunds must target this slot only so a
@@ -36,7 +37,7 @@ export interface QuotaBucket {
 export type QuotaResult =
   | { allowed: true }
   | { allowed: false; retryAfterSeconds: number; key: string }
-  /** Redis is configured but unusable; the caller decides fail-open or fail-closed. */
+  /** Redis is configured but unusable; the caller decides local fallback or fail-closed. */
   | { unavailable: true };
 
 /**
@@ -61,7 +62,7 @@ return {1, 0, 0}
 @Injectable()
 export class RateLimitService {
   private readonly memoryStore = new Map<string, number[]>();
-  private readonly quotaStore = new Map<string, { used: number; resetAt: number }>();
+  private readonly quotaStore = new LocalFixedWindow();
   private readonly cooldownStore = new Map<string, number>();
   private redisConnection?: Promise<void>;
 
@@ -965,28 +966,7 @@ export class RateLimitService {
       }
     }
 
-    if (this.quotaStore.size > 10_000) {
-      for (const [key, entry] of this.quotaStore) {
-        if (entry.resetAt <= now) this.quotaStore.delete(key);
-      }
-    }
-    const entries = buckets.map((b) => {
-      const current = this.quotaStore.get(b.key);
-      return current && current.resetAt > now ? current : { used: 0, resetAt: now + b.ttlMs };
-    });
-    const deniedAt = entries.findIndex((entry, i) => entry.used >= buckets[i].limit);
-    if (deniedAt !== -1) {
-      return {
-        allowed: false,
-        retryAfterSeconds: Math.max(1, Math.ceil((entries[deniedAt].resetAt - now) / 1000)),
-        key: buckets[deniedAt].key,
-      };
-    }
-    entries.forEach((entry, i) => {
-      entry.used += 1;
-      this.quotaStore.set(buckets[i].key, entry);
-    });
-    return { allowed: true };
+    return this.quotaStore.consume(buckets, now);
   }
 
   /**

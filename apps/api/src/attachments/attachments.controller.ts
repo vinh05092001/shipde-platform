@@ -1,3 +1,4 @@
+import { ThrottleBucket } from '../throttle/throttle.policy';
 import {
   Controller,
   Delete,
@@ -126,6 +127,7 @@ export class AttachmentsController {
   }
 
   @Post('bulk-delete')
+  @ThrottleBucket('bulk')
   async bulkDeleteAttachments(@Req() req: UploadRequest, @Res() res: Response): Promise<Response> {
     const { actor, correlationId } = await this.context(req);
     await this.deletes.authorizeBulk(actor);

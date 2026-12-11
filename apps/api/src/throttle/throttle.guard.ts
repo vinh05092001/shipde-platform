@@ -5,6 +5,9 @@ import { formatStructuredLog } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
 import { type QuotaBucket, RateLimitService } from '../auth/rate-limit.service';
 import { parseBearerToken, resolveAccessTokenSecret, verifyAccessToken } from '../auth/token.util';
+import type { ApiMetrics } from '../observability/api-metrics';
+import { API_METRICS } from '../observability/observability.module';
+import { LocalFixedWindow } from './local-fixed-window';
 import { extractClientIp, ipRateLimitKey } from '../utils/ip.util';
 import {
   DEFAULT_THROTTLE_POLICY,
@@ -27,20 +30,21 @@ export interface Identity {
  * it runs before every controller guard. Identity comes from a signature-checked access token without
  * a database read; an invalid token is throttled by IP and then rejected by SessionGuard as before.
  *
- * Redis down: `failClosed` buckets (auth, export) answer 503; every other request is let through and
- * logged at most once per 30 seconds, so an outage degrades to the per-route limits instead of an API
- * outage.
+ * Redis down: designated buckets answer 503. Other routes retain their quotas on this replica
+ * until Redis recovers; the shared path is still tried first on every request.
  */
 @Injectable()
 export class ThrottleGuard implements CanActivate {
-  private lastOutageLog = 0;
+  private lastOutageLog = -Infinity;
+  private readonly local = new LocalFixedWindow();
 
   constructor(
     @Inject(Reflector) private readonly reflector: Reflector,
     @Inject(RateLimitService) private readonly limits: RateLimitService,
     @Optional()
     @Inject(THROTTLE_POLICY)
-    private readonly policy: ThrottlePolicy = DEFAULT_THROTTLE_POLICY
+    private readonly policy: ThrottlePolicy = DEFAULT_THROTTLE_POLICY,
+    @Optional() @Inject(API_METRICS) private readonly metrics?: ApiMetrics
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -54,12 +58,12 @@ export class ThrottleGuard implements CanActivate {
 
     const req = context.switchToHttp().getRequest<Request>();
     const identity = this.identify(req);
-    const now = Date.now();
-    const quota = [
-      ...throttleBuckets('default', this.policy.default, identity, now),
-      ...(bucket ? throttleBuckets(bucket, this.policy.buckets[bucket], identity, now) : []),
+    const quota = (at: number) => [
+      ...throttleBuckets('default', this.policy.default, identity, at),
+      ...(bucket ? throttleBuckets(bucket, this.policy.buckets[bucket], identity, at) : []),
     ];
-    const result = await this.limits.consumeQuota(quota, now);
+    const now = Date.now();
+    let result = await this.limits.consumeQuota(quota(now), now);
     const res = context.switchToHttp().getResponse<Response>();
 
     if ('unavailable' in result) {
@@ -75,8 +79,11 @@ export class ThrottleGuard implements CanActivate {
           30
         );
       }
-      this.logOutage(now);
-      return true;
+      // Redis may have timed out across a window boundary; compute the actual local window now.
+      const fallbackAt = Date.now();
+      this.metrics?.throttleFallback.inc();
+      this.logOutage(fallbackAt);
+      result = this.local.consume(quota(fallbackAt), fallbackAt);
     }
     if (result.allowed) return true;
 
@@ -117,7 +124,7 @@ export class ThrottleGuard implements CanActivate {
       formatStructuredLog({
         level: 'warn',
         service: 'api',
-        message: 'Global throttle Redis unavailable; failing open for non-auth routes',
+        message: 'Global throttle Redis unavailable; using instance-local quotas',
       })
     );
   }

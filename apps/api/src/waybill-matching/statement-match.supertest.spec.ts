@@ -5,7 +5,11 @@ import { after, before, test } from 'node:test';
 import { Test } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { RoleEnum } from '@prisma/client';
-import type { StatementWaybillMatchResponse } from '@shipde/contracts';
+import type {
+  CodDrillDownResponse,
+  CodLedgerListResponse,
+  StatementWaybillMatchResponse,
+} from '@shipde/contracts';
 import request from 'supertest';
 import { resolveAccessTokenSecret, signAccessToken } from '../auth/token.util';
 import { missingStatementHistory } from '../missing-statements/missing-statement-history';
@@ -216,7 +220,14 @@ before(async () => {
 
 after(async () => {
   try {
-    if (db) await db.merchant.deleteMany({ where: { id: { in: [shop, other] } } });
+    if (db) {
+      const fixtureShops = { in: [shop, other] };
+      await db.$transaction(async (tx) => {
+        // The source import FK is NO ACTION. Drop fixture batches (and their lines) first.
+        await tx.settlementBatch.deleteMany({ where: { merchant_id: fixtureShops } });
+        await tx.merchant.deleteMany({ where: { id: fixtureShops } });
+      });
+    }
   } finally {
     await app?.close();
     if (previousUrl === undefined) delete process.env.DATABASE_URL;
@@ -361,4 +372,91 @@ test('AC-MIS-02-21 committed automatic match reevaluates tracked waybills in the
   const replay = await check(owner, matchImport.id);
   assert.equal(replay.status, 200);
   assert.equal((await missingStatementHistory(db, shop, tracked)).length, 2);
+});
+
+test('a matched and promoted CSV supplies the carrier COD leg and its evidence without billing', async () => {
+  const tracking = `COD-LIVE-${randomUUID().slice(0, 8).toUpperCase()}`;
+  const shipmentId = await shipment(tracking, account, 'WH-A', new Date('2026-11-30T03:00:00Z'));
+  await db.shipment.update({ where: { id: shipmentId }, data: { cod_amount: 250_000n } });
+  const content = (amount: bigint) =>
+    [HEADER, `${tracking},,COD-LIVE,2026-11-30,${amount},1000,0,0,0,0,0,500,${amount},1000`].join(
+      '\r\n'
+    );
+
+  const read = async () => {
+    const res = await request(app.getHttpServer())
+      .get('/api/v1/cod-ledger?page_size=200')
+      .set('Authorization', `Bearer ${owner}`)
+      .expect(200);
+    const row = (res.body as CodLedgerListResponse).data.find(
+      (item) => item.shipment_id === shipmentId
+    );
+    assert.ok(row);
+    return row;
+  };
+
+  const initial = await stage(owner, content(240_000n));
+  assert.equal(initial.status, 'STAGED');
+  const source = await db.carrierStatementImport.findFirstOrThrow({
+    where: { merchant_id: shop, id: initial.id },
+    select: { created_by: true, file_sha256: true },
+  });
+  const period = await db.auditPeriod.create({
+    data: {
+      merchant_id: shop,
+      carrier_account_id: account,
+      period_start: new Date('2026-11-01T00:00:00Z'),
+      period_end: new Date('2026-11-30T00:00:00Z'),
+      created_by: source.created_by,
+    },
+  });
+  const promote = (id: string) =>
+    request(app.getHttpServer())
+      .post(`/api/v1/carrier-statements/imports/${id}/promotion`)
+      .set('Authorization', `Bearer ${owner}`)
+      .send({ period_id: period.id });
+
+  assert.equal((await read()).state, 'AWAITING_CARRIER_REPORT');
+  const matched = await check(owner, initial.id).expect(201);
+  assert.equal((matched.body as StatementWaybillMatchResponse).data.counts.MATCHED, 1);
+  assert.equal((await read()).state, 'AWAITING_CARRIER_REPORT');
+  await promote(initial.id).expect(201);
+
+  const short = await read();
+  assert.equal(short.state, 'SHORT');
+  assert.equal(short.difference_vnd, -10_000);
+  assert.deepEqual(short.statement_reports, [
+    { statement_id: initial.id, carrier_reported_cod_vnd: 240_000 },
+  ]);
+  const drill = async () => {
+    const res = await request(app.getHttpServer())
+      .get(`/api/v1/cod-ledger/${shipmentId}/drill-down`)
+      .set('Authorization', `Bearer ${owner}`)
+      .expect(200);
+    return (res.body as CodDrillDownResponse).data;
+  };
+  const originalEvidence = await drill();
+  assert.deepEqual(originalEvidence.summary, short);
+  assert.equal(originalEvidence.rule.counted_row_count, 1);
+  assert.equal(originalEvidence.source_rows.length, 1);
+  assert.equal(originalEvidence.source_rows[0].counted, true);
+  assert.equal(originalEvidence.source_rows[0].cod_paid_at, null);
+  assert.equal(originalEvidence.source_rows[0].evidence.file_sha256, source.file_sha256.trim());
+
+  const correction = await stage(owner, content(250_000n));
+  await check(owner, correction.id).expect(201);
+  assert.deepEqual((await read()).statement_reports, short.statement_reports);
+  await promote(correction.id).expect(201);
+  await promote(correction.id).expect(200);
+  const current = await read();
+  assert.equal(current.state, 'MATCHED');
+  assert.deepEqual(current.statement_reports, [
+    { statement_id: correction.id, carrier_reported_cod_vnd: 250_000 },
+  ]);
+  assert.deepEqual((await drill()).summary, current);
+  assert.equal(await db.carrierStatement.count({ where: { merchant_id: shop } }), 0);
+  assert.equal(
+    await db.billableEvent.count({ where: { merchant_id: shop, waybill: tracking } }),
+    0
+  );
 });

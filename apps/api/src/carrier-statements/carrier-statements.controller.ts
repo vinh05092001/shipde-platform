@@ -1,3 +1,4 @@
+import { ThrottleBucket } from '../throttle/throttle.policy';
 import {
   Body,
   Controller,
@@ -42,6 +43,7 @@ export class CarrierStatementsController {
 
   /** 201 for a new import, 200 with the stored import when the same file was already imported. */
   @Post('imports')
+  @ThrottleBucket('finance-write')
   @RequirePermissions(IMPORT_PERMISSION)
   async importStatement(@Req() req: StatementRequest, @Body() body: unknown, @Res() res: Response) {
     const actor = req.actorContext;

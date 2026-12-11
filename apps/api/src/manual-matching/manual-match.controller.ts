@@ -1,3 +1,4 @@
+import { ThrottleBucket } from '../throttle/throttle.policy';
 import {
   Body,
   Controller,
@@ -52,6 +53,7 @@ export class ManualMatchController {
 
   /** 201 for a new link, 200 when the line is already linked to the same shipment (replay). */
   @Post('carrier-statement-lines/:lineId/matches')
+  @ThrottleBucket('finance-write')
   @RequirePermissions(MATCH_PERMISSION)
   async link(
     @Req() req: MatchRequest,
@@ -70,6 +72,7 @@ export class ManualMatchController {
 
   /** 200 with the unlinked match; an already unlinked match replays its stored unlink. */
   @Post('carrier-statement-line-matches/:matchId/unlink')
+  @ThrottleBucket('finance-write')
   @RequirePermissions(MATCH_PERMISSION)
   async unlink(
     @Req() req: MatchRequest,

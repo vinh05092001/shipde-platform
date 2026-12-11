@@ -942,6 +942,7 @@ model CarrierStatementImport {
   cod_findings          CodFinding[]
   late_delivery_findings LateDeliveryFinding[]
   settlement_batches    SettlementBatch[]
+  closed_settlement_batches SettlementBatch[] @relation("ClosedStatementImport")
   promotions            CarrierStatementPromotion[]
   waybill_match_results WaybillMatchResult[]
 
@@ -2715,15 +2716,20 @@ model SettlementBatch {
   carrier_transfer_status     String      @default("NOT_REPORTED") @db.VarChar(16)
   carrier_reported_on         DateTime?   @db.Date
   bank_status                 String      @default("NO_DATA") @db.VarChar(16)
+  /// Legacy column: manual observation only, not verified bank receipts.
   bank_received_amount_vnd    BigInt?
+  bank_observation_version    Int         @default(0)
   created_by                  String      @db.Uuid
   created_at                  DateTime    @default(now()) @db.Timestamptz
   updated_at                  DateTime    @default(now()) @db.Timestamptz
   // FEAT-IMP-04 A3: the staged statement import this batch was promoted from (null when registered by hand).
   source_import_id            String?     @db.Uuid
+  // FEAT-BAT-03: effective staged revision at close, independent of promotion.
+  closed_statement_import_id  String?     @db.Uuid
 
   period                      AuditPeriod @relation(fields: [merchant_id, period_id, carrier_account_id], references: [merchant_id, id, carrier_account_id], onDelete: Cascade)
   source_import               CarrierStatementImport? @relation(fields: [source_import_id, merchant_id], references: [id, merchant_id], onDelete: NoAction)
+  closed_statement_import     CarrierStatementImport? @relation("ClosedStatementImport", fields: [closed_statement_import_id, merchant_id], references: [id, merchant_id], onDelete: NoAction, onUpdate: NoAction, map: "settlement_batches_closed_statement_import_fkey")
   lines                       SettlementLine[]
 
   @@unique([merchant_id, carrier_account_id, external_batch_ref])
@@ -3223,6 +3229,7 @@ model BankStatementImportLine {
 
   import          BankStatementImport @relation(fields: [import_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
   allocations     BankAllocation[]
+  allocation_commands BankAllocationCommand[]
   allocation_reversals BankAllocationReversal[]
   reference_match BankReferenceMatch?
   reference_unlinks BankReferenceUnlink[]
@@ -3308,6 +3315,22 @@ model BankAllocation {
   @@unique([merchant_id, bank_line_id, carrier_account_id, batch_ref])
   @@index([merchant_id, carrier_account_id, batch_ref])
   @@map("bank_allocations")
+}
+
+/// A successful allocation command receipt; follows bank line retention, not live-link lifetime.
+model BankAllocationCommand {
+  merchant_id      String   @db.Uuid
+  bank_line_id     String   @db.Uuid
+  idempotency_key  String   @db.VarChar(128)
+  request_hash     String   @db.Char(64)
+  result_snapshot  Json     @db.JsonB
+  created_at       DateTime @default(now()) @db.Timestamptz
+
+  bank_line BankStatementImportLine @relation(fields: [bank_line_id, merchant_id], references: [id, merchant_id], onDelete: Cascade)
+
+  @@id([merchant_id, idempotency_key])
+  @@index([bank_line_id, merchant_id])
+  @@map("bank_allocation_commands")
 }
 
 /// FEAT-BNK-03 A2 (D13): a confirmed link a Finance approver reversed, every field kept, keyed by
@@ -4043,6 +4066,9 @@ model BillingBankTransaction {
   transaction_date_fallback Boolean @default(false)
   intent_id String? @db.Uuid
   settled Boolean @default(false)
+  refunded_at DateTime? @db.Timestamptz
+  refund_evidence_reference String? @db.VarChar(128)
+  refund_reason String? @db.VarChar(240)
   intent PaymentIntent? @relation(fields: [intent_id], references: [id])
   @@index([settled, received_at])
   @@map("billing_bank_transactions")

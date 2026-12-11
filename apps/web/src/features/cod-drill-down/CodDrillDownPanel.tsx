@@ -48,6 +48,7 @@ const FEE_LABEL: Record<string, string> = {
 
 const STATEMENT_LABEL: Record<string, string> = {
   IMPORTED: 'Đã nhập',
+  STAGED: 'Đã chuyển vào lô đối soát',
   PENDING: 'Đang chờ xử lý',
   PROCESSING: 'Đang xử lý',
   PROCESSED: 'Đã xử lý',

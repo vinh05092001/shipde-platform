@@ -14,14 +14,17 @@ test('queue navigation follows the tracking grant and preserves the existing cas
   assert.deepEqual(links('shipment:track_exceptions', 'claim:verify_submit'), ['/claims']);
 });
 
-test('summary shares the exact search, carrier and inclusive dates, independent of page and status', () => {
+test('summary shares exact search, carrier, type and dates, independent of page, status and sort', () => {
   const urls = queuePaths(
     {
       q: ' YC+43 ',
       carrier: 'JT',
+      type: 'DAMAGED',
+      assignee_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
       created_from: '2026-12-01',
       created_to: '2026-12-10',
       status: 'ACCEPTED',
+      sort: 'carrier_deadline:asc',
     },
     2
   );
@@ -30,12 +33,15 @@ test('summary shares the exact search, carrier and inclusive dates, independent 
   assert.deepEqual(Object.fromEntries(summary.searchParams), {
     q: 'YC+43',
     carrier: 'JT',
+    type: 'DAMAGED',
+    assignee_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
     created_from: '2026-12-01',
     created_to: '2026-12-10',
   });
   assert.deepEqual(Object.fromEntries(list.searchParams), {
     ...Object.fromEntries(summary.searchParams),
     status: 'ACCEPTED',
+    sort: 'carrier_deadline:asc',
     page: '2',
   });
 });

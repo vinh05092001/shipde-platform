@@ -9,6 +9,7 @@ import type { LedgerQuery } from './cod-ledger-input';
 import { accountGrants, type Granted } from './cod-bank-grants';
 import { bankLeg, batchHits, type BankShipment } from './cod-bank-leg';
 import { ledgerSummary, type SummaryLine } from './cod-ledger-summary';
+import { promotedCodReports } from './cod-carrier-source';
 import { ledgerEntry, type LedgerShipment, type StatementCod } from './cod-ledger-view';
 import { readActor, shipmentScope } from './cod-scope';
 
@@ -99,21 +100,30 @@ export class CodLedgerService {
   /** D4 statement amounts and D15-D17 bank legs of a set of shipments (at most one chunk). */
   private async legs(tx: Tx, merchant_id: string, shipments: BankShipment[], granted: Granted) {
     if (shipments.length === 0) return { reports: [] as StatementCod[], legs: [] };
-    // D4: exact matches only, on statements of this shop; grouped per (shipment, statement).
-    const groups = await tx.statementRow.groupBy({
-      by: ['matched_shipment_id', 'statement_id'],
-      where: {
-        matched_shipment_id: { in: shipments.map((s) => s.id) },
-        match_status: 'MATCHED_EXACT',
-        statement: { merchant_id },
-      },
-      _sum: { cod_collected: true },
-    });
-    const reports: StatementCod[] = groups.map((g) => ({
-      shipment_id: g.matched_shipment_id as string,
-      statement_id: g.statement_id,
-      cod_vnd: g._sum.cod_collected ?? 0n,
-    }));
+    // Prefer current promoted evidence per shipment. Legacy rows are a fallback only, never
+    // added to current amounts; an old stored copy and a promoted import can represent one charge.
+    const ids = shipments.map((s) => s.id);
+    const reports: StatementCod[] = await promotedCodReports(tx, merchant_id, ids);
+    const promoted = new Set(reports.map((report) => report.shipment_id));
+    const legacyIds = ids.filter((id) => !promoted.has(id));
+    if (legacyIds.length) {
+      const groups = await tx.statementRow.groupBy({
+        by: ['matched_shipment_id', 'statement_id'],
+        where: {
+          matched_shipment_id: { in: legacyIds },
+          match_status: 'MATCHED_EXACT',
+          statement: { merchant_id },
+        },
+        _sum: { cod_collected: true },
+      });
+      reports.push(
+        ...groups.map((g) => ({
+          shipment_id: g.matched_shipment_id as string,
+          statement_id: g.statement_id,
+          cod_vnd: g._sum.cod_collected ?? 0n,
+        }))
+      );
+    }
     const inScope = await granted(shipments.map((s) => s.carrier_account_id));
     const hits = await batchHits(
       tx,

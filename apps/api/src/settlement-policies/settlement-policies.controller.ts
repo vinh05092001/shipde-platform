@@ -1,3 +1,4 @@
+import { ThrottleBucket } from '../throttle/throttle.policy';
 import {
   Body,
   Controller,
@@ -68,6 +69,7 @@ export class SettlementPoliciesController {
   }
 
   @Post()
+  @ThrottleBucket('finance-write')
   @RequirePermissions(AUTHOR_PERMISSION)
   async create(@Req() req: PolicyRequest, @Res() res: Response, @Body() body: unknown) {
     const actor = this.actor(req);
@@ -98,6 +100,7 @@ export class SettlementPoliciesController {
   }
 
   @Post(':id/submit')
+  @ThrottleBucket('finance-write')
   @RequirePermissions(AUTHOR_PERMISSION)
   async submit(@Req() req: PolicyRequest, @Res() res: Response, @Param('id') id: string) {
     const actor = this.actor(req);
@@ -108,6 +111,7 @@ export class SettlementPoliciesController {
   }
 
   @Post(':id/approve')
+  @ThrottleBucket('finance-write')
   @RequirePermissions(APPROVE_PERMISSION)
   async approve(@Req() req: PolicyRequest, @Res() res: Response, @Param('id') id: string) {
     const actor = this.actor(req);
@@ -118,6 +122,7 @@ export class SettlementPoliciesController {
   }
 
   @Post(':id/reject')
+  @ThrottleBucket('finance-write')
   @RequirePermissions(APPROVE_PERMISSION)
   async reject(@Req() req: PolicyRequest, @Res() res: Response, @Param('id') id: string) {
     const actor = this.actor(req);

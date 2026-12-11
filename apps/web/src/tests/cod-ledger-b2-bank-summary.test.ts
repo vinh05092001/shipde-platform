@@ -134,4 +134,15 @@ describe('FEAT-COD-01 Slice B2 bank_legs, period validation, and summary decodin
     assert.equal(decodedLegacy.bankLegs, null);
     assert.equal(decodedLegacy.summary, null);
   });
+
+  it('keeps the pending revision separate from the bank leg and summary', () => {
+    const body = sampleA2Body();
+    const batch = body.bank_legs[0].bank_batch;
+    Object.assign(batch, { pending_statement_import_id: STMT_1 });
+    const decoded = decodeLedgerA2(body, 1);
+    assert.equal(decoded?.bankLegs?.get(SHIP_1)?.bank_batch?.pending_statement_import_id, STMT_1);
+    assert.equal(decoded?.summary?.total.bank_received_cod_vnd, 250000);
+    Object.assign(batch, { pending_statement_import_id: 'bad-id' });
+    assert.equal(decodeLedgerA2(body, 1), null);
+  });
 });

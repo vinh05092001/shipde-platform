@@ -96,4 +96,19 @@ describe('bank-allocations-api', () => {
       })
     );
   });
+
+  it('keeps a late first version separate from settled amounts', () => {
+    const pending = {
+      items: [],
+      has_more: false,
+      line: null,
+      batch: null,
+      pending_statement_import_id: IMPORT_ID,
+    };
+    assert.deepEqual(decodeBankAllocationList(pending), pending);
+    assert.throws(() => decodeBankAllocationList({ ...pending, has_more: true }));
+    assert.throws(() =>
+      decodeBankAllocationList({ ...pending, pending_statement_import_id: 'bad-id' })
+    );
+  });
 });

@@ -14,12 +14,12 @@ import { isUuid } from '../settlement-periods/period-input';
 import {
   bankStatusFor,
   toVnd,
-  type BankStatus,
+  type BankMatchInput,
   type BatchInput,
   type BatchListInput,
   type CarrierTransferStatus,
 } from './batch-input';
-import { readPeriodTotals } from './batch-totals';
+import { readBatchReceipts, readPeriodTotals } from './batch-totals';
 
 /** D5: carrier data (batch and its transfer report) is "Import settlement/bank". */
 export const BATCH_CARRIER_PERMISSION = 'reconciliation:import_settlement_bank';
@@ -38,19 +38,24 @@ const notFound = () =>
 const conflict = (code: string, message: string) =>
   new CanonicalApiException(409, code, message, false);
 
-export function toBatch(row: BatchRow): SettlementBatch {
-  const received = row.bank_received_amount_vnd;
+function toBatch(row: BatchRow, receipt: bigint | null): SettlementBatch {
+  const carrier = toVnd(row.carrier_reported_amount_vnd);
+  const received = receipt === null ? null : toVnd(receipt);
+  const observation = row.bank_received_amount_vnd;
+
   return {
     id: row.id,
     period_id: row.period_id,
     carrier_account_id: row.carrier_account_id,
     external_batch_ref: row.external_batch_ref,
-    carrier_reported_amount_vnd: toVnd(row.carrier_reported_amount_vnd),
+    carrier_reported_amount_vnd: carrier,
     carrier_reported_waybill_count: row.carrier_reported_waybill_count,
     carrier_transfer_status: row.carrier_transfer_status as CarrierTransferStatus,
     carrier_reported_on: row.carrier_reported_on?.toISOString().slice(0, 10) ?? null,
-    bank_status: row.bank_status as BankStatus,
-    bank_received_amount_vnd: received === null ? null : toVnd(received),
+    bank_status: bankStatusFor(carrier, received),
+    bank_received_amount_vnd: received,
+    bank_observed_amount_vnd: observation === null ? null : toVnd(observation),
+    bank_observation_version: row.bank_observation_version,
     created_at: row.created_at.toISOString(),
     updated_at: row.updated_at.toISOString(),
   };
@@ -132,8 +137,20 @@ export class SettlementBatchesService {
     });
   }
 
-  // D8: structured fields only; the correlation ID only when it is a UUID; no batch reference.
-  private audit(tx: Tx, actor: PeriodActor, action: string, row: BatchRow, corr: string) {
+  private async view(tx: Tx, row: BatchRow): Promise<SettlementBatch> {
+    const receipts = await readBatchReceipts(tx, row.merchant_id, row.period_id, [row.id]);
+    return toBatch(row, receipts.get(row.id) ?? null);
+  }
+
+  // D8: structured fields; the correlation ID only when it is a UUID; no batch reference.
+  private audit(
+    tx: Tx,
+    actor: PeriodActor,
+    action: string,
+    view: SettlementBatch,
+    corr: string,
+    observation?: { previous: number | null; reason: string }
+  ) {
     const correlation = isUuid(corr) ? corr : null;
     return tx.auditLog.create({
       data: {
@@ -142,14 +159,18 @@ export class SettlementBatchesService {
         actor: actor.userId,
         action: `settlement_batch.${action}`,
         entity_type: 'settlement_batch',
-        entity_id: row.id,
+        entity_id: view.id,
+        ...(observation && {
+          old_value: { bank_observed_amount_vnd: observation.previous },
+        }),
         new_value: {
           correlation_id: correlation,
-          period_id: row.period_id,
-          carrier_transfer_status: row.carrier_transfer_status,
-          bank_status: row.bank_status,
+          period_id: view.period_id,
+          carrier_transfer_status: view.carrier_transfer_status,
+          bank_status: view.bank_status,
+          ...(observation && { bank_observed_amount_vnd: view.bank_observed_amount_vnd }),
         },
-        reason: correlation ? `correlation_id:${correlation}` : null,
+        reason: observation?.reason ?? (correlation ? `correlation_id:${correlation}` : null),
       },
     });
   }
@@ -177,8 +198,9 @@ export class SettlementBatchesService {
             created_by: actor.userId,
           },
         });
-        await this.audit(tx, actor, 'registered', row, corr);
-        return toBatch(row);
+        const view = await this.view(tx, row);
+        await this.audit(tx, actor, 'registered', view, corr);
+        return view;
       }, RC);
     } catch (err) {
       // D4: one batch reference per carrier account across all its periods.
@@ -208,7 +230,7 @@ export class SettlementBatchesService {
         BATCH_CARRIER_PERMISSION
       );
       if (row.carrier_transfer_status === 'REPORTED') {
-        if (row.carrier_reported_on?.getTime() === reportedOn.getTime()) return toBatch(row);
+        if (row.carrier_reported_on?.getTime() === reportedOn.getTime()) return this.view(tx, row);
         throw conflict('ALREADY_REPORTED', 'Hãng đã báo chuyển tiền cho lô này');
       }
       const updated = await tx.settlementBatch.update({
@@ -219,21 +241,18 @@ export class SettlementBatchesService {
           updated_at: new Date(),
         },
       });
-      await this.audit(tx, actor, 'carrier_transfer_reported', updated, corr);
-      return toBatch(updated);
+      const view = await this.view(tx, updated);
+      await this.audit(tx, actor, 'carrier_transfer_reported', view, corr);
+      return view;
     }, RC);
   }
 
-  /**
-   * Bank dimension (D3): records the bank total for the batch and derives the bank status from it
-   * and the control amount only. The carrier columns are not written. The same total again is a
-   * no-op; a new total replaces the previous observation.
-   */
+  /** Records only an unverified observation. Compare its version after the batch lock. */
   async recordBankMatch(
     actor: PeriodActor,
     periodId: string,
     batchId: string,
-    received: number,
+    input: BankMatchInput,
     corr: string
   ) {
     return this.db.$transaction(async (tx) => {
@@ -244,18 +263,28 @@ export class SettlementBatchesService {
         batchId,
         BATCH_BANK_PERMISSION
       );
-      if (row.bank_received_amount_vnd === BigInt(received)) return toBatch(row);
+      if (row.bank_observation_version !== input.expected_version)
+        throw conflict('VERSION_CONFLICT', 'Số nhập tay đã thay đổi. Hãy tải lại lô đối soát');
+      const received = input.received_amount_vnd;
+      if (row.bank_received_amount_vnd === BigInt(received)) return this.view(tx, row);
+      // Maintain the legacy DB CHECK (also used by statement promotion), not the public bank status.
       const status = bankStatusFor(toVnd(row.carrier_reported_amount_vnd), received);
       const updated = await tx.settlementBatch.update({
         where: { id: row.id, merchant_id: actor.merchantId },
         data: {
           bank_status: status,
           bank_received_amount_vnd: BigInt(received),
+          bank_observation_version: { increment: 1 },
           updated_at: new Date(),
         },
       });
-      await this.audit(tx, actor, 'bank_match_recorded', updated, corr);
-      return toBatch(updated);
+      const view = await this.view(tx, updated);
+      const before = row.bank_received_amount_vnd;
+      await this.audit(tx, actor, 'bank_match_recorded', view, corr, {
+        previous: before === null ? null : toVnd(before),
+        reason: input.reason,
+      });
+      return view;
     }, RC);
   }
 
@@ -282,7 +311,13 @@ export class SettlementBatchesService {
           take: q.page_size,
         });
         const totals = await readPeriodTotals(tx, actor.merchantId, periodId);
-        return { data: rows.map(toBatch), totals };
+        const receipts = await readBatchReceipts(
+          tx,
+          actor.merchantId,
+          periodId,
+          rows.map((r) => r.id)
+        );
+        return { data: rows.map((r) => toBatch(r, receipts.get(r.id) ?? null)), totals };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead }
     );

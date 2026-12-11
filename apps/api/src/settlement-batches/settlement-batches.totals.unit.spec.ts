@@ -17,11 +17,10 @@ const valid = { external_batch_ref: 'GHN-2026-11/07', carrier_reported_amount_vn
 
 function aggregate(over: Partial<BatchAggregate['_sum']> = {}): BatchAggregate {
   return {
-    _count: { _all: 3, carrier_reported_waybill_count: 2, bank_received_amount_vnd: 1 },
+    _count: { _all: 3, carrier_reported_waybill_count: 2 },
     _sum: {
       carrier_reported_amount_vnd: 3_500_000n,
       carrier_reported_waybill_count: 57,
-      bank_received_amount_vnd: 1_000_000n,
       ...over,
     },
   };
@@ -52,7 +51,7 @@ test('AC-BAT-01-07 the waybill count is optional, exact and bounded, named witho
 });
 
 test('AC-BAT-01-08 period totals count missing data separately and an empty period is zero', () => {
-  assert.deepEqual(periodTotals(aggregate()), {
+  assert.deepEqual(periodTotals(aggregate(), { amount: 1_000_000n, batches: 1n }), {
     batch_count: 3,
     carrier_reported_amount_vnd: 3_500_000,
     carrier_reported_waybill_count: 57,
@@ -61,14 +60,13 @@ test('AC-BAT-01-08 period totals count missing data separately and an empty peri
     batches_without_bank_data: 2,
   });
   const empty: BatchAggregate = {
-    _count: { _all: 0, carrier_reported_waybill_count: 0, bank_received_amount_vnd: 0 },
+    _count: { _all: 0, carrier_reported_waybill_count: 0 },
     _sum: {
       carrier_reported_amount_vnd: null,
       carrier_reported_waybill_count: null,
-      bank_received_amount_vnd: null,
     },
   };
-  assert.deepEqual(periodTotals(empty), {
+  assert.deepEqual(periodTotals(empty, { amount: 0n, batches: 0n }), {
     batch_count: 0,
     carrier_reported_amount_vnd: 0,
     carrier_reported_waybill_count: 0,
@@ -82,11 +80,15 @@ test('AC-BAT-01-09 a period total outside the exact JSON range fails closed as 5
   const huge = BigInt(Number.MAX_SAFE_INTEGER) + 1n;
   for (const over of [
     { carrier_reported_amount_vnd: huge },
-    { bank_received_amount_vnd: huge },
+    {},
     { carrier_reported_waybill_count: huge },
   ]) {
     assert.throws(
-      () => periodTotals(aggregate(over)),
+      () =>
+        periodTotals(aggregate(over), {
+          amount: Object.keys(over).length ? 0n : huge,
+          batches: 1n,
+        }),
       (err: unknown) =>
         err instanceof BatchAmountRangeError &&
         err.getStatus() === 500 &&
@@ -120,6 +122,7 @@ function serviceFor(user: Record<string, unknown>) {
         return ids && !ids.includes(ACCOUNT) ? null : { id: PERIOD };
       },
     },
+    $queryRaw: async () => [{ amount: '1000000', batches: 1n }],
     settlementBatch: {
       findMany: async () => [],
       aggregate: async (args: unknown) => {

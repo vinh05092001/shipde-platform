@@ -9,6 +9,7 @@ import {
 import { correlationOf } from '../claim-tracking/tracking-api';
 import type { SessionInvalid } from '../cod-ledger/SessionScreen';
 import { beginLedgerSession } from '../cod-ledger/session-end';
+import { type Assignee, decodeAssignees } from '../exceptions/people-api';
 import { decodeList, decodeSummary } from './queue';
 
 type Read<T> =
@@ -81,5 +82,25 @@ export function useClaimQueue(
 
   const list = useRead(paths.list, read, decodeList, revision);
   const summary = useRead(paths.summary, read, decodeSummary, revision);
-  return { list, summary, gate, retry: () => setRevision((n) => n + 1) };
+  const [assignees, setAssignees] = useState<Assignee[] | null>(null);
+  const canReadAssignees = !gate && list.kind === 'loaded' && summary.kind === 'loaded';
+  useEffect(() => {
+    if (assignees !== null || !canReadAssignees || !stillOwns(owner, epoch)) return;
+    const controller = new AbortController();
+    // Shared shop-scoped roster with the same tracking grant. Its failure must not hide the queue.
+    sessionRequest(owner, '/api/v1/exceptions/assignees', { signal: controller.signal })
+      .then((answer) => {
+        if (controller.signal.aborted || !stillOwns(owner, epoch)) return;
+        const people =
+          answer.outcome === 'answered' && answer.status === 200
+            ? decodeAssignees(answer.body)
+            : null;
+        setAssignees(people ?? []);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted && stillOwns(owner, epoch)) setAssignees([]);
+      });
+    return () => controller.abort();
+  }, [assignees, canReadAssignees, owner, epoch]);
+  return { list, summary, gate, assignees, retry: () => setRevision((n) => n + 1) };
 }

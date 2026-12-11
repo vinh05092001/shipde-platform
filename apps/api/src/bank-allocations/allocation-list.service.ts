@@ -90,7 +90,19 @@ export class AllocationListService {
     query: Extract<AllocationListQuery, { side: 'batch' }>
   ): Promise<BankAllocationList> {
     if (!(await accountInScope(tx, actor, query.carrier_account_id))) batchNotFound();
-    const batch = await this.allocations.latestBatch(tx, actor.merchantId, query);
+    const batch = await this.allocations.findBatch(tx, actor.merchantId, query);
+    const pending = batch?.pending_statement_import_id;
+    if (!batch?.carrier_statement_import_id) {
+      if (!pending) batchNotFound();
+      // Nothing was staged at close; do not invent a settled net or remaining amount.
+      return {
+        items: [],
+        has_more: false,
+        line: null,
+        batch: null,
+        pending_statement_import_id: pending,
+      };
+    }
     const where = {
       merchant_id: actor.merchantId,
       carrier_account_id: query.carrier_account_id,
@@ -106,6 +118,7 @@ export class AllocationListService {
     return {
       ...page(rows),
       line: null,
+      ...(pending && { pending_statement_import_id: pending }),
       batch: {
         carrier_account_id: query.carrier_account_id,
         batch_ref: query.batch_ref,

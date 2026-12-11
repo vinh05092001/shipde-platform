@@ -21,7 +21,7 @@ import { CorrelationId, LoadingPanel } from '@/components/notifications/StatePan
 import { EmptyState } from '@/components/ui/EmptyState';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { AllocationResults } from './AllocationResults';
-import { isUuid } from '@/features/cod-ledger/cod-ledger-api';
+import { clientRequestId, isUuid } from '@/features/cod-ledger/cod-ledger-api';
 import {
   CapabilityOffPanel,
   type CapabilityOff,
@@ -98,6 +98,8 @@ function BankAllocationsContent({
   const [allocAccountId, setAllocAccountId] = useState('');
   const [allocBatchRef, setAllocBatchRef] = useState('');
   const [allocAmountVnd, setAllocAmountVnd] = useState('');
+  const allocationAttempt = useRef<{ input: string; key: string } | null>(null);
+  const allocationInFlight = useRef(false);
   const [allocFormError, setAllocFormError] = useState<string | null>(null);
   const [reversingId, setReversingId] = useState<string | null>(null);
   const [revReasonCode, setRevReasonCode] =
@@ -206,6 +208,7 @@ function BankAllocationsContent({
 
   async function handleAllocateSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (allocationInFlight.current) return;
     setAllocFormError(null);
     setInvalidField(null);
     setFeedback({ kind: 'none' });
@@ -231,15 +234,23 @@ function BankAllocationsContent({
       return;
     }
 
+    const input = JSON.stringify(built.input);
+    const attempt =
+      allocationAttempt.current?.input === input
+        ? allocationAttempt.current
+        : { input, key: clientRequestId() };
+    allocationAttempt.current = attempt;
+    allocationInFlight.current = true;
     const session = beginLedgerSession(token);
     setBusyAction(true);
     try {
-      const res = await createBankAllocation(built.input);
+      const res = await createBankAllocation(built.input, attempt.key);
       if (!isCurrentSession(session)) return;
+      allocationAttempt.current = null;
       setFeedback({
         kind: 'success',
         message: res.replayed
-          ? `Liên kết đã tồn tại sẵn (${formatVnd(res.allocation.amount_vnd)}). Còn lại dòng sao kê: ${formatVnd(res.allocation.line_remaining_vnd)}, còn lại đợt: ${formatVnd(res.allocation.batch_remaining_vnd)}.`
+          ? `Đã nhận kết quả phân bổ ${formatVnd(res.allocation.amount_vnd)} đã ghi trước đó. Tra cứu để xem các khoản phân bổ hiện tại.`
           : `Đã xác nhận phân bổ ${formatVnd(res.allocation.amount_vnd)} vào đợt ${res.allocation.batch_ref}. Còn lại dòng sao kê: ${formatVnd(res.allocation.line_remaining_vnd)}, còn lại đợt: ${formatVnd(res.allocation.batch_remaining_vnd)}.`,
         correlationId: res.correlationId,
       });
@@ -262,58 +273,56 @@ function BankAllocationsContent({
         correlationId: null,
       });
     } finally {
+      allocationInFlight.current = false;
       setBusyAction(false);
     }
   }
 
-  const handleReverseSubmit = useCallback(
-    async (e: React.FormEvent, allocationId: string) => {
-      e.preventDefault();
-      setRevError(null);
-      setFeedback({ kind: 'none' });
+  async function handleReverseSubmit(e: React.FormEvent, allocationId: string) {
+    e.preventDefault();
+    setRevError(null);
+    setFeedback({ kind: 'none' });
 
-      const built = buildReversalInput(revReasonCode, revNote);
-      if ('error' in built) {
-        setRevError(built.error);
-        return;
+    const built = buildReversalInput(revReasonCode, revNote);
+    if ('error' in built) {
+      setRevError(built.error);
+      return;
+    }
+
+    const session = beginLedgerSession(token);
+    setBusyAction(true);
+    try {
+      const res = await reverseBankAllocation(allocationId, built.input);
+      if (!isCurrentSession(session)) return;
+      setFeedback({
+        kind: 'success',
+        message: `Đã hoàn tác phân bổ ${formatVnd(res.reversal.amount_vnd)} (${REASONS[res.reversal.reason_code]}) và giải phóng số dư cho cả hai phía.`,
+        correlationId: res.correlationId,
+      });
+      setReversingId(null);
+      setRevNote('');
+      if (lastSelectorRef.current) {
+        void runListQuery(lastSelectorRef.current);
       }
-
-      const session = beginLedgerSession(token);
-      setBusyAction(true);
-      try {
-        const res = await reverseBankAllocation(allocationId, built.input);
-        if (!isCurrentSession(session)) return;
-        setFeedback({
-          kind: 'success',
-          message: `Đã hoàn tác phân bổ ${formatVnd(res.reversal.amount_vnd)} (${REASONS[res.reversal.reason_code]}) và giải phóng số dư cho cả hai phía.`,
-          correlationId: res.correlationId,
-        });
-        setReversingId(null);
-        setRevNote('');
-        if (lastSelectorRef.current) {
-          void runListQuery(lastSelectorRef.current);
-        }
-      } catch (err) {
-        if (!isCurrentSession(session)) return;
-        if (err instanceof BankAllocationError) {
-          if (err.kind === 'session' || err.kind === 'stale-session') {
-            onSessionInvalid(session, err.correlationId);
-            return;
-          }
-          setFeedback({ kind: 'error', message: err.message, correlationId: err.correlationId });
+    } catch (err) {
+      if (!isCurrentSession(session)) return;
+      if (err instanceof BankAllocationError) {
+        if (err.kind === 'session' || err.kind === 'stale-session') {
+          onSessionInvalid(session, err.correlationId);
           return;
         }
-        setFeedback({
-          kind: 'error',
-          message: 'Không thể hoàn tác phân bổ.',
-          correlationId: null,
-        });
-      } finally {
-        setBusyAction(false);
+        setFeedback({ kind: 'error', message: err.message, correlationId: err.correlationId });
+        return;
       }
-    },
-    [onSessionInvalid, revNote, revReasonCode, runListQuery, token]
-  );
+      setFeedback({
+        kind: 'error',
+        message: 'Không thể hoàn tác phân bổ.',
+        correlationId: null,
+      });
+    } finally {
+      setBusyAction(false);
+    }
+  }
 
   function field(id: FieldId, label: string, value: string, update: (value: string) => void) {
     const query = id.startsWith('query-');
@@ -495,9 +504,11 @@ function BankAllocationsContent({
         {ready && (
           <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-(--border-card) pt-3">
             <span className="filter-chip max-w-full">
-              {ready.batch ? 'Đợt đối soát' : 'Dòng sao kê'}
+              {ready.line ? 'Dòng sao kê' : 'Đợt đối soát'}
               <span className="truncate font-mono">
-                {ready.batch?.batch_ref ?? ready.line?.transaction_id}
+                {ready.batch?.batch_ref ??
+                  ready.line?.transaction_id ??
+                  (ready.pending_statement_import_id ? 'Chờ điều chỉnh' : undefined)}
               </span>
             </span>
             <button type="button" className="btn-secondary" onClick={clearQuery}>
