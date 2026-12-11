@@ -226,7 +226,7 @@ export function PromoteStatementDialogBody({
                   href="/reconciliation/settlement-periods"
                   className="inline-block font-semibold text-(--primary) underline"
                 >
-                  Đi tới quản lý kỳ đối soát
+                  Mở kỳ đối soát
                 </Link>
               </div>
             )}

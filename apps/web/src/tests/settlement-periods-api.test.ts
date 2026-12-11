@@ -1,6 +1,7 @@
 import * as assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import {
+  createPeriod,
   failureOf,
   keepsKey,
   keyFor,
@@ -171,5 +172,29 @@ test('AC-BAT-03-11: 401 is the session kind; an off-contract 200 is an unknown o
   assert.deepEqual(await kindOf(sendCommand('t', ID, reopen, 'k'.repeat(16), signal())), [
     'unavailable',
     'c-8',
+  ]);
+});
+
+test('a create accepts only a 201 for the requested open range and maps overlap by code', async () => {
+  const input = {
+    carrier_account_id: period().carrier_account_id,
+    period_start: '2026-11-01',
+    period_end: '2026-11-30',
+  };
+  const meta = { correlation_id: 'create' };
+  answer(201, { data: period(OPEN), meta });
+  assert.equal((await createPeriod('t', input, 'held-period-key', signal())).period.id, ID);
+  assert.deepEqual(JSON.parse(String(sent.at(-1)?.body)), input);
+  for (const data of [period(), period({ ...OPEN, period_end: '2026-11-29' })]) {
+    answer(201, { data, meta });
+    assert.deepEqual(await kindOf(createPeriod('t', input, 'held-period-key', signal())), [
+      'unavailable',
+      'create',
+    ]);
+  }
+  answer(409, { error: { code: 'PERIOD_OVERLAP', message: 'private' }, meta });
+  assert.deepEqual(await kindOf(createPeriod('t', input, 'held-period-key', signal())), [
+    'overlap',
+    'create',
   ]);
 });
