@@ -3,11 +3,10 @@ import { delivery, installApi, notice, ok, signIn } from './notification-fixture
 
 // AC-COM-09-12: "Tải thêm" leaves the page after the last page, so keyboard focus must
 // land on the list instead of falling back to the document.
-const nextPage =
-  (first: unknown, second: unknown) => (route: Parameters<typeof ok>[0], url: URL) =>
-    url.searchParams.has('cursor')
-      ? ok(route, { items: [second], next_cursor: null })
-      : ok(route, { items: [first], next_cursor: 'fixture-cursor' });
+const nextPage = (first: unknown, second: unknown) => (route: Parameters<typeof ok>[0], url: URL) =>
+  url.searchParams.has('cursor')
+    ? ok(route, { items: [second], next_cursor: null })
+    : ok(route, { items: [first], next_cursor: 'fixture-cursor' });
 
 test('the notification center keeps keyboard focus after the last page', async ({ page }) => {
   await signIn(page);

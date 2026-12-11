@@ -207,22 +207,22 @@ export function checkReviewEvidence({ item, writer, review, modelFamilies, revie
   const reviewerFamily = modelFamilies[review.upstreamModel];
   return Boolean(
     writerFamily &&
-    reviewerFamily &&
-    writerFamily !== reviewerFamily &&
-    writerFamily === item.writer?.family &&
-    reviewerFamily === item.reviewer?.family &&
-    review.reviewerAdapter === item.reviewer?.adapter &&
-    review.issuer === reviewerIssuer &&
-    reviewerIssuer &&
-    writer.issuer &&
-    writer.issuer !== reviewerIssuer &&
-    review.verdict === 'PASS' &&
-    validFindings(review.findings) &&
-    writer.itemId === item.id &&
-    review.itemId === item.id &&
-    writer.baseSha === item.baseSha &&
-    review.baseSha === item.baseSha &&
-    writer.headSha === item.headSha &&
-    review.headSha === item.headSha
+      reviewerFamily &&
+      writerFamily !== reviewerFamily &&
+      writerFamily === item.writer?.family &&
+      reviewerFamily === item.reviewer?.family &&
+      review.reviewerAdapter === item.reviewer?.adapter &&
+      review.issuer === reviewerIssuer &&
+      reviewerIssuer &&
+      writer.issuer &&
+      writer.issuer !== reviewerIssuer &&
+      review.verdict === 'PASS' &&
+      validFindings(review.findings) &&
+      writer.itemId === item.id &&
+      review.itemId === item.id &&
+      writer.baseSha === item.baseSha &&
+      review.baseSha === item.baseSha &&
+      writer.headSha === item.headSha &&
+      review.headSha === item.headSha
   );
 }

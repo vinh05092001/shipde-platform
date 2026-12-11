@@ -1,14 +1,14 @@
 <!doctype html>
 <html lang="vi" data-theme="shipde">
   <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Ship Dễ — Bảng Điều Phối AI &amp; Tiến Độ Giao Việc</title>
     <!-- Tailwind 4 in the browser plus daisyUI 5 as its plugin: the combination daisyUI
          documents for a build-free page. Tailwind 3's CDN could not be used because its
          unlayered preflight overrode every daisyUI component. -->
     <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/daisyui@5/daisyui.css" />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/daisyui@5/daisyui.css">
     <style type="text/tailwindcss">
       @theme {
         --color-brand: #ea4b12;
@@ -48,214 +48,207 @@
       }
     </style>
     <style>
-      /* daisyUI 5 is authored for Tailwind 4; this page runs the Tailwind 3 CDN,
+    /* daisyUI 5 is authored for Tailwind 4; this page runs the Tailwind 3 CDN,
          so the v4 base variables it expects are declared here. */
-      :root {
-        --spacing: 0.25rem;
-        --radius-selector: 0.5rem;
-        --radius-field: 0.6rem;
-        --radius-box: 0.9rem;
-        --size-selector: 0.25rem;
-        --size-field: 0.25rem;
-        --border: 1px;
-        --depth: 1;
-        --noise: 0;
-        --color-black: #000;
-        --color-white: #fff;
-        --font-weight-medium: 500;
-        --font-weight-semibold: 600;
-        --text-xs: 0.75rem;
-        --text-sm: 0.875rem;
-        --text-base: 1rem;
-        --text-lg: 1.125rem;
-        --text-xs--line-height: 1rem;
-        --text-sm--line-height: 1.25rem;
-        --text-base--line-height: 1.5rem;
-        --default-transition-duration: 0.2s;
-      }
-      /* Ship Dễ cream theme mapped onto daisyUI's tokens. */
-      :root,
-      [data-theme='shipde'] {
-        --color-base-100: #fffdf7;
-        --color-base-200: #faf6ec;
-        --color-base-300: #f1e9d8;
-        --color-base-content: #3f3a33;
-        --color-primary: #ea4b12;
-        --color-primary-content: #fff7ed;
-        --color-secondary: #8b5cf6;
-        --color-accent: #0ea5e9;
-        --color-neutral: #3f3a33;
-        --color-success: #16a34a;
-        --color-warning: #b45309;
-        --color-error: #dc2626;
-        --radius-box: 0.9rem;
-        --radius-field: 0.6rem;
-      }
+    :root {
+      --spacing: 0.25rem;
+      --radius-selector: 0.5rem;
+      --radius-field: 0.6rem;
+      --radius-box: 0.9rem;
+      --size-selector: 0.25rem;
+      --size-field: 0.25rem;
+      --border: 1px;
+      --depth: 1;
+      --noise: 0;
+      --color-black: #000;
+      --color-white: #fff;
+      --font-weight-medium: 500;
+      --font-weight-semibold: 600;
+      --text-xs: 0.75rem;
+      --text-sm: 0.875rem;
+      --text-base: 1rem;
+      --text-lg: 1.125rem;
+      --text-xs--line-height: 1rem;
+      --text-sm--line-height: 1.25rem;
+      --text-base--line-height: 1.5rem;
+      --default-transition-duration: 0.2s;
+    }
+    /* Ship Dễ cream theme mapped onto daisyUI's tokens. */
+    :root,
+    [data-theme='shipde'] {
+      --color-base-100: #fffdf7;
+      --color-base-200: #faf6ec;
+      --color-base-300: #f1e9d8;
+      --color-base-content: #3f3a33;
+      --color-primary: #ea4b12;
+      --color-primary-content: #fff7ed;
+      --color-secondary: #8b5cf6;
+      --color-accent: #0ea5e9;
+      --color-neutral: #3f3a33;
+      --color-success: #16a34a;
+      --color-warning: #b45309;
+      --color-error: #dc2626;
+      --radius-box: 0.9rem;
+      --radius-field: 0.6rem;
+    }
     </style>
     <script>
-      // Tailwind v4's browser build defines no global `tailwind` (v3's CDN did), so this
-      // assignment threw on every page load; theme colours come from the CSS variables above.
-      window.tailwind = window.tailwind || {};
-      tailwind.config = {
-        darkMode: 'class',
-        theme: {
-          extend: {
-            colors: {
-              brand: '#EA4B12',
-              darkBg: '#080D1A',
-              darkCard: '#0F172A',
-            },
+    // Tailwind v4's browser build defines no global `tailwind` (v3's CDN did), so this
+    // assignment threw on every page load; theme colours come from the CSS variables above.
+    window.tailwind = window.tailwind || {};
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            brand: '#EA4B12',
+            darkBg: '#080D1A',
+            darkCard: '#0F172A',
           },
         },
-      };
+      },
+    };
     </script>
     <style>
-      /* Mobile overflow guard (AI15 responsive rule): the page itself must
+    /* Mobile overflow guard (AI15 responsive rule): the page itself must
        never grow a horizontal scrollbar. Only the explicit overflow-x-auto
        regions below (tab nav, table wrappers) may scroll sideways. */
-      html {
-        width: 100%;
-        overflow-x: hidden;
+    html {
+      width: 100%;
+      overflow-x: hidden;
+    }
+    /* Cream theme (TASK-AI-47): one palette, applied over the existing markup. */
+    :root {
+      --cream: #faf6ec;
+      --panel: #fffdf7;
+      --line: #e6ddc9;
+      --ink: #3f3a33;
+      --muted: #5c5349;
+    }
+    body {
+      background-color: var(--cream) !important;
+      color: var(--ink) !important;
+    }
+    [class*='bg-slate-9'],
+    [class*='bg-slate-8'],
+    [class*='bg-[#0B1120]'],
+    [class*='bg-slate-95'],
+    .bg-black\/40,
+    [class*='bg-gray-9'] {
+      background-color: var(--panel) !important;
+    }
+    [class*='border-slate-'],
+    [class*='border-gray-'] {
+      border-color: var(--line) !important;
+    }
+    [class*='text-slate-1'],
+    [class*='text-slate-2'],
+    [class*='text-base-content'] {
+      color: var(--ink) !important;
+    }
+    [class*='text-slate-3'],
+    [class*='text-slate-4'],
+    [class*='text-slate-5'],
+    [class*='text-gray-3'],
+    [class*='text-gray-4'],
+    [class*='text-gray-5'] {
+      color: var(--muted) !important;
+    }
+    [class*='text-slate-6'],
+    [class*='text-slate-7'] {
+      color: #6b6257 !important;
+    }
+    .tab-btn:hover {
+      background-color: #f1e9d8 !important;
+      color: var(--ink) !important;
+    }
+    @keyframes rot-flow {
+      to {
+        stroke-dashoffset: -24;
       }
-      /* Cream theme (TASK-AI-47): one palette, applied over the existing markup. */
-      :root {
-        --cream: #faf6ec;
-        --panel: #fffdf7;
-        --line: #e6ddc9;
-        --ink: #3f3a33;
-        --muted: #5c5349;
+    }
+    .rot-flow {
+      stroke-dasharray: 9 5;
+      animation: rot-flow 0.7s linear infinite;
+    }
+    .rot-dim {
+      opacity: 0.45;
+    }
+    body {
+      background-color: #080d1a;
+      color: #f1f5f9;
+      font-family:
+        ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
+        'Helvetica Neue', Arial, sans-serif;
+      max-width: 100vw;
+      overflow-x: hidden;
+    }
+    .custom-scroll::-webkit-scrollbar {
+      height: 6px;
+      width: 6px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: #334155;
+      border-radius: 9999px;
+    }
+    .glow-brand {
+      box-shadow: 0 0 25px -5px rgba(234, 75, 18, 0.4);
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *,
+      ::before,
+      ::after {
+        animation-delay: -1ms !important;
+        animation-duration: 1ms !important;
+        animation-iteration-count: 1 !important;
+        background-attachment: initial !important;
+        scroll-behavior: auto !important;
+        transition-delay: 0s !important;
+        transition-duration: 0s !important;
       }
-      body {
-        background-color: var(--cream) !important;
-        color: var(--ink) !important;
+    }
+    button:focus-visible,
+    input:focus-visible,
+    select:focus-visible,
+    a:focus-visible {
+      outline: 2px solid #ea4b12;
+      outline-offset: 2px;
+    }
+    @media (max-width: 640px) {
+      .responsive-table thead {
+        display: none;
       }
-      [class*='bg-slate-9'],
-      [class*='bg-slate-8'],
-      [class*='bg-[#0B1120]'],
-      [class*='bg-slate-95'],
-      .bg-black\/40,
-      [class*='bg-gray-9'] {
-        background-color: var(--panel) !important;
+      .responsive-table tr {
+        display: block;
+        margin-bottom: 0.75rem;
+        background: rgba(15, 23, 42, 0.75);
+        border: 1px solid rgba(51, 65, 85, 0.7);
+        border-radius: 0.75rem;
+        padding: 0.5rem;
       }
-      [class*='border-slate-'],
-      [class*='border-gray-'] {
-        border-color: var(--line) !important;
+      .responsive-table td {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 0.375rem 0.5rem;
+        border-bottom: 1px solid rgba(51, 65, 85, 0.3);
+        text-align: right;
+        min-width: 0;
       }
-      [class*='text-slate-1'],
-      [class*='text-slate-2'],
-      [class*='text-base-content'] {
-        color: var(--ink) !important;
+      .responsive-table td:last-child {
+        border-bottom: none;
       }
-      [class*='text-slate-3'],
-      [class*='text-slate-4'],
-      [class*='text-slate-5'],
-      [class*='text-gray-3'],
-      [class*='text-gray-4'],
-      [class*='text-gray-5'] {
-        color: var(--muted) !important;
+      .responsive-table td::before {
+        content: attr(data-label);
+        font-weight: 700;
+        font-size: 0.7rem;
+        color: #94a3b8;
+        text-transform: uppercase;
+        margin-right: 0.5rem;
+        text-align: left;
+        flex-shrink: 0;
       }
-      [class*='text-slate-6'],
-      [class*='text-slate-7'] {
-        color: #6b6257 !important;
-      }
-      .tab-btn:hover {
-        background-color: #f1e9d8 !important;
-        color: var(--ink) !important;
-      }
-      @keyframes rot-flow {
-        to {
-          stroke-dashoffset: -24;
-        }
-      }
-      .rot-flow {
-        stroke-dasharray: 9 5;
-        animation: rot-flow 0.7s linear infinite;
-      }
-      .rot-dim {
-        opacity: 0.45;
-      }
-      body {
-        background-color: #080d1a;
-        color: #f1f5f9;
-        font-family:
-          ui-sans-serif,
-          system-ui,
-          -apple-system,
-          BlinkMacSystemFont,
-          'Segoe UI',
-          Roboto,
-          'Helvetica Neue',
-          Arial,
-          sans-serif;
-        max-width: 100vw;
-        overflow-x: hidden;
-      }
-      .custom-scroll::-webkit-scrollbar {
-        height: 6px;
-        width: 6px;
-      }
-      .custom-scroll::-webkit-scrollbar-thumb {
-        background: #334155;
-        border-radius: 9999px;
-      }
-      .glow-brand {
-        box-shadow: 0 0 25px -5px rgba(234, 75, 18, 0.4);
-      }
-      @media (prefers-reduced-motion: reduce) {
-        *,
-        ::before,
-        ::after {
-          animation-delay: -1ms !important;
-          animation-duration: 1ms !important;
-          animation-iteration-count: 1 !important;
-          background-attachment: initial !important;
-          scroll-behavior: auto !important;
-          transition-delay: 0s !important;
-          transition-duration: 0s !important;
-        }
-      }
-      button:focus-visible,
-      input:focus-visible,
-      select:focus-visible,
-      a:focus-visible {
-        outline: 2px solid #ea4b12;
-        outline-offset: 2px;
-      }
-      @media (max-width: 640px) {
-        .responsive-table thead {
-          display: none;
-        }
-        .responsive-table tr {
-          display: block;
-          margin-bottom: 0.75rem;
-          background: rgba(15, 23, 42, 0.75);
-          border: 1px solid rgba(51, 65, 85, 0.7);
-          border-radius: 0.75rem;
-          padding: 0.5rem;
-        }
-        .responsive-table td {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          padding: 0.375rem 0.5rem;
-          border-bottom: 1px solid rgba(51, 65, 85, 0.3);
-          text-align: right;
-          min-width: 0;
-        }
-        .responsive-table td:last-child {
-          border-bottom: none;
-        }
-        .responsive-table td::before {
-          content: attr(data-label);
-          font-weight: 700;
-          font-size: 0.7rem;
-          color: #94a3b8;
-          text-transform: uppercase;
-          margin-right: 0.5rem;
-          text-align: left;
-          flex-shrink: 0;
-        }
-      }
+    }
     </style>
   </head>
   <body class="min-h-screen w-full flex flex-col antialiased overflow-x-hidden">
@@ -330,7 +323,7 @@
       <section
         aria-labelledby="hud-heading"
         class="rounded-2xl p-5 sm:p-6 border shadow-sm relative overflow-hidden"
-        style="background: linear-gradient(90deg, #fffdf7, #f6efdf); border-color: var(--line)"
+        style="background: linear-gradient(90deg, #fffdf7, #f6efdf); border-color: var(--line);"
       >
         <div
           class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6 relative z-10 min-w-0"
@@ -406,7 +399,7 @@
             <div
               class="bg-emerald-500 h-full transition-all duration-500 shadow-sm"
               id="progressBarMerged"
-              style="width: 0%"
+              style="width: 0%;"
             ></div>
           </div>
         </div>
@@ -456,7 +449,7 @@
                     id="searchInput"
                     placeholder="🔍 Tìm mã việc (FEAT-AUTH, TASK-AI), tên tính năng..."
                     class="w-full md:w-80 bg-base-200 border border-base-300 px-3 py-1.5 rounded-lg text-xs text-base-content focus:outline-none focus:border-brand"
-                  />
+                  >
                   <div class="flex flex-wrap items-center gap-2">
                     <select
                       id="sliceFilter"
@@ -552,28 +545,28 @@
                 <span
                   ><span
                     class="inline-block w-2 h-2 rounded-full align-middle"
-                    style="background: #8b5cf6"
+                    style="background: #8b5cf6;"
                   ></span>
                   sự thật</span
                 >
                 <span
                   ><span
                     class="inline-block w-2 h-2 rounded-full align-middle"
-                    style="background: #ea4b12"
+                    style="background: #ea4b12;"
                   ></span>
                   điều phối</span
                 >
                 <span
                   ><span
                     class="inline-block w-2 h-2 rounded-full align-middle"
-                    style="background: #0ea5e9"
+                    style="background: #0ea5e9;"
                   ></span>
                   tác nhân</span
                 >
                 <span
                   ><span
                     class="inline-block w-2 h-2 rounded-full align-middle"
-                    style="background: #16a34a"
+                    style="background: #16a34a;"
                   ></span>
                   cổng chất lượng</span
                 >
@@ -586,7 +579,7 @@
         <!-- TASK-AI-47: live rotation topology, measured from dispatcher logs and provider usage. -->
         <section
           class="rounded-2xl border p-4 space-y-4"
-          style="border-color: var(--line); background: var(--panel)"
+          style="border-color: var(--line); background: var(--panel);"
         >
           <div class="flex items-baseline justify-between">
             <h3 class="font-bold text-sm">Xoay model theo nguồn</h3>
@@ -609,7 +602,7 @@
                 <div
                   id="rotation-runs"
                   class="rounded-xl border overflow-hidden text-[11px]"
-                  style="border-color: var(--line)"
+                  style="border-color: var(--line);"
                 ></div>
               </div>
             </div>
@@ -618,7 +611,7 @@
         <div id="capacitySummary"></div>
         <details
           class="rounded-2xl border p-3"
-          style="border-color: var(--line); background: var(--panel)"
+          style="border-color: var(--line); background: var(--panel);"
         >
           <summary class="cursor-pointer text-sm font-bold">
             Hạn mức nhà cung cấp &amp; bảng model
@@ -634,7 +627,7 @@
              observational, so this panel never submits anything. -->
         <details
           class="rounded-2xl border p-3"
-          style="border-color: var(--line); background: var(--panel)"
+          style="border-color: var(--line); background: var(--panel);"
         >
           <summary class="cursor-pointer text-sm font-bold">Nhập tài khoản &amp; hạn mức</summary>
           <section
@@ -680,7 +673,7 @@
                       type="text"
                       placeholder="kiro-vinh1032012"
                       class="mt-1 w-full bg-base-200 border border-base-300 px-3 py-1.5 rounded-lg text-xs text-base-content focus:outline-none focus:border-brand"
-                    />
+                    >
                   </label>
                   <label class="block">
                     <span class="text-[11px] font-semibold uppercase text-base-content/70">
@@ -691,7 +684,7 @@
                       type="text"
                       placeholder="antigravity"
                       class="mt-1 w-full bg-base-200 border border-base-300 px-3 py-1.5 rounded-lg text-xs text-base-content focus:outline-none focus:border-brand"
-                    />
+                    >
                   </label>
                   <label class="block">
                     <span class="text-[11px] font-semibold uppercase text-base-content/70"
@@ -702,7 +695,7 @@
                       type="text"
                       placeholder="gemini-3.8-flash-high"
                       class="mt-1 w-full bg-base-200 border border-base-300 px-3 py-1.5 rounded-lg text-xs text-base-content focus:outline-none focus:border-brand"
-                    />
+                    >
                   </label>
                   <label class="block">
                     <span class="text-[11px] font-semibold uppercase text-base-content/70">
@@ -715,7 +708,7 @@
                       step="1"
                       placeholder="1000000"
                       class="mt-1 w-full bg-base-200 border border-base-300 px-3 py-1.5 rounded-lg text-xs text-base-content focus:outline-none focus:border-brand"
-                    />
+                    >
                   </label>
                   <label class="block">
                     <span class="text-[11px] font-semibold uppercase text-base-content/70">
@@ -737,15 +730,11 @@
                     >
                     <div class="mt-2 flex items-center gap-4">
                       <label class="inline-flex items-center gap-2 text-xs text-base-content/70">
-                        <input id="accTools" type="checkbox" class="accent-brand w-3.5 h-3.5" />
+                        <input id="accTools" type="checkbox" class="accent-brand w-3.5 h-3.5">
                         Công cụ (tools)
                       </label>
                       <label class="inline-flex items-center gap-2 text-xs text-base-content/70">
-                        <input
-                          id="accJsonSchema"
-                          type="checkbox"
-                          class="accent-brand w-3.5 h-3.5"
-                        />
+                        <input id="accJsonSchema" type="checkbox" class="accent-brand w-3.5 h-3.5">
                         JSON Schema
                       </label>
                     </div>
@@ -886,221 +875,221 @@
     </footer>
 
     <script>
-      /* Account & quota entry form (TASK-AI-29).
-       *
-       * The cockpit stays observational under AI15-R09: this form never
-       * submits anything. It composes the local command an operator runs and
-       * previews which windows will be written and which will stay unknown
-       * before that command runs. The gate is the command, not this page: the
-       * preliminary check below only names the required fields that are still
-       * empty, so a command that would obviously be refused is not offered.
-       */
-      (function () {
-        var WINDOWS = ['requestsPerMinute', 'requestsPerDay', 'tokensPerDay', 'tokensPerMonth'];
-        var ID_RE = /^[a-z0-9][a-z0-9._-]{1,63}$/;
+    /* Account & quota entry form (TASK-AI-29).
+     *
+     * The cockpit stays observational under AI15-R09: this form never
+     * submits anything. It composes the local command an operator runs and
+     * previews which windows will be written and which will stay unknown
+     * before that command runs. The gate is the command, not this page: the
+     * preliminary check below only names the required fields that are still
+     * empty, so a command that would obviously be refused is not offered.
+     */
+    (function () {
+      var WINDOWS = ['requestsPerMinute', 'requestsPerDay', 'tokensPerDay', 'tokensPerMonth'];
+      var ID_RE = /^[a-z0-9][a-z0-9._-]{1,63}$/;
 
-        var el = function (id) {
-          return document.getElementById(id);
-        };
+      var el = function (id) {
+        return document.getElementById(id);
+      };
 
-        var limitsHost = el('accountEntryLimits');
+      var limitsHost = el('accountEntryLimits');
 
-        // One row per window: a blank value means the window stays undeclared.
-        if (limitsHost) {
-          WINDOWS.forEach(function (windowName) {
-            var row = document.createElement('div');
-            row.className = 'grid grid-cols-1 sm:grid-cols-3 gap-2 items-center';
+      // One row per window: a blank value means the window stays undeclared.
+      if (limitsHost) {
+        WINDOWS.forEach(function (windowName) {
+          var row = document.createElement('div');
+          row.className = 'grid grid-cols-1 sm:grid-cols-3 gap-2 items-center';
 
-            var label = document.createElement('span');
-            label.className = 'text-xs text-base-content/70 font-mono break-words';
-            label.textContent = windowName;
+          var label = document.createElement('span');
+          label.className = 'text-xs text-base-content/70 font-mono break-words';
+          label.textContent = windowName;
 
-            var input = document.createElement('input');
-            input.type = 'number';
-            input.min = '1';
-            input.step = '1';
-            input.placeholder = 'bỏ trống = chưa khai';
-            input.dataset.limitWindow = windowName;
-            input.className =
-              'w-full bg-base-200 border border-base-300 px-2 py-1 rounded-lg text-xs text-base-content focus:outline-none focus:border-brand';
+          var input = document.createElement('input');
+          input.type = 'number';
+          input.min = '1';
+          input.step = '1';
+          input.placeholder = 'bỏ trống = chưa khai';
+          input.dataset.limitWindow = windowName;
+          input.className =
+            'w-full bg-base-200 border border-base-300 px-2 py-1 rounded-lg text-xs text-base-content focus:outline-none focus:border-brand';
 
-            var select = document.createElement('select');
-            select.dataset.provenanceWindow = windowName;
-            select.className =
-              'w-full bg-base-200 border border-base-300 px-2 py-1 rounded-lg text-xs text-base-content/70';
-            [
-              { value: 'operator-declared', label: 'người vận hành khai' },
-              { value: 'vendor-documented', label: 'nhà cung cấp công bố' },
-            ].forEach(function (opt) {
-              var option = document.createElement('option');
-              option.value = opt.value;
-              option.textContent = opt.label;
-              select.appendChild(option);
-            });
-
-            row.appendChild(label);
-            row.appendChild(input);
-            row.appendChild(select);
-            limitsHost.appendChild(row);
+          var select = document.createElement('select');
+          select.dataset.provenanceWindow = windowName;
+          select.className =
+            'w-full bg-base-200 border border-base-300 px-2 py-1 rounded-lg text-xs text-base-content/70';
+          [
+            { value: 'operator-declared', label: 'người vận hành khai' },
+            { value: 'vendor-documented', label: 'nhà cung cấp công bố' },
+          ].forEach(function (opt) {
+            var option = document.createElement('option');
+            option.value = opt.value;
+            option.textContent = opt.label;
+            select.appendChild(option);
           });
+
+          row.appendChild(label);
+          row.appendChild(input);
+          row.appendChild(select);
+          limitsHost.appendChild(row);
+        });
+      }
+
+      var badge = el('accountEntryStateBadge');
+      var refused = el('accountEntryRefused');
+      var findingsList = el('accountEntryFindings');
+      var commandBlock = el('accountEntryCommandBlock');
+      var commandEl = el('accountEntryCommand');
+      var secretEl = el('accountEntrySecretCommand');
+      var knownList = el('accountEntryKnown');
+      var unknownList = el('accountEntryUnknown');
+
+      function value(id) {
+        var node = el(id);
+        return node ? node.value.trim() : '';
+      }
+
+      function listItems(host, items, emptyText, className) {
+        if (!host) return;
+        host.innerHTML = '';
+        if (items.length === 0) {
+          var empty = document.createElement('li');
+          empty.className = 'text-base-content/70';
+          empty.textContent = emptyText;
+          host.appendChild(empty);
+          return;
+        }
+        items.forEach(function (text) {
+          var item = document.createElement('li');
+          item.className = className || 'break-words';
+          item.textContent = text;
+          host.appendChild(item);
+        });
+      }
+
+      function collect() {
+        var id = value('accId');
+        var provider = value('accProvider');
+        var model = value('accModel');
+        var contextWindow = value('accContextWindow');
+        var tier = value('accTier');
+
+        var findings = [];
+        if (id === '') findings.push('id: còn trống');
+        else if (!ID_RE.test(id)) findings.push('id: chữ thường, số, . _ - (2-64 ký tự)');
+        if (provider === '') findings.push('provider: còn trống');
+        if (model === '') findings.push('model: còn trống');
+        if (contextWindow === '' || !(Number(contextWindow) > 0)) {
+          findings.push('contextWindow: phải là số dương');
         }
 
-        var badge = el('accountEntryStateBadge');
-        var refused = el('accountEntryRefused');
-        var findingsList = el('accountEntryFindings');
-        var commandBlock = el('accountEntryCommandBlock');
-        var commandEl = el('accountEntryCommand');
-        var secretEl = el('accountEntrySecretCommand');
-        var knownList = el('accountEntryKnown');
-        var unknownList = el('accountEntryUnknown');
-
-        function value(id) {
-          var node = el(id);
-          return node ? node.value.trim() : '';
-        }
-
-        function listItems(host, items, emptyText, className) {
-          if (!host) return;
-          host.innerHTML = '';
-          if (items.length === 0) {
-            var empty = document.createElement('li');
-            empty.className = 'text-base-content/70';
-            empty.textContent = emptyText;
-            host.appendChild(empty);
+        var known = [];
+        var unknown = [];
+        WINDOWS.forEach(function (windowName) {
+          var input = document.querySelector('[data-limit-window="' + windowName + '"]');
+          var select = document.querySelector('[data-provenance-window="' + windowName + '"]');
+          var raw = input ? input.value.trim() : '';
+          if (raw === '') {
+            unknown.push(windowName);
             return;
           }
-          items.forEach(function (text) {
-            var item = document.createElement('li');
-            item.className = className || 'break-words';
-            item.textContent = text;
-            host.appendChild(item);
-          });
-        }
-
-        function collect() {
-          var id = value('accId');
-          var provider = value('accProvider');
-          var model = value('accModel');
-          var contextWindow = value('accContextWindow');
-          var tier = value('accTier');
-
-          var findings = [];
-          if (id === '') findings.push('id: còn trống');
-          else if (!ID_RE.test(id)) findings.push('id: chữ thường, số, . _ - (2-64 ký tự)');
-          if (provider === '') findings.push('provider: còn trống');
-          if (model === '') findings.push('model: còn trống');
-          if (contextWindow === '' || !(Number(contextWindow) > 0)) {
-            findings.push('contextWindow: phải là số dương');
+          if (!(Number(raw) > 0)) {
+            findings.push(windowName + ': hạn mức phải là số dương');
+            unknown.push(windowName);
+            return;
           }
-
-          var known = [];
-          var unknown = [];
-          WINDOWS.forEach(function (windowName) {
-            var input = document.querySelector('[data-limit-window="' + windowName + '"]');
-            var select = document.querySelector('[data-provenance-window="' + windowName + '"]');
-            var raw = input ? input.value.trim() : '';
-            if (raw === '') {
-              unknown.push(windowName);
-              return;
-            }
-            if (!(Number(raw) > 0)) {
-              findings.push(windowName + ': hạn mức phải là số dương');
-              unknown.push(windowName);
-              return;
-            }
-            known.push({
-              window: windowName,
-              value: raw,
-              provenance: select ? select.value : '',
-            });
+          known.push({
+            window: windowName,
+            value: raw,
+            provenance: select ? select.value : '',
           });
+        });
 
-          return {
-            id: id,
-            provider: provider,
-            model: model,
-            contextWindow: contextWindow,
-            tier: tier,
-            tools: el('accTools') && el('accTools').checked,
-            jsonSchema: el('accJsonSchema') && el('accJsonSchema').checked,
-            findings: findings,
-            known: known,
-            unknown: unknown,
-          };
+        return {
+          id: id,
+          provider: provider,
+          model: model,
+          contextWindow: contextWindow,
+          tier: tier,
+          tools: el('accTools') && el('accTools').checked,
+          jsonSchema: el('accJsonSchema') && el('accJsonSchema').checked,
+          findings: findings,
+          known: known,
+          unknown: unknown,
+        };
+      }
+
+      function composeCommand(form) {
+        var parts = ['node tools/ai-brain/cli.js account add'];
+        parts.push('--id ' + form.id);
+        parts.push('--provider ' + form.provider);
+        parts.push('--model ' + form.model);
+        parts.push('--context-window ' + form.contextWindow);
+        if (form.tier !== '') parts.push('--tier ' + form.tier);
+        if (form.tools) parts.push('--tools');
+        if (form.jsonSchema) parts.push('--json-schema');
+        form.known.forEach(function (entry) {
+          parts.push('--limit ' + entry.window + '=' + entry.value + ':' + entry.provenance);
+        });
+        return parts.join(' ');
+      }
+
+      function render() {
+        var form = collect();
+        var refusedNow = form.findings.length > 0;
+
+        if (badge) {
+          badge.textContent = refusedNow
+            ? 'BỊ TỪ CHỐI — ' + form.findings.length + ' trường'
+            : form.unknown.length === WINDOWS.length
+              ? 'SẴN SÀNG — mọi cửa sổ sẽ chưa biết'
+              : 'SẴN SÀNG — ' +
+                form.known.length +
+                ' đã khai, ' +
+                form.unknown.length +
+                ' chưa biết';
+          badge.className =
+            'text-[11px] font-mono px-2.5 py-1 rounded-lg border self-start sm:self-auto ' +
+            (refusedNow
+              ? 'bg-rose-500/15 text-rose-300 border-rose-500/40'
+              : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40');
         }
 
-        function composeCommand(form) {
-          var parts = ['node tools/ai-brain/cli.js account add'];
-          parts.push('--id ' + form.id);
-          parts.push('--provider ' + form.provider);
-          parts.push('--model ' + form.model);
-          parts.push('--context-window ' + form.contextWindow);
-          if (form.tier !== '') parts.push('--tier ' + form.tier);
-          if (form.tools) parts.push('--tools');
-          if (form.jsonSchema) parts.push('--json-schema');
-          form.known.forEach(function (entry) {
-            parts.push('--limit ' + entry.window + '=' + entry.value + ':' + entry.provenance);
-          });
-          return parts.join(' ');
-        }
+        if (refused) refused.classList.toggle('hidden', !refusedNow);
+        if (commandBlock) commandBlock.classList.toggle('hidden', refusedNow);
 
-        function render() {
-          var form = collect();
-          var refusedNow = form.findings.length > 0;
+        listItems(findingsList, form.findings, '', 'break-words');
 
-          if (badge) {
-            badge.textContent = refusedNow
-              ? 'BỊ TỪ CHỐI — ' + form.findings.length + ' trường'
-              : form.unknown.length === WINDOWS.length
-                ? 'SẴN SÀNG — mọi cửa sổ sẽ chưa biết'
-                : 'SẴN SÀNG — ' +
-                  form.known.length +
-                  ' đã khai, ' +
-                  form.unknown.length +
-                  ' chưa biết';
-            badge.className =
-              'text-[11px] font-mono px-2.5 py-1 rounded-lg border self-start sm:self-auto ' +
-              (refusedNow
-                ? 'bg-rose-500/15 text-rose-300 border-rose-500/40'
-                : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40');
+        if (!refusedNow) {
+          if (commandEl) commandEl.textContent = composeCommand(form);
+          if (secretEl) {
+            secretEl.textContent = 'node tools/ai-brain/cli.js account secret --id ' + form.id;
           }
-
-          if (refused) refused.classList.toggle('hidden', !refusedNow);
-          if (commandBlock) commandBlock.classList.toggle('hidden', refusedNow);
-
-          listItems(findingsList, form.findings, '', 'break-words');
-
-          if (!refusedNow) {
-            if (commandEl) commandEl.textContent = composeCommand(form);
-            if (secretEl) {
-              secretEl.textContent = 'node tools/ai-brain/cli.js account secret --id ' + form.id;
-            }
-          }
-
-          listItems(
-            knownList,
-            form.known.map(function (entry) {
-              var provText =
-                entry.provenance === 'operator-declared'
-                  ? 'người vận hành khai'
-                  : entry.provenance === 'vendor-documented'
-                    ? 'tài liệu nhà cung cấp'
-                    : entry.provenance;
-              return entry.window + ' = ' + entry.value + ' (' + provText + ')';
-            }),
-            'Không có — tất cả đều chưa khai',
-            'font-mono break-words'
-          );
-          listItems(unknownList, form.unknown, 'Không có', 'font-mono break-words');
         }
 
-        var panel = el('accountEntryPanel');
-        if (panel) {
-          panel.addEventListener('input', render);
-          panel.addEventListener('change', render);
-          render();
-        }
-      })();
+        listItems(
+          knownList,
+          form.known.map(function (entry) {
+            var provText =
+              entry.provenance === 'operator-declared'
+                ? 'người vận hành khai'
+                : entry.provenance === 'vendor-documented'
+                  ? 'tài liệu nhà cung cấp'
+                  : entry.provenance;
+            return entry.window + ' = ' + entry.value + ' (' + provText + ')';
+          }),
+          'Không có — tất cả đều chưa khai',
+          'font-mono break-words'
+        );
+        listItems(unknownList, form.unknown, 'Không có', 'font-mono break-words');
+      }
+
+      var panel = el('accountEntryPanel');
+      if (panel) {
+        panel.addEventListener('input', render);
+        panel.addEventListener('change', render);
+        render();
+      }
+    })();
     </script>
     <script src="/client.js"></script>
     <script src="/rotation-view.js"></script>

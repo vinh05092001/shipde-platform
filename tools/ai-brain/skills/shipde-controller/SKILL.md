@@ -1,4 +1,5 @@
 ---
+
 name: shipde-controller
 description: Operating contract and controller binding for Hermes Agent in Ship Dễ platform. Directs goals, planning, work items, and verification through Controller contracts.
 version: 1.0.0
@@ -38,6 +39,7 @@ All operations on goals, plans, and worker execution MUST be performed through t
    ```bash
    node tools/ai-brain/cli.js goal start --text "<goal description>"
    ```
+
    - Creates `data/goals/<goalId>/goal.json` with status `OPEN`.
    - Idempotent for identical open text.
 
@@ -46,6 +48,7 @@ All operations on goals, plans, and worker execution MUST be performed through t
    ```bash
    node tools/ai-brain/cli.js goal amend <goalId> --text "<additional constraints>"
    ```
+
    - Appends constraints to the goal record. Running items read updated constraints at their next step. Never creates a duplicate run.
 
 3. **Submit a plan for validation and decomposition:**
@@ -53,6 +56,7 @@ All operations on goals, plans, and worker execution MUST be performed through t
    ```bash
    node tools/ai-brain/cli.js goal plan <goalId> --file <path/to/plan.md>
    ```
+
    - Validates each task in the markdown plan: objective, approved source references, dependencies, allowed file paths, acceptance criteria, and verification commands.
    - Performs cycle and dependency checks.
    - On success: generates Work Item specifications (`docs/product-spec/work-items/<ID>.md`) and register rows linked to `<goalId>`.
@@ -63,6 +67,7 @@ All operations on goals, plans, and worker execution MUST be performed through t
    ```bash
    node tools/ai-brain/cli.js goal run <goalId>
    ```
+
    - Starts the Controller execution loop restricted to that goal's items (single detached instance guarded by lock file).
 
 5. **Check goal status:**
@@ -70,13 +75,16 @@ All operations on goals, plans, and worker execution MUST be performed through t
    ```bash
    node tools/ai-brain/cli.js goal status <goalId>
    ```
+
    - Reports per-item state: lifecycle status, candidate key, branch, commit SHA, test result, review verdict, last decision ID.
 
 6. **Stop or resume execution:**
+
    ```bash
    node tools/ai-brain/cli.js goal stop <goalId>
    node tools/ai-brain/cli.js goal resume <goalId>
    ```
+
    - Resume skips items already `PASSED` or `MERGED`.
 
 ---

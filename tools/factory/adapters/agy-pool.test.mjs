@@ -125,14 +125,12 @@ test('a root with an extra entry, or a link instead of a directory, blocks every
   );
 });
 
-test(
-  'a real directory with an unknown agy user reads back as an error without its path',
-  { skip: process.platform !== 'win32' },
-  () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-pilot-secret-'));
-    const acl = readPilotAcl(dir, 'no-such-user-shipde-test');
-    assert.ok(acl.error, JSON.stringify(acl));
-    assert.ok(!acl.error.includes(dir) && !acl.error.includes('agy-pilot-secret'));
-    assert.equal(judgePilotAcl(acl).ok, false);
-  }
-);
+test('a real directory with an unknown agy user reads back as an error without its path', {
+  skip: process.platform !== 'win32',
+}, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-pilot-secret-'));
+  const acl = readPilotAcl(dir, 'no-such-user-shipde-test');
+  assert.ok(acl.error, JSON.stringify(acl));
+  assert.ok(!acl.error.includes(dir) && !acl.error.includes('agy-pilot-secret'));
+  assert.equal(judgePilotAcl(acl).ok, false);
+});

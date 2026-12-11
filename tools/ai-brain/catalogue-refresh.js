@@ -121,17 +121,17 @@ function sourceFreshness(sourceIdOrObj, options = {}) {
   const isEnum = src && (src.status === 'enumerated' || src.status === 'enumerated-via-route');
   const hasModels = Boolean(
     src &&
-    (src.advertised > 0 ||
-      (src.catalogs || []).some((c) => c.count > 0 || (c.models || []).length > 0))
+      (src.advertised > 0 ||
+        (src.catalogs || []).some((c) => c.count > 0 || (c.models || []).length > 0))
   );
   const failedThisRun = Boolean(
     failed ||
-    !src ||
-    src.incomplete ||
-    src.staleListingRetained ||
-    !isEnum ||
-    !hasModels ||
-    (src.reason && !src.advertised)
+      !src ||
+      src.incomplete ||
+      src.staleListingRetained ||
+      !isEnum ||
+      !hasModels ||
+      (src.reason && !src.advertised)
   );
 
   const ts = failedThisRun ? src?.lastSuccessfulAt || src?.lastGoodAt : src.lastSuccessfulAt;

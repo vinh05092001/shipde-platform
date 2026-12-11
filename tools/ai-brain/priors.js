@@ -421,9 +421,9 @@ function priorFor(candidate, role, priors, now) {
 
   const isMatchProvisional = Boolean(
     match.provisional ||
-    (Array.isArray(match.benchmarks) &&
-      match.benchmarks.length > 0 &&
-      match.benchmarks.every((b) => b.provisional))
+      (Array.isArray(match.benchmarks) &&
+        match.benchmarks.length > 0 &&
+        match.benchmarks.every((b) => b.provisional))
   );
 
   const tier =
