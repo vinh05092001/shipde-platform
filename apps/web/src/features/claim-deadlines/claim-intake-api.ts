@@ -23,10 +23,16 @@ const REASONS = {
   D6_OVERDUE_COD: 'Tiền thu hộ quá hạn',
 } as const;
 
-export const needsFinding = (category: Intake['claim_type']) =>
+export function initialClaimCategory(
+  status: ShipmentTracking['current_status']
+): Intake['claim_type'] | null {
+  return status === 'DAMAGED' || status === 'LOST' ? status : null;
+}
+
+export const needsFinding = (category: Intake['claim_type'] | null) =>
   category === 'FEE' || category === 'COD';
 
-export function eligibleFindings(rows: AuditFinding[], category: Intake['claim_type']) {
+export function eligibleFindings(rows: AuditFinding[], category: Intake['claim_type'] | null) {
   return rows.flatMap((row) => {
     if (!needsFinding(category) || !['OPEN', 'CONFIRMED', 'DISPUTED'].includes(row.status))
       return [];
@@ -38,12 +44,13 @@ export function eligibleFindings(rows: AuditFinding[], category: Intake['claim_t
 
 export function intakeBody(
   shipmentId: string,
-  type: Intake['claim_type'],
+  type: Intake['claim_type'] | null,
   amount: string,
   note: string,
   selected: string,
   choices: ReturnType<typeof eligibleFindings>
 ): { body: Intake } | { message: string } {
+  if (!type) return { message: 'Chọn loại khiếu nại.' };
   const typed = amount.trim();
   const vnd = Number(typed);
   if (!/^\d+$/.test(typed) || !Number.isSafeInteger(vnd) || vnd < 1)

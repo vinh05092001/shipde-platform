@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { decodeIntake, type Intake } from './claim-intake-api';
+import { decodeIntake, initialClaimCategory, type Intake, intakeBody } from './claim-intake-api';
 
 const shipment = '00000000-0000-4000-8000-000000000001';
 const id = '00000000-0000-4000-8000-000000000002';
@@ -31,4 +31,13 @@ test('decodes only the matching claim and permits an already-progressed replay',
   ])
     assert.equal(decodeIntake({ data: { ...data, ...wrong }, meta }, sent, 'GHN'), null);
   assert.equal(decodeIntake({ data, meta: { correlation_id: 'intake-1' } }, sent, 'GHN'), null);
+});
+
+test('suggests only the tracked loss or damage category and requires a choice otherwise', () => {
+  assert.equal(initialClaimCategory('LOST'), 'LOST');
+  assert.equal(initialClaimCategory('DAMAGED'), 'DAMAGED');
+  assert.equal(initialClaimCategory('DELIVERED'), null);
+  assert.deepEqual(intakeBody(shipment, null, '1500', '', '', []), {
+    message: 'Chọn loại khiếu nại.',
+  });
 });

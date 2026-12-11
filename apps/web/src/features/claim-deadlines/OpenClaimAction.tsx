@@ -21,6 +21,7 @@ import {
   decodeIntake,
   decodeIntakeFindings,
   eligibleFindings,
+  initialClaimCategory,
   intakeBody,
   intakeFailure,
   needsFinding,
@@ -34,6 +35,7 @@ type Props = {
   token: string;
   shipmentId: string;
   carrierCode: ShipmentTracking['carrier_code'];
+  trackingStatus: ShipmentTracking['current_status'];
   onSessionInvalid: (correlationId: string | null, session: TrackingSession) => boolean;
   disabled?: boolean;
 };
@@ -65,6 +67,7 @@ function ClaimSheet({
   token,
   shipmentId,
   carrierCode,
+  trackingStatus,
   onSessionInvalid,
   disabled,
   shopId,
@@ -72,7 +75,7 @@ function ClaimSheet({
 }: Props & { shopId: string; canReadFindings: boolean }) {
   const [open, setOpen] = useState(false);
   const [owner, setOwner] = useState<Owner | null>(null);
-  const [category, setCategory] = useState<Intake['claim_type']>('LOST');
+  const [chosenCategory, setCategory] = useState<Intake['claim_type'] | null>(null);
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
   const [finding, setFinding] = useState('');
@@ -83,6 +86,8 @@ function ClaimSheet({
   const [busy, setBusy] = useState(false);
   const [blocked, setBlocked] = useState(false);
   const write = useRef<AbortController | null>(null);
+  const category =
+    attempt?.body.claim_type ?? chosenCategory ?? initialClaimCategory(trackingStatus);
   useEffect(() => () => write.current?.abort(), []);
   useEffect(() => {
     function onStorage(event: StorageEvent) {
@@ -92,7 +97,7 @@ function ClaimSheet({
       setBusy(false);
       setOpen(false);
       setOwner(null);
-      setCategory('LOST');
+      setCategory(null);
       setAmount('');
       setNote('');
       setFinding('');

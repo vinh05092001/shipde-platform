@@ -38,7 +38,7 @@ export function ClaimIntakeForm({
   retryRead,
   submit,
 }: {
-  category: Intake['claim_type'];
+  category: Intake['claim_type'] | null;
   setCategory: (value: Intake['claim_type']) => void;
   amount: string;
   setAmount: (value: string) => void;
@@ -62,6 +62,7 @@ export function ClaimIntakeForm({
   );
   const financial = needsFinding(category) && canReadFindings;
   const locked = busy || frozen || blocked;
+  const requiresChoice = !category || (needsFinding(category) && !finding);
   return (
     <form className="grid gap-4 p-5" onSubmit={submit} noValidate>
       <p className="text-sm text-(--text-secondary)">
@@ -77,6 +78,7 @@ export function ClaimIntakeForm({
             <input
               type="radio"
               checked={category === value}
+              required
               name={id + '-category'}
               value={value}
               onChange={() => {
@@ -87,6 +89,9 @@ export function ClaimIntakeForm({
           </label>
         ))}
       </fieldset>
+      {!category && (
+        <p className="text-sm text-(--text-secondary)">Chọn loại khiếu nại để tiếp tục.</p>
+      )}
       {!canReadFindings && (
         <p className="text-sm text-(--text-secondary)">
           Cần quyền xem sai lệch để mở hồ sơ sai phí hoặc sai tiền thu hộ.
@@ -178,7 +183,7 @@ export function ClaimIntakeForm({
         type="submit"
         className="btn-primary justify-self-start"
         aria-busy={busy}
-        disabled={busy || blocked || (!frozen && needsFinding(category) && !finding)}
+        disabled={busy || blocked || (!frozen && requiresChoice)}
       >
         {busy ? 'Đang lưu…' : frozen ? 'Thử lại yêu cầu' : 'Lưu hồ sơ nháp'}
       </button>

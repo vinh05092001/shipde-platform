@@ -152,3 +152,28 @@ test('without finding access hides financial categories and refuses a mismatched
   await expect(form.getByRole('alert')).toContainText('Chưa xác nhận được kết quả');
   await expect(page).toHaveURL(ORIGIN + '/');
 });
+
+for (const [status, selected] of [
+  ['DAMAGED', 'Hư hỏng'],
+  ['LOST', 'Thất lạc'],
+  ['DELIVERED', null],
+] as const) {
+  test('intake category follows the tracked status: ' + status, async ({ page }) => {
+    await serve(page, () => ok(tracking({ current_status: status })), {
+      permissions: [submitGrant],
+      capability: true,
+    });
+    await trigger(page).click();
+    const form = sheet(page);
+    const save = form.getByRole('button', { name: 'Lưu hồ sơ nháp' });
+    if (selected) {
+      await expect(form.getByRole('radio', { name: selected })).toBeChecked();
+    } else {
+      await expect(form.getByRole('radio', { checked: true })).toHaveCount(0);
+      await form.getByLabel('Số tiền yêu cầu (đồng)').fill('400');
+      await expect(save).toBeDisabled();
+      await form.getByRole('radio', { name: 'Hư hỏng' }).check();
+      await expect(save).toBeEnabled();
+    }
+  });
+}

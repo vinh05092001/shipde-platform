@@ -226,6 +226,7 @@ function TrackingBody({
             token={token}
             shipmentId={read.tracking.shipment_id}
             carrierCode={read.tracking.carrier_code}
+            trackingStatus={read.tracking.current_status}
             onSessionInvalid={onSessionInvalid}
             disabled={pending}
           />
