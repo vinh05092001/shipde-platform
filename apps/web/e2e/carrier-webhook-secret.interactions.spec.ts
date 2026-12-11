@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
@@ -12,7 +12,7 @@ import { contractErrors } from './openapi-response';
 // + WebhookSecretDialog compiled with real Tailwind CSS (globals.css) against stubbed A2b endpoints.
 // Every on-contract 200/4xx stub is checked against docs/product-spec/contracts/openapi.yaml.
 const preview = process.env.TRK01_PREVIEW_ORIGIN;
-const ORIGIN = preview || 'http://localhost';
+const ORIGIN = preview || 'https://localhost';
 if (preview && new URL(preview).hostname !== '127.0.0.1')
   throw new Error('Use a loopback production preview');
 const SHOP_A = '11111111-1111-4111-8111-111111111111';
@@ -668,7 +668,15 @@ test('AC-TRK-01-07 masked pre-reveal, deliberate reveal, silent copy, hide, keyb
         (await dialog.getByTestId('webhook-secret-revealed-value').textContent()) === SYNTHETIC_V1
     )
     .toBe(true);
-  expect((await dialog.innerText()).includes('corr-rev-1')).toBe(true);
+  const reference = dialog
+    .getByTestId('webhook-secret-panel')
+    .getByText('corr-rev-1', { exact: true });
+  await expect(reference).toBeHidden();
+  await dialog
+    .getByTestId('webhook-secret-panel')
+    .getByText('Chi tiết kỹ thuật', { exact: true })
+    .click();
+  await expect(reference).toBeVisible();
   expect(h.sent[0]?.auth === 'Bearer tok-owner-1').toBe(true);
   expect(h.sent.map(({ auth: _auth, ...call }) => call)).toEqual([
     {
@@ -695,6 +703,54 @@ test('AC-TRK-01-07 masked pre-reveal, deliberate reveal, silent copy, hide, keyb
   );
   expect(checks).toEqual([true]);
 
+  const callback = dialog.getByRole('region', { name: 'Cấu hình callback GHN' });
+  const details = callback.getByText('Chi tiết kỹ thuật', { exact: true });
+  const value = `Bearer v1.${createHmac('sha256', Buffer.from(SYNTHETIC_V1, 'hex'))
+    .update('shipde:ghn:native-status-callback:v1')
+    .digest('hex')}`;
+  const callbackUrl = `${ORIGIN}/api/v1/carrier-webhooks/ghn/${ACC_ACTIVE}`;
+  await expect(callback.getByText(callbackUrl, { exact: true })).toHaveCount(0);
+  await details.click();
+  await expect(callback.getByText('Authorization', { exact: true })).toBeVisible();
+  await expect(callback.getByText(callbackUrl, { exact: true })).toHaveCount(0);
+  await expect(callback.getByText(value, { exact: true })).toHaveCount(0);
+  await callback.getByRole('button', { name: 'Hiện cấu hình callback' }).click();
+  await expect(callback.getByText(callbackUrl, { exact: true })).toBeVisible();
+  await expect(callback.getByText(value, { exact: true })).toBeVisible();
+  await page.evaluate(
+    (expected) => {
+      const copyMatches: boolean[] = [];
+      Object.assign(window, { __callbackCopyMatches: copyMatches });
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: {
+          writeText: async (text: string) =>
+            copyMatches.push(text === expected[copyMatches.length]),
+        },
+      });
+    },
+    [callbackUrl, 'Authorization', value]
+  );
+  for (const label of ['URL callback', 'Tên tiêu đề', 'Giá trị xác thực']) {
+    await callback.getByRole('button', { name: `Sao chép ${label}`, exact: true }).click();
+  }
+  expect(await page.evaluate(() => Reflect.get(window, '__callbackCopyMatches'))).toEqual([
+    true,
+    true,
+    true,
+  ]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await callback.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  expect((await new AxeBuilder({ page }).include('[role="dialog"]').analyze()).violations).toEqual(
+    []
+  );
+  await details.click();
+  await expect(callback.getByRole('button', { name: 'Ẩn cấu hình callback' })).toHaveCount(0);
+  await details.click();
+  await expect(callback.getByRole('button', { name: 'Hiện cấu hình callback' })).toBeVisible();
+  await expect(callback.getByText(value, { exact: true })).toHaveCount(0);
+  expect(h.sent).toHaveLength(1);
+
   // Hide removes secret from DOM immediately; Escape closes and returns focus to opener.
   await dialog.getByTestId('webhook-secret-toggle-visibility-btn').click();
   await expect(dialog.getByTestId('webhook-secret-masked-value')).toBeVisible();
@@ -707,7 +763,14 @@ test('AC-TRK-01-07 masked pre-reveal, deliberate reveal, silent copy, hide, keyb
   // Reopening proves secret was ephemeral in memory (back to pre-reveal masked state).
   await openBtn.click();
   await expect(dialog.getByTestId('webhook-secret-reveal-btn')).toBeVisible();
+  await expect(callback).toHaveCount(0);
   expect((await page.locator('body').innerText()).includes(SYNTHETIC_V1)).toBe(false);
+  await page.keyboard.press('Escape');
+  h.reveals.push(makeSecretReply('reveal', ACC_SECOND));
+  await page.getByTestId(`webhook-secret-open-${ACC_SECOND}`).click();
+  await dialog.getByTestId('webhook-secret-reveal-btn').click();
+  await expect(dialog.getByTestId('webhook-secret-revealed-value')).toBeVisible();
+  await expect(callback).toHaveCount(0);
 });
 
 test('AC-TRK-01-07 rotation validates overlap 0..86400, confirms bounded overlap and keeps post-rotate secret masked on 390px mobile', async ({
@@ -781,6 +844,7 @@ test('AC-TRK-01-07 rotation validates overlap 0..86400, confirms bounded overlap
   await expect(success).toContainText('Đã xoay bí mật webhook sang phiên bản v2');
   await expect(success).toContainText('Khóa cũ v1 vẫn được chấp nhận đến');
   await expect(success).toContainText('corr-rot-2');
+  await expect(dialog.getByRole('region', { name: 'Cấu hình callback GHN' })).toHaveCount(0);
   // Post-rotate secret stays MASKED until deliberate reveal!
   await expect(dialog.getByTestId('webhook-secret-masked-value')).toBeVisible();
   expect((await page.locator('body').innerText()).includes(SYNTHETIC_V2)).toBe(false);
@@ -1054,6 +1118,7 @@ test('AC-TRK-01-07 MFA denial routes into existing MFA flow without auto-replay;
   const mfaAlert = dialog.getByTestId('webhook-secret-error-fresh_mfa');
   await expect(mfaAlert).toContainText('xác thực hai yếu tố (MFA) gần đây');
   await expect(mfaAlert).toContainText('corr-mfa-403');
+  await expect(dialog.getByRole('region', { name: 'Cấu hình callback GHN' })).toHaveCount(0);
   await expect(mfaAlert).not.toContainText(BACKEND_DIAGNOSTIC);
   await expect(dialog.getByTestId('webhook-secret-reveal-btn')).toBeDisabled();
   await expect(dialog.getByTestId('webhook-secret-open-rotate-btn')).toBeDisabled();
