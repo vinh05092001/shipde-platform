@@ -663,6 +663,21 @@ export function WebhookSecretDialog(props: WebhookSecretDialogProps) {
           <GhnCallbackCard reveal={ephemeral.secret} canUse={currentSession} />
         )}
 
+        {!showRotate && !busy && account.carrier === 'GHTK' && ephemeral?.source === 'reveal' && (
+          <section aria-labelledby="ghtk-callback-help" className="space-y-2 text-sm">
+            <h3 id="ghtk-callback-help" className="font-medium">
+              Cấu hình callback GHTK
+            </h3>
+            <code className="block break-all text-xs">
+              /api/v1/carrier-webhooks/ghtk/{accountKey}?hash=v&lt;phiên_bản&gt;.&lt;mã_xác_thực&gt;
+            </code>
+            <p className="text-(--status-warn-text)">
+              Dùng địa chỉ API HTTPS. Giữ kín URL đã điền mã xác thực và tắt ghi nhật ký tham số URL
+              trước khi đăng ký. Không dùng khóa ký webhook làm mã xác thực.
+            </p>
+          </section>
+        )}
+
         {/* Rotation confirmation form with bounded overlap */}
         {showRotate && (
           <form

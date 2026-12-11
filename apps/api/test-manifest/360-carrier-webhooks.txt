@@ -5,3 +5,4 @@ bun test ./src/carrier-webhooks/carrier-webhook-secret.supertest.spec.ts
 bun test ./src/carrier-webhooks/carrier-webhooks.supertest.spec.ts
 bun test ./src/carrier-webhooks/webhook-processing.unit.spec.ts
 bun test ./src/carrier-webhooks/webhook-processing.supertest.spec.ts --timeout 60000
+bun test ./src/carrier-webhooks/ghtk-webhook.supertest.spec.ts --timeout 60000

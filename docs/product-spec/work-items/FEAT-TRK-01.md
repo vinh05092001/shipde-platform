@@ -259,3 +259,11 @@ Rollout: confirm the custom header arrives through the actual GHN staging portal
 ### D17 (2026-12-11) — Guided GHN setup after fresh MFA
 
 In SCR-CAR-01, an explicit successful fresh-MFA reveal on a GHN account unlocks a callback setup card; rotation alone does not. Use the configured public HTTPS API base. Derive the GHN-only bearer in Web Crypto from the revealed hex key, keep it in dialog memory, and keep the URL and bearer out of the rendered values until the owner opens technical details and chooses to show them. Copy is explicit; the clipboard is managed by the owner, not cleared by the dialog. Closing, clearing the reveal, changing scope, or starting rotation drops the card. There is no additional request, persistence or logging. Verify provider setup and ingress separately before enabling live callbacks.
+
+### Native GHTK callback (2026-12-11)
+
+Register `POST /api/v1/carrier-webhooks/ghtk/{account_id}?hash=v<key_version>.<hex>` over HTTPS for an ACTIVE GHTK account. Derive the lowercase hex using HMAC-SHA256 from the decoded 32-byte key revealed through the existing owner/fresh-MFA flow, with UTF-8 message `shipde:ghtk:native-status-callback:v1`. Never give the carrier the general signing key. Take the established current/previous-key overlap into account during registration/rotation.
+
+The [carrier contract](https://api.ghtk.vn/docs/submit-order/webhook/) supplies no per-request signature. The bearer query prevents uncredentialed intake but does not bind body integrity. Both UTF-8 wire forms are stored unchanged, without capturing the query or inventing signature metadata. The inbox identity is the waybill, status and scan instant; exact retries and newly accepted scans receive 200. Other bytes for the same identity retain the D5 409 rule.
+
+**Production enablement gate:** before registering any real callback URL, use a disposable credential to verify that CDN, WAF, ingress (including default Nginx access/error logging), traces and reporting do not retain the query. Disable/redact query capture at every hop, including failed requests, or use a separately configured scrubbed ingress. The application removes the query from the request after extraction; it cannot remove upstream copies. Never copy the registered URL into tickets, screenshots, or logs. No production configuration is enabled by this change.
