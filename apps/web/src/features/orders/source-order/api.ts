@@ -10,6 +10,8 @@ import { fieldMessage } from './field-messages';
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 
 export interface WarehouseOption {
+  latitude?: number | null;
+  longitude?: number | null;
   id: string;
   code: string;
   name: string;

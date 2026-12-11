@@ -266,6 +266,8 @@ export function QuoteComparisonPanel({
       {output ? (
         <QuoteResults
           key={output.data.compared_at}
+          warehouse={warehouse}
+          onSessionInvalid={onSessionInvalid}
           token={token}
           draftId={draft.draft_id}
           data={output.data}
