@@ -10,6 +10,8 @@ const SUBMIT_TARGET =
   /^((?:[a-z][a-z\d+.-]*:\/\/[^/?#]*)?\/api\/v1\/claims\/)([^/?#]+)(\/submit\/?(?:[?#].*)?)$/is;
 /** The pathname Express routes on. */
 const SUBMIT_PATH = /^\/api\/v1\/claims\/[^/]+\/submit\/?$/i;
+const INTAKE_PATH = /^\/api\/v1\/claims\/?$/i;
+const CLAIM_INTAKE_BODY_LIMIT = 4096;
 const UTF8_CHARSET = /^charset=(?:utf-8|"utf-8")$/i;
 /** `{"confirm":true}` fits many times over. */
 export const CLAIM_SUBMIT_BODY_LIMIT = 1024;
@@ -91,7 +93,7 @@ export function raiseSubmitBodyError(req: { claimSubmitBodyError?: SubmitBodyErr
   );
 }
 
-function readBody(req: BodyRequest, next: () => void): void {
+function readBody(req: BodyRequest, next: () => void, limit: number): void {
   let done = false;
   const refuse = (reason: SubmitBodyError) => {
     done = true;
@@ -107,18 +109,14 @@ function readBody(req: BodyRequest, next: () => void): void {
   };
   // Content-Length is a decimal count ("00" is an empty body); Node rejects other forms itself.
   const declared = req.headers['content-length'];
-  if (
-    declared !== undefined &&
-    /^[0-9]+$/.test(declared) &&
-    Number(declared) > CLAIM_SUBMIT_BODY_LIMIT
-  )
+  if (declared !== undefined && /^[0-9]+$/.test(declared) && Number(declared) > limit)
     return refuse('TOO_LONG');
   const chunks: Buffer[] = [];
   let size = 0;
   req.on('data', (chunk: Buffer) => {
     if (done) return;
     size += chunk.length;
-    if (size <= CLAIM_SUBMIT_BODY_LIMIT) return void chunks.push(chunk);
+    if (size <= limit) return void chunks.push(chunk);
     chunks.length = 0;
     refuse('TOO_LONG');
   });
@@ -141,7 +139,7 @@ function readBody(req: BodyRequest, next: () => void): void {
 
 /**
  * Registered in `applyBodyParsers` before the global JSON parser: the path guard first, then the
- * route-scoped reader for `POST /api/v1/claims/{id}/submit`, which consumes the request (or, for a
+ * route-scoped reader for intake and submission, which consumes the request (or, for a
  * refused body, drains it and drops its body headers) so the global parser skips it. A malformed or oversized body is recorded, not answered, so the session,
  * permission and shop checks still answer 401/403 first.
  */
@@ -152,7 +150,9 @@ export function registerClaimSubmitHttp(app: { use: (...args: any[]) => unknown 
   });
   app.use(function claimSubmitJsonParser(req: BodyRequest, _res: unknown, next: () => void) {
     const pathname = req.path ?? (req.url ?? '').split('?')[0];
-    if (req.method !== 'POST' || !SUBMIT_PATH.test(pathname)) return next();
-    readBody(req, next);
+    if (req.method !== 'POST') return next();
+    if (SUBMIT_PATH.test(pathname)) return readBody(req, next, CLAIM_SUBMIT_BODY_LIMIT);
+    if (INTAKE_PATH.test(pathname)) return readBody(req, next, CLAIM_INTAKE_BODY_LIMIT);
+    next();
   });
 }

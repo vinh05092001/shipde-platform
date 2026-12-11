@@ -41,7 +41,7 @@ async function summary(tx: Tx, where: Prisma.ClaimWhereInput): Promise<SummaryDa
 const SORT_ORDER = {
   'updated_at:desc': { updated_at: 'desc' },
   'created_at:desc': { created_at: 'desc' },
-  'carrier_deadline:asc': { deadline_at: 'asc' },
+  'carrier_deadline:asc': { deadline_at: { sort: 'asc', nulls: 'last' } },
 } satisfies Record<Query['sort'], Prisma.ClaimOrderByWithRelationInput>;
 
 @Injectable()
@@ -137,7 +137,7 @@ export class ClaimQueueService {
         evidence_count: counts.get(r.id) ?? 0,
         created_at: r.created_at.toISOString(),
         updated_at: r.updated_at.toISOString(),
-        deadline_at: r.deadline_at.toISOString(),
+        deadline_at: r.deadline_at?.toISOString() ?? null,
       }));
       return { items, page: q.page, page_size: q.page_size, total } satisfies ListData;
     });

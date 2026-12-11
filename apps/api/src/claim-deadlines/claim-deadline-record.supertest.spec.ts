@@ -230,6 +230,7 @@ test('AC-CLM-01-07 a DRAFT claim stores the deadline from its first DELIVERED ev
   assert.equal(body.data.deadline.policy.id, policyId);
   assert.equal(body.data.expired, Date.parse(DEADLINE) <= Date.parse(body.data.evaluated_at));
   const stored = await db.claim.findFirstOrThrow({ where: { id, merchant_id: shop } });
+  assert.ok(stored.deadline_at);
   assert.equal(stored.deadline_at.toISOString(), DEADLINE);
   assert.equal(stored.deadline_policy_version_id, policyId);
   assert.equal(stored.deadline_trigger_event, 'DELIVERED');

@@ -4782,7 +4782,11 @@ export interface paths {
     /** @description Requires shipment:track_exceptions. The claim and shipment must be in the session shop and location grants. q matches an exact tracking code or carrier ticket after trimming. Creation dates include both endpoints in the shop time zone. Unknown or repeated keys return 400. Claim ID ascending breaks sort ties. Evidence counts active in-scope claim attachments. */
     get: operations['listClaims'];
     put?: never;
-    post?: never;
+    /**
+     * Open a shipment claim as a draft
+     * @description Requires claim:verify_submit and the shop CLAIMS capability. The shipment and any linked finding must be in the shop and writable within the user's location grants. LOST and DAMAGED use the corresponding tracking state or a matching documented received-return issue; FEE and COD need a matching active finding on a delivered or returned shipment. A cancelled shipment cannot be claimed. One open claim per shipment and category; otherwise 409 CLAIM_ALREADY_OPEN. A matching idempotent replay returns the same claim ID; a changed request returns 409 IDEMPOTENCY_CONFLICT. No carrier submission or financial movement occurs. If an approved policy cannot be pinned to a recorded covered trigger, the draft may have a null deadline.
+     */
+    post: operations['createClaim'];
     delete?: never;
     options?: never;
     head?: never;
@@ -10807,6 +10811,38 @@ export interface components {
     };
     /** @enum {string} */
     ClaimQueueStatus: 'DRAFT' | 'SUBMITTED' | 'IN_REVIEW' | 'ACCEPTED' | 'REJECTED' | 'CLOSED';
+    ClaimIntakeRequest: {
+      /** Format: uuid */
+      shipment_id: string;
+      claim_type: components['schemas']['ClaimPolicyCategory'];
+      /** @description Whole VND; a loss or damage draft cannot exceed a known declared item value. */
+      requested_amount_vnd: number;
+      /**
+       * Format: uuid
+       * @description Required for FEE and COD. Optional for a documented return issue only.
+       */
+      discrepancy_id?: string;
+      /** @description Optional single-line note, at most 500 code points after NFC and trimming. */
+      note?: string;
+    };
+    ClaimIntakeResponse: {
+      data: {
+        /** Format: uuid */
+        id: string;
+        /** Format: uuid */
+        shipment_id: string;
+        claim_type: components['schemas']['ClaimPolicyCategory'];
+        carrier_code: components['schemas']['ClaimPolicyCarrier'];
+        status: components['schemas']['ClaimQueueStatus'];
+        requested_amount_vnd: number;
+        /** Format: date-time */
+        deadline_at: string | null;
+      };
+      meta: {
+        correlation_id: string;
+        replayed: boolean;
+      };
+    };
     ClaimQueueItem: {
       /** Format: uuid */
       id: string;
@@ -10824,7 +10860,7 @@ export interface components {
       /** Format: date-time */
       updated_at: string;
       /** Format: date-time */
-      deadline_at: string;
+      deadline_at: string | null;
     };
     ClaimQueueListResponse: {
       meta: components['schemas']['Meta'];
@@ -23657,10 +23693,7 @@ export interface operations {
         period: string;
         page?: number;
         page_size?: number;
-        /**
-         * @description Opt into source discriminator and original import-line pointer.
-         * @enum {string}
-         */
+        /** @description Opt into source discriminator and original import-line pointer. */
         evidence_source?: '1';
       };
       header?: never;
@@ -25854,6 +25887,38 @@ export interface operations {
       403: components['responses']['Error'];
       500: components['responses']['Error'];
       503: components['responses']['Error'];
+    };
+  };
+  createClaim: {
+    parameters: {
+      query?: never;
+      header: {
+        'Idempotency-Key': components['parameters']['IdempotencyKey'];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ClaimIntakeRequest'];
+      };
+    };
+    responses: {
+      /** @description Draft created, or the original claim returned on replay */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ClaimIntakeResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
     };
   };
   getClaimsSummary: {

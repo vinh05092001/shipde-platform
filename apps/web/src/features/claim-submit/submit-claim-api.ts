@@ -19,6 +19,7 @@ export type SubmitKind =
   | 'submitted'
   | 'already'
   | 'expired'
+  | 'deadline-unset'
   | 'incomplete'
   | 'policy'
   | 'evidence'
@@ -96,6 +97,7 @@ const CONFLICT_KIND: Record<string, SubmitKind> = {
   CLAIM_ALREADY_SUBMITTED: 'already',
   INVALID_STATE_TRANSITION: 'already',
   CLAIM_DEADLINE_PASSED: 'expired',
+  CLAIM_DEADLINE_NOT_RECORDED: 'deadline-unset',
   CLAIM_INCOMPLETE: 'incomplete',
   CLAIM_POLICY_NOT_APPROVED: 'policy',
   CLAIM_EVIDENCE_INCOMPLETE: 'evidence',

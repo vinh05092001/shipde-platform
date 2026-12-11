@@ -44,6 +44,11 @@ const MESSAGES: Record<Exclude<SubmitKind, 'session'>, [SubmitView['tone'], stri
     'Đã quá hạn khiếu nại',
     'Hạn khiếu nại với hãng đã qua nên Ship Dễ không ghi nhận lần gửi này.',
   ],
+  'deadline-unset': [
+    'risk',
+    'Chưa xác định hạn khiếu nại',
+    'Ghi nhận hạn khiếu nại theo chính sách đã duyệt trước khi gửi hồ sơ.',
+  ],
   incomplete: [
     'risk',
     'Khiếu nại chưa có số tiền yêu cầu',
@@ -97,6 +102,7 @@ const SETTLED: ReadonlySet<SubmitKind> = new Set([
   'submitted',
   'already',
   'expired',
+  'deadline-unset',
   'incomplete',
   'policy',
   'evidence',

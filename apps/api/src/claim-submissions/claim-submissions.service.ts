@@ -35,7 +35,7 @@ const UNIQUE_ATTEMPTS = 2;
 type LockedClaim = {
   id: string;
   status: string;
-  deadline_at: Date;
+  deadline_at: Date | null;
   has_amount: boolean;
   branch_id: string | null;
   warehouse_id: string | null;
@@ -163,6 +163,8 @@ export class ClaimSubmissionsService {
     // now(), which is frozen at BEGIN and would let a request that waited for a lock submit late.
     // The same reading is the recorded submitted_at, so a submission is always before its deadline.
     const [{ now }] = await tx.$queryRaw<{ now: Date }[]>`SELECT clock_timestamp() AS now`;
+    if (!claim.deadline_at)
+      return fail(409, 'CLAIM_DEADLINE_NOT_RECORDED', 'Chưa xác định hạn khiếu nại, không thể gửi');
     if (claim.deadline_at.getTime() <= now.getTime())
       fail(409, 'CLAIM_DEADLINE_PASSED', 'Đã quá hạn khiếu nại, không thể gửi');
     if (!claim.has_amount) fail(409, 'CLAIM_INCOMPLETE', 'Hồ sơ khiếu nại chưa có số tiền yêu cầu');

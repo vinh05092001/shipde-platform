@@ -102,3 +102,11 @@ test('AC-CLM-03-14: a 401 for the stored session is a session outcome with its l
   const outcome = await submitClaim(OWNER, CLAIM, KEY, new AbortController().signal);
   assert.deepEqual(outcome, { kind: 'session', correlationId: 'corr-401' });
 });
+
+test('an unset deadline blocks the claim rather than reporting expiry', async () => {
+  respond(async () =>
+    Response.json({ error: { code: 'CLAIM_DEADLINE_NOT_RECORDED' } }, { status: 409 })
+  );
+  const outcome = await submitClaim(OWNER, CLAIM, KEY, new AbortController().signal);
+  assert.equal(outcome.kind, 'deadline-unset');
+});

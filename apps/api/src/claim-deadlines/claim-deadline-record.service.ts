@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { Prisma } from '@prisma/client';
+import type { CarrierCodeEnum, Prisma } from '@prisma/client';
 import type { ClaimDeadlineRecord } from '@shipde/contracts';
 import { auditCorrelationId } from '../audit/audit-correlation';
 import { CanonicalApiException } from '../auth/auth.service';
@@ -10,11 +10,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
 import { deadlineView } from './claim-deadline';
-import { chooseVersion, readTriggers } from './claim-deadline-triggers';
+import { readDeadlineChoice } from './claim-deadline-resolution';
 import { DEADLINE_PERMISSION } from './claim-deadlines.service';
-
-/** FEAT-CLP-01 A2 status of a reviewed version; drafts and versions under review never count. */
-const APPROVED = 'APPROVED';
 
 type LockedClaim = {
   id: string;
@@ -22,7 +19,7 @@ type LockedClaim = {
   claim_type: string;
   shipment_id: string;
   carrier_code: string;
-  deadline_at: Date;
+  deadline_at: Date | null;
   deadline_policy_version_id: string | null;
   deadline_trigger_event: string | null;
   deadline_trigger_at: Date | null;
@@ -86,26 +83,14 @@ export class ClaimDeadlineRecordService {
       );
 
     // D11: the shop's approved versions for this carrier and category, each from its own event.
-    const versions = await tx.claimPolicyVersion.findMany({
-      where: {
-        merchant_id,
-        carrier_code: claim.carrier_code as never,
-        claim_category: claim.claim_type,
-        status: APPROVED,
-      },
-      orderBy: { version: 'desc' },
-      select: {
-        id: true,
-        version: true,
-        trigger_event: true,
-        deadline_days: true,
-        evidence_requirements: true,
-        effective_from: true,
-        effective_to: true,
-      },
-    });
-    if (versions.length === 0) return notApproved();
-    const choice = chooseVersion(versions, await readTriggers(tx, merchant_id, claim.shipment_id));
+    const choice = await readDeadlineChoice(
+      tx,
+      merchant_id,
+      claim.shipment_id,
+      claim.carrier_code as CarrierCodeEnum,
+      claim.claim_type
+    );
+    if (choice.kind === 'NO_APPROVED') return notApproved();
     if (choice.kind === 'NOT_RECORDED')
       return fail(
         409,
@@ -129,7 +114,7 @@ export class ClaimDeadlineRecordService {
     const [{ now }] = await tx.$queryRaw<{ now: Date }[]>`SELECT clock_timestamp() AS now`;
     const deadlineAt = new Date(deadline.deadline_at);
     const changed =
-      claim.deadline_at.getTime() !== deadlineAt.getTime() ||
+      claim.deadline_at?.getTime() !== deadlineAt.getTime() ||
       claim.deadline_policy_version_id !== policy.id ||
       claim.deadline_trigger_event !== policy.trigger_event ||
       claim.deadline_trigger_at?.getTime() !== trigger.at.getTime();
@@ -178,7 +163,7 @@ export class ClaimDeadlineRecordService {
         entity_type: 'claim',
         entity_id: claim.id,
         old_value: {
-          deadline_at: claim.deadline_at.toISOString(),
+          deadline_at: claim.deadline_at?.toISOString() ?? null,
           policy_version_id: claim.deadline_policy_version_id,
           trigger_event: claim.deadline_trigger_event,
           trigger_at: claim.deadline_trigger_at?.toISOString() ?? null,
