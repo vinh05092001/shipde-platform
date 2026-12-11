@@ -8,7 +8,9 @@ import type { CreateCommand, CreateFailure, FrozenCommand } from './create-api';
  * frozen key, keeps the key, so the only next request is that same key and body.
  */
 const NOTHING_RECORDED = new Set(
-  'rejected account_not_usable stale exists key_conflict unsupported carrier_unavailable'.split(' ')
+  'rejected account_not_usable stale exists key_conflict unsupported address_recipient address_pickup carrier_unavailable'.split(
+    ' '
+  )
 );
 
 /** `failure` is null when the answer was a recorded command; `resent` for a frozen key sent again. */
@@ -79,6 +81,10 @@ export function failureText(kind: CreateFailure, kept: boolean, currentVersion: 
     exists: 'Bản nháp này đã được gửi tạo vận đơn từ nơi khác.',
     key_conflict: 'Yêu cầu bị từ chối vì trùng khóa.',
     unsupported: 'Hãng chưa hỗ trợ tạo vận đơn cho tài khoản này. Chưa có gì được gửi đi.',
+    address_recipient:
+      'Địa chỉ người nhận chưa được xác nhận theo danh mục hành chính. Mở đơn gốc, bấm "Kiểm tra địa chỉ" rồi gửi lại. Chưa có gì được gửi đi.',
+    address_pickup:
+      'Địa chỉ kho lấy hàng chưa được xác nhận theo danh mục hành chính. Kiểm tra lại địa chỉ kho rồi gửi lại. Chưa có gì được gửi đi.',
     carrier_unavailable: 'Hãng tạm thời không phục vụ. Chưa có gì được gửi đi; thử lại sau.',
     unknown: 'Không nhận được kết quả rõ ràng.',
   };

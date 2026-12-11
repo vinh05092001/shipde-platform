@@ -59,6 +59,8 @@ export type CreateFailure =
   | 'exists'
   | 'key_conflict'
   | 'unsupported'
+  | 'address_recipient'
+  | 'address_pickup'
   | 'carrier_unavailable'
   | 'unknown';
 
@@ -160,6 +162,12 @@ export function failureOf(status: number, body: unknown, cid: string | null): Cr
     return new CreateError(code === 'SHIPMENT_CREATE_EXISTS' ? 'exists' : 'key_conflict', cid);
   if (status === 422 && code === 'CARRIER_UNAVAILABLE')
     return new CreateError('carrier_unavailable', cid);
+  if (status === 422 && code === 'CARRIER_ADDRESS_NOT_MAPPED') {
+    const pickup = fields.some(
+      (f) => isRecord(f) && typeof f.field === 'string' && f.field.startsWith('pickup_address')
+    );
+    return new CreateError(pickup ? 'address_pickup' : 'address_recipient', cid);
+  }
   if (status === 422) return new CreateError('unsupported', cid);
   return new CreateError('unknown', cid);
 }
