@@ -197,7 +197,14 @@ export class ShipmentCreateService {
     });
     return {
       command,
-      request: await createRequest(tx, command, account, recipient.ids, origin.warehouse_id),
+      request: await createRequest(
+        tx,
+        command,
+        account,
+        recipient.ids,
+        origin.warehouse_id,
+        recipient.pickup
+      ),
     };
   }
 
@@ -256,7 +263,10 @@ export class ShipmentCreateService {
     const next = await tx.shipmentCreateCommand.findFirstOrThrow({ where: { id, merchant_id } });
     const user = ctx.actor.userId;
     await auditCommand(tx, merchant_id, user, 'SHIPMENT_CREATE_RETRY', next, ctx.cid, {});
-    return { command: next, request: await createRequest(tx, next, account, recipient.ids) };
+    return {
+      command: next,
+      request: await createRequest(tx, next, account, recipient.ids, undefined, recipient.pickup),
+    };
   }
 
   /** Records an outcome for the attempt this request holds (FEAT-SHP-02 D3, D11, D14). */

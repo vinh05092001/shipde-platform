@@ -1,6 +1,7 @@
 import { type MiddlewareConsumer, Module, type NestModule } from '@nestjs/common';
 import type { AppConfig } from '@shipde/config';
 import { APP_CONFIG } from '../config.token';
+import { GhtkClient } from '../ghtk/ghtk-client';
 import { GhnClient } from '../ghn/ghn-client';
 import { GhnModule } from '../ghn/ghn.module';
 import { CarrierAddressMappingModule } from '../carrier-address-mapping/carrier-address-mapping.module';
@@ -31,9 +32,9 @@ import { DEFAULT_LIMITS } from './quote-fanout';
     RoutingPolicyService,
     {
       provide: CARRIER_QUOTE_CLIENT,
-      inject: [APP_CONFIG, GhnClient],
-      useFactory: (config: AppConfig, client: GhnClient | null) =>
-        dispatchCarrierQuotes(config.CARRIER_MODE, client),
+      inject: [APP_CONFIG, GhnClient, GhtkClient],
+      useFactory: (config: AppConfig, client: GhnClient | null, ghtk: GhtkClient | null) =>
+        dispatchCarrierQuotes(config.CARRIER_MODE, client, ghtk),
     },
     { provide: FANOUT_LIMITS, useValue: DEFAULT_LIMITS },
   ],

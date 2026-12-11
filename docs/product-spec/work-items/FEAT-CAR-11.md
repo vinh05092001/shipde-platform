@@ -68,3 +68,7 @@ Run `bun test ./src/ghn/ghn-module.unit.spec.ts` in apps/api. The baseline faile
 | Secret scan and diff whitespace check | Passed |
 
 The queued and manual GHTK account integration case runs in the existing Postgres Supertest manifest. Local verification had no database URL. Partner permissions, address coverage and real carrier responses require a staging account.
+
+### D7 (2026-12-11) — Sandbox fee quote and two-tier booking
+
+Wire live GHTK quote fan-out to the same account vault and QUOTE evidence gate as other carrier reads. Use the effective GHTK province and ward names on both sides, omitting only districts absent from that side's confirmed codes. Create maps the order's tenant-scoped pickup warehouse and recipient in the claim snapshot, including retries. Missing pickup evidence stops before a send. Quote the documented freight and declared-value charges in integer VND as the existing GHTK standard catalog option; do not infer ETA, VAT, COD surcharge, or ambiguous extra charges. Keep the native label document flag and the owner connect UI unchanged. Confirm carrier totals, route naming and permissions with a real staging account before enabling production.
