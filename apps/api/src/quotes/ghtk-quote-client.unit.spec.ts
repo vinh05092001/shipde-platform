@@ -194,8 +194,8 @@ test('gated, mismatched, disabled, unmapped and pre-aborted reads never send', a
     },
     async () => assert.fail('must not send')
   );
-  const live = dispatchCarrierQuotes('live', null, client);
-  const off = dispatchCarrierQuotes('disabled', null, client);
+  const live = dispatchCarrierQuotes('live', null, { ghtk: client });
+  const off = dispatchCarrierQuotes('disabled', null, { ghtk: client });
   await assert.rejects(
     live.quote({ ...account, environment: 'production' }, input, signal, ids),
     AdapterUnavailableError

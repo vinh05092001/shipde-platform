@@ -5,6 +5,7 @@ import type { AccountTarget } from '../ghn/ghn-credentials';
 import { MAX_LABEL_BYTES } from '../labels/label-carrier-gateway';
 import { boundedText } from '../tracking-poll/ghn-tracking-answer';
 import { parseJtShop, type JtShop, type OpenJtShop } from './jt-credentials';
+import { JT_FEE_PATH, JT_QUOTE_GOODS, JT_QUOTE_PRODUCT, readJtFeeTotal } from './jt-quote-fee';
 
 export const unknown = { kind: 'OUTCOME_UNKNOWN' } as const;
 export const unsupported = { kind: 'NOT_SENT', failure_code: 'CARRIER_UNSUPPORTED' } as const;
@@ -20,7 +21,7 @@ type Path =
   | '/order/cancelOrder'
   | '/order/printOrder'
   | '/logistics/trace'
-  | '/spmComCost/getComCost';
+  | typeof JT_FEE_PATH;
 type Answer =
   | typeof unknown
   | typeof unsupported
@@ -145,27 +146,22 @@ export class JtClient {
     if (!shop) return { kind: 'INVALID_RESPONSE' };
     const result = await this.request(
       shop,
-      '/spmComCost/getComCost',
+      JT_FEE_PATH,
       {
         weight: 0.5,
         selfAddress: 1,
         isInsured: 0,
-        sender: { prov: 'Hà Nội', area: 'Phường Hoàn Kiếm', address: 'Phường Hoàn Kiếm' },
-        receiver: {
-          prov: 'Thành phố Hồ Chí Minh',
-          area: 'Phường Sài Gòn',
-          address: 'Phường Sài Gòn',
-        },
+        goodsValue: 0,
+        goodsType: JT_QUOTE_GOODS,
+        productType: JT_QUOTE_PRODUCT,
+        sender: { prov: 'Hà Nội', area: 'Phường Hoàn Kiếm' },
+        receiver: { prov: 'Thành phố Hồ Chí Minh', area: 'Phường Sài Gòn' },
       },
       signal
     );
     if (result.kind === 'REJECTED') return { kind: 'REJECTED' };
     if (result.kind !== 'OK') return { kind: signal.aborted ? 'TIMEOUT' : 'UNAVAILABLE' };
-    const data = object(result.data);
-    const fee = data.totalFee ?? data.freight;
-    return (typeof fee === 'number' || (typeof fee === 'string' && /^\d+$/.test(fee))) &&
-      Number.isSafeInteger(Number(fee)) &&
-      Number(fee) >= 0
+    return readJtFeeTotal(result.data) !== null
       ? { kind: 'ACCOUNT_VERIFIED' }
       : { kind: 'INVALID_RESPONSE' };
   }

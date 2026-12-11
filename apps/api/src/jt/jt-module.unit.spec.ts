@@ -127,6 +127,8 @@ for (const mode of ['live', 'disabled']) {
 }
 
 /** A configured sandbox J&T client whose print always succeeds; every request path is recorded. */
+const CREATE_COMMAND = '13572468-1357-4357-8357-135724681357';
+
 function printingJt() {
   const paths: string[] = [];
   const pdf = Buffer.from('%PDF-1.4 fixture').toString('base64');
@@ -136,8 +138,13 @@ function printingJt() {
     async (url, init) => {
       paths.push(new URL(url).pathname);
       const json = new URLSearchParams(String(init.body)).get('bizContent')!;
-      const { billCode } = JSON.parse(json) as { billCode: string };
-      return Response.json({ code: '1', data: { billCode, base64EncodeContent: pdf } });
+      const body = JSON.parse(json);
+      assert.equal(body.txlogisticId, 'SD13572468135743578357135724681357');
+      assert.equal(Object.hasOwn(body, 'billCode'), false);
+      return Response.json({
+        code: '1',
+        data: { billCode: 'JT42', txlogisticId: body.txlogisticId, base64EncodeContent: pdf },
+      });
     }
   );
   const printOrders = () => paths.filter((p) => p.endsWith('/order/printOrder')).length;
@@ -168,7 +175,16 @@ test('AC-CAR-13-07 switched on, the label port dispatches J&T and returns CARRIE
   const jt = printingJt();
   const gateway = carrierLabelGateway(ghn, jt.client, true);
   assert.equal(gateway.supportsLabel('JT'), true);
-  const f = fixture({ ...unmasked, gateway });
+  const missing = fixture({ ...unmasked, gateway, trackingCode: 'JT42' });
+  const missingLabel = await missing.service.read(missing.actor, SHIPMENT, 'c1');
+  assert.equal(missingLabel.view.source, 'SHIPDE_NORMALIZED');
+  assert.equal(jt.printOrders(), 0);
+  const f = fixture({
+    ...unmasked,
+    gateway,
+    trackingCode: 'JT42',
+    createCommandId: CREATE_COMMAND,
+  });
   const { view } = await f.service.read(f.actor, SHIPMENT, 'c1');
   assert.equal(view.source, 'CARRIER');
   assert.equal(jt.printOrders(), 1);

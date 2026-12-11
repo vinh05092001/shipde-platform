@@ -1,2 +1,2 @@
 # FEAT-CAR-13 J&T signed requests, account credentials and live dispatch
-bun test ./src/jt/jt-client.unit.spec.ts && bun test ./src/jt/jt-module.unit.spec.ts
+bun test ./src/jt/jt-client.unit.spec.ts ./src/jt/jt-transport.unit.spec.ts && bun test ./src/jt/jt-module.unit.spec.ts
