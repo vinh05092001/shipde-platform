@@ -16,6 +16,7 @@ import { StatCard } from '@/components/ui/StatCard';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { formatVnd } from '@/features/finding-cases/case-labels';
 import { formatVietnamTime } from '@/features/tracking/timestamp';
+import { businessLabel } from './picker-data';
 
 export function AllocationResults({
   list,
@@ -124,13 +125,16 @@ export function AllocationResults({
                 >
                   <tr className="grid min-w-0 grid-cols-2 items-center gap-2 p-4 md:table-row">
                     <td className="min-w-0 md:px-4 md:py-3">
-                      <span className="block truncate font-mono font-medium" title={link.batch_ref}>
-                        {link.batch_ref}
+                      <span
+                        className="block truncate font-mono font-medium"
+                        title={businessLabel(link.batch_ref)}
+                      >
+                        {businessLabel(link.batch_ref)}
                       </span>
-                      <span className="text-xs text-(--text-secondary)">
-                        Dòng sao kê ·{' '}
-                        <span className="font-mono">{link.bank_line_id.slice(-8)}</span>
-                      </span>
+                      <details className="text-xs text-(--text-secondary)">
+                        <summary className="cursor-pointer">Chi tiết kỹ thuật</summary>
+                        <p className="break-all font-mono">Dòng sao kê: {link.bank_line_id}</p>
+                      </details>
                     </td>
                     <td className="text-right text-(--text-secondary) tabular-nums md:px-4 md:py-3 md:text-left">
                       <time dateTime={link.created_at}>{formatVietnamTime(link.created_at)}</time>
