@@ -945,6 +945,7 @@ model CarrierStatementImport {
   closed_settlement_batches SettlementBatch[] @relation("ClosedStatementImport")
   promotions            CarrierStatementPromotion[]
   waybill_match_results WaybillMatchResult[]
+  batch_conclusions     BatchConclusion[]
 
   @@unique([id, merchant_id])
   @@unique([merchant_id, carrier_account_id, revision])
@@ -2731,11 +2732,31 @@ model SettlementBatch {
   source_import               CarrierStatementImport? @relation(fields: [source_import_id, merchant_id], references: [id, merchant_id], onDelete: NoAction)
   closed_statement_import     CarrierStatementImport? @relation("ClosedStatementImport", fields: [closed_statement_import_id, merchant_id], references: [id, merchant_id], onDelete: NoAction, onUpdate: NoAction, map: "settlement_batches_closed_statement_import_fkey")
   lines                       SettlementLine[]
+  conclusions                 BatchConclusion[]
 
   @@unique([merchant_id, carrier_account_id, external_batch_ref])
   @@unique([merchant_id, id])
   @@index([merchant_id, period_id, created_at])
   @@map("settlement_batches")
+}
+
+// The batch row survives promotion; this receipt identifies the precise import that was concluded.
+model BatchConclusion {
+  id             String   @id @default(uuid()) @db.Uuid
+  merchant_id    String   @db.Uuid
+  batch_id       String   @db.Uuid
+  import_id      String   @db.Uuid
+  concluded_by   String   @db.Uuid
+  concluded_at   DateTime @db.Timestamptz
+  recorded_count Int
+  evidence       Json     @db.JsonB
+
+  batch          SettlementBatch        @relation(fields: [merchant_id, batch_id], references: [merchant_id, id], onDelete: Cascade, onUpdate: NoAction, map: "batch_conclusions_batch_fkey")
+  source_import  CarrierStatementImport @relation(fields: [import_id, merchant_id], references: [id, merchant_id], onDelete: NoAction, onUpdate: NoAction, map: "batch_conclusions_import_fkey")
+
+  @@unique([merchant_id, batch_id, import_id])
+  @@index([import_id, merchant_id])
+  @@map("batch_conclusions")
 }
 
 // FEAT-IMP-04 A3: one settlement line per promoted statement line, with lineage to the staged line
@@ -3935,8 +3956,11 @@ model BillableEvent {
   waybill            String   @db.VarChar(128)
   shipment_id        String   @db.Uuid
   statement_id       String   @db.Uuid
-  statement_row_id   String   @db.Uuid
-  recorded_by        String   @db.Uuid
+  statement_row_id      String   @db.Uuid
+  source_type           String   @default("LEGACY_STATEMENT_ROW") @db.VarChar(24)
+  source_import_line_id String?  @db.Uuid
+  source_line_number    Int?
+  recorded_by           String   @db.Uuid
   recorded_at        DateTime @default(now()) @db.Timestamptz
 
   merchant        Merchant       @relation(fields: [merchant_id], references: [id], onDelete: Cascade)
