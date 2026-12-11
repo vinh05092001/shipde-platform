@@ -7720,6 +7720,12 @@ export interface components {
       meta: components['schemas']['Meta'];
     };
     Warehouse: {
+      latitude?: number | null;
+      longitude?: number | null;
+      /** @enum {string|null} */
+      location_source?: 'OWNER_PIN' | null;
+      /** Format: date-time */
+      location_pinned_at?: string | null;
       /** Format: uuid */
       id: string;
       /** Format: uuid */
@@ -7805,6 +7811,10 @@ export interface components {
       printer_config?: Record<string, never> | null;
     };
     UpdateWarehouseInput: {
+      /** @description Send both coordinates, both null to clear, or omit both to preserve. */
+      latitude?: number | null;
+      /** @description Send with latitude. Stored to six decimal places. */
+      longitude?: number | null;
       name?: string;
       code?: string;
       /** @enum {string} */
