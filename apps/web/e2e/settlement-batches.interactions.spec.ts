@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
+import { accountLabel, accountOptions } from './settlement-periods-fixtures';
 
 // FEAT-BAT-01 Slice B2: SettlementBatchesScreen runs in Chromium against stubbed
 // GET /audit-periods, /settlement-batches, and /waybills responses.
@@ -117,6 +118,9 @@ test.beforeAll(async () => {
 });
 
 test.beforeEach(async ({ page }) => {
+  await page.route(`${ORIGIN}/api/v1/carrier-accounts/options?*`, (route) =>
+    route.fulfill({ json: accountOptions })
+  );
   await page.route(`${ORIGIN}/`, (route) =>
     route.fulfill({
       contentType: 'text/html',
@@ -176,7 +180,7 @@ test('lists periods, renders batches with control totals, opens batch waybills, 
 
   const select = page.getByLabel('Kỳ đối soát', { exact: true });
   await expect(select.locator('option').nth(1)).toHaveText(
-    '01/11/2026 – 30/11/2026 · Tài khoản hãng 1 · Đang mở'
+    `01/11/2026 – 30/11/2026 · ${accountLabel} · Đang mở`
   );
   await expect(page.getByText(CARRIER_ACC_ID.slice(0, 8), { exact: false })).toHaveCount(0);
   await select.selectOption(PERIOD_ID);
@@ -247,4 +251,32 @@ test('renders closed 403 forbidden error state without leaking server messages',
   await forbidden.getByText('Chi tiết kỹ thuật', { exact: true }).click();
   await expect(lookup).toBeVisible();
   await expect(page.locator('body')).not.toContainText(SECRET);
+});
+
+test('account options failure falls back to a short reference without blocking period selection', async ({
+  page,
+}) => {
+  await page.route(`${ORIGIN}/api/v1/carrier-accounts/options?*`, (route) =>
+    route.fulfill(json(503, { error: { message: SECRET } }, 'corr-account-down'))
+  );
+  await page.route(`${ORIGIN}/api/v1/audit-periods?*`, (route) =>
+    route.fulfill(
+      json(
+        200,
+        {
+          data: [period],
+          meta: { correlation_id: 'corr-periods-ok', page: 1, page_size: 200 },
+        },
+        'corr-periods-ok'
+      )
+    )
+  );
+  await page.addScriptTag({ content: script });
+  await page.evaluate(() => (window as unknown as { mountBatches: () => void }).mountBatches());
+  const select = page.getByLabel('Kỳ đối soát', { exact: true });
+  await expect(select.locator('option').nth(1)).toHaveText(
+    '01/11/2026 – 30/11/2026 · Tài khoản hãng · …0000c1 · Đang mở'
+  );
+  await expect(select).toBeEnabled();
+  await expect(page.getByText(SECRET)).toHaveCount(0);
 });

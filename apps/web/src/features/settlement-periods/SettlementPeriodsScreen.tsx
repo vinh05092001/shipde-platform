@@ -6,6 +6,10 @@ import { CorrelationId, LoadingPanel } from '@/components/notifications/StatePan
 import { Button } from '@/components/ui/button';
 import { OpenPeriodDialog } from './OpenPeriodDialog';
 import { StatCard } from '@/components/ui/StatCard';
+import {
+  carrierAccountLabels,
+  useCarrierAccountLabels,
+} from '@/features/carriers/accounts/useCarrierAccountLabels';
 import { formatDate, STATUS_LABEL } from './labels';
 import { ListFailure, PeriodTable } from './PeriodTable';
 import { listPeriods, PAGE_SIZE, PeriodError } from './period-api';
@@ -27,6 +31,7 @@ export function SettlementPeriodsScreen({
   onSession: () => void;
   canOpen?: boolean;
 }) {
+  const accountLabel = carrierAccountLabels(useCarrierAccountLabels(token));
   const [query, setQuery] = useState<Query>({ page: 1 });
   const [result, setResult] = useState<Result | null>(null);
   const [opening, setOpening] = useState(false);
@@ -121,6 +126,7 @@ export function SettlementPeriodsScreen({
           )}
           <PeriodTable
             periods={periods}
+            accountLabel={accountLabel}
             onAction={(period) => {
               setNotice(null);
               setActive(period);

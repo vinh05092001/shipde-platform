@@ -1,6 +1,11 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
-import { closedPeriod, openPeriod } from './settlement-periods-fixtures';
+import {
+  accountLabel,
+  accountOptions,
+  closedPeriod,
+  openPeriod,
+} from './settlement-periods-fixtures';
 
 // Exercise the production route and shell CSS. An actionability click can scroll a
 // clipped button into view, so measure the original list before the first click.
@@ -67,6 +72,8 @@ for (const viewport of [
               },
             },
           });
+        if (path === '/api/v1/carrier-accounts/options')
+          return route.fulfill({ headers, json: accountOptions });
         if (path === '/api/v1/audit-periods') {
           if (forbidden)
             return route.fulfill({
@@ -138,7 +145,7 @@ for (const viewport of [
         ],
       ],
     ] as const) {
-      for (const value of [...values, 'Tài khoản 1']) {
+      for (const value of [...values, accountLabel]) {
         const text = row.getByText(value, { exact: true }).filter({ visible: true });
         if (viewport.width === 390) await text.scrollIntoViewIfNeeded();
         await expect(text).toBeInViewport({ ratio: 1 });

@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import type { SettlementPeriod } from '@shipde/contracts';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { carrierAccountLabels } from '@/features/carriers/accounts/useCarrierAccountLabels';
 import { Dialog } from '@/components/ui/dialog';
 import { PeriodError } from '@/features/settlement-periods/period-api';
 import { ListFailure, PeriodTable } from '@/features/settlement-periods/PeriodTable';
@@ -30,6 +31,10 @@ const closed = {
   closed_at: '2026-12-04T03:00:00.000Z',
   closed_by: USER,
 } as SettlementPeriod;
+const label = carrierAccountLabels({
+  kind: 'ok',
+  options: [{ id: open.carrier_account_id, label: 'GHN · Kho miền Bắc · …333333' }],
+});
 const body = (period: SettlementPeriod, extra: Partial<Parameters<typeof DialogBody>[0]> = {}) =>
   html(
     <Dialog open>
@@ -50,7 +55,7 @@ const body = (period: SettlementPeriod, extra: Partial<Parameters<typeof DialogB
   );
 
 test('AC-BAT-03-08: rows show status, close time and the action each status allows', () => {
-  const out = html(<PeriodTable periods={[open, closed]} onAction={noop} />);
+  const out = html(<PeriodTable periods={[open, closed]} accountLabel={label} onAction={noop} />);
   assert.match(out, new RegExp(`data-testid="status-${open.id}"[^>]*>(?:(?!</td>)[^])*?Đang mở<`));
   assert.match(
     out,
@@ -59,7 +64,10 @@ test('AC-BAT-03-08: rows show status, close time and the action each status allo
   assert.match(out, /01\/11\/2026 – 30\/11\/2026/);
   assert.match(out, /aria-label="Đóng kỳ"/);
   assert.match(out, /aria-label="Mở lại kỳ"/);
-  assert.match(html(<PeriodTable periods={[]} onAction={noop} />), /periods-empty/);
+  assert.match(
+    html(<PeriodTable periods={[]} accountLabel={label} onAction={noop} />),
+    /periods-empty/
+  );
 });
 
 test('AC-BAT-03-08/11: each list failure is its own state; a 401 promises no lookup code', () => {
@@ -78,8 +86,11 @@ test('AC-BAT-03-08/11: each list failure is its own state; a 401 promises no loo
 });
 
 test('compact period metadata pairs each value with its own label and keeps one action per period', () => {
-  const out = html(<PeriodTable periods={[open, closed]} onAction={noop} />);
-  assert.match(out, /<dt[^>]*>Tài khoản hãng<\/dt><dd[^>]*><span>Tài khoản 1<\/span><details/);
+  const out = html(<PeriodTable periods={[open, closed]} accountLabel={label} onAction={noop} />);
+  assert.match(
+    out,
+    /<dt[^>]*>Tài khoản hãng<\/dt><dd[^>]*><span>GHN · Kho miền Bắc · …333333<\/span><details/
+  );
   assert.match(out, /<dt[^>]*>Trạng thái<\/dt><dd[^>]*>(?:(?!<\/dd>)[^])*?Đang mở</);
   assert.match(out, /<dt[^>]*>Trạng thái<\/dt><dd[^>]*>(?:(?!<\/dd>)[^])*?Đã đóng</);
   assert.doesNotMatch(out, />33333333</);
@@ -121,4 +132,14 @@ test('AC-BAT-03-10: reopen asks for a reason and note; errors name the field or 
     /đang mở, không cần mở lại/
   );
   assert.match(body(closed, { busy: true }), />Đang gửi…</);
+});
+
+test('account display uses a tail only when the names request failed', () => {
+  assert.equal(label(open.carrier_account_id.toUpperCase()), 'GHN · Kho miền Bắc · …333333');
+  assert.equal(label(USER), 'Tài khoản ngoài danh sách');
+  assert.equal(carrierAccountLabels({ kind: 'loading' })(USER), 'Đang tải tên tài khoản…');
+  assert.equal(
+    carrierAccountLabels({ kind: 'failed', correlationId: null })(USER),
+    'Tài khoản hãng · …222222'
+  );
 });
