@@ -1,332 +1,287 @@
+import { addLocationStyles } from './location-list-layout';
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test } from '@playwright/test';
-import { QUOTE_COMPARISON_PATH } from '../src/features/quote-comparison/quote-comparison-api';
-import { allow, failure, registerLedgerHarness, SECRET, serve } from './cod-ledger-harness';
-
-const options = {
-  list: QUOTE_COMPARISON_PATH,
-  at: '/shipping-options/compare',
-};
+import { expect, test, type Page } from '@playwright/test';
+import { allow, failure, registerLedgerHarness, serve, SECRET } from './cod-ledger-harness';
 
 registerLedgerHarness(`
   import React from 'react';
-  import { createRoot } from 'react-dom/client';
-  import QuoteComparisonPage from './src/app/shipping-options/compare/page';
-  import { AuthProvider } from './src/context/AuthContext';
-  import { AppShell } from './src/components/shell/AppShell';
-  window.mountLedger = (at) => {
-    window.history.replaceState(null, '', at);
-    createRoot(document.getElementById('root')).render(
-      <AuthProvider><AppShell defaultOpen><QuoteComparisonPage /></AppShell></AuthProvider>);
-  };
+  import {createRoot} from 'react-dom/client';
+  import Page from './src/app/shipping-options/compare/page';
+  import {AuthProvider} from './src/context/AuthContext';
+  import {AppShell} from './src/components/shell/AppShell';
+  window.mountLedger = at => {history.replaceState(null,'',at); createRoot(document.querySelector('#root')).render(<AuthProvider><AppShell defaultOpen><Page/></AppShell></AuthProvider>);};
 `);
-
-test('renders cheapest/fastest/balanced badges, quiet history note, timed-out account isolation and passes a11y', async ({
-  page,
-}) => {
-  await serve(
-    page,
-    () => ({
-      status: 200,
+const a = '11111111-1111-4111-8111-111111111111',
+  b = '22222222-2222-4222-8222-222222222222';
+const route =
+  '/shipping-options/compare?warehouse_id=wh&destProvince=01&destWard=00001&weightGram=800';
+const options = {
+  at: route,
+  list: '/api/v1/shipping-options/comparison',
+  permissions: ['shipment:quote_carrier'],
+};
+const at = '2026-12-11T01:00:00Z';
+const quote = {
+  service_code: 'ECO',
+  total_fee_vnd: 22000,
+  expires_at: null,
+  sla_days: { min_days: 1, max_days: 2 },
+};
+const confirmed = { status: 'CONFIRMED', source: 'GHN báo giá', reason: null };
+const option = {
+  carrier_account_id: a,
+  carrier_code: 'GHN',
+  ...quote,
+  balanced_score: 75,
+  badges: ['CHEAPEST', 'FASTEST', 'BALANCED'],
+  historical_performance: null,
+  handoff: {
+    delivery: confirmed,
+    dropoff: confirmed,
+    pickup: { ...confirmed, status: 'UNVERIFIED', reason: 'Hãng chỉ xác nhận cả tuyến' },
+  },
+  reliability: {
+    metric: 'DELIVERY_SUCCESS_RATE',
+    scope: 'SHOP_CARRIER',
+    window_days: 30,
+    delivered: 48,
+    settled: 50,
+    rate: 0.96,
+    level: 'INDICATIVE',
+  },
+  fetched_at: at,
+  vat_included: true,
+  fees: [{ code: 'COD_FEE', amount_vnd: 0 }],
+};
+const available = {
+  carrier_account_id: a,
+  carrier_code: 'GHN',
+  availability: 'AVAILABLE',
+  reason_code: null,
+  latency_ms: 200,
+  options: [quote],
+};
+const failed = {
+  carrier_account_id: b,
+  carrier_code: 'JT',
+  availability: 'UNKNOWN_ERROR',
+  reason_code: 'TIMEOUT',
+  latency_ms: 6000,
+  options: [],
+};
+const base = {
+  compared_at: at,
+  truncated: false,
+  history: { available: false, reason_code: 'PERFORMANCE_SOURCE_UNAVAILABLE' },
+};
+async function warehouses(page: Page) {
+  await page.route('**/api/v1/warehouses?*', (r) =>
+    r.fulfill({
       json: {
-        data: {
-          results: [
-            {
-              carrier_account_id: '11111111-1111-4111-8111-111111111111',
-              carrier_code: 'GHN',
-              availability: 'AVAILABLE',
-              reason_code: null,
-              latency_ms: 190,
-              options: [
-                {
-                  service_code: 'ECO',
-                  total_fee_vnd: 22000,
-                  expires_at: '2026-12-06T12:00:00.000Z',
-                  sla_days: { min_days: 3, max_days: 4 },
-                },
-              ],
-            },
-            {
-              carrier_account_id: '22222222-2222-4222-8222-222222222222',
-              carrier_code: 'GHTK',
-              availability: 'UNKNOWN_ERROR',
-              reason_code: 'TIMEOUT',
-              latency_ms: 5000,
-              options: [],
-            },
-            {
-              carrier_account_id: '33333333-3333-4333-8333-333333333333',
-              carrier_code: 'VIETTEL_POST',
-              availability: 'AVAILABLE',
-              reason_code: null,
-              latency_ms: 310,
-              options: [
-                {
-                  service_code: 'EXP',
-                  total_fee_vnd: 35000,
-                  expires_at: '2026-12-06T12:00:00.000Z',
-                  sla_days: { min_days: 1, max_days: 2 },
-                },
-              ],
-            },
-          ],
-          truncated: false,
-          compared_at: '2026-12-06T01:00:00.000Z',
-          options: [
-            {
-              carrier_account_id: '11111111-1111-4111-8111-111111111111',
-              carrier_code: 'GHN',
-              service_code: 'ECO',
-              total_fee_vnd: 22000,
-              sla_days: { min_days: 3, max_days: 4 },
-              expires_at: '2026-12-06T12:00:00.000Z',
-              balanced_score: 63,
-              badges: ['CHEAPEST', 'BALANCED'],
-              historical_performance: null,
-            },
-            {
-              carrier_account_id: '33333333-3333-4333-8333-333333333333',
-              carrier_code: 'VIETTEL_POST',
-              service_code: 'EXP',
-              total_fee_vnd: 35000,
-              sla_days: { min_days: 1, max_days: 2 },
-              expires_at: '2026-12-06T12:00:00.000Z',
-              balanced_score: 50,
-              badges: ['FASTEST'],
-              historical_performance: null,
-            },
-          ],
-          history: {
-            available: false,
-            reason_code: 'PERFORMANCE_SOURCE_UNAVAILABLE',
+        data: [
+          {
+            id: 'wh',
+            name: 'Kho gửi',
+            canonical_address: { province_code: '79', district_code: null, ward_code: '26734' },
           },
-        },
-        meta: { correlation_id: 'corr-sel01-ok' },
+        ],
       },
-    }),
-    options
+    })
   );
-
-  await expect(
-    page.getByRole('heading', { name: 'So sánh báo giá vận chuyển trực tiếp' })
-  ).toBeVisible();
-  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
-
-  await page.getByRole('button', { name: 'So sánh báo giá trực tiếp' }).click();
-
-  await expect(page.getByTestId('quote-compare-history-note')).toContainText(
-    'Chưa có dữ liệu hiệu suất lịch sử'
-  );
-  const ghnRow = page.getByRole('row', { name: /GHN — ECO/ });
-  await expect(ghnRow).toContainText('Rẻ nhất');
-  await expect(ghnRow).toContainText('Cân bằng');
-  await expect(ghnRow).toContainText('22.000 đ');
-  await expect(ghnRow).toContainText('63/100');
-
-  const vtpRow = page.getByRole('row', { name: /Viettel Post — EXP/ });
-  await expect(vtpRow).toContainText('Nhanh nhất');
-  await expect(vtpRow).toContainText('Giao trong 1–2 ngày');
-
-  const ghtkRow = page.getByRole('row', { name: /GHTK/ });
-  await expect(ghtkRow).toContainText('Chưa xác định');
-  await expect(ghtkRow).toContainText('TIMEOUT');
-});
-
-test('shows safe warning on 403 without leaking raw server text', async ({ page }) => {
-  allow(page, 403);
-  await serve(
-    page,
-    () => ({
-      status: 403,
-      json: {
-        error: { code: 'FORBIDDEN', message: SECRET, retryable: false },
-        meta: { correlation_id: 'corr-sel01-403' },
-      },
-    }),
-    options
-  );
-
-  await page.getByRole('button', { name: 'So sánh báo giá trực tiếp' }).click();
-  const warn = page.getByTestId('quote-compare-feedback-warn');
-  await expect(warn).toContainText('corr-sel01-403');
-  await expect(page.locator('body')).not.toContainText(SECRET);
-});
-
-test('a rejected compare marks and focuses the first empty origin field and sends nothing', async ({
-  page,
-}) => {
-  const seen = await serve(page, () => ({ status: 500, json: {} }), options);
-  await page.locator('#qc-origin-district').fill('');
-  await page.locator('#qc-origin-ward').fill('');
-  await page.getByRole('button', { name: 'So sánh báo giá trực tiếp' }).click();
-
-  const district = page.locator('#qc-origin-district');
-  const ward = page.locator('#qc-origin-ward');
-  await expect(district).toHaveAttribute('aria-invalid', 'true');
-  await expect(district).toHaveAttribute('aria-describedby', 'qc-form-error');
-  await expect(ward).toHaveAttribute('aria-invalid', 'true');
-  await expect(page.locator('#qc-origin-province')).not.toHaveAttribute('aria-invalid', 'true');
-  await expect(district).toBeFocused();
-  await expect(page.locator('#qc-form-error')).toHaveAttribute('role', 'alert');
-  expect(seen).toHaveLength(0);
-
-  await district.fill('760');
-  await ward.fill('26734');
-  await expect(district).not.toHaveAttribute('aria-invalid', 'true');
-  await expect(ward).not.toHaveAttribute('aria-describedby', 'qc-form-error');
-});
-
-test('401 ends session cleanly', async ({ page }) => {
-  allow(page, 401);
-  await serve(page, () => failure(401, 'SESSION_INVALID'), options);
-  await page.getByRole('button', { name: 'So sánh báo giá trực tiếp' }).click();
-  await expect(page.getByTestId('signed-out')).toBeVisible();
-  await expect(page.getByText('corr-401')).toBeVisible();
-});
-
-test('accepts normalized LiveQuoteOption in comparison results[] and rejects contradictory normalized data', async ({
-  page,
-}) => {
-  let call = 0;
-  await serve(
-    page,
-    () => {
-      call += 1;
-      if (call === 1) {
+}
+test.beforeEach(async ({ page }) => warehouses(page));
+for (const width of [1440, 390])
+  test(`filter, select, inspect, retry and invalidate at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const bodies: Record<string, unknown>[] = [];
+    let answer!: () => void;
+    const waitForAnswer = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    await serve(
+      page,
+      async (_url, r) => {
+        bodies.push(r.request().postDataJSON());
+        await waitForAnswer;
         return {
-          status: 200,
           json: {
             data: {
-              results: [
-                {
-                  carrier_account_id: '11111111-1111-4111-8111-111111111111',
-                  carrier_code: 'GHN',
-                  availability: 'AVAILABLE',
-                  reason_code: null,
-                  latency_ms: 175,
-                  options: [
-                    {
-                      service_code: 'ECO',
-                      total_fee_vnd: 22000,
-                      expires_at: '2026-12-06T03:15:00.000Z',
-                      sla_days: { min_days: 2, max_days: 3 },
-                      normalized: {
-                        service_code: 'ECO',
-                        fee_catalog_revision: 'CATALOG-2026-10-31',
-                        components: [
-                          {
-                            code: 'BASE_FREIGHT',
-                            category: 'BASE',
-                            amount_vnd: 20000,
-                            vat_applicable: true,
-                          },
-                          {
-                            code: 'VAT',
-                            category: 'VAT',
-                            amount_vnd: 2000,
-                            vat_applicable: false,
-                          },
-                        ],
-                        subtotal_excl_vat_vnd: 20000,
-                        vat: { state: 'SEPARATE', amount_vnd: 2000 },
-                        total_payable_vnd: 22000,
-                        sla: { estimated_delivery_at: null, min_days: 2, max_days: 3 },
-                        pickup_window: null,
-                        received_at: '2026-12-06T03:00:00.000Z',
-                        expires_at: '2026-12-06T03:15:00.000Z',
-                        expiry_source: 'PLATFORM_POLICY',
-                        state: 'AVAILABLE',
-                      },
-                    },
-                  ],
-                },
-              ],
-              truncated: false,
-              compared_at: '2026-12-06T03:01:00.000Z',
-              options: [
-                {
-                  carrier_account_id: '11111111-1111-4111-8111-111111111111',
-                  carrier_code: 'GHN',
-                  service_code: 'ECO',
-                  total_fee_vnd: 22000,
-                  sla_days: { min_days: 2, max_days: 3 },
-                  expires_at: '2026-12-06T03:15:00.000Z',
-                  balanced_score: 100,
-                  badges: ['CHEAPEST', 'FASTEST', 'BALANCED'],
-                  historical_performance: null,
-                },
-              ],
-              history: {
-                available: false,
-                reason_code: 'PERFORMANCE_SOURCE_UNAVAILABLE',
-              },
+              ...base,
+              results: bodies.length === 1 ? [available, failed] : [failed],
+              options: bodies.length === 1 ? [option] : [],
             },
-            meta: { correlation_id: 'corr-sel01-norm-ok' },
           },
         };
-      }
-      return {
-        status: 200,
-        json: {
-          data: {
-            results: [
-              {
-                carrier_account_id: '11111111-1111-4111-8111-111111111111',
-                carrier_code: 'GHN',
-                availability: 'AVAILABLE',
-                reason_code: null,
-                latency_ms: 175,
-                options: [
-                  {
-                    service_code: 'ECO',
-                    total_fee_vnd: 22000,
-                    expires_at: '2026-12-06T03:15:00.000Z',
-                    sla_days: null,
-                    normalized: {
-                      service_code: 'ECO',
-                      fee_catalog_revision: 'CATALOG-2026-10-31',
-                      components: [
-                        {
-                          code: 'BASE_FREIGHT',
-                          category: 'BASE',
-                          amount_vnd: 22000,
-                          vat_applicable: true,
-                        },
-                      ],
-                      subtotal_excl_vat_vnd: null,
-                      vat: { state: 'UNKNOWN', amount_vnd: 2000 },
-                      total_payable_vnd: 22000,
-                      sla: { estimated_delivery_at: null, min_days: null, max_days: null },
-                      pickup_window: null,
-                      received_at: '2026-12-06T03:00:00.000Z',
-                      expires_at: '2026-12-06T03:15:00.000Z',
-                      expiry_source: 'PLATFORM_POLICY',
-                      state: 'AVAILABLE',
-                    },
-                  },
-                ],
-              },
-            ],
-            truncated: false,
-            compared_at: '2026-12-06T03:01:00.000Z',
-            options: [],
-            history: {
-              available: false,
-              reason_code: 'PERFORMANCE_SOURCE_UNAVAILABLE',
-            },
-          },
-          meta: { correlation_id: 'corr-sel01-norm-bad' },
-        },
-      };
-    },
+      },
+      options
+    );
+    await addLocationStyles(page);
+    await page.getByRole('button', { name: 'So sánh', exact: true }).click();
+    await expect(page.getByText('Đang hỏi giá các tài khoản hãng…')).toBeVisible();
+    await expect(page.locator('[data-slot="skeleton"]')).toHaveCount(2);
+    answer();
+    await expect(page.getByText('Rẻ nhất', { exact: true }).first()).toBeVisible();
+    await page.getByRole('button', { name: 'Hãng tới lấy', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Chọn', exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Tự mang ra bưu cục', exact: true }).click();
+    await page.getByRole('button', { name: 'Chọn', exact: true }).click();
+    await expect(page.getByText('Danh sách bưu cục sẽ lấy từ API hãng')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Dùng', exact: true })).toHaveAttribute(
+      'href',
+      new RegExp('/orders/new[?]carrier_account_id=' + a + '&service_code=ECO&handoff=dropoff')
+    );
+    await page.getByRole('button', { name: /Chi tiết/ }).click();
+    await expect(page.getByText(/Phí thu hộ.*0 đ/)).toBeVisible();
+    await expect(page.getByText('Đã gồm VAT')).toBeVisible();
+    await expect(page.getByText(/96%.*50 đơn/)).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width
+    );
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.screenshot({
+      path: test.info().outputPath('comparison-' + width + '.png'),
+      fullPage: true,
+    });
+    await page.getByRole('button', { name: /Thử lại/ }).click();
+    await expect.poll(() => bodies.length).toBe(2);
+    expect(bodies[1].account_ids).toEqual([b]);
+    expect(bodies[0].destination).toEqual({
+      province_code: '01',
+      district_code: null,
+      ward_code: '00001',
+    });
+    if (width === 390) await page.getByRole('button', { name: /Sửa tuyến/ }).click();
+    await page.getByLabel('Khối lượng (g)').fill('900');
+    await expect(page).toHaveURL(/weightGram=900/);
+    await expect(page.getByRole('status').filter({ hasText: 'thông số cũ' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Dùng', exact: true })).toHaveCount(0);
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  });
+
+test('refusals are verbatim, empty and timeouts have distinct recovery states', async ({
+  page,
+}) => {
+  const replies = [
+    [
+      {
+        ...failed,
+        availability: 'UNSUPPORTED',
+        reason_code: 'ROUTE_NOT_SERVED',
+        refusal_message: 'Cân nặng không hợp lệ',
+      },
+    ],
+    [failed],
+    [],
+  ];
+  await serve(
+    page,
+    () => ({ json: { data: { ...base, results: replies.shift(), options: [] } } }),
     options
   );
+  for (const message of [
+    'Cân nặng không hợp lệ',
+    'Mọi hãng đều lỗi hoặc quá giờ',
+    'Chưa có tài khoản báo giá',
+  ]) {
+    await page.getByRole('button', { name: 'So sánh', exact: true }).click();
+    await expect(page.getByText(message, { exact: true })).toBeVisible();
+  }
+});
+test('invalid weight keeps input, focuses the field and sends nothing', async ({ page }) => {
+  const seen = await serve(page, () => ({ json: {} }), options);
+  const field = page.getByLabel('Khối lượng (g)');
+  await field.fill('0');
+  await page.getByRole('button', { name: 'So sánh', exact: true }).click();
+  await expect(field).toBeFocused();
+  await expect(field).toHaveAttribute('aria-invalid', 'true');
+  expect(seen).toHaveLength(0);
+});
+for (const status of [401, 403, 503])
+  test(`HTTP ${status} preserves safe recovery`, async ({ page }) => {
+    allow(page, status);
+    await serve(
+      page,
+      () => failure(status, status === 503 ? 'QUOTE_BUDGET_EXHAUSTED' : 'FORBIDDEN'),
+      options
+    );
+    await page.getByRole('button', { name: 'So sánh', exact: true }).click();
+    await expect(page.getByText('corr-' + status, { exact: false }).first()).toBeVisible();
+    await expect(page.locator('body')).not.toContainText(SECRET);
+    if (status === 401) await expect(page.getByTestId('signed-out')).toBeVisible();
+    if (status === 403)
+      await expect(page.getByRole('button', { name: 'So sánh', exact: true })).toHaveCount(0);
+  });
 
-  await page.getByRole('button', { name: 'So sánh báo giá trực tiếp' }).click();
-  await expect(page.getByRole('row', { name: /GHN — ECO/ })).toContainText('22.000 đ');
-
-  await page.getByRole('button', { name: 'So sánh báo giá trực tiếp' }).click();
-  await expect(page.getByTestId('quote-compare-feedback-error')).toContainText(
-    'corr-sel01-norm-bad'
+test('confirm a destination, edit dimensions and use the selected draft link; Back restores the route', async ({
+  page,
+}) => {
+  await page.route('**/api/v1/addresses/normalize/preview', (r) =>
+    r.fulfill({
+      json: {
+        data: {
+          status: 'MATCHED',
+          reference_version: 'v1',
+          requires_confirmation: false,
+          candidates: [
+            {
+              province: { code: '01', name: 'Hà Nội' },
+              district: null,
+              ward: { code: '00001', name: 'Ba Đình' },
+            },
+          ],
+        },
+      },
+    })
   );
+  await page.route('**/shipment-drafts/33333333-3333-4333-8333-333333333333?**', (r) =>
+    r.fulfill({ contentType: 'text/html', body: '<title>Bản nháp</title>' })
+  );
+  await serve(
+    page,
+    (_url, r) => {
+      expect(r.request().postDataJSON().parcel).toEqual({
+        weight_gram: 500,
+        declared_value_vnd: 15000,
+        length_cm: 10,
+        width_cm: 20,
+        height_cm: 30,
+      });
+      return { json: { data: { ...base, results: [available], options: [option] } } };
+    },
+    { ...options, at: '/shipping-options/compare?draft_id=33333333-3333-4333-8333-333333333333' }
+  );
+  await page.getByLabel('Kho gửi').selectOption('wh');
+  await page.getByLabel(/Tỉnh\/Thành phố/).fill('Hà Nội');
+  await page.getByLabel(/Phường\/Xã/).fill('Ba Đình');
+  await page.getByRole('button', { name: 'Kiểm tra địa chỉ' }).click();
+  await expect(page.getByRole('button', { name: /Ba Đình, Hà Nội/ })).toBeVisible();
+  await page.getByLabel('Khối lượng (g)').fill('500');
+  await page.getByRole('button', { name: 'Sửa kiện hàng' }).click();
+  for (const [label, value] of [
+    ['Giá trị khai báo (đ)', '15000'],
+    ['Dài (cm)', '10'],
+    ['Rộng (cm)', '20'],
+    ['Cao (cm)', '30'],
+  ])
+    await page.getByLabel(label).fill(value);
+  await page.getByRole('button', { name: 'So sánh', exact: true }).click();
+  await page.getByRole('button', { name: 'Chọn', exact: true }).click();
+  const location = page.url();
+  const bundle = await page.locator('script').last().textContent();
+  await page.route('**/shipping-options/compare?**', (route) =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: '<html lang="vi"><div id="root"></div></html>',
+    })
+  );
+  await page.getByRole('link', { name: 'Dùng', exact: true }).click();
+  await expect(page).toHaveURL(/carrier_account_id=.*service_code=ECO&handoff=dropoff/);
+  await page.goBack();
+  await expect(page).toHaveURL(location);
+  await page.addScriptTag({ content: bundle! });
+  await page.evaluate(() =>
+    (window as unknown as { mountLedger: (at: string) => void }).mountLedger(window.location.href)
+  );
+  await expect(page.getByLabel('Khối lượng (g)')).toHaveValue('500');
+  await expect(page.getByLabel('Kho gửi')).toHaveValue('wh');
 });

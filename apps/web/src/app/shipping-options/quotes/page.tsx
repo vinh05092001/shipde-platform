@@ -1,15 +1,25 @@
-import { PermissionGate } from '@/components/shell/PermissionGate';
-import { LiveQuotesPanel } from '@/features/live-quotes/LiveQuotesPanel';
+'use client';
 
-/** POST /api/v1/live-quotes requires shipment:quote_carrier; other roles get the denied state. */
+import { useEffect } from 'react';
+import { PermissionGate } from '@/components/shell/PermissionGate';
+import { readRoute, routeQuery } from '@/features/quote-comparison/route-model';
+
+function LegacyEntry() {
+  useEffect(() => {
+    window.location.replace(
+      '/shipping-options/compare?' + routeQuery(readRoute(window.location.search))
+    );
+  }, []);
+  return <p role="status">Đang mở trang so sánh vận chuyển…</p>;
+}
 export default function LiveQuotesPage() {
   return (
     <PermissionGate
-      title="Hỏi báo giá trực tiếp"
+      title="So sánh vận chuyển"
       permission="shipment:quote_carrier"
       message="Bạn không có quyền tra cứu giá cước. Liên hệ chủ shop để được cấp quyền."
     >
-      <LiveQuotesPanel />
+      <LegacyEntry />
     </PermissionGate>
   );
 }
