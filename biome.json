@@ -5,6 +5,7 @@
   },
   "files": {
     "ignoreUnknown": true,
+    "maxSize": 4194304,
     "includes": [
       "**",
       "!**/node_modules",
