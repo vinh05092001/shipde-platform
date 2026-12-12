@@ -42,12 +42,12 @@ import { QuoteSnapshotsService } from './quote-snapshots.service';
         vault: CarrierVault
       ) =>
         ghn && vault.ready
-          ? new GhnQuoteCapture(ghn, (account, request) =>
+          ? new GhnQuoteCapture(ghn, (account, request, pickupSource) =>
               db.$transaction(
                 async (tx) =>
-                  (await quoteAddresses(reader, tx, [account], request, new Date())).get(
-                    account.carrier_code
-                  ),
+                  (
+                    await quoteAddresses(reader, tx, [account], request, new Date(), pickupSource)
+                  ).get(account.carrier_code),
                 { isolationLevel: 'RepeatableRead' }
               )
             )

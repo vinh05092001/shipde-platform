@@ -23,7 +23,7 @@ function capabilityFor(path: string) {
 export const unknown = { kind: 'OUTCOME_UNKNOWN' } as const;
 export const unsupported = { kind: 'NOT_SENT', failure_code: 'CARRIER_UNSUPPORTED' } as const;
 const unavailable = { kind: 'NOT_SENT', failure_code: 'CARRIER_UNAVAILABLE' } as const;
-const expired = { kind: 'NOT_SENT', failure_code: 'QUOTE_EXPIRED' } as const;
+export const expired = { kind: 'NOT_SENT', failure_code: 'QUOTE_EXPIRED' } as const;
 const rejected = { kind: 'REJECTED', failure_code: 'CARRIER_REJECTED' } as const;
 const auth = { kind: 'REJECTED', failure_code: 'CARRIER_AUTH_REQUIRED' } as const;
 /**
@@ -75,6 +75,10 @@ export class GhnClient extends GhnProbe {
     );
   }
 
+  isQuoteExpired(expiresAtMs?: number): boolean {
+    return expiresAtMs !== undefined && this.now() >= expiresAtMs;
+  }
+
   async call(
     target: AccountTarget,
     path: string,
@@ -90,11 +94,11 @@ export class GhnClient extends GhnProbe {
     const signal = parent ? AbortSignal.any([controller.signal, parent]) : controller.signal;
     try {
       signal.throwIfAborted();
-      if (expiresAtMs !== undefined && this.now() >= expiresAtMs) return expired;
+      if (this.isQuoteExpired(expiresAtMs)) return expired;
       const account = await this.credentials(target, mutation, capabilityFor(path)).catch(
         () => null
       );
-      if (expiresAtMs !== undefined && this.now() >= expiresAtMs) return expired;
+      if (this.isQuoteExpired(expiresAtMs)) return expired;
       if (signal.aborted) return unknown;
       if (!account) return unavailable;
       if ('kind' in account) return account;
@@ -104,9 +108,10 @@ export class GhnClient extends GhnProbe {
         body = { ...body, shop_id: shopId };
       }
       if (path === 'shipping-order/create' && body) {
-        const service = await this.availableService(account, body, signal).catch(() => unknown);
-        if (service.kind !== 'OK')
-          return expiresAtMs !== undefined && this.now() >= expiresAtMs ? expired : service;
+        const service = await this.availableService(account, body, signal, expiresAtMs).catch(
+          () => unknown
+        );
+        if (service.kind !== 'OK') return this.isQuoteExpired(expiresAtMs) ? expired : service;
         body = { ...body, service_type_id: undefined, service_id: service.data };
       }
       return await this.request(
@@ -127,11 +132,13 @@ export class GhnClient extends GhnProbe {
   private async availableService(
     account: GhnCredentials,
     body: Record<string, unknown>,
-    signal: AbortSignal
+    signal: AbortSignal,
+    expiresAtMs?: number
   ): Promise<Answer> {
     const shop = await this.probe(
       { token: account.token, shopId: account.shopId, environment: this.environment },
-      signal
+      signal,
+      () => !this.isQuoteExpired(expiresAtMs)
     );
     if (shop.kind === 'REJECTED') return auth;
     if (shop.kind !== 'AUTHENTICATED') return unknown;
@@ -160,7 +167,9 @@ export class GhnClient extends GhnProbe {
             }
           : { to_district: body.to_district_id }),
       },
-      signal
+      signal,
+      false,
+      expiresAtMs
     );
     if (response.kind !== 'OK') return response.kind === 'ABSENT' ? unavailable : response;
     if (!Array.isArray(response.data)) return unknown;
@@ -207,7 +216,7 @@ export class GhnClient extends GhnProbe {
     expiresAtMs?: number
   ): Promise<Answer> {
     const requestBody = body && JSON.stringify(body);
-    if (expiresAtMs !== undefined && this.now() >= expiresAtMs) return expired;
+    if (this.isQuoteExpired(expiresAtMs)) return expired;
     const res = await this.transport(account, path, requestBody, signal);
     const privateValues = [
       account.token,

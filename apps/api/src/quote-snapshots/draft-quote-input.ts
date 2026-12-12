@@ -9,41 +9,6 @@ export interface DraftRef {
   version: number;
 }
 
-// Warehouse text can be an alias shared by several units. Use the exact units the operator
-// confirmed, from that reference release, for GHN's name-based create operation.
-async function pickupNames(
-  tx: Prisma.TransactionClient,
-  reference: string | null,
-  street: string,
-  origin: ReturnType<typeof liveQuoteInput>['origin']
-) {
-  if (!reference) return undefined;
-  const { province_code, district_code, ward_code } = origin;
-  const units = await tx.addressReferenceUnit.findMany({
-    where: {
-      version: { label: reference },
-      code: { in: [province_code, ward_code, ...(district_code ? [district_code] : [])] },
-    },
-    select: { code: true, level: true, parent_code: true, unit_type: true, name: true },
-  });
-  const province = units.find((u) => u.code === province_code && u.level === 'PROVINCE');
-  const district = units.find((u) => u.code === district_code && u.level === 'DISTRICT');
-  const ward = units.find((u) => u.code === ward_code && u.level === 'WARD');
-  if (
-    !province ||
-    !ward ||
-    ward.parent_code !== (district_code ?? province_code) ||
-    (district_code && district?.parent_code !== province_code)
-  )
-    return undefined;
-  return {
-    from_address: street,
-    from_province_name: province.name,
-    from_ward_name: `${ward.unit_type} ${ward.name}`,
-    ...(district && { from_district_name: `${district.unit_type} ${district.name}` }),
-  };
-}
-
 export async function draftQuoteInput(
   tx: Prisma.TransactionClient,
   merchant_id: string,
@@ -124,18 +89,17 @@ export async function draftQuoteInput(
     },
     cod_amount_vnd: Number(row.cod_vnd),
   });
-  const pickup = await pickupNames(
-    tx,
-    warehouse.address_reference,
-    warehouse.address_line,
-    request.origin
-  );
+  const pickupSource = {
+    address_reference: warehouse.address_reference,
+    address_line: warehouse.address_line,
+  };
   const inputs = [ref.draft_id, ref.version, warehouse_id, request];
   return {
     status: row.draft.status,
     request,
-    pickup,
-    hash: sha256Hex(JSON.stringify([...inputs, pickup])),
+    pickupSource,
+    // Bind the warehouse inputs. The carrier route and its resolved names are frozen at capture.
+    hash: sha256Hex(JSON.stringify([...inputs, pickupSource])),
     legacyHash: sha256Hex(JSON.stringify(inputs)),
   };
 }

@@ -16,35 +16,49 @@ import {
 import { everyCodeMapped } from '../carrier-address-mapping/carrier-address-gate.unit-support';
 import { resolveAccessTokenSecret, signAccessToken } from '../auth/token.util';
 import type { PrismaService } from '../prisma/prisma.service';
+import { quoteAddresses } from '../quotes/quote-address';
+import { GhnQuoteCapture } from './ghn-capture';
 import type { QuoteCaptureClient } from './quote-capture-client';
 import { REQUEST_BODY, RESPONSE_BODY, option } from './quote-snapshot.fixtures';
 
 const carrier = bookingCarrier();
 const mapped: CarrierAddressReader = async (tx, query) => {
   const r = await everyCodeMapped(tx, query);
+  if (query.province === '79')
+    return {
+      ...r,
+      province: { canonical_code: query.province, carrier_identifier: '1' },
+      district: query.district
+        ? { canonical_code: query.district, carrier_identifier: '1442' }
+        : null,
+      ward: { canonical_code: query.ward!, carrier_identifier: query.district ? '007' : '42' },
+    };
   return { ...r, district: { canonical_code: query.district!, carrier_identifier: '2' } };
 };
 
 // FEAT-QTE-03 A2 over HTTP against PostgreSQL: AC-QTE-03-13.
 const PURGE = `SELECT set_config('shipde.quote_snapshot_purge', 'on', true)`;
 const tenants: string[] = [];
+const releases: string[] = [];
 const asked: string[] = [];
+const capture = new GhnQuoteCapture(carrier.client, (account, request, pickupSource) =>
+  db.$transaction(
+    async (tx) =>
+      (await quoteAddresses(mapped, tx, [account], request, new Date(), pickupSource)).get(
+        account.carrier_code
+      ),
+    { isolationLevel: 'RepeatableRead' }
+  )
+);
 const stub: QuoteCaptureClient = {
-  capture: async (account, _request, service) => {
+  capture: async (account, request, service, signal, pickupSource) => {
     asked.push(account.id);
+    if (service === 'GHN_23')
+      return capture.capture(account, request, service, signal, pickupSource);
     return {
       kind: 'QUOTED',
       exchange: {
-        request_body:
-          service === 'GHN_23'
-            ? JSON.stringify({
-                from_district_id: 1442,
-                from_ward_code: '007',
-                to_district_id: 2,
-                to_ward_code: 'X-00001',
-                service_id: 23,
-              })
-            : REQUEST_BODY,
+        request_body: REQUEST_BODY,
         response_body: RESPONSE_BODY,
         adapter_version: 'ghn-adapter@1.4.0',
         received_at_ms: Date.now() - 1000,
@@ -107,6 +121,7 @@ after(async () => {
         await tx.quoteSnapshot.deleteMany({ where: { merchant_id: { in: tenants } } });
       });
       await db.merchant.deleteMany({ where: { id: { in: tenants } } });
+      await db.addressReferenceVersion.deleteMany({ where: { id: { in: releases } } });
     }
   } finally {
     await app?.close();
@@ -180,11 +195,20 @@ async function shop() {
   return { id, order: order.id, account: account.id, owner: await login(id) };
 }
 
-for (const reclaim of [false, true]) {
-  test(`expiry during GHN availability on ${reclaim ? 'reclaim' : 'first claim'} records failure and allows fresh confirmation`, async () => {
-    const before = carrier.calls.lookups;
-    await assertDraftBooking(app, db, await shop(), carrier.calls, reclaim);
-    assert.equal(carrier.calls.lookups - before, Number(reclaim));
+const bookingScenarios = {
+  first: 'expiry during GHN availability on first claim releases the order',
+  reclaim:
+    'confirmed not-found after the window looks up first and handles expiry during availability',
+  found: 'a found booking wins after quote expiry',
+  unknown: 'an unknown lookup holds the order after quote expiry',
+  'within-window': 'not-found within the window holds the order after quote expiry',
+  expired: 'confirmed not-found after expiry releases the order without preflight',
+  districtless:
+    'a districtless warehouse pinned to an older release books with the names sent to GHN',
+} as const;
+for (const scenario of Object.keys(bookingScenarios) as (keyof typeof bookingScenarios)[]) {
+  test(bookingScenarios[scenario], async () => {
+    await assertDraftBooking(app, db, await shop(), carrier.calls, releases, scenario);
   });
 }
 

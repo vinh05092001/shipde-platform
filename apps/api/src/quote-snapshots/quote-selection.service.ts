@@ -5,6 +5,7 @@ import {
   type QuoteAccount,
 } from '../quotes/carrier-quote-client';
 import type { ActorContext } from '../rbac/rbac.dto';
+import type { QuotePickupSource } from '../quotes/quote-address';
 import {
   CAPTURE_TIMEOUT_MS,
   QUOTE_CAPTURE_CLIENT,
@@ -92,7 +93,7 @@ export class QuoteSelectionService {
     const order = orderId.toLowerCase();
     const held = await this.held(actor.merchantId, order, input, grant.pii);
     if (held) return held;
-    const outcome = await this.ask(grant.account, input);
+    const outcome = await this.ask(grant.account, input, grant.draft?.pickupSource);
     if (outcome.kind !== 'QUOTED') {
       const field = outcome.kind === 'UNSUPPORTED' ? 'service_code' : 'carrier_account_id';
       const message =
@@ -116,7 +117,7 @@ export class QuoteSelectionService {
       capture_key: input.capture_key,
       correlation_id: correlationId,
       draft_input_sha256: input.draftHash,
-      pickup_address: grant.account.carrier_code === 'GHN' ? grant.draft?.pickup : undefined,
+      pickup_address: outcome.pickup_address,
       leadtime: outcome.leadtime,
       exchange: outcome.exchange,
       option: outcome.option,
@@ -175,7 +176,11 @@ export class QuoteSelectionService {
   }
 
   /** D12: one adapter call under the per-account ceiling; the caller never waits past it. */
-  private async ask(account: QuoteAccount, input: QuoteSelection): Promise<QuoteCaptureOutcome> {
+  private async ask(
+    account: QuoteAccount,
+    input: QuoteSelection,
+    pickupSource?: QuotePickupSource
+  ): Promise<QuoteCaptureOutcome> {
     const abort = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const ceiling = new Promise<never>((_, reject) => {
@@ -186,7 +191,7 @@ export class QuoteSelectionService {
     });
     try {
       return await Promise.race([
-        this.client.capture(account, input.request, input.service_code, abort.signal),
+        this.client.capture(account, input.request, input.service_code, abort.signal, pickupSource),
         ceiling,
       ]);
     } catch (error) {

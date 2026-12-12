@@ -11,7 +11,7 @@ import type {
   CarrierUpdateRequest,
   CarrierUpdateLookupRequest,
 } from '../shipment-update/carrier-update-gateway';
-import { GhnClient, record, unknown, unsupported } from './ghn-client';
+import { expired, GhnClient, record, unknown, unsupported } from './ghn-client';
 
 const isGhn = (code: string) => code === 'GHN';
 const unresolved = { kind: 'UNKNOWN' } as const;
@@ -34,6 +34,7 @@ export class GhnCreateGateway implements CarrierCreateGateway {
   supportsCreate = isGhn;
   supportsLookup = isGhn;
   async create(r: CarrierCreateRequest) {
+    if (this.client.isQuoteExpired(r.selected_quote?.expires_at_ms)) return expired;
     if (r.selected_quote && !r.selected_quote.route)
       return { kind: 'NOT_SENT', failure_code: 'QUOTE_ROUTE_UNSUPPORTED' } as const;
     const { recipient: to, recipient_address: address } = r;
