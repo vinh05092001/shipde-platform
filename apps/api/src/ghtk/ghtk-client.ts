@@ -11,7 +11,7 @@ import {
 } from '../shipment-create/carrier-create-gateway';
 import { boundedBytes, boundedText } from '../tracking-poll/ghn-tracking-answer';
 import { authRefusalDetails, quoteRefusalMessage } from '../quotes/quote-refusal';
-import { feeExchange, isFeeTokenRefusal } from './ghtk-fee-evidence';
+import { feeExchange, isFeeTokenRefusal, validFeeJson } from './ghtk-fee-evidence';
 import { ghtkOrder } from './ghtk-order';
 
 const unavailable = { kind: 'NOT_SENT', failure_code: 'CARRIER_UNAVAILABLE' } as const;
@@ -151,13 +151,13 @@ export class GhtkClient implements CarrierProbe {
       if (!text) return unknown;
       signal.throwIfAborted();
       const received_at_ms = Date.now();
+      if (options.capability === 'QUOTE' && !validFeeJson(text)) return unknown;
       const envelope = record(JSON.parse(text));
       const serialized = JSON.stringify(envelope);
       if (serialized.includes(account.token)) return unknown;
       const capture = options.quoteQueryEvidence;
       const exchange =
-        capture &&
-        feeExchange(capture, text, serialized, received_at_ms, [account.token, this.source]);
+        capture && feeExchange(capture, envelope, received_at_ms, [account.token, this.source]);
       if (options.capability === 'QUOTE') {
         const privateValues = [account.token, this.source];
         const fee = record(envelope.fee);

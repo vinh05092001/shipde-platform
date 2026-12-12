@@ -210,3 +210,13 @@ Verification on the delivery checkout:
 - Focused Bun suites passed with 69 API unit tests, six PostgreSQL supertests and 18 web unit tests. The two comparison/create Playwright interaction specs passed all 19 scenarios, including keyboard acceptance and axe checks at 390 and 1440 px.
 - `bun run db:generate`, `bun run db:migrate` on a fresh local PostgreSQL 16 database, Prisma validation, contract generation and `bun run contract:check` passed. The secret scan found zero issues.
 - The full `format:check` stops at the generated `packages/contracts/src/openapi.ts` size limit. A separate check of the remaining formatter-supported changes passed. The D2 diff exceeds the approximate 400-line target across capture, booking, both UI entry points and their tests.
+
+## GHTK capture
+
+As with GHN, a confirmation the server completes remains valid if the browser disconnects. GHTK fee evidence uses re-serialized JSON after checking for duplicate keys, credential echoes and fractional VND literals. The duplicate-key regression verifies that the selection stores no snapshot.
+
+Price-drift binding is open. GHN capture has no price-change outcome, and the existing selection tests pass neither an expected price nor a reference to the quote the shop saw. Resolving that finding requires tracing the quote issuance and selection callers.
+
+- `bun x --no-install tsgo --noEmit -p apps/api` and the API's `bun run lint` and `bun run typecheck:spec` passed.
+- From `apps/api`, `bun test --timeout 30000 src/quote-snapshots src/ghtk src/quotes` passed 114 tests in 25 files using local PostgreSQL 16.9.
+- `git diff --check` passed. `git diff HEAD^ | gitleaks stdin --redact --no-banner` found zero leaks.

@@ -8,7 +8,7 @@ import { GhtkQuoteCapture } from './ghtk-capture';
 import { readEvidenceBody } from './quote-evidence';
 import { quoteSelectionInput } from './quote-selection-input';
 import { buildQuoteSnapshot } from './quote-snapshot';
-import { body } from './quote-selection.unit-support';
+import { body, failure, harness } from './quote-selection.unit-support';
 
 const account = {
   id: 'account',
@@ -48,7 +48,7 @@ function setup(
   }));
 }
 
-test('captures one credential-scoped fee GET and exact evidence for each supported service', async () => {
+test('captures one credential-scoped fee GET and serialized evidence for each supported service', async () => {
   for (const [service, transport] of [
     ['GHTK_ROAD', 'road'],
     ['GHTK_FLY', 'fly'],
@@ -77,7 +77,10 @@ test('captures one credential-scoped fee GET and exact evidence for each support
       readEvidenceBody(result.exchange.request_body, 'request').body,
       JSON.stringify({ query: sent })
     );
-    assert.equal(readEvidenceBody(result.exchange.response_body, 'response').body, raw);
+    assert.equal(
+      readEvidenceBody(result.exchange.response_body, 'response').body,
+      JSON.stringify(JSON.parse(raw))
+    );
     assert.equal(result.exchange.adapter_version, 'ghtk-fee-v1');
     assert.ok(
       result.exchange.received_at_ms >= start && result.exchange.received_at_ms <= Date.now()
@@ -107,6 +110,62 @@ test('captures one credential-scoped fee GET and exact evidence for each support
       ],
       estimated_delivery_at: null,
     });
+  }
+});
+
+test('an escaped credential in a duplicate JSON field leaves no quote exchange', async () => {
+  const client = setup(async (_url, _init, token) => {
+    const escaped = Array.from(
+      token,
+      (character) => '\\u' + character.charCodeAt(0).toString(16).padStart(4, '0')
+    ).join('');
+    return new Response(raw.replace(' }', `,"note":"${escaped}","n\\u006fte":"safe" }`));
+  });
+  const selection = harness((signal) => client.capture(account, request, 'GHTK_ROAD', signal));
+  const error = await failure(selection.select('duplicate', body({ service_code: 'GHTK_ROAD' })));
+  assert.deepEqual([error.status, error.code], [503, 'CARRIER_UNAVAILABLE']);
+  assert.equal(selection.rows.length, 0);
+});
+
+test('credential values are rejected in nested strings and keys, including quoted escapes', async () => {
+  for (const makeExtra of [
+    (token: string) => ({ nested: [{ info: token }] }),
+    (token: string) => ({ nested: [{ [token]: 'info' }] }),
+    (token: string) => ({
+      nested: [{ info: '\\u00' + token.charCodeAt(0).toString(16) + token.slice(1) }],
+    }),
+    (token: string) => ({
+      nested: [{ info: '%FF%' + token.charCodeAt(0).toString(16) + token.slice(1) }],
+    }),
+  ]) {
+    const client = setup(async (_url, _init, token) =>
+      Response.json({ ...JSON.parse(raw), ...makeExtra(token) })
+    );
+    await assert.rejects(
+      client.capture(account, request, 'GHTK_ROAD', new AbortController().signal)
+    );
+  }
+});
+
+test('both carrier fee components must be exact integer VND before JSON rounding', async () => {
+  const capture = (literal: string, field: 'fee' | 'insurance_fee') =>
+    setup(
+      async () => new Response(raw.replace(field === 'fee' ? '23000' : '1200', literal))
+    ).capture(account, request, 'GHTK_ROAD', new AbortController().signal);
+  for (const [field, fractional] of [
+    ['fee', '23000.000000000001'],
+    ['fee', '2.3000000000000001e4'],
+    ['insurance_fee', '1199.99999999999999'],
+    ['insurance_fee', '1e-400'],
+  ] as const)
+    await assert.rejects(capture(fractional, field), fractional);
+  for (const integer of ['23000.000000000000', '2.3e4', '230000e-1', '0e-400']) {
+    const result = await capture(integer, 'fee');
+    assert.equal(result.kind, 'QUOTED', integer);
+    assert.ok(
+      result.option && typeof result.option === 'object' && 'total_fee_vnd' in result.option
+    );
+    assert.equal(result.option.total_fee_vnd, Number(integer) + 1200);
   }
 });
 
