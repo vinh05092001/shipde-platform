@@ -4504,6 +4504,39 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /carrier-accounts/{id}/connect-result/{commandId}:
+    get:
+      tags: [Carriers]
+      operationId: getCarrierConnectResult
+      description: >-
+        FEAT-CAR-ONB-G1. Read the recorded result of the exact asynchronous CONNECT command
+        accepted for this account. Requires a shop session and iam:connect_observe_token;
+        foreign, mismatched and out-of-scope identities return the same 404. Never opens a
+        credential or starts a new carrier call. Success responses are private, no-store.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - name: commandId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Queued or completed CONNECT receipt with safe probe metadata only.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CarrierConnectionTestResponse' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /carrier-accounts/{id}/fallback:
     get:
       tags: [Carriers]

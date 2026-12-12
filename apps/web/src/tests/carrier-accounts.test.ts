@@ -13,6 +13,7 @@ import {
 /** FEAT-CAR-02 Slice B (AC-CAR-02-13/14): form rules and failure classification. */
 
 const valid = {
+  carrier_code: 'GHN' as const,
   alias: ' Kho chính ',
   environment: 'sandbox' as const,
   permission_profile: 'OBSERVE' as const,
@@ -23,11 +24,14 @@ const valid = {
 // Client rules mirror the A1 server rules.
 assert.deepStrictEqual(Object.keys(validateDraft(EMPTY_DRAFT)).sort(), [
   'alias',
-  'environment',
   'external_account_ref',
   'token',
 ]);
 assert.deepStrictEqual(validateDraft(valid), {});
+const ghtk = { ...valid, carrier_code: 'GHTK' as const, external_account_ref: '' };
+assert.deepStrictEqual(validateDraft(ghtk), {});
+assert.strictEqual(connectBody(ghtk, 'shop-1').external_account_ref, null);
+assert.strictEqual(EMPTY_DRAFT.environment, 'production');
 assert.ok(validateDraft({ ...valid, alias: 'a'.repeat(129) }).alias);
 assert.ok(validateDraft({ ...valid, alias: 'a\u0007b' }).alias);
 assert.ok(validateDraft({ ...valid, external_account_ref: '0123' }).external_account_ref);
@@ -55,7 +59,7 @@ assert.deepStrictEqual(
     { field: 'scope.shop_id' },
     { field: 'toString' },
   ]),
-  { fields: { token: 'Nhập API token GHN.' }, other: true }
+  { fields: { token: 'Nhập API token của hãng.' }, other: true }
 );
 
 assert.match(newIdempotencyKey(), /^car02-[0-9a-f]{32}$/);

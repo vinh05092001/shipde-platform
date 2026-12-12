@@ -11,6 +11,8 @@ import { useBuiltInShopOwner, WebhookSecretAction } from '@/features/carriers/we
 import { AccountHealthMetrics, AccountHealthNotice, useAccountHealth } from './AccountHealth';
 import { ACCOUNT_PAGE_SIZE, type Failure, LAST_ACCOUNT_PAGE, listAccounts } from './api';
 import { ConnectAccountDialog } from './ConnectAccountDialog';
+import { ConnectResultNotice } from './ConnectResultNotice';
+import type { ConnectReceipt } from './connect-result';
 import { type ListState, settleList } from './form';
 import { useLimitMessage } from '@/features/shop-entitlements/shop-entitlements';
 import { LimitNotice } from '@/features/shop-entitlements/LimitNotice';
@@ -53,7 +55,11 @@ export function CarrierAccountsPanel(props: Props) {
   const [page, setPage] = useState(1);
   const [reading, setReading] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [notice, setNotice] = useState('');
+  const [receipt, setReceipt] = useState<{
+    data: ConnectReceipt;
+    token: string | null;
+    shopId: string | null;
+  } | null>(null);
   const request = useRef(0);
   const requestedPage = useRef(1);
   // FEAT-CAR-05 B: the token whose rotate or revoke got 403 FORBIDDEN; every row stays locked.
@@ -99,11 +105,9 @@ export function CarrierAccountsPanel(props: Props) {
     if (!hydrating) load();
   }, [load, hydrating, revision]);
 
-  const accepted = (alias: string) => {
+  const accepted = (data: ConnectReceipt) => {
     setDialogOpen(false);
-    setNotice(
-      `Đã ghi nhận yêu cầu kết nối "${alias}". Tài khoản đang chờ kiểm tra kết nối và chưa được xác minh.`
-    );
+    setReceipt({ data, token, shopId });
     load();
   };
   const dismissed = (unsure: boolean) => {
@@ -127,7 +131,7 @@ export function CarrierAccountsPanel(props: Props) {
   };
   const openConnect = (event: React.MouseEvent<HTMLButtonElement>) => {
     event.currentTarget.focus();
-    setNotice('');
+    setReceipt(null);
     setDialogOpen(true);
   };
   const connectButton = canConnect && (
@@ -138,7 +142,7 @@ export function CarrierAccountsPanel(props: Props) {
       aria-describedby={limitMsg ? 'shop-limit-max_carrier_accounts' : undefined}
       onClick={openConnect}
     >
-      <Link2 size={16} aria-hidden="true" /> Kết nối tài khoản GHN
+      <Link2 size={16} aria-hidden="true" /> Kết nối tài khoản hãng
     </button>
   );
 
@@ -155,13 +159,17 @@ export function CarrierAccountsPanel(props: Props) {
         primaryAction={connectButton}
       />
       {canConnect && <LimitNotice limitKey="max_carrier_accounts" message={limitMsg} />}
-      <p
-        role="status"
-        className="text-sm text-(--status-ok-text) empty:hidden"
-        data-testid="accounts-notice"
-      >
-        {notice}
-      </p>
+      {receipt && receipt.token === token && receipt.shopId === shopId ? (
+        <ConnectResultNotice
+          key={receipt.data.command_id}
+          receipt={receipt.data}
+          token={token}
+          onSettled={refreshSilently}
+          onSignIn={onSignIn}
+        />
+      ) : (
+        <p role="status" className="hidden" data-testid="accounts-notice" />
+      )}
       {state.phase === 'loading' && (
         <p
           role="status"
@@ -239,7 +247,7 @@ export function CarrierAccountsPanel(props: Props) {
               variant="plain"
               icon={Truck}
               title="Chưa có tài khoản hãng nào."
-              description="Kết nối tài khoản GHN của cửa hàng để gửi yêu cầu kiểm tra trước khi dùng cho báo giá và vận đơn."
+              description="Kết nối GHN hoặc GHTK để kiểm tra trước khi dùng tài khoản hãng."
               action={
                 canConnect && (
                   <button
@@ -300,9 +308,9 @@ export function CarrierAccountsPanel(props: Props) {
           onDismiss={dismissed}
           onOrphanSettled={props.onOutcomeSettled}
           onSignIn={onSignIn}
-          onOpenCatalog={(unsure) => {
+          onOpenCatalog={(carrier, unsure) => {
             dismissed(unsure);
-            onOpenCatalog('GHN');
+            onOpenCatalog(carrier);
           }}
         />
       )}

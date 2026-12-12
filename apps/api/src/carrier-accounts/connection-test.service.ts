@@ -29,6 +29,7 @@ import {
   testInput,
   view,
 } from './connection-test-input';
+import { readConnectResult } from './connect-result';
 import { auditCorrelationId } from '../audit/audit-correlation';
 
 /** D5: one new test per account in this window; a replay of the same key is never limited. */
@@ -95,6 +96,10 @@ export class ConnectionTestService {
     }
     if ('row' in prepared) return view(prepared.row, prepared.account_status);
     return this.run(caller, prepared);
+  }
+
+  connectResult(actor: ActorContext, accountId: string, commandId: string) {
+    return readConnectResult(this.db, this.rbac, actor, accountId, commandId);
   }
 
   private begin(actor: ActorContext, input: Input) {
