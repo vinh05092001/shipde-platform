@@ -119,6 +119,17 @@ export function ConnectMethodFooter({
       <Button type="button" variant="secondary" className="min-h-11" onClick={dismiss}>
         {link.waiting ? 'Đóng và xem tài khoản' : 'Huỷ'}
       </Button>
+      {link.waiting && link.challenge && (
+        <Button
+          type="button"
+          className="min-h-11"
+          disabled={link.pending || link.denied}
+          aria-busy={link.pending}
+          onClick={() => void link.run('recheck')}
+        >
+          {link.pending ? 'Đang kiểm tra…' : 'Kiểm tra lại kết quả'}
+        </Button>
+      )}
       {!link.waiting && (
         <Button
           type="submit"

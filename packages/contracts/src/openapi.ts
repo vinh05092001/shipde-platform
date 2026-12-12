@@ -2290,7 +2290,10 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Claim an owner OTP or reconcile an earlier submission */
+    /**
+     * Claim an owner OTP or reconcile an earlier submission
+     * @description Omit otp to check the link result and resume reconciliation or finish a saved grant. A handle-only request never sends an SMS or submits a grant to GHN. CONNECTED requires the matching account to be active.
+     */
     post: operations['verifyGhnLinkOtp'];
     delete?: never;
     options?: never;
@@ -20546,7 +20549,7 @@ export interface operations {
       content: {
         'application/json': {
           link_id: string;
-          otp: string;
+          otp?: string;
         };
       };
     };

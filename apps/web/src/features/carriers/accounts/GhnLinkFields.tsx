@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { ENVIRONMENT_LABEL } from './form';
-import { LinkFailure } from './ghn-link-api';
+import { GHN_OTP_MAX_LENGTH, GHN_OTP_MIN_LENGTH, LinkFailure } from './ghn-link-api';
 import type { useGhnLink } from './useGhnLink';
 
 type State = ReturnType<typeof useGhnLink>;
@@ -10,10 +10,16 @@ export function GhnLinkFeedback({ link, onSignIn }: { link: State; onSignIn: () 
   return (
     <>
       {link.waiting ? (
-        <p role="status">
-          Kết nối đang chờ đối chiếu với GHN. Chưa cần gửi lại mã. Hãy kiểm tra danh sách tài khoản
-          trước khi thử kết nối lại hoặc liên hệ GHN để xác nhận.
-        </p>
+        <div role="status" className="space-y-1">
+          <p>Kết nối đang chờ đối chiếu với GHN.</p>
+          {failure === 'CARRIER_ACCOUNT_ALIAS_CONFLICT' && (
+            <p>Tên gợi nhớ đã được dùng cho tài khoản khác.</p>
+          )}
+          {failure === 'FORBIDDEN' && <p>{new LinkFailure(failure).message}</p>}
+          {link.challenge
+            ? 'Nếu vẫn chưa xác nhận được kết nối, hãy liên hệ hỗ trợ Ship Dễ.'
+            : 'Hãy liên hệ hỗ trợ Ship Dễ để xác nhận kết nối.'}
+        </div>
       ) : (
         (link.error || failure) && (
           <p role="alert" className="text-sm text-(--status-risk-text)">
@@ -84,22 +90,27 @@ export function GhnLinkFields({ link }: { link: State }) {
             <input
               ref={link.codeField}
               className="modern-input min-h-11"
-              aria-describedby="ghn-otp-timing"
+              aria-describedby="ghn-otp-timing ghn-otp-format"
               type="password"
               inputMode="numeric"
               autoComplete="one-time-code"
-              maxLength={6}
+              minLength={GHN_OTP_MIN_LENGTH}
+              maxLength={GHN_OTP_MAX_LENGTH}
+              pattern="[0-9]{4,8}"
               value={link.otp}
               disabled={link.pending || !link.mayVerify}
               onChange={(e) => link.setOtp(e.target.value)}
             />
           </label>
+          <p id="ghn-otp-format" className="text-sm text-(--text-secondary)">
+            Nhập mã gồm 4–8 chữ số.
+          </p>
           <Button
             type="button"
             variant="secondary"
             className="min-h-11"
             disabled={link.pending || link.denied || link.cooldown > 0}
-            onClick={() => void link.run(true)}
+            onClick={() => void link.run('resend')}
           >
             {link.cooldown ? `Gửi lại sau ${link.cooldown} giây` : 'Gửi lại mã'}
           </Button>

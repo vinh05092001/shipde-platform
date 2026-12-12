@@ -138,6 +138,12 @@ export const sendGhnOtp = (token: string | null, body: LinkIntent) =>
   command(token, 'otp', body, decodeChallenge);
 export const verifyGhnOtp = (token: string | null, link_id: string, otp: string) =>
   command(token, 'verify', { link_id, otp }, decodeOutcome);
+export const checkGhnLink = (token: string | null, link_id: string) =>
+  command(token, 'verify', { link_id }, decodeOutcome);
+export const GHN_OTP_MIN_LENGTH = 4;
+export const GHN_OTP_MAX_LENGTH = 8;
+export const isGhnOtp = (value: string) =>
+  value.length >= GHN_OTP_MIN_LENGTH && value.length <= GHN_OTP_MAX_LENGTH && /^\d+$/.test(value);
 export const secondsLeft = (until: number, now: number) =>
   Math.max(0, Math.ceil((until - now) / 1000));
 

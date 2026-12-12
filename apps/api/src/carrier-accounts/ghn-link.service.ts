@@ -139,6 +139,8 @@ export class GhnLinkService {
       if (partner.shopId !== link.partner_shop_id) return unavailable();
       if (['VERIFIED', 'GRANTED', 'RECONCILE', 'SUBMITTING'].includes(link.state))
         return { link, partner };
+      // A check without an OTP can resume a grant but must never dispatch one.
+      if (input.otp === undefined) return null;
       if (link.attempts >= 5) return limit();
       if (link.state === 'PENDING' && link.expires_at && link.expires_at <= new Date()) {
         await tx.ghnPendingLink.update({
@@ -162,6 +164,7 @@ export class GhnLinkService {
       });
       return { link, partner, phone, otp: input.otp };
     });
+    if (!prepared) return reconcile;
     if ('expired' in prepared && prepared.expired) return expired();
     const { link, partner } = prepared;
     if (link.state === 'VERIFIED') return this.accountResult(link);
@@ -285,6 +288,8 @@ export class GhnLinkService {
         external_account_ref: link.shop_id,
         environment: link.environment,
         merchant_id: link.merchant_id,
+        warehouse_id: link.warehouse_id,
+        carrier_code: 'GHN',
         status: 'ACTIVE',
         credential_mode: 'PLATFORM_PARTNER',
       },

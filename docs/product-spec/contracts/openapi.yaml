@@ -4406,6 +4406,10 @@ paths:
       tags: [Carriers]
       operationId: verifyGhnLinkOtp
       summary: Claim an owner OTP or reconcile an earlier submission
+      description: >-
+        Omit otp to check the link result and resume reconciliation or finish a saved grant.
+        A handle-only request never sends an SMS or submits a grant to GHN.
+        CONNECTED requires the matching account to be active.
       requestBody:
         required: true
         content:
@@ -4413,7 +4417,7 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [link_id, otp]
+              required: [link_id]
               properties:
                 link_id: { type: string, maxLength: 256 }
                 otp: { type: string, pattern: '^[0-9]{4,8}$' }

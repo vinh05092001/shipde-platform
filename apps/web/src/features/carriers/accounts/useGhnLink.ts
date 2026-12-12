@@ -4,12 +4,17 @@ import { type ConnectDraft, type Environment, validateDraft } from './form';
 import {
   availableEnvironments,
   type Challenge,
+  checkGhnLink,
+  isGhnOtp,
+  type LinkIntent,
   LinkFailure,
   secondsLeft,
   sendGhnOtp,
   validateLinkIntent,
   verifyGhnOtp,
 } from './ghn-link-api';
+
+type ActiveChallenge = Challenge & Pick<LinkIntent, 'alias' | 'environment'>;
 
 function readClock() {
   return Date.now();
@@ -26,7 +31,7 @@ export function useGhnLink(props: {
   const [method, setMethod] = useState<'token' | 'otp'>('token');
   const [phone, setPhone] = useState('');
   const [otp, setOtp] = useState('');
-  const [challenge, setChallenge] = useState<Challenge | null>(null);
+  const [challenge, setChallenge] = useState<ActiveChallenge | null>(null);
   const [failure, setFailure] = useState<LinkFailure['code'] | null>(null);
   const [error, setError] = useState('');
   const [waiting, setWaiting] = useState(false);
@@ -74,6 +79,7 @@ export function useGhnLink(props: {
   const denied = failure === 'EXPIRED_SESSION' || failure === 'FORBIDDEN';
   const mayVerify =
     !!challenge &&
+    !waiting &&
     remaining > 0 &&
     (!failure || failure === 'OTP_NOT_VALID' || failure === 'OTP_RESEND_COOLDOWN');
 
@@ -89,19 +95,19 @@ export function useGhnLink(props: {
     setError('');
   }
 
-  async function run(resend = false) {
-    if (method !== 'otp' || inFlight.current || pending || denied || !environment) return;
-    const verify = !!challenge && !resend;
+  async function run(action: 'submit' | 'resend' | 'recheck' = 'submit') {
+    const recheck = action === 'recheck';
+    if (method !== 'otp' || inFlight.current || pending || denied || recheck !== waiting) return;
+    if (recheck && !challenge) return;
+    const verify = !!challenge && action !== 'resend';
     const time = readClock();
     const shop = draft.external_account_ref.trim();
     const alias = draft.alias.trim().normalize('NFC');
-    if (verify) {
-      if (!mayVerify || time >= expiry || !/^\d{6}$/.test(otp)) {
-        setNow(time);
-        if (time < expiry) setError('Nhập mã OTP gồm 6 chữ số.');
-        return;
-      }
-    } else {
+    if (verify && !recheck) {
+      if (!mayVerify || time >= expiry) return setNow(time);
+      if (!isGhnOtp(otp)) return setError('Nhập mã OTP gồm 4–8 chữ số.');
+    } else if (!verify) {
+      if (!environment) return;
       if (time < nextSend) return;
       const issue = validateDraft(draft).alias ?? validateLinkIntent(phone.trim(), shop);
       if (issue) return setError(issue);
@@ -114,22 +120,23 @@ export function useGhnLink(props: {
     if (verify) setOtp('');
     try {
       if (verify && challenge) {
-        const result = await verifyGhnOtp(token, challenge.link_id, otp);
+        const result = recheck
+          ? await checkGhnLink(token, challenge.link_id)
+          : await verifyGhnOtp(token, challenge.link_id, otp);
         if (!alive.current) return props.onOrphanSettled();
         if (result.status === 'CONNECTED') {
           props.onAccepted({
             method: 'ghn-otp',
             resource_id: result.account_id,
-            alias,
+            alias: challenge.alias,
             carrier: 'GHN',
-            environment,
+            environment: challenge.environment,
           });
           return;
         }
         setWaiting(true);
-        setChallenge(null);
         setPhone('');
-      } else {
+      } else if (environment) {
         const receipt = await sendGhnOtp(token, {
           phone: phone.trim(),
           shop_id: Number(shop),
@@ -138,7 +145,7 @@ export function useGhnLink(props: {
           ...(draft.warehouse_id && { warehouse_id: draft.warehouse_id }),
         });
         if (alive.current) {
-          setChallenge(receipt);
+          setChallenge({ ...receipt, alias, environment });
           setNow(readClock());
           setOtp('');
         }
@@ -151,13 +158,15 @@ export function useGhnLink(props: {
       const issue = err instanceof LinkFailure ? err : new LinkFailure('UNKNOWN');
       const failedAt = readClock();
       if (
+        recheck ||
         issue.code === 'LINK_RECONCILING' ||
-        (verify && (issue.code === 'UNKNOWN' || issue.code === 'CARRIER_LINKING_UNAVAILABLE'))
+        (verify &&
+          (issue.code === 'UNKNOWN' ||
+            issue.code === 'CARRIER_LINKING_UNAVAILABLE' ||
+            issue.code === 'CARRIER_ACCOUNT_ALIAS_CONFLICT'))
       ) {
         setWaiting(true);
-        setChallenge(null);
         setPhone('');
-        if (issue.code === 'CARRIER_LINKING_UNAVAILABLE') setEnvironments([]);
       } else if (!verify && issue.code === 'CARRIER_LINKING_UNAVAILABLE') {
         setEnvironments([]);
         chooseTokenAfterDisable();

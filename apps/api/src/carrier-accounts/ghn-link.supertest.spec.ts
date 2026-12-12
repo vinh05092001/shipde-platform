@@ -212,6 +212,65 @@ test('OTP rejects an active GHN partner binding at another merchant and allows t
   }
 });
 
+test('a handle-only check leaves a pending OTP untouched and resumes a saved grant', async () => {
+  const { id, owner } = await shop();
+  const other = await shop();
+  const { link_id } = (await post(owner, 'otp', intent()).expect(200)).body.data;
+  const check = { link_id };
+  const dispatches = [sends, joins];
+  await post(other.owner, 'verify', check).expect(404);
+  assert.deepEqual((await post(owner, 'verify', check).expect(200)).body.data, {
+    status: 'RECONCILE',
+  });
+  const link = await db.ghnPendingLink.findFirstOrThrow({ where: { merchant_id: id } });
+  assert.equal(link.state, 'PENDING');
+  assert.equal(link.attempts, 0);
+  assert.equal(await db.carrierAccount.count({ where: { merchant_id: id } }), 0);
+  // Simulate interruption after recording GHN's grant, before creating the account.
+  await db.ghnPendingLink.update({
+    where: { id: link.id },
+    data: { state: 'GRANTED', attempts: 1, expires_at: new Date(0) },
+  });
+  const result = (await post(owner, 'verify', check).expect(200)).body.data;
+  assert.equal(result.status, 'CONNECTED');
+  assert.equal(
+    await db.carrierAccount.count({
+      where: { id: result.account_id, merchant_id: id, status: 'ACTIVE' },
+    }),
+    1
+  );
+  assert.deepEqual((await post(owner, 'verify', check).expect(200)).body.data, result);
+  assert.deepEqual([sends, joins], dispatches);
+});
+
+test('a post-grant alias conflict keeps recovery on the original link', async () => {
+  const { id, owner } = await shop();
+  const body = intent();
+  const { link_id } = (await post(owner, 'otp', body).expect(200)).body.data;
+  const existing = await db.carrierAccount.create({
+    data: {
+      merchant_id: id,
+      carrier_code: 'GHN',
+      label: body.alias,
+      encrypted_credentials: randomUUID(),
+    },
+  });
+  answer = { kind: 'GRANTED' };
+  const dispatches = [sends, joins + 1];
+  for (const input of [{ link_id, otp }, { link_id }]) {
+    const reply = await post(owner, 'verify', input).expect(409);
+    assert.equal(reply.body.error.code, 'CARRIER_ACCOUNT_ALIAS_CONFLICT');
+  }
+  const link = await db.ghnPendingLink.findFirstOrThrow({ where: { merchant_id: id } });
+  assert.equal(link.state, 'GRANTED');
+  assert.equal(link.account_id, null);
+  await db.carrierAccount.update({ where: { id: existing.id }, data: { label: randomUUID() } });
+  const result = (await post(owner, 'verify', { link_id }).expect(200)).body.data;
+  assert.equal(result.status, 'CONNECTED');
+  assert.notEqual(result.account_id, existing.id);
+  assert.deepEqual([sends, joins], dispatches);
+});
+
 test('expired challenges never dispatch and five refused codes exhaust the attempt budget', async () => {
   const { id, owner } = await shop();
   const send = async () => (await post(owner, 'otp', intent()).expect(200)).body.data.link_id;

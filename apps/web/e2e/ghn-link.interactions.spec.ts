@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page, test } from '@playwright/test';
-import { connect, dialog, installApi, meta } from './carrier-accounts-fixtures';
+import { connect, dialog, installApi, meta, ORIGIN } from './carrier-accounts-fixtures';
 
 const route = (path: string) => '**/api/v1/carrier-accounts/ghn-link/' + path;
 const alias = 'Kho Hoa Mai';
@@ -89,7 +89,7 @@ for (const viewport of [
     const api = await installApi(page);
     await availability(page, ['sandbox']);
     const linkId = randomBytes(24).toString('base64url');
-    const right = code();
+    const right = viewport.width === 390 ? '00000427' : '0427';
     const wrong = String((Number(right[0]) + 1) % 10) + right.slice(1);
     let sent = 0;
     let checked = 0;
@@ -137,6 +137,10 @@ for (const viewport of [
     await expect(otpInput(page)).toBeFocused();
     expect((await otpInput(page).boundingBox())?.height).toBeGreaterThanOrEqual(44);
     await capture(page, 'otp-code', viewport.width);
+    await otpInput(page).fill('042');
+    await verify(page).click();
+    await expect(dialog(page).getByRole('alert')).toHaveText('Nhập mã OTP gồm 4–8 chữ số.');
+    expect(checked).toBe(0);
     await otpInput(page).fill(wrong);
     await verify(page).click();
     await expect(dialog(page).getByRole('alert')).toHaveText(/Mã xác thực không đúng/);
@@ -232,35 +236,61 @@ test('mobile expiry and cooldown allow only an explicit resend; owner refusal is
   expect(api.problems).toEqual([]);
 });
 
-for (const kind of ['RECONCILE', 'UNKNOWN'] as const) {
-  test(`verification ${kind} does not resend or present success`, async ({ page }) => {
+for (const interruption of ['lost response', 'alias conflict'] as const) {
+  test(`checking a saved grant after ${interruption} reports success only for the active account`, async ({
+    page,
+  }) => {
     const api = await installApi(page);
     await availability(page, ['sandbox']);
+    const link_id = randomBytes(24).toString('base64url');
+    const otp = code();
     let sent = 0;
     let checked = 0;
+    const conflict = { error: { code: 'CARRIER_ACCOUNT_ALIAS_CONFLICT' }, meta };
     await page.route(route('otp'), (r) => {
       sent++;
-      return r.fulfill({ json: challenge(randomBytes(24).toString('base64url'), 90) });
+      return r.fulfill({ json: challenge(link_id, 90) });
     });
     await page.route(route('verify'), (r) => {
       checked++;
-      return kind === 'RECONCILE'
-        ? r.fulfill({ json: { data: { status: kind }, meta } })
-        : r.fulfill({ status: 502, body: '' });
+      expect(r.request().method()).toBe('POST');
+      expect(r.request().postDataJSON()).toEqual(checked === 1 ? { link_id, otp } : { link_id });
+      if (checked === 1)
+        return interruption === 'lost response'
+          ? r.abort()
+          : r.fulfill({ status: 409, json: conflict });
+      if (checked === 2)
+        return interruption === 'lost response'
+          ? r.fulfill({ json: { data: { status: 'RECONCILE' }, meta } })
+          : r.fulfill({ status: 409, json: conflict });
+      api.accounts.push({ key: link_id, id: acct, alias, status: 'ACTIVE' });
+      return r.fulfill({ json: { data: { status: 'CONNECTED', account_id: acct }, meta } });
     });
     await start(page);
     await send(page).click();
-    await otpInput(page).fill(code());
+    await otpInput(page).fill(otp);
     await verify(page).click();
     await expect(dialog(page).getByRole('status')).toContainText('đang chờ đối chiếu với GHN');
     await expect(verify(page)).toHaveCount(0);
     await expect(send(page)).toHaveCount(0);
     await expect(otpInput(page)).toHaveCount(0);
     await expect(dialog(page).getByRole('tab', { name: 'Dán token' })).toBeDisabled();
-    await dialog(page).getByRole('button', { name: 'Đóng và xem tài khoản' }).click();
+    const recheck = dialog(page).getByRole('button', { name: 'Kiểm tra lại kết quả' });
+    const pending = page.waitForResponse((r) => r.url().endsWith('/ghn-link/verify'));
+    await recheck.click();
+    await pending;
+    await expect(recheck).toBeEnabled();
+    await expect(dialog(page).getByText(/liên hệ hỗ trợ/i)).toBeVisible();
     await expect(page.getByTestId('connect-result')).toHaveCount(0);
-    expect([sent, checked]).toEqual([1, 1]);
-    expect(api.problems).toEqual([]);
+    await recheck.click();
+    await expect(page.getByTestId('connect-result')).toContainText('Đã kết nối GHN');
+    await expect(page.getByTestId('accounts-list')).toContainText(alias);
+    expect([sent, checked]).toEqual([1, 3]);
+    expect(api.problems).toEqual(
+      interruption === 'lost response'
+        ? [`request failed: ${ORIGIN}/api/v1/carrier-accounts/ghn-link/verify`]
+        : []
+    );
   });
 }
 

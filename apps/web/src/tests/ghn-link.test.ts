@@ -5,10 +5,18 @@ import {
   decodeAvailability,
   decodeChallenge,
   decodeOutcome,
+  isGhnOtp,
   secondsLeft,
   validateLinkIntent,
   verifyGhnOtp,
 } from '../features/carriers/accounts/ghn-link-api';
+
+test('GHN OTP validation accepts 4–8 digits including leading zeros', () => {
+  for (const value of ['0427', '00000427']) assert.equal(isGhnOtp(value), true);
+  for (const value of ['042', '000000427', '04a7', ' 0427', '0427\n']) {
+    assert.equal(isGhnOtp(value), false);
+  }
+});
 
 test('GHN OTP availability is closed to unknown or malformed environments', () => {
   assert.deepEqual(

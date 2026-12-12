@@ -44,8 +44,7 @@ export function verifyInput(raw: unknown) {
     Object.keys(b).some((k) => !['link_id', 'otp'].includes(k)) ||
     typeof b.link_id !== 'string' ||
     b.link_id.length > 256 ||
-    typeof b.otp !== 'string' ||
-    !/^\d{4,8}$/.test(b.otp)
+    (b.otp !== undefined && (typeof b.otp !== 'string' || !/^\d{4,8}$/.test(b.otp)))
   )
     return invalid();
   const [id, sealed, ...rest] = b.link_id.split('.');
