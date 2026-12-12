@@ -8,6 +8,7 @@ import {
   type CreateFailure,
 } from '@/features/shipment-create/create-api';
 import {
+  FAILURE_TEXT,
   failureText,
   keepsKey,
   panelOf,
@@ -29,6 +30,14 @@ const decoded = (s: Parameters<typeof command>[0], extra = {}) => {
   assert.ok(c);
   return c;
 };
+
+test('a recorded quote refusal explains that the create was unsent and offers a new draft', () => {
+  for (const failure_code of ['QUOTE_EXPIRED', 'QUOTE_ROUTE_UNSUPPORTED'] as const) {
+    const failed = decoded('CREATE_FAILED', { failure_code });
+    assert.equal(failed.next_action, 'CREATE_NEW_DRAFT');
+    assert.match(FAILURE_TEXT[failure_code], /Chưa gửi yêu cầu tạo vận đơn/);
+  }
+});
 
 class MemoryStorage {
   map = new Map<string, string>();
