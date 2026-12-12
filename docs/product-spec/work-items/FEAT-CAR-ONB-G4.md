@@ -77,3 +77,19 @@ Before the API/UI split, the staged slice added 2,189 lines excluding OpenAPI an
 - Before the guard, the PostgreSQL Supertest received 200 for another merchant’s active binding. It now verifies the Vietnamese 409, zero SMS calls, zero pending challenges and an accepted OTP request for the owner. Separate requests cover a different environment, revoked accounts and shop-owned credentials.
 - Focused `bun test` runs passed 61 API tests, including the five GHN link Supertests on an isolated PostgreSQL 16 database. The partner unit test exercises token rotation and refuses a changed partner ShopId.
 - API and web typechecks and lint, OpenAPI regeneration and drift checks, two web carrier-account unit suites, three mocked Chromium platform-settings interactions, formatting and the secret scan passed.
+
+## G4 web
+
+In **Kết nối tài khoản hãng**, the shop owner can choose **Kết nối bằng OTP (khuyên dùng)** for GHN when `ghn_otp_linking` and a configured environment make it available. They enter the GHN store code and owner’s phone number, then confirm the OTP. The dialog masks the number and shows expiry and resend timing. A confirmed connection appears in the account list with Vietnamese unlink instructions. If the store is already linked to another shop, the dialog shows the refusal before OTP entry. With the flag off, the OTP tab is hidden and the token form remains available.
+
+- **AC 6 and G4b web behavior.** The Chromium fixtures cover send, expiry, explicit resend, wrong code, attempt limit, refusal, reconciliation, verified success, unlink help and flag-off behavior. The duplicate-store refusal now marks the store code invalid and associates it with an inline alert that gives a recovery step. Confirmed OTP and token results share the success notice layout. The mobile assertions failed before the polish on the missing invalid state and success title, then passed at both widths.
+- **Verification.** From `apps/web`, `bun run typecheck` (`tsgo --noEmit`), `bun run lint` and `bun run test` passed (271 unit-test files). `bun run test:interactions e2e/ghn-link.interactions.spec.ts e2e/carrier-connect-wizard.interactions.spec.ts` passed all 14 Chromium tests, including scoped axe WCAG 2.1 AA checks, 44 px OTP control heights and no horizontal overflow at both widths. `python docs/product-spec/scripts/validate_docs.py` passed from the root. Browser evidence uses synthetic data and stubbed transport. Live GHN and SMS remain unverified.
+- **Checkout.** `feat/1212-fx-otp-web` was verified at `465fad000` (G4b, #1621). `git diff --check` passed and `bun run security:secrets` found zero leaks.
+
+| State | 1440 × 900 | 390 × 844 |
+|---|---|---|
+| Phone and store entry | [Desktop](../evidence/FEAT-CAR-ONB-G4/phone-store-1440.png) | [Mobile](../evidence/FEAT-CAR-ONB-G4/phone-store-390.png) |
+| OTP code entry | [Desktop](../evidence/FEAT-CAR-ONB-G4/otp-code-1440.png) | [Mobile](../evidence/FEAT-CAR-ONB-G4/otp-code-390.png) |
+| Linked | [Desktop](../evidence/FEAT-CAR-ONB-G4/success-1440.png) | [Mobile](../evidence/FEAT-CAR-ONB-G4/success-390.png) |
+| Already linked to another shop | [Desktop](../evidence/FEAT-CAR-ONB-G4/store-refusal-1440.png) | [Mobile](../evidence/FEAT-CAR-ONB-G4/store-refusal-390.png) |
+| Feature off | [Desktop](../evidence/FEAT-CAR-ONB-G4/feature-off-1440.png) | [Mobile](../evidence/FEAT-CAR-ONB-G4/feature-off-390.png) |

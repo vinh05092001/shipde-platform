@@ -4540,6 +4540,11 @@ paths:
       tags: [Carriers]
       operationId: verifyGhnLinkOtp
       summary: Claim an owner OTP or reconcile an earlier submission
+      description: >-
+        Present the complete link_id issued by the OTP endpoint.
+        Omit otp to finish a saved grant or read its connected result.
+        A handle-only request for an unresolved challenge returns RECONCILE.
+        CONNECTED requires the matching account to be active.
       requestBody:
         required: true
         content:
@@ -4547,7 +4552,7 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [link_id, otp]
+              required: [link_id]
               properties:
                 link_id: { type: string, maxLength: 256 }
                 otp: { type: string, pattern: '^[0-9]{4,8}$' }

@@ -75,6 +75,7 @@ test('G1-01/02/03: picker, GHTK payload and confirmation from the queued probe o
   await submit(page).click();
   await expect(page.getByTestId('accounts-notice')).toContainText('chưa được xác minh');
   await expect(page.getByTestId('connect-result')).toContainText('GHTK đã xác nhận token');
+  await expect(page.getByTestId('connect-result').locator('svg[aria-hidden="true"]')).toBeVisible();
   expect(api.posts).toHaveLength(1);
   expect(api.posts[0].postDataJSON()).toEqual({
     carrier_code: 'GHTK',

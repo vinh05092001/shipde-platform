@@ -2388,7 +2388,10 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Claim an owner OTP or reconcile an earlier submission */
+    /**
+     * Claim an owner OTP or reconcile an earlier submission
+     * @description Present the complete link_id issued by the OTP endpoint. Omit otp to finish a saved grant or read its connected result. A handle-only request for an unresolved challenge returns RECONCILE. CONNECTED requires the matching account to be active.
+     */
     post: operations['verifyGhnLinkOtp'];
     delete?: never;
     options?: never;
@@ -20880,7 +20883,7 @@ export interface operations {
       content: {
         'application/json': {
           link_id: string;
-          otp: string;
+          otp?: string;
         };
       };
     };

@@ -4,17 +4,21 @@ import { ERROR_LABEL } from '../connection-test/labels';
 import { API_BASE, headers, isObject, supportAccountsUrl } from './api';
 import type { ConnectCarrier, Environment } from './form';
 
-export type ConnectReceipt = {
-  command_id: string;
+type ConnectIdentity = {
   resource_id: string;
   alias: string;
   carrier: ConnectCarrier;
   environment: Environment;
 };
 
+export type TokenReceipt = ConnectIdentity & { method?: 'token'; command_id: string };
+export type ConnectReceipt =
+  | TokenReceipt
+  | (ConnectIdentity & { method: 'ghn-otp'; carrier: 'GHN' });
+
 export async function readConnectResult(
   token: string | null,
-  receipt: ConnectReceipt,
+  receipt: TokenReceipt,
   signal: AbortSignal,
   supportShopId?: string
 ): Promise<TestOutcome | 'expired' | 'forbidden' | 'not-found' | 'unreadable'> {
