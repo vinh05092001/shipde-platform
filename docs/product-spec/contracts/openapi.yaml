@@ -3413,6 +3413,105 @@ paths:
         '409': { $ref: '#/components/responses/Error' }
         '413': { $ref: '#/components/responses/Error' }
         '503': { $ref: '#/components/responses/Error' }
+  /admin/platform-settings:
+    get:
+      tags: [Admin]
+      operationId: listPlatformSettings
+      summary: Read masked platform settings (platform admin with recent MFA)
+      responses:
+        '200':
+          description: Masked settings
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/PlatformSetting' }
+                  meta: { $ref: '#/components/schemas/PlatformSettingMeta' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /admin/platform-settings/{key}:
+    put:
+      tags: [Admin]
+      operationId: replacePlatformSetting
+      summary: Replace, clear, or toggle one platform setting
+      parameters:
+        - { name: key, in: path, required: true, schema: { $ref: '#/components/schemas/PlatformSettingKey' } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [revision, value]
+              properties:
+                revision: { type: [string, 'null'], format: uuid }
+                value:
+                  description: Boolean for flags. Null explicitly disables fallback for a credential.
+                  oneOf:
+                    - { type: boolean }
+                    - { type: 'null' }
+                    - type: object
+                      additionalProperties: false
+                      required: [primary]
+                      properties:
+                        primary: { type: string, minLength: 5, maxLength: 4096, writeOnly: true }
+                        secondary:
+                          type: string
+                          writeOnly: true
+                          maxLength: 128
+                          description: Required carrier-specific account reference; absent for Google Maps.
+      responses:
+        '200':
+          description: Updated masked setting
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data: { $ref: '#/components/schemas/PlatformSetting' }
+                  meta: { $ref: '#/components/schemas/PlatformSettingMeta' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /admin/platform-settings/{key}/check:
+    post:
+      tags: [Admin]
+      operationId: checkPlatformCarrierSetting
+      summary: Verify the saved platform credential without modifying a carrier account
+      parameters:
+        - name: key
+          in: path
+          required: true
+          schema: { type: string, enum: [ghn_sandbox, ghn_production, jt_sandbox, jt_production] }
+      responses:
+        '200':
+          description: Normalized check result, never a carrier response
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: object
+                    required: [result]
+                    properties:
+                      result: { type: string, enum: [VERIFIED, DENIED, UNAVAILABLE, UNSET, TEST_ACCOUNT_REQUIRED] }
+                  meta: { $ref: '#/components/schemas/PlatformSettingMeta' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
   /admin/shops/{merchant_id}/security:
     parameters:
       - { name: merchant_id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -15871,6 +15970,25 @@ components:
           schema:
             $ref: '#/components/schemas/CommandResponse'
   schemas:
+    PlatformSettingKey:
+      type: string
+      enum: [ghn_sandbox, ghn_production, jt_sandbox, jt_production, google_maps_browser, ghn_station_lookup, ghn_otp_linking, maps_embed]
+    PlatformSetting:
+      type: object
+      additionalProperties: false
+      required: [key, revision, source]
+      properties:
+        key: { $ref: '#/components/schemas/PlatformSettingKey' }
+        revision: { type: [string, 'null'], format: uuid }
+        source: { type: string, enum: [PLATFORM, DEFAULT, ENV, UNSET, CLEARED, UNAVAILABLE] }
+        primary_suffix: { type: [string, 'null'], minLength: 4, maxLength: 4 }
+        secondary_suffix: { type: [string, 'null'], minLength: 4, maxLength: 4 }
+        enabled: { type: boolean }
+    PlatformSettingMeta:
+      type: object
+      required: [correlation_id]
+      properties:
+        correlation_id: { type: string }
     PrepaidOffer:
       type: object
       additionalProperties: false

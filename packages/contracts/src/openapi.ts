@@ -1817,6 +1817,57 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/admin/platform-settings': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read masked platform settings (platform admin with recent MFA) */
+    get: operations['listPlatformSettings'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/admin/platform-settings/{key}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Replace, clear, or toggle one platform setting */
+    put: operations['replacePlatformSetting'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/admin/platform-settings/{key}/check': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Verify the saved platform credential without modifying a carrier account */
+    post: operations['checkPlatformCarrierSetting'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/admin/shops/{merchant_id}/security': {
     parameters: {
       query?: never;
@@ -6429,6 +6480,29 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    /** @enum {string} */
+    PlatformSettingKey:
+      | 'ghn_sandbox'
+      | 'ghn_production'
+      | 'jt_sandbox'
+      | 'jt_production'
+      | 'google_maps_browser'
+      | 'ghn_station_lookup'
+      | 'ghn_otp_linking'
+      | 'maps_embed';
+    PlatformSetting: {
+      key: components['schemas']['PlatformSettingKey'];
+      /** Format: uuid */
+      revision: string | null;
+      /** @enum {string} */
+      source: 'PLATFORM' | 'DEFAULT' | 'ENV' | 'UNSET' | 'CLEARED' | 'UNAVAILABLE';
+      primary_suffix?: string | null;
+      secondary_suffix?: string | null;
+      enabled?: boolean;
+    };
+    PlatformSettingMeta: {
+      correlation_id: string;
+    };
     PrepaidOffer: {
       id: string;
       plan_name: string;
@@ -19672,6 +19746,111 @@ export interface operations {
       404: components['responses']['Error'];
       409: components['responses']['Error'];
       413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  listPlatformSettings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Masked settings */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            data: components['schemas']['PlatformSetting'][];
+            meta: components['schemas']['PlatformSettingMeta'];
+          };
+        };
+      };
+      401: components['responses']['Error'];
+      403: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  replacePlatformSetting: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        key: components['schemas']['PlatformSettingKey'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          /** Format: uuid */
+          revision: string | null;
+          /** @description Boolean for flags. Null explicitly disables fallback for a credential. */
+          value:
+            | boolean
+            | null
+            | {
+                primary: string;
+                /** @description Required carrier-specific account reference; absent for Google Maps. */
+                secondary?: string;
+              };
+        };
+      };
+    };
+    responses: {
+      /** @description Updated masked setting */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            data: components['schemas']['PlatformSetting'];
+            meta: components['schemas']['PlatformSettingMeta'];
+          };
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['Error'];
+      403: components['responses']['Error'];
+      409: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  checkPlatformCarrierSetting: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        key: 'ghn_sandbox' | 'ghn_production' | 'jt_sandbox' | 'jt_production';
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Normalized check result, never a carrier response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            data: {
+              /** @enum {string} */
+              result: 'VERIFIED' | 'DENIED' | 'UNAVAILABLE' | 'UNSET' | 'TEST_ACCOUNT_REQUIRED';
+            };
+            meta: components['schemas']['PlatformSettingMeta'];
+          };
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['Error'];
+      403: components['responses']['Error'];
+      409: components['responses']['Error'];
       503: components['responses']['Error'];
     };
   };

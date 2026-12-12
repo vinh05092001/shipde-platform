@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { JT_SANDBOX, JT_PRODUCTION, redactSensitiveData } from '@shipde/config';
 import { CarrierVault } from '../carrier-accounts/carrier-vault';
 import { MAX_LABEL_BYTES, normalizeCarrierLabel } from '../labels/label-carrier-gateway';
@@ -32,6 +33,57 @@ test('signs the UTF-8 JSON before form encoding and accepts a bounded PDF', asyn
     digest: 'IBTOxvk/y2HE3rLvn2VaKQ==',
   });
   assert.equal(call.headers.get('digest'), 'skk/J0W8TLPL3XHW25LOMg==');
+});
+
+test('unreadable platform credentials fail the create command before sending', async () => {
+  let sends = 0;
+  const client = new JtClient(
+    platform,
+    async () => shop,
+    async () => {
+      sends++;
+      return ok({});
+    },
+    undefined,
+    async () => {
+      throw new Error('credential unavailable');
+    }
+  );
+  const outcome = await new JtGateways(client).create(r);
+  assert.deepEqual(createResult(normalizeCreate(outcome)), {
+    status: 'CREATE_FAILED',
+    failure_code: 'CARRIER_UNAVAILABLE',
+    waybill_code: null,
+  });
+  assert.equal(sends, 0);
+});
+
+test('a stalled credential read hits the create deadline before any HTTP send', async () => {
+  let reads = 0;
+  let sends = 0;
+  const client = new JtClient(
+    platform,
+    async () => shop,
+    async () => {
+      sends++;
+      return ok({});
+    },
+    10,
+    () => {
+      reads++;
+      return new Promise(() => {});
+    }
+  );
+  const outcome = await Promise.race([
+    new JtGateways(client).create(r),
+    delay(500, 'credential read exceeded the request deadline', { ref: false }),
+  ]);
+  assert.deepEqual(outcome, {
+    kind: 'NOT_SENT',
+    failure_code: 'CARRIER_UNAVAILABLE',
+  });
+  assert.equal(reads, 1);
+  assert.equal(sends, 0);
 });
 
 test('books the mapped parcel and cancels using the original booking reference', async () => {
