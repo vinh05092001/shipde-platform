@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { PlatformSettingsModule } from '../platform-settings/platform-settings.module';
 import { GhnModule } from '../ghn/ghn.module';
 import { CarrierStationsService } from '../ghn/carrier-stations.service';
 import { CarrierCapabilitiesModule } from '../carrier-capabilities/carrier-capabilities.module';
@@ -17,7 +18,14 @@ import { ConnectionTestService } from './connection-test.service';
 import { CAN_SERVICE_TEST, VerificationQueue } from './verification-queue';
 
 @Module({
-  imports: [GhnModule, PrismaModule, RbacModule, SessionModule, CarrierCapabilitiesModule],
+  imports: [
+    GhnModule,
+    PrismaModule,
+    RbacModule,
+    SessionModule,
+    CarrierCapabilitiesModule,
+    PlatformSettingsModule,
+  ],
   controllers: [GhnLinkController, CarrierAccountsController, ConnectionTestController],
   providers: [
     CarrierStationsService,

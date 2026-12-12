@@ -4,7 +4,7 @@ import { Skeleton } from '@/components/ui/Skeleton';
 import type { WarehouseOption } from '@/features/orders/source-order/api';
 import type { SessionInvalid } from '@/features/cod-ledger/SessionScreen';
 import { beginLedgerSession, isCurrentSession } from '@/features/cod-ledger/session-end';
-import { fetchStations } from './station-api';
+import { fetchStationPanel } from './station-api';
 import { pin, rankStations, type Point, type StationState } from './stations';
 
 const maps = 'https://www.google.com/maps/';
@@ -94,7 +94,7 @@ export function StationList({
                   title={'Bản đồ điểm gửi ' + (name ?? index + 1)}
                   loading="lazy"
                   referrerPolicy="strict-origin"
-                  className="h-48 w-full rounded-lg border-0"
+                  className="h-52 w-full rounded-lg border-0"
                   src={embed}
                 />
               )}
@@ -117,17 +117,20 @@ export function StationPanel({
   warehouse: WarehouseOption;
   onSessionInvalid: SessionInvalid;
 }) {
-  const [state, setState] = useState<StationState>({ kind: 'loading' });
+  const [result, setResult] = useState<{ state: StationState; mapsEmbedKey?: string }>({
+    state: { kind: 'loading' },
+  });
+  const { state, mapsEmbedKey } = result;
   const [attempt, retry] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
     const session = beginLedgerSession(token);
-    void fetchStations(token, account, warehouse.canonical_address, controller.signal)
-      .catch((): StationState => ({ kind: 'outage' }))
+    void fetchStationPanel(token, account, warehouse.canonical_address, controller.signal)
+      .catch(() => ({ state: { kind: 'outage' } }) as const)
       .then((next) => {
         if (controller.signal.aborted || !isCurrentSession(session)) return;
-        if (next.kind === 'unauthorized') onSessionInvalid(session, next.correlationId);
-        else setState(next);
+        if (next.state.kind === 'unauthorized') onSessionInvalid(session, next.state.correlationId);
+        else setResult(next);
       });
     return () => controller.abort();
   }, [token, account, warehouse, onSessionInvalid, attempt]);
@@ -144,15 +147,17 @@ export function StationPanel({
         <StationList
           data={state.data}
           origin={pin(warehouse.latitude, warehouse.longitude)}
-          mapsEmbedKey={process.env.NEXT_PUBLIC_GOOGLE_MAPS_EMBED_KEY}
+          mapsEmbedKey={mapsEmbedKey}
         />
       )}
-      {(state.kind === 'permission' || state.kind === 'unmapped') && (
+      {(state.kind === 'permission' || state.kind === 'unmapped' || state.kind === 'disabled') && (
         <div role="status">
           <p>
             {state.kind === 'permission'
               ? 'Tài khoản chưa có quyền tra cứu bưu cục'
-              : 'Chưa xác minh mã quận/huyện và phường/xã của kho trên GHN.'}
+              : state.kind === 'disabled'
+                ? 'Tra cứu bưu cục đang tắt'
+                : 'Chưa xác minh mã quận/huyện và phường/xã của kho trên GHN.'}
           </p>
           {state.kind === 'permission' && state.message && <p>{state.message}</p>}
           <a className={link} href={locator} target="_blank" rel="noopener noreferrer">
@@ -172,7 +177,7 @@ export function StationPanel({
             variant="outline"
             className="my-2 min-h-11"
             onClick={() => {
-              setState({ kind: 'loading' });
+              setResult({ state: { kind: 'loading' } });
               retry((n) => n + 1);
             }}
           >
