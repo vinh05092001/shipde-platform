@@ -15,7 +15,6 @@ export function fallback(key: Key, env = process.env): Value | null {
   if (key === 'google_maps_browser')
     return env.GOOGLE_MAPS_BROWSER_KEY ? { primary: env.GOOGLE_MAPS_BROWSER_KEY } : null;
   const production = key.endsWith('_production');
-  const tag = production ? 'PRODUCTION' : 'SANDBOX';
   if (key.startsWith('ghn_')) {
     // Same names and legacy STAGING aliases as the API config (packages/config ghn.ts).
     const partner = ghnPartner(ghnPartnerSettings(env), production ? 'production' : 'sandbox');
