@@ -5,6 +5,9 @@ import { CarrierChip, carrierInfo } from '@/components/ui/carrier-chip';
 import { useCarrierAccountOptions } from '@/features/carriers/accounts/CarrierAccountPicker';
 import { formatVnd } from '@/features/finding-cases/case-labels';
 import { OptionRow } from './QuoteOptionRow';
+import { StationPanel } from './StationPanel';
+import type { WarehouseOption } from '@/features/orders/source-order/api';
+import type { SessionInvalid } from '@/features/cod-ledger/SessionScreen';
 import { quoteServiceLabel } from '@/features/live-quotes/quote-service-label';
 import { filterRows, mapRows, type Filter, filters, expired, selectedHandoff } from './route-model';
 import type { QuoteComparisonData, QuoteBadge } from './quote-types';
@@ -15,7 +18,7 @@ const badges = {
   BALANCED: ['Cân bằng', 'Cân đối giữa tổng phí và tốc độ giao'],
 } as const;
 const locators = {
-  GHN: 'https://ghn.vn/blogs/he-thong-buu-cuc',
+  GHN: 'https://ghn.vn/pages/diem-giao-nhan',
   GHTK: 'https://ghtk.vn/tra-cuu-buu-cuc/',
   JT: 'https://jtexpress.vn/vi/tracking?type=office-point',
   VIETTEL_POST: 'https://en.viettelpost.com.vn/tim-kiem-buu-cuc',
@@ -27,12 +30,16 @@ export function QuoteResults({
   retry,
   token,
   draftId,
+  warehouse,
+  onSessionInvalid,
 }: {
   data: QuoteComparisonData;
   locked: boolean;
   retry: (id: string) => void;
   token: string;
   draftId: string;
+  warehouse?: WarehouseOption;
+  onSessionInvalid: SessionInvalid;
 }) {
   const [filter, setFilter] = useState<Filter>('ALL');
   const [selection, select] = useState('');
@@ -49,6 +56,10 @@ export function QuoteResults({
       : (a.sla_days?.max_days ?? Infinity) - (b.sla_days?.max_days ?? Infinity)
   );
   const current = rows.find((r) => r.key === selection);
+  const dropoff =
+    current && !locked && !expired(current, now) && selectedHandoff(current, filter) === 'DROPOFF'
+      ? current
+      : null;
   const failures = data.results.filter(
     (r) => !data.options.some((o) => o.carrier_account_id === r.carrier_account_id)
   );
@@ -115,8 +126,8 @@ export function QuoteResults({
       {data.options.length > 0 && data.options.every((o) => !o.badges.length) && (
         <p role="status">So sánh lại toàn bộ hãng để cập nhật đề xuất.</p>
       )}
-      <div className="grid items-start gap-4 xl:grid-cols-4">
-        <div className="min-w-0 space-y-4 xl:col-span-3">
+      <div className="grid items-start gap-4 xl:grid-cols-3">
+        <div className="min-w-0 space-y-4 xl:col-span-2">
           <section className="modern-card overflow-hidden">
             <header className="flex flex-wrap items-center justify-between gap-2 p-4">
               <h2 className="font-bold">{rows.length} phương án có giá</h2>
@@ -201,21 +212,33 @@ export function QuoteResults({
             </section>
           )}
         </div>
-        <aside className="modern-card space-y-2 p-5 xl:sticky xl:top-4">
-          <h2 className="flex items-center gap-2 font-bold">
+        <aside
+          id="station-panel"
+          aria-labelledby="station-heading"
+          className="modern-card min-w-0 space-y-2 p-4 xl:sticky xl:top-4"
+        >
+          <h2 id="station-heading" className="flex items-center gap-2 font-bold">
             <MapPin size={18} aria-hidden="true" />
-            Điểm gửi
+            {dropoff ? `Điểm gửi ${carrierInfo(dropoff.carrier_code).name} gần kho` : 'Điểm gửi'}
           </h2>
-          {current && selectedHandoff(current, filter) === 'DROPOFF' && !locked ? (
+          {dropoff?.carrier_code === 'GHN' && warehouse ? (
+            <StationPanel
+              key={dropoff.key + warehouse.id}
+              token={token}
+              account={dropoff.carrier_account_id}
+              warehouse={warehouse}
+              onSessionInvalid={onSessionInvalid}
+            />
+          ) : dropoff ? (
             <>
-              <p>Danh sách bưu cục sẽ lấy từ API hãng</p>
+              <p>Chưa có dữ liệu</p>
               <a
                 className="btn-secondary inline-flex min-h-11 items-center"
-                href={locators[current.carrier_code]}
+                href={locators[dropoff.carrier_code]}
                 target="_blank"
                 rel="noreferrer"
               >
-                Tra bưu cục {carrierInfo(current.carrier_code).name} ↗
+                Tra bưu cục {carrierInfo(dropoff.carrier_code).name} ↗
               </a>
             </>
           ) : (

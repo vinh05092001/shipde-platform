@@ -1,6 +1,7 @@
 import { addLocationStyles } from './location-list-layout';
+import { mockStations, checkStationList, warehouses } from './quote-station-fixtures';
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { allow, failure, registerLedgerHarness, serve, SECRET } from './cod-ledger-harness';
 
 registerLedgerHarness(`
@@ -74,25 +75,13 @@ const base = {
   truncated: false,
   history: { available: false, reason_code: 'PERFORMANCE_SOURCE_UNAVAILABLE' },
 };
-async function warehouses(page: Page) {
-  await page.route('**/api/v1/warehouses?*', (r) =>
-    r.fulfill({
-      json: {
-        data: [
-          {
-            id: 'wh',
-            name: 'Kho gửi',
-            canonical_address: { province_code: '79', district_code: null, ward_code: '26734' },
-          },
-        ],
-      },
-    })
-  );
-}
-test.beforeEach(async ({ page }) => warehouses(page));
+test.beforeEach(async ({ page }) => {
+  await warehouses(page);
+  await mockStations(page);
+});
 for (const width of [1440, 390])
   test(`filter, select, inspect, retry and invalidate at ${width}px`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 900 });
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
     const bodies: Record<string, unknown>[] = [];
     let answer!: () => void;
     const waitForAnswer = new Promise<void>((resolve) => {
@@ -125,7 +114,7 @@ for (const width of [1440, 390])
     await expect(page.getByRole('button', { name: 'Chọn', exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: 'Tự mang ra bưu cục', exact: true }).click();
     await page.getByRole('button', { name: 'Chọn', exact: true }).click();
-    await expect(page.getByText('Danh sách bưu cục sẽ lấy từ API hãng')).toBeVisible();
+    await checkStationList(page);
     await expect(page.getByRole('link', { name: 'Dùng', exact: true })).toHaveAttribute(
       'href',
       new RegExp('/orders/new[?]carrier_account_id=' + a + '&service_code=ECO&handoff=dropoff')
@@ -143,6 +132,7 @@ for (const width of [1440, 390])
       fullPage: true,
     });
     await page.getByRole('button', { name: /Thử lại/ }).click();
+    await expect(page.getByRole('link', { name: 'Chỉ đường' })).toHaveCount(2);
     await expect.poll(() => bodies.length).toBe(2);
     expect(bodies[1].account_ids).toEqual([b]);
     expect(bodies[0].destination).toEqual({
@@ -186,6 +176,28 @@ test('refusals are verbatim, empty and timeouts have distinct recovery states', 
     await page.getByRole('button', { name: 'So sánh', exact: true }).click();
     await expect(page.getByText(message, { exact: true })).toBeVisible();
   }
+});
+test('station outage retries the selected route, with separate empty and permission states', async ({
+  page,
+}) => {
+  await mockStations(page, ['outage', 'empty', 'permission']);
+  await serve(
+    page,
+    () => ({ json: { data: { ...base, results: [available], options: [option] } } }),
+    options
+  );
+  await page.getByRole('button', { name: 'So sánh', exact: true }).click();
+  const choose = page.getByRole('button', { name: 'Chọn', exact: true });
+  await choose.click();
+  await page.getByRole('button', { name: 'Thử lại tra cứu' }).click();
+  await expect(page.getByText('GHN không có điểm gửi trong khu vực này')).toBeVisible();
+  await page.getByRole('button', { name: 'Tự mang ra bưu cục', exact: true }).click();
+  await choose.click();
+  await expect(page.getByText('Tài khoản chưa có quyền tra cứu bưu cục')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Tra cứu trên trang GHN' })).toHaveAttribute(
+    'href',
+    'https://ghn.vn/pages/diem-giao-nhan'
+  );
 });
 test('invalid weight keeps input, focuses the field and sends nothing', async ({ page }) => {
   const seen = await serve(page, () => ({ json: {} }), options);
@@ -267,6 +279,7 @@ test('confirm a destination, edit dimensions and use the selected draft link; Ba
   await page.getByRole('button', { name: 'So sánh', exact: true }).click();
   await page.getByRole('button', { name: 'Chọn', exact: true }).click();
   const location = page.url();
+  await expect(page.getByRole('link', { name: 'Chỉ đường' })).toHaveCount(2);
   const bundle = await page.locator('script').last().textContent();
   await page.route('**/shipping-options/compare?**', (route) =>
     route.fulfill({
