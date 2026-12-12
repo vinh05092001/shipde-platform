@@ -2,79 +2,21 @@ import { addLocationStyles } from './location-list-layout';
 import { mockStations, checkStationList, warehouses } from './quote-station-fixtures';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
-import { allow, failure, registerLedgerHarness, serve, SECRET } from './cod-ledger-harness';
+import { allow, failure, serve, SECRET } from './cod-ledger-harness';
+import {
+  a,
+  b,
+  route,
+  options,
+  quote,
+  option,
+  available,
+  failed,
+  base,
+  registerComparisonHarness,
+} from './quote-comparison-fixtures';
 
-registerLedgerHarness(`
-  import React from 'react';
-  import {createRoot} from 'react-dom/client';
-  import Page from './src/app/shipping-options/compare/page';
-  import {AuthProvider} from './src/context/AuthContext';
-  import {AppShell} from './src/components/shell/AppShell';
-  window.mountLedger = at => {history.replaceState(null,'',at); createRoot(document.querySelector('#root')).render(<AuthProvider><AppShell defaultOpen><Page/></AppShell></AuthProvider>);};
-`);
-const a = '11111111-1111-4111-8111-111111111111',
-  b = '22222222-2222-4222-8222-222222222222';
-const route =
-  '/shipping-options/compare?warehouse_id=wh&destProvince=01&destWard=00001&weightGram=800';
-const options = {
-  at: route,
-  list: '/api/v1/shipping-options/comparison',
-  permissions: ['shipment:quote_carrier'],
-};
-const at = '2026-12-11T01:00:00Z';
-const quote = {
-  service_code: 'ECO',
-  total_fee_vnd: 22000,
-  expires_at: null,
-  sla_days: { min_days: 1, max_days: 2 },
-};
-const confirmed = { status: 'CONFIRMED', source: 'GHN báo giá', reason: null };
-const option = {
-  carrier_account_id: a,
-  carrier_code: 'GHN',
-  ...quote,
-  balanced_score: 75,
-  badges: ['CHEAPEST', 'FASTEST', 'BALANCED'],
-  historical_performance: null,
-  handoff: {
-    delivery: confirmed,
-    dropoff: confirmed,
-    pickup: { ...confirmed, status: 'UNVERIFIED', reason: 'Hãng chỉ xác nhận cả tuyến' },
-  },
-  reliability: {
-    metric: 'DELIVERY_SUCCESS_RATE',
-    scope: 'SHOP_CARRIER',
-    window_days: 30,
-    delivered: 48,
-    settled: 50,
-    rate: 0.96,
-    level: 'INDICATIVE',
-  },
-  fetched_at: at,
-  vat_included: true,
-  fees: [{ code: 'COD_FEE', amount_vnd: 0 }],
-};
-const available = {
-  carrier_account_id: a,
-  carrier_code: 'GHN',
-  availability: 'AVAILABLE',
-  reason_code: null,
-  latency_ms: 200,
-  options: [quote],
-};
-const failed = {
-  carrier_account_id: b,
-  carrier_code: 'JT',
-  availability: 'UNKNOWN_ERROR',
-  reason_code: 'TIMEOUT',
-  latency_ms: 6000,
-  options: [],
-};
-const base = {
-  compared_at: at,
-  truncated: false,
-  history: { available: false, reason_code: 'PERFORMANCE_SOURCE_UNAVAILABLE' },
-};
+registerComparisonHarness();
 test.beforeEach(async ({ page }) => {
   await warehouses(page);
   await mockStations(page);
@@ -291,7 +233,7 @@ test('confirm a destination, edit dimensions and use the selected draft link; Ba
   );
   await page.getByRole('link', { name: 'Dùng', exact: true }).click();
   await expect(page).toHaveURL(/carrier_account_id=.*service_code=ECO&handoff=dropoff/);
-  expect(new URL(page.url()).searchParams.get('compared_at')).toBe(at);
+  expect(new URL(page.url()).searchParams.get('compared_at')).toBe(base.compared_at);
   expect(
     await page.evaluate(() =>
       Object.entries(sessionStorage)

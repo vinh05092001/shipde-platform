@@ -64,12 +64,13 @@ export type StationState =
   | { kind: 'list'; data: NonNullable<ReturnType<typeof decodeStations>> }
   | { kind: 'refused'; message: string }
   | { kind: 'permission'; message?: string }
-  | { kind: 'loading' | 'forbidden' | 'unmapped' | 'outage' }
+  | { kind: 'loading' | 'forbidden' | 'unmapped' | 'outage' | 'disabled' }
   | { kind: 'unauthorized'; correlationId: string | null };
 
 export function stationResponse(status: number, body: unknown): StationState {
   if (status === 403) return { kind: 'forbidden' };
   const error = isObject(body) && isObject(body.error) ? body.error : null;
+  if (status === 503 && error?.code === 'STATION_LOOKUP_DISABLED') return { kind: 'disabled' };
   if (status === 422 && error?.code === 'CARRIER_STATION_PERMISSION_REQUIRED')
     return {
       kind: 'permission',
