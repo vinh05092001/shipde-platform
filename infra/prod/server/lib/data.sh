@@ -17,11 +17,12 @@ data() {
   minio
 }
 minio_server() (
-  local tag=RELEASE.2025-10-15T17-29-55Z work receipt
+  local tag=RELEASE.2025-10-15T17-29-55Z staging=/var/lib/shipde-build work receipt
   receipt="/usr/local/share/shipde/minio.isolated.$tag"
   if [[ -x /usr/local/bin/minio && -f $receipt ]] && sha256sum --status -c "$receipt"; then return; fi
   account minio-build /nonexistent
-  work=$(mktemp -d /var/tmp/shipde-minio-build.XXXXXX)
+  install -d -m 0755 -o root -g root "$staging"
+  work=$(mktemp -d "$staging/shipde-minio-build.XXXXXX")
   trap 'rm -rf --one-file-system -- "$work"' EXIT
   chmod 0711 "$work"
   install -d -m 0700 -o minio-build -g minio-build "$work/go"

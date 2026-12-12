@@ -6,5 +6,4 @@ source "$(dirname "$0")/lib/runtime.sh"
 source "$KIT/lib/access-guard.sh"
 host
 [[ $# == 1 && ( $1 == boot || $1 == live ) ]] || exit 2
-access_lock
-restore_access "$1"
+recover_access "$1"

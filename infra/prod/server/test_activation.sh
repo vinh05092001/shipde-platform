@@ -98,6 +98,29 @@ db_rows='[["001","checksum-b"]]'
 db_rows=unresolved
 if migration_head; then exit 1; fi
 
+for name in 001_initial 002_next; do mkdir -p "$candidate/prisma/migrations/$name"; done
+sql="$candidate/prisma/migrations/001_initial/migration.sql"
+printf 'SELECT 1;\n' >"$sql"
+printf 'SELECT 2;\n' >"$candidate/prisma/migrations/002_next/migration.sql"
+checksum=$(printf 'SELECT 1;\r\n' | sha256sum)
+second=$(printf 'SELECT 2;\n' | sha256sum)
+db_table=f
+[[ $(candidate_migration_head "$candidate" before) == empty ]]
+if candidate_migration_head "$candidate" after; then exit 1; fi
+db_table=t
+db_rows='[["001_initial","'"${checksum%% *}"'"]]'
+[[ $(candidate_migration_head "$candidate" before) == "$(migration_head)" ]]
+if candidate_migration_head "$candidate" after; then exit 1; fi
+db_rows='[["001_initial","'"${checksum%% *}"'"],["002_next","'"${second%% *}"'"]]'
+[[ $(candidate_migration_head "$candidate" after) == "$(migration_head)" ]]
+mv "$candidate/prisma/migrations/002_next" "$BASE/"
+if candidate_migration_head "$candidate" before; then exit 1; fi
+if candidate_migration_head "$candidate" after; then exit 1; fi
+mv "$BASE/002_next" "$candidate/prisma/migrations/"
+printf 'SELECT 3;\n' >"$sql"
+if candidate_migration_head "$candidate" before; then exit 1; fi
+if candidate_migration_head "$candidate" after; then exit 1; fi
+
 runuser() { printf '%s\n' "$*" >>"$BASE/backup"; return "$backup_status"; }
 backup_status=0
 backup_before_migrate "$BASE/backup.env"
@@ -118,4 +141,4 @@ grep -Fq 'Before=shipde-worker.service shipde-api.service shipde-web.service' "$
 for n in 3 4 5 6 7 8; do mkdir "$BASE/releases/20260108T010101Z-$(printf '%040d' "$n")"; done
 prune
 [[ $(find "$BASE/releases" -mindepth 1 -maxdepth 1 -type d | wc -l) == 5 && -d $old && -d $new ]]
-echo 'PASS: activation, timeout and boot recovery, per-user environments, migration rollback window, and backup gating.'
+echo 'PASS: activation and recovery, per-user environments, migration history and rollback, and backup gating.'

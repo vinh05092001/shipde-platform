@@ -99,6 +99,7 @@ mkdir "$release/edge-assets"
 cp -RP "$release/apps/web/.next/static" "$release/edge-assets/next-static"
 chmod -R a+rX "$release/edge-assets"
 setfacl -m u:shipde-edge:--x "$release"
+python3 -I -B "$KIT/lib/seal.py" "$release" --verify-permissions
 mv -T "$release" "$candidate"
 release=$candidate
 cd "$release"
@@ -113,12 +114,14 @@ release_env web "$release/apps/web" -p RuntimeMaxSec=60s /usr/local/bin/bun --no
       process.env.NEXT_PUBLIC_API_URL !== process.argv[1] ||
       process.env.API_BASE_URL !== "http://127.0.0.1:3001") process.exit(1)
 ' "$public_url" || die 'Kiểm tra web.env thất bại.'
-before=$(migration_head) || die 'Không xác minh được migration PostgreSQL hiện tại.'
 backup_before_migrate /etc/pgbackrest/pgbackrest.env
+before=$(candidate_migration_head "$release" before) ||
+  die 'Không xác minh được migration của bản phát hành với lịch sử PostgreSQL. Dùng rollback.sh để quay lại bản được phép.'
 release_env migrate "$release" -p RuntimeMaxSec=45min -p StateDirectory=shipde-migrate -p StateDirectoryMode=0700 \
   -p Environment=HOME=/var/lib/shipde-migrate /usr/local/bin/bun --no-env-file run db:migrate ||
   die 'Migration thất bại. Nhờ quản trị viên kiểm tra trạng thái Prisma trước khi thử lại.'
-after=$(migration_head) || die 'Không xác minh được migration PostgreSQL sau khi chạy.'
+after=$(candidate_migration_head "$release" after) ||
+  die 'Không xác minh được đủ migration và checksum PostgreSQL sau khi chạy.'
 record_migration "$release" "$before" "$after" "$current"
 if [[ $before == empty ]]; then
   # Read DBA input from the fetched Git object, outside the writable build directory.

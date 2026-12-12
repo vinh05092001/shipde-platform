@@ -44,7 +44,7 @@ API, worker, web và migration chạy dưới bốn tài khoản hệ thống ri
 sudo ./install.sh
 ```
 
-Khi lệnh báo đã áp dụng SSH và tường lửa, **mở cửa sổ mới ngay**. Kết nối qua VPN bằng khóa rồi xác nhận trong vòng 10 phút. Thực hiện bước này ngay cả khi cửa sổ cài đặt vẫn đang chạy.
+Khi lệnh báo đã áp dụng SSH và tường lửa, **mở cửa sổ mới ngay**. Kết nối qua VPN bằng khóa rồi xác nhận trước khi hết 10 phút kể từ lúc bắt đầu áp dụng. Thực hiện bước này ngay cả khi cửa sổ cài đặt vẫn đang chạy.
 
 ~~~bash
 ssh -o ControlPath=none <tài-khoản>@<địa-chỉ-VPN>
@@ -70,9 +70,15 @@ Lệnh lấy đúng commit từ `origin`, build API, web, worker bằng Bun dư�
 
 Lần sau dùng lại lệnh trên, hoặc thay `main` bằng tag/SHA đã duyệt. Chỉ triển khai mã tin cậy. Trước khi nâng cấp máy đang phục vụ khách, xác nhận có bản sao gần nhất. Với bảng đã có nhiều dữ liệu, xây trước và đối chiếu các chỉ mục được nêu trong hướng dẫn triển khai. [Chỉ mục trên bảng lớn](../README.md#prebuild-list-and-search-indexes-on-large-postgresql-tables)
 
+`deploy.sh` đối chiếu tên và checksum migration đã áp dụng trong PostgreSQL với bản định phát hành. Lệnh dừng nếu thiếu migration hoặc checksum khác. Sau khi chạy migration, lệnh đối chiếu toàn bộ lịch sử trước khi ghi nhận bản tương thích. Khi cần quay lại, dùng `sudo ./rollback.sh` để kiểm tra bản trước có phù hợp với schema hiện tại hay không.
+
 Nhờ nhóm kỹ thuật áp dụng quy tắc **mở rộng rồi thu gọn (expand/contract)**. Bản có migration phải giữ tương thích với ứng dụng đang chạy, kể cả khi migration hoặc kích hoạt dừng giữa chừng. Thêm cột, bảng hoặc định dạng mới trước, rồi phát hành ứng dụng có thể dùng cả hai. Chỉ bỏ phần cũ trong lần phát hành sau khi cả bản đang chạy và bản dự kiến dùng để khôi phục đã thôi dùng phần đó.
 
 Mỗi bản ghi dấu vết các migration PostgreSQL đã áp dụng. Sau khi schema thay đổi, bộ cài chỉ giữ bản đang phục vụ lúc đổi schema làm ngoại lệ quay lại. Ví dụ B đang chạy, C đổi schema rồi lỗi readiness. Máy trở về B và `rollback.sh` sẽ từ chối A nếu A được chuẩn bị cho schema cũ hơn. Lệnh cũng dừng nếu lịch sử migration chưa được xác minh. Nhờ quản trị viên dùng checklist khôi phục dữ liệu khi cần quay xa hơn.
+
+### Quyết định bảo mật
+
+Build chạy mã từ repository của chính chủ hệ thống sau khi đã được duyệt, với `bun install --frozen-lockfile`. Tính toàn vẹn của các gói phụ thuộc dựa vào mã băm trong lockfile. Bước kiểm tra cấu hình và migration chỉ nhận thông tin xác thực production khi chạy từ cây phát hành đã niêm phong thuộc root, sau khi tài khoản build đã dừng mọi tiến trình và mất toàn bộ quyền ghi vào cây, gồm cả `node_modules` và `dist`. Rủi ro còn lại là một gói phụ thuộc độc hại đã được khóa phiên bản, giống như khi ứng dụng đang chạy.
 
 ## 6. Kiểm tra rồi mới mở DNS
 

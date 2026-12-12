@@ -8,8 +8,11 @@ for library in packages access-guard access data services; do source "$KIT/lib/$
 
 if [[ $# == 1 && $1 == --confirm-access ]]; then
   host
-  access_lock
-  confirm_access
+  [[ -s $access_state/ready && -s $access_state/interface ]] ||
+    die 'Chưa có lần cài SSH và tường lửa hoàn tất để xác nhận.'
+  ADMIN_IFACE=$(cat "$access_state/interface")
+  verify_admin
+  run_access_operation confirm
   exit
 fi
 

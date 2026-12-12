@@ -33,4 +33,14 @@ if (install_mc) 2>/dev/null; then exit 1; fi
 runuser() { printf '%s\n' "$*" >"$TMP/identity"; }
 mc stat appstore/shipde
 grep -Fxq -- '-u minio-provision -- /usr/local/bin/mc stat appstore/shipde' "$TMP/identity"
-echo 'PASS: MinIO client digest mismatch blocks installation and provisioning uses its own UID.'
+account() { :; }
+install() { :; }
+mktemp() {
+  printf '%s\n' "$*" >"$TMP/staging"
+  command mktemp -d "$TMP/build.XXXXXX"
+}
+systemd-run() { printf '%s\n' "$@" >"$TMP/builder"; return 1; }
+if minio_server 2>"$TMP/error"; then exit 1; fi
+grep -Fxq -- '-d /var/lib/shipde-build/shipde-minio-build.XXXXXX' "$TMP/staging"
+grep -Fxq 'PrivateTmp=yes' "$TMP/builder"
+echo 'PASS: MinIO digest, provisioning UID and staging visible to the private-tmp builder.'

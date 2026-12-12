@@ -101,14 +101,11 @@ access() (
   verify_admin
   DEBIAN_FRONTEND=noninteractive dpkg-reconfigure unattended-upgrades
   install -m 0644 "$HARD/apt/52shipde-unattended-upgrades" /etc/apt/apt.conf.d/
-  access_lock
   install_control access-recover.sh access-guard.sh
+  install_control access-control.sh access.sh
   install -m 0644 "$KIT/units/shipde-access-recover.service" "$UNITS/"
   systemctl daemon-reload
   systemctl enable shipde-access-recover.service
-  arm_access_restore
-  ssh_access
-  firewall
-  access_ticks >"$access_state/ready"
-  printf '%s\n' 'Mở kết nối SSH mới bằng khóa qua VPN ngay, rồi chạy sudo ./install.sh --confirm-access trong 10 phút.'
+  run_access_operation harden
+  printf '%s\n' 'Mở kết nối SSH mới bằng khóa qua VPN ngay, rồi chạy sudo ./install.sh --confirm-access trước khi hẹn giờ khôi phục 10 phút kết thúc.'
 )
