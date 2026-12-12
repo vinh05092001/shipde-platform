@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { PlatformSetting } from '@prisma/client';
-import { jtOrigin, JT_PRODUCTION } from '@shipde/config';
+import { ghnPartner, jtOrigin, JT_PRODUCTION } from '@shipde/config';
 import { CarrierVault } from '../carrier-accounts/carrier-vault';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -15,11 +15,9 @@ export function fallback(key: Key, env = process.env): Value | null {
   if (key === 'google_maps_browser')
     return env.GOOGLE_MAPS_BROWSER_KEY ? { primary: env.GOOGLE_MAPS_BROWSER_KEY } : null;
   const production = key.endsWith('_production');
-  const tag = production ? 'PRODUCTION' : 'SANDBOX';
   if (key.startsWith('ghn_')) {
-    const primary = env[`GHN_${tag}_PARTNER_TOKEN`];
-    const secondary = env[`GHN_${tag}_PARTNER_SHOP_ID`];
-    return primary && secondary ? { primary, secondary } : null;
+    const partner = ghnPartner(env, production ? 'production' : 'sandbox');
+    return partner && { primary: partner.token, secondary: partner.shopId };
   }
   if (key.startsWith('jt_')) {
     const origin = jtOrigin(env.JT_API_BASE_URL);
@@ -59,13 +57,24 @@ export class PlatformSettingsRuntime {
     return row?.enabled ?? process.env[flagEnv[key]] === 'true';
   }
 
-  async carrier(key: CarrierSetting, envFallback: Value | null = fallback(key)) {
-    const row = await this.db.platformSetting.findUnique({ where: { key } });
+  async carrier(
+    key: CarrierSetting,
+    envFallback: Value | null = fallback(key),
+    db: Pick<PrismaService, 'platformSetting'> = this.db
+  ) {
+    const row = await db.platformSetting.findUnique({ where: { key } });
     return row ? this.resolve(key, row) : envFallback;
   }
 
-  async flag(key: Flag) {
-    return this.resolveFlag(key, await this.db.platformSetting.findUnique({ where: { key } }));
+  async ghnPartner(environment: string, db: Pick<PrismaService, 'platformSetting'> = this.db) {
+    if (environment !== 'sandbox' && environment !== 'production') return null;
+    const key = environment === 'sandbox' ? 'ghn_sandbox' : 'ghn_production';
+    const value = await this.carrier(key, undefined, db);
+    return value?.secondary ? { token: value.primary, shopId: value.secondary } : null;
+  }
+
+  async flag(key: Flag, db: Pick<PrismaService, 'platformSetting'> = this.db) {
+    return this.resolveFlag(key, await db.platformSetting.findUnique({ where: { key } }));
   }
 
   async maps() {

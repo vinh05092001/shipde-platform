@@ -18,7 +18,8 @@ test('quote, station and create use the current platform token and the linked cu
     carrier_code: 'GHN',
     environment: 'sandbox',
   };
-  const settings = { GHN_PARTNER_TOKEN_SANDBOX: token, GHN_PARTNER_SHOP_ID_SANDBOX: identity };
+  let current = { token, shopId: identity };
+  const settings = { ghnPartner: async (env: string) => (env === 'sandbox' ? current : null) };
   const tx = {
     carrierAccount: {
       findFirst: async ({ where }: { where: Record<string, unknown> }) => {
@@ -47,7 +48,7 @@ test('quote, station and create use the current platform token and the linked cu
   const client = new GhnClient(GHN_STAGING, open, async (url, init) => {
     const path = new URL(url).pathname.split('/v2/')[1];
     paths.push(path);
-    assert.equal(new Headers(init.headers).get('Token'), token);
+    assert.equal(new Headers(init.headers).get('Token'), current.token);
     if (path === 'shop/all')
       return Response.json({ code: 200, data: { shops: [{ _id: shopId, district_id: 1 }] } });
     assert.equal(new Headers(init.headers).get('ShopId'), shopId);
@@ -70,6 +71,8 @@ test('quote, station and create use the current platform token and the linked cu
     'shipping-order/available-services',
     'shipping-order/create',
   ]);
-  settings.GHN_PARTNER_SHOP_ID_SANDBOX = '18';
+  current = { token: randomUUID(), shopId: identity };
+  assert.equal((await client.call(target, 'station/get')).kind, 'OK');
+  current = { token, shopId: '18' };
   assert.equal((await client.call(target, 'station/get')).kind, 'NOT_SENT');
 });

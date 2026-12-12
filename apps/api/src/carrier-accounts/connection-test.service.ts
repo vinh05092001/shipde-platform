@@ -1,27 +1,26 @@
 import { performance } from 'node:perf_hooks';
 import { openCarrierToken } from '../ghn/ghn-partner';
-import type { GhnPartnerSettings } from '@shipde/config';
+import { PlatformSettingsRuntime } from '../platform-settings/platform-settings-runtime';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { APP_CONFIG } from '../config.token';
-import { type AppConfig, redactSensitiveData } from '@shipde/config';
+import type { AppConfig } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
 import { CapabilityRegistry } from '../carrier-capabilities/capability-registry';
 import { PrismaService } from '../prisma/prisma.service';
 import { RbacService } from '../rbac/rbac.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { accountScope, loadGrants } from './carrier-account-scope';
-import { keyHash } from './carrier-account-store';
+import { keyHash, type Caller } from './carrier-account-store';
 import {
   CARRIER_PROBE,
   type CarrierProbes,
   accountProbe,
-  type ProbeRun,
   probeOnce,
   testableCarriers,
 } from './carrier-probe';
 import { CarrierVault } from './carrier-vault';
-import { recordProbeEvidence } from './connection-evidence';
+import { recordConnectionTest, TEST_ROW } from './connection-test-record';
 import {
   idempotencyConflict,
   type Prepared,
@@ -36,19 +35,6 @@ export const COOLDOWN_MS = 30_000;
 export const PROBE_TIMEOUT_MS = 5_000;
 const UNAVAILABLE = 'Chưa thể kiểm tra kết nối cho môi trường này';
 const NOT_RECORDED = 'Chưa ghi nhận được kết quả kiểm tra; hãy thử lại với cùng Idempotency-Key';
-const ROW = {
-  id: true,
-  account_id: true,
-  operation: true,
-  status: true,
-  account_status: true,
-  checked_at: true,
-  latency_ms: true,
-  error_code: true,
-  capabilities: true,
-} as const;
-
-type Caller = { merchantId: string; userId: string; correlationId: string };
 type Input = { id: string; key: string };
 
 const isUniqueViolation = (err: unknown) => (err as { code?: unknown } | null)?.code === 'P2002';
@@ -65,9 +51,8 @@ export class ConnectionTestService {
     @Inject(CARRIER_PROBE) private readonly probe: CarrierProbes,
     @Inject(CapabilityRegistry) private readonly capabilities: CapabilityRegistry,
     @Inject(APP_CONFIG)
-    private readonly config: Pick<AppConfig, 'CARRIER_MODE'> & GhnPartnerSettings = {
-      CARRIER_MODE: 'disabled',
-    }
+    private readonly config: Pick<AppConfig, 'CARRIER_MODE'> = { CARRIER_MODE: 'disabled' },
+    @Inject(PlatformSettingsRuntime) private readonly settings?: PlatformSettingsRuntime
   ) {}
 
   async test(actor: ActorContext, id: string, key: unknown, correlationId: string) {
@@ -147,7 +132,7 @@ export class ConnectionTestService {
     const key_hash = keyHash(input.key);
     const prior = await tx.carrierTestRequest.findUnique({
       where: { merchant_id_key_hash: { merchant_id, key_hash } },
-      select: ROW,
+      select: TEST_ROW,
     });
     // The fingerprint binds tenant, operation and account (D6); the receipt holds the latter two,
     // so a replay is matched without the vault and reports the state recorded with its outcome.
@@ -250,7 +235,7 @@ export class ConnectionTestService {
           p.version.ciphertext,
           p.account.carrier_code,
           p.account.environment ?? '',
-          this.config
+          this.settings
         ),
       {
         environment: p.account.environment as string,
@@ -262,82 +247,13 @@ export class ConnectionTestService {
     );
     const latency_ms = Math.round(performance.now() - started);
     try {
-      return await this.db.$transaction((tx) => this.record(tx, caller, p, probed, latency_ms));
+      return await this.db.$transaction((tx) =>
+        recordConnectionTest(this.capabilities, tx, caller, p, probed, latency_ms)
+      );
     } catch {
       this.logger.warn(`carrier test record failed correlation_id=${caller.correlationId}`);
       throw new CanonicalApiException(503, 'SERVICE_UNAVAILABLE', NOT_RECORDED, true);
     }
-  }
-
-  private async record(
-    tx: Prisma.TransactionClient,
-    caller: Caller,
-    p: Prepared,
-    { result, ran }: ProbeRun,
-    latency_ms: number
-  ) {
-    const merchant_id = caller.merchantId;
-    const { next, ...outcome } = result;
-    // Lock the account first (as prepare does) so the environment read below holds until commit.
-    await tx.$queryRaw`SELECT id FROM carrier_accounts WHERE merchant_id = ${merchant_id}::uuid AND id = ${p.account.id}::uuid FOR UPDATE`;
-    // Only TESTING moves, and only while the tested credential version is still current.
-    if (next && p.account.status === 'TESTING') {
-      await tx.carrierAccount.updateMany({
-        where: {
-          merchant_id,
-          id: p.account.id,
-          status: 'TESTING',
-          encrypted_credentials: p.version.id,
-        },
-        data: { status: next },
-      });
-    }
-    const account = await tx.carrierAccount.findFirstOrThrow({
-      where: { merchant_id, id: p.account.id },
-      select: { status: true, environment: true, encrypted_credentials: true },
-    });
-    const checked_at = new Date();
-    const row = await tx.carrierTestRequest.update({
-      where: { id: p.request, merchant_id, status: 'PENDING' },
-      data: { ...outcome, latency_ms, checked_at, account_status: account.status },
-      select: ROW,
-    });
-    // FEAT-CAR-06 A2 (D8): evidence commits with the result, only from a probe that ran, for the
-    // probed environment and while the tested credential is still current (CAR-04 D9.4).
-    if (
-      ran &&
-      account.environment === p.account.environment &&
-      account.encrypted_credentials === p.version.id
-    ) {
-      const target = { merchant_id, account_id: p.account.id, environment: account.environment };
-      await recordProbeEvidence(
-        this.capabilities,
-        tx,
-        target,
-        row.id,
-        checked_at,
-        result,
-        p.account.carrier_code
-      );
-    }
-    await tx.auditLog.create({
-      data: {
-        merchant_id,
-        user_id: caller.userId,
-        actor: caller.userId,
-        action: 'carrier.test.completed',
-        entity_type: 'carrier_account',
-        entity_id: p.account.id,
-        new_value: redactSensitiveData({
-          correlation_id: auditCorrelationId(caller.correlationId),
-          command_id: row.id,
-          ...outcome,
-          latency_ms,
-          account_status: account.status,
-        }) as Prisma.InputJsonObject,
-      },
-    });
-    return view(row, account.status);
   }
 
   /** Denials are audited outside the rolled-back transaction, without the requested ID. */
