@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { PlatformSettingsModule } from '../platform-settings/platform-settings.module';
 import { GhnModule } from '../ghn/ghn.module';
 import { CarrierStationsService } from '../ghn/carrier-stations.service';
 import { CarrierCapabilitiesModule } from '../carrier-capabilities/carrier-capabilities.module';
@@ -23,6 +24,7 @@ import { SupportCarrierProbe } from './support-carrier-probe';
 @Module({
   imports: [
     CarrierCredentialsModule,
+    PlatformSettingsModule,
     GhnModule,
     PrismaModule,
     RbacModule,

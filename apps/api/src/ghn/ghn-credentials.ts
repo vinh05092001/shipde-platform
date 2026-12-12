@@ -1,5 +1,4 @@
-import type { GhnPartnerSettings } from '@shipde/config';
-import { openCarrierToken } from './ghn-partner';
+import { openCarrierToken, type PartnerSettings } from './ghn-partner';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { CapabilityRegistry } from '../carrier-capabilities/capability-registry';
 import type { CarrierVault } from '../carrier-accounts/carrier-vault';
@@ -26,7 +25,7 @@ export function accountCredentials(
   vault: CarrierVault,
   registry: Pick<CapabilityRegistry, 'check'>,
   carrier: 'GHN' | 'GHTK' | 'VIETTEL_POST' = 'GHN',
-  config: GhnPartnerSettings = {}
+  settings?: PartnerSettings
 ): OpenCredentials {
   return async (
     { merchant_id, carrier_account_id: account_id, carrier_code, environment },
@@ -86,13 +85,14 @@ export function accountCredentials(
           return null;
         return {
           shopId: account.external_account_ref ?? '',
-          token: openCarrierToken(
+          token: await openCarrierToken(
             vault,
             { merchant_id, account_id, version_id: version.id },
             version.ciphertext,
             carrier,
             environment,
-            config
+            settings,
+            tx
           ),
         };
       },

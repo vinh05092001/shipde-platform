@@ -52,6 +52,29 @@ test('rejects unknown properties, short credentials and string flags', () => {
   assert.equal(suffix('12345'), '2345');
 });
 
+test('GHN fallback selects a complete pair for the selected environment', () => {
+  const legacy = {
+    GHN_PARTNER_TOKEN_STAGING: 'legacy-staging',
+    GHN_PARTNER_SHOP_ID_STAGING: '1',
+    GHN_PARTNER_TOKEN_PRODUCTION: 'legacy-prod',
+    GHN_PARTNER_SHOP_ID_PRODUCTION: '2',
+  };
+  assert.deepEqual(fallback('ghn_sandbox', legacy), { primary: 'legacy-staging', secondary: '1' });
+  assert.deepEqual(fallback('ghn_production', legacy), { primary: 'legacy-prod', secondary: '2' });
+  const sandbox = {
+    ...legacy,
+    GHN_PARTNER_TOKEN_SANDBOX: 'legacy-sandbox',
+    GHN_PARTNER_SHOP_ID_SANDBOX: '3',
+  };
+  assert.deepEqual(fallback('ghn_sandbox', sandbox), { primary: 'legacy-sandbox', secondary: '3' });
+  const partial = { ...sandbox, GHN_SANDBOX_PARTNER_TOKEN: 'canonical' };
+  assert.equal(fallback('ghn_sandbox', partial), null);
+  assert.deepEqual(fallback('ghn_sandbox', { ...partial, GHN_SANDBOX_PARTNER_SHOP_ID: '4' }), {
+    primary: 'canonical',
+    secondary: '4',
+  });
+});
+
 test('legacy J&T credentials fall back only for configured origin', () => {
   const env = {
     JT_API_BASE_URL: JT_PRODUCTION,
@@ -142,7 +165,7 @@ test('GHN checks only the chosen environment and exact partner shop with the sav
   );
 });
 
-test('GHN partner fallback reads the configured env names, legacy staging aliases and nothing else', () => {
+test('GHN partner fallback reads both configured env name styles and legacy staging aliases per environment', () => {
   const sandbox = { primary: 'sandbox-token', secondary: '101' };
   assert.deepEqual(
     fallback('ghn_sandbox', {
@@ -172,9 +195,9 @@ test('GHN partner fallback reads the configured env names, legacy staging aliase
     }),
     null
   );
-  assert.equal(
+  assert.deepEqual(
     fallback('ghn_sandbox', { GHN_SANDBOX_PARTNER_TOKEN: 'x', GHN_SANDBOX_PARTNER_SHOP_ID: '1' }),
-    null
+    { primary: 'x', secondary: '1' }
   );
   assert.equal(fallback('ghn_sandbox', {}), null);
 });

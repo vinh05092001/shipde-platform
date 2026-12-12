@@ -122,13 +122,13 @@ export type ProbeRun = { result: TestResult; ran: boolean };
  */
 export async function probeOnce(
   probe: CarrierProbe,
-  open: () => string,
+  open: () => string | Promise<string>,
   input: Omit<ProbeInput, 'token'>,
   declaredShop: string,
   timeoutMs: number
 ): Promise<ProbeRun> {
   try {
-    const token = open();
+    const token = await open();
     const outcome = await probe.probe({ ...input, token }, AbortSignal.timeout(timeoutMs));
     return { result: classify(outcome, declaredShop), ran: true };
   } catch {
