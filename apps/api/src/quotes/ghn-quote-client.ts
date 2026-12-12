@@ -47,13 +47,19 @@ function routeEnd(prefix: 'from' | 'to', address: QuoteAddressIds['origin'], add
 
 type Reply = Awaited<ReturnType<GhnClient['call']>>;
 function refusal(answer: Exclude<Reply, { kind: 'OK' }>) {
+  const details =
+    'refusal_message' in answer && answer.refusal_message
+      ? { refusal_message: answer.refusal_message }
+      : {};
   if (answer.kind === 'REJECTED' && answer.failure_code === 'CARRIER_AUTH_REQUIRED')
-    return authRequired;
+    return { ...authRequired, ...details };
   if (answer.kind === 'NOT_SENT' && answer.failure_code === 'CARRIER_UNSUPPORTED')
     return unsupported('CARRIER_UNSUPPORTED');
   // Unrecognized provider replies, transport failures and temporary catalog refusals do not
   // show up as route refusals. In particular, WARD_IS_INVALID can mean GHN could not
   // resolve a names-only address. The fan-out owns TIMEOUT based on the account deadline.
+  if (details.refusal_message)
+    return { kind: 'UNKNOWN_ERROR', reason_code: 'PROVIDER_ERROR', ...details } as const;
   throw new Error('PROVIDER_ERROR');
 }
 

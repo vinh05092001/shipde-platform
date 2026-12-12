@@ -59,11 +59,10 @@ export function readFee(raw: unknown) {
   const total_fee_vnd = vnd(data.total);
   const fees: CarrierQuoteFeeLine[] = [{ code: 'BASE_FREIGHT', amount_vnd: vnd(data.service_fee) }];
   for (const [code, fields] of Object.entries(feeFields)) {
-    const amount_vnd = fields.reduce(
-      (sum, key) => sum + (Object.hasOwn(data, key) ? vnd(data[key]) : 0),
-      0
-    );
-    if (amount_vnd > 0) fees.push({ code, amount_vnd });
+    const supplied = fields.filter((key) => Object.hasOwn(data, key));
+    if (supplied.length) {
+      fees.push({ code, amount_vnd: supplied.reduce((sum, key) => sum + vnd(data[key]), 0) });
+    }
   }
   // No coupon was requested. The catalog cannot express a negative discount line. Do not
   // disguise a discount, unknown fee, or VAT as freight to force the numbers to reconcile.

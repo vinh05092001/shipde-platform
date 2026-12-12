@@ -16,7 +16,7 @@ import {
   type QuoteAccount,
 } from './carrier-quote-client';
 import { quoteAddresses } from './quote-address';
-import { fanOutQuotes, type FanoutLimits } from './quote-fanout';
+import { fanOutQuotes, type FanoutLimits, type QuoteReceipt } from './quote-fanout';
 import { MAX_ACCOUNTS, type LiveQuoteRequest } from './quote-input';
 import { className, logCorrelationId } from './quotes-error.filter';
 
@@ -162,8 +162,17 @@ export class LiveQuotesService {
       });
     const accounts = rows.slice(0, MAX_ACCOUNTS);
     const { client, limits } = this;
-    const results = await fanOutQuotes(client, accounts, request, limits, receivedAt, addresses);
-    return { results, truncated: rows.length > MAX_ACCOUNTS, snapshot: extra };
+    const receipts = new Map<string, QuoteReceipt>();
+    const results = await fanOutQuotes(
+      client,
+      accounts,
+      request,
+      limits,
+      receivedAt,
+      addresses,
+      receipts
+    );
+    return { results, receipts, truncated: rows.length > MAX_ACCOUNTS, snapshot: extra };
   }
 
   private async eligible(

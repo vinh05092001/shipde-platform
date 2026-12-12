@@ -97,6 +97,20 @@ AC IDs are local to this plan. Each ID names one executable test.
 | AC-SEL-01-11 | Multiple GHN services, foreign shop, excluded dates/statuses, report entitlement disabled | Counts agree across services and exclude other shops and out-of-window shipments. Denied readers see null counts and rate. | HTTP + PostgreSQL |
 | AC-SEL-01-12 | Compare with eligible and small samples or a legacy payload | Show percentage, sample and 30-day scope, label indicative rates, show “Chưa đủ dữ liệu” for small samples. Legacy responses still decode. | web unit + Chromium + axe |
 
+## Task B — handoff verdicts, VAT and fees
+
+The owner assigned the comparison API, carrier quote adapters, OpenAPI, generated contracts and this Work Item on `feat/1211-qtemap-b2`. The verification base is `a414be0db9d2b8d572bcc18be13295b618dd7805`, including the scoped reliability projection. Carrier evidence is from injected transport responses for the requested account and route.
+
+| Acceptance criterion | Observed evidence |
+|---|---|
+| AC-SEL-01-13. Show a verdict for delivery, pickup and drop-off with carrier source and receipt time. | GHTK’s explicit delivery flag and an explicit pickup window confirm their respective handoffs. Price-only replies and GHN remote fees leave handoffs unverified. The PostgreSQL HTTP test compares the option receipt with the account’s normalization time before the slower account times out. |
+| AC-SEL-01-14. Preserve supplied integer fee lines, including zero, and explicit VAT flags. | GHN and GHTK adapter tests check the fee components. GHTK retains its original null expiry. The comparison unit checks both boolean flags, missing VAT and separately itemized VAT. Total-only quotes have an empty fee list. |
+| AC-SEL-01-15. Keep carrier refusals verbatim when safe and preserve account isolation and consumer compatibility. | GHN, GHTK, Viettel Post and J&T transport fixtures cover provider refusals. The comparison Supertest covers a refusal alongside a timeout and available options. The existing web decoder accepted all five successful HTTP response bodies, including the combined reliability and handoff fields. |
+
+The regression test initially observed `CONFIRMED` for delivery on a price-only GHN quote where `UNVERIFIED` was required. After the fix, all 62 focused API tests passed across the comparison, live normalization, four quote adapters and J&T/Viettel transports. All three comparison Supertests passed against a disposable PostgreSQL 16 cluster with the repository migrations.
+
+Verification used `bun test` in each app, including the web quote-route and quote-comparison suites. The mocked Chromium interaction spec passed 8/8. Both app typechecks, the API spec typecheck, both app lints, `contract:generate`, `contract:check` (322 paths), and `format:check` passed. Carrier credentials and live provider traffic were outside this verification.
+
 ## UI states
 
 Slice B (`/shipping-options/compare`, SCR-QUOTE-01) renders:
@@ -123,7 +137,7 @@ Slice B (`/shipping-options/compare`, SCR-QUOTE-01) renders:
 
 - [x] Tenant and scope come from the QTE-01 eligibility read; nothing new is read from the database.
 - [x] SessionGuard plus PermissionsGuard on the route.
-- [x] No PII, credential or provider text in responses or logs. No audit event: the read changes nothing.
+- [x] No PII or credentials in responses or logs. The comparison can return safe carrier refusal text as specified in Task B. No audit event: the read changes nothing.
 - [x] Integer VND only.
 - [x] RED observed before GREEN on the unit rows.
 

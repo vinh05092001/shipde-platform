@@ -141,6 +141,14 @@ test('auth, empty service list and malformed price stay distinct', async () => {
     kind: 'UNSUPPORTED',
     reason_code: 'ROUTE_NOT_SERVED',
   });
+  for (const message of ['Cân nặng không hợp lệ', testToken]) {
+    const refused = fixture([Response.json({ status: 400, error: true, message })]);
+    assert.deepEqual(await refused.client.quote(account, request, signal, address), {
+      kind: 'UNKNOWN_ERROR',
+      reason_code: 'PROVIDER_ERROR',
+      ...(message !== testToken && { refusal_message: message }),
+    });
+  }
   const bad = fixture([
     Response.json([{ MA_DV_CHINH: 'VCN', GIA_CUOC: 20000 }]),
     Response.json({ status: 200, error: false, data: { MONEY_TOTAL: '21000' } }),

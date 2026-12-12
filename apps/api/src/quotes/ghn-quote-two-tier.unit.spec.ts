@@ -5,6 +5,7 @@ import { GHN_QUOTE_PATH, GhnClient } from '../ghn/ghn-client';
 import { dispatchCarrierQuotes } from './dispatch-carrier-quotes';
 import type { CarrierQuoteClient, QuoteAccount } from './carrier-quote-client';
 import { GhnQuoteClient } from './ghn-quote-client';
+import { handoffEvidence } from './quote-handoff';
 import { compareQuotes } from './quote-comparison';
 import type { QuoteAddressIds } from './quote-address';
 import { fanOutQuotes } from './quote-fanout';
@@ -108,11 +109,25 @@ test('both two-tier and both mixed directions send exactly the per-end fields an
     const f = fixture(({ path }) =>
       path === GHN_QUOTE_PATH.services
         ? ok(services.slice(0, 1))
-        : ok({ total: 70400, service_fee: 70400, insurance_fee: 0, cod_fee: 0 })
+        : ok({
+            total: 70400,
+            service_fee: 70000,
+            pick_remote_areas_fee: 400,
+            insurance_fee: 0,
+            cod_fee: 0,
+          })
     );
     const result = await quote(f.client, { mapped });
     assert.deepEqual([result.availability, result.reason_code], ['AVAILABLE', null]);
     assert.equal(result.options[0].total_fee_vnd, 70400);
+    const evidence = handoffEvidence('GHN', result.options[0].normalized);
+    assert.equal(evidence.handoff.pickup.status, 'UNVERIFIED');
+    assert.deepEqual(evidence.fees, [
+      { code: 'BASE_FREIGHT', amount_vnd: 70000 },
+      { code: 'REMOTE_AREA_SURCHARGE', amount_vnd: 400 },
+      { code: 'COD_FEE', amount_vnd: 0 },
+      { code: 'INSURANCE_FEE', amount_vnd: 0 },
+    ]);
     assert.equal(result.options[0].normalized?.sla.estimated_delivery_at, null);
     assert.equal(result.options[0].sla_days, null);
     assert.deepEqual(
@@ -160,6 +175,23 @@ test('WARD_IS_INVALID from discovery or fee is an unknown provider result, with 
     assert.deepEqual(result.options, []);
     assert.equal(f.calls.length, failed === GHN_QUOTE_PATH.services ? 1 : 2);
     assert.ok(!JSON.stringify(result).includes('Ba Đình'));
+  }
+});
+
+test('GHN quote validation keeps safe refusal text verbatim and suppresses reflected credentials', async () => {
+  for (const message of ['Cân nặng không hợp lệ', token, twoTier.ghnAddressV2!.destination]) {
+    const f = fixture(() =>
+      Response.json({ code: 400, code_message: 'VALIDATION_ERROR', message })
+    );
+    const response = f.client.quote(account, request, new AbortController().signal, twoTier);
+    if (message !== 'Cân nặng không hợp lệ')
+      await assert.rejects(response, { message: 'PROVIDER_ERROR' });
+    else
+      assert.deepEqual(await response, {
+        kind: 'UNKNOWN_ERROR',
+        reason_code: 'PROVIDER_ERROR',
+        refusal_message: message,
+      });
   }
 });
 

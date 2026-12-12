@@ -1,3 +1,4 @@
+import { handoffEvidence } from './quote-handoff';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
@@ -80,16 +81,20 @@ function fixture(reply: () => Response, allowed = true) {
     );
     return result;
   };
-  return { sent, quote };
+  return { sent, quote, client };
 }
 
 test('live J&T posts a signed sandbox fee read for the scoped account and mapped route', async () => {
   const f = fixture(() => ok({ price: 100_000, codFee: 0, insuranceFee: 5 }));
   const result = await f.quote();
   assert.equal(result.availability, 'AVAILABLE');
+  const evidence = handoffEvidence('JT', result.options[0].normalized);
   assert.deepEqual(result.options, [
     { service_code: 'JT_EXPRESS', total_fee_vnd: 100_000, expires_at: null, sla_days: null },
   ]);
+  assert.deepEqual(evidence.fees, []);
+  assert.equal(evidence.vat_included, null);
+  assert.equal(evidence.handoff.dropoff.status, 'UNVERIFIED');
   assert.equal(f.sent.length, 1);
   const [{ url, init, signedJson }] = f.sent;
   assert.equal(url, JT_SANDBOX + '/webopenplatformapi/api/spmComCost/getComCost');
@@ -123,6 +128,17 @@ test('documented price accepts numeric and whole-VND string amounts, not aliases
 test('separates rejected credentials, malformed fees, upstream failure and local no-send gates', async () => {
   const rejected = fixture(() => Response.json({ code: '145003031' }));
   assert.equal((await rejected.quote()).availability, 'ACCOUNT_ACTION_REQUIRED');
+  for (const msg of ['Khối lượng vượt giới hạn', shop.password]) {
+    const f = fixture(() => Response.json({ code: '0', msg }));
+    const answer = f.client.quote(account, request, new AbortController().signal, address);
+    if (msg === shop.password) await assert.rejects(answer, { message: 'PROVIDER_ERROR' });
+    else
+      assert.deepEqual(await answer, {
+        kind: 'UNKNOWN_ERROR',
+        reason_code: 'PROVIDER_ERROR',
+        refusal_message: msg,
+      });
+  }
   const malformed = fixture(() => ok({ price: 'oops' }));
   assert.equal((await malformed.quote()).reason_code, 'INVALID_RESPONSE');
 

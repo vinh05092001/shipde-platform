@@ -88,9 +88,12 @@ export class JtQuoteClient implements CarrierQuoteClient {
       signal
     );
     signal.throwIfAborted();
+    const details = 'refusal_message' in result ? { refusal_message: result.refusal_message } : {};
     if (result.kind === 'REJECTED') {
-      return { kind: 'ACCOUNT_ACTION_REQUIRED', reason_code: 'CARRIER_AUTH_REQUIRED' };
+      return { kind: 'ACCOUNT_ACTION_REQUIRED', reason_code: 'CARRIER_AUTH_REQUIRED', ...details };
     }
+    if (details.refusal_message)
+      return { kind: 'UNKNOWN_ERROR', reason_code: 'PROVIDER_ERROR', ...details };
     if (result.kind !== 'OK') throw new Error('PROVIDER_ERROR');
     const total = readJtFeeTotal(result.data);
     if (total === null || total > MAX_QUOTE_FEE_VND) {

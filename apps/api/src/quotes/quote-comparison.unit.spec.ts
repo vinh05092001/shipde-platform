@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import type { CarrierQuoteClient, CarrierQuoteOption, QuotedOption } from './carrier-quote-client';
+import { handoffEvidence } from './quote-handoff';
+import { readQuoteOptions } from './quote-options';
 import { compareQuotes, expiryMs } from './quote-comparison';
 import { fanOutQuotes, type AccountQuoteResult } from './quote-fanout';
 import type { QuoteAddress } from './quote-address';
@@ -54,6 +56,34 @@ const result = (
   latency_ms: 10,
   options,
 });
+test('Task B preserves handoff evidence, stated VAT and normalized fee lines', () => {
+  for (const flag of [true, false, undefined, 'separate'] as const) {
+    const fees = [{ code: 'BASE_FREIGHT', amount_vnd: 100 }];
+    if (flag === 'separate') fees.push({ code: 'VAT', amount_vnd: 7 });
+    const [quoted] = readQuoteOptions(
+      [
+        {
+          service_code: 'ECO',
+          total_fee_vnd: flag === 'separate' ? 107 : 100,
+          fees,
+          ...(typeof flag === 'boolean' && { vat_included: flag }),
+          pickup_window: {
+            start_at: new Date(NOW + 1000).toISOString(),
+            end_at: new Date(NOW + 2000).toISOString(),
+          },
+        },
+      ],
+      NOW
+    )!;
+    const evidence = handoffEvidence('GHN', quoted.normalized);
+    assert.equal(evidence.handoff.delivery.status, 'UNVERIFIED');
+    assert.deepEqual(evidence.fees, fees);
+    assert.equal(evidence.vat_included, typeof flag === 'boolean' ? flag : null);
+    assert.equal(evidence.handoff.pickup.status, 'CONFIRMED');
+  }
+  assert.equal(handoffEvidence('GHTK', undefined, false).handoff.delivery.status, 'NOT_SUPPORTED');
+});
+
 const badged = (c: ReturnType<typeof compareQuotes>) =>
   c.options.map((o) => [o.service_code, o.balanced_score, o.badges]);
 

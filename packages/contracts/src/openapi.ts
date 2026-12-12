@@ -8487,6 +8487,12 @@ export interface components {
       min_days: number;
       max_days: number;
     };
+    QuoteHandoffVerdict: {
+      /** @enum {string} */
+      status: 'CONFIRMED' | 'NOT_SUPPORTED' | 'UNVERIFIED';
+      reason: string | null;
+      source: string;
+    };
     LiveQuoteResult: {
       /** Format: uuid */
       carrier_account_id: string;
@@ -8496,6 +8502,8 @@ export interface components {
       availability: 'AVAILABLE' | 'UNSUPPORTED' | 'UNKNOWN_ERROR' | 'ACCOUNT_ACTION_REQUIRED';
       /** @description Null when AVAILABLE. TIMEOUT, PROVIDER_ERROR, INVALID_RESPONSE, ADAPTER_UNAVAILABLE or ADDRESS_MAPPING_UNAVAILABLE (no carrier address mapping version is effective) for UNKNOWN_ERROR; for UNSUPPORTED, ORIGIN_ or DESTINATION_ followed by PROVINCE_NOT_MAPPED, DISTRICT_NOT_MAPPED or WARD_NOT_MAPPED when that level has no carrier identifier (FEAT-ADR-02 D10; the account was not asked), NO_MATCHING_SERVICE or the carrier reason. */
       reason_code: string | null;
+      /** @description Verbatim carrier refusal when safe for display in the comparison. */
+      refusal_message?: string;
       latency_ms: number;
       options: components['schemas']['LiveQuoteOption'][];
     };
@@ -8554,6 +8562,22 @@ export interface components {
         /** @description Bookable options in account creation and carrier order. */
         options: (components['schemas']['ComparedQuoteFields'] & {
           reliability: components['schemas']['QuoteReliability'];
+          /**
+           * Format: date-time
+           * @description Receipt of this account's quote.
+           */
+          fetched_at: string;
+          handoff: {
+            delivery: components['schemas']['QuoteHandoffVerdict'];
+            pickup: components['schemas']['QuoteHandoffVerdict'];
+            dropoff: components['schemas']['QuoteHandoffVerdict'];
+          };
+          /** @description Explicit carrier inclusion flag. Null when unstated, including when VAT is a separate fee line. */
+          vat_included: boolean | null;
+          fees: {
+            code: string;
+            amount_vnd: number;
+          }[];
         })[];
         history: {
           /** @constant */
