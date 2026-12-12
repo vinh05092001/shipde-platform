@@ -168,6 +168,7 @@ const SHOP_ACTIONS = [
   { path: 'lifecycle', label: 'Trạng thái hoạt động', icon: Power },
   { path: 'entitlements', label: 'Quyền dùng', icon: KeyRound },
   { path: 'security', label: 'Bảo mật', icon: Shield },
+  { path: 'carrier-accounts', label: 'Kết nối hãng thay shop', icon: Store },
   { path: 'audit-logs', label: 'Xem nhật ký', icon: History },
 ] as const;
 
@@ -177,7 +178,7 @@ function ShopActions({ shop }: { shop: ShopRecord }) {
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          className="btn-secondary inline-flex size-10 items-center justify-center p-0"
+          className="btn-secondary inline-flex size-11 items-center justify-center p-0"
           aria-label={`Thao tác với ${shop.name}`}
         >
           <Ellipsis aria-hidden="true" size={18} />
@@ -186,7 +187,7 @@ function ShopActions({ shop }: { shop: ShopRecord }) {
       <DropdownMenuContent align="end">
         {SHOP_ACTIONS.map(({ path, label, icon: Icon }) => (
           <DropdownMenuItem key={path} asChild>
-            <Link href={`/admin/shops/${encodeURIComponent(shop.id)}/${path}`}>
+            <Link className="min-h-11" href={`/admin/shops/${encodeURIComponent(shop.id)}/${path}`}>
               <Icon aria-hidden="true" />
               {label}
             </Link>

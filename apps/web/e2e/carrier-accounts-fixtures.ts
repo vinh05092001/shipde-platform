@@ -36,6 +36,11 @@ async function build() {
     },
     tsconfig: resolve('tsconfig.json'),
   });
+  return { script: bundle.outputFiles[0].text as string, css: await carrierFixtureCss() };
+}
+
+export async function carrierFixtureCss() {
+  const require = createRequire(resolve('package.json'));
   // The app stylesheet (Tailwind + globals.css tokens) without the external font import.
   const tailwind = require('@tailwindcss/postcss');
   const postcss = require(
@@ -44,7 +49,7 @@ async function build() {
   const from = resolve('src/app/globals.css');
   const source = readFileSync(from, 'utf8').replace(/^@import url\([^)]*\);\n/m, '');
   const css = await postcss([tailwind({ base: process.cwd() })]).process(source, { from });
-  return { script: bundle.outputFiles[0].text as string, css: css.css as string };
+  return css.css as string;
 }
 
 export type Reply = { status: number; body: unknown };

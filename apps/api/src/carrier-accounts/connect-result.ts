@@ -4,6 +4,8 @@ import type { ActorContext } from '../rbac/rbac.dto';
 import type { RbacService } from '../rbac/rbac.service';
 import { uuid } from './carrier-account-input';
 import { accountScope, assertLiveSession, forbidden, loadGrants } from './carrier-account-scope';
+import { assertCarrierSupport, type CarrierSupport } from './carrier-support-access';
+import { supportAccessRequired } from '../support-access/support-grant.guard';
 import { view } from './connection-test-input';
 
 function notFound(): never {
@@ -13,7 +15,7 @@ function notFound(): never {
 /** Read the exact queued command with current grants. Never open a vault or start a probe here. */
 export async function readConnectResult(
   db: PrismaService,
-  rbac: RbacService,
+  authority: RbacService | CarrierSupport,
   actor: ActorContext,
   accountId: string,
   commandId: string
@@ -25,18 +27,18 @@ export async function readConnectResult(
 
   return db.$transaction(
     async (tx) => {
-      await assertLiveSession(tx, actor);
-      const grants = await loadGrants(
-        tx,
-        actor,
-        new Set(await rbac.getActorPermissions(actor, tx))
-      );
+      const support = 'grantId' in authority;
+      if (!support) await assertLiveSession(tx, actor);
+      const grants = support
+        ? await assertCarrierSupport(tx, actor, authority, false)
+        : await loadGrants(tx, actor, new Set(await authority.getActorPermissions(actor, tx)));
       const account = await tx.carrierAccount.findFirst({
         where: {
           AND: [{ merchant_id, id: accountId.toLowerCase() }, accountScope(grants)],
         },
         select: { id: true, status: true },
       });
+      if (!account && support) throw supportAccessRequired();
       if (!account) notFound();
       const row = await tx.carrierTestRequest.findFirst({
         where: {

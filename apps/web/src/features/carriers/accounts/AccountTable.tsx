@@ -6,6 +6,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { FilterBar } from '@/components/ui/FilterBar';
 import { StatusBadge, type StatusTone } from '@/components/ui/StatusBadge';
 import { credentialExpiryLabel, credentialStateLabel } from '@/features/carriers/credential';
+import { SupportConnectionLabel } from './SupportConnectionLabel';
 import type { CarrierAccountSummary } from './api';
 import { ENVIRONMENT_LABEL, STATUS_LABEL, statusLabel } from './form';
 import { cellOf, type HealthState } from './health';
@@ -77,6 +78,7 @@ function AccountRow({
             <span className="truncate"> · {acc.alias}</span>
           </span>
           <span className={secondary}>{ENVIRONMENT_LABEL[acc.environment]}</span>
+          <SupportConnectionLabel value={acc.connected_by_support} />
         </td>
         <td className={cellClass}>
           <span className="block truncate">{scope}</span>

@@ -49,6 +49,7 @@ export function useConnectWarehouse(
 }
 
 export function ConnectWarehouse({
+  support,
   state,
   locked,
   shopName,
@@ -57,6 +58,7 @@ export function ConnectWarehouse({
   onChange,
   onSignIn,
 }: {
+  support?: boolean;
   state: ReturnType<typeof useConnectWarehouse>;
   locked: boolean;
   shopName: string;
@@ -69,6 +71,7 @@ export function ConnectWarehouse({
   const warehouses = view.kind === 'ready' ? view.warehouses : [];
   const selected = warehouses.find((warehouse) => warehouse.id === warehouseId);
 
+  if (support) return <p>Phạm vi: toàn cửa hàng {shopName}</p>;
   return (
     <>
       {view.kind === 'expired' && (

@@ -12,7 +12,9 @@ export function ConnectResultNotice({
   token,
   onSettled,
   onSignIn,
+  supportShopId,
 }: {
+  supportShopId?: string;
   receipt: ConnectReceipt;
   token: string | null;
   onSettled: () => void;
@@ -24,7 +26,7 @@ export function ConnectResultNotice({
     const abort = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     const poll = async (left: number) => {
-      const result = await readConnectResult(token, receipt, abort.signal);
+      const result = await readConnectResult(token, receipt, abort.signal, supportShopId);
       if (abort.signal.aborted) return;
       if (result === 'expired' || result === 'forbidden') return setState(result);
       if (typeof result !== 'string' && result.kind === 'done') {
@@ -40,7 +42,7 @@ export function ConnectResultNotice({
       abort.abort();
       clearTimeout(timer);
     };
-  }, [receipt, token, attempt, onSettled]);
+  }, [receipt, token, attempt, onSettled, supportShopId]);
   const done = typeof state !== 'string' ? state : null;
 
   return (

@@ -1,8 +1,11 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import { Controller, Get, Module, Post, Req, Res, UseFilters, UseGuards } from '@nestjs/common';
+import { CarrierVault } from '../carrier-accounts/carrier-vault';
+import { CARRIER_PROBE } from '../carrier-accounts/carrier-probe';
+import { exerciseCarrierGrant } from './carrier-grant-http.fixture';
 import { Test } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { RoleEnum } from '@prisma/client';
@@ -134,7 +137,12 @@ before(async () => {
   const { AppModule } = await import('../app.module.js');
   const { PrismaService } = await import('../prisma/prisma.service.js');
   const { RbacService } = await import('../rbac/rbac.service.js');
-  const fixture = await Test.createTestingModule({ imports: [AppModule, ProbeModule] }).compile();
+  const fixture = await Test.createTestingModule({ imports: [AppModule, ProbeModule] })
+    .overrideProvider(CarrierVault)
+    .useValue(new CarrierVault(randomBytes(32)))
+    .overrideProvider(CARRIER_PROBE)
+    .useValue({ canProbe: () => true, probe: async () => ({ kind: 'ACCOUNT_VERIFIED' }) })
+    .compile();
   app = fixture.createNestApplication<NestExpressApplication>();
   const { applyBodyParsers } = await import('../body-parsers.js');
   applyBodyParsers(app, 5 * 1024 * 1024);
@@ -257,4 +265,15 @@ test('AC-SEC-02-13 the owner lists the requests; other roles and shops cannot', 
   assert.equal(hint.status, 400);
   assert.equal(hint.body.error.code, 'VALIDATION_ERROR');
   assert.equal((await ownList(owner, { page: '0' })).status, 400);
+});
+
+test('G2 scope, rotation, replay and owner attribution', async () => {
+  await exerciseCarrierGrant(request(server()), db, {
+    shop,
+    other,
+    owner,
+    otherOwner,
+    operator,
+    operatorId,
+  });
 });

@@ -14,6 +14,7 @@ import {
   failureText,
   validateDraft,
   type ConnectDraft,
+  type ConnectCommand,
   type ConnectCarrier,
   type FieldErrors,
 } from './form';
@@ -24,6 +25,7 @@ import { ConnectWarehouse, useConnectWarehouse } from './ConnectWarehouse';
 
 interface Props {
   shopId: string;
+  support?: boolean;
   shopName: string;
   token: string | null;
   onAccepted: (receipt: ConnectReceipt) => void;
@@ -37,13 +39,6 @@ interface Props {
   onSignIn: () => void;
 }
 
-/** One submitted command: the key, the body sent and the draft it was built from, all frozen. */
-interface Command {
-  key: string;
-  draft: ConnectDraft;
-  body: object;
-}
-
 const LABEL = 'block text-sm font-semibold text-(--text-primary)';
 const ERROR = 'text-sm text-(--status-risk-text)';
 
@@ -55,7 +50,7 @@ export function ConnectAccountDialog(props: Props) {
   const [failure, setFailure] = useState<(Failure & { afterUnknown: boolean }) | null>(null);
   const [sending, setSending] = useState(false);
   // B4: kept only while the outcome is unknown; a retry replays exactly this command.
-  const [pending, setPending] = useState<Command | null>(null);
+  const [pending, setPending] = useState<ConnectCommand | null>(null);
   // Once an outcome was unknown, an account may exist even if a later attempt is rejected.
   const [uncertain, setUncertain] = useState(false);
   const alive = useRef(true);
@@ -113,7 +108,12 @@ export function ConnectAccountDialog(props: Props) {
     }
     setPending(command);
     setSending(true);
-    const result = await connectAccount(token, command.key, command.body);
+    const result = await connectAccount(
+      token,
+      command.key,
+      command.body,
+      props.support ? shopId : undefined
+    );
     // Dismissed meanwhile: this attempt belongs to no dialog; only refresh what the server holds.
     if (!alive.current) return onOrphanSettled();
     setSending(false);
@@ -195,7 +195,7 @@ export function ConnectAccountDialog(props: Props) {
             type="button"
             variant="ghost"
             size="icon-sm"
-            className="absolute top-3 right-3"
+            className="absolute top-3 right-3 size-11"
             aria-label="Đóng"
             title="Đóng"
             onClick={dismiss}
@@ -230,9 +230,14 @@ export function ConnectAccountDialog(props: Props) {
             environment={draft.environment}
             locked={locked}
             onChange={setCarrier}
-            onCatalog={() => props.onOpenCatalog(draft.carrier_code, sending || uncertain)}
+            onCatalog={
+              props.support
+                ? undefined
+                : () => props.onOpenCatalog(draft.carrier_code, sending || uncertain)
+            }
           />
           <ConnectWarehouse
+            support={props.support}
             state={warehouse}
             locked={locked}
             shopName={shopName}
@@ -242,7 +247,13 @@ export function ConnectAccountDialog(props: Props) {
             onSignIn={props.onSignIn}
           />
           {field('alias', 'Tên gợi nhớ', <input {...inputProps('alias')} maxLength={128} />)}
-          <ConnectAccountChoices draft={draft} errors={errors} locked={locked} onChange={set} />
+          <ConnectAccountChoices
+            observeOnly={props.support}
+            draft={draft}
+            errors={errors}
+            locked={locked}
+            onChange={set}
+          />
           <div className="grid gap-3 sm:grid-cols-2">
             {draft.carrier_code === 'GHN' &&
               field(
@@ -267,11 +278,12 @@ export function ConnectAccountDialog(props: Props) {
           </p>
         </DialogBody>
         <DialogFooter className="shrink-0 flex-row flex-wrap justify-end px-4 sm:px-6">
-          <Button type="button" variant="secondary" onClick={dismiss}>
+          <Button type="button" variant="secondary" className="min-h-11" onClick={dismiss}>
             Huỷ
           </Button>
           <Button
             type="submit"
+            className="min-h-11"
             disabled={
               sending || warehouse.view.kind === 'loading' || warehouse.view.kind === 'expired'
             }

@@ -51,10 +51,12 @@ export function ConnectAccountChoices({
   errors,
   locked,
   onChange,
+  observeOnly = false,
 }: {
   draft: ConnectDraft;
   errors: FieldErrors;
   locked: boolean;
+  observeOnly?: boolean;
   onChange: (field: 'permission_profile' | 'environment', value: string) => void;
 }) {
   return (
@@ -65,17 +67,21 @@ export function ConnectAccountChoices({
       >
         <legend className={LABEL}>Quyền tài khoản</legend>
         <div className="grid grid-cols-2 gap-2">
-          {(['OBSERVE', 'ACTION'] as const).map((profile) => (
-            <RadioCard
-              key={profile}
-              name="permission_profile"
-              label={profile === 'OBSERVE' ? 'Chỉ theo dõi' : 'Cho phép thao tác'}
-              description={profile === 'OBSERVE' ? 'Chỉ đọc dữ liệu vận đơn.' : 'Gửi lệnh vận đơn.'}
-              checked={draft.permission_profile === profile}
-              disabled={locked && draft.permission_profile !== profile}
-              onChange={() => onChange('permission_profile', profile)}
-            />
-          ))}
+          {(['OBSERVE', 'ACTION'] as const)
+            .filter((profile) => !observeOnly || profile === 'OBSERVE')
+            .map((profile) => (
+              <RadioCard
+                key={profile}
+                name="permission_profile"
+                label={profile === 'OBSERVE' ? 'Chỉ theo dõi' : 'Cho phép thao tác'}
+                description={
+                  profile === 'OBSERVE' ? 'Chỉ đọc dữ liệu vận đơn.' : 'Gửi lệnh vận đơn.'
+                }
+                checked={draft.permission_profile === profile}
+                disabled={locked && draft.permission_profile !== profile}
+                onChange={() => onChange('permission_profile', profile)}
+              />
+            ))}
         </div>
         <p id="car-acc-profile-help" className="text-xs text-(--text-secondary)">
           {draft.permission_profile === 'ACTION'
@@ -95,7 +101,7 @@ export function ConnectAccountChoices({
         className="rounded-lg border border-border px-3 py-2"
         open={errors.environment ? true : undefined}
       >
-        <summary className="min-h-8 cursor-pointer text-sm font-semibold">Nâng cao</summary>
+        <summary className="min-h-11 cursor-pointer text-sm font-semibold">Nâng cao</summary>
         <p className="text-sm text-(--text-secondary)">Dán lại token nếu bạn đổi môi trường.</p>
         <fieldset
           className="min-w-0 space-y-1.5"

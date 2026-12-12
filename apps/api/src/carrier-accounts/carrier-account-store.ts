@@ -13,6 +13,7 @@ export interface Caller {
   merchantId: string;
   userId: string;
   correlationId: string;
+  support?: { grantId: string };
 }
 export interface Accepted {
   command_id: string;
@@ -112,6 +113,12 @@ export async function createAccount(
     data: { id: version_id, merchant_id, account_id, version: 1, ciphertext },
   });
   const job = await deps.queue.enqueue(tx, { merchant_id, account_id, version: 1, ...receipt });
+  const staff =
+    caller.support &&
+    (await tx.user.findUniqueOrThrow({
+      where: { id: caller.userId },
+      select: { full_name: true },
+    }));
   await tx.auditLog.create({
     data: {
       merchant_id,
@@ -122,6 +129,11 @@ export async function createAccount(
       entity_id: account_id,
       new_value: redactSensitiveData({
         correlation_id: auditCorrelationId(caller.correlationId),
+        ...(caller.support && {
+          on_behalf_shop_id: merchant_id,
+          support_grant_id: caller.support.grantId,
+          support_staff_name: staff?.full_name ?? null,
+        }),
         command_id: job.id,
         carrier_code: intent.carrier_code,
         environment: intent.environment,

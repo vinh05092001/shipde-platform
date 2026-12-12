@@ -18,7 +18,7 @@ export function CarrierConnectGuide({
   environment: Environment;
   locked: boolean;
   onChange: (carrier: ConnectCarrier) => void;
-  onCatalog: () => void;
+  onCatalog?: () => void;
 }) {
   return (
     <>
@@ -123,9 +123,11 @@ export function CarrierConnectGuide({
           </p>
         )}
         <p>Chỉ dán token API vào ShipDe, không nhập mật khẩu của hãng.</p>
-        <button type="button" className="min-h-8 text-left underline" onClick={onCatalog}>
-          Xem {carrier} trong danh mục
-        </button>
+        {onCatalog && (
+          <button type="button" className="min-h-11 text-left underline" onClick={onCatalog}>
+            Xem {carrier} trong danh mục
+          </button>
+        )}
       </section>
     </>
   );
