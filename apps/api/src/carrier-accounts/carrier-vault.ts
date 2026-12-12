@@ -45,4 +45,12 @@ export class CarrierVault {
   open(address: Address, ciphertext: string) {
     return decryptMfaSecret(ciphertext, this.versionKey(address));
   }
+
+  sealPlatform(setting: string, revision: string, plaintext: string) {
+    return encryptMfaSecret(plaintext, this.derive('platform-setting', setting, revision));
+  }
+
+  openPlatform(setting: string, revision: string, ciphertext: string) {
+    return decryptMfaSecret(ciphertext, this.derive('platform-setting', setting, revision));
+  }
 }

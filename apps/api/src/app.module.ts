@@ -73,6 +73,7 @@ import { RateVersionsModule } from './rate-versions/rate-versions.module';
 import { SettlementPeriodsModule } from './settlement-periods/settlement-periods.module';
 import { SettlementBatchesModule } from './settlement-batches/settlement-batches.module';
 import { AdminJobsModule } from './admin-jobs/admin-jobs.module';
+import { PlatformSettingsModule } from './platform-settings/platform-settings.module';
 import { AdminSecurityModule } from './admin-security/admin-security.module';
 import { AdminFinanceModule } from './admin-finance/admin-finance.module';
 import { ShopLifecycleModule } from './shop-lifecycle/shop-lifecycle.module';
@@ -174,6 +175,7 @@ import { ObservabilityModule } from './observability/observability.module';
     SettlementBatchesModule,
     AdminJobsModule,
     AdminSecurityModule,
+    PlatformSettingsModule,
     AdminFinanceModule,
     ShopLifecycleModule,
     CarrierStatementsModule,

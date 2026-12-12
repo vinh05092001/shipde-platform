@@ -38,7 +38,7 @@ assert(!targets.some((t) => t.id === 'settings' || t.id === 'claims'));
 assert.deepEqual(getNavigation([]), []);
 assert.deepEqual(
   getNavigation([], 'PLATFORM_ADMIN').map((t) => t.href),
-  ['/admin', '/admin/shops', '/admin/catalog', '/admin/jobs', '/admin/finance']
+  ['/admin', '/admin/shops', '/admin/catalog', '/admin/settings', '/admin/jobs', '/admin/finance']
 );
 assert(
   !getNavigation(['iam:shop_config', 'audit:view'], 'OWNER').some(
