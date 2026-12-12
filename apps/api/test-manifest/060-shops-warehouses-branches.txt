@@ -2,6 +2,7 @@
 bun test ./src/shops/shops.unit.spec.ts
 bun src/shops/shops.supertest.spec.ts
 bun test ./src/warehouses/warehouses.unit.spec.ts
+bun test ./src/warehouses/warehouse-location.unit.spec.ts
 bun src/warehouses/warehouses.supertest.spec.ts
 bun test ./src/branches/branches.unit.spec.ts
 bun src/branches/branches.supertest.spec.ts

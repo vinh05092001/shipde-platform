@@ -4274,6 +4274,34 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /carrier-accounts/{id}/stations:
+    get:
+      tags: [Carriers]
+      operationId: listCarrierAccountStations
+      description: >-
+        Requires iam:carrier_catalog:read and live account scope. Returns the first 50 GHN
+        results for the district and optional ward. Successful lookups are cached for 24 hours.
+        Other carriers return 409 CARRIER_STATIONS_UNSUPPORTED. A GHN station permission refusal
+        returns 422 CARRIER_STATION_PERMISSION_REQUIRED.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - { name: district_id, in: query, required: true, schema: { type: integer, minimum: 1, maximum: 2147483647 } }
+        - { name: ward_code, in: query, schema: { type: string, pattern: '^\S+$', minLength: 1, maxLength: 64 } }
+      responses:
+        '200':
+          description: Locations and fetch time from the connected account
+          headers:
+            Cache-Control: { schema: { type: string, const: 'private, no-store' } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CarrierStationResponse' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
   /carrier-accounts/{id}/permission-profile:
     put:
       tags: [Carriers]
@@ -5657,8 +5685,8 @@ paths:
         fee, then input order; BALANCED to the lower fee, then the lower sla_days.max_days, then
         input order. Input order is account creation, then carrier answer order. min_days breaks
         ties for FASTEST only. An option without an SLA can be CHEAPEST but
-        never FASTEST or BALANCED. Historical carrier performance is not yet connected, so history
-        is unavailable and never changes a badge. A read: nothing is chosen, routed or stored.
+        never FASTEST or BALANCED. Reliability uses the authorized shop/carrier cohort over the last
+        30 Vietnam calendar days. Legacy history fields and all three badges retain their semantics. A read: nothing is chosen, routed or stored.
       requestBody:
         required: true
         content:
@@ -17638,6 +17666,24 @@ components:
         - created_at
         - updated_at
       properties:
+        latitude:
+          type: number
+          nullable: true
+          minimum: 8
+          maximum: 24
+        longitude:
+          type: number
+          nullable: true
+          minimum: 102
+          maximum: 118
+        location_source:
+          type: string
+          enum: [OWNER_PIN]
+          nullable: true
+        location_pinned_at:
+          type: string
+          format: date-time
+          nullable: true
         id:
           type: string
           format: uuid
@@ -17850,6 +17896,18 @@ components:
     UpdateWarehouseInput:
       type: object
       properties:
+        latitude:
+          description: Send both coordinates, both null to clear, or omit both to preserve.
+          type: number
+          nullable: true
+          minimum: 8
+          maximum: 24
+        longitude:
+          description: Send with latitude. Stored to six decimal places.
+          type: number
+          nullable: true
+          minimum: 102
+          maximum: 118
         name:
           type: string
           minLength: 2
@@ -18824,6 +18882,29 @@ components:
         permission_profile: { type: string, enum: [OBSERVE, ACTION] }
         status: { type: string }
         warehouse_id: { type: [string, 'null'], format: uuid }
+    CarrierStationResponse:
+      type: object
+      additionalProperties: false
+      required: [stations, source, fetched_at]
+      properties:
+        source: { type: string, const: 'GHN station/get' }
+        fetched_at: { type: string, format: date-time }
+        stations:
+          type: array
+          maxItems: 50
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, name, address, ward, district, province, lat, lng]
+            properties:
+              id: { type: integer, minimum: 1 }
+              name: { type: [string, 'null'] }
+              address: { type: [string, 'null'] }
+              ward: { type: [string, 'null'] }
+              district: { type: [string, 'null'] }
+              province: { type: [string, 'null'] }
+              lat: { type: number, minimum: -90, maximum: 90 }
+              lng: { type: number, minimum: -180, maximum: 180 }
     CarrierAccountOptionListResponse:
       type: object
       required: [data, meta]
@@ -19034,9 +19115,32 @@ components:
               description: True when more than 25 accounts were eligible and only the first 25 were asked.
         meta:
           $ref: '#/components/schemas/Meta'
-    ComparedQuoteOption:
+    QuoteReliability:
+      description: Delivery outcomes for the actor's visible shop shipments created during the last 30 Vietnam calendar days, including today. Counts are null when access to performance is unavailable.
       type: object
       additionalProperties: false
+      required: [metric, scope, window_days, delivered, settled, rate, level]
+      properties:
+        metric: { type: string, const: DELIVERY_SUCCESS_RATE }
+        scope: { type: string, const: SHOP_CARRIER }
+        window_days: { type: integer, const: 30 }
+        delivered: { type: [integer, 'null'], minimum: 0 }
+        settled: { type: [integer, 'null'], minimum: 0 }
+        rate:
+          type: [number, 'null']
+          minimum: 0
+          maximum: 1
+          description: Delivered divided by settled (delivered, returned/returning, lost or damaged). Null below 30 or without access.
+        level:
+          type: string
+          enum: [HIDDEN, INDICATIVE, RANKABLE]
+          description: HIDDEN below 30 or without access, INDICATIVE for 30–99, RANKABLE from 100.
+    ComparedQuoteOption:
+      allOf:
+        - $ref: '#/components/schemas/ComparedQuoteFields'
+      unevaluatedProperties: false
+    ComparedQuoteFields:
+      type: object
       # prettier-ignore
       required: [carrier_account_id, carrier_code, service_code, total_fee_vnd, sla_days, expires_at, balanced_score, badges, historical_performance]
       properties:
@@ -19061,7 +19165,7 @@ components:
           items: { type: string, enum: [CHEAPEST, FASTEST, BALANCED] }
         historical_performance:
           type: 'null'
-          description: No carrier performance source is connected yet (see history).
+          description: Legacy history field retained for compatibility.
     QuoteComparisonResponse:
       type: object
       required: [data, meta]
@@ -19083,7 +19187,14 @@ components:
             options:
               type: array
               description: Bookable options in account creation and carrier order.
-              items: { $ref: '#/components/schemas/ComparedQuoteOption' }
+              items:
+                unevaluatedProperties: false
+                allOf:
+                  - $ref: '#/components/schemas/ComparedQuoteFields'
+                  - type: object
+                    required: [reliability]
+                    properties:
+                      reliability: { $ref: '#/components/schemas/QuoteReliability' }
             history:
               type: object
               additionalProperties: false

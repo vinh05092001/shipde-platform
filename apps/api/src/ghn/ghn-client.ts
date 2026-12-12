@@ -3,6 +3,7 @@ import { GhnProbe } from '../carrier-accounts/carrier-probe';
 import { boundedText } from '../tracking-poll/ghn-tracking-answer';
 import type { AccountTarget, OpenCredentials, GhnCredentials } from './ghn-credentials';
 import { printDocument } from './ghn-label';
+import { GhnStationClient } from './ghn-stations';
 
 const PREFIX = '/shiip/public-api';
 export const GHN_QUOTE_PATH = {
@@ -49,6 +50,7 @@ export function record(value: unknown): Record<string, unknown> {
 }
 
 export class GhnClient extends GhnProbe {
+  readonly stations: GhnStationClient;
   private readonly origin: string;
   readonly environment: string;
   constructor(
@@ -63,6 +65,12 @@ export class GhnClient extends GhnProbe {
     super({ [environment]: origin + PREFIX }, send, 'GET');
     this.environment = environment;
     this.origin = origin;
+    this.stations = new GhnStationClient(
+      environment,
+      credentials,
+      (account, path, signal) => this.transport(account, path, undefined, signal),
+      timeoutMs
+    );
   }
 
   async call(
@@ -159,21 +167,31 @@ export class GhnClient extends GhnProbe {
     return service ? { kind: 'OK', data: service.service_id } : unsupported;
   }
 
+  private transport(
+    account: GhnCredentials,
+    path: string,
+    body: Record<string, unknown> | undefined,
+    signal: AbortSignal
+  ): Promise<Response> {
+    signal.throwIfAborted();
+    return this.send(this.origin + PREFIX + '/v2/' + path, {
+      method: body ? 'POST' : 'GET',
+      body: body && JSON.stringify(body),
+      headers: { 'Content-Type': 'application/json', Token: account.token, ShopId: account.shopId },
+      signal,
+      redirect: 'error',
+    });
+  }
+
   private async request(
     account: GhnCredentials,
     path: string,
     body: Record<string, unknown> | undefined,
     signal: AbortSignal
   ): Promise<Answer> {
-    signal.throwIfAborted();
+    // Same serialization as transport(): the recorded request body is exactly what GHN received.
     const requestBody = body && JSON.stringify(body);
-    const res = await this.send(this.origin + PREFIX + '/v2/' + path, {
-      method: body ? 'POST' : 'GET',
-      body: requestBody,
-      headers: { 'Content-Type': 'application/json', Token: account.token, ShopId: account.shopId },
-      signal,
-      redirect: 'error',
-    });
+    const res = await this.transport(account, path, body, signal);
     const fee = path === GHN_QUOTE_PATH.fee;
     const authStatus = res.status === 401 || res.status === 403;
     if (fee && authStatus) {

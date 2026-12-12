@@ -18,6 +18,8 @@ import type { ActorContext } from '../rbac/rbac.dto';
 import { SessionGuard } from '../session/session.guard';
 import { LiveQuotesService, QUOTE_PERMISSION } from './live-quotes.service';
 import type { QuoteRequest } from './quote-body-parser';
+import { CarrierPerformanceService } from '../carrier-performance/carrier-performance.service';
+import { quoteReliability } from './quote-reliability';
 import { compareQuotes } from './quote-comparison';
 import { liveQuoteInput } from './quote-input';
 import { QuotesErrorFilter } from './quotes-error.filter';
@@ -42,6 +44,7 @@ type ShopRequest = Request &
 @UseFilters(QuotesErrorFilter)
 export class QuoteComparisonController {
   constructor(
+    @Inject(CarrierPerformanceService) private readonly performance: CarrierPerformanceService,
     @Inject(LiveQuotesService) private readonly quotes: LiveQuotesService,
     @Inject(RbacService) private readonly rbac: RbacService
   ) {}
@@ -63,17 +66,29 @@ export class QuoteComparisonController {
     if (!actor?.merchantId) {
       throw new CanonicalApiException(403, 'FORBIDDEN', 'Cần phiên làm việc của cửa hàng');
     }
-    const { results, truncated } = await this.quotes.quote(
-      actor,
-      input,
-      receivedAt,
-      correlation_id
+    const {
+      results,
+      truncated,
+      snapshot: counts,
+    } = await this.quotes.quote(actor, input, receivedAt, correlation_id, (tx) =>
+      this.performance.settledByCarrier(tx, actor)
     );
     // D2: expiry is judged once, after every carrier has answered.
     const comparedAt = Date.now();
     const comparison = compareQuotes(results, comparedAt);
+    const missing = counts === null ? null : { delivered: 0, settled: 0 };
+    const options = comparison.options.map((option) => ({
+      ...option,
+      reliability: quoteReliability(counts?.get(option.carrier_code) ?? missing),
+    }));
     return {
-      data: { results, truncated, compared_at: new Date(comparedAt).toISOString(), ...comparison },
+      data: {
+        results,
+        truncated,
+        compared_at: new Date(comparedAt).toISOString(),
+        history: comparison.history,
+        options,
+      },
       meta: { correlation_id },
     };
   }

@@ -20,6 +20,12 @@ const OUTCOME = {
 } as const;
 type Outcome = (typeof OUTCOME)[keyof typeof OUTCOME];
 
+const SETTLED_BUCKETS = ['delivered', 'returned', 'lost_or_damaged'] as const;
+const settledBuckets = new Set<Outcome>(SETTLED_BUCKETS);
+export const SETTLED_STATUSES = (Object.keys(OUTCOME) as (keyof typeof OUTCOME)[]).filter(
+  (status) => settledBuckets.has(OUTCOME[status])
+);
+
 /** One in-scope group from the aggregate query: a carrier and status with its counts and sums. */
 export type PerformanceGroup = {
   carrier_code: string;
@@ -81,7 +87,7 @@ function empty(): Totals {
 }
 
 function row(carrier_code: Carrier, t: Totals): CarrierPerformanceRow {
-  const settled = t.delivered + t.returned + t.lost_or_damaged;
+  const settled = SETTLED_BUCKETS.reduce((sum, outcome) => sum + t[outcome], 0);
   const charged_fee_total = vnd(t.charged_total);
   return {
     carrier_code,

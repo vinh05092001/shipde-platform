@@ -155,6 +155,23 @@ const OPTIONAL_OBJECTS = [
   'printer_config',
 ] as const;
 
+function hasValidPin(row: Record<string, unknown>): boolean {
+  const { latitude, longitude, location_source, location_pinned_at } = row;
+  // Tolerate a pre-feature API during rollout, but reject partial or unsafe coordinate data.
+  if (latitude == null && longitude == null)
+    return location_source == null && location_pinned_at == null;
+  return (
+    typeof latitude === 'number' &&
+    latitude >= 8 &&
+    latitude <= 24 &&
+    typeof longitude === 'number' &&
+    longitude >= 102 &&
+    longitude <= 118 &&
+    location_source === 'OWNER_PIN' &&
+    isDateTime(location_pinned_at)
+  );
+}
+
 /** A row is a warehouse only when every field the screen reads has its contract type. */
 function isWarehouse(row: unknown): row is Warehouse {
   if (!isObject(row)) return false;
@@ -162,7 +179,7 @@ function isWarehouse(row: unknown): row is Warehouse {
   if (row.status !== 'active' && row.status !== 'inactive') return false;
   if (!['A6', 'A5', 'A4', 'K80'].includes(row.printer_paper_size as string)) return false;
   if (row.printer_dpi !== 203 && row.printer_dpi !== 300) return false;
-  if (!isObject(row.address_json)) return false;
+  if (!isObject(row.address_json) || !hasValidPin(row)) return false;
   if (!isDateTime(row.created_at) || !isDateTime(row.updated_at)) return false;
   return (
     TEXT.every((key) => isText(row[key])) &&

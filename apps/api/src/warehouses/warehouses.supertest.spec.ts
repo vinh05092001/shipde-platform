@@ -16,6 +16,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { RoleEnum, SessionStatusEnum } from '@prisma/client';
 import { signAccessToken, resolveAccessTokenSecret } from '../auth/token.util';
 import { RbacService, SYSTEM_ROLE_IDS } from '../rbac/rbac.service';
+import { verifyWarehousePin } from './warehouse-location.supertest-fixture';
 
 async function runWarehousesSupertestSuite() {
   console.log('================================================================');
@@ -448,6 +449,16 @@ async function runWarehousesSupertestSuite() {
     assert.strictEqual((auditUpdated.old_value as any).address_json.contact_phone, '090****567');
     assert.strictEqual((auditUpdated.new_value as any).address_json.contact_phone, '091****456');
     console.log('  PASS: AC-WH-01-12 verified update and audit log with nested masking.');
+
+    await verifyWarehousePin(
+      app,
+      prisma,
+      warehouseId1,
+      ownerA.token,
+      warehouseUserA.token,
+      ownerB.token
+    );
+    console.log('  PASS: AC-QTE-MAP-F-01..03 verified pin, validation, permissions and audit.');
 
     // ========================================================================
     // AC-WH-01-13: Set warehouse as default

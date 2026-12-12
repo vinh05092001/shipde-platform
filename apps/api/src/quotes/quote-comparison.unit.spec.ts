@@ -5,6 +5,7 @@ import type { CarrierQuoteClient, CarrierQuoteOption, QuotedOption } from './car
 import { compareQuotes, expiryMs } from './quote-comparison';
 import { fanOutQuotes, type AccountQuoteResult } from './quote-fanout';
 import type { QuoteAddress } from './quote-address';
+import { quoteReliability } from './quote-reliability';
 import { liveQuoteInput } from './quote-input';
 
 /** FEAT-ADR-02 D10: these specs exercise the fan-out with every carrier's address resolved. */
@@ -12,6 +13,27 @@ const ids = { mapping_version: 'synthetic', province: 'P', district: 'D', ward: 
 const everyCarrierMapped = {
   get: () => ({ ids: { origin: ids, destination: ids } }),
 } as unknown as ReadonlyMap<string, QuoteAddress>;
+
+test('reliability uses delivered / settled at the exact sample boundaries', () => {
+  for (const [settled, level] of [
+    [0, 'HIDDEN'],
+    [29, 'HIDDEN'],
+    [30, 'INDICATIVE'],
+    [99, 'INDICATIVE'],
+    [100, 'RANKABLE'],
+  ] as const) {
+    const delivered = Math.floor(settled / 2);
+    assert.deepEqual(quoteReliability({ delivered, settled }), {
+      metric: 'DELIVERY_SUCCESS_RATE',
+      scope: 'SHOP_CARRIER',
+      window_days: 30,
+      delivered,
+      settled,
+      level,
+      rate: settled < 30 ? null : delivered / settled,
+    });
+  }
+});
 
 const NOW = Date.parse('2026-12-04T03:00:00Z');
 const sla = (min_days: number, max_days: number) => ({ min_days, max_days });
