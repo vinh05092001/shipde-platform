@@ -43,54 +43,51 @@ function unescapeJsonString(value: string): string {
   );
 }
 
-function containsPrivateValue(value: string, privateValue: string): boolean {
-  const decoded = unescapeJsonString(value);
-  if (value.includes(privateValue) || decoded.includes(privateValue)) return true;
-  // Decode one form value so separators and malformed escapes cannot hide a credential.
-  const form = new URLSearchParams('v=' + decoded.replaceAll('&', '%26')).get('v');
-  return (
-    form !== null &&
-    (form.includes(privateValue) || unescapeJsonString(form).includes(privateValue))
+const MAX_DECODING_PASSES = 4;
+
+function containsPrivateValue(value: string, credentials: readonly unknown[]): boolean {
+  // A plus can be literal in a response or represent a space in a form value.
+  const form = value.replaceAll('+', ' ');
+  return credentials.some(
+    (secret) =>
+      typeof secret === 'string' && secret && (value.includes(secret) || form.includes(secret))
   );
+}
+
+function unsafeFeeText(value: string, credentials: readonly unknown[]): boolean {
+  for (let pass = 0; pass < MAX_DECODING_PASSES; pass++) {
+    const unescaped = unescapeJsonString(value);
+    if (containsPrivateValue(value, credentials) || containsPrivateValue(unescaped, credentials))
+      return true;
+    // Decode as one value so separators and malformed escapes cannot hide a credential.
+    const decoded = new URLSearchParams(
+      'v=' + unescaped.replaceAll('&', '%26').replaceAll('+', '%2B')
+    ).get('v')!;
+    if (decoded === value) return false;
+    value = decoded;
+  }
+  return true;
 }
 
 export function feeRefusalMessage(value: unknown, privateValues: readonly unknown[]) {
   const message = quoteRefusalMessage(value, privateValues);
-  if (
-    message &&
-    !privateValues.some(
-      (secret) => typeof secret === 'string' && secret && containsPrivateValue(message, secret)
-    )
-  )
-    return message;
-  return undefined;
+  return message && !unsafeFeeText(message, privateValues) ? message : undefined;
 }
 
-// Refuse storage if any decoded string or key exposes a credential.
+// The fee API is GET. Preserve the exact wire query and response only after validation.
 export function feeExchange(
-  request_body: string,
+  query: string,
   response_body: string,
   envelope: Record<string, unknown>,
   received_at_ms: number,
-  privateValues: readonly (string | undefined)[]
+  credentials: readonly string[]
 ) {
-  const credentials = privateValues.filter((value): value is string => !!value);
-  const pending: unknown[] = [envelope];
-  if (
-    credentials.some(
-      (value) =>
-        response_body.includes(value) ||
-        request_body.includes(new URLSearchParams({ v: value }).toString().slice(2))
-    )
-  )
-    return undefined;
+  const request_body = JSON.stringify({ query });
+  const pending: unknown[] = [request_body, response_body, envelope];
+  for (const [key, value] of new URLSearchParams(query)) pending.push(key, value);
   while (pending.length) {
     const value = pending.pop();
-    if (
-      typeof value === 'string' &&
-      credentials.some((secret) => containsPrivateValue(value, secret))
-    )
-      return undefined;
+    if (typeof value === 'string' && unsafeFeeText(value, credentials)) return undefined;
     if (value && typeof value === 'object') {
       for (const [key, child] of Object.entries(value)) pending.push(key, child);
     }

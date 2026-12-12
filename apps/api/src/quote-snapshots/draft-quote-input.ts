@@ -13,7 +13,8 @@ export async function draftQuoteInput(
   tx: Prisma.TransactionClient,
   merchant_id: string,
   order_id: string,
-  ref: DraftRef
+  ref: DraftRef,
+  carrierCode?: string
 ) {
   const row = await tx.shipmentDraftVersion.findFirst({
     where: { merchant_id, ...ref, draft: { order_id, version: ref.version } },
@@ -67,7 +68,7 @@ export async function draftQuoteInput(
       'QUOTE_UNAVAILABLE',
       'Chưa xác minh địa chỉ kho gửi hoặc địa chỉ nhận. Hãy kiểm tra lại địa chỉ.'
     );
-  const request = liveQuoteInput({
+  const input = {
     origin: {
       province_code: warehouse.province_code,
       district_code: warehouse.district_code,
@@ -88,7 +89,8 @@ export async function draftQuoteInput(
       declared_value_vnd: Number(row.declared_value_vnd),
     },
     cod_amount_vnd: Number(row.cod_vnd),
-  });
+  };
+  const request = liveQuoteInput(input);
   const pickupSource = {
     address_reference: warehouse.address_reference,
     address_line: warehouse.address_line,
@@ -96,9 +98,16 @@ export async function draftQuoteInput(
   const inputs = [ref.draft_id, ref.version, warehouse_id, request];
   return {
     status: row.draft.status,
-    request,
+    request:
+      carrierCode === 'GHTK'
+        ? liveQuoteInput({
+            ...input,
+            origin: { ...input.origin, street_line: warehouse.address_line },
+            destination: { ...input.destination, street_line: order.recipient_address },
+          })
+        : request,
     pickupSource,
-    // Bind the warehouse inputs. The carrier route and its resolved names are frozen at capture.
+    // Preserve draft identity across upgrades. GHTK verifies the street lines in fee evidence.
     hash: sha256Hex(JSON.stringify([...inputs, pickupSource])),
     legacyHash: sha256Hex(JSON.stringify(inputs)),
   };

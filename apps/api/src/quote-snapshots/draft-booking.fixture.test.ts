@@ -323,7 +323,7 @@ export async function assertDraftBooking(
   assert.equal(sent.from_district_name, 'Huyện Fixture');
 }
 
-export async function assertGhtkDraftBooking(
+export async function prepareGhtkDraftBooking(
   app: INestApplication,
   db: PrismaService,
   s: { id: string; order: string; account: string; owner: string },
@@ -360,10 +360,12 @@ export async function assertGhtkDraftBooking(
   const evidence = await db.quoteSnapshot.findFirstOrThrow({
     where: { ...where, id: snapshot.id },
   });
-  const booked = await post('shipment-drafts/' + draft.id + '/create', {
-    ...fields,
-    quote_snapshot_id: snapshot.id,
-  }).expect(200);
-  assert.equal(booked.body.data.status, 'CREATED');
-  return evidence.response_body;
+  return {
+    evidence,
+    book: () =>
+      post('shipment-drafts/' + draft.id + '/create', {
+        ...fields,
+        quote_snapshot_id: snapshot.id,
+      }),
+  };
 }

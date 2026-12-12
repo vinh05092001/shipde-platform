@@ -23,7 +23,8 @@ const raw =
 
 function setup(
   send: (url: string, init: RequestInit, token: string) => Promise<Response>,
-  timeout?: number
+  timeout?: number,
+  padding = ''
 ) {
   const token = randomBytes(24).toString('hex');
   const source = randomBytes(18).toString('hex');
@@ -39,7 +40,7 @@ function setup(
       });
       assert.equal(mutation, false);
       assert.equal(capability, 'QUOTE');
-      return { token, shopId: '' };
+      return { token: padding + token + padding, shopId: '' };
     },
     (url, init) => send(url, init, token),
     timeout
@@ -144,6 +145,34 @@ test('credential values are rejected in nested strings and keys, including quote
     );
   }
 });
+
+for (const [encoding, encode] of [
+  ['plain', (token: string) => token],
+  ['nested percent', (token: string) => '%25' + token.charCodeAt(0).toString(16) + token.slice(1)],
+  ['JSON escape', (token: string) => '\\u00' + token.charCodeAt(0).toString(16) + token.slice(1)],
+  ['decoding limit', () => '\\u005cu005cu005cu005cu005cu004a'],
+] as const) {
+  test(`capture drops evidence for ${encoding} with a padded credential`, async () => {
+    let responded = false;
+    const client = setup(
+      async (_url, init, token) => {
+        const transmitted = new Headers(init.headers).get('Token');
+        assert.ok(transmitted === token);
+        responded = true;
+        return Response.json({ ...JSON.parse(raw), nested: [{ echo: encode(transmitted) }] });
+      },
+      undefined,
+      ' \t'
+    );
+    const selection = harness((signal) => client.capture(account, request, 'GHTK_ROAD', signal));
+    const error = await failure(
+      selection.select('unsafe-evidence', body({ service_code: 'GHTK_ROAD', total_fee_vnd: 24200 }))
+    );
+    assert.equal(responded, true);
+    assert.deepEqual([error.status, error.code], [503, 'CARRIER_UNAVAILABLE']);
+    assert.equal(selection.rows.length, 0);
+  });
+}
 
 test('both carrier fee components must be exact integer VND before JSON rounding', async () => {
   const capture = (literal: string, field: 'fee' | 'insurance_fee') =>

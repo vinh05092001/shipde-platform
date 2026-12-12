@@ -24,8 +24,8 @@ import type { PrismaService } from '../prisma/prisma.service';
 import { quoteAddresses } from '../quotes/quote-address';
 import {
   assertDraftBooking,
-  assertGhtkDraftBooking,
   bookingCarrier,
+  prepareGhtkDraftBooking,
 } from './draft-booking.fixture.test';
 import { GhnQuoteCapture } from './ghn-capture';
 import { GhtkQuoteCapture } from './ghtk-capture';
@@ -37,6 +37,7 @@ const ghtkFeeBody =
   '{ "success":true, "id":9007199254740993, "fee":{"delivery":true,"fee":23000,"insurance_fee":1200} }';
 const ghtkFeeTransports: Array<string | null> = [];
 const ghtkOrders: Record<string, unknown>[] = [];
+let remapGhtkDestination = false;
 const ghtk = new GhtkClient(
   undefined,
   randomUUID(),
@@ -62,7 +63,11 @@ const bookingGateway: CarrierCreateGateway = {
 };
 const mapped: CarrierAddressReader = async (tx, query) => {
   const r = await everyCodeMapped(tx, query);
-  if (query.carrierCode === 'GHTK') return r;
+  if (query.carrierCode === 'GHTK') {
+    if (remapGhtkDestination && query.province === '01' && r.ward)
+      return { ...r, ward: { ...r.ward, carrier_identifier: 'Remapped ward' } };
+    return r;
+  }
   if (query.province === '79')
     return {
       ...r,
@@ -291,7 +296,7 @@ for (const [service, transport] of [
   test(`${service} booking sends the same transport as confirmation`, async () => {
     const beforeQuote = ghtkFeeTransports.length;
     const beforeCreate = ghtkOrders.length;
-    const evidence = await assertGhtkDraftBooking(
+    const { book, evidence } = await prepareGhtkDraftBooking(
       app,
       db,
       await shop('GHTK'),
@@ -299,71 +304,104 @@ for (const [service, transport] of [
       service,
       24200
     );
+    assert.equal((await book().expect(200)).body.data.status, 'CREATED');
     assert.deepEqual(ghtkFeeTransports.slice(beforeQuote), [transport]);
     assert.equal(ghtkOrders.length, beforeCreate + 1);
     const order = ghtkOrders[beforeCreate];
     if (transport === null) assert.equal(Object.hasOwn(order, 'transport'), false);
     else assert.equal(order.transport, transport);
-    assert.equal(evidence, ghtkFeeBody);
+    assert.equal(evidence.response_body, ghtkFeeBody);
+    const fee = new URLSearchParams(JSON.parse(evidence.request_body).query);
+    assert.equal(fee.get('pick_address'), order.pick_address);
+    assert.equal(fee.get('address'), order.address);
   });
 }
 
+test('GHTK refuses a destination ward remapped after confirmation without sending create', async () => {
+  const beforeCreate = ghtkOrders.length;
+  const { book } = await prepareGhtkDraftBooking(
+    app,
+    db,
+    await shop('GHTK'),
+    releases,
+    'GHTK_ROAD',
+    24200
+  );
+  remapGhtkDestination = true;
+  try {
+    const result = (await book().expect(200)).body.data;
+    assert.equal(result.status, 'CREATE_FAILED');
+    assert.equal(result.failure_code, 'QUOTE_ROUTE_UNSUPPORTED');
+    assert.equal(result.next_action, 'CREATE_NEW_DRAFT');
+    assert.equal(ghtkOrders.length, beforeCreate);
+  } finally {
+    remapGhtkDestination = false;
+  }
+});
+
 for (const status of [200, 401, 403]) {
-  test(`GHTK refusal HTTP ${status} uses credential-free error and field messages`, async () => {
-    const s = await shop('GHTK');
-    const token = randomUUID().replace(/[\d-]/g, 'a');
-    const source = randomUUID().replace(/[\d-]/g, 'b');
-    const percent = '%' + token.charCodeAt(0).toString(16) + token.slice(1);
-    const escaped = '\\u00' + source.charCodeAt(0).toString(16) + source.slice(1);
-    const message = 'Carrier refused ' + percent;
-    const reason = 'Route refused ' + escaped;
-    const codes = {
-      province: 'Fixture',
-      district: 'Fixture',
-      ward: 'Fixture',
-      mapping_version: 'test',
-    };
-    captureOverrides.set(
-      s.account,
-      new GhtkQuoteCapture(
-        new GhtkClient(
-          undefined,
-          source,
-          async () => ({ token, shopId: '' }),
-          async () =>
-            Response.json(
-              status === 200
-                ? { success: true, message, fee: { delivery: false, reason } }
-                : { success: false, message: status === 401 ? message : reason },
-              { status }
-            )
-        ),
-        async () => ({ ids: { origin: codes, destination: codes } })
-      )
-    );
-    const res = await choose(s.owner, s.order, {
-      ...selection(s.account),
-      service_code: 'GHTK_ROAD',
-    }).expect(422);
-    const { error } = res.body;
-    assert.equal(error.code, 'QUOTE_UNAVAILABLE');
-    assert.equal(error.fields.length, 1);
-    assert.equal(
-      error.fields[0].code,
-      status === 200 ? 'ROUTE_NOT_SERVED' : 'CARRIER_AUTH_REQUIRED'
-    );
-    for (const text of [
-      error.message,
-      ...error.fields.map((field: { message: string }) => field.message),
-    ]) {
-      assert.equal(typeof text, 'string');
-      assert.equal(
-        [token, source, percent, escaped].some((secret) => text.includes(secret)),
-        false
+  for (const [encoding, encode] of [
+    ['plain', (value: string) => value],
+    [
+      'nested percent',
+      (value: string) => '%25' + value.charCodeAt(0).toString(16) + value.slice(1),
+    ],
+    ['JSON escape', (value: string) => '\\u00' + value.charCodeAt(0).toString(16) + value.slice(1)],
+    ['decoding limit', () => '\\u005cu005cu005cu005cu005cu004a'],
+  ] as const) {
+    test(`GHTK refusal HTTP ${status} suppresses ${encoding} in error and field messages`, async () => {
+      const s = await shop('GHTK');
+      const token = randomUUID().replace(/[\d-]/g, 'a');
+      const source = randomUUID().replace(/[\d-]/g, 'b');
+      const message = 'Carrier refused ' + encode(token);
+      const reason = 'Route refused ' + encode(source);
+      const codes = {
+        province: 'Fixture',
+        district: 'Fixture',
+        ward: 'Fixture',
+        mapping_version: 'test',
+      };
+      captureOverrides.set(
+        s.account,
+        new GhtkQuoteCapture(
+          new GhtkClient(
+            undefined,
+            ` ${source} `,
+            async () => ({ token: ` \t${token}\t `, shopId: '' }),
+            async (_url, init) => {
+              const headers = new Headers(init.headers);
+              assert.ok(
+                headers.get('Token') === token && headers.get('X-Client-Source') === source
+              );
+              return Response.json(
+                status === 200
+                  ? { success: true, message, fee: { delivery: false, reason } }
+                  : { success: false, message: status === 401 ? message : reason },
+                { status }
+              );
+            }
+          ),
+          async () => ({ ids: { origin: codes, destination: codes } })
+        )
       );
-    }
-    assert.equal(await db.quoteSnapshot.count({ where: { merchant_id: s.id } }), 0);
-  });
+      const res = await choose(s.owner, s.order, {
+        ...selection(s.account),
+        service_code: 'GHTK_ROAD',
+      }).expect(422);
+      const { error } = res.body;
+      assert.equal(error.code, 'QUOTE_UNAVAILABLE');
+      assert.equal(error.fields.length, 1);
+      assert.equal(
+        error.fields[0].code,
+        status === 200 ? 'ROUTE_NOT_SERVED' : 'CARRIER_AUTH_REQUIRED'
+      );
+      const generic =
+        status === 200 ? 'Hãng không báo giá dịch vụ này' : 'Hãy kiểm tra kết nối tài khoản hãng.';
+      assert.ok(error.message === generic);
+      assert.ok(error.fields[0].message === generic);
+      assert.equal(await db.quoteSnapshot.count({ where: { merchant_id: s.id } }), 0);
+    });
+  }
 }
 
 for (const source of ['GHN', 'GHTK'] as const) {
