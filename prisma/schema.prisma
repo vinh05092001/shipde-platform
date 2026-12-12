@@ -1133,7 +1133,35 @@ model CodFinding {
 // 2. Carrier Accounts & Versioned Rate Cards
 // ----------------------------------------------------------------------------
 
+model GhnSmsCooldown {
+  digest String @id
+  sent_at DateTime @db.Timestamptz
+  @@map("ghn_sms_cooldowns")
+}
+
+model GhnPendingLink {
+  id String @id @db.Uuid
+  merchant_id String @db.Uuid
+  user_id String @db.Uuid
+  warehouse_id String? @db.Uuid
+  environment String
+  shop_id String
+  partner_shop_id String
+  alias String
+  masked_phone String
+  phone_digest String
+  state String @default("SENDING")
+  attempts Int @default(0)
+  sent_at DateTime @default(now()) @db.Timestamptz
+  expires_at DateTime? @db.Timestamptz
+  account_id String? @db.Uuid
+
+  @@index([merchant_id, phone_digest, sent_at])
+  @@map("ghn_pending_links")
+}
+
 model CarrierAccount {
+  credential_mode String @default("SHOP_TOKEN") @db.VarChar(32)
   id                String            @id @default(uuid()) @db.Uuid
   merchant_id       String            @db.Uuid
   carrier_code      CarrierCodeEnum

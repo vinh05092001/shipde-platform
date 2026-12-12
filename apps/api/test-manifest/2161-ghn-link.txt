@@ -1,0 +1,2 @@
+# GHN affiliate owner OTP linking
+bun test ./src/ghn/ghn-affiliate.unit.spec.ts && bun test ./src/ghn/ghn-partner.unit.spec.ts && bun test ./src/carrier-accounts/ghn-link.supertest.spec.ts

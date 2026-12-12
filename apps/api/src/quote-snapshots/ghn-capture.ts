@@ -67,9 +67,9 @@ export class GhnQuoteCapture implements QuoteCaptureClient {
         return {
           kind: 'ACCOUNT_ACTION_REQUIRED',
           reason_code: fee.failure_code,
-          message: fee.message,
+          message: fee.refusal_message,
         };
-      return { ...unsupported(fee.failure_code), message: fee.message };
+      return { ...unsupported(fee.failure_code), message: fee.refusal_message };
     }
     if (fee.kind === 'NOT_SENT' && fee.failure_code === 'CARRIER_UNSUPPORTED')
       return unsupported(fee.failure_code);

@@ -1,4 +1,5 @@
 import { GHN_PRODUCTION, ghnOrigin } from '@shipde/config';
+import { authRefusalDetails, refusalDetails } from '../quotes/quote-refusal';
 import { GhnProbe } from '../carrier-accounts/carrier-probe';
 import { boundedText } from '../tracking-poll/ghn-tracking-answer';
 import type { AccountTarget, OpenCredentials, GhnCredentials } from './ghn-credentials';
@@ -30,11 +31,9 @@ const auth = { kind: 'REJECTED', failure_code: 'CARRIER_AUTH_REQUIRED' } as cons
  */
 const DEFINITIVE: ReadonlySet<string> = new Set(['VALIDATION_ERROR']);
 type Answer =
-  | typeof unknown
+  | ((typeof unknown | typeof rejected | typeof auth) & { refusal_message?: string })
   | typeof unsupported
   | typeof unavailable
-  | (typeof rejected & { message?: string })
-  | (typeof auth & { message?: string })
   | { kind: 'ABSENT' }
   | {
       kind: 'OK';
@@ -103,7 +102,7 @@ export class GhnClient extends GhnProbe {
         if (service.kind !== 'OK') return service;
         body = { ...body, service_type_id: undefined, service_id: service.data };
       }
-      return await this.request(account, path, body, signal);
+      return await this.request(account, path, body, signal, capabilityFor(path) === 'QUOTE');
     } catch {
       return unknown;
     } finally {
@@ -187,24 +186,20 @@ export class GhnClient extends GhnProbe {
     account: GhnCredentials,
     path: string,
     body: Record<string, unknown> | undefined,
-    signal: AbortSignal
+    signal: AbortSignal,
+    quoteRead = false
   ): Promise<Answer> {
     // Same serialization as transport(): the recorded request body is exactly what GHN received.
     const requestBody = body && JSON.stringify(body);
     const res = await this.transport(account, path, body, signal);
-    const fee = path === GHN_QUOTE_PATH.fee;
-    const authStatus = res.status === 401 || res.status === 403;
-    if (fee && authStatus) {
-      const text = await boundedText(res);
-      try {
-        const message = text && record(JSON.parse(text)).message;
-        if (typeof message === 'string' && message.trim() && !message.includes(account.token))
-          return { ...auth, message };
-      } catch {
-        /* A non-JSON 401/403 is still an authentication refusal. */
-      }
-      return auth;
-    }
+    const privateValues = [
+      account.token,
+      account.shopId,
+      body?.from_address_v2,
+      body?.to_address_v2,
+    ];
+    if (quoteRead && (res.status === 401 || res.status === 403))
+      return { ...auth, ...(await authRefusalDetails(res, 'message', privateValues)) };
     if (![200, 400, 404, 422].includes(res.status)) {
       await res.body?.cancel();
       return res.status === 401 || res.status === 403 ? auth : unknown;
@@ -229,29 +224,25 @@ export class GhnClient extends GhnProbe {
           }),
       };
     }
-    const reason =
-      fee &&
-      typeof envelope.message === 'string' &&
-      envelope.message.trim() &&
-      !envelope.message.includes(account.token)
-        ? { message: envelope.message }
-        : {};
-    if (envelope.code === 401 || envelope.code === 403) return { ...auth, ...reason };
+    const fee = path === GHN_QUOTE_PATH.fee;
+    const details = quoteRead ? refusalDetails(envelope.message, privateValues) : {};
+    if (envelope.code === 401 || envelope.code === 403) return { ...auth, ...details };
     if (typeof envelope.code === 'number' && [400, 404, 422].includes(envelope.code)) {
       if (
         envelope.code_message === 'CLIENT_NOT_OWNER_OF_SHOP' ||
         ((fee || path === GHN_QUOTE_PATH.services) &&
           envelope.code_message === 'CLIENT_NOT_BELONG_OF_SHOP')
       ) {
-        return { ...auth, ...reason };
+        return { ...auth, ...details };
       }
       if (fee && (envelope.code === 422 || envelope.code_message === 'WARD_IS_INVALID'))
-        return { ...rejected, ...reason };
+        return { ...rejected, ...details };
       if (envelope.code_message === 'ORDER_NOT_FOUND') return { kind: 'ABSENT' };
       // D7: only a listed business rejection is final. GHN can report a timeout in `message` under
       // a 400 envelope, so any other code may still have applied and goes to reconciliation.
       if (typeof envelope.code_message === 'string' && DEFINITIVE.has(envelope.code_message))
-        return { ...rejected, ...reason };
+        return { ...rejected, ...details };
+      return { ...unknown, ...details };
     }
     return unknown;
   }

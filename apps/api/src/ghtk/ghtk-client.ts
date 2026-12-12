@@ -10,6 +10,7 @@ import {
   type CarrierLookupRequest,
 } from '../shipment-create/carrier-create-gateway';
 import { boundedBytes, boundedText } from '../tracking-poll/ghn-tracking-answer';
+import { authRefusalDetails, quoteRefusalMessage } from '../quotes/quote-refusal';
 import { ghtkOrder } from './ghtk-order';
 
 const unavailable = { kind: 'NOT_SENT', failure_code: 'CARRIER_UNAVAILABLE' } as const;
@@ -115,6 +116,11 @@ export class GhtkClient implements CarrierProbe {
         options.body
       );
       if (res.status === 401 || res.status === 403) {
+        if (options.capability === 'QUOTE')
+          return {
+            ...auth,
+            ...(await authRefusalDetails(res, 'message', [account.token, this.source])),
+          };
         await res.body?.cancel();
         // Review 2f46: once a create or cancel is sent, a bare 401/403 proves nothing about its
         // effect (J&T maps it the same way), so it reconciles instead of releasing the booking.
@@ -136,6 +142,12 @@ export class GhtkClient implements CarrierProbe {
       if (!text) return unknown;
       const envelope = record(JSON.parse(text));
       if (JSON.stringify(envelope).includes(account.token)) return unknown;
+      if (options.capability === 'QUOTE') {
+        const privateValues = [account.token, this.source];
+        const fee = record(envelope.fee);
+        envelope.message = quoteRefusalMessage(envelope.message, privateValues);
+        fee.reason = quoteRefusalMessage(fee.reason, privateValues);
+      }
       return { kind: 'JSON', status: res.status, envelope } as JsonReply;
     } catch {
       return unknown;

@@ -53,12 +53,15 @@ export function routeQuery(route: RouteDraft) {
   ).toString();
 }
 export type Filter = Handoff | 'ALL';
+/** Carriers rarely state pickup/drop-off in a quote, so a filter hides only an explicit refusal.
+ * Unverified rows stay visible (labelled "Chưa xác minh") and rank after confirmed ones. */
+export function handoffRank(row: ComparedQuoteOption, filter: Filter) {
+  if (filter === 'ALL') return 0;
+  const status = row.handoff?.[filter === 'PICKUP' ? 'pickup' : 'dropoff'].status;
+  return status === 'CONFIRMED' ? 0 : status === 'NOT_SUPPORTED' ? 2 : 1;
+}
 export function filterRows<T extends ComparedQuoteOption>(rows: T[], filter: Filter) {
-  return rows.filter(
-    (row) =>
-      filter === 'ALL' ||
-      row.handoff?.[filter === 'PICKUP' ? 'pickup' : 'dropoff'].status === 'CONFIRMED'
-  );
+  return rows.filter((row) => handoffRank(row, filter) < 2);
 }
 export function mergeRetry(
   previous: QuoteComparisonData,

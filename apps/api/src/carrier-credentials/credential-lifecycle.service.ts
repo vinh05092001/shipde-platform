@@ -108,6 +108,7 @@ export class CredentialLifecycleService {
       });
       await this.setAccount(tx, caller.merchant_id, account.id, {
         encrypted_credentials: version_id,
+        credential_mode: 'SHOP_TOKEN',
         status: 'TESTING',
       });
       // `version`, not `credential_version`: the audit redactor masks keys containing "credential".

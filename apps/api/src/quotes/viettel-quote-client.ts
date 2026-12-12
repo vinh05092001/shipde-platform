@@ -1,3 +1,4 @@
+import { refusalDetails } from './quote-refusal';
 import { record } from '../ghn/ghn-client';
 import { type ViettelPostClient, viettelId } from '../viettel-post/viettel-client';
 import {
@@ -15,6 +16,12 @@ const authRequired = {
   kind: 'ACCOUNT_ACTION_REQUIRED',
   reason_code: 'CARRIER_AUTH_REQUIRED',
 } as const;
+const providerRefusal = (message: unknown) =>
+  ({
+    kind: 'UNKNOWN_ERROR',
+    reason_code: 'PROVIDER_ERROR',
+    ...refusalDetails(message),
+  }) as const;
 const BATCH_SIZE = 4;
 
 function routeEnd(prefix: 'SENDER' | 'RECEIVER', address: QuoteAddressIds['origin']) {
@@ -78,7 +85,8 @@ export class ViettelQuoteClient implements CarrierQuoteClient {
         MONEY_COLLECTION: request.cod_amount_vnd,
       };
       const list = await send('order/getPriceAll', { ...parcel, TYPE: 1 });
-      if (list.kind === 'AUTH') return authRequired;
+      if (list.kind === 'REFUSED') return providerRefusal(list.message);
+      if (list.kind === 'AUTH') return { ...authRequired, ...refusalDetails(list.refusal_message) };
       if (list.kind === 'INVALID') throw new InvalidCarrierQuoteResponseError();
       if (list.kind !== 'OK') throw new Error('PROVIDER_ERROR');
       if (!Array.isArray(list.data) || list.data.length > MAX_QUOTE_OPTIONS)
@@ -108,7 +116,9 @@ export class ViettelQuoteClient implements CarrierQuoteClient {
               ORDER_SERVICE: service.code,
               ORDER_SERVICE_ADD: '',
             });
-            if (price.kind === 'AUTH') return null;
+            if (price.kind === 'REFUSED') return providerRefusal(price.message);
+            if (price.kind === 'AUTH')
+              return { ...authRequired, ...refusalDetails(price.refusal_message) };
             if (price.kind === 'INVALID') throw new InvalidCarrierQuoteResponseError();
             if (price.kind !== 'OK') throw new Error('PROVIDER_ERROR');
             const total: unknown = record(price.data).MONEY_TOTAL;
@@ -125,7 +135,7 @@ export class ViettelQuoteClient implements CarrierQuoteClient {
           })
         );
         for (const option of results) {
-          if (!option) return authRequired;
+          if ('kind' in option) return option;
           options.push(option);
         }
       }

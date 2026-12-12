@@ -1,4 +1,6 @@
 import { performance } from 'node:perf_hooks';
+import { openCarrierToken } from '../ghn/ghn-partner';
+import type { GhnPartnerSettings } from '@shipde/config';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { APP_CONFIG } from '../config.token';
@@ -63,7 +65,9 @@ export class ConnectionTestService {
     @Inject(CARRIER_PROBE) private readonly probe: CarrierProbes,
     @Inject(CapabilityRegistry) private readonly capabilities: CapabilityRegistry,
     @Inject(APP_CONFIG)
-    private readonly config: Pick<AppConfig, 'CARRIER_MODE'> = { CARRIER_MODE: 'disabled' }
+    private readonly config: Pick<AppConfig, 'CARRIER_MODE'> & GhnPartnerSettings = {
+      CARRIER_MODE: 'disabled',
+    }
   ) {}
 
   async test(actor: ActorContext, id: string, key: unknown, correlationId: string) {
@@ -239,7 +243,15 @@ export class ConnectionTestService {
     };
     const probed = await probeOnce(
       p.probe,
-      () => this.vault.open(address, p.version.ciphertext),
+      () =>
+        openCarrierToken(
+          this.vault,
+          address,
+          p.version.ciphertext,
+          p.account.carrier_code,
+          p.account.environment ?? '',
+          this.config
+        ),
       {
         environment: p.account.environment as string,
         carrierCode: p.account.carrier_code,

@@ -4233,6 +4233,119 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /carrier-accounts/ghn-link/availability:
+    get:
+      tags: [Carriers]
+      operationId: getGhnLinkAvailability
+      summary: Available GHN partner environments
+      responses:
+        '200':
+          description: Available GHN partner environments
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  meta: { $ref: '#/components/schemas/Meta' }
+                  data:
+                    type: object
+                    required: [environments]
+                    properties:
+                      environments: { type: array, items: { type: string, enum: [sandbox, production] } }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /carrier-accounts/ghn-link/otp:
+    post:
+      tags: [Carriers]
+      operationId: sendGhnLinkOtp
+      summary: Request an owner OTP for an existing GHN shop
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [phone, shop_id, environment, alias]
+              properties:
+                phone: { type: string, pattern: '^0[0-9]{9,10}$' }
+                shop_id: { type: integer, minimum: 1, maximum: 9007199254740991 }
+                environment: { type: string, enum: [sandbox, production] }
+                alias: { type: string, minLength: 1, maxLength: 128 }
+                warehouse_id: { type: [string, 'null'], format: uuid }
+      responses:
+        '200':
+          description: Request an owner OTP for an existing GHN shop
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  meta: { $ref: '#/components/schemas/Meta' }
+                  data:
+                    type: object
+                    required: [link_id, masked_phone, ttl, expires_at, resend_at]
+                    properties:
+                      link_id: { type: string }
+                      masked_phone: { type: string }
+                      ttl: { type: integer, minimum: 1 }
+                      expires_at: { type: string, format: date-time }
+                      resend_at: { type: string, format: date-time }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /carrier-accounts/ghn-link/verify:
+    post:
+      tags: [Carriers]
+      operationId: verifyGhnLinkOtp
+      summary: Claim an owner OTP or reconcile an earlier submission
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [link_id, otp]
+              properties:
+                link_id: { type: string, maxLength: 256 }
+                otp: { type: string, pattern: '^[0-9]{4,8}$' }
+      responses:
+        '200':
+          description: Claim an owner OTP or reconcile an earlier submission
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  meta: { $ref: '#/components/schemas/Meta' }
+                  data:
+                    oneOf:
+                      - type: object
+                        required: [status, account_id]
+                        properties:
+                          status: { const: CONNECTED }
+                          account_id: { type: string, format: uuid }
+                      - type: object
+                        required: [status]
+                        properties: { status: { const: RECONCILE } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '410': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
   /carrier-accounts/options:
     get:
       tags: [Carriers]
@@ -19073,6 +19186,14 @@ components:
       properties:
         min_days: { type: integer, minimum: 0, maximum: 60 }
         max_days: { type: integer, minimum: 0, maximum: 60 }
+    QuoteHandoffVerdict:
+      type: object
+      additionalProperties: false
+      required: [status, reason, source]
+      properties:
+        status: { type: string, enum: [CONFIRMED, NOT_SUPPORTED, UNVERIFIED] }
+        reason: { type: [string, 'null'] }
+        source: { type: string }
     LiveQuoteResult:
       type: object
       additionalProperties: false
@@ -19093,6 +19214,10 @@ components:
             UNKNOWN_ERROR; for UNSUPPORTED, ORIGIN_ or DESTINATION_ followed by PROVINCE_NOT_MAPPED,
             DISTRICT_NOT_MAPPED or WARD_NOT_MAPPED when that level has no carrier identifier
             (FEAT-ADR-02 D10; the account was not asked), NO_MATCHING_SERVICE or the carrier reason.
+        refusal_message:
+          type: string
+          maxLength: 256
+          description: Verbatim carrier refusal when safe for display in the comparison.
         latency_ms: { type: integer, minimum: 0 }
         options:
           type: array
@@ -19192,9 +19317,30 @@ components:
                 allOf:
                   - $ref: '#/components/schemas/ComparedQuoteFields'
                   - type: object
-                    required: [reliability]
+                    required: [reliability, fetched_at, handoff, vat_included, fees]
                     properties:
                       reliability: { $ref: '#/components/schemas/QuoteReliability' }
+                      fetched_at: { type: string, format: date-time, description: Receipt of this account's quote. }
+                      handoff:
+                        type: object
+                        additionalProperties: false
+                        required: [delivery, pickup, dropoff]
+                        properties:
+                          delivery: { $ref: '#/components/schemas/QuoteHandoffVerdict' }
+                          pickup: { $ref: '#/components/schemas/QuoteHandoffVerdict' }
+                          dropoff: { $ref: '#/components/schemas/QuoteHandoffVerdict' }
+                      vat_included:
+                        type: [boolean, 'null']
+                        description: Explicit carrier inclusion flag. Null when unstated, including when VAT is a separate fee line.
+                      fees:
+                        type: array
+                        items:
+                          type: object
+                          additionalProperties: false
+                          required: [code, amount_vnd]
+                          properties:
+                            code: { type: string }
+                            amount_vnd: { type: integer, minimum: 0 }
             history:
               type: object
               additionalProperties: false

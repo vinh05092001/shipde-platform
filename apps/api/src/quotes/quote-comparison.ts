@@ -1,5 +1,5 @@
 import { quoteState } from '../quote-normalization/quote-normalizer';
-import type { SlaDays } from './carrier-quote-client';
+import type { QuotedOption, SlaDays } from './carrier-quote-client';
 import type { AccountQuoteResult } from './quote-fanout';
 
 /** FEAT-SEL-01 badges; one option may hold several. */
@@ -36,7 +36,11 @@ export interface QuoteComparison {
   history: typeof HISTORY_UNAVAILABLE;
 }
 
-type Candidate = ComparedOption & { order: number };
+type Candidate = ComparedOption & {
+  order: number;
+  account: AccountQuoteResult;
+  quote: QuotedOption;
+};
 type Timed = Candidate & { sla_days: SlaDays };
 
 const FRACTION = /(:\d{2})\.(\d+)/;
@@ -91,6 +95,15 @@ export function compareQuotes(
   nowMs: number,
   weights: BalancedWeights = BALANCED_WEIGHTS
 ): QuoteComparison {
+  return rankQuotes(results, nowMs, weights, (option) => option);
+}
+
+export function rankQuotes<T>(
+  results: AccountQuoteResult[],
+  nowMs: number,
+  weights: BalancedWeights,
+  project: (option: ComparedOption, account: AccountQuoteResult, quote: QuotedOption) => T
+) {
   const candidates: Candidate[] = [];
   for (const r of results) {
     if (r.availability !== 'AVAILABLE') continue;
@@ -112,6 +125,8 @@ export function compareQuotes(
         badges: [],
         historical_performance: null,
         order: candidates.length,
+        account: r,
+        quote: o,
       });
     }
   }
@@ -159,7 +174,9 @@ export function compareQuotes(
   fastest?.badges.push('FASTEST');
   balanced?.badges.push('BALANCED');
   return {
-    options: candidates.map(({ order: _order, ...option }) => option),
+    options: candidates.map(({ order: _order, account, quote, ...option }) =>
+      project(option, account, quote)
+    ),
     history: HISTORY_UNAVAILABLE,
   };
 }

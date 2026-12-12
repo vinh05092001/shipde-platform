@@ -1,0 +1,300 @@
+import 'reflect-metadata';
+import assert from 'node:assert/strict';
+import { createHash, randomUUID, randomBytes, randomInt } from 'node:crypto';
+import { before, after, test } from 'node:test';
+import type { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { validateConfig, type AppConfig } from '@shipde/config';
+import request from 'supertest';
+import type { PrismaService } from '../prisma/prisma.service';
+import { resolveAccessTokenSecret, signAccessToken } from '../auth/token.util';
+import { accountCredentials } from '../ghn/ghn-credentials';
+import { CarrierVault } from './carrier-vault';
+import { GHN_AFFILIATE_CLIENT } from './ghn-link.service';
+import type { CarrierProbe } from './carrier-probe';
+const tenants: string[] = [];
+const partner = { token: randomUUID(), shopId: '17' };
+const shopToken = randomUUID();
+const config = {} as AppConfig;
+const vault = new CarrierVault(randomBytes(32));
+let app: INestApplication, db: PrismaService;
+let priorShopVisible = true;
+let joins = 0,
+  visible = true;
+let answer: { kind: string; code?: string; reason?: string } = { kind: 'GRANTED' };
+const probe: CarrierProbe = {
+  canProbe: (e) => e === 'sandbox',
+  probe: async (input) => {
+    assert.ok(input.token === partner.token || input.token === shopToken);
+    return {
+      kind: 'AUTHENTICATED',
+      shops: visible && (input.token !== shopToken || priorShopVisible) ? [input.shopId!] : [],
+    };
+  },
+};
+before(async () => {
+  const ciUrl =
+    process.env.GITHUB_ACTIONS === 'true'
+      ? 'postgresql://postgres:postgres@localhost:5433/shipde_dev?schema=public'
+      : undefined;
+  const url = process.env.DATABASE_URL?.trim() || ciUrl;
+  const parsed = url ? URL.parse(url) : null;
+  const postgres = parsed?.protocol === 'postgresql:' || parsed?.protocol === 'postgres:';
+  if (!url || !postgres || !parsed?.hostname || parsed.pathname.length < 2)
+    throw new Error('[FAIL_CLOSED] DATABASE_URL must be injected for GHN link Supertests.');
+  process.env.DATABASE_URL = url;
+  const { AppModule } = await import('../app.module.js');
+  const { PrismaService } = await import('../prisma/prisma.service.js');
+  const { RbacService } = await import('../rbac/rbac.service.js');
+  const { CARRIER_PROBE } = await import('./carrier-probe.js');
+  const { ConnectQueueConsumer } = await import('./connect-consumer.js');
+  const { APP_CONFIG } = await import('../config.token.js');
+  Object.assign(config, validateConfig(), {
+    GHN_OTP_LINKING: true,
+    GHN_PARTNER_TOKEN_SANDBOX: partner.token,
+    GHN_PARTNER_SHOP_ID_SANDBOX: partner.shopId,
+  });
+  const module = await Test.createTestingModule({ imports: [AppModule] })
+    .overrideProvider(APP_CONFIG)
+    .useValue(config)
+    .overrideProvider(GHN_AFFILIATE_CLIENT)
+    .useValue(() => ({
+      sendOtp: async () => ({ kind: 'SENT', ttl: 120 }),
+      join: async () => {
+        joins++;
+        return answer;
+      },
+    }))
+    .overrideProvider(CarrierVault)
+    .useValue(vault)
+    .overrideProvider(CARRIER_PROBE)
+    .useValue(probe)
+    .compile();
+  app = module.createNestApplication();
+  app.useLogger(false);
+  await app.init();
+  await app.get(RbacService).ensurePlatformSeed();
+  db = app.get(PrismaService);
+  const consumer = app.get(ConnectQueueConsumer);
+  consumer.onModuleDestroy();
+});
+after(async () => {
+  try {
+    if (db) await db.merchant.deleteMany({ where: { id: { in: tenants } } });
+  } finally {
+    await app?.close();
+  }
+});
+
+async function shop() {
+  const id = randomUUID();
+  tenants.push(id);
+  await db.merchant.create({
+    data: { id, name: 'GHN OTP', code: id, legal_name: 'GHN OTP', tax_code: '0312345678' },
+  });
+  const user = await db.user.create({
+    data: {
+      merchant_id: id,
+      role: 'OWNER',
+      status: 'active',
+      full_name: 'GHN OTP',
+      email: randomUUID() + '@example.invalid',
+      password_hash: 'unused',
+      store_scopes: ['*'],
+      warehouse_scopes: ['*'],
+    },
+  });
+  const sid = randomUUID();
+  const { token } = signAccessToken(
+    { sub: user.id, sid, mid: id, role: 'OWNER', st: 'ACTIVE' },
+    resolveAccessTokenSecret(process.env.AUTH_TOKEN_SECRET),
+    3600
+  );
+  await db.deviceSession.create({
+    data: {
+      id: sid,
+      merchant_id: id,
+      user_id: user.id,
+      device_id: sid,
+      status: 'ACTIVE',
+      expires_at: new Date(Date.now() + 3600000),
+      session_token_hash: createHash('sha256').update(token).digest('hex'),
+    },
+  });
+  return { id, owner: token };
+}
+
+const post = (owner: string, route: string, body: object) =>
+  request(app.getHttpServer())
+    .post('/api/v1/carrier-accounts/ghn-link/' + route)
+    .set('Authorization', 'Bearer ' + owner)
+    .send(body);
+const intent = () => ({
+  phone: '000' + randomInt(1000000, 9999999),
+  shop_id: randomInt(10000, 99999),
+  environment: 'sandbox',
+  alias: randomUUID(),
+});
+const otp = '001234';
+test('availability, tenant-bound intent, masked audit, partner-mode credential and exact-shop probe', async () => {
+  const a = await shop(),
+    b = await shop(),
+    body = intent();
+  const availability = () =>
+    request(app.getHttpServer())
+      .get('/api/v1/carrier-accounts/ghn-link/availability')
+      .set('Authorization', 'Bearer ' + a.owner);
+  for (const flag of [false, true]) {
+    config.GHN_OTP_LINKING = flag;
+    config.GHN_PARTNER_TOKEN_SANDBOX = flag ? undefined : partner.token;
+    assert.deepEqual((await availability().expect(200)).body.data.environments, []);
+    for (const route of ['otp', 'verify'])
+      assert.equal(
+        (await post(a.owner, route, body).expect(503)).body.error.code,
+        'CARRIER_LINKING_UNAVAILABLE'
+      );
+  }
+  config.GHN_PARTNER_TOKEN_SANDBOX = partner.token;
+  assert.deepEqual((await availability().expect(200)).body.data.environments, ['sandbox']);
+  await post(a.owner, 'otp', { ...body, warehouse_id: randomUUID() }).expect(403);
+  const sent = (await post(a.owner, 'otp', body).expect(200)).body.data;
+  assert.equal(sent.ttl, 120);
+  assert.equal(
+    (await post(a.owner, 'otp', body).expect(429)).body.error.code,
+    'OTP_RESEND_COOLDOWN'
+  );
+  const confirm = { link_id: sent.link_id, otp };
+  await post(b.owner, 'verify', confirm).expect(404);
+  const count = joins;
+  const result = (await post(a.owner, 'verify', confirm).expect(200)).body.data;
+  assert.equal(result.status, 'CONNECTED');
+  assert.deepEqual((await post(a.owner, 'verify', confirm).expect(200)).body.data, result);
+  assert.equal(joins, count + 1);
+  const account = await db.carrierAccount.findFirstOrThrow({
+    where: { id: result.account_id, merchant_id: a.id },
+  });
+  assert.equal(account.credential_mode, 'PLATFORM_PARTNER');
+  assert.equal(account.external_account_ref, String(body.shop_id));
+  const version = await db.carrierCredentialVersion.findFirstOrThrow({
+    where: { merchant_id: a.id, account_id: account.id },
+  });
+  const open = accountCredentials(
+    db,
+    vault,
+    { check: async () => ({ allowed: true, outcome: 'SUPPORTED' }) },
+    'GHN',
+    config
+  );
+  assert.deepEqual(
+    await open(
+      {
+        merchant_id: a.id,
+        carrier_account_id: account.id,
+        carrier_code: 'GHN',
+        environment: 'sandbox',
+      },
+      false
+    ),
+    { token: partner.token, shopId: String(body.shop_id) }
+  );
+  const logs = await db.auditLog.findMany({
+    where: { merchant_id: a.id, entity_type: 'ghn_link' },
+  });
+  assert.deepEqual(logs.map((l) => l.action).sort(), [
+    'carrier.link.created',
+    'carrier.link.verified',
+  ]);
+  const sinks = JSON.stringify([
+    sent,
+    logs,
+    version,
+    await db.ghnPendingLink.findMany({ where: { merchant_id: a.id } }),
+  ]);
+  for (const secret of [partner.token, body.phone]) assert.ok(!sinks.includes(secret));
+  assert.ok(!JSON.stringify(logs.map((l) => l.new_value)).includes(otp));
+});
+test('expired challenges never dispatch and five refused codes exhaust the attempt budget', async () => {
+  const { id, owner } = await shop();
+  const send = async () => (await post(owner, 'otp', intent()).expect(200)).body.data.link_id;
+  const old = await send();
+  await db.ghnPendingLink.updateMany({
+    where: { merchant_id: id },
+    data: { expires_at: new Date(0) },
+  });
+  const count = joins;
+  await post(owner, 'verify', { link_id: old, otp }).expect(410);
+  const link_id = await send();
+  answer = { kind: 'REFUSED', code: 'OTP_NOT_VALID', reason: 'Mã OTP không hợp lệ' };
+  for (let i = 0; i < 6; i++) {
+    const reply = await post(owner, 'verify', { link_id, otp }).expect(i < 4 ? 400 : 429);
+    assert.equal(reply.body.error.code, i < 4 ? 'OTP_NOT_VALID' : 'OTP_ATTEMPT_LIMIT');
+  }
+  assert.equal(joins, count + 5);
+  assert.ok(
+    (await db.auditLog.count({ where: { merchant_id: id, action: 'carrier.link.failed' } })) >= 5
+  );
+});
+test('uncertain mutation remains in reconciliation even for a partner-visible shop and is never replayed', async () => {
+  const { owner, id } = await shop(),
+    body = intent();
+  const { link_id } = (await post(owner, 'otp', body).expect(200)).body.data;
+  const count = joins;
+  answer = { kind: 'UNKNOWN' };
+  for (const found of [false, true]) {
+    visible = found;
+    assert.deepEqual((await post(owner, 'verify', { link_id, otp }).expect(200)).body.data, {
+      status: 'RECONCILE',
+    });
+  }
+  await post(owner, 'otp', body).expect(409);
+  assert.equal(joins, count + 1);
+  assert.equal(await db.carrierAccount.count({ where: { merchant_id: id } }), 0);
+  assert.equal(
+    (await db.ghnPendingLink.findFirstOrThrow({ where: { merchant_id: id } })).state,
+    'RECONCILE'
+  );
+});
+
+test('existing independently verified tenant binding resolves a lost affiliate response after an exact-store lookup', async () => {
+  const { id, owner } = await shop(),
+    body = intent();
+  visible = true;
+  const legacy = await request(app.getHttpServer())
+    .post('/api/v1/carrier-accounts')
+    .set('Authorization', 'Bearer ' + owner)
+    .set('Idempotency-Key', randomUUID())
+    .send({
+      carrier_code: 'GHN',
+      alias: 'Existing binding',
+      permission_profile: 'OBSERVE',
+      environment: 'sandbox',
+      scope: { shop_id: id, warehouse_id: null },
+      external_account_ref: String(body.shop_id),
+      credential: { token: shopToken },
+    })
+    .expect(202);
+  const { ConnectQueueConsumer } = await import('./connect-consumer.js');
+  await app
+    .get(ConnectQueueConsumer)
+    .run({ merchantId: id, accountId: legacy.body.data.resource_id });
+  const { link_id } = (await post(owner, 'otp', body).expect(200)).body.data;
+  answer = { kind: 'UNKNOWN' };
+  visible = false;
+  const count = joins;
+  assert.equal(
+    (await post(owner, 'verify', { link_id, otp }).expect(200)).body.data.status,
+    'RECONCILE'
+  );
+  visible = true;
+  priorShopVisible = false;
+  assert.equal(
+    (await post(owner, 'verify', { link_id, otp }).expect(200)).body.data.status,
+    'RECONCILE'
+  );
+  priorShopVisible = true;
+  assert.equal(
+    (await post(owner, 'verify', { link_id, otp }).expect(200)).body.data.status,
+    'CONNECTED'
+  );
+  assert.equal(joins, count + 1);
+});

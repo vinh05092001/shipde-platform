@@ -5,6 +5,7 @@ import {
   readRoute,
   routeQuery,
   filterRows,
+  handoffRank,
   mergeRetry,
   mapRows,
 } from '../features/quote-comparison/route-model';
@@ -22,17 +23,23 @@ test('only administrative codes, warehouse and parcel survive the URL round trip
   assert.notEqual(routeQuery({ ...draft, weightGram: '501' }), routeQuery(draft));
 });
 
-test('unknown handoff never matches pickup or drop-off', () => {
+test('a handoff filter hides only explicit refusals and ranks confirmed rows first', () => {
   const yes = { status: 'CONFIRMED', source: 'GHN', reason: null },
-    unknown = { ...yes, status: 'UNVERIFIED' };
+    unknown = { ...yes, status: 'UNVERIFIED' },
+    no = { ...yes, status: 'NOT_SUPPORTED' };
   const rows = [
     { handoff: { pickup: yes, dropoff: unknown, delivery: yes } },
     { handoff: { pickup: unknown, dropoff: yes, delivery: yes } },
+    { handoff: { pickup: no, dropoff: no, delivery: yes } },
     {},
   ] as ComparedQuoteOption[];
   assert.deepEqual(filterRows(rows, 'ALL'), rows);
-  assert.deepEqual(filterRows(rows, 'DROPOFF'), [rows[1]]);
-  assert.deepEqual(filterRows(rows, 'PICKUP'), [rows[0]]);
+  assert.deepEqual(filterRows(rows, 'DROPOFF'), [rows[0], rows[1], rows[3]]);
+  assert.deepEqual(filterRows(rows, 'PICKUP'), [rows[0], rows[1], rows[3]]);
+  assert.deepEqual(
+    rows.map((r) => handoffRank(r, 'DROPOFF')),
+    [1, 0, 2, 1]
+  );
 });
 
 test('retry replaces only the requested account and drops badges ranked against one account', () => {

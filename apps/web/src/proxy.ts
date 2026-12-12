@@ -24,6 +24,7 @@ export function proxy(request: NextRequest) {
     "base-uri 'none'",
     "object-src 'none'",
     "frame-ancestors 'none'",
+    'frame-src https://www.google.com',
     "form-action 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'`,
     `style-src 'self' 'nonce-${nonce}' https://fonts.googleapis.com`,

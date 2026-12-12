@@ -1,3 +1,5 @@
+import type { GhnPartnerSettings } from '@shipde/config';
+import { openCarrierToken } from './ghn-partner';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { CapabilityRegistry } from '../carrier-capabilities/capability-registry';
 import type { CarrierVault } from '../carrier-accounts/carrier-vault';
@@ -23,7 +25,8 @@ export function accountCredentials(
   db: PrismaService,
   vault: CarrierVault,
   registry: Pick<CapabilityRegistry, 'check'>,
-  carrier: 'GHN' | 'GHTK' | 'VIETTEL_POST' = 'GHN'
+  carrier: 'GHN' | 'GHTK' | 'VIETTEL_POST' = 'GHN',
+  config: GhnPartnerSettings = {}
 ): OpenCredentials {
   return async (
     { merchant_id, carrier_account_id: account_id, carrier_code, environment },
@@ -42,7 +45,11 @@ export function accountCredentials(
             status: 'ACTIVE',
             ...(mutation && { permission_profile: 'ACTION' }),
           },
-          select: { external_account_ref: true, encrypted_credentials: true },
+          select: {
+            external_account_ref: true,
+            encrypted_credentials: true,
+            credential_mode: true,
+          },
         });
         if (
           !account ||
@@ -71,12 +78,21 @@ export function accountCredentials(
           },
           select: { id: true, ciphertext: true },
         });
-        if (!version) return null;
+        if (
+          !version ||
+          (account.credential_mode === 'PLATFORM_PARTNER') !==
+            version.ciphertext.startsWith('PLATFORM_PARTNER:')
+        )
+          return null;
         return {
           shopId: account.external_account_ref ?? '',
-          token: vault.open(
+          token: openCarrierToken(
+            vault,
             { merchant_id, account_id, version_id: version.id },
-            version.ciphertext
+            version.ciphertext,
+            carrier,
+            environment,
+            config
           ),
         };
       },

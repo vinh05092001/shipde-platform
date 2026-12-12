@@ -2193,6 +2193,57 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/carrier-accounts/ghn-link/availability': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Available GHN partner environments */
+    get: operations['getGhnLinkAvailability'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/carrier-accounts/ghn-link/otp': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Request an owner OTP for an existing GHN shop */
+    post: operations['sendGhnLinkOtp'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/carrier-accounts/ghn-link/verify': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Claim an owner OTP or reconcile an earlier submission */
+    post: operations['verifyGhnLinkOtp'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/carrier-accounts/options': {
     parameters: {
       query?: never;
@@ -8487,6 +8538,12 @@ export interface components {
       min_days: number;
       max_days: number;
     };
+    QuoteHandoffVerdict: {
+      /** @enum {string} */
+      status: 'CONFIRMED' | 'NOT_SUPPORTED' | 'UNVERIFIED';
+      reason: string | null;
+      source: string;
+    };
     LiveQuoteResult: {
       /** Format: uuid */
       carrier_account_id: string;
@@ -8496,6 +8553,8 @@ export interface components {
       availability: 'AVAILABLE' | 'UNSUPPORTED' | 'UNKNOWN_ERROR' | 'ACCOUNT_ACTION_REQUIRED';
       /** @description Null when AVAILABLE. TIMEOUT, PROVIDER_ERROR, INVALID_RESPONSE, ADAPTER_UNAVAILABLE or ADDRESS_MAPPING_UNAVAILABLE (no carrier address mapping version is effective) for UNKNOWN_ERROR; for UNSUPPORTED, ORIGIN_ or DESTINATION_ followed by PROVINCE_NOT_MAPPED, DISTRICT_NOT_MAPPED or WARD_NOT_MAPPED when that level has no carrier identifier (FEAT-ADR-02 D10; the account was not asked), NO_MATCHING_SERVICE or the carrier reason. */
       reason_code: string | null;
+      /** @description Verbatim carrier refusal when safe for display in the comparison. */
+      refusal_message?: string;
       latency_ms: number;
       options: components['schemas']['LiveQuoteOption'][];
     };
@@ -8554,6 +8613,22 @@ export interface components {
         /** @description Bookable options in account creation and carrier order. */
         options: (components['schemas']['ComparedQuoteFields'] & {
           reliability: components['schemas']['QuoteReliability'];
+          /**
+           * Format: date-time
+           * @description Receipt of this account's quote.
+           */
+          fetched_at: string;
+          handoff: {
+            delivery: components['schemas']['QuoteHandoffVerdict'];
+            pickup: components['schemas']['QuoteHandoffVerdict'];
+            dropoff: components['schemas']['QuoteHandoffVerdict'];
+          };
+          /** @description Explicit carrier inclusion flag. Null when unstated, including when VAT is a separate fee line. */
+          vat_included: boolean | null;
+          fees: {
+            code: string;
+            amount_vnd: number;
+          }[];
         })[];
         history: {
           /** @constant */
@@ -20178,6 +20253,133 @@ export interface operations {
       403: components['responses']['Error'];
       409: components['responses']['Error'];
       413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getGhnLinkAvailability: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Available GHN partner environments */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            meta: components['schemas']['Meta'];
+            data: {
+              environments: ('sandbox' | 'production')[];
+            };
+          };
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  sendGhnLinkOtp: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          phone: string;
+          shop_id: number;
+          /** @enum {string} */
+          environment: 'sandbox' | 'production';
+          alias: string;
+          /** Format: uuid */
+          warehouse_id?: string | null;
+        };
+      };
+    };
+    responses: {
+      /** @description Request an owner OTP for an existing GHN shop */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            meta: components['schemas']['Meta'];
+            data: {
+              link_id: string;
+              masked_phone: string;
+              ttl: number;
+              /** Format: date-time */
+              expires_at: string;
+              /** Format: date-time */
+              resend_at: string;
+            };
+          };
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      429: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  verifyGhnLinkOtp: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          link_id: string;
+          otp: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Claim an owner OTP or reconcile an earlier submission */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            meta: components['schemas']['Meta'];
+            data:
+              | {
+                  /** @constant */
+                  status: 'CONNECTED';
+                  /** Format: uuid */
+                  account_id: string;
+                }
+              | {
+                  /** @constant */
+                  status: 'RECONCILE';
+                };
+          };
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      409: components['responses']['Error'];
+      410: components['responses']['Error'];
+      413: components['responses']['Error'];
+      429: components['responses']['Error'];
       503: components['responses']['Error'];
     };
   };
