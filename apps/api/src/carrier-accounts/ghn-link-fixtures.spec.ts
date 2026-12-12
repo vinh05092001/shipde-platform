@@ -8,6 +8,10 @@ export async function testShop(db: PrismaService, tenants: string[]) {
   await db.merchant.create({
     data: { id, name: 'GHN OTP', code: id, legal_name: 'GHN OTP', tax_code: '0312345678' },
   });
+  return { id, owner: await testActor(db, id) };
+}
+
+export async function testActor(db: PrismaService, id: string) {
   const user = await db.user.create({
     data: {
       merchant_id: id,
@@ -37,7 +41,7 @@ export async function testShop(db: PrismaService, tenants: string[]) {
       session_token_hash: createHash('sha256').update(token).digest('hex'),
     },
   });
-  return { id, owner: token };
+  return token;
 }
 
 export const intent = () => ({

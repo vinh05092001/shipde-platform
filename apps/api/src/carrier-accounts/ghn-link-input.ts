@@ -2,6 +2,9 @@ import { CanonicalApiException } from '../auth/auth.service';
 import { record } from '../ghn/ghn-client';
 import { uuid } from './carrier-account-input';
 
+// Match the vault's hex encoding, including the full 128-bit GCM tag.
+const sealedPhone = /^v1:[0-9a-f]{24}:[0-9a-f]{32}:(?:[0-9a-f]{2}){10,11}$/;
+
 export function linkError(status: number, code: string, message: string): never {
   throw new CanonicalApiException(status, code, message, status === 503);
 }
@@ -48,6 +51,6 @@ export function verifyInput(raw: unknown) {
   )
     return invalid();
   const [id, sealed, ...rest] = b.link_id.split('.');
-  if (!uuid.test(id) || !sealed || rest.length) return invalid();
+  if (!uuid.test(id) || !sealed || !sealedPhone.test(sealed) || rest.length) return invalid();
   return { id, sealed, otp: b.otp };
 }

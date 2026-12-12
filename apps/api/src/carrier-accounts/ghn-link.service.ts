@@ -137,10 +137,15 @@ export class GhnLinkService {
       await authorizeTarget(tx, g, s.merchant_id, s.merchant_id, link.warehouse_id);
       const partner = partners.get(link.environment) ?? unavailable();
       if (partner.shopId !== link.partner_shop_id) return unavailable();
-      if (['VERIFIED', 'GRANTED', 'RECONCILE', 'SUBMITTING'].includes(link.state))
-        return { link, partner };
-      // A check without an OTP can resume a grant but must never dispatch one.
+      let phone: string;
+      try {
+        phone = this.vault.open(address(s, link.id), input.sealed);
+      } catch {
+        return invalid();
+      }
+      if (link.state === 'VERIFIED' || link.state === 'GRANTED') return { link, partner };
       if (input.otp === undefined) return null;
+      if (link.state === 'RECONCILE' || link.state === 'SUBMITTING') return { link, partner };
       if (link.attempts >= 5) return limit();
       if (link.state === 'PENDING' && link.expires_at && link.expires_at <= new Date()) {
         await tx.ghnPendingLink.update({
@@ -151,12 +156,6 @@ export class GhnLinkService {
         return { link, partner, expired: true };
       }
       if (!link.expires_at || link.state !== 'PENDING') return expired();
-      let phone: string;
-      try {
-        phone = this.vault.open(address(s, link.id), input.sealed);
-      } catch {
-        return invalid();
-      }
       // Commit the uncertain state before I/O. A retry after a crash only probes.
       await tx.ghnPendingLink.update({
         where: { id: link.id, ...s, state: 'PENDING' },

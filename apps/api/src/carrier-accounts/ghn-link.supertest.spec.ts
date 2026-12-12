@@ -7,7 +7,7 @@ import { Test } from '@nestjs/testing';
 import { PlatformSettingsRuntime } from '../platform-settings/platform-settings-runtime';
 import request from 'supertest';
 import type { PrismaService } from '../prisma/prisma.service';
-import { intent, otp, partner, settings, testShop } from './ghn-link-fixtures.spec';
+import { intent, otp, partner, settings, testActor, testShop } from './ghn-link-fixtures.spec';
 import { accountCredentials } from '../ghn/ghn-credentials';
 import { CarrierVault } from './carrier-vault';
 import { GHN_AFFILIATE_CLIENT } from './ghn-link.service';
@@ -15,6 +15,7 @@ import type { CarrierProbe } from './carrier-probe';
 const tenants: string[] = [];
 const shopToken = randomUUID();
 let sends = 0;
+let probes = 0;
 const vault = new CarrierVault(randomBytes(32));
 let app: INestApplication, db: PrismaService;
 let priorShopVisible = true;
@@ -24,6 +25,7 @@ let answer: { kind: string; code?: string; reason?: string } = { kind: 'GRANTED'
 const probe: CarrierProbe = {
   canProbe: (e) => e === 'sandbox',
   probe: async (input) => {
+    probes++;
     assert.ok(input.token === partner.token || input.token === shopToken);
     return {
       kind: 'AUTHENTICATED',
@@ -164,6 +166,7 @@ test('availability, tenant-bound intent, masked audit, partner-mode credential a
     await db.ghnPendingLink.findMany({ where: { merchant_id: a.id } }),
   ]);
   for (const secret of [partner.token, body.phone]) assert.ok(!sinks.includes(secret));
+  assert.ok(!JSON.stringify(logs).includes(sent.link_id.split('.')[1]));
   assert.ok(!JSON.stringify(logs.map((l) => l.new_value)).includes(otp));
 });
 
@@ -212,7 +215,7 @@ test('OTP rejects an active GHN partner binding at another merchant and allows t
   }
 });
 
-test('a handle-only check leaves a pending OTP untouched and resumes a saved grant', async () => {
+test('a handle-only check leaves a pending OTP untouched, provisions a saved grant once and reads it back', async () => {
   const { id, owner } = await shop();
   const other = await shop();
   const { link_id } = (await post(owner, 'otp', intent()).expect(200)).body.data;
@@ -228,8 +231,8 @@ test('a handle-only check leaves a pending OTP untouched and resumes a saved gra
   assert.equal(await db.carrierAccount.count({ where: { merchant_id: id } }), 0);
   // Simulate interruption after recording GHN's grant, before creating the account.
   await db.ghnPendingLink.update({
-    where: { id: link.id },
-    data: { state: 'GRANTED', attempts: 1, expires_at: new Date(0) },
+    where: { id: link.id, merchant_id: id },
+    data: { state: 'GRANTED', attempts: 5, expires_at: new Date(0) },
   });
   const result = (await post(owner, 'verify', check).expect(200)).body.data;
   assert.equal(result.status, 'CONNECTED');
@@ -239,8 +242,60 @@ test('a handle-only check leaves a pending OTP untouched and resumes a saved gra
     }),
     1
   );
+  const connected = await db.ghnPendingLink.findFirstOrThrow({
+    where: { id: link.id, merchant_id: id },
+  });
+  assert.equal(connected.state, 'VERIFIED');
+  assert.equal(connected.attempts, 5);
+  const reads = probes;
+  const auditCount = await db.auditLog.count({ where: { merchant_id: id } });
   assert.deepEqual((await post(owner, 'verify', check).expect(200)).body.data, result);
+  assert.equal(probes, reads);
+  assert.equal(await db.carrierAccount.count({ where: { merchant_id: id } }), 1);
+  assert.equal(await db.auditLog.count({ where: { merchant_id: id } }), auditCount);
+  assert.deepEqual(
+    await db.ghnPendingLink.findFirstOrThrow({ where: { id: link.id, merchant_id: id } }),
+    connected
+  );
   assert.deepEqual([sends, joins], dispatches);
+});
+
+test('recovery requires the full handle for this challenge and actor before returning a saved result', async () => {
+  const { id, owner } = await shop();
+  const sameMerchantActor = await testActor(db, id);
+  const issue = async (): Promise<string> =>
+    (await post(owner, 'otp', intent()).expect(200)).body.data.link_id;
+  const link_id = await issue();
+  const [challengeId, sealed] = link_id.split('.');
+  const [, otherSealed] = (await issue()).split('.');
+  const [version, iv, tag, ciphertext] = sealed.split(':');
+  const otherChallenge = { link_id: challengeId + '.' + otherSealed };
+  const shortenedTag = {
+    link_id: `${challengeId}.${version}:${iv}:${tag.slice(0, 24)}:${ciphertext}`,
+  };
+  const where = { id: challengeId, merchant_id: id };
+  await db.ghnPendingLink.update({ where, data: { state: 'GRANTED', attempts: 1 } });
+
+  for (const state of ['GRANTED', 'VERIFIED']) {
+    const link = await db.ghnPendingLink.findFirstOrThrow({ where });
+    assert.equal(link.state, state);
+    const effects = [sends, joins, probes];
+    const accounts = await db.carrierAccount.findMany({ where: { merchant_id: id } });
+    const audits = await db.auditLog.count({ where: { merchant_id: id } });
+    await post(owner, 'verify', otherChallenge).expect(400);
+    await post(owner, 'verify', shortenedTag).expect(400);
+    await post(sameMerchantActor, 'verify', { link_id }).expect(404);
+    assert.deepEqual(await db.ghnPendingLink.findFirstOrThrow({ where }), link);
+    assert.deepEqual(await db.carrierAccount.findMany({ where: { merchant_id: id } }), accounts);
+    assert.equal(await db.auditLog.count({ where: { merchant_id: id } }), audits);
+    assert.deepEqual([sends, joins, probes], effects);
+
+    if (state === 'GRANTED')
+      assert.equal(
+        (await post(owner, 'verify', { link_id }).expect(200)).body.data.status,
+        'CONNECTED'
+      );
+  }
 });
 
 test('a post-grant alias conflict keeps recovery on the original link', async () => {
@@ -350,6 +405,24 @@ test('existing independently verified tenant binding resolves a lost affiliate r
     'RECONCILE'
   );
   priorShopVisible = true;
+  const link = await db.ghnPendingLink.findFirstOrThrow({ where: { merchant_id: id } });
+  const where = { id: link.id, merchant_id: id };
+  const accounts = await db.carrierAccount.findMany({ where: { merchant_id: id } });
+  const audits = await db.auditLog.count({ where: { merchant_id: id } });
+  const effects = [sends, joins, probes];
+  for (const state of ['SUBMITTING', 'RECONCILE'] as const) {
+    const pending = await db.ghnPendingLink.update({
+      where,
+      data: { state, attempts: 5, expires_at: new Date(0) },
+    });
+    assert.deepEqual((await post(owner, 'verify', { link_id }).expect(200)).body.data, {
+      status: 'RECONCILE',
+    });
+    assert.deepEqual(await db.ghnPendingLink.findFirstOrThrow({ where }), pending);
+    assert.deepEqual(await db.carrierAccount.findMany({ where: { merchant_id: id } }), accounts);
+    assert.equal(await db.auditLog.count({ where: { merchant_id: id } }), audits);
+    assert.deepEqual([sends, joins, probes], effects);
+  }
   assert.equal(
     (await post(owner, 'verify', { link_id, otp }).expect(200)).body.data.status,
     'CONNECTED'
