@@ -2366,6 +2366,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/carrier-accounts/{id}/connect-result/{commandId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description FEAT-CAR-ONB-G1. Read the recorded result of the exact asynchronous CONNECT command accepted for this account. Requires a shop session and iam:connect_observe_token; foreign, mismatched and out-of-scope identities return the same 404. Never opens a credential or starts a new carrier call. Success responses are private, no-store. */
+    get: operations['getCarrierConnectResult'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/carrier-accounts/{id}/fallback': {
     parameters: {
       query?: never;
@@ -2857,7 +2874,7 @@ export interface paths {
     put?: never;
     /**
      * Choose a live carrier price for an order and keep it as immutable evidence (FEAT-QTE-03 Slice A2)
-     * @description Requires shipment:quote_carrier and order:view_create, the order inside the caller's branch and warehouse grants (tenant-wide search does not grant this write) and the account an ACTIVE connected account of the shop inside the caller's carrier-account scope. The server asks the carrier itself for that one account and service and stores the exact request and response bodies with SHA-256 digests, the normalized price and who chose it when; no price is taken from the body. The Idempotency-Key is the capture key: a stored snapshot under it replays with 200 when its order, account and service match, otherwise 409 IDEMPOTENCY_CONFLICT; a new snapshot is 201. A foreign, missing or out-of-scope order or account is 404 RESOURCE_NOT_FOUND naming id or carrier_account_id, and no carrier is asked. No adapter or no answer within 6 s is 503 CARRIER_UNAVAILABLE (retryable); a carrier that does not serve the request is 422 QUOTE_UNAVAILABLE; an adapter answer that fails the evidence checks is 502 CARRIER_RESPONSE_INVALID naming the field path only; an expired price is 409 QUOTE_EXPIRED (retryable). Request and response bodies are returned only to a caller holding pii:unmask, otherwise null. A malformed, duplicate-key, non-JSON or compressed body is 400 and one over 8 KiB is 413, both in the canonical envelope.
+     * @description Requires shipment:quote_carrier and order:view_create, the order inside the caller's branch and warehouse grants (tenant-wide search does not grant this write) and the account an ACTIVE connected account of the shop inside the caller's carrier-account scope. Supplying draft_id and version selects the saved inputs of that order's current draft. A stale or mismatched draft is 409 VERSION_CONFLICT. The server asks the carrier itself for that one account and service and stores the exact request and response bodies with SHA-256 digests, the normalized price and who chose it when; no price is taken from the body. The Idempotency-Key is the capture key: a stored snapshot under it replays with 200 when its order, account and service match, otherwise 409 IDEMPOTENCY_CONFLICT; a new snapshot is 201. A foreign, missing or out-of-scope order or account is 404 RESOURCE_NOT_FOUND naming id or carrier_account_id, and no carrier is asked. No adapter or no answer within 6 s is 503 CARRIER_UNAVAILABLE (retryable); a carrier that does not serve the request is 422 QUOTE_UNAVAILABLE; an adapter answer that fails the evidence checks is 502 CARRIER_RESPONSE_INVALID naming the field path only; an expired price is 409 QUOTE_EXPIRED (retryable). Request and response bodies are returned only to a caller holding pii:unmask, otherwise null. A malformed, duplicate-key, non-JSON or compressed body is 400 and one over 8 KiB is 413, both in the canonical envelope.
      */
     post: operations['captureQuoteSnapshot'];
     delete?: never;
@@ -3170,7 +3187,7 @@ export interface paths {
     put?: never;
     /**
      * Send the carrier create command for a shipment draft (FEAT-SHP-02)
-     * @description Requires shipment:create_update, write scope over the source order and use of the carrier account (the Owner, or the account in the user's carrier account grants; an account bound to a warehouse ships only from it). `version` must be the draft's current version. One Idempotency-Key names one command of this shop: the same key and body return the command's current state, another body IDEMPOTENCY_CONFLICT. Repeating the request for a command whose outcome is unknown first looks the order up at the carrier by client_reference; create is sent again only after a verified not-found once the reconciliation window has passed, never blindly. Every recorded command state, unknown included, is a 200 with the state in the body. A body with a repeated key or a non-integer number literal is 400. Responses are not cacheable.
+     * @description Requires shipment:create_update, write scope over the source order and use of the carrier account (the Owner, or the account in the user's carrier account grants; an account bound to a warehouse ships only from it). `version` must be the draft's current version. When supplied, quote_snapshot_id must identify unexpired evidence for this order, account and draft inputs. An invalid or expired choice returns 409 QUOTE_EXPIRED before any booking. One Idempotency-Key names one command of this shop: the same key and body return the command's current state, another body IDEMPOTENCY_CONFLICT. Repeating the request for a command whose outcome is unknown first looks the order up at the carrier by client_reference; create is sent again only after a verified not-found once the reconciliation window has passed, never blindly. Every recorded command state, unknown included, is a 200 with the state in the body. A body with a repeated key or a non-integer number literal is 400. Responses are not cacheable.
      */
     post: operations['createShipmentFromDraft'];
     delete?: never;
@@ -8716,8 +8733,19 @@ export interface components {
       };
       meta: components['schemas']['Meta'];
     };
+    QuoteSnapshotCaptureRequest:
+      | components['schemas']['RouteQuoteSnapshotCaptureRequest']
+      | components['schemas']['DraftQuoteSnapshotCaptureRequest'];
+    DraftQuoteSnapshotCaptureRequest: {
+      /** Format: uuid */
+      draft_id: string;
+      version: number;
+      /** Format: uuid */
+      carrier_account_id: string;
+      service_code: string;
+    };
     /** @description The live-quote route and parcel (LiveQuoteRequest without its filters) plus the chosen account and service. */
-    QuoteSnapshotCaptureRequest: {
+    RouteQuoteSnapshotCaptureRequest: {
       /** Format: uuid */
       carrier_account_id: string;
       service_code: string;
@@ -8755,6 +8783,8 @@ export interface components {
       total_payable_vnd: number;
       fee_catalog_revision: string;
       adapter_version: string;
+      /** Format: date-time */
+      leadtime_received_at?: string;
       /** Format: date-time */
       received_at: string;
       /** Format: date-time */
@@ -9579,6 +9609,11 @@ export interface components {
     ShipmentCreateInput: {
       /** @description The draft version being booked; it must be the current one. */
       version: number;
+      /**
+       * Format: uuid
+       * @description Unexpired quote captured for this order, account and draft inputs.
+       */
+      quote_snapshot_id?: string;
       /** Format: uuid */
       carrier_account_id: string;
     };
@@ -20676,6 +20711,35 @@ export interface operations {
       404: components['responses']['Error'];
       409: components['responses']['Error'];
       429: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getCarrierConnectResult: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components['parameters']['Id'];
+        commandId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Queued or completed CONNECT receipt with safe probe metadata only. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierConnectionTestResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      500: components['responses']['Error'];
       503: components['responses']['Error'];
     };
   };

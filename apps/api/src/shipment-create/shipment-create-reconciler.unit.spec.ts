@@ -16,6 +16,7 @@ function world(over: Partial<ShipmentCreateCommand>, carrier: { lookup?: unknown
     merchant_id: SHOP,
     draft_id: SHOP,
     draft_version: 1,
+    quote_snapshot_id: null,
     carrier_account_id: SHOP,
     idempotency_key: 'k'.repeat(16),
     request_hash: '0'.repeat(64),

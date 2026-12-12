@@ -1,3 +1,4 @@
+import { draftQuoteInput, type DraftRef } from './draft-quote-input';
 import { Inject, Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { CanonicalApiException } from '../auth/auth.service';
@@ -50,6 +51,7 @@ export function selectionInScope(scopes: OrderScopes, origin: OrderOrigin): bool
 
 export interface SelectionGrant {
   account: QuoteAccount;
+  draft?: Awaited<ReturnType<typeof draftQuoteInput>>;
   pii: boolean;
 }
 
@@ -68,7 +70,12 @@ export class QuoteSelectionAccess {
   }
 
   /** D11: the order and the ACTIVE connected account, both inside the actor's live grants. */
-  selection(actor: ActorContext, orderId: string, accountId: string): Promise<SelectionGrant> {
+  selection(
+    actor: ActorContext,
+    orderId: string,
+    accountId: string,
+    ref?: DraftRef
+  ): Promise<SelectionGrant> {
     const merchant_id = actor.merchantId;
     return inScopeSnapshot(this.db, async (tx) => {
       const auth = await this.authorize(tx, actor, [...SELECT_PERMISSIONS]);
@@ -103,7 +110,14 @@ export class QuoteSelectionAccess {
         select: { id: true, merchant_id: true, carrier_code: true, environment: true },
       });
       if (!account) notFound('carrier_account_id');
-      return { account, pii: auth.permissions.has(PII_UNMASK) };
+      const draft = ref && (await draftQuoteInput(tx, merchant_id, orderId, ref));
+      if (draft && draft.status !== 'DRAFT')
+        throw new CanonicalApiException(
+          409,
+          'VERSION_CONFLICT',
+          'Bản nháp đã thay đổi. Hãy tải lại bản nháp.'
+        );
+      return { account, draft, pii: auth.permissions.has(PII_UNMASK) };
     });
   }
 

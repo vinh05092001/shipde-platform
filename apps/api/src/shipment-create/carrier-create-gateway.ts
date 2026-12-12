@@ -11,6 +11,7 @@ export interface CarrierCreateRequest {
   merchant_id: string;
   carrier_account_id: string;
   carrier_code: string;
+  service_code?: string;
   environment: string;
   /** Stable for the whole attempt lineage, so the carrier can find or deduplicate the order. */
   client_reference: string;

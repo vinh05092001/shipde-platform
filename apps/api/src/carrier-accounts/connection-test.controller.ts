@@ -1,15 +1,17 @@
 import {
   Controller,
+  Get,
   Headers,
   HttpCode,
   Inject,
   Param,
   Post,
   Req,
+  Res,
   UseFilters,
   UseGuards,
 } from '@nestjs/common';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import { normalizeCorrelationId } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
 import { PermissionsGuard, RbacSeedGuard, RequirePermissions } from '../rbac/rbac.guard';
@@ -37,6 +39,31 @@ export class ConnectionTestController {
     @Inject(ConnectionTestService) private readonly tests: ConnectionTestService,
     @Inject(RbacService) private readonly rbac: RbacService
   ) {}
+
+  @Get(':id/connect-result/:commandId')
+  @UseGuards(PermissionsGuard)
+  @RequirePermissions(CONNECT_PERMISSION)
+  async connectResult(
+    @Param('id') id: string,
+    @Param('commandId') commandId: string,
+    @Req() req: ShopRequest,
+    @Res() res: Response
+  ) {
+    const actor = req.actorContext ?? (await this.rbac.resolveActorFromSession(req));
+    if (!actor?.merchantId)
+      throw new CanonicalApiException(403, 'FORBIDDEN', 'Cần phiên làm việc của cửa hàng');
+    const data = await this.tests.connectResult(actor, id, commandId);
+    res
+      .status(200)
+      .setHeader('Content-Type', 'application/json; charset=utf-8')
+      .setHeader('Cache-Control', 'private, no-store')
+      .end(
+        JSON.stringify({
+          data,
+          meta: { correlation_id: req.correlationId || normalizeCorrelationId() },
+        })
+      );
+  }
 
   // D2: the connect audience may test; the service re-reads grants under the actor lock.
   @Post(':id/test')

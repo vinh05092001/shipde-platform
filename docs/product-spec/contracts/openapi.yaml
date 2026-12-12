@@ -4604,6 +4604,39 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /carrier-accounts/{id}/connect-result/{commandId}:
+    get:
+      tags: [Carriers]
+      operationId: getCarrierConnectResult
+      description: >-
+        FEAT-CAR-ONB-G1. Read the recorded result of the exact asynchronous CONNECT command
+        accepted for this account. Requires a shop session and iam:connect_observe_token;
+        foreign, mismatched and out-of-scope identities return the same 404. Never opens a
+        credential or starts a new carrier call. Success responses are private, no-store.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - name: commandId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Queued or completed CONNECT receipt with safe probe metadata only.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CarrierConnectionTestResponse' }
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/SessionInvalid'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /carrier-accounts/{id}/fallback:
     get:
       tags: [Carriers]
@@ -5937,7 +5970,9 @@ paths:
       description: >-
         Requires shipment:quote_carrier and order:view_create, the order inside the caller's branch
         and warehouse grants (tenant-wide search does not grant this write) and the account an
-        ACTIVE connected account of the shop inside the caller's carrier-account scope. The server
+        ACTIVE connected account of the shop inside the caller's carrier-account scope. Supplying
+        draft_id and version selects the saved inputs of that order's current draft. A stale or
+        mismatched draft is 409 VERSION_CONFLICT. The server
         asks the carrier itself for that one account and service and stores the exact request and
         response bodies with SHA-256 digests, the normalized price and who chose it when; no price
         is taken from the body. The Idempotency-Key is the capture key: a stored snapshot under it
@@ -6752,7 +6787,9 @@ paths:
       description: >-
         Requires shipment:create_update, write scope over the source order and use of the carrier
         account (the Owner, or the account in the user's carrier account grants; an account bound to
-        a warehouse ships only from it). `version` must be the draft's current version. One
+        a warehouse ships only from it). `version` must be the draft's current version. When supplied,
+        quote_snapshot_id must identify unexpired evidence for this order, account and draft inputs.
+        An invalid or expired choice returns 409 QUOTE_EXPIRED before any booking. One
         Idempotency-Key names one command of this shop: the same key and body return the command's
         current state, another body IDEMPOTENCY_CONFLICT. Repeating the request for a command whose
         outcome is unknown first looks the order up at the carrier by client_reference; create is
@@ -19466,6 +19503,19 @@ components:
         meta:
           $ref: '#/components/schemas/Meta'
     QuoteSnapshotCaptureRequest:
+      oneOf:
+        - $ref: '#/components/schemas/RouteQuoteSnapshotCaptureRequest'
+        - $ref: '#/components/schemas/DraftQuoteSnapshotCaptureRequest'
+    DraftQuoteSnapshotCaptureRequest:
+      type: object
+      additionalProperties: false
+      required: [draft_id, version, carrier_account_id, service_code]
+      properties:
+        draft_id: { type: string, format: uuid }
+        version: { type: integer, minimum: 1, maximum: 2147483647 }
+        carrier_account_id: { type: string, format: uuid }
+        service_code: { type: string, pattern: '^[A-Za-z0-9_-]{1,32}$' }
+    RouteQuoteSnapshotCaptureRequest:
       type: object
       additionalProperties: false
       required: [carrier_account_id, service_code, origin, destination, parcel, cod_amount_vnd]
@@ -19519,6 +19569,7 @@ components:
         total_payable_vnd: { type: integer, minimum: 0 }
         fee_catalog_revision: { type: string }
         adapter_version: { type: string }
+        leadtime_received_at: { type: string, format: date-time }
         received_at: { type: string, format: date-time }
         expires_at: { type: string, format: date-time }
         expiry_source: { type: string, enum: [PROVIDER, PLATFORM_POLICY] }
@@ -21026,6 +21077,10 @@ components:
           minimum: 1
           maximum: 2147483647
           description: The draft version being booked; it must be the current one.
+        quote_snapshot_id:
+          type: string
+          format: uuid
+          description: Unexpired quote captured for this order, account and draft inputs.
         carrier_account_id:
           type: string
           format: uuid

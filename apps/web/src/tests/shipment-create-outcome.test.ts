@@ -105,6 +105,12 @@ test('the sent key survives a reload in the same session only, and a refused wri
   const store = new MemoryStorage() as unknown as Storage & MemoryStorage;
   assert.equal(writeCommand('tok-a', ID, frozen, store), true);
   assert.deepEqual(readCommand('tok-a', ID.toUpperCase(), store), frozen);
+  const selected = {
+    ...frozen,
+    body: { ...frozen.body, quote_snapshot_id: '11111111-1111-4111-8111-111111111111' },
+  };
+  assert.equal(writeCommand('tok-a', ID, selected, store), true);
+  assert.deepEqual(readCommand('tok-a', ID, store), selected);
   assert.equal(readCommand('tok-b', ID, store), null);
   dropOtherCommandSessions('tok-b', store);
   assert.equal(readCommand('tok-a', ID, store), null);

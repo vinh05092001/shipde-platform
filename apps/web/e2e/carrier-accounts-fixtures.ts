@@ -204,13 +204,15 @@ export function holdPosts(api: Api) {
   };
 }
 
-export const dialog = (page: Page) => page.getByRole('dialog', { name: 'Kết nối tài khoản GHN' });
-export const connect = (page: Page) => page.getByRole('button', { name: 'Kết nối tài khoản GHN' });
+export const dialog = (page: Page) => page.getByRole('dialog', { name: 'Kết nối tài khoản hãng' });
+export const connect = (page: Page) => page.getByRole('button', { name: 'Kết nối tài khoản hãng' });
 export const submit = (page: Page) => page.getByRole('button', { name: 'Kết nối', exact: true });
 
 export async function fill(page: Page, alias: string) {
   await page.getByLabel('Tên gợi nhớ').fill(alias);
-  await page.getByLabel('Thử nghiệm').check();
+  const sandbox = page.getByLabel('Thử nghiệm');
+  if (!(await sandbox.isVisible())) await page.getByText('Nâng cao', { exact: true }).click();
+  await sandbox.check();
   await page.getByLabel('Mã cửa hàng GHN').fill('885123');
   await page.getByLabel('API token GHN').fill(SECRET);
 }

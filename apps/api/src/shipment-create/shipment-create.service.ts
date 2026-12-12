@@ -6,6 +6,7 @@ import {
   type CarrierAddressReader,
 } from '../carrier-address-mapping/carrier-address-gate';
 import { CapabilityRegistry } from '../carrier-capabilities/capability-registry';
+import { selectedQuoteValid } from '../quote-snapshots/draft-quote-input';
 import { isUuid } from '../orders/order-input';
 import { inScopeSnapshot, orderOrigin } from '../orders/order-scope';
 import { PrismaService } from '../prisma/prisma.service';
@@ -159,6 +160,15 @@ export class ShipmentCreateService {
       });
     const origin = await orderOrigin(tx, merchant_id, draft.order);
     const account = await accountForActor(tx, actor, input.carrier_account_id, origin.warehouse_id);
+    if (
+      input.quote_snapshot_id &&
+      !(await selectedQuoteValid(tx, merchant_id, draft.order_id, draft.id, input, account.id))
+    )
+      conflict(
+        'QUOTE_EXPIRED',
+        'Báo giá đã hết hạn hoặc bản nháp đã đổi. Hãy xác nhận báo giá mới.',
+        'REFRESH_QUOTE'
+      );
     const refusal = await createRefusal(tx, this.registry, this.gateway, merchant_id, account);
     if (refusal) refuse(refusal, this.gateway.configurationIssue?.(account.carrier_code));
     // FEAT-ADR-02 D10: the recipient in the carrier's identifiers, or a refusal before any write.
@@ -184,6 +194,7 @@ export class ShipmentCreateService {
         merchant_id,
         draft_id: draft.id,
         draft_version: input.version,
+        quote_snapshot_id: input.quote_snapshot_id,
         carrier_account_id: account.id,
         idempotency_key,
         request_hash,
