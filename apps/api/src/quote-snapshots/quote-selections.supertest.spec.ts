@@ -7,18 +7,23 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import { Prisma, type RoleEnum } from '@prisma/client';
 import request from 'supertest';
-import { assertDraftBooking } from './draft-booking.fixture.test';
+import { assertDraftBooking, bookingCarrier } from './draft-booking.fixture.test';
+import { CARRIER_CREATE_GATEWAY } from '../shipment-create/carrier-create-gateway';
 import {
-  CARRIER_CREATE_GATEWAY,
-  type CarrierCreateRequest,
-} from '../shipment-create/carrier-create-gateway';
-import { CARRIER_ADDRESS_READER } from '../carrier-address-mapping/carrier-address-gate';
+  CARRIER_ADDRESS_READER,
+  type CarrierAddressReader,
+} from '../carrier-address-mapping/carrier-address-gate';
 import { everyCodeMapped } from '../carrier-address-mapping/carrier-address-gate.unit-support';
-const bookings: CarrierCreateRequest[] = [];
 import { resolveAccessTokenSecret, signAccessToken } from '../auth/token.util';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { QuoteCaptureClient } from './quote-capture-client';
 import { REQUEST_BODY, RESPONSE_BODY, option } from './quote-snapshot.fixtures';
+
+const carrier = bookingCarrier();
+const mapped: CarrierAddressReader = async (tx, query) => {
+  const r = await everyCodeMapped(tx, query);
+  return { ...r, district: { canonical_code: query.district!, carrier_identifier: '2' } };
+};
 
 // FEAT-QTE-03 A2 over HTTP against PostgreSQL: AC-QTE-03-13.
 const PURGE = `SELECT set_config('shipde.quote_snapshot_purge', 'on', true)`;
@@ -30,7 +35,16 @@ const stub: QuoteCaptureClient = {
     return {
       kind: 'QUOTED',
       exchange: {
-        request_body: REQUEST_BODY,
+        request_body:
+          service === 'GHN_23'
+            ? JSON.stringify({
+                from_district_id: 1442,
+                from_ward_code: '007',
+                to_district_id: 2,
+                to_ward_code: 'X-00001',
+                service_id: 23,
+              })
+            : REQUEST_BODY,
         response_body: RESPONSE_BODY,
         adapter_version: 'ghn-adapter@1.4.0',
         received_at_ms: Date.now() - 1000,
@@ -69,15 +83,9 @@ before(async () => {
   const { applyBodyParsers } = await import('../body-parsers.js');
   const module = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(CARRIER_CREATE_GATEWAY)
-    .useValue({
-      supportsCreate: () => true,
-      create: async (r: CarrierCreateRequest) => {
-        bookings.push(r);
-        return { kind: 'SUCCEEDED', waybill_code: 'QTE03BOOKED' };
-      },
-    })
+    .useValue(carrier.gateway)
     .overrideProvider(CARRIER_ADDRESS_READER)
-    .useValue(everyCodeMapped)
+    .useValue(mapped)
     .overrideProvider(QUOTE_CAPTURE_CLIENT)
     .useValue(stub)
     .compile();
@@ -172,10 +180,13 @@ async function shop() {
   return { id, order: order.id, account: account.id, owner: await login(id) };
 }
 
-test('draft confirmation captures fresh evidence and create pins its exact account and service', async () => {
-  const s = await shop();
-  await assertDraftBooking(app, db, s, bookings);
-});
+for (const reclaim of [false, true]) {
+  test(`expiry during GHN availability on ${reclaim ? 'reclaim' : 'first claim'} records failure and allows fresh confirmation`, async () => {
+    const before = carrier.calls.lookups;
+    await assertDraftBooking(app, db, await shop(), carrier.calls, reclaim);
+    assert.equal(carrier.calls.lookups - before, Number(reclaim));
+  });
+}
 
 const selection = (account: string) => ({
   carrier_account_id: account,

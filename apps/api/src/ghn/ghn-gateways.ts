@@ -34,6 +34,8 @@ export class GhnCreateGateway implements CarrierCreateGateway {
   supportsCreate = isGhn;
   supportsLookup = isGhn;
   async create(r: CarrierCreateRequest) {
+    if (r.selected_quote && !r.selected_quote.route)
+      return { kind: 'NOT_SENT', failure_code: 'QUOTE_ROUTE_UNSUPPORTED' } as const;
     const { recipient: to, recipient_address: address } = r;
     const payer = payment(r.fee_payer);
     const serviceId = r.service_code?.match(/^GHN_([1-9]\d*)$/)?.[1];
@@ -70,6 +72,7 @@ export class GhnCreateGateway implements CarrierCreateGateway {
         to_phone: to.recipient_phone,
         to_address: to.recipient_address,
         ...destination,
+        ...r.selected_quote?.route,
         items: to.items,
         weight: r.weight_gram,
         length: r.length_cm ?? undefined,
@@ -84,7 +87,9 @@ export class GhnCreateGateway implements CarrierCreateGateway {
           : { service_type_id: r.weight_gram < 20000 ? 2 : 5 }),
         required_note: 'KHONGCHOXEMHANG',
       },
-      true
+      true,
+      undefined,
+      r.selected_quote?.expires_at_ms
     );
     if (response.kind !== 'OK') return response.kind === 'ABSENT' ? unknown : response;
     const data = record(response.data);

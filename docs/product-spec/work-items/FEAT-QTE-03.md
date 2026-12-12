@@ -210,3 +210,9 @@ Verification on the delivery checkout:
 - Focused Bun suites passed with 69 API unit tests, six PostgreSQL supertests and 18 web unit tests. The two comparison/create Playwright interaction specs passed all 19 scenarios, including keyboard acceptance and axe checks at 390 and 1440 px.
 - `bun run db:generate`, `bun run db:migrate` on a fresh local PostgreSQL 16 database, Prisma validation, contract generation and `bun run contract:check` passed. The secret scan found zero issues.
 - The full `format:check` stops at the generated `packages/contracts/src/openapi.ts` size limit. A separate check of the remaining formatter-supported changes passed. The D2 diff exceeds the approximate 400-line target across capture, booking, both UI entry points and their tests.
+
+### Post-merge review fixes
+
+After #1619, draft confirmation stores the warehouse street and the names of its confirmed administrative units with the immutable fee exchange. GHN checks availability for the captured pickup and sends that pickup on create. An older confirmation missing this evidence requires a fresh quote. A route the adapter cannot reproduce is refused before dispatch. [GHN create fields](https://developer.ghn.vn/en/docs/order/create)
+
+First and reclaimed attempts check the snapshot expiry again immediately before sending create. Expiry records `CREATE_FAILED / QUOTE_EXPIRED` and releases the order for a new draft and confirmation. PostgreSQL HTTP tests with a fixture GHN transport advance the clock during availability, verify the unsent attempt and replay, and book the fresh confirmation once.

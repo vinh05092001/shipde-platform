@@ -21223,7 +21223,7 @@ components:
         failure_code:
           type: [string, 'null']
           description: CONFIRMED_NOT_CREATED when a person settled it as not created (A2).
-          enum: [CARRIER_REJECTED, CARRIER_AUTH_REQUIRED, CARRIER_UNSUPPORTED, CARRIER_UNAVAILABLE, CONFIRMED_NOT_CREATED, null]
+          enum: [CARRIER_REJECTED, CARRIER_AUTH_REQUIRED, CARRIER_UNSUPPORTED, CARRIER_UNAVAILABLE, CONFIRMED_NOT_CREATED, QUOTE_EXPIRED, QUOTE_ROUTE_UNSUPPORTED, null]
         next_action:
           type: [string, 'null']
           description: >-

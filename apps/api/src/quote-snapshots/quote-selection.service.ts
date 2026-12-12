@@ -116,6 +116,7 @@ export class QuoteSelectionService {
       capture_key: input.capture_key,
       correlation_id: correlationId,
       draft_input_sha256: input.draftHash,
+      pickup_address: grant.account.carrier_code === 'GHN' ? grant.draft?.pickup : undefined,
       leadtime: outcome.leadtime,
       exchange: outcome.exchange,
       option: outcome.option,

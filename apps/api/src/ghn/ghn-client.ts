@@ -23,6 +23,7 @@ function capabilityFor(path: string) {
 export const unknown = { kind: 'OUTCOME_UNKNOWN' } as const;
 export const unsupported = { kind: 'NOT_SENT', failure_code: 'CARRIER_UNSUPPORTED' } as const;
 const unavailable = { kind: 'NOT_SENT', failure_code: 'CARRIER_UNAVAILABLE' } as const;
+const expired = { kind: 'NOT_SENT', failure_code: 'QUOTE_EXPIRED' } as const;
 const rejected = { kind: 'REJECTED', failure_code: 'CARRIER_REJECTED' } as const;
 const auth = { kind: 'REJECTED', failure_code: 'CARRIER_AUTH_REQUIRED' } as const;
 /**
@@ -34,6 +35,7 @@ type Answer =
   | ((typeof unknown | typeof rejected | typeof auth) & { refusal_message?: string })
   | typeof unsupported
   | typeof unavailable
+  | typeof expired
   | { kind: 'ABSENT' }
   | {
       kind: 'OK';
@@ -56,7 +58,8 @@ export class GhnClient extends GhnProbe {
     base: string | undefined,
     private readonly credentials: OpenCredentials,
     private readonly send: Fetch = (url, init) => fetch(url, init),
-    private readonly timeoutMs = 7000
+    private readonly timeoutMs = 7000,
+    private readonly now: () => number = Date.now
   ) {
     const origin = ghnOrigin(base);
     if (!origin) throw new Error('Invalid GHN_API_BASE_URL');
@@ -77,7 +80,8 @@ export class GhnClient extends GhnProbe {
     path: string,
     body?: Record<string, unknown>,
     mutation = false,
-    parent?: AbortSignal
+    parent?: AbortSignal,
+    expiresAtMs?: number
   ): Promise<Answer> {
     if (target.carrier_code !== 'GHN' || target.environment !== this.environment)
       return unsupported;
@@ -86,9 +90,11 @@ export class GhnClient extends GhnProbe {
     const signal = parent ? AbortSignal.any([controller.signal, parent]) : controller.signal;
     try {
       signal.throwIfAborted();
+      if (expiresAtMs !== undefined && this.now() >= expiresAtMs) return expired;
       const account = await this.credentials(target, mutation, capabilityFor(path)).catch(
         () => null
       );
+      if (expiresAtMs !== undefined && this.now() >= expiresAtMs) return expired;
       if (signal.aborted) return unknown;
       if (!account) return unavailable;
       if ('kind' in account) return account;
@@ -98,11 +104,19 @@ export class GhnClient extends GhnProbe {
         body = { ...body, shop_id: shopId };
       }
       if (path === 'shipping-order/create' && body) {
-        const service = await this.availableService(account, body, signal);
-        if (service.kind !== 'OK') return service;
+        const service = await this.availableService(account, body, signal).catch(() => unknown);
+        if (service.kind !== 'OK')
+          return expiresAtMs !== undefined && this.now() >= expiresAtMs ? expired : service;
         body = { ...body, service_type_id: undefined, service_id: service.data };
       }
-      return await this.request(account, path, body, signal, capabilityFor(path) === 'QUOTE');
+      return await this.request(
+        account,
+        path,
+        body,
+        signal,
+        capabilityFor(path) === 'QUOTE',
+        expiresAtMs
+      );
     } catch {
       return unknown;
     } finally {
@@ -122,7 +136,9 @@ export class GhnClient extends GhnProbe {
     if (shop.kind === 'REJECTED') return auth;
     if (shop.kind !== 'AUTHENTICATED') return unknown;
     const fromNew = body.is_new_from_address === true;
-    if (!fromNew && !shop.pickupDistrict) return unavailable;
+    if (!shop.shops.includes(account.shopId)) return unavailable;
+    const district = body.from_district_id ?? shop.pickupDistrict;
+    if (!fromNew && !district) return unavailable;
     if (!Number.isSafeInteger(Number(account.shopId))) return unsupported;
     const response = await this.request(
       account,
@@ -135,7 +151,7 @@ export class GhnClient extends GhnProbe {
               from_ward_id_v2: body.from_ward_id_v2,
               from_address_v2: body.from_address_v2,
             }
-          : { from_district: shop.pickupDistrict }),
+          : { from_district: district }),
         ...(body.is_new_to_address === true
           ? {
               is_new_to_address: true,
@@ -169,13 +185,13 @@ export class GhnClient extends GhnProbe {
   private transport(
     account: GhnCredentials,
     path: string,
-    body: Record<string, unknown> | undefined,
+    body: string | undefined,
     signal: AbortSignal
   ): Promise<Response> {
     signal.throwIfAborted();
     return this.send(this.origin + PREFIX + '/v2/' + path, {
       method: body ? 'POST' : 'GET',
-      body: body && JSON.stringify(body),
+      body,
       headers: { 'Content-Type': 'application/json', Token: account.token, ShopId: account.shopId },
       signal,
       redirect: 'error',
@@ -187,11 +203,12 @@ export class GhnClient extends GhnProbe {
     path: string,
     body: Record<string, unknown> | undefined,
     signal: AbortSignal,
-    quoteRead = false
+    quoteRead = false,
+    expiresAtMs?: number
   ): Promise<Answer> {
-    // Same serialization as transport(): the recorded request body is exactly what GHN received.
     const requestBody = body && JSON.stringify(body);
-    const res = await this.transport(account, path, body, signal);
+    if (expiresAtMs !== undefined && this.now() >= expiresAtMs) return expired;
+    const res = await this.transport(account, path, requestBody, signal);
     const privateValues = [
       account.token,
       account.shopId,

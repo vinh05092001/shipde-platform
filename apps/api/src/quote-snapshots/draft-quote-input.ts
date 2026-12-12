@@ -9,6 +9,41 @@ export interface DraftRef {
   version: number;
 }
 
+// Warehouse text can be an alias shared by several units. Use the exact units the operator
+// confirmed, from that reference release, for GHN's name-based create operation.
+async function pickupNames(
+  tx: Prisma.TransactionClient,
+  reference: string | null,
+  street: string,
+  origin: ReturnType<typeof liveQuoteInput>['origin']
+) {
+  if (!reference) return undefined;
+  const { province_code, district_code, ward_code } = origin;
+  const units = await tx.addressReferenceUnit.findMany({
+    where: {
+      version: { label: reference },
+      code: { in: [province_code, ward_code, ...(district_code ? [district_code] : [])] },
+    },
+    select: { code: true, level: true, parent_code: true, unit_type: true, name: true },
+  });
+  const province = units.find((u) => u.code === province_code && u.level === 'PROVINCE');
+  const district = units.find((u) => u.code === district_code && u.level === 'DISTRICT');
+  const ward = units.find((u) => u.code === ward_code && u.level === 'WARD');
+  if (
+    !province ||
+    !ward ||
+    ward.parent_code !== (district_code ?? province_code) ||
+    (district_code && district?.parent_code !== province_code)
+  )
+    return undefined;
+  return {
+    from_address: street,
+    from_province_name: province.name,
+    from_ward_name: `${ward.unit_type} ${ward.name}`,
+    ...(district && { from_district_name: `${district.unit_type} ${district.name}` }),
+  };
+}
+
 export async function draftQuoteInput(
   tx: Prisma.TransactionClient,
   merchant_id: string,
@@ -47,7 +82,13 @@ export async function draftQuoteInput(
     warehouse_id &&
     (await tx.warehouse.findFirst({
       where: { merchant_id, id: warehouse_id },
-      select: { province_code: true, district_code: true, ward_code: true, address_line: true },
+      select: {
+        province_code: true,
+        district_code: true,
+        ward_code: true,
+        address_line: true,
+        address_reference: true,
+      },
     }));
   if (
     !warehouse ||
@@ -83,10 +124,19 @@ export async function draftQuoteInput(
     },
     cod_amount_vnd: Number(row.cod_vnd),
   });
+  const pickup = await pickupNames(
+    tx,
+    warehouse.address_reference,
+    warehouse.address_line,
+    request.origin
+  );
+  const inputs = [ref.draft_id, ref.version, warehouse_id, request];
   return {
     status: row.draft.status,
     request,
-    hash: sha256Hex(JSON.stringify([ref.draft_id, ref.version, warehouse_id, request])),
+    pickup,
+    hash: sha256Hex(JSON.stringify([...inputs, pickup])),
+    legacyHash: sha256Hex(JSON.stringify(inputs)),
   };
 }
 
@@ -96,7 +146,8 @@ export async function selectedQuoteValid(
   order_id: string,
   draft_id: string,
   input: { version: number; quote_snapshot_id?: string },
-  carrier_account_id: string
+  carrier_account_id: string,
+  checkExpiry = true
 ) {
   if (!input.quote_snapshot_id) return false;
   let draft;
@@ -112,8 +163,10 @@ export async function selectedQuoteValid(
       merchant_id,
       order_id,
       carrier_account_id,
-      draft_input_sha256: draft.hash,
-      expires_at: { gt: new Date() },
+      // Older confirmed quotes lack the named pickup. Let the gateway record the unsent
+      // route refusal, including on a reconciled attempt after an upgrade.
+      draft_input_sha256: { in: [draft.hash, draft.legacyHash] },
+      ...(checkExpiry && { expires_at: { gt: new Date() } }),
     },
     select: { id: true },
   }));

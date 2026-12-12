@@ -1748,6 +1748,7 @@ model QuoteSnapshot {
   carrier_code         CarrierCodeEnum
   service_code         String          @db.VarChar(64)
   draft_input_sha256   String?         @db.Char(64)
+  pickup_address       Json?
   leadtime_evidence    Json?
   leadtime_received_at DateTime?       @db.Timestamptz
   create_commands      ShipmentCreateCommand[]
