@@ -15,7 +15,11 @@ import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
 import { readTrackingActor } from '../tracking/tracking-actor';
-import { performanceRows, type PerformanceGroup } from './carrier-performance-view';
+import {
+  performanceRows,
+  SETTLED_STATUSES,
+  type PerformanceGroup,
+} from './carrier-performance-view';
 import { TIME_ZONE, reportWindow, type ReportWindow } from './carrier-performance-window';
 
 /** D2: RBAC matrix "Track/view exceptions"; no new permission. */
@@ -39,7 +43,40 @@ export class CarrierPerformanceService {
     return inScopeSnapshot(this.db, (tx) => this.snapshot(tx, actor, query));
   }
 
-  private async snapshot(tx: Prisma.TransactionClient, sessionActor: ActorContext, query: unknown) {
+  /** Compare reads the report inside the quote eligibility snapshot, before carrier I/O. */
+  async settledByCarrier(tx: Prisma.TransactionClient, actor: ActorContext) {
+    try {
+      const { merchantId, scopes, window } = await this.reportContext(tx, actor, {});
+      const groups = await tx.shipment.groupBy({
+        by: ['carrier_code', 'current_status', 'branch_id', 'warehouse_id'],
+        where: {
+          merchant_id: merchantId,
+          created_at: { gte: window.start, lt: window.end },
+          current_status: { in: SETTLED_STATUSES },
+        },
+        _count: { _all: true },
+      });
+      const visible = await this.inScope(tx, merchantId, scopes, groups);
+      const counts = new Map<string, { delivered: number; settled: number }>();
+      for (const g of visible) {
+        const total = counts.get(g.carrier_code) ?? { delivered: 0, settled: 0 };
+        total.settled += g._count._all;
+        if (g.current_status === 'DELIVERED') total.delivered += g._count._all;
+        counts.set(g.carrier_code, total);
+      }
+      return counts;
+    } catch (error) {
+      // Quote-only actors may compare prices without gaining access to report counts.
+      if (error instanceof CanonicalApiException && error.getStatus() === 403) return null;
+      throw error;
+    }
+  }
+
+  private async reportContext(
+    tx: Prisma.TransactionClient,
+    sessionActor: ActorContext,
+    query: unknown
+  ) {
     const { actor, permissions } = await readTrackingActor(
       tx,
       this.rbac,
@@ -56,14 +93,25 @@ export class CarrierPerformanceService {
     // Parameters are checked only after the permission, so a refused caller learns nothing more.
     const window = reportWindow(query, now);
     const scopes = await orderScopes(tx, actor, permissions);
-    const groups = await this.groups(tx, actor.merchantId, window);
-    const visible = await this.inScope(tx, actor.merchantId, scopes, groups);
+    return { merchantId: actor.merchantId, now, scopes, window };
+  }
+
+  private async snapshot(tx: Prisma.TransactionClient, sessionActor: ActorContext, query: unknown) {
+    const { merchantId, now, scopes, window } = await this.reportContext(tx, sessionActor, query);
+    const groups = await this.groups(tx, merchantId, window);
+    const visible = await this.inScope(tx, merchantId, scopes, groups);
     const view: CarrierPerformance = {
       from: window.from,
       to: window.to,
       time_zone: TIME_ZONE,
       scope: scopes.tenantWide ? 'SHOP' : 'GRANTED',
-      carriers: performanceRows(visible),
+      carriers: performanceRows(
+        visible.map((g) => ({
+          ...g,
+          charged_total: BigInt(g.charged_total),
+          quoted_of_charged: BigInt(g.quoted_of_charged),
+        }))
+      ),
     };
     return { view, evaluated_at: now.toISOString() };
   }
@@ -99,14 +147,14 @@ export class CarrierPerformanceService {
    * all; anyone else has each distinct stored origin resolved to shop rows exactly as a single
    * shipment read resolves it (`orderOrigin`), then judged by `orderInScope`.
    */
-  private async inScope(
+  private async inScope<T extends OrderOrigin>(
     tx: Prisma.TransactionClient,
     merchant_id: string,
     scopes: OrderScopes,
-    groups: RawGroup[]
-  ): Promise<PerformanceGroup[]> {
+    groups: T[]
+  ): Promise<T[]> {
     const decided = new Map<string, boolean>();
-    const kept: PerformanceGroup[] = [];
+    const kept: T[] = [];
     for (const g of groups) {
       const key = JSON.stringify([g.branch_id, g.warehouse_id]);
       let visible = scopes.tenantWide || decided.get(key);
@@ -114,17 +162,7 @@ export class CarrierPerformanceService {
         visible = orderInScope(scopes, await orderOrigin(tx, merchant_id, g));
         decided.set(key, visible);
       }
-      if (visible)
-        kept.push({
-          carrier_code: g.carrier_code,
-          status: g.status,
-          shipments: g.shipments,
-          with_exception: g.with_exception,
-          charged_shipments: g.charged_shipments,
-          negative_fees: g.negative_fees,
-          charged_total: BigInt(g.charged_total),
-          quoted_of_charged: BigInt(g.quoted_of_charged),
-        });
+      if (visible) kept.push(g);
     }
     return kept;
   }

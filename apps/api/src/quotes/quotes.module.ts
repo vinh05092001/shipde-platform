@@ -1,6 +1,7 @@
 import { type MiddlewareConsumer, Module, type NestModule } from '@nestjs/common';
 import type { AppConfig } from '@shipde/config';
 import { CarrierAddressMappingModule } from '../carrier-address-mapping/carrier-address-mapping.module';
+import { CarrierPerformanceModule } from '../carrier-performance/carrier-performance.module';
 import { CapabilityRegistry } from '../carrier-capabilities/capability-registry';
 import { CarrierCapabilitiesModule } from '../carrier-capabilities/carrier-capabilities.module';
 import { APP_CONFIG } from '../config.token';
@@ -31,6 +32,7 @@ import { DEFAULT_LIMITS } from './quote-fanout';
     SessionModule,
     CarrierAddressMappingModule,
     CarrierCapabilitiesModule,
+    CarrierPerformanceModule,
     GhnModule,
   ],
   controllers: [

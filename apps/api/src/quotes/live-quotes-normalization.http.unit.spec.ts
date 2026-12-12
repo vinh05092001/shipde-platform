@@ -29,6 +29,7 @@ import {
 import { LiveQuotesController } from './live-quotes.controller';
 import { FANOUT_LIMITS, LiveQuotesService, QUOTE_PERMISSION } from './live-quotes.service';
 import { QuoteComparisonController } from './quote-comparison.controller';
+import { CarrierPerformanceService } from '../carrier-performance/carrier-performance.service';
 import { RoutingDecisionController } from './routing-decision.controller';
 
 const SHOP_A = '11111111-1111-4111-8111-111111111111';
@@ -267,6 +268,7 @@ before(async () => {
     controllers: [LiveQuotesController, QuoteComparisonController, RoutingDecisionController],
     providers: [
       LiveQuotesService,
+      { provide: CarrierPerformanceService, useValue: { settledByCarrier: async () => null } },
       { provide: PrismaService, useValue: prismaStub },
       { provide: RbacService, useValue: rbacStub },
       { provide: CARRIER_QUOTE_CLIENT, useValue: quoteClientStub },
