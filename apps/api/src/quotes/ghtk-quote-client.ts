@@ -24,6 +24,43 @@ function vnd(value: unknown): value is number {
   );
 }
 
+export function ghtkFeeQuery(request: LiveQuoteRequest, address: QuoteAddressIds) {
+  const from = ghtkAddress(address.origin);
+  const to = ghtkAddress(address.destination);
+  if (!from || !to) return null;
+  const query = new URLSearchParams({
+    pick_province: from.province,
+    pick_ward: from.ward,
+    province: to.province,
+    ward: to.ward,
+    weight: String(request.parcel.weight_gram),
+    value: String(request.parcel.declared_value_vnd),
+  });
+  if (from.district) query.set('pick_district', from.district);
+  if (to.district) query.set('district', to.district);
+  if (request.origin.street_line) query.set('pick_address', request.origin.street_line);
+  if (request.destination.street_line) query.set('address', request.destination.street_line);
+  return query;
+}
+
+export function readGhtkPrice(fee: Record<string, unknown>) {
+  if (
+    fee.delivery !== true ||
+    !vnd(fee.fee) ||
+    !vnd(fee.insurance_fee) ||
+    fee.fee + fee.insurance_fee > MAX_QUOTE_FEE_VND ||
+    (fee.extFees !== undefined && (!Array.isArray(fee.extFees) || fee.extFees.length > 0))
+  )
+    throw new InvalidCarrierQuoteResponseError();
+  return {
+    total_fee_vnd: fee.fee + fee.insurance_fee,
+    fees: [
+      { code: 'BASE_FREIGHT', amount_vnd: fee.fee },
+      { code: 'INSURANCE_FEE', amount_vnd: fee.insurance_fee },
+    ],
+  };
+}
+
 export class GhtkQuoteClient implements CarrierQuoteClient {
   constructor(private readonly client: GhtkClient) {}
 
@@ -39,21 +76,8 @@ export class GhtkQuoteClient implements CarrierQuoteClient {
       !this.client.canProbe(account.environment)
     )
       throw new AdapterUnavailableError();
-    const from = ghtkAddress(address.origin);
-    const to = ghtkAddress(address.destination);
-    if (!from || !to) throw new AdapterUnavailableError();
-    const query = new URLSearchParams({
-      pick_province: from.province,
-      pick_ward: from.ward,
-      province: to.province,
-      ward: to.ward,
-      weight: String(request.parcel.weight_gram),
-      value: String(request.parcel.declared_value_vnd),
-    });
-    if (from.district) query.set('pick_district', from.district);
-    if (to.district) query.set('district', to.district);
-    if (request.origin.street_line) query.set('pick_address', request.origin.street_line);
-    if (request.destination.street_line) query.set('address', request.destination.street_line);
+    const query = ghtkFeeQuery(request, address);
+    if (!query) throw new AdapterUnavailableError();
 
     signal.throwIfAborted();
     const reply = await this.client.quoteFee(
@@ -93,27 +117,17 @@ export class GhtkQuoteClient implements CarrierQuoteClient {
     }
     // GHTK documents separate freight and declared-value charges. Do not guess whether
     // unrequested extra charges are applied, or fabricate VAT, ETA, or a COD-specific fee.
-    if (
-      fee.delivery !== true ||
-      !vnd(fee.fee) ||
-      !vnd(fee.insurance_fee) ||
-      fee.fee + fee.insurance_fee > MAX_QUOTE_FEE_VND ||
-      (fee.extFees !== undefined && (!Array.isArray(fee.extFees) || fee.extFees.length > 0))
-    )
-      throw new InvalidCarrierQuoteResponseError();
+    const price = readGhtkPrice(fee);
     return {
       kind: 'QUOTED',
       single_service_detail: {
-        delivery: fee.delivery,
-        fees: [
-          { code: 'BASE_FREIGHT', amount_vnd: fee.fee },
-          { code: 'INSURANCE_FEE', amount_vnd: fee.insurance_fee },
-        ],
+        delivery: true,
+        fees: price.fees,
       },
       options: [
         {
           service_code: 'GHTK_STANDARD',
-          total_fee_vnd: fee.fee + fee.insurance_fee,
+          total_fee_vnd: price.total_fee_vnd,
           expires_at: null,
         },
       ],

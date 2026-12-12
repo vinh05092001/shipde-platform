@@ -170,3 +170,23 @@ export function pageInput(page: unknown, pageSize: unknown) {
 
 export type ConnectIntent = ReturnType<typeof connectInput>;
 export type SealIntent = ConnectIntent & { token: string };
+
+/**
+ * D19: A1 (main before this slice) accepted only GHN OBSERVE and fingerprinted this body, without
+ * carrier_code and permission_profile and with the alias only trimmed. An identical retry of such
+ * a command must replay it; any other shape has no legacy form.
+ */
+export function legacyFingerprint(
+  request: { legacy_alias: string },
+  sealed: SealIntent
+): object | undefined {
+  if (sealed.carrier_code !== 'GHN' || sealed.permission_profile !== 'OBSERVE') return undefined;
+  return {
+    alias: request.legacy_alias,
+    environment: sealed.environment,
+    external_account_ref: sealed.external_account_ref,
+    shop_id: sealed.shop_id,
+    warehouse_id: sealed.warehouse_id,
+    token: sealed.token,
+  };
+}

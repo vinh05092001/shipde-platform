@@ -13,6 +13,7 @@ import {
 import { FAILURE_TEXT, MAYBE_SAVED, OPERATION_LABEL } from './labels';
 
 interface Props {
+  supportShopId?: string;
   operation: CredentialOperation;
   account: { id: string; carrier: string; alias: string };
   token: string | null;
@@ -76,7 +77,9 @@ export function CredentialDialog(props: Props) {
     const result = await sendCredentialCommand(
       token,
       account.id,
-      command ? { operation: 'rotate', ...command } : { operation: 'revoke' }
+      command ? { operation: 'rotate', ...command } : { operation: 'revoke' },
+      undefined,
+      props.supportShopId
     );
     if (!alive.current) return;
     setSending(false);
@@ -123,13 +126,14 @@ export function CredentialDialog(props: Props) {
             : 'Mọi token đã lưu của tài khoản bị xoá vĩnh viễn và tài khoản không dùng được nữa. Muốn dùng lại hãng này phải kết nối một tài khoản mới.'}
         </p>
         <p className="text-sm text-(--text-muted)">
-          Cần là chủ cửa hàng và đã xác thực hai yếu tố gần đây; nếu chưa, bạn sẽ được yêu cầu đăng
-          nhập lại.
+          {props.supportShopId
+            ? 'Cần quyền hỗ trợ chỉnh sửa của cửa hàng và xác thực hai yếu tố gần đây.'
+            : 'Cần là chủ cửa hàng và đã xác thực hai yếu tố gần đây. Nếu chưa, bạn sẽ được yêu cầu đăng nhập lại.'}
         </p>
         {rotate && (
           <div className="space-y-1">
             <label htmlFor="credential-token" className="block text-sm font-semibold">
-              API token GHN mới
+              API token {account.carrier} mới
             </label>
             <input
               id="credential-token"
@@ -153,7 +157,7 @@ export function CredentialDialog(props: Props) {
             </p>
             {fieldError && (
               <p id="credential-token-error" className="text-sm text-(--status-risk-text)">
-                Nhập API token GHN mới (tối đa 4096 ký tự).
+                Nhập API token {account.carrier} mới (tối đa 4096 ký tự).
               </p>
             )}
           </div>

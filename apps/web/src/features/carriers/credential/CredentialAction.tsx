@@ -18,6 +18,7 @@ import {
 
 interface Props {
   account: CredentialAccount;
+  supportShopId?: string;
   token: string | null;
   /** True once either command answered 403 FORBIDDEN for this token; every row then stays locked. */
   locked: boolean;
@@ -26,6 +27,7 @@ interface Props {
   onSignIn: () => void;
   /** Re-reads the account list without unmounting the rows, so the new state shows. */
   onSettled: () => void;
+  onCommitted?: (result: LifecycleResult) => void;
 }
 
 /** FEAT-CAR-05 Slice B: "Đổi token" and "Thu hồi" for one SCR-CAR-01 account row (D15). */
@@ -37,12 +39,17 @@ export function CredentialAction(props: Props) {
   const carrier = typeof account.carrier_code === 'string' ? account.carrier_code : '';
   const alias = typeof account.alias === 'string' ? account.alias : '';
   const operations = (['rotate', 'revoke'] as const).filter((op) =>
-    op === 'rotate' ? canRotate(account) : canRevoke(account)
+    op === 'rotate'
+      ? canRotate(account, Boolean(props.supportShopId))
+      : !props.supportShopId && canRevoke(account)
   );
+
+  if (props.supportShopId && !operations.length) return null;
 
   const committed = (result: LifecycleResult, correlationId: string) => {
     setOpen(null);
     setDone({ result, correlationId });
+    props.onCommitted?.(result);
     onSettled();
   };
   const rejected = (failure: CredentialFailure) => {
@@ -68,7 +75,7 @@ export function CredentialAction(props: Props) {
             <button
               key={op}
               type="button"
-              className="btn-secondary"
+              className="btn-secondary min-h-11"
               aria-label={`${OPERATION_LABEL[op]} — ${carrier} ${alias}`.trim()}
               onClick={() => {
                 setDone(null);
@@ -97,6 +104,7 @@ export function CredentialAction(props: Props) {
       )}
       {open && (
         <CredentialDialog
+          supportShopId={props.supportShopId}
           operation={open}
           account={{ id: account.id, carrier, alias }}
           token={token}

@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { test } from 'node:test';
 import { GHTK_STAGING, GHTK_PRODUCTION, validateConfig } from '@shipde/config';
 import { CarrierVault } from '../carrier-accounts/carrier-vault';
@@ -57,6 +58,17 @@ const request = {
     ward: 'Phường C',
   },
 };
+const feeRoute = {
+  pick_province: request.pickup.city,
+  pick_district: request.pickup.district,
+  pick_ward: request.pickup.ward,
+  pick_address: request.pickup.address_line,
+  province: request.recipient_address.province,
+  district: request.recipient_address.district,
+  ward: request.recipient_address.ward,
+  address: request.recipient.recipient_address,
+};
+const feeRequestBody = JSON.stringify({ query: new URLSearchParams(feeRoute).toString() });
 
 type Send = (url: string, init: RequestInit) => Promise<Response>;
 function fixture(reply: Send, source: string | undefined = partner) {
@@ -125,9 +137,63 @@ test('create maps the booked parcel, recipient, pickup, COD and stable reference
     { ...request, pickup: null },
     { ...request, recipient_address: { ...request.recipient_address, ward: null } },
     { ...request, environment: 'production' },
+    { ...request, service_code: 'GHTK_UNRECOGNIZED' },
+    { ...request, selected_quote: { route: null, expires_at_ms: Date.now() + 60000 } },
   ])
     assert.equal((await f.client.create(input)).kind, 'NOT_SENT');
   assert.equal(f.calls.length, 1);
+});
+
+test('create refuses changed or missing street lines in the selected fee route', async () => {
+  const f = fixture(async () => assert.fail('must not send'));
+  const partial = new URLSearchParams(feeRoute);
+  partial.delete('pick_address');
+  for (const query of [
+    partial,
+    new URLSearchParams({ ...feeRoute, pick_address: 'Kho mới' }),
+    new URLSearchParams({ ...feeRoute, address: 'Nhà mới' }),
+  ]) {
+    assert.deepEqual(
+      await f.client.create({
+        ...request,
+        service_code: 'GHTK_ROAD',
+        selected_quote: {
+          route: null,
+          expires_at_ms: Date.now() + 60_000,
+          ghtk_fee_request_body: JSON.stringify({ query: query.toString() }),
+        },
+      }),
+      { kind: 'NOT_SENT', failure_code: 'QUOTE_ROUTE_UNSUPPORTED' }
+    );
+  }
+  assert.equal(f.opened.length, 0);
+});
+
+test('create rechecks captured quote expiry after opening credentials and before dispatch', async () => {
+  const expires_at_ms = Date.now() + 40;
+  let opened = false;
+  let sent = false;
+  const client = new GhtkClient(
+    undefined,
+    partner,
+    async () => {
+      opened = true;
+      await sleep(Math.max(1, expires_at_ms - Date.now() + 5));
+      return { token, shopId: '' };
+    },
+    async () => {
+      sent = true;
+      return new Response(null, { status: 503 });
+    }
+  );
+  const outcome = await client.create({
+    ...request,
+    service_code: 'GHTK_ROAD',
+    selected_quote: { route: null, expires_at_ms, ghtk_fee_request_body: feeRequestBody },
+  });
+  assert.equal(opened, true);
+  assert.equal(sent, false);
+  assert.deepEqual(outcome, { kind: 'NOT_SENT', failure_code: 'QUOTE_EXPIRED' });
 });
 
 test('booking resolves the shop warehouse and refuses an unresolved origin before dispatch', async () => {

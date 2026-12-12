@@ -110,7 +110,8 @@ export class QuoteSelectionAccess {
         select: { id: true, merchant_id: true, carrier_code: true, environment: true },
       });
       if (!account) notFound('carrier_account_id');
-      const draft = ref && (await draftQuoteInput(tx, merchant_id, orderId, ref));
+      const draft =
+        ref && (await draftQuoteInput(tx, merchant_id, orderId, ref, account.carrier_code));
       if (draft && draft.status !== 'DRAFT')
         throw new CanonicalApiException(
           409,

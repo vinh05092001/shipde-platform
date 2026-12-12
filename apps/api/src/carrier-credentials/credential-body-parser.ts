@@ -1,8 +1,13 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { CORRELATION_ID_HEADER, normalizeCorrelationId } from '@shipde/config';
 
+import { registerRouteJsonReader } from '../addresses/address-body-parser';
+
+const SUPPORT_CONNECT_PATH = /^\/api\/v1\/admin\/shops\/[^/]+\/carrier-accounts\/?$/i;
+
 /** The two credential commands as Express matches them: case-insensitive, optional trailing slash. */
-const CREDENTIAL_PATH = /^\/api\/v1\/carrier-accounts\/[^/]+\/credential\/(?:rotate|revoke)\/?$/i;
+const CREDENTIAL_PATH =
+  /^\/api\/v1\/(?:admin\/shops\/[^/]+\/)?carrier-accounts\/[^/]+\/credential\/(?:rotate|revoke)\/?$/i;
 /** The one parameter allowed: `charset=utf-8`, as a token or a fully quoted string. */
 const UTF8_CHARSET = /^charset=(?:utf-8|"utf-8")$/i;
 /** A 4096-character token and its wrapper fit with room to spare. */
@@ -58,6 +63,7 @@ function reject(req: BodyRequest, res: ServerResponse, status: 400 | 413) {
  * envelope instead of Nest's default handler, which can quote the submitted credential.
  */
 export function registerCredentialBodyParser(app: { use: (...args: any[]) => unknown }): void {
+  registerRouteJsonReader(app, SUPPORT_CONNECT_PATH, 16 * 1024);
   // A distinct name keeps Nest from treating its global `jsonParser` as already registered.
   app.use(function carrierCredentialJsonParser(
     req: BodyRequest,

@@ -166,3 +166,10 @@ export function settleList(
     return prev;
   return { phase: 'failed', failure: result };
 }
+
+/** One submitted command: the key, the body sent and the draft it was built from, all frozen. */
+export interface ConnectCommand {
+  key: string;
+  draft: ConnectDraft;
+  body: object;
+}

@@ -13,7 +13,11 @@ export interface CarrierCreateRequest {
   carrier_account_id: string;
   carrier_code: string;
   service_code?: string;
-  selected_quote?: Readonly<{ expires_at_ms: number; route: ReturnType<typeof quotedRoute> }>;
+  selected_quote?: Readonly<{
+    expires_at_ms: number;
+    route: ReturnType<typeof quotedRoute>;
+    ghtk_fee_request_body?: string;
+  }>;
   environment: string;
   /** Stable for the whole attempt lineage, so the carrier can find or deduplicate the order. */
   client_reference: string;

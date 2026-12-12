@@ -81,11 +81,12 @@ for (const viewport of [
     await page.keyboard.press('Enter');
     const menu = page.getByRole('menu');
     const actions = menu.getByRole('menuitem');
-    await expect(actions).toHaveCount(4);
+    await expect(actions).toHaveCount(5);
     for (const [label, path] of [
       ['Trạng thái hoạt động', 'lifecycle'],
       ['Quyền dùng', 'entitlements'],
       ['Bảo mật', 'security'],
+      ['Kết nối hãng thay shop', 'carrier-accounts'],
       ['Xem nhật ký', 'audit-logs'],
     ]) {
       await expect(menu.getByRole('menuitem', { name: label })).toHaveAttribute(

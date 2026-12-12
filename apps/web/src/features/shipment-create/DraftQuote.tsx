@@ -1,28 +1,32 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import type { ChangedCarrierQuote, QuoteSnapshotCaptureRequest } from '@shipde/contracts';
 import { Button } from '@/components/ui/button';
 import { sessionFetch } from '@/lib/session-transport';
 import { formatVnd } from '../finding-cases/case-labels';
 import { quoteServiceLabel } from '../live-quotes/quote-service-label';
 import {
   decodeSelectedQuote,
+  decodeChangedQuote,
   type DecodedQuoteSnapshot,
 } from '../quote-snapshots/quote-snapshots-api';
-import { formatDateTime } from '../shipment-drafts/date-time';
+import { formatDateTime, isDateTime } from '../shipment-drafts/date-time';
 import type { ShipmentDraft } from '../shipment-drafts/draft-api';
 import { comparedPrice, priceKey, type ComparisonChoice } from './comparison-choice';
 import { newCreateKey } from './create-api';
 
 type Choice = Extract<ComparisonChoice, { kind: 'selected' }>;
+type Price = Pick<ChangedCarrierQuote, 'total_fee_vnd' | 'fetched_at'>;
 const missing = 'Chưa có dữ liệu';
-function priorPrice(choice: Choice) {
+function priorPrice(choice: Choice): Price | null {
+  const at = choice.comparedAt;
+  if (!isDateTime(at)) return null;
   try {
-    return choice.comparedAt
-      ? comparedPrice(
-          sessionStorage.getItem(priceKey(choice.account, choice.service, choice.comparedAt))
-        )
-      : null;
+    const total_fee_vnd = comparedPrice(
+      sessionStorage.getItem(priceKey(choice.account, choice.service, at))
+    );
+    return total_fee_vnd === null ? null : { total_fee_vnd, fetched_at: at };
   } catch {
     return null;
   }
@@ -48,13 +52,15 @@ export function DraftQuote({
   book: (id: string) => void;
 }) {
   const [snapshot, setSnapshot] = useState<DecodedQuoteSnapshot | null>(null);
-  const [accepted, setAccepted] = useState(false);
+  const [price, setPrice] = useState(() => priorPrice(choice));
+  const [change, setChange] = useState<{ previous: Price; current: ChangedCarrierQuote } | null>(
+    null
+  );
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState('');
   const [forbidden, setForbidden] = useState(false);
   const busy = useRef<AbortController | null>(null);
   const key = useRef<string | null>(null);
-  const [old] = useState(() => priorPrice(choice));
   useEffect(() => () => busy.current?.abort(), []);
   useEffect(() => {
     if (!snapshot) return;
@@ -67,16 +73,13 @@ export function DraftQuote({
     );
     return () => clearTimeout(timer);
   }, [snapshot]);
-  const changed = snapshot && old !== null && old !== snapshot.total_payable_vnd;
-  const needsApproval = snapshot && !accepted && (changed || (choice.comparedAt && old === null));
   const locked = !ready || sending || pending || forbidden;
-  async function capture() {
+  async function capture(displayed: Price) {
     if (locked || busy.current) return;
     const controller = new AbortController();
     busy.current = controller;
     setPending(true);
     setSnapshot(null);
-    setAccepted(false);
     setMessage('');
     key.current ??= newCreateKey();
     try {
@@ -97,7 +100,8 @@ export function DraftQuote({
             version: draft.version,
             carrier_account_id: choice.account,
             service_code: choice.service,
-          }),
+            total_fee_vnd: displayed.total_fee_vnd,
+          } satisfies QuoteSnapshotCaptureRequest),
         }
       );
       if (res.status === 401) {
@@ -113,6 +117,18 @@ export function DraftQuote({
       controller.signal.throwIfAborted();
       if (!res.ok) {
         if (res.status < 500) key.current = null;
+        if (res.status === 409) {
+          const current = decodeChangedQuote(
+            json,
+            carrier,
+            choice.service,
+            displayed.total_fee_vnd
+          );
+          if (current) {
+            setChange({ previous: displayed, current });
+            return;
+          }
+        }
         setMessage(
           res.status === 422 && typeof json.error?.message === 'string'
             ? json.error.message
@@ -127,13 +143,16 @@ export function DraftQuote({
         draft.source_order_id,
         choice.account,
         carrier,
-        choice.service
+        choice.service,
+        displayed.total_fee_vnd
       );
       key.current = null;
       if (Date.parse(quote.expires_at) <= Date.now()) {
         setMessage('Báo giá đã hết hạn. Hãy xác nhận báo giá mới.');
         return;
       }
+      setPrice({ total_fee_vnd: quote.total_payable_vnd, fetched_at: quote.received_at });
+      setChange(null);
       setSnapshot(quote);
     } catch {
       if (!controller.signal.aborted) setMessage('Chưa xác minh được báo giá. Hãy thử lại.');
@@ -161,48 +180,57 @@ export function DraftQuote({
             {missing} · {message}
           </p>
         )}
-        {snapshot && (
-          <>
+        {change ? (
+          <div role="status">
             <p className="tabular-nums">
-              {changed ? 'Giá đã đổi: ' + formatVnd(old) + ' → ' : 'Giá hãng báo: '}
-              {formatVnd(snapshot.total_payable_vnd)}
+              Giá hãng vừa thay đổi · {formatVnd(change.previous.total_fee_vnd)} →{' '}
+              {formatVnd(change.current.total_fee_vnd)}
             </p>
-            {changed && (
-              <small>
-                Giá so sánh · {carrier} · {formatDateTime(choice.comparedAt)}
-              </small>
-            )}
             <p>
-              Nguồn giá · {carrier} · {formatDateTime(snapshot.received_at)}
+              Giá trước · {carrier} · {formatDateTime(change.previous.fetched_at)}
             </p>
-            <p>Giao dự kiến · {eta && etaAt ? eta + ' · ' + carrier + ' · ' + etaAt : missing}</p>
+            <p>
+              Giá mới · {change.current.source} · {formatDateTime(change.current.fetched_at)}
+            </p>
+          </div>
+        ) : price ? (
+          <>
+            <p className="tabular-nums">Giá hãng báo · {formatVnd(price.total_fee_vnd)}</p>
+            <p>
+              Nguồn giá · {carrier} · {formatDateTime(price.fetched_at)}
+            </p>
+            {snapshot && (
+              <p>Giao dự kiến · {eta && etaAt ? eta + ' · ' + carrier + ' · ' + etaAt : missing}</p>
+            )}
           </>
+        ) : (
+          <p role="status">Giá đã chọn không còn trong phiên này. Hãy so sánh và chọn lại.</p>
+        )}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {price && !snapshot && (
+          <Button
+            variant="outline"
+            className="min-h-11"
+            disabled={locked}
+            onClick={() => void capture(change?.current ?? price)}
+          >
+            {pending ? 'Đang lấy báo giá…' : change ? 'Xác nhận giá mới' : 'Xác nhận báo giá'}
+          </Button>
+        )}
+        {(change || !price) && (
+          <Button asChild variant="outline" className="min-h-11">
+            <a href={'/shipping-options/compare?' + new URLSearchParams({ draft_id: draft.id })}>
+              Chọn lại
+            </a>
+          </Button>
         )}
       </div>
       <Button
         type="button"
-        variant="outline"
-        className="min-h-11"
-        disabled={locked}
-        onClick={capture}
-      >
-        {pending ? 'Đang lấy báo giá…' : 'Xác nhận báo giá'}
-      </Button>
-      {needsApproval && (
-        <Button
-          type="button"
-          className="min-h-11"
-          disabled={locked}
-          onClick={() => setAccepted(true)}
-        >
-          Dùng giá mới
-        </Button>
-      )}
-      <Button
-        type="button"
         className="min-h-11"
         data-testid="create-send"
-        disabled={locked || !snapshot || !!needsApproval}
+        disabled={locked || !snapshot}
         onClick={() => {
           if (snapshot && Date.parse(snapshot.expires_at) > Date.now()) book(snapshot.id);
         }}

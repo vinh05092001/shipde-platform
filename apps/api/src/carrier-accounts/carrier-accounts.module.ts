@@ -17,8 +17,13 @@ import { ConnectionTestController } from './connection-test.controller';
 import { ConnectionTestService } from './connection-test.service';
 import { CAN_SERVICE_TEST, VerificationQueue } from './verification-queue';
 
+import { CarrierCredentialsModule } from '../carrier-credentials/carrier-credentials.module';
+import { SupportCarrierAccountsController } from './support-carrier-accounts.controller';
+import { SupportCarrierProbe } from './support-carrier-probe';
+
 @Module({
   imports: [
+    CarrierCredentialsModule,
     PlatformSettingsModule,
     GhnModule,
     PrismaModule,
@@ -26,8 +31,14 @@ import { CAN_SERVICE_TEST, VerificationQueue } from './verification-queue';
     SessionModule,
     CarrierCapabilitiesModule,
   ],
-  controllers: [GhnLinkController, CarrierAccountsController, ConnectionTestController],
+  controllers: [
+    SupportCarrierAccountsController,
+    GhnLinkController,
+    CarrierAccountsController,
+    ConnectionTestController,
+  ],
   providers: [
+    SupportCarrierProbe,
     CarrierStationsService,
     CarrierAccountsService,
     GhnLinkService,

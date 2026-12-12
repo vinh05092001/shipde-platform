@@ -24,8 +24,10 @@ function ConnectSuccessNotice({ children }: { children: ReactNode }) {
 
 export function ConnectResultNotice(props: {
   receipt: ConnectReceipt;
+  supportShopId?: string;
   token: string | null;
   onSettled: () => void;
+  onForbidden?: () => void;
   onSignIn: () => void;
 }) {
   if (props.receipt.method === 'ghn-otp') {
@@ -51,11 +53,15 @@ function TokenConnectResultNotice({
   receipt,
   token,
   onSettled,
+  onForbidden,
   onSignIn,
+  supportShopId,
 }: {
+  supportShopId?: string;
   receipt: TokenReceipt;
   token: string | null;
   onSettled: () => void;
+  onForbidden?: () => void;
   onSignIn: () => void;
 }) {
   const [state, setState] = useState<State>('pending');
@@ -64,9 +70,14 @@ function TokenConnectResultNotice({
     const abort = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     const poll = async (left: number) => {
-      const result = await readConnectResult(token, receipt, abort.signal);
+      const result = await readConnectResult(token, receipt, abort.signal, supportShopId);
       if (abort.signal.aborted) return;
-      if (result === 'expired' || result === 'forbidden') return setState(result);
+      if (result === 'forbidden' || result === 'not-found') {
+        setState('forbidden');
+        if (result === 'forbidden') onForbidden?.();
+        return;
+      }
+      if (result === 'expired') return setState(result);
       if (typeof result !== 'string' && result.kind === 'done') {
         setState(result);
         onSettled();
@@ -80,7 +91,7 @@ function TokenConnectResultNotice({
       abort.abort();
       clearTimeout(timer);
     };
-  }, [receipt, token, attempt, onSettled]);
+  }, [receipt, token, attempt, onSettled, onForbidden, supportShopId]);
   const done = typeof state !== 'string' ? state : null;
   const confirmed =
     done?.status === 'SUCCEEDED' && done.result.capabilities.includes('AUTHENTICATE');

@@ -1,4 +1,5 @@
 import { capabilityErrorFields } from '../auth/shop-entitlement';
+import { CanonicalApiException } from '../auth/auth.service';
 import { ArgumentsHost, Catch, ExceptionFilter, HttpException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { Request, Response } from 'express';
@@ -46,6 +47,10 @@ function canonical(exception: HttpException) {
     message: e.message,
     retryable: e.retryable,
     ...capabilityErrorFields(e.code, e.capability),
+    ...(e.code === 'QUOTE_CHANGED' &&
+      exception instanceof CanonicalApiException && {
+        quote: exception.extra?.quote,
+      }),
     ...(typeof e.next_action === 'string' && { next_action: e.next_action }),
     ...(Array.isArray(e.fields) && { fields: e.fields.flatMap(field) }),
   };

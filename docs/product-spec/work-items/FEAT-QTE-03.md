@@ -218,3 +218,21 @@ After #1619, draft confirmation stores the typed pickup from the resolved GHN ro
 First and reclaimed attempts check expiry before route refusal, before sending preflight requests and immediately before sending create. Reconciliation looks up the prior attempt first. A found booking is recorded even after quote expiry. Unknown and within-window not-found outcomes keep the order held. Once lookup confirms absence beyond the reconciliation window, expiry records `CREATE_FAILED / QUOTE_EXPIRED` and releases the order for a new draft and confirmation.
 
 This release requires a coordinated cutover because the draft hash and stored pickup evidence change together. Pause quote confirmation and shipment booking, drain and stop every old API instance before migrating, and reopen both routes once the new instances are ready. Release gate: this applies only once an older API build is serving traffic. ShipDe has no production fleet before go-live, so the first deploy needs no cutover. For any later multi-instance deploy, the operator must confirm that both POST routes are paused and that no old API process remains before migrating. Historical quote snapshots remain immutable and receive no backfill. Production deploy notes: `infra/prod/README.md`, section "Coordinated cutover for quote confirmation and booking".
+
+## GHTK capture
+
+As with GHN, a confirmation the server completes remains valid if the browser disconnects. GHTK fee evidence keeps the original response text after validation for duplicate keys, credential echoes and fractional VND literals. The duplicate-key regression verifies that the selection stores no snapshot. The precision regression verifies that the stored text preserves `9007199254740993`. Fee refusals, including HTTP 401 and 403, suppress decoded and escaped credential echoes in both canonical error messages and field messages.
+
+GHTK booking uses the snapshot service to send `order.transport` as `road` or `fly`. Standard leaves `transport` unset on both requests so GHTK uses its default. Booking refuses an unrecognized snapshot service before dispatch and rechecks expiry immediately before sending create. [GHTK fee fields](https://api.ghtk.vn/en/docs/submit-order/calculate-shipping-fee/) · [GHTK create fields](https://api.ghtk.vn/en/docs/submit-order/submit-order-express/)
+
+- `bun x --no-install tsgo --noEmit -p apps/api` and the API's `bun run lint` and `bun run typecheck:spec` passed.
+- From `apps/api`, `bun test --timeout 30000 src/quote-snapshots src/ghtk src/quotes` passed 114 tests in 25 files using local PostgreSQL 16.9.
+- `git diff --check` passed. `git diff HEAD^ | gitleaks stdin --redact --no-banner` found zero leaks.
+
+The operator resolved the price-drift finding on `feat/1212-fx-ghtk-capture` at `48deae3f0`. The comparison API issues no quote option ID, so the draft sends the `total_fee_vnd` shown to the shop with the selected account and service. After validating a fresh GHN or GHTK quote, the server requires an exact integer VND match before writing the snapshot. Any difference returns `409 QUOTE_CHANGED` with the carrier's total, fee lines, source and receipt time. The shop can choose again or confirm the new total. Confirmation uses a fresh capture key and checks a new carrier response, so another change requires another confirmation. Replaying a stored key requires the same confirmed total. If the draft cannot recover the displayed carrier price from its tab, the shop returns to comparison and chooses again.
+
+### Round 2 verification against `eb4994345`
+
+- Before the fixes, the GHTK HTTP refusal tests detected encoded echoes on 200, 401 and 403. The Road and Fly booking tests detected the missing create transport. The precision assertion found `9007199254740992` in stored evidence.
+- `bun run db:generate` and `bun run db:migrate` succeeded on a fresh local PostgreSQL 16 database. From `apps/api`, `bun test --timeout 30000 src/quote-snapshots src/shipment-create src/ghtk src/ghn src/quotes` passed 212 tests in 44 files. Booking tests use real API and database paths with stubbed carriers.
+- `bun run contract:check` passed. The web `bun run test` passed all 270 test files. `bun run test:interactions shipment-create.interactions.spec.ts --workers=1` passed all 11 tests, including price reconfirmation after `QUOTE_CHANGED`.

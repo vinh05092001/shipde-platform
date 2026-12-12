@@ -13,6 +13,7 @@ import {
   connectBody,
   validateDraft,
   type ConnectDraft,
+  type ConnectCommand,
   type ConnectCarrier,
   type FieldErrors,
 } from './form';
@@ -22,9 +23,11 @@ import { ConnectSubmissionFailure } from './ConnectSubmissionFailure';
 import { CarrierConnectGuide } from './CarrierConnectGuide';
 import { type ConnectReceipt } from './connect-result';
 import { ConnectWarehouse, useConnectWarehouse } from './ConnectWarehouse';
+import { SupportGrantNotice, type SupportGrantContext } from './SupportGrantNotice';
 
 interface Props {
   shopId: string;
+  support?: SupportGrantContext;
   shopName: string;
   token: string | null;
   onAccepted: (receipt: ConnectReceipt) => void;
@@ -38,13 +41,6 @@ interface Props {
   onSignIn: () => void;
 }
 
-/** One submitted command: the key, the body sent and the draft it was built from, all frozen. */
-interface Command {
-  key: string;
-  draft: ConnectDraft;
-  body: object;
-}
-
 const LABEL = 'block text-sm font-semibold text-(--text-primary)';
 const ERROR = 'text-sm text-(--status-risk-text)';
 
@@ -56,7 +52,7 @@ export function ConnectAccountDialog(props: Props) {
   const [failure, setFailure] = useState<(Failure & { afterUnknown: boolean }) | null>(null);
   const [sending, setSending] = useState(false);
   // B4: kept only while the outcome is unknown; a retry replays exactly this command.
-  const [pending, setPending] = useState<Command | null>(null);
+  const [pending, setPending] = useState<ConnectCommand | null>(null);
   // Once an outcome was unknown, an account may exist even if a later attempt is rejected.
   const [uncertain, setUncertain] = useState(false);
   const alive = useRef(true);
@@ -72,7 +68,8 @@ export function ConnectAccountDialog(props: Props) {
   const warehouse = useConnectWarehouse(token, shopId, busy, clearToken);
   const link = useGhnLink({ token, draft, onAccepted, onOrphanSettled });
   const otpMode = link.method === 'otp';
-  const tabbed = draft.carrier_code === 'GHN' && link.environments.length > 0;
+  // Support staff connect by token only: owner OTP linking is never offered under a support grant.
+  const tabbed = !props.support && draft.carrier_code === 'GHN' && link.environments.length > 0;
   const locked = busy || warehouse.view.kind === 'expired' || (otpMode && link.locked);
   const unsure = () => sending || uncertain || link.possiblyCommitted();
   const dismiss = () => onDismiss(unsure());
@@ -122,7 +119,12 @@ export function ConnectAccountDialog(props: Props) {
     }
     setPending(command);
     setSending(true);
-    const result = await connectAccount(token, command.key, command.body);
+    const result = await connectAccount(
+      token,
+      command.key,
+      command.body,
+      props.support ? shopId : undefined
+    );
     // Dismissed meanwhile: this attempt belongs to no dialog; only refresh what the server holds.
     if (!alive.current) return onOrphanSettled();
     setSending(false);
@@ -184,7 +186,11 @@ export function ConnectAccountDialog(props: Props) {
       role="dialog"
       aria-modal="true"
       aria-labelledby="connect-account-title"
-      aria-describedby="connect-account-description"
+      aria-describedby={
+        props.support
+          ? 'connect-account-description connect-support-notice'
+          : 'connect-account-description'
+      }
       className="fixed inset-0 z-50 flex items-center justify-center bg-(--text-primary)/70 p-3 sm:p-4"
       data-testid="connect-account-dialog"
     >
@@ -223,6 +229,11 @@ export function ConnectAccountDialog(props: Props) {
               <X aria-hidden="true" />
             </Button>
           </DialogHeader>
+          {props.support && (
+            <div className="shrink-0 px-4 pt-3 sm:px-6">
+              <SupportGrantNotice id="connect-support-notice" grant={props.support} />
+            </div>
+          )}
           <DialogBody ref={bodyRef} className="space-y-3 overscroll-contain px-4 sm:px-6">
             {!otpMode && failure && (
               <ConnectSubmissionFailure failure={failure} onSignIn={props.onSignIn} />
@@ -236,7 +247,9 @@ export function ConnectAccountDialog(props: Props) {
               locked={locked}
               onChange={setCarrier}
               showTokenHelp={!otpMode}
-              onCatalog={() => props.onOpenCatalog(draft.carrier_code, unsure())}
+              onCatalog={
+                props.support ? undefined : () => props.onOpenCatalog(draft.carrier_code, unsure())
+              }
             />
             {tabbed && (
               <TabsList aria-label="Phương thức kết nối GHN">
@@ -253,6 +266,7 @@ export function ConnectAccountDialog(props: Props) {
               </TabsList>
             )}
             <ConnectWarehouse
+              support={Boolean(props.support)}
               state={warehouse}
               locked={locked}
               shopName={shopName}
@@ -266,6 +280,7 @@ export function ConnectAccountDialog(props: Props) {
               <TabsContent className="space-y-3" value={link.method} tabIndex={-1}>
                 <ConnectMethodFields
                   {...{ draft, errors, field, inputProps, link, locked }}
+                  observeOnly={Boolean(props.support)}
                   onChange={set}
                 />
               </TabsContent>
@@ -273,6 +288,7 @@ export function ConnectAccountDialog(props: Props) {
               <div className="space-y-3">
                 <ConnectMethodFields
                   {...{ draft, errors, field, inputProps, link, locked }}
+                  observeOnly={Boolean(props.support)}
                   onChange={set}
                 />
               </div>

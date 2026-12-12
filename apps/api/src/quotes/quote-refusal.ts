@@ -27,11 +27,16 @@ export function refusalDetails(value: unknown, privateValues: readonly unknown[]
 export async function authRefusalDetails(
   response: Response,
   field: 'message' | 'msg',
-  privateValues: readonly unknown[]
+  privateValues: readonly unknown[],
+  sanitize: (
+    value: unknown,
+    privateValues: readonly unknown[]
+  ) => string | undefined = quoteRefusalMessage
 ) {
   try {
     const text = await boundedText(response);
-    return text ? refusalDetails(JSON.parse(text)?.[field], privateValues) : {};
+    const refusal_message = text && sanitize(JSON.parse(text)?.[field], privateValues);
+    return refusal_message ? { refusal_message } : {};
   } catch {
     return {};
   }

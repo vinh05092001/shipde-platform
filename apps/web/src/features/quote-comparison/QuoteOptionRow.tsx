@@ -125,7 +125,7 @@ export function OptionRow({
                     String(row.total_fee_vnd)
                   );
                 } catch {
-                  /* Capture is still available if browser storage is disabled. */
+                  /* The draft asks the shop to choose again if the displayed price is missing. */
                 }
               }
             }}

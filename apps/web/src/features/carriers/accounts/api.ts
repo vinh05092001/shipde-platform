@@ -17,6 +17,7 @@ export interface CarrierAccountSummary {
   /** Older API replicas can omit the newly added field during rollout. */
   credential_expires_at?: string | null;
   created_at: string;
+  connected_by_support?: { staff_name: string | null; connected_at: string };
 }
 
 /** Every failure is reduced to a kind and a correlation ID; server text is never rendered. */
@@ -120,7 +121,13 @@ const isAccount = (v: unknown) =>
   (v.credential_expires_at == null ||
     (isDateTime(v.credential_expires_at) &&
       Number.isFinite(Date.parse(v.credential_expires_at)))) &&
-  typeof v.created_at === 'string';
+  typeof v.created_at === 'string' &&
+  (v.connected_by_support === undefined ||
+    (isObject(v.connected_by_support) &&
+      (v.connected_by_support.staff_name === null ||
+        typeof v.connected_by_support.staff_name === 'string') &&
+      isDateTime(v.connected_by_support.connected_at) &&
+      Number.isFinite(Date.parse(v.connected_by_support.connected_at))));
 /** A1 accepts a connect with 202 and a PENDING command; nothing else counts as queued. */
 const isAccepted = (v: unknown) =>
   isObject(v) && isUuid(v.command_id) && isUuid(v.resource_id) && v.status === 'PENDING';
@@ -172,9 +179,14 @@ export async function listAccountWarehouses(token: string | null, shopId: string
 }
 
 /** The same key and body are resent on retry, so a lost acknowledgement cannot add an account. */
-export function connectAccount(token: string | null, key: string, body: object) {
+export function connectAccount(
+  token: string | null,
+  key: string,
+  body: object,
+  supportShopId?: string
+) {
   return send<{ command_id: string; resource_id: string; status: string }>(
-    URL_PATH,
+    supportShopId ? supportAccountsUrl(supportShopId) : URL_PATH,
     {
       method: 'POST',
       headers: headers(token, { 'Idempotency-Key': key }),
@@ -184,6 +196,11 @@ export function connectAccount(token: string | null, key: string, body: object) 
     isAccepted
   );
 }
+
+export const supportAccountsUrl = (id: string) =>
+  `${API_BASE}/api/v1/admin/shops/${encodeURIComponent(id)}/carrier-accounts`;
+
+export { isAccount };
 
 /** getRandomValues also works outside secure contexts, unlike randomUUID. */
 export function newIdempotencyKey() {

@@ -1,4 +1,10 @@
-import { type CanActivate, type ExecutionContext, Inject, Injectable } from '@nestjs/common';
+import {
+  type CanActivate,
+  type ExecutionContext,
+  Inject,
+  Injectable,
+  SetMetadata,
+} from '@nestjs/common';
 import { PATH_METADATA } from '@nestjs/common/constants';
 import type { Prisma } from '@prisma/client';
 import { authorizePlatformAdmin, sessionInvalid } from '../admin-jobs/admin-jobs.service';
@@ -12,6 +18,8 @@ export const SUPPORT_REQUEST_OUTCOMES = ['ADMITTED', 'DENIED_READ_ONLY'] as cons
 export type SupportRequestOutcome = (typeof SUPPORT_REQUEST_OUTCOMES)[number];
 
 /** Reads; every other method writes and needs a READ_WRITE grant (D9). */
+const REQUIRED_PURPOSE = Symbol('support-purpose');
+export const RequireCarrierGrant = () => SetMetadata(REQUIRED_PURPOSE, 'CARRIER_CONNECTION');
 const READ_METHODS = new Set(['GET', 'HEAD']);
 export const SUPPORT_REQUEST_METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'] as const;
 /** A route template is the declared Nest path: letters, digits, `/`, `:`, `-`, `_` and `.` only. */
@@ -29,6 +37,7 @@ export interface SupportRequest {
   method: string;
   routeTemplate: string;
   correlationId: unknown;
+  requiredPurpose?: string;
 }
 
 export const supportAccessRequired = () =>
@@ -97,7 +106,8 @@ export async function enterSupportGrant(
   if (!isUuid(request.merchantId)) throw supportAccessRequired();
   const shop = request.merchantId.toLowerCase();
   const grant = await lockLiveGrant(tx, shop, now);
-  if (!grant) throw supportAccessRequired();
+  if (!grant || (request.requiredPurpose && grant.purpose !== request.requiredPurpose))
+    throw supportAccessRequired();
   const method = normalizeMethod(request.method);
   const outcome: SupportRequestOutcome =
     READ_METHODS.has(method) || grant.scope === 'READ_WRITE' ? 'ADMITTED' : 'DENIED_READ_ONLY';
@@ -154,6 +164,7 @@ export class SupportGrantGuard implements CanActivate {
         Reflect.getMetadata(PATH_METADATA, context.getHandler())
       ),
       correlationId: req.correlationId,
+      requiredPurpose: Reflect.getMetadata(REQUIRED_PURPOSE, context.getClass()),
     };
     const { grant, outcome } = await this.db.$transaction(
       (tx) => enterSupportGrant(tx, request, new Date()),

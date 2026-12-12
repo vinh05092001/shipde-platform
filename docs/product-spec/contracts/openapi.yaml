@@ -4289,6 +4289,110 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
+  /admin/shops/{merchant_id}/carrier-accounts:
+    parameters:
+      - { name: merchant_id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [Carriers]
+      operationId: listSupportCarrierAccounts
+      description: Lists one shop under its live CARRIER_CONNECTION grant.
+      parameters:
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/PageSize' }
+      responses:
+        '200':
+          description: Shop accounts and grant scope
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SupportCarrierAccountListResponse' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+    post:
+      tags: [Carriers]
+      operationId: connectSupportCarrierAccount
+      description: Accepts an OBSERVE connection with READ_WRITE consent.
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CarrierAccountInput' }
+      responses:
+        '202': { $ref: '#/components/responses/CommandAccepted' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /admin/shops/{merchant_id}/carrier-accounts/{id}/test:
+    parameters:
+      - { name: merchant_id, in: path, required: true, schema: { type: string, format: uuid } }
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      tags: [Carriers]
+      operationId: diagnoseSupportCarrierAccount
+      description: Runs a read-only carrier diagnostic without changing connection or credential state.
+      responses:
+        '200':
+          description: Diagnostic result
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SupportCarrierDiagnosticResponse' }
+        '409': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /admin/shops/{merchant_id}/carrier-accounts/{id}/credential/rotate:
+    parameters:
+      - { name: merchant_id, in: path, required: true, schema: { type: string, format: uuid } }
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      tags: [Carriers]
+      operationId: rotateSupportCarrierCredential
+      description: Rotates through the credential vault with READ_WRITE consent and fresh operator MFA.
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CarrierCredentialRotateInput' }
+      responses:
+        '200':
+          description: Committed rotation
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CarrierCredentialLifecycleResponse' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /admin/shops/{merchant_id}/carrier-accounts/{id}/connect-result/{commandId}:
+    parameters:
+      - { name: merchant_id, in: path, required: true, schema: { type: string, format: uuid } }
+      - { $ref: '#/components/parameters/Id' }
+      - { name: commandId, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [Carriers]
+      operationId: getSupportCarrierConnectResult
+      description: Reads the exact queued CONNECT command under live consent.
+      responses:
+        '200':
+          description: Queued or completed CONNECT command
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CarrierConnectionTestResponse' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
   /carrier-accounts:
     get:
       tags: [Carriers]
@@ -6011,9 +6115,12 @@ paths:
         draft_id and version selects the saved inputs of that order's current draft. A stale or
         mismatched draft is 409 VERSION_CONFLICT. The server
         asks the carrier itself for that one account and service and stores the exact request and
-        response bodies with SHA-256 digests, the normalized price and who chose it when; no price
-        is taken from the body. The Idempotency-Key is the capture key: a stored snapshot under it
-        replays with 200 when its order, account and service match, otherwise 409
+        response bodies with SHA-256 digests, the normalized price and who chose it when. The body
+        carries the displayed total_fee_vnd. Any difference from the fresh carrier total returns
+        409 QUOTE_CHANGED with the new price, fee lines, source and receipt time, without recording
+        a snapshot. To confirm the new price, submit it with a new Idempotency-Key. The server
+        captures and checks the price again. A stored snapshot under the capture key
+        replays with 200 when its order, account, service and confirmed total match, otherwise 409
         IDEMPOTENCY_CONFLICT; a new snapshot is 201. A foreign, missing or out-of-scope order or
         account is 404 RESOURCE_NOT_FOUND naming id or carrier_account_id, and no carrier is asked.
         No adapter or no answer within 6 s is 503 CARRIER_UNAVAILABLE (retryable); a carrier that
@@ -6054,7 +6161,10 @@ paths:
         '404':
           $ref: '#/components/responses/Error'
         '409':
-          $ref: '#/components/responses/Error'
+          description: Carrier price changed, quote expired, draft version changed or capture key conflicted.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QuoteSnapshotConflict' }
         '413':
           $ref: '#/components/responses/Error'
         '422':
@@ -19153,6 +19263,36 @@ components:
         created_at:
           type: string
           format: date-time
+        connected_by_support:
+          description: Owner-visible attribution for a staff-assisted connection.
+          type: object
+          required: [staff_name, connected_at]
+          properties:
+            staff_name: { type: [string, 'null'] }
+            connected_at: { type: string, format: date-time }
+    SupportCarrierAccountListResponse:
+      allOf:
+        - { $ref: '#/components/schemas/CarrierAccountListResponse' }
+        - type: object
+          properties:
+            meta:
+              type: object
+              required: [can_write, shop_name, grant_expires_at]
+              properties:
+                can_write: { type: boolean }
+                shop_name: { type: string }
+                grant_expires_at: { type: string, format: date-time }
+    SupportCarrierDiagnosticResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        meta: { $ref: '#/components/schemas/Meta' }
+        data:
+          type: object
+          required: [status, error_code]
+          properties:
+            status: { type: string, enum: [SUCCEEDED, FAILED] }
+            error_code: { type: [string, 'null'] }
     CarrierAccountListResponse:
       type: object
       required: [data, meta]
@@ -19546,20 +19686,22 @@ components:
     DraftQuoteSnapshotCaptureRequest:
       type: object
       additionalProperties: false
-      required: [draft_id, version, carrier_account_id, service_code]
+      required: [draft_id, version, carrier_account_id, service_code, total_fee_vnd]
       properties:
         draft_id: { type: string, format: uuid }
         version: { type: integer, minimum: 1, maximum: 2147483647 }
         carrier_account_id: { type: string, format: uuid }
         service_code: { type: string, pattern: '^[A-Za-z0-9_-]{1,32}$' }
+        total_fee_vnd: { type: integer, minimum: 0, maximum: 9007199254740991, description: Total shown to the shop in VND. }
     RouteQuoteSnapshotCaptureRequest:
       type: object
       additionalProperties: false
-      required: [carrier_account_id, service_code, origin, destination, parcel, cod_amount_vnd]
-      description: The live-quote route and parcel (LiveQuoteRequest without its filters) plus the chosen account and service.
+      required: [carrier_account_id, service_code, total_fee_vnd, origin, destination, parcel, cod_amount_vnd]
+      description: The live-quote route and parcel (LiveQuoteRequest without its filters) plus the chosen account, service and displayed total.
       properties:
         carrier_account_id: { type: string, format: uuid }
         service_code: { type: string, pattern: '^[A-Za-z0-9_-]{1,32}$' }
+        total_fee_vnd: { type: integer, minimum: 0, maximum: 9007199254740991, description: Total shown to the shop in VND. }
         origin: { $ref: '#/components/schemas/AdministrativeCodes' }
         destination: { $ref: '#/components/schemas/AdministrativeCodes' }
         parcel:
@@ -19578,6 +19720,50 @@ components:
             height_cm: { type: integer, minimum: 1, maximum: 1000 }
             declared_value_vnd: { type: integer, minimum: 0, maximum: 1000000000000 }
         cod_amount_vnd: { type: integer, minimum: 0, maximum: 1000000000000 }
+    QuoteSnapshotConflict:
+      oneOf:
+        - $ref: '#/components/schemas/QuoteChangedResponse'
+        - allOf:
+            - $ref: '#/components/schemas/ErrorResponse'
+            - type: object
+              properties:
+                error:
+                  type: object
+                  properties:
+                    code: { type: string, enum: [QUOTE_EXPIRED, VERSION_CONFLICT, IDEMPOTENCY_CONFLICT] }
+    QuoteChangedResponse:
+      type: object
+      required: [error, meta]
+      properties:
+        error:
+          type: object
+          required: [code, message, retryable, quote]
+          properties:
+            code: { type: string, enum: [QUOTE_CHANGED] }
+            message: { type: string }
+            retryable: { type: boolean, enum: [true] }
+            quote: { $ref: '#/components/schemas/ChangedCarrierQuote' }
+        meta: { $ref: '#/components/schemas/Meta' }
+    ChangedCarrierQuote:
+      type: object
+      additionalProperties: false
+      required: [total_fee_vnd, service_code, fees, source, fetched_at]
+      properties:
+        total_fee_vnd: { type: integer, minimum: 0, maximum: 9007199254740991 }
+        service_code: { type: string, pattern: '^[A-Za-z0-9_-]{1,32}$' }
+        fees:
+          type: array
+          minItems: 1
+          maxItems: 16
+          items:
+            type: object
+            additionalProperties: false
+            required: [code, amount_vnd]
+            properties:
+              code: { type: string, pattern: '^[A-Z][A-Z_]{0,39}$' }
+              amount_vnd: { type: integer, minimum: 0, maximum: 9007199254740991 }
+        source: { type: string, enum: [GHN, GHTK, VIETTEL_POST, JT] }
+        fetched_at: { type: string, format: date-time, description: When the server received the carrier fee response. }
     QuoteSnapshotBody:
       type: object
       additionalProperties: false

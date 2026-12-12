@@ -2243,6 +2243,87 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/admin/shops/{merchant_id}/carrier-accounts': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        merchant_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description Lists one shop under its live CARRIER_CONNECTION grant. */
+    get: operations['listSupportCarrierAccounts'];
+    put?: never;
+    /** @description Accepts an OBSERVE connection with READ_WRITE consent. */
+    post: operations['connectSupportCarrierAccount'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/admin/shops/{merchant_id}/carrier-accounts/{id}/test': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        merchant_id: string;
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    /** @description Runs a read-only carrier diagnostic without changing connection or credential state. */
+    get: operations['diagnoseSupportCarrierAccount'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/admin/shops/{merchant_id}/carrier-accounts/{id}/credential/rotate': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        merchant_id: string;
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Rotates through the credential vault with READ_WRITE consent and fresh operator MFA. */
+    post: operations['rotateSupportCarrierCredential'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/admin/shops/{merchant_id}/carrier-accounts/{id}/connect-result/{commandId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        merchant_id: string;
+        id: components['parameters']['Id'];
+        commandId: string;
+      };
+      cookie?: never;
+    };
+    /** @description Reads the exact queued CONNECT command under live consent. */
+    get: operations['getSupportCarrierConnectResult'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/carrier-accounts': {
     parameters: {
       query?: never;
@@ -2894,7 +2975,7 @@ export interface paths {
     put?: never;
     /**
      * Choose a live carrier price for an order and keep it as immutable evidence (FEAT-QTE-03 Slice A2)
-     * @description Requires shipment:quote_carrier and order:view_create, the order inside the caller's branch and warehouse grants (tenant-wide search does not grant this write) and the account an ACTIVE connected account of the shop inside the caller's carrier-account scope. Supplying draft_id and version selects the saved inputs of that order's current draft. A stale or mismatched draft is 409 VERSION_CONFLICT. The server asks the carrier itself for that one account and service and stores the exact request and response bodies with SHA-256 digests, the normalized price and who chose it when; no price is taken from the body. The Idempotency-Key is the capture key: a stored snapshot under it replays with 200 when its order, account and service match, otherwise 409 IDEMPOTENCY_CONFLICT; a new snapshot is 201. A foreign, missing or out-of-scope order or account is 404 RESOURCE_NOT_FOUND naming id or carrier_account_id, and no carrier is asked. No adapter or no answer within 6 s is 503 CARRIER_UNAVAILABLE (retryable); a carrier that does not serve the request is 422 QUOTE_UNAVAILABLE; an adapter answer that fails the evidence checks is 502 CARRIER_RESPONSE_INVALID naming the field path only; an expired price is 409 QUOTE_EXPIRED (retryable). Request and response bodies are returned only to a caller holding pii:unmask, otherwise null. A malformed, duplicate-key, non-JSON or compressed body is 400 and one over 8 KiB is 413, both in the canonical envelope.
+     * @description Requires shipment:quote_carrier and order:view_create, the order inside the caller's branch and warehouse grants (tenant-wide search does not grant this write) and the account an ACTIVE connected account of the shop inside the caller's carrier-account scope. Supplying draft_id and version selects the saved inputs of that order's current draft. A stale or mismatched draft is 409 VERSION_CONFLICT. The server asks the carrier itself for that one account and service and stores the exact request and response bodies with SHA-256 digests, the normalized price and who chose it when. The body carries the displayed total_fee_vnd. Any difference from the fresh carrier total returns 409 QUOTE_CHANGED with the new price, fee lines, source and receipt time, without recording a snapshot. To confirm the new price, submit it with a new Idempotency-Key. The server captures and checks the price again. A stored snapshot under the capture key replays with 200 when its order, account, service and confirmed total match, otherwise 409 IDEMPOTENCY_CONFLICT; a new snapshot is 201. A foreign, missing or out-of-scope order or account is 404 RESOURCE_NOT_FOUND naming id or carrier_account_id, and no carrier is asked. No adapter or no answer within 6 s is 503 CARRIER_UNAVAILABLE (retryable); a carrier that does not serve the request is 422 QUOTE_UNAVAILABLE; an adapter answer that fails the evidence checks is 502 CARRIER_RESPONSE_INVALID naming the field path only; an expired price is 409 QUOTE_EXPIRED (retryable). Request and response bodies are returned only to a caller holding pii:unmask, otherwise null. A malformed, duplicate-key, non-JSON or compressed body is 400 and one over 8 KiB is 413, both in the canonical envelope.
      */
     post: operations['captureQuoteSnapshot'];
     delete?: never;
@@ -8511,6 +8592,28 @@ export interface components {
       credential_expires_at: string | null;
       /** Format: date-time */
       created_at: string;
+      /** @description Owner-visible attribution for a staff-assisted connection. */
+      connected_by_support?: {
+        staff_name: string | null;
+        /** Format: date-time */
+        connected_at: string;
+      };
+    };
+    SupportCarrierAccountListResponse: components['schemas']['CarrierAccountListResponse'] & {
+      meta?: {
+        can_write: boolean;
+        shop_name: string;
+        /** Format: date-time */
+        grant_expires_at: string;
+      };
+    };
+    SupportCarrierDiagnosticResponse: {
+      meta: components['schemas']['Meta'];
+      data: {
+        /** @enum {string} */
+        status: 'SUCCEEDED' | 'FAILED';
+        error_code: string | null;
+      };
     };
     CarrierAccountListResponse: {
       data: components['schemas']['CarrierAccountSummary'][];
@@ -8763,12 +8866,16 @@ export interface components {
       /** Format: uuid */
       carrier_account_id: string;
       service_code: string;
+      /** @description Total shown to the shop in VND. */
+      total_fee_vnd: number;
     };
-    /** @description The live-quote route and parcel (LiveQuoteRequest without its filters) plus the chosen account and service. */
+    /** @description The live-quote route and parcel (LiveQuoteRequest without its filters) plus the chosen account, service and displayed total. */
     RouteQuoteSnapshotCaptureRequest: {
       /** Format: uuid */
       carrier_account_id: string;
       service_code: string;
+      /** @description Total shown to the shop in VND. */
+      total_fee_vnd: number;
       origin: components['schemas']['AdministrativeCodes'];
       destination: components['schemas']['AdministrativeCodes'];
       /** @description Dimensions are optional but must be given together. */
@@ -8780,6 +8887,40 @@ export interface components {
         declared_value_vnd: number;
       };
       cod_amount_vnd: number;
+    };
+    QuoteSnapshotConflict:
+      | components['schemas']['QuoteChangedResponse']
+      | (components['schemas']['ErrorResponse'] & {
+          error?: {
+            /** @enum {string} */
+            code?: 'QUOTE_EXPIRED' | 'VERSION_CONFLICT' | 'IDEMPOTENCY_CONFLICT';
+          };
+        });
+    QuoteChangedResponse: {
+      error: {
+        /** @enum {string} */
+        code: 'QUOTE_CHANGED';
+        message: string;
+        /** @enum {boolean} */
+        retryable: true;
+        quote: components['schemas']['ChangedCarrierQuote'];
+      };
+      meta: components['schemas']['Meta'];
+    };
+    ChangedCarrierQuote: {
+      total_fee_vnd: number;
+      service_code: string;
+      fees: {
+        code: string;
+        amount_vnd: number;
+      }[];
+      /** @enum {string} */
+      source: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT';
+      /**
+       * Format: date-time
+       * @description When the server received the carrier fee response.
+       */
+      fetched_at: string;
     };
     QuoteSnapshotBody: {
       /** @description The exact text exchanged with the carrier; null without pii:unmask. */
@@ -20454,6 +20595,152 @@ export interface operations {
       };
     };
   };
+  listSupportCarrierAccounts: {
+    parameters: {
+      query?: {
+        page?: components['parameters']['Page'];
+        page_size?: components['parameters']['PageSize'];
+      };
+      header?: never;
+      path: {
+        merchant_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Shop accounts and grant scope */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SupportCarrierAccountListResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  connectSupportCarrierAccount: {
+    parameters: {
+      query?: never;
+      header: {
+        'Idempotency-Key': components['parameters']['IdempotencyKey'];
+      };
+      path: {
+        merchant_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CarrierAccountInput'];
+      };
+    };
+    responses: {
+      202: components['responses']['CommandAccepted'];
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  diagnoseSupportCarrierAccount: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        merchant_id: string;
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Diagnostic result */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SupportCarrierDiagnosticResponse'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      409: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  rotateSupportCarrierCredential: {
+    parameters: {
+      query?: never;
+      header: {
+        'Idempotency-Key': components['parameters']['IdempotencyKey'];
+      };
+      path: {
+        merchant_id: string;
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CarrierCredentialRotateInput'];
+      };
+    };
+    responses: {
+      /** @description Committed rotation */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierCredentialLifecycleResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getSupportCarrierConnectResult: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        merchant_id: string;
+        id: components['parameters']['Id'];
+        commandId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Queued or completed CONNECT command */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierConnectionTestResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
   listCarrierAccounts: {
     parameters: {
       query?: {
@@ -21960,7 +22247,15 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       404: components['responses']['Error'];
-      409: components['responses']['Error'];
+      /** @description Carrier price changed, quote expired, draft version changed or capture key conflicted. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['QuoteSnapshotConflict'];
+        };
+      };
       413: components['responses']['Error'];
       422: components['responses']['Error'];
       500: components['responses']['Error'];

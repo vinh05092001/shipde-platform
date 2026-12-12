@@ -17,6 +17,7 @@ export function ConnectMethodFields({
   inputProps,
   link,
   locked,
+  observeOnly = false,
   onChange,
 }: {
   draft: ConnectDraft;
@@ -25,6 +26,7 @@ export function ConnectMethodFields({
   inputProps: (name: keyof ConnectDraft) => React.ComponentProps<'input'>;
   link: ReturnType<typeof useGhnLink>;
   locked: boolean;
+  observeOnly?: boolean;
   onChange: (name: keyof ConnectDraft, value: string) => void;
 }) {
   const storeRefused = link.failure === 'CARRIER_STORE_ALREADY_LINKED';
@@ -68,6 +70,7 @@ export function ConnectMethodFields({
       ) : (
         <>
           <ConnectAccountChoices
+            observeOnly={observeOnly}
             draft={draft}
             errors={errors}
             locked={locked}
