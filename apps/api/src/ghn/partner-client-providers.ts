@@ -1,4 +1,4 @@
-import { jtOrigin, JT_PRODUCTION, type AppConfig } from '@shipde/config';
+import type { AppConfig } from '@shipde/config';
 import { PlatformSettingsRuntime } from '../platform-settings/platform-settings-runtime';
 import { APP_CONFIG } from '../config.token';
 import { CapabilityRegistry } from '../carrier-capabilities/capability-registry';
@@ -47,18 +47,16 @@ export const partnerClientProviders = [
         );
         return value?.secondary ? { key: value.primary, apiAccount: value.secondary } : null;
       };
-      const origin = jtOrigin(config.JT_API_BASE_URL);
-      const atBoot = origin
-        ? await load(origin === JT_PRODUCTION ? 'production' : 'sandbox').catch(() => null)
-        : null;
-      return new JtClient(
+      const jt = new JtClient(
         config,
         openJtShop(db, vault, registry),
         undefined,
         undefined,
         load,
-        envAuth !== null || atBoot !== null
+        () => settings.jtConfigured
       );
+      await settings.watchJtCapability(async () => (await load(jt.environment)) !== null);
+      return jt;
     },
   },
 ];

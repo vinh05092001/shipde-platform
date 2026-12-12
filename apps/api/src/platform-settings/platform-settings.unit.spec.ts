@@ -96,7 +96,10 @@ test('J&T resolves platform pair per request, does not send or downgrade after c
   pair = null;
   assert.equal((await jt.call(target, '/logistics/trace', {})).kind, 'NOT_SENT');
   fail = true;
-  assert.equal((await jt.call(target, '/logistics/trace', {})).kind, 'OUTCOME_UNKNOWN');
+  assert.deepEqual(await jt.call(target, '/logistics/trace', {}), {
+    kind: 'NOT_SENT',
+    failure_code: 'CARRIER_UNAVAILABLE',
+  });
   assert.deepEqual(sent, ['first', 'rotated']);
 });
 

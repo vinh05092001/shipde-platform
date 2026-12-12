@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, type OnModuleDestroy } from '@nestjs/common';
 import type { PlatformSetting } from '@prisma/client';
 import { ghnPartner, jtOrigin, JT_PRODUCTION } from '@shipde/config';
 import { CarrierVault } from '../carrier-accounts/carrier-vault';
@@ -40,11 +40,42 @@ const flagEnv: Record<Flag, string> = {
 };
 
 @Injectable()
-export class PlatformSettingsRuntime {
+export class PlatformSettingsRuntime implements OnModuleDestroy {
+  private checkJt?: () => Promise<boolean>;
+  private jtAvailable = false;
+  private jtRefresh = Promise.resolve();
+  private jtTimer?: NodeJS.Timeout;
+
   constructor(
     @Inject(PrismaService) private readonly db: PrismaService,
     @Inject(CarrierVault) private readonly vault: CarrierVault
   ) {}
+
+  get jtConfigured() {
+    return this.jtAvailable;
+  }
+
+  async watchJtCapability(check: () => Promise<boolean>) {
+    this.checkJt = check;
+    await this.refreshJtCapability();
+    this.jtTimer = setInterval(() => void this.refreshJtCapability(), 60_000);
+    this.jtTimer.unref();
+  }
+
+  refreshJtCapability() {
+    const check = this.checkJt;
+    if (check) {
+      // Serialize polls and post-commit reads so an older result cannot undo a newer save.
+      this.jtRefresh = this.jtRefresh.then(async () => {
+        this.jtAvailable = await check().catch(() => false);
+      });
+    }
+    return this.jtRefresh;
+  }
+
+  onModuleDestroy() {
+    clearInterval(this.jtTimer);
+  }
 
   /** Only absence falls back. Explicit clear, an unreadable override and read failures do not. */
   resolve(key: Key, row: PlatformSetting | null): Value | null {

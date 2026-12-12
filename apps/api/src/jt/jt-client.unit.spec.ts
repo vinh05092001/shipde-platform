@@ -34,6 +34,29 @@ test('signs the UTF-8 JSON before form encoding and accepts a bounded PDF', asyn
   assert.equal(call.headers.get('digest'), 'skk/J0W8TLPL3XHW25LOMg==');
 });
 
+test('unreadable platform credentials fail the create command before sending', async () => {
+  let sends = 0;
+  const client = new JtClient(
+    platform,
+    async () => shop,
+    async () => {
+      sends++;
+      return ok({});
+    },
+    undefined,
+    async () => {
+      throw new Error('credential unavailable');
+    }
+  );
+  const outcome = await new JtGateways(client).create(r);
+  assert.deepEqual(createResult(normalizeCreate(outcome)), {
+    status: 'CREATE_FAILED',
+    failure_code: 'CARRIER_UNAVAILABLE',
+    waybill_code: null,
+  });
+  assert.equal(sends, 0);
+});
+
 test('books the mapped parcel and cancels using the original booking reference', async () => {
   const f = fixture(() => ok({ billCode: r.tracking_code, txlogisticId: r.client_reference }));
   assert.deepEqual(await f.gateway.create(r), { kind: 'SUCCEEDED', waybill_code: r.tracking_code });

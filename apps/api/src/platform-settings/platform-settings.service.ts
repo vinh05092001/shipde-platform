@@ -76,8 +76,8 @@ export class PlatformSettingsService {
     });
   }
 
-  save(actor: Operator, key: Key, body: unknown, correlationId: string) {
-    return this.run(actor, async (tx) => {
+  async save(actor: Operator, key: Key, body: unknown, correlationId: string) {
+    const summary = await this.run(actor, async (tx) => {
       const { revision, value } = command(key, body);
       const current = await tx.platformSetting.findUnique({ where: { key } });
       if ((current?.revision ?? null) !== revision) throw conflict();
@@ -115,6 +115,8 @@ export class PlatformSettingsService {
       });
       return this.summary(key, next);
     });
+    await this.runtime.refreshJtCapability();
+    return summary;
   }
 
   async check(actor: Operator, key: CarrierSetting) {

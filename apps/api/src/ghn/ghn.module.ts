@@ -132,7 +132,9 @@ function binding<T>(
               // GHTK has its own probe (accountProbe); GHN, J&T and Viettel Post route here.
               ghtk,
               supportsJt: true,
-              jtCertificationPending: !jt.configured,
+              get jtCertificationPending() {
+                return !jt.configured;
+              },
               canProbe: (environment, code) =>
                 code === 'JT'
                   ? jt.configured && jt.environment === environment
