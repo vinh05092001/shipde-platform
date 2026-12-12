@@ -1,0 +1,185 @@
+import { useEffect, useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/Skeleton';
+import type { WarehouseOption } from '@/features/orders/source-order/api';
+import type { SessionInvalid } from '@/features/cod-ledger/SessionScreen';
+import { beginLedgerSession, isCurrentSession } from '@/features/cod-ledger/session-end';
+import { fetchStations } from './station-api';
+import { pin, rankStations, type Point, type StationState } from './stations';
+
+const maps = 'https://www.google.com/maps/';
+const locator = 'https://ghn.vn/pages/diem-giao-nhan';
+const link = 'inline-flex min-h-11 items-center font-semibold text-(--primary) underline';
+const time = new Intl.DateTimeFormat('vi-VN', {
+  hour: '2-digit',
+  minute: '2-digit',
+  timeZone: 'Asia/Ho_Chi_Minh',
+});
+const km = new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
+export function StationList({
+  data,
+  origin,
+  mapsEmbedKey,
+}: {
+  data: Extract<StationState, { kind: 'list' }>['data'];
+  origin: Point | null;
+  mapsEmbedKey?: string;
+}) {
+  const [selected, setSelected] = useState<number | null>(null);
+  const source = (
+    <small className="text-xs text-(--text-secondary)" title={data.source}>
+      Nguồn: {data.source.split(' ')[0]} · cập nhật{' '}
+      <time dateTime={data.fetched_at}>{time.format(new Date(data.fetched_at))}</time>
+    </small>
+  );
+  if (!data.stations.length)
+    return (
+      <div role="status">
+        <p>GHN không có điểm gửi trong khu vực này</p>
+        {source}
+      </div>
+    );
+  return (
+    <ol className="divide-y divide-(--border-subtle)">
+      {rankStations(data.stations, origin).map((station, index) => {
+        const { name, address, point, km: distance } = station;
+        const coords = point && `${point.lat},${point.lng}`;
+        const expanded = selected === index;
+        const embed =
+          mapsEmbedKey &&
+          coords &&
+          expanded &&
+          `${maps}embed/v1/place?key=${encodeURIComponent(mapsEmbedKey)}&q=${coords}&region=VN&language=vi&zoom=16`;
+        return (
+          <li key={`${station.id}-${index}`} className="flex gap-3 py-3">
+            <span
+              aria-hidden="true"
+              className="grid size-7 shrink-0 place-items-center rounded-full bg-(--bg-app) text-sm font-bold"
+            >
+              {index + 1}
+            </span>
+            <div className="min-w-0 flex-1 space-y-1 break-words">
+              <h3 className="font-semibold">{name ?? 'Chưa có dữ liệu'}</h3>
+              <p>{address ?? 'Chưa có dữ liệu'}</p>
+              {distance !== null && (
+                <p className="tabular-nums">{km.format(distance)} km · đường chim bay</p>
+              )}
+              {source}
+              {coords && (
+                <div className="flex flex-wrap items-center gap-x-4">
+                  <a
+                    className={link}
+                    href={maps + 'dir/?api=1&destination=' + encodeURIComponent(coords)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Chỉ đường
+                  </a>
+                  {mapsEmbedKey && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="min-h-11"
+                      aria-expanded={expanded}
+                      onClick={() => setSelected(expanded ? null : index)}
+                    >
+                      {expanded ? 'Ẩn bản đồ' : 'Xem bản đồ'}
+                    </Button>
+                  )}
+                </div>
+              )}
+              {embed && (
+                <iframe
+                  title={'Bản đồ điểm gửi ' + (name ?? index + 1)}
+                  loading="lazy"
+                  referrerPolicy="strict-origin"
+                  className="h-48 w-full rounded-lg border-0"
+                  src={embed}
+                />
+              )}
+            </div>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+export function StationPanel({
+  token,
+  account,
+  warehouse,
+  onSessionInvalid,
+}: {
+  token: string;
+  account: string;
+  warehouse: WarehouseOption;
+  onSessionInvalid: SessionInvalid;
+}) {
+  const [state, setState] = useState<StationState>({ kind: 'loading' });
+  const [attempt, retry] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    const session = beginLedgerSession(token);
+    void fetchStations(token, account, warehouse.canonical_address, controller.signal)
+      .catch((): StationState => ({ kind: 'outage' }))
+      .then((next) => {
+        if (controller.signal.aborted || !isCurrentSession(session)) return;
+        if (next.kind === 'unauthorized') onSessionInvalid(session, next.correlationId);
+        else setState(next);
+      });
+    return () => controller.abort();
+  }, [token, account, warehouse, onSessionInvalid, attempt]);
+  return (
+    <div className="border-t border-(--border-subtle) pt-2 text-sm">
+      {state.kind === 'loading' && (
+        <div role="status" className="space-y-2 py-2">
+          <span className="sr-only">Đang tải điểm gửi</span>
+          <Skeleton className="h-12" />
+          <Skeleton className="h-12" />
+        </div>
+      )}
+      {state.kind === 'list' && (
+        <StationList
+          data={state.data}
+          origin={pin(warehouse.latitude, warehouse.longitude)}
+          mapsEmbedKey={process.env.NEXT_PUBLIC_GOOGLE_MAPS_EMBED_KEY}
+        />
+      )}
+      {(state.kind === 'permission' || state.kind === 'unmapped') && (
+        <div role="status">
+          <p>
+            {state.kind === 'permission'
+              ? 'Tài khoản chưa có quyền tra cứu bưu cục'
+              : 'Chưa xác minh mã quận/huyện và phường/xã của kho trên GHN.'}
+          </p>
+          {state.kind === 'permission' && state.message && <p>{state.message}</p>}
+          <a className={link} href={locator} target="_blank" rel="noopener noreferrer">
+            Tra cứu trên trang GHN
+          </a>
+        </div>
+      )}
+      {state.kind === 'forbidden' && (
+        <p role="alert">Bạn không có quyền tra cứu điểm gửi của tài khoản này.</p>
+      )}
+      {state.kind === 'refused' && <p role="alert">{state.message}</p>}
+      {state.kind === 'outage' && (
+        <div role="alert">
+          <p>Chưa thể tải điểm gửi GHN.</p>
+          <Button
+            type="button"
+            variant="outline"
+            className="my-2 min-h-11"
+            onClick={() => {
+              setState({ kind: 'loading' });
+              retry((n) => n + 1);
+            }}
+          >
+            Thử lại tra cứu
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}

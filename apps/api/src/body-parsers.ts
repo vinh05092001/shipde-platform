@@ -113,7 +113,7 @@ import {
 import { registerExceptionOutcomesBodyGuard } from './exception-outcomes/exception-outcomes-body-guard';
 
 /** Connect carries one token of at most 4096 characters; 16 KB is ample (FEAT-CAR-02). */
-const CARRIER_CONNECT_PATH = /^\/api\/v1\/carrier-accounts\/?$/i;
+const CARRIER_CONNECT_PATH = /^\/api\/v1\/carrier-accounts(?:\/ghn-link\/(?:otp|verify))?\/?$/i;
 const CARRIER_CONNECT_LIMIT = 16 * 1024;
 
 // 100 orders × 50 items, each with a 255-character name and 64-character SKU,

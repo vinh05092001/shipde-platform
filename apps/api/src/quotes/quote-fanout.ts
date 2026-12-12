@@ -8,6 +8,7 @@ import {
 } from './carrier-quote-client';
 import type { QuoteAddress, QuoteAddressIds, QuoteAddressRefusal } from './quote-address';
 import type { LiveQuoteRequest } from './quote-input';
+import { quoteRefusalMessage } from './quote-refusal';
 import { OPTION_SERVICE_CODE, readQuoteOptions } from './quote-options';
 
 /** CarrierQuote.availability (DATA-DICTIONARY Quote); a timeout is never UNSUPPORTED (BR-AVL-02). */
@@ -35,7 +36,16 @@ export interface FanoutLimits {
 
 export const DEFAULT_LIMITS: FanoutLimits = { accountTimeoutMs: 6000, budgetMs: 8000 };
 
-type Settled = Pick<AccountQuoteResult, 'availability' | 'reason_code' | 'options'>;
+export interface QuoteReceipt {
+  environment?: string | null;
+  delivery_supported?: boolean;
+  fetched_at: string;
+  refusal_message?: string;
+  breakdown?: QuotedOption['normalized'];
+}
+type Settled = Pick<AccountQuoteResult, 'availability' | 'reason_code' | 'options'> & {
+  receipt?: QuoteReceipt;
+};
 
 /** A carrier reason is a string in the declared code set; anything else is malformed. */
 function reasonCode(value: unknown): value is string {
@@ -51,34 +61,58 @@ const invalid = (): Settled => ({
 
 function classifyOnce(
   outcome: CarrierQuoteOutcome,
-  services: string[] | null,
-  receivedAtMs: number
+  receivedAtMs: number,
+  request: LiveQuoteRequest
 ): Settled {
   if (typeof outcome !== 'object' || outcome === null) return invalid();
   const kind = outcome.kind;
-  if (kind === 'UNSUPPORTED' || kind === 'ACCOUNT_ACTION_REQUIRED') {
+  const fetched_at = new Date(receivedAtMs).toISOString();
+  if (kind === 'UNSUPPORTED' || kind === 'ACCOUNT_ACTION_REQUIRED' || kind === 'UNKNOWN_ERROR') {
     const reason = outcome.reason_code;
     return reasonCode(reason)
-      ? { availability: kind, reason_code: reason, options: [] }
+      ? {
+          availability: kind,
+          reason_code: reason,
+          options: [],
+          receipt: {
+            fetched_at,
+            refusal_message: quoteRefusalMessage(outcome.refusal_message, [
+              request.origin.street_line,
+              request.destination.street_line,
+            ]),
+          },
+        }
       : invalid();
   }
   if (kind !== 'QUOTED') return invalid();
   const read = readQuoteOptions(outcome.options, receivedAtMs);
   if (!read) return invalid();
+  const services = request.service_codes;
   const options = read.filter((o) => !services || services.includes(o.service_code));
   if (!options.length)
     return { availability: 'UNSUPPORTED', reason_code: 'NO_MATCHING_SERVICE', options };
-  return { availability: 'AVAILABLE', reason_code: null, options };
+  const receipt: QuoteReceipt = { fetched_at };
+  // A carrier can itemize its single service without giving the legacy quote new expiry terms.
+  const detail = outcome.single_service_detail;
+  if (detail !== undefined) {
+    if (read.length !== 1 || typeof detail.delivery !== 'boolean') return invalid();
+    const [option] = read;
+    const enriched = readQuoteOptions([{ ...option, fees: detail.fees }], receivedAtMs);
+    if (!enriched?.[0].normalized) return invalid();
+    receipt.breakdown = enriched[0].normalized;
+    receipt.delivery_supported = detail.delivery;
+  }
+  return { availability: 'AVAILABLE', reason_code: null, options, receipt };
 }
 
 /** D6 error boundary: whatever the adapter's answer does when read, only its own account fails. */
 function classify(
   outcome: CarrierQuoteOutcome,
-  services: string[] | null,
-  receivedAtMs: number
+  receivedAtMs: number,
+  request: LiveQuoteRequest
 ): Settled {
   try {
-    return classifyOnce(outcome, services, receivedAtMs);
+    return classifyOnce(outcome, receivedAtMs, request);
   } catch {
     return invalid();
   }
@@ -93,7 +127,8 @@ async function quoteOne(
   account: QuoteAccount,
   request: LiveQuoteRequest,
   timeoutMs: number,
-  address: QuoteAddressIds
+  address: QuoteAddressIds,
+  receipts?: Map<string, QuoteReceipt>
 ): Promise<AccountQuoteResult> {
   const started = Date.now();
   const controller = new AbortController();
@@ -110,7 +145,7 @@ async function quoteOne(
       ? Promise.resolve()
           .then(() => client.quote(account, request, controller.signal, address))
           .then(
-            (outcome) => classify(outcome, request.service_codes, Date.now()),
+            (outcome) => classify(outcome, Date.now(), request),
             (err: unknown): Settled => ({
               availability: 'UNKNOWN_ERROR',
               reason_code:
@@ -132,7 +167,8 @@ async function quoteOne(
           )
       : timedOut;
   try {
-    const settled = await Promise.race([answered, timedOut]);
+    const { receipt, ...settled } = await Promise.race([answered, timedOut]);
+    if (receipt) receipts?.set(account.id, { ...receipt, environment: account.environment });
     return {
       carrier_account_id: account.id,
       carrier_code: account.carrier_code,
@@ -175,7 +211,8 @@ export function fanOutQuotes(
   request: LiveQuoteRequest,
   limits: FanoutLimits,
   startedAt: number,
-  addresses: ReadonlyMap<string, QuoteAddress>
+  addresses: ReadonlyMap<string, QuoteAddress>,
+  receipts?: Map<string, QuoteReceipt>
 ): Promise<AccountQuoteResult[]> {
   const left = Math.max(0, startedAt + limits.budgetMs - Date.now());
   const timeoutMs = Math.min(limits.accountTimeoutMs, left);
@@ -184,7 +221,7 @@ export function fanOutQuotes(
       const address = addresses.get(a.carrier_code);
       if (!address) return notAsked(a, UNRESOLVED);
       if ('refusal' in address) return notAsked(a, address.refusal);
-      return quoteOne(client, a, request, timeoutMs, address.ids);
+      return quoteOne(client, a, request, timeoutMs, address.ids, receipts);
     })
   );
 }

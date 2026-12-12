@@ -3,6 +3,7 @@ import { jtOrigin, JT_PRODUCTION, type AppConfig } from '@shipde/config';
 import type { ProbeInput, ProbeOutcome } from '../carrier-accounts/carrier-probe';
 import type { AccountTarget } from '../ghn/ghn-credentials';
 import { MAX_LABEL_BYTES } from '../labels/label-carrier-gateway';
+import { authRefusalDetails, refusalDetails } from '../quotes/quote-refusal';
 import { boundedText } from '../tracking-poll/ghn-tracking-answer';
 import { parseJtShop, type JtShop, type OpenJtShop } from './jt-credentials';
 import { JT_FEE_PATH, JT_QUOTE_GOODS, JT_QUOTE_PRODUCT, readJtFeeTotal } from './jt-quote-fee';
@@ -23,10 +24,9 @@ type Path =
   | '/logistics/trace'
   | typeof JT_FEE_PATH;
 type Answer =
-  | typeof unknown
+  | ((typeof unknown | typeof auth) & { refusal_message?: string })
   | typeof unsupported
   | typeof unavailable
-  | typeof auth
   | { kind: 'OK'; data: unknown };
 type Config = Pick<AppConfig, 'JT_API_ACCOUNT' | 'JT_PRIVATE_KEY' | 'JT_API_BASE_URL'>;
 type Fetch = (url: string, init: RequestInit) => Promise<Response>;
@@ -104,6 +104,17 @@ export class JtClient {
         body: new URLSearchParams({ bizContent: json }).toString(),
       });
       const httpAuth = response.status === 401 || response.status === 403;
+      const privateValues = [
+        key,
+        apiAccount,
+        shop.customerCode,
+        shop.password,
+        passwordHash,
+        businessDigest,
+        digest,
+      ];
+      if (httpAuth && path === JT_FEE_PATH)
+        return { ...auth, ...(await authRefusalDetails(response, 'msg', privateValues)) };
       if (httpAuth && !isMutation(path)) {
         await response.body?.cancel();
         return auth;
@@ -117,14 +128,19 @@ export class JtClient {
       const text = await boundedText(response, limit);
       if (!text || signal.aborted) return unknown;
       const envelope = object(JSON.parse(text));
-      if (envelope.code === 145003031 || envelope.code === '145003031') return auth;
+      const details =
+        path === JT_FEE_PATH && envelope.code !== undefined
+          ? refusalDetails(envelope.msg, privateValues)
+          : {};
+      if (envelope.code === 145003031 || envelope.code === '145003031')
+        return { ...auth, ...details };
       // A duplicate txlogisticId may describe an existing shipment. Unknown codes also require reconciliation.
       if (
         !response.ok ||
         (envelope.code !== 1 && envelope.code !== '1') ||
         !Object.hasOwn(envelope, 'data')
       )
-        return unknown;
+        return { ...unknown, ...details };
       // Never let a reflected credential become a waybill, scan or document.
       const data = envelope.data;
       const serialized = JSON.stringify(data);

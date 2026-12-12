@@ -1,4 +1,7 @@
 import { randomUUID } from 'node:crypto';
+import { openCarrierToken } from '../ghn/ghn-partner';
+import { APP_CONFIG } from '../config.token';
+import type { GhnPartnerSettings } from '@shipde/config';
 import { performance } from 'node:perf_hooks';
 import { Inject, Injectable, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
@@ -58,7 +61,8 @@ export class ConnectQueueConsumer implements OnModuleInit, OnModuleDestroy {
     @Inject(PrismaService) private readonly db: PrismaService,
     @Inject(CarrierVault) private readonly vault: CarrierVault,
     @Inject(CARRIER_PROBE) private readonly probe: CarrierProbes,
-    @Inject(CapabilityRegistry) private readonly capabilities: CapabilityRegistry
+    @Inject(CapabilityRegistry) private readonly capabilities: CapabilityRegistry,
+    @Inject(APP_CONFIG) private readonly config: GhnPartnerSettings = {}
   ) {}
 
   /** D9: connect opens for an environment only where this consumer can test it (CAR-02 D1). */
@@ -101,7 +105,7 @@ export class ConnectQueueConsumer implements OnModuleInit, OnModuleDestroy {
   }
 
   /** `merchantId` limits a run to one shop (operator reconciliation and isolated tests). */
-  async run(options: { merchantId?: string } = {}): Promise<ConsumeOutcome> {
+  async run(options: { merchantId?: string; accountId?: string } = {}): Promise<ConsumeOutcome> {
     const merchant = options.merchantId;
     if (merchant !== undefined && !(typeof merchant === 'string' && UUID.test(merchant)))
       throw new Error('Invalid carrier connect consumer scope: merchantId');
@@ -115,7 +119,7 @@ export class ConnectQueueConsumer implements OnModuleInit, OnModuleDestroy {
     if (targets.length === 0) return out;
     for (let i = 0; i < RUN_BATCH; i++) {
       const token = randomUUID();
-      const claim = await claimNext(this.db, targets, token, merchant);
+      const claim = await claimNext(this.db, targets, token, merchant, options.accountId);
       if (!claim) break;
       out.claimed += 1;
       try {
@@ -170,7 +174,15 @@ export class ConnectQueueConsumer implements OnModuleInit, OnModuleDestroy {
     const address = { merchant_id, account_id, version_id: version.id };
     const { result, ran } = await probeOnce(
       probe,
-      () => this.vault.open(address, version.ciphertext),
+      () =>
+        openCarrierToken(
+          this.vault,
+          address,
+          version.ciphertext,
+          claim.carrier_code,
+          claim.environment,
+          this.config
+        ),
       {
         carrierCode: claim.carrier_code,
         environment: claim.environment,

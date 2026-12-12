@@ -20,7 +20,7 @@ import { LiveQuotesService, QUOTE_PERMISSION } from './live-quotes.service';
 import type { QuoteRequest } from './quote-body-parser';
 import { CarrierPerformanceService } from '../carrier-performance/carrier-performance.service';
 import { quoteReliability } from './quote-reliability';
-import { compareQuotes } from './quote-comparison';
+import { compareRouteQuotes } from './quote-handoff';
 import { liveQuoteInput } from './quote-input';
 import { QuotesErrorFilter } from './quotes-error.filter';
 import { ShopLifecycleGuard } from '../shop-lifecycle/shop-lifecycle.guard';
@@ -69,13 +69,14 @@ export class QuoteComparisonController {
     const {
       results,
       truncated,
+      receipts,
       snapshot: counts,
     } = await this.quotes.quote(actor, input, receivedAt, correlation_id, (tx) =>
       this.performance.settledByCarrier(tx, actor)
     );
     // D2: expiry is judged once, after every carrier has answered.
     const comparedAt = Date.now();
-    const comparison = compareQuotes(results, comparedAt);
+    const comparison = compareRouteQuotes(results, comparedAt, receipts);
     const missing = counts === null ? null : { delivered: 0, settled: 0 };
     const options = comparison.options.map((option) => ({
       ...option,
@@ -83,7 +84,7 @@ export class QuoteComparisonController {
     }));
     return {
       data: {
-        results,
+        results: comparison.results,
         truncated,
         compared_at: new Date(comparedAt).toISOString(),
         history: comparison.history,

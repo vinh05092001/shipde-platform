@@ -10,6 +10,7 @@ import {
 } from './carrier-quote-client';
 import type { QuoteAddressIds } from './quote-address';
 import type { LiveQuoteRequest } from './quote-input';
+import { refusalDetails } from './quote-refusal';
 import { MAX_QUOTE_FEE_VND } from './quote-options';
 
 const providerError = () => new Error('PROVIDER_ERROR');
@@ -65,15 +66,31 @@ export class GhtkQuoteClient implements CarrierQuoteClient {
       query,
       signal
     );
+    const privateValues = [request.origin.street_line, request.destination.street_line];
     if (reply.kind === 'REJECTED' && reply.failure_code === 'CARRIER_AUTH_REQUIRED')
-      return { kind: 'ACCOUNT_ACTION_REQUIRED', reason_code: 'CARRIER_AUTH_REQUIRED' };
+      return {
+        kind: 'ACCOUNT_ACTION_REQUIRED',
+        reason_code: 'CARRIER_AUTH_REQUIRED',
+        ...refusalDetails('refusal_message' in reply && reply.refusal_message, privateValues),
+      };
     if (reply.kind === 'NOT_SENT' && reply.failure_code === 'CARRIER_UNSUPPORTED')
       return { kind: 'ACCOUNT_ACTION_REQUIRED', reason_code: 'PARTNER_CONFIRMATION_REQUIRED' };
-    if (reply.kind !== 'JSON' || reply.status !== 200 || reply.envelope.success !== true)
+    if (reply.kind !== 'JSON') throw providerError();
+    const details = refusalDetails(reply.envelope.message, privateValues);
+    if (reply.status !== 200 || reply.envelope.success !== true) {
+      if (reply.envelope.success === false && details.refusal_message)
+        return { kind: 'UNKNOWN_ERROR', reason_code: 'PROVIDER_ERROR', ...details };
       throw providerError();
+    }
 
     const fee = record(reply.envelope.fee);
-    if (fee.delivery === false) return { kind: 'UNSUPPORTED', reason_code: 'ROUTE_NOT_SERVED' };
+    if (fee.delivery === false) {
+      return {
+        kind: 'UNSUPPORTED',
+        reason_code: 'ROUTE_NOT_SERVED',
+        ...refusalDetails(fee.reason, privateValues),
+      };
+    }
     // GHTK documents separate freight and declared-value charges. Do not guess whether
     // unrequested extra charges are applied, or fabricate VAT, ETA, or a COD-specific fee.
     if (
@@ -86,6 +103,13 @@ export class GhtkQuoteClient implements CarrierQuoteClient {
       throw new InvalidCarrierQuoteResponseError();
     return {
       kind: 'QUOTED',
+      single_service_detail: {
+        delivery: fee.delivery,
+        fees: [
+          { code: 'BASE_FREIGHT', amount_vnd: fee.fee },
+          { code: 'INSURANCE_FEE', amount_vnd: fee.insurance_fee },
+        ],
+      },
       options: [
         {
           service_code: 'GHTK_STANDARD',

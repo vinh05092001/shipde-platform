@@ -65,9 +65,17 @@ export interface QuotedOption {
 
 /** What a carrier adapter may answer. Transport failures and timeouts are thrown or aborted. */
 export type CarrierQuoteOutcome =
-  | { kind: 'QUOTED'; options: CarrierQuoteOption[] }
-  | { kind: 'UNSUPPORTED'; reason_code: string }
-  | { kind: 'ACCOUNT_ACTION_REQUIRED'; reason_code: string };
+  | {
+      kind: 'QUOTED';
+      options: CarrierQuoteOption[];
+      single_service_detail?: { delivery: boolean; fees: CarrierQuoteFeeLine[] };
+    }
+  | {
+      kind: 'UNSUPPORTED' | 'ACCOUNT_ACTION_REQUIRED';
+      reason_code: string;
+      refusal_message?: string;
+    }
+  | { kind: 'UNKNOWN_ERROR'; reason_code: 'PROVIDER_ERROR'; refusal_message?: string };
 
 /**
  * One canonical getQuotes call per account (CARRIER-ADAPTER.md). Implementations must stop work

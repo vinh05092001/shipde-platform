@@ -9,6 +9,7 @@ import type { RoleEnum } from '@prisma/client';
 import request from 'supertest';
 import type { PrismaService } from '../prisma/prisma.service';
 import { resolveAccessTokenSecret, signAccessToken } from '../auth/token.util';
+import { assertComparisonFacts } from './quote-handoff.fixture';
 import { seedCarrierOutcomes } from './quote-reliability.fixture';
 import type { CarrierQuoteClient, CarrierQuoteOutcome } from './carrier-quote-client';
 
@@ -158,7 +159,15 @@ test('AC-SEL-01-05 owner gets cheapest, fastest and balanced badges over the liv
   const [cheap, fast, hung] = [await account(s.id), await account(s.id), await account(s.id)];
   answers.set(cheap, {
     kind: 'QUOTED',
-    options: [{ service_code: 'ECO', total_fee_vnd: 20000, expires_at: null, sla_days: sla(4, 6) }],
+    options: [
+      {
+        service_code: 'ECO',
+        total_fee_vnd: 20000,
+        sla_days: sla(4, 6),
+        fees: [{ code: 'BASE_FREIGHT', amount_vnd: 20000 }],
+        vat_included: false,
+      },
+    ],
   });
   answers.set(fast, {
     kind: 'QUOTED',
@@ -170,6 +179,12 @@ test('AC-SEL-01-05 owner gets cheapest, fastest and balanced badges over the liv
   const foreign = await shop();
   await seedCarrierOutcomes(db, s.id, cheap, 30);
   await seedCarrierOutcomes(db, foreign.id, await account(foreign.id), 71);
+  const refused = await account(s.id);
+  answers.set(refused, {
+    kind: 'UNKNOWN_ERROR',
+    reason_code: 'PROVIDER_ERROR',
+    refusal_message: 'Cân nặng không hợp lệ',
+  });
   const res = await post(s.owner).expect(200);
   assert.equal(res.body.data.options.length, 3);
   for (const option of res.body.data.options) {
@@ -185,7 +200,8 @@ test('AC-SEL-01-05 owner gets cheapest, fastest and balanced badges over the liv
     });
   }
   assert.equal(res.body.meta.correlation_id, res.headers['x-correlation-id']);
-  assert.equal(res.body.data.results.length, 3);
+  assert.equal(res.body.data.results.length, 4);
+  assertComparisonFacts(res.body.data, cheap, refused);
   const timedOut = res.body.data.results.find(
     (r: { carrier_account_id: string }) => r.carrier_account_id === hung
   );
