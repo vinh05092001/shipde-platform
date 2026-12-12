@@ -286,6 +286,8 @@ function createTransactionalHarness() {
         findMany: async () => [],
       },
       auditLog: {
+        // Owner list reads support-connect attribution; this fixture has no support connects.
+        findMany: async () => [],
         create: async ({ data }: { data: Omit<AuditRow, 'id'> }) => {
           if (failNextAudit) {
             failNextAudit = false;
