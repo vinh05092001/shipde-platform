@@ -1,3 +1,4 @@
 # FEAT-CAR-ONB-G3
 bun test ./src/platform-settings/platform-settings.unit.spec.ts
 bun test ./src/platform-settings/platform-settings.supertest.spec.ts
+bun test ./src/platform-settings/ui-config.supertest.spec.ts

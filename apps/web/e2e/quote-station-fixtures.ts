@@ -13,6 +13,7 @@ export const station = {
   province: null,
 };
 export async function mockStations(page: Page, states = ['list']) {
+  await mockStationConfig(page, true);
   const level = (canonical_code: string, carrier_identifier: string) => ({
     canonical_code,
     carrier_identifier,
@@ -52,14 +53,19 @@ export async function mockStations(page: Page, states = ['list']) {
     const state = states.length > 1 ? states.shift() : states[0];
     if (state === 'outage')
       await expect(page.locator('#station-panel [data-slot="skeleton"]')).toHaveCount(2);
-    if (state === 'permission' || state === 'outage') {
+    if (state === 'permission' || state === 'outage' || state === 'disabled') {
       const status = state === 'permission' ? 422 : 503;
       allow(page, status);
       return route.fulfill({
         status,
         json: {
           error: {
-            code: status === 422 ? 'CARRIER_STATION_PERMISSION_REQUIRED' : 'CARRIER_UNAVAILABLE',
+            code:
+              status === 422
+                ? 'CARRIER_STATION_PERMISSION_REQUIRED'
+                : state === 'disabled'
+                  ? 'STATION_LOOKUP_DISABLED'
+                  : 'CARRIER_UNAVAILABLE',
           },
         },
       });
@@ -72,6 +78,14 @@ export async function mockStations(page: Page, states = ['list']) {
           state === 'empty' ? [] : [{ ...station, id: 2, name: 'Điểm xa hơn', lat: 11 }, station],
       },
     });
+  });
+}
+
+export async function mockStationConfig(page: Page, enabled: boolean, key: string | null = null) {
+  await page.route('**/api/v1/ui-config', (route) => {
+    expect(route.request().headers()['x-shipde-session']).toBe(LEDGER_SESSION_ID);
+    expect(route.request().headers().authorization).toBeUndefined();
+    return route.fulfill({ json: { data: { maps_embed_key: key, station_lookup: enabled } } });
   });
 }
 

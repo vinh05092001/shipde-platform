@@ -18,6 +18,7 @@ import { CapabilityRegistry } from '../carrier-capabilities/capability-registry'
 const tenants: string[] = [];
 const vault = new CarrierVault(randomBytes(32));
 const route = '/api/v1/carrier-accounts';
+const stationSetting = { key: 'ghn_station_lookup', revision: randomUUID() };
 let app: INestApplication;
 let db: PrismaService;
 let stationCalls = 0;
@@ -65,7 +66,10 @@ before(async () => {
 });
 after(async () => {
   try {
-    if (db) await db.merchant.deleteMany({ where: { id: { in: tenants } } });
+    if (db) {
+      await db.platformSetting.deleteMany({ where: stationSetting });
+      await db.merchant.deleteMany({ where: { id: { in: tenants } } });
+    }
   } finally {
     await app?.close();
   }
@@ -148,6 +152,7 @@ test('station lookup enforces live merchant and account scope on cache hits and 
     where: { merchant_id_id: { merchant_id: s.id, id } },
     data: { status: 'ACTIVE' },
   });
+  await db.platformSetting.create({ data: { ...stationSetting, enabled: true } });
   const ok = await get(s.owner).expect(200);
   assert.equal(ok.body.source, 'GHN station/get');
   assert.deepEqual(ok.body.stations, []);
@@ -169,6 +174,10 @@ test('station lookup enforces live merchant and account scope on cache hits and 
     assert.equal((await get(s.owner, query).expect(400)).body.error.code, 'VALIDATION_ERROR');
   }
   assert.equal(stationCalls, 1);
+  await db.platformSetting.update({ where: stationSetting, data: { enabled: false } });
+  assert.equal((await get(s.owner).expect(503)).body.error.code, 'STATION_LOOKUP_DISABLED');
+  assert.equal(stationCalls, 1);
+  await db.platformSetting.update({ where: stationSetting, data: { enabled: true } });
   const denied = await get(s.owner, 'district_id=2').expect(422);
   assert.equal(denied.body.error.code, 'CARRIER_STATION_PERMISSION_REQUIRED');
   assert.equal(

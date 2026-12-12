@@ -17,7 +17,7 @@ test('load only the chosen station map, replace it on selection and hide it on r
       const station = ${JSON.stringify(station)};
       const data = decodeStations({source:'GHN station/get', fetched_at:'2026-12-11T01:00:00Z',
         stations:[station, {...station, id:2, lng:107}, {...station, id:3, lng:null}]});
-      createRoot(document.body).render(<StationList mapsEmbedKey="fixture" data={data} origin={null}/>);
+      createRoot(document.body).render(<StationList loadMapsEmbedKey={async () => 'fixture'} data={data} origin={null}/>);
     `,
     },
     bundle: true,

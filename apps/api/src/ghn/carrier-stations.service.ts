@@ -7,6 +7,7 @@ import {
   forbidden,
   loadGrants,
 } from '../carrier-accounts/carrier-account-scope';
+import { PlatformSettingsRuntime } from '../platform-settings/platform-settings-runtime';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
@@ -20,7 +21,8 @@ export class CarrierStationsService {
   constructor(
     @Inject(PrismaService) private readonly db: PrismaService,
     @Inject(RbacService) private readonly rbac: RbacService,
-    @Inject(GhnClient) private readonly ghn: GhnClient | null
+    @Inject(GhnClient) private readonly ghn: GhnClient | null,
+    @Inject(PlatformSettingsRuntime) private readonly settings: PlatformSettingsRuntime
   ) {}
 
   async list(actor: ActorContext, id: string, district: unknown, ward: unknown) {
@@ -54,6 +56,10 @@ export class CarrierStationsService {
     ) {
       throw new ApiError(400, 'VALIDATION_ERROR', 'Mã quận/huyện hoặc phường/xã không hợp lệ');
     }
+    const enabled = await this.settings.flag('ghn_station_lookup').catch(() => {
+      throw stationUnavailable();
+    });
+    if (!enabled) throw new ApiError(503, 'STATION_LOOKUP_DISABLED', 'Tra cứu bưu cục đang tắt');
     if (!this.ghn || !account.environment) throw stationUnavailable();
     return this.ghn.stations.list(
       {

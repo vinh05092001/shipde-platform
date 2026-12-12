@@ -1,3 +1,5 @@
+import { randomBytes } from 'node:crypto';
+import { decodeStationUiConfig } from '@/features/quote-comparison/station-api';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { NextRequest } from 'next/server';
@@ -79,4 +81,27 @@ test('production frame policy permits only the Maps embed origin', () => {
   } finally {
     Object.assign(process.env, { NODE_ENV: previous });
   }
+});
+
+test('station UI config keeps the browser key optional and differentiates disabled from outage', () => {
+  const key = randomBytes(25).toString('hex');
+  assert.deepEqual(decodeStationUiConfig({ data: { maps_embed_key: key, station_lookup: true } }), {
+    maps_embed_key: key,
+    station_lookup: true,
+  });
+  assert.deepEqual(
+    decodeStationUiConfig({ data: { maps_embed_key: null, station_lookup: false } }),
+    { maps_embed_key: null, station_lookup: false }
+  );
+  assert.equal(
+    decodeStationUiConfig({ data: { maps_embed_key: null, station_lookup: 'false' } }),
+    null
+  );
+  assert.deepEqual(
+    decodeStationUiConfig({ data: { maps_embed_key: 12345, station_lookup: false } }),
+    { maps_embed_key: null, station_lookup: false }
+  );
+  assert.deepEqual(stationResponse(503, { error: { code: 'STATION_LOOKUP_DISABLED' } }), {
+    kind: 'disabled',
+  });
 });
