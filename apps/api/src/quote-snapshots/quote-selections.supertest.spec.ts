@@ -7,6 +7,14 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import { Prisma, type RoleEnum } from '@prisma/client';
 import request from 'supertest';
+import { assertDraftBooking } from './draft-booking.fixture.test';
+import {
+  CARRIER_CREATE_GATEWAY,
+  type CarrierCreateRequest,
+} from '../shipment-create/carrier-create-gateway';
+import { CARRIER_ADDRESS_READER } from '../carrier-address-mapping/carrier-address-gate';
+import { everyCodeMapped } from '../carrier-address-mapping/carrier-address-gate.unit-support';
+const bookings: CarrierCreateRequest[] = [];
 import { resolveAccessTokenSecret, signAccessToken } from '../auth/token.util';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { QuoteCaptureClient } from './quote-capture-client';
@@ -26,6 +34,12 @@ const stub: QuoteCaptureClient = {
         response_body: RESPONSE_BODY,
         adapter_version: 'ghn-adapter@1.4.0',
         received_at_ms: Date.now() - 1000,
+      },
+      leadtime: {
+        request_body: '{"service_id":23}',
+        response_body: '{ "data": { "leadtime":1893456000 } }',
+        adapter_version: 'fixture',
+        received_at_ms: Date.now() - 500,
       },
       option: option({
         service_code: service,
@@ -54,6 +68,16 @@ before(async () => {
   const { QUOTE_CAPTURE_CLIENT } = await import('./quote-capture-client.js');
   const { applyBodyParsers } = await import('../body-parsers.js');
   const module = await Test.createTestingModule({ imports: [AppModule] })
+    .overrideProvider(CARRIER_CREATE_GATEWAY)
+    .useValue({
+      supportsCreate: () => true,
+      create: async (r: CarrierCreateRequest) => {
+        bookings.push(r);
+        return { kind: 'SUCCEEDED', waybill_code: 'QTE03BOOKED' };
+      },
+    })
+    .overrideProvider(CARRIER_ADDRESS_READER)
+    .useValue(everyCodeMapped)
     .overrideProvider(QUOTE_CAPTURE_CLIENT)
     .useValue(stub)
     .compile();
@@ -71,6 +95,7 @@ after(async () => {
     if (db) {
       await db.$transaction(async (tx) => {
         await tx.$queryRaw(Prisma.raw(PURGE));
+        await tx.shipmentCreateCommand.deleteMany({ where: { merchant_id: { in: tenants } } });
         await tx.quoteSnapshot.deleteMany({ where: { merchant_id: { in: tenants } } });
       });
       await db.merchant.deleteMany({ where: { id: { in: tenants } } });
@@ -146,6 +171,11 @@ async function shop() {
   });
   return { id, order: order.id, account: account.id, owner: await login(id) };
 }
+
+test('draft confirmation captures fresh evidence and create pins its exact account and service', async () => {
+  const s = await shop();
+  await assertDraftBooking(app, db, s, bookings);
+});
 
 const selection = (account: string) => ({
   carrier_account_id: account,

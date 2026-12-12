@@ -13,7 +13,7 @@ const keyOf = (token: string, id: string) => `${PREFIX}${sessionKey(token)}:${id
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 
-/** Closed: exactly `{ key, body: { version, carrier_account_id } }`, or malformed. */
+/** Restore the exact booked version, account and optional quote evidence on replay. */
 function decode(raw: string): FrozenCommand | null {
   let parsed: unknown;
   try {
@@ -24,11 +24,25 @@ function decode(raw: string): FrozenCommand | null {
   if (!isRecord(parsed) || Object.keys(parsed).length !== 2) return null;
   const { key, body } = parsed;
   if (typeof key !== 'string' || !KEY.test(key)) return null;
-  if (!isRecord(body) || Object.keys(body).length !== 2) return null;
+  if (
+    !isRecord(body) ||
+    Object.keys(body).some(
+      (k) => !['version', 'carrier_account_id', 'quote_snapshot_id'].includes(k)
+    )
+  )
+    return null;
   const { version, carrier_account_id } = body;
   if (!Number.isSafeInteger(version) || (version as number) < 1) return null;
   if (!isUuid(carrier_account_id)) return null;
-  return { key, body: { version: version as number, carrier_account_id } };
+  if ('quote_snapshot_id' in body && !isUuid(body.quote_snapshot_id)) return null;
+  return {
+    key,
+    body: {
+      version: version as number,
+      carrier_account_id,
+      ...(isUuid(body.quote_snapshot_id) && { quote_snapshot_id: body.quote_snapshot_id }),
+    },
+  };
 }
 
 function storage(): Storage | null {

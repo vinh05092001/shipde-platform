@@ -1,5 +1,6 @@
 'use client';
 
+import { comparisonSearch } from '@/features/shipment-create/comparison-choice';
 import Link from 'next/link';
 import React, { useCallback, useContext, useEffect, useState } from 'react';
 import type { ShopProfile, SourceOrder } from '@shipde/contracts';
@@ -65,7 +66,11 @@ export function NewSourceOrder() {
   }, [load]);
 
   const opened = (order: SourceOrder) => {
-    window.history.replaceState(null, '', `/orders/${encodeURIComponent(order.id)}`);
+    window.history.replaceState(
+      null,
+      '',
+      `/orders/${encodeURIComponent(order.id)}${comparisonSearch(window.location.search)}`
+    );
     setSaved(order);
   };
   const another = () => {

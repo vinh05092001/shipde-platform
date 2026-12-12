@@ -10,7 +10,7 @@ export const CLAIM_LEASE_MS = 60_000;
 export const RECONCILE_WINDOW_MS = 5 * 60_000;
 /** Create calls per lineage; past this an unknown outcome waits for a person (D4). */
 export const MAX_ATTEMPTS = 3;
-const BODY_KEYS = new Set(['version', 'carrier_account_id']);
+const BODY_KEYS = new Set(['version', 'carrier_account_id', 'quote_snapshot_id']);
 
 export type CommandStatus = 'CREATING' | 'CREATED' | 'CREATE_FAILED' | 'CREATE_OUTCOME_UNKNOWN';
 
@@ -40,6 +40,8 @@ export function createCommandInput(raw: unknown) {
       fractional ? 'NON_INTEGER_NUMBER' : 'INVALID'
     );
   if (body && !isUuid(carrier_account_id)) fail('carrier_account_id', 'Phải là UUID');
+  if ('quote_snapshot_id' in read && !isUuid(read.quote_snapshot_id))
+    fail('quote_snapshot_id', 'Phải là UUID');
   if (errors.length)
     throw new CanonicalApiException(
       400,
@@ -51,6 +53,9 @@ export function createCommandInput(raw: unknown) {
     );
   return {
     version: version as number,
+    ...(isUuid(read.quote_snapshot_id) && {
+      quote_snapshot_id: read.quote_snapshot_id.toLowerCase(),
+    }),
     carrier_account_id: (carrier_account_id as string).toLowerCase(),
   };
 }

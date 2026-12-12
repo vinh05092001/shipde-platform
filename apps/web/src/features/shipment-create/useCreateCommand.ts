@@ -79,9 +79,16 @@ export function useCreateCommand(
   const inFlight = () => busy.current !== null && !busy.current.signal.aborted;
 
   /** A first send: a new key, written before the request leaves. The ref rejects a double press. */
-  const send = (version: number, carrierAccountId: string) => {
+  const send = (version: number, carrierAccountId: string, quote_snapshot_id?: string) => {
     if (inFlight() || state.frozen || state.command) return;
-    const frozen = { key: newCreateKey(), body: { version, carrier_account_id: carrierAccountId } };
+    const frozen = {
+      key: newCreateKey(),
+      body: {
+        version,
+        carrier_account_id: carrierAccountId,
+        ...(quote_snapshot_id && { quote_snapshot_id }),
+      },
+    };
     if (!writeCommand(token, draftId, frozen)) {
       setState((s) => ({ ...s, unprepared: true }));
       return;

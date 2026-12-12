@@ -3,6 +3,7 @@ import { CanonicalApiException } from '../auth/auth.service';
 import { permitsCarrierAction } from '../carrier-accounts/carrier-action-ceiling';
 import type { CarrierAddressIds } from '../carrier-address-mapping/carrier-address-gate';
 import type { CapabilityRegistry } from '../carrier-capabilities/capability-registry';
+import { selectedQuoteValid } from '../quote-snapshots/draft-quote-input';
 import { orderOrigin } from '../orders/order-scope';
 import { versionContent } from '../shipment-drafts/shipment-draft-access';
 import type {
@@ -150,7 +151,13 @@ export function refuse(code: CreateRefusal, configurationIssue?: string): never 
  */
 export async function createRequest(
   tx: Tx,
-  command: { id: string; merchant_id: string; draft_id: string; draft_version: number },
+  command: {
+    id: string;
+    merchant_id: string;
+    draft_id: string;
+    draft_version: number;
+    quote_snapshot_id?: string | null;
+  },
   account: Account,
   recipient_address: CarrierAddressIds,
   pickupWarehouse?: string | null,
@@ -200,6 +207,16 @@ export async function createRequest(
           },
         })
       : null;
+  const snapshot =
+    command.quote_snapshot_id &&
+    (await tx.quoteSnapshot.findFirstOrThrow({
+      where: {
+        id: command.quote_snapshot_id,
+        merchant_id: command.merchant_id,
+        carrier_account_id: account.id,
+      },
+      select: { service_code: true },
+    }));
   const recipient = row.draft.order;
   return Object.freeze({
     merchant_id: command.merchant_id,
@@ -208,6 +225,7 @@ export async function createRequest(
     environment: account.environment,
     client_reference: clientReference(command.id),
     ...versionContent(row),
+    ...(snapshot && { service_code: snapshot.service_code }),
     ...(account.carrier_code === 'JT' && { sender }),
     ...(pickup !== undefined && { pickup }),
     recipient,
@@ -225,7 +243,13 @@ export async function retryAccount(
   registry: CapabilityRegistry,
   gateway: CarrierCreateGateway,
   actor: { userId: string; merchantId: string },
-  command: { merchant_id: string; draft_id: string; carrier_account_id: string }
+  command: {
+    merchant_id: string;
+    draft_id: string;
+    carrier_account_id: string;
+    draft_version: number;
+    quote_snapshot_id: string | null;
+  }
 ): Promise<Account | null> {
   const { merchant_id } = command;
   const draft = await tx.shipmentDraft.findFirstOrThrow({
@@ -236,6 +260,18 @@ export async function retryAccount(
   const account = await activeAccount(tx, merchant_id, command.carrier_account_id);
   if (!account || boundElsewhere(account, origin.warehouse_id)) return null;
   if (!(await actorGranted(tx, actor, account.id))) return null;
+  if (
+    command.quote_snapshot_id &&
+    !(await selectedQuoteValid(
+      tx,
+      merchant_id,
+      draft.order_id,
+      command.draft_id,
+      { version: command.draft_version, quote_snapshot_id: command.quote_snapshot_id },
+      account.id
+    ))
+  )
+    return null;
   return (await createRefusal(tx, registry, gateway, merchant_id, account)) ? null : account;
 }
 

@@ -22,7 +22,7 @@ import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
 import { SessionGuard } from '../session/session.guard';
 import { SELECT_PERMISSIONS } from './quote-selection-access';
-import { quoteSelectionInput } from './quote-selection-input';
+import { selectionCommand } from './quote-selection-input';
 import { QuoteSelectionService } from './quote-selection.service';
 import { ShopLifecycleGuard } from '../shop-lifecycle/shop-lifecycle.guard';
 
@@ -63,7 +63,7 @@ export class QuoteSnapshotsController {
     @Res({ passthrough: true }) res: Response
   ) {
     const correlation_id = req.correlationId || normalizeCorrelationId();
-    const input = quoteSelectionInput(body, key);
+    const input = selectionCommand(body, key);
     const result = await this.selection.select(await this.actor(req), id, input, correlation_id);
     res.status(result.replayed ? 200 : 201).setHeader('Cache-Control', 'private, no-store');
     return { data: result.snapshot, meta: { correlation_id } };

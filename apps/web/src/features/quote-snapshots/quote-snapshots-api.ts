@@ -1,3 +1,4 @@
+import { isDateTime } from '../shipment-drafts/date-time';
 import { sessionFetch as fetch } from '@/lib/session-transport';
 import type { QuoteSnapshot, QuoteSnapshotBody } from '@shipde/contracts';
 import { storedSessionToken } from '@/features/branch-activity/api';
@@ -92,6 +93,7 @@ export function decodeQuoteSnapshot(raw: unknown): DecodedQuoteSnapshot {
       'fee_catalog_revision',
       'adapter_version',
       'received_at',
+      ...('leadtime_received_at' in raw ? ['leadtime_received_at'] : []),
       'expires_at',
       'expiry_source',
       'captured_by',
@@ -113,6 +115,7 @@ export function decodeQuoteSnapshot(raw: unknown): DecodedQuoteSnapshot {
     !isVnd(raw.total_payable_vnd, 0) ||
     typeof raw.fee_catalog_revision !== 'string' ||
     typeof raw.adapter_version !== 'string' ||
+    ('leadtime_received_at' in raw && typeof raw.leadtime_received_at !== 'string') ||
     typeof raw.received_at !== 'string' ||
     typeof raw.expires_at !== 'string' ||
     typeof raw.expiry_source !== 'string' ||
@@ -138,12 +141,36 @@ export function decodeQuoteSnapshot(raw: unknown): DecodedQuoteSnapshot {
     fee_catalog_revision: raw.fee_catalog_revision,
     adapter_version: raw.adapter_version,
     received_at: raw.received_at,
+    ...(typeof raw.leadtime_received_at === 'string' && {
+      leadtime_received_at: raw.leadtime_received_at,
+    }),
     expires_at: raw.expires_at,
     expiry_source: raw.expiry_source as QuoteSnapshot['expiry_source'],
     captured_by: raw.captured_by,
     captured_at: raw.captured_at,
     integrity: raw.integrity as QuoteSnapshot['integrity'],
   };
+}
+
+export function decodeSelectedQuote(
+  raw: unknown,
+  order: string,
+  account: string,
+  carrier: string,
+  service: string
+) {
+  const quote = decodeQuoteSnapshot(raw);
+  if (
+    quote.order_id !== order ||
+    quote.carrier_account_id !== account ||
+    quote.carrier_code !== carrier ||
+    quote.service_code !== service ||
+    quote.integrity !== 'VERIFIED' ||
+    !isDateTime(quote.received_at) ||
+    !isDateTime(quote.expires_at)
+  )
+    throw new Error('INVALID_SNAPSHOT');
+  return quote;
 }
 
 function readEnvelopeMeta(body: unknown): { correlationId: string | null; code: string | null } {
