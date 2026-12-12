@@ -2,15 +2,19 @@
 [Unit]
 Description=Ship De Web (Next, private 127.0.0.1:3000 behind Caddy)
 Wants=network-online.target
-After=network-online.target shipde-api.service
+Requires=shipde-release-recover.service
+After=network-online.target shipde-api.service shipde-release-recover.service
+ConditionPathIsDirectory=/opt/shipde/current
 
 [Service]
 Type=simple
+User=shipde-web
+Group=shipde-web
 WorkingDirectory=/opt/shipde/current/apps/web
 EnvironmentFile=/etc/shipde/web.env
 Environment=NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
 # -H binds loopback only (Caddy is the only client); keep-alive outlives Caddy's 60 s upstream keepalive.
-ExecStart=/usr/local/bin/bun --bun node_modules/.bin/next start -H 127.0.0.1 -p 3000 --keepAliveTimeout 65000
+ExecStart=/usr/local/bin/bun --no-env-file --bun node_modules/.bin/next start -H 127.0.0.1 -p 3000 --keepAliveTimeout 65000
 Restart=on-failure
 RestartSec=5
 KillSignal=SIGTERM
