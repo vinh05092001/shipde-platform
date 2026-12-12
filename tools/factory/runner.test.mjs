@@ -10,6 +10,7 @@ import { runWithTimeout } from './proc.mjs';
 import { buildBrief, buildEnv, runItem, Status, WRITER_SLOT } from './runner.mjs';
 import { claim, readCheckpoint, reconcileClaims, writeCheckpoint } from './state.mjs';
 import { validateWorkItem } from './workitem.mjs';
+import { claimParallelWriter, enableParallelSlots } from './writer-slots.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const FAKE = path.join(HERE, 'test-fixtures', 'fake-writer.mjs');
@@ -106,6 +107,127 @@ function readTelemetry(dir) {
 
 // Each test gets its own machine-level slot directory so tests do not share a slot.
 const newSlotRoot = () => fs.mkdtempSync(path.join(os.tmpdir(), 'factory-slot-'));
+
+test('parallel writer slots fence the legacy slot and keep the fence after reconcile', (t) => {
+  const slotRoot = newSlotRoot();
+  t.after(() => fs.rmSync(slotRoot, { recursive: true, force: true }));
+  const legacy = claim(slotRoot, WRITER_SLOT, { runId: 'legacy' });
+  assert.equal(legacy.ok, true);
+  assert.equal(enableParallelSlots(slotRoot).ok, false);
+  assert.equal(
+    claimParallelWriter(slotRoot, {
+      adapter: 'codex',
+      profile: 'codex-1',
+      itemId: 'FEAT-TEST-01',
+      repoRoot: slotRoot,
+      runId: 'opt-in',
+    }).reason,
+    'PARALLEL_FENCE_REQUIRED'
+  );
+
+  // The legacy owner exits. After switching modes the old executable's claim
+  // and reconcile calls see the existing global slot as held.
+  assert.equal(reconcileClaims(slotRoot, { alive: () => false })[0].action, 'FREED_STALE');
+  assert.equal(enableParallelSlots(slotRoot).ok, true);
+  assert.equal(enableParallelSlots(slotRoot).ok, true);
+  assert.equal(reconcileClaims(slotRoot, { alive: () => false })[0].action, 'KEPT_NO_EVIDENCE');
+  assert.equal(claim(slotRoot, WRITER_SLOT).ok, false);
+});
+
+test('parallel writer slots keep profiles and item IDs unique across checkout directories', (t) => {
+  const slotRoot = newSlotRoot();
+  t.after(() => fs.rmSync(slotRoot, { recursive: true, force: true }));
+  assert.equal(enableParallelSlots(slotRoot).ok, true);
+  const reserve = (profile, itemId, dir) =>
+    claimParallelWriter(slotRoot, {
+      adapter: 'codex',
+      profile,
+      itemId,
+      repoRoot: path.join(slotRoot, dir),
+      runId: dir + itemId,
+    });
+  const first = reserve('codex-1', 'FEAT-TEST-01', 'checkout-a');
+  assert.equal(first.ok, true);
+  assert.equal(reserve('codex-2', 'FEAT-TEST-01', 'checkout-b').reason, 'ITEM_BUSY');
+  assert.equal(reserve('codex-1', 'FEAT-TEST-02', 'checkout-b').reason, 'PROFILE_BUSY');
+  const second = reserve('codex-2', 'FEAT-TEST-02', 'checkout-b');
+  assert.equal(second.ok, true);
+  assert.equal(first.release(), true);
+  assert.equal(second.release(), true);
+  assert.equal(reserve('codex-1', 'FEAT-TEST-01', 'checkout-b').ok, true);
+});
+
+test('parallel writer slots keep AGY claims until matching stop proof and mailbox release', (t) => {
+  const slotRoot = newSlotRoot();
+  t.after(() => fs.rmSync(slotRoot, { recursive: true, force: true }));
+  assert.equal(enableParallelSlots(slotRoot).ok, true);
+  const repoRoot = path.join(slotRoot, 'owner-checkout');
+  const itemId = 'FEAT-TEST-01';
+  const runId = 'agy-worker';
+  const reservation = { adapter: 'agy', profile: 'agy01', itemId, repoRoot, runId };
+  assert.equal(claimParallelWriter(slotRoot, reservation).ok, true);
+  const jobId = '0'.repeat(32);
+  const mailboxRoot = path.join(slotRoot, 'mailbox');
+  const box = path.join(mailboxRoot, 'agy01');
+  fs.mkdirSync(path.join(box, 'claim'), { recursive: true });
+  fs.mkdirSync(path.join(box, 'jobs', jobId), { recursive: true });
+  const launch = { launcher: 'agy-pool', mailboxRoot, user: 'agy01', jobId, attempt: 1 };
+
+  const actions = () =>
+    reconcileClaims(slotRoot, { alive: () => false })
+      .filter(({ id }) => id !== WRITER_SLOT)
+      .map(({ action }) => action);
+  assert.deepEqual(actions(), ['KEPT_NO_EVIDENCE', 'KEPT_NO_EVIDENCE']);
+  writeCheckpoint(repoRoot, itemId, { status: 'RUNNING', runId, launch });
+  assert.deepEqual(actions(), ['KEPT_LAUNCH_UNPROVEN', 'KEPT_LAUNCH_UNPROVEN']);
+  launch.stopEvidence = { jobId, attempt: 1, activeAfter: 0, taskState: 'Ready', state: 'ok' };
+  writeCheckpoint(repoRoot, itemId, { status: 'RUNNING', runId, launch });
+  assert.deepEqual(actions(), ['KEPT_MAILBOX', 'KEPT_MAILBOX']);
+  fs.writeFileSync(
+    path.join(box, 'claim', 'claim.json'),
+    JSON.stringify({ user: 'agy01', jobId, attempt: 1 })
+  );
+  assert.deepEqual(actions(), ['FREED_STALE', 'FREED_STALE']);
+  assert.equal(fs.existsSync(path.join(box, 'jobs', jobId, 'released-claim', 'claim.json')), true);
+  assert.equal(claimParallelWriter(slotRoot, { ...reservation, runId: 'another-run' }).ok, true);
+});
+
+test('parallel writer slots require explicit runner opt-in and release after a stopped writer', async (t) => {
+  const slotRoot = newSlotRoot();
+  const repo = makeRepo();
+  t.after(() => fs.rmSync(slotRoot, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(repo.dir, { recursive: true, force: true }));
+  const wi = item(repo.baseSha, {
+    writer: { adapter: 'claude' },
+    budget: { wallMinutes: fixtureWallMinutes, repairRounds: 0 },
+  });
+  let launches = 0;
+  const input = {
+    repoRoot: repo.dir,
+    item: wi,
+    adapters: { claude: adapters('success').fake },
+    catalog: CATALOG,
+    protectedPatterns: PROTECTED,
+    workdir: repo.dir,
+    slotRoot,
+    isolate: () => ({ ok: true }),
+    runProcess: () => {
+      launches++;
+      return { exitCode: 1, stoppedVerified: true };
+    },
+  };
+  assert.deepEqual(await runItem({ ...input, parallelSlots: true }), {
+    status: Status.BLOCKED_ISOLATION,
+    reasons: ['PARALLEL_FENCE_REQUIRED'],
+  });
+  assert.equal(enableParallelSlots(slotRoot).ok, true);
+  assert.equal((await runItem(input)).status, Status.WRITER_SLOT_BUSY);
+  assert.equal(launches, 0);
+  assert.equal((await runItem({ ...input, parallelSlots: true })).status, Status.BLOCKED_REPAIR);
+  assert.equal(launches, 1);
+  assert.equal(readCheckpoint(repo.dir, wi.id).claimsKept, false);
+  assert.deepEqual(fs.readdirSync(path.join(slotRoot, '.factory', 'claims')), [WRITER_SLOT]);
+});
 
 async function run(mode, overrides, extra = {}) {
   const repo = extra.repo ?? makeRepo();
