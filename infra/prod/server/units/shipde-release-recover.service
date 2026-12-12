@@ -1,0 +1,12 @@
+[Unit]
+Description=Restore the prior Ship De release before starting applications
+After=local-fs.target
+Before=shipde-worker.service shipde-api.service shipde-web.service nginx.service caddy.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/bash /usr/local/lib/shipde-server/release-control.sh boot
+
+[Install]
+WantedBy=multi-user.target

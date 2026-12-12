@@ -1,7 +1,7 @@
 import { Module } from '@nestjs/common';
 import { validateConfig, type AppConfig } from '@shipde/config';
 import { PlatformSettingsModule } from '../platform-settings/platform-settings.module';
-import { PlatformSettingsRuntime } from '../platform-settings/platform-settings-runtime';
+import { partnerClientProviders } from './partner-client-providers';
 import { APP_CONFIG } from '../config.token';
 import { CarrierCapabilitiesModule } from '../carrier-capabilities/carrier-capabilities.module';
 import { CapabilityRegistry } from '../carrier-capabilities/capability-registry';
@@ -9,7 +9,6 @@ import { CarrierVault } from '../carrier-accounts/carrier-vault';
 import { CARRIER_PROBE, GhnProbe, type CarrierProbes } from '../carrier-accounts/carrier-probe';
 import { GhtkClient } from '../ghtk/ghtk-client';
 import { JtClient, unconfigured } from '../jt/jt-client';
-import { openJtShop } from '../jt/jt-credentials';
 import { JtGateways } from '../jt/jt-gateways';
 import { PrismaModule } from '../prisma/prisma.module';
 import { PrismaService } from '../prisma/prisma.service';
@@ -75,60 +74,7 @@ function binding<T>(
   providers: [
     { provide: APP_CONFIG, useFactory: () => validateConfig() },
     { provide: CarrierVault, useFactory: () => CarrierVault.fromEnvironment() },
-    {
-      provide: GhnClient,
-      inject: [APP_CONFIG, PrismaService, CarrierVault, CapabilityRegistry],
-      useFactory: (
-        config: AppConfig,
-        db: PrismaService,
-        vault: CarrierVault,
-        registry: CapabilityRegistry
-      ) =>
-        config.CARRIER_MODE === 'live'
-          ? new GhnClient(
-              config.GHN_API_BASE_URL,
-              accountCredentials(db, vault, registry, 'GHN', config)
-            )
-          : null,
-    },
-    {
-      provide: JtClient,
-      inject: [
-        APP_CONFIG,
-        PrismaService,
-        CarrierVault,
-        CapabilityRegistry,
-        PlatformSettingsRuntime,
-      ],
-      useFactory: (
-        config: AppConfig,
-        db: PrismaService,
-        vault: CarrierVault,
-        registry: CapabilityRegistry,
-        settings: PlatformSettingsRuntime
-      ) => {
-        if (config.CARRIER_MODE !== 'live') return null;
-        const { JT_PRIVATE_KEY: primary, JT_API_ACCOUNT: secondary } = config;
-        const envAuth = primary?.trim() && secondary?.trim() ? { primary, secondary } : null;
-        const load = async (environment: string) => {
-          const value = await settings.carrier(
-            environment === 'production' ? 'jt_production' : 'jt_sandbox',
-            envAuth
-          );
-          return value?.secondary ? { key: value.primary, apiAccount: value.secondary } : null;
-        };
-        const jt = new JtClient(
-          config,
-          openJtShop(db, vault, registry),
-          undefined,
-          undefined,
-          load,
-          () => settings.jtConfigured
-        );
-        void settings.watchJtCapability(async () => (await load(jt.environment)) !== null);
-        return jt;
-      },
-    },
+    ...partnerClientProviders,
     {
       provide: GhtkClient,
       inject: [APP_CONFIG, PrismaService, CarrierVault, CapabilityRegistry],

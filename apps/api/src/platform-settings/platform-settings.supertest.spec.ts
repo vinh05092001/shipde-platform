@@ -151,6 +151,10 @@ test('G3-02–05: seal, redact, reject stale writes, test exact saved pair, then
   const settings = app.get(PlatformSettingsRuntime);
   const prior = (await get().expect(200).expect('Cache-Control', 'private, no-store')).body.data;
   assert.equal(prior.find((v: { key: string }) => v.key === 'ghn_sandbox').primary_suffix, '6789');
+  assert.deepEqual(await settings.ghnPartner('sandbox'), {
+    token: process.env.GHN_PARTNER_TOKEN_SANDBOX,
+    shopId: '44443333',
+  });
   assert.equal(await settings.flag('ghn_otp_linking'), true);
   await put('ghn_sandbox', null, { primary: 'short', secondary: 'not-a-number' }).expect(400);
   const value = { primary: gh, secondary: ref };
@@ -162,6 +166,7 @@ test('G3-02–05: seal, redact, reject stale writes, test exact saved pair, then
   assert.equal(first.body.data.secondary_suffix, '5678');
   assert.ok(!first.text.includes(gh) && !first.text.includes(ref));
   assert.deepEqual(await settings.carrier('ghn_sandbox'), value);
+  assert.deepEqual(await settings.ghnPartner('sandbox'), { token: gh, shopId: ref });
   assert.equal(await settings.carrier('ghn_production', null), null);
   assert.equal((await check('ghn_sandbox').expect(200)).body.data.result, 'VERIFIED');
   assert.equal(calls, 1);
@@ -174,6 +179,7 @@ test('G3-02–05: seal, redact, reject stale writes, test exact saved pair, then
   const clear = await put('ghn_sandbox', rotate.body.data.revision, null).expect(200);
   assert.equal(clear.body.data.source, 'CLEARED');
   assert.equal(await settings.carrier('ghn_sandbox'), null);
+  assert.equal(await settings.ghnPartner('sandbox'), null);
   assert.equal((await check('ghn_sandbox').expect(200)).body.data.result, 'UNSET');
   await put('ghn_otp_linking', null, false).expect(200);
   assert.equal(await settings.flag('ghn_otp_linking'), false);

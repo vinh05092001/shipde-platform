@@ -8,33 +8,102 @@ import { Test } from '@nestjs/testing';
 import { Prisma, type RoleEnum } from '@prisma/client';
 import { GHN_STAGING } from '@shipde/config';
 import request from 'supertest';
-import { assertDraftBooking } from './draft-booking.fixture.test';
 import {
   CARRIER_CREATE_GATEWAY,
-  type CarrierCreateRequest,
+  type CarrierCreateGateway,
 } from '../shipment-create/carrier-create-gateway';
-import { CARRIER_ADDRESS_READER } from '../carrier-address-mapping/carrier-address-gate';
+import {
+  CARRIER_ADDRESS_READER,
+  type CarrierAddressReader,
+} from '../carrier-address-mapping/carrier-address-gate';
 import { everyCodeMapped } from '../carrier-address-mapping/carrier-address-gate.unit-support';
-const bookings: CarrierCreateRequest[] = [];
 import { resolveAccessTokenSecret, signAccessToken } from '../auth/token.util';
 import { GhnClient } from '../ghn/ghn-client';
 import { GhtkClient } from '../ghtk/ghtk-client';
 import type { PrismaService } from '../prisma/prisma.service';
+import { quoteAddresses } from '../quotes/quote-address';
+import {
+  assertDraftBooking,
+  assertGhtkDraftBooking,
+  bookingCarrier,
+} from './draft-booking.fixture.test';
 import { GhnQuoteCapture } from './ghn-capture';
 import { GhtkQuoteCapture } from './ghtk-capture';
 import type { QuoteCaptureClient } from './quote-capture-client';
 import { REQUEST_BODY, RESPONSE_BODY, option } from './quote-snapshot.fixtures';
 
+const carrier = bookingCarrier();
+const ghtkFeeBody =
+  '{ "success":true, "id":9007199254740993, "fee":{"delivery":true,"fee":23000,"insurance_fee":1200} }';
+const ghtkFeeTransports: Array<string | null> = [];
+const ghtkOrders: Record<string, unknown>[] = [];
+const ghtk = new GhtkClient(
+  undefined,
+  randomUUID(),
+  async () => ({ token: randomUUID(), shopId: '' }),
+  async (url, init) => {
+    const path = new URL(url);
+    if (path.pathname === '/services/shipment/fee') {
+      ghtkFeeTransports.push(path.searchParams.get('transport'));
+      return new Response(ghtkFeeBody);
+    }
+    assert.equal(path.pathname, '/services/shipment/order');
+    assert.equal(init.method, 'POST');
+    ghtkOrders.push(JSON.parse(String(init.body)).order);
+    return Response.json({ success: true, order: { label: 'GHTKFIXTURE' } });
+  }
+);
+const bookingGateway: CarrierCreateGateway = {
+  environment: carrier.gateway.environment,
+  supportsCreate: (code) => code === 'GHTK' || carrier.gateway.supportsCreate(code),
+  supportsLookup: carrier.gateway.supportsLookup,
+  lookup: (r) => carrier.gateway.lookup(r),
+  create: (r) => (r.carrier_code === 'GHTK' ? ghtk.create(r) : carrier.gateway.create(r)),
+};
+const mapped: CarrierAddressReader = async (tx, query) => {
+  const r = await everyCodeMapped(tx, query);
+  if (query.carrierCode === 'GHTK') return r;
+  if (query.province === '79')
+    return {
+      ...r,
+      province: { canonical_code: query.province, carrier_identifier: '1' },
+      district: query.district
+        ? { canonical_code: query.district, carrier_identifier: '1442' }
+        : null,
+      ward: { canonical_code: query.ward!, carrier_identifier: query.district ? '007' : '42' },
+    };
+  return { ...r, district: { canonical_code: query.district!, carrier_identifier: '2' } };
+};
+
 // FEAT-QTE-03 A2 over HTTP against PostgreSQL: AC-QTE-03-13.
 const PURGE = `SELECT set_config('shipde.quote_snapshot_purge', 'on', true)`;
 const tenants: string[] = [];
+const releases: string[] = [];
 const asked: string[] = [];
-const driftCaptures = new Map<string, QuoteCaptureClient>();
+const captureOverrides = new Map<string, QuoteCaptureClient>();
+const capture = new GhnQuoteCapture(carrier.client, (account, request, pickupSource) =>
+  db.$transaction(
+    async (tx) =>
+      (await quoteAddresses(mapped, tx, [account], request, new Date(), pickupSource)).get(
+        account.carrier_code
+      ),
+    { isolationLevel: 'RepeatableRead' }
+  )
+);
+const ghtkCapture = new GhtkQuoteCapture(ghtk, (account, request) =>
+  db.$transaction(async (tx) =>
+    (await quoteAddresses(mapped, tx, [account], request, new Date())).get('GHTK')
+  )
+);
 const stub: QuoteCaptureClient = {
-  capture: async (account, input, service, signal) => {
+  capture: async (account, request, service, signal, pickupSource) => {
     asked.push(account.id);
-    const adapter = driftCaptures.get(account.id);
-    if (adapter) return adapter.capture(account, input, service, signal);
+    const adapter = captureOverrides.get(account.id);
+    if (adapter) return adapter.capture(account, request, service, signal, pickupSource);
+    if (account.carrier_code === 'GHTK')
+      return ghtkCapture.capture(account, request, service, signal);
+    if (service === 'GHN_23')
+      return capture.capture(account, request, service, signal, pickupSource);
     return {
       kind: 'QUOTED',
       exchange: {
@@ -77,15 +146,9 @@ before(async () => {
   const { applyBodyParsers } = await import('../body-parsers.js');
   const module = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(CARRIER_CREATE_GATEWAY)
-    .useValue({
-      supportsCreate: () => true,
-      create: async (r: CarrierCreateRequest) => {
-        bookings.push(r);
-        return { kind: 'SUCCEEDED', waybill_code: 'QTE03BOOKED' };
-      },
-    })
+    .useValue(bookingGateway)
     .overrideProvider(CARRIER_ADDRESS_READER)
-    .useValue(everyCodeMapped)
+    .useValue(mapped)
     .overrideProvider(QUOTE_CAPTURE_CLIENT)
     .useValue(stub)
     .compile();
@@ -107,6 +170,7 @@ after(async () => {
         await tx.quoteSnapshot.deleteMany({ where: { merchant_id: { in: tenants } } });
       });
       await db.merchant.deleteMany({ where: { id: { in: tenants } } });
+      await db.addressReferenceVersion.deleteMany({ where: { id: { in: releases } } });
     }
   } finally {
     await app?.close();
@@ -180,10 +244,22 @@ async function shop(carrier_code: 'GHN' | 'GHTK' = 'GHN') {
   return { id, order: order.id, account: account.id, owner: await login(id) };
 }
 
-test('draft confirmation captures fresh evidence and create pins its exact account and service', async () => {
-  const s = await shop();
-  await assertDraftBooking(app, db, s, bookings);
-});
+const bookingScenarios = {
+  first: 'expiry during GHN availability on first claim releases the order',
+  reclaim:
+    'confirmed not-found after the window looks up first and handles expiry during availability',
+  found: 'a found booking wins after quote expiry',
+  unknown: 'an unknown lookup holds the order after quote expiry',
+  'within-window': 'not-found within the window holds the order after quote expiry',
+  expired: 'confirmed not-found after expiry releases the order without preflight',
+  districtless:
+    'a districtless warehouse pinned to an older release books with the names sent to GHN',
+} as const;
+for (const scenario of Object.keys(bookingScenarios) as (keyof typeof bookingScenarios)[]) {
+  test(bookingScenarios[scenario], async () => {
+    await assertDraftBooking(app, db, await shop(), carrier.calls, releases, scenario);
+  });
+}
 
 const selection = (account: string) => ({
   carrier_account_id: account,
@@ -207,6 +283,89 @@ function read(token: string, id: string) {
     .set('Authorization', `Bearer ${token}`);
 }
 
+for (const [service, transport] of [
+  ['GHTK_ROAD', 'road'],
+  ['GHTK_FLY', 'fly'],
+  ['GHTK_STANDARD', null],
+] as const) {
+  test(`${service} booking sends the same transport as confirmation`, async () => {
+    const beforeQuote = ghtkFeeTransports.length;
+    const beforeCreate = ghtkOrders.length;
+    const evidence = await assertGhtkDraftBooking(
+      app,
+      db,
+      await shop('GHTK'),
+      releases,
+      service,
+      24200
+    );
+    assert.deepEqual(ghtkFeeTransports.slice(beforeQuote), [transport]);
+    assert.equal(ghtkOrders.length, beforeCreate + 1);
+    const order = ghtkOrders[beforeCreate];
+    if (transport === null) assert.equal(Object.hasOwn(order, 'transport'), false);
+    else assert.equal(order.transport, transport);
+    assert.equal(evidence, ghtkFeeBody);
+  });
+}
+
+for (const status of [200, 401, 403]) {
+  test(`GHTK refusal HTTP ${status} uses credential-free error and field messages`, async () => {
+    const s = await shop('GHTK');
+    const token = randomUUID().replace(/[\d-]/g, 'a');
+    const source = randomUUID().replace(/[\d-]/g, 'b');
+    const percent = '%' + token.charCodeAt(0).toString(16) + token.slice(1);
+    const escaped = '\\u00' + source.charCodeAt(0).toString(16) + source.slice(1);
+    const message = 'Carrier refused ' + percent;
+    const reason = 'Route refused ' + escaped;
+    const codes = {
+      province: 'Fixture',
+      district: 'Fixture',
+      ward: 'Fixture',
+      mapping_version: 'test',
+    };
+    captureOverrides.set(
+      s.account,
+      new GhtkQuoteCapture(
+        new GhtkClient(
+          undefined,
+          source,
+          async () => ({ token, shopId: '' }),
+          async () =>
+            Response.json(
+              status === 200
+                ? { success: true, message, fee: { delivery: false, reason } }
+                : { success: false, message: status === 401 ? message : reason },
+              { status }
+            )
+        ),
+        async () => ({ ids: { origin: codes, destination: codes } })
+      )
+    );
+    const res = await choose(s.owner, s.order, {
+      ...selection(s.account),
+      service_code: 'GHTK_ROAD',
+    }).expect(422);
+    const { error } = res.body;
+    assert.equal(error.code, 'QUOTE_UNAVAILABLE');
+    assert.equal(error.fields.length, 1);
+    assert.equal(
+      error.fields[0].code,
+      status === 200 ? 'ROUTE_NOT_SERVED' : 'CARRIER_AUTH_REQUIRED'
+    );
+    for (const text of [
+      error.message,
+      ...error.fields.map((field: { message: string }) => field.message),
+    ]) {
+      assert.equal(typeof text, 'string');
+      assert.equal(
+        [token, source, percent, escaped].some((secret) => text.includes(secret)),
+        false
+      );
+    }
+    assert.equal(await db.quoteSnapshot.count({ where: { merchant_id: s.id } }), 0);
+  });
+}
+
 for (const source of ['GHN', 'GHTK'] as const) {
   test(`${source} requires confirmation of any changed carrier total before recording`, async () => {
     const s = await shop(source);
@@ -219,7 +378,7 @@ for (const source of ['GHN', 'GHTK'] as const) {
     const endpoint = { ...codes, mapping_version: 'fixture' };
     const addresses = async () => ({ ids: { origin: endpoint, destination: endpoint } });
     const total = 27200;
-    driftCaptures.set(
+    captureOverrides.set(
       s.account,
       source === 'GHN'
         ? new GhnQuoteCapture(

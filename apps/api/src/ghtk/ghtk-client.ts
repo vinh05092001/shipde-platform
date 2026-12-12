@@ -1,7 +1,7 @@
 import { ghtkOrigin, GHTK_PRODUCTION } from '@shipde/config';
 import type { CarrierProbe, ProbeInput, ProbeOutcome } from '../carrier-accounts/carrier-probe';
 import type { AccountTarget, OpenCredentials } from '../ghn/ghn-credentials';
-import { record, unknown, unsupported } from '../ghn/ghn-client';
+import { expired, record, unknown, unsupported } from '../ghn/ghn-client';
 import { MAX_LABEL_BYTES, type CarrierLabelRequest } from '../labels/label-carrier-gateway';
 import type { CarrierCancelRequest } from '../shipment-cancel/cancel-gateway';
 import {
@@ -10,8 +10,13 @@ import {
   type CarrierLookupRequest,
 } from '../shipment-create/carrier-create-gateway';
 import { boundedBytes, boundedText } from '../tracking-poll/ghn-tracking-answer';
-import { authRefusalDetails, quoteRefusalMessage } from '../quotes/quote-refusal';
-import { feeExchange, isFeeTokenRefusal, validFeeJson } from './ghtk-fee-evidence';
+import { authRefusalDetails } from '../quotes/quote-refusal';
+import {
+  feeExchange,
+  feeRefusalMessage,
+  isFeeTokenRefusal,
+  validFeeJson,
+} from './ghtk-fee-evidence';
 import { ghtkOrder } from './ghtk-order';
 
 const unavailable = { kind: 'NOT_SENT', failure_code: 'CARRIER_UNAVAILABLE' } as const;
@@ -20,6 +25,7 @@ const auth = { kind: 'REJECTED', failure_code: 'CARRIER_AUTH_REQUIRED' } as cons
 
 const unresolved = { kind: 'UNKNOWN' } as const;
 const lookupUnsupported = { kind: 'UNSUPPORTED' } as const;
+const quoteExpired = (expiresAt?: number) => expiresAt !== undefined && Date.now() >= expiresAt;
 /**
  * FEAT-CAR-10 D7 applied to GHTK: structured `error.code` values that prove the request was refused
  * without effect. The list is an allowlist on purpose and starts empty: GHTK's free-text `message`
@@ -104,6 +110,7 @@ export class GhtkClient implements CarrierProbe {
       signal?: AbortSignal;
       pdf?: boolean;
       quoteQueryEvidence?: string;
+      quoteExpiresAt?: number;
       capability?: 'LOOKUP_BY_CLIENT_REF' | 'TRACKING_POLL' | 'QUOTE';
     } = {}
   ) {
@@ -116,6 +123,8 @@ export class GhtkClient implements CarrierProbe {
       const account = await this.credentials(target, !!options.mutation, options.capability);
       if (!account) return unavailable;
       if ('kind' in account) return account;
+      if (quoteExpired(options.quoteExpiresAt)) return expired;
+      const privateValues = [account.token, this.source];
       const res = await this.fetch(
         path,
         account.token,
@@ -128,7 +137,7 @@ export class GhtkClient implements CarrierProbe {
         if (options.capability === 'QUOTE')
           return {
             ...auth,
-            ...(await authRefusalDetails(res, 'message', [account.token, this.source])),
+            ...(await authRefusalDetails(res, 'message', privateValues, feeRefusalMessage)),
           };
         await res.body?.cancel();
         // Review 2f46: once a create or cancel is sent, a bare 401/403 proves nothing about its
@@ -153,15 +162,12 @@ export class GhtkClient implements CarrierProbe {
       const received_at_ms = Date.now();
       if (options.capability === 'QUOTE' && !validFeeJson(text)) return unknown;
       const envelope = record(JSON.parse(text));
-      const serialized = JSON.stringify(envelope);
-      if (serialized.includes(account.token)) return unknown;
       const capture = options.quoteQueryEvidence;
       const exchange =
-        capture && feeExchange(capture, envelope, received_at_ms, [account.token, this.source]);
+        capture && feeExchange(capture, text, envelope, received_at_ms, privateValues);
       if (options.capability === 'QUOTE') {
-        const privateValues = [account.token, this.source];
         const fee = record(envelope.fee);
-        const message = quoteRefusalMessage(envelope.message, privateValues);
+        const message = feeRefusalMessage(envelope.message, privateValues);
         // Recognize only definite refusal text before sanitization; never emit the raw text.
         if (
           options.quoteQueryEvidence &&
@@ -170,8 +176,8 @@ export class GhtkClient implements CarrierProbe {
         )
           return { ...auth, ...(message && { refusal_message: message }) };
         envelope.message = message;
-        fee.reason = quoteRefusalMessage(fee.reason, privateValues);
-      }
+        fee.reason = feeRefusalMessage(fee.reason, privateValues);
+      } else if (JSON.stringify(envelope).includes(account.token)) return unknown;
       return {
         kind: 'JSON',
         status: res.status,
@@ -194,10 +200,16 @@ export class GhtkClient implements CarrierProbe {
   }
 
   async create(request: CarrierCreateRequest) {
+    const quoteExpiresAt = request.selected_quote?.expires_at_ms;
+    if (quoteExpired(quoteExpiresAt)) return expired;
     if (this.configurationError) return { ...unavailable, reason: this.configurationError };
     const body = ghtkOrder(request);
     if (!body) return unsupported;
-    const reply = await this.request(request, '/services/shipment/order', { mutation: true, body });
+    const reply = await this.request(request, '/services/shipment/order', {
+      mutation: true,
+      body,
+      quoteExpiresAt,
+    });
     if (reply.kind !== 'JSON') return reply;
     const { envelope, status } = reply;
     const error = record(envelope.error);

@@ -1,3 +1,5 @@
+import { quoteRefusalMessage } from '../quotes/quote-refusal';
+
 // Inspect property names and numbers before JSON.parse discards duplicate keys and number spelling.
 // JSON.parse still checks the full JSON grammar.
 export function validFeeJson(text: string): boolean {
@@ -46,12 +48,28 @@ function containsPrivateValue(value: string, privateValue: string): boolean {
   if (value.includes(privateValue) || decoded.includes(privateValue)) return true;
   // Decode one form value so separators and malformed escapes cannot hide a credential.
   const form = new URLSearchParams('v=' + decoded.replaceAll('&', '%26')).get('v');
-  return form?.includes(privateValue) ?? false;
+  return (
+    form !== null &&
+    (form.includes(privateValue) || unescapeJsonString(form).includes(privateValue))
+  );
+}
+
+export function feeRefusalMessage(value: unknown, privateValues: readonly unknown[]) {
+  const message = quoteRefusalMessage(value, privateValues);
+  if (
+    message &&
+    !privateValues.some(
+      (secret) => typeof secret === 'string' && secret && containsPrivateValue(message, secret)
+    )
+  )
+    return message;
+  return undefined;
 }
 
 // Refuse storage if any decoded string or key exposes a credential.
 export function feeExchange(
   request_body: string,
+  response_body: string,
   envelope: Record<string, unknown>,
   received_at_ms: number,
   privateValues: readonly (string | undefined)[]
@@ -59,8 +77,10 @@ export function feeExchange(
   const credentials = privateValues.filter((value): value is string => !!value);
   const pending: unknown[] = [envelope];
   if (
-    credentials.some((value) =>
-      request_body.includes(new URLSearchParams({ v: value }).toString().slice(2))
+    credentials.some(
+      (value) =>
+        response_body.includes(value) ||
+        request_body.includes(new URLSearchParams({ v: value }).toString().slice(2))
     )
   )
     return undefined;
@@ -75,7 +95,7 @@ export function feeExchange(
       for (const [key, child] of Object.entries(value)) pending.push(key, child);
     }
   }
-  return { request_body, response_body: JSON.stringify(envelope), received_at_ms };
+  return { request_body, response_body, received_at_ms };
 }
 
 const tokenRefusal =

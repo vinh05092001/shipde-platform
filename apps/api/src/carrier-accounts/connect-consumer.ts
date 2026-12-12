@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { openCarrierToken } from '../ghn/ghn-partner';
-import { APP_CONFIG } from '../config.token';
-import type { GhnPartnerSettings } from '@shipde/config';
+import { PlatformSettingsRuntime } from '../platform-settings/platform-settings-runtime';
 import { performance } from 'node:perf_hooks';
 import { Inject, Injectable, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
@@ -62,7 +61,7 @@ export class ConnectQueueConsumer implements OnModuleInit, OnModuleDestroy {
     @Inject(CarrierVault) private readonly vault: CarrierVault,
     @Inject(CARRIER_PROBE) private readonly probe: CarrierProbes,
     @Inject(CapabilityRegistry) private readonly capabilities: CapabilityRegistry,
-    @Inject(APP_CONFIG) private readonly config: GhnPartnerSettings = {}
+    @Inject(PlatformSettingsRuntime) private readonly settings?: PlatformSettingsRuntime
   ) {}
 
   /** D9: connect opens for an environment only where this consumer can test it (CAR-02 D1). */
@@ -181,7 +180,7 @@ export class ConnectQueueConsumer implements OnModuleInit, OnModuleDestroy {
           version.ciphertext,
           claim.carrier_code,
           claim.environment,
-          this.config
+          this.settings
         ),
       {
         carrierCode: claim.carrier_code,

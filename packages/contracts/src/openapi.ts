@@ -2270,7 +2270,10 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Request an owner OTP for an existing GHN shop */
+    /**
+     * Request an owner OTP for an existing GHN shop
+     * @description Returns 409 CARRIER_STORE_ALREADY_LINKED before sending an OTP if another merchant has an active GHN platform-partner account for this environment and ShopId.
+     */
     post: operations['sendGhnLinkOtp'];
     delete?: never;
     options?: never;
@@ -9794,6 +9797,8 @@ export interface components {
         | 'CARRIER_UNSUPPORTED'
         | 'CARRIER_UNAVAILABLE'
         | 'CONFIRMED_NOT_CREATED'
+        | 'QUOTE_EXPIRED'
+        | 'QUOTE_ROUTE_UNSUPPORTED'
         | null;
       /**
        * @description WAIT_FOR_RESULT while an attempt runs; REMOTE_RECONCILIATION when the outcome is unknown and repeating the request (same key and body) reconciles it; MANUAL_RECONCILIATION when only a person can settle it; CREATE_NEW_DRAFT after a failure; null when created.

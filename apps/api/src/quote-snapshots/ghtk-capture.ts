@@ -1,5 +1,6 @@
 import { record } from '../ghn/ghn-client';
 import type { GhtkClient } from '../ghtk/ghtk-client';
+import { ghtkTransport } from '../ghtk/ghtk-transport';
 import { AdapterUnavailableError, type QuoteAccount } from '../quotes/carrier-quote-client';
 import { ghtkFeeQuery, readGhtkPrice } from '../quotes/ghtk-quote-client';
 import type { QuoteAddress } from '../quotes/quote-address';
@@ -38,10 +39,8 @@ export class GhtkQuoteCapture implements QuoteCaptureClient {
     if (!account.environment || !this.client.canProbe(account.environment))
       throw new AdapterUnavailableError();
 
-    // STANDARD is the existing live quote's provider-default bucket, not an alias for road/fly.
-    const transport =
-      service_code === 'GHTK_ROAD' ? 'road' : service_code === 'GHTK_FLY' ? 'fly' : null;
-    if (!transport && service_code !== 'GHTK_STANDARD') return unsupported('SERVICE_UNSUPPORTED');
+    const transport = ghtkTransport(service_code);
+    if (transport === undefined) return unsupported('SERVICE_UNSUPPORTED');
 
     const address = await this.addresses(account, request);
     signal.throwIfAborted();

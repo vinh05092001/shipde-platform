@@ -120,13 +120,13 @@ export type ProbeRun = { result: TestResult; ran: boolean };
  */
 export async function probeOnce(
   probe: CarrierProbe,
-  open: () => string,
+  open: () => string | Promise<string>,
   input: Omit<ProbeInput, 'token'>,
   declaredShop: string,
   timeoutMs: number
 ): Promise<ProbeRun> {
   try {
-    const token = open();
+    const token = await open();
     const outcome = await probe.probe({ ...input, token }, AbortSignal.timeout(timeoutMs));
     return { result: classify(outcome, declaredShop), ran: true };
   } catch {
@@ -171,12 +171,17 @@ export class GhnProbe implements CarrierProbe {
     return this.endpoint(environment) !== null;
   }
 
-  async probe(input: ProbeInput, signal: AbortSignal): Promise<ProbeOutcome> {
+  async probe(
+    input: ProbeInput,
+    signal: AbortSignal,
+    canSend?: () => boolean
+  ): Promise<ProbeOutcome> {
     const url = this.endpoint(input.environment);
     if (!url) return { kind: 'UNAVAILABLE' };
     const shops: string[] = [];
     try {
       for (let page = 0; page < SHOP_MAX_PAGES; page++) {
+        if (canSend && !canSend()) return { kind: 'UNAVAILABLE' };
         const outcome = await this.page(
           url,
           input.token,

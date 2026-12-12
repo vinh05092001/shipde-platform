@@ -18,7 +18,8 @@ const account = {
 } as const;
 const codes = { province: 'Hà Nội', district: 'Ba Đình', ward: 'Kim Mã', mapping_version: 'v' };
 const { request } = quoteSelectionInput(body(), 'test');
-const raw = '{ "success": true, "fee": {"delivery":true, "fee":23000,"insurance_fee":1200} }';
+const raw =
+  '{ "success": true, "id":9007199254740993, "fee": {"delivery":true, "fee":23000,"insurance_fee":1200} }';
 
 function setup(
   send: (url: string, init: RequestInit, token: string) => Promise<Response>,
@@ -48,7 +49,7 @@ function setup(
   }));
 }
 
-test('captures one credential-scoped fee GET and serialized evidence for each supported service', async () => {
+test('captures one credential-scoped fee GET and exact evidence for each supported service', async () => {
   for (const [service, transport] of [
     ['GHTK_ROAD', 'road'],
     ['GHTK_FLY', 'fly'],
@@ -77,10 +78,7 @@ test('captures one credential-scoped fee GET and serialized evidence for each su
       readEvidenceBody(result.exchange.request_body, 'request').body,
       JSON.stringify({ query: sent })
     );
-    assert.equal(
-      readEvidenceBody(result.exchange.response_body, 'response').body,
-      JSON.stringify(JSON.parse(raw))
-    );
+    assert.equal(readEvidenceBody(result.exchange.response_body, 'response').body, raw);
     assert.equal(result.exchange.adapter_version, 'ghtk-fee-v1');
     assert.ok(
       result.exchange.received_at_ms >= start && result.exchange.received_at_ms <= Date.now()

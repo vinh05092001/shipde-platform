@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { test } from 'node:test';
 import { GHTK_STAGING, GHTK_PRODUCTION, validateConfig } from '@shipde/config';
 import { CarrierVault } from '../carrier-accounts/carrier-vault';
@@ -125,9 +126,38 @@ test('create maps the booked parcel, recipient, pickup, COD and stable reference
     { ...request, pickup: null },
     { ...request, recipient_address: { ...request.recipient_address, ward: null } },
     { ...request, environment: 'production' },
+    { ...request, service_code: 'GHTK_UNRECOGNIZED' },
+    { ...request, selected_quote: { route: null, expires_at_ms: Date.now() + 60000 } },
   ])
     assert.equal((await f.client.create(input)).kind, 'NOT_SENT');
   assert.equal(f.calls.length, 1);
+});
+
+test('create rechecks captured quote expiry after opening credentials and before dispatch', async () => {
+  const expires_at_ms = Date.now() + 40;
+  let opened = false;
+  let sent = false;
+  const client = new GhtkClient(
+    undefined,
+    partner,
+    async () => {
+      opened = true;
+      await sleep(Math.max(1, expires_at_ms - Date.now() + 5));
+      return { token, shopId: '' };
+    },
+    async () => {
+      sent = true;
+      return new Response(null, { status: 503 });
+    }
+  );
+  const outcome = await client.create({
+    ...request,
+    service_code: 'GHTK_ROAD',
+    selected_quote: { route: null, expires_at_ms },
+  });
+  assert.equal(opened, true);
+  assert.equal(sent, false);
+  assert.deepEqual(outcome, { kind: 'NOT_SENT', failure_code: 'QUOTE_EXPIRED' });
 });
 
 test('booking resolves the shop warehouse and refuses an unresolved origin before dispatch', async () => {

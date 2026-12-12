@@ -35,8 +35,8 @@ function reply(res: Response, data: unknown, correlation_id: string) {
 export class GhnLinkController {
   constructor(@Inject(GhnLinkService) private readonly links: GhnLinkService) {}
   @Get('availability')
-  available(@Req() req: AuthorizedRequest, @Res() res: Response) {
-    const environments = ['sandbox', 'production'].filter((e) => this.links.available(e));
+  async available(@Req() req: AuthorizedRequest, @Res() res: Response) {
+    const environments = await this.links.environments();
     reply(res, { environments }, req.correlationId ?? normalizeCorrelationId());
   }
   @Post('otp')

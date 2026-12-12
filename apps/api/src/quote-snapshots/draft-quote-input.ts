@@ -47,7 +47,13 @@ export async function draftQuoteInput(
     warehouse_id &&
     (await tx.warehouse.findFirst({
       where: { merchant_id, id: warehouse_id },
-      select: { province_code: true, district_code: true, ward_code: true, address_line: true },
+      select: {
+        province_code: true,
+        district_code: true,
+        ward_code: true,
+        address_line: true,
+        address_reference: true,
+      },
     }));
   if (
     !warehouse ||
@@ -83,10 +89,18 @@ export async function draftQuoteInput(
     },
     cod_amount_vnd: Number(row.cod_vnd),
   });
+  const pickupSource = {
+    address_reference: warehouse.address_reference,
+    address_line: warehouse.address_line,
+  };
+  const inputs = [ref.draft_id, ref.version, warehouse_id, request];
   return {
     status: row.draft.status,
     request,
-    hash: sha256Hex(JSON.stringify([ref.draft_id, ref.version, warehouse_id, request])),
+    pickupSource,
+    // Bind the warehouse inputs. The carrier route and its resolved names are frozen at capture.
+    hash: sha256Hex(JSON.stringify([...inputs, pickupSource])),
+    legacyHash: sha256Hex(JSON.stringify(inputs)),
   };
 }
 
@@ -96,7 +110,8 @@ export async function selectedQuoteValid(
   order_id: string,
   draft_id: string,
   input: { version: number; quote_snapshot_id?: string },
-  carrier_account_id: string
+  carrier_account_id: string,
+  checkExpiry = true
 ) {
   if (!input.quote_snapshot_id) return false;
   let draft;
@@ -112,8 +127,10 @@ export async function selectedQuoteValid(
       merchant_id,
       order_id,
       carrier_account_id,
-      draft_input_sha256: draft.hash,
-      expires_at: { gt: new Date() },
+      // Older confirmed quotes lack the named pickup. Let the gateway record the unsent
+      // route refusal, including on a reconciled attempt after an upgrade.
+      draft_input_sha256: { in: [draft.hash, draft.legacyHash] },
+      ...(checkExpiry && { expires_at: { gt: new Date() } }),
     },
     select: { id: true },
   }));
