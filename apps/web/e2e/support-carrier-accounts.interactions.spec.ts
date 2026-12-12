@@ -148,9 +148,11 @@ for (const width of [1440, 390])
           .analyze()
       ).violations.map((v) => v.id)
     ).toEqual([]);
+    // Support staff connect by token only: no owner OTP tab and no OTP availability probe.
     await open.click();
     const wizard = page.getByRole('dialog');
     await expect(wizard.getByText(writeContext)).toBeVisible();
+    await expect(wizard.getByRole('tab', { name: /OTP/ })).toHaveCount(0);
     await expect(wizard).toContainText(`Toàn cửa hàng: ${shopName}`);
     await expect(wizard).not.toContainText(SHOP);
     await wizard.getByRole('radio', { name: 'GHTK', exact: true }).check();
@@ -176,6 +178,13 @@ for (const width of [1440, 390])
       .getByRole('button', { name: /Đổi token/ })
       .click();
     await expect.poll(() => rotations).toBe(1);
+    expect(
+      await page.evaluate(() =>
+        performance
+          .getEntriesByType('resource')
+          .some((entry) => entry.name.includes('/carrier-accounts/ghn-link/'))
+      )
+    ).toBe(false);
     grant = 'READ_ONLY';
     await page.getByRole('button', { name: 'Tải lại', exact: true }).click();
     await expect(

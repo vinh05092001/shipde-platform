@@ -66,7 +66,13 @@ export function ConnectAccountDialog(props: Props) {
   const clearToken = () => setDraft((d) => ({ ...d, token: '' }));
   const busy = sending || pending !== null;
   const warehouse = useConnectWarehouse(token, shopId, busy, clearToken);
-  const link = useGhnLink({ token, draft, onAccepted, onOrphanSettled });
+  const link = useGhnLink({
+    token,
+    draft,
+    onAccepted,
+    onOrphanSettled,
+    enabled: !props.support,
+  });
   const otpMode = link.method === 'otp';
   // Support staff connect by token only: owner OTP linking is never offered under a support grant.
   const tabbed = !props.support && draft.carrier_code === 'GHN' && link.environments.length > 0;

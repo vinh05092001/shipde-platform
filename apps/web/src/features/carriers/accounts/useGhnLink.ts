@@ -25,8 +25,11 @@ export function useGhnLink(props: {
   draft: ConnectDraft;
   onAccepted: (receipt: ConnectReceipt) => void;
   onOrphanSettled: () => void;
+  /** False under a support grant: support staff connect by token only, so OTP is never offered. */
+  enabled?: boolean;
 }) {
   const { token, draft } = props;
+  const enabled = props.enabled ?? true;
   const [environments, setEnvironments] = useState<Environment[]>([]);
   const [method, setMethod] = useState<'token' | 'otp'>('token');
   const [phone, setPhone] = useState('');
@@ -50,13 +53,16 @@ export function useGhnLink(props: {
     };
   }, []);
   useEffect(() => {
-    if (draft.carrier_code !== 'GHN') return;
+    if (!enabled || draft.carrier_code !== 'GHN') {
+      setEnvironments([]);
+      return;
+    }
     const abort = new AbortController();
     void availableEnvironments(token, abort.signal).then((value) => {
       if (!abort.signal.aborted) setEnvironments(value);
     });
     return () => abort.abort();
-  }, [draft.carrier_code, token]);
+  }, [draft.carrier_code, token, enabled]);
 
   const expiry = challenge?.expires_at ?? 0;
   const nextSend = Math.max(retryAt, challenge?.resend_at ?? 0);

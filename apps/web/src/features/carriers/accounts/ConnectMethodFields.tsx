@@ -76,24 +76,17 @@ export function ConnectMethodFields({
             locked={locked}
             onChange={onChange}
           />
-          <div className="grid gap-3 sm:grid-cols-2">
-            {draft.carrier_code === 'GHN' &&
-              field(
-                'external_account_ref',
-                'Mã cửa hàng GHN',
-                <input {...inputProps('external_account_ref')} inputMode="numeric" />
-              )}
-            {field(
-              'token',
-              `API token ${draft.carrier_code}`,
-              <input
-                {...inputProps('token')}
-                type="password"
-                autoComplete="off"
-                spellCheck={false}
-              />
+          {draft.carrier_code === 'GHN' &&
+            field(
+              'external_account_ref',
+              'Mã cửa hàng GHN',
+              <input {...inputProps('external_account_ref')} inputMode="numeric" />
             )}
-          </div>
+          {field(
+            'token',
+            `API token ${draft.carrier_code}`,
+            <input {...inputProps('token')} type="password" autoComplete="off" spellCheck={false} />
+          )}
           <p className="text-sm text-(--text-muted)">
             Token được mã hoá trên máy chủ, không lưu trên trình duyệt. ShipDe tự kiểm tra sau khi
             ghi nhận yêu cầu.
