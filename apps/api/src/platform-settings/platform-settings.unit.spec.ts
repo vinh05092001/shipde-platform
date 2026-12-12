@@ -1,10 +1,40 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { GHN_PRODUCTION, GHN_STAGING, JT_PRODUCTION, JT_SANDBOX } from '@shipde/config';
 import { JtClient } from '../jt/jt-client';
+import { GhnModule } from '../ghn/ghn.module';
 import { command, settingKey, suffix } from './platform-setting-values';
 import { checkPlatformCarrier } from './platform-settings-probe';
-import { fallback } from './platform-settings-runtime';
+import { fallback, PlatformSettingsRuntime } from './platform-settings-runtime';
+
+test('J&T provider starts unavailable while the initial credential read hangs', async () => {
+  let reads = 0;
+  const settings = new PlatformSettingsRuntime(
+    {
+      platformSetting: {
+        findUnique: () => {
+          reads++;
+          return new Promise(() => {});
+        },
+      },
+    } as never,
+    {} as never
+  );
+  try {
+    const providers = Reflect.getMetadata('providers', GhnModule);
+    const factory = providers.find((p: { provide?: unknown }) => p.provide === JtClient).useFactory;
+    const client = await Promise.race([
+      factory({ CARRIER_MODE: 'live', JT_API_BASE_URL: JT_SANDBOX }, {}, {}, {}, settings),
+      delay(500, null, { ref: false }),
+    ]);
+    assert.ok(client instanceof JtClient, 'bootstrap waited for the credential query');
+    assert.equal(client.configured, false);
+    assert.equal(reads, 1);
+  } finally {
+    settings.onModuleDestroy();
+  }
+});
 
 test('rejects unknown properties, short credentials and string flags', () => {
   assert.throws(() => settingKey('__proto__'));

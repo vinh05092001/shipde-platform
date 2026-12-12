@@ -89,19 +89,29 @@ export class JtClient {
     parent: AbortSignal
   ): Promise<Answer> {
     const signal = AbortSignal.any([parent, AbortSignal.timeout(this.timeoutMs)]);
+    if (signal.aborted) return unavailable;
     let chosen: PlatformAuth | null;
+    let onAbort: (() => void) | undefined;
     try {
       const { JT_API_ACCOUNT, JT_PRIVATE_KEY } = this.config;
       chosen = this.loadAuth
-        ? await this.loadAuth(this.environment)
+        ? await Promise.race([
+            new Promise<null>((resolve) => {
+              onAbort = () => resolve(null);
+              signal.addEventListener('abort', onAbort, { once: true });
+            }),
+            this.loadAuth(this.environment),
+          ])
         : JT_API_ACCOUNT && JT_PRIVATE_KEY
           ? { apiAccount: JT_API_ACCOUNT, key: JT_PRIVATE_KEY }
           : null;
     } catch {
       return unavailable;
+    } finally {
+      if (onAbort) signal.removeEventListener('abort', onAbort);
     }
-    if (!chosen) return unconfigured;
     if (signal.aborted) return unavailable;
+    if (!chosen) return unconfigured;
     const { apiAccount, key } = chosen;
     try {
       const passwordHash = md5(shop.password + 'jadada236t2')

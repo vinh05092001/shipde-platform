@@ -12,3 +12,7 @@ G3 only. G1 merchant UI, support-grant delegation, GHN OTP flow, station transpo
 | G3-06 | Vietnamese admin screen separate by credential/environment, write-only inputs clear after submit, confirm clear, display masked values, semantic status/error and flags. Signed-out or replaced sessions never render setting cards. |
 
 Bootstrap still requires the existing vault key and infrastructure configuration. Migration must be applied before releasing the revised API. Existing J&T environment selection and live/disabled switch stay unchanged. This page cannot certify provider entitlement, spend, change PDP/OTP consent, or enable traffic to a downstream feature that is not shipped.
+
+## Decisions
+
+Clearing or rotating a platform credential stops new dispatches with the old credential. This instance reads the credential immediately before dispatch. Other instances refresh capability within 60 seconds. A request that read the credential before the clear or rotation may still complete with it. The carrier continues to accept the old credential until it is revoked at the carrier.

@@ -100,7 +100,7 @@ function binding<T>(
         CapabilityRegistry,
         PlatformSettingsRuntime,
       ],
-      useFactory: async (
+      useFactory: (
         config: AppConfig,
         db: PrismaService,
         vault: CarrierVault,
@@ -125,7 +125,7 @@ function binding<T>(
           load,
           () => settings.jtConfigured
         );
-        await settings.watchJtCapability(async () => (await load(jt.environment)) !== null);
+        void settings.watchJtCapability(async () => (await load(jt.environment)) !== null);
         return jt;
       },
     },
