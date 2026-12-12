@@ -39,23 +39,25 @@ export const object = (v: unknown): Record<string, unknown> =>
 export class JtClient {
   private readonly origin: string;
   readonly environment: string;
-  readonly configured: boolean;
   constructor(
     private readonly config: Config,
     private readonly open: OpenJtShop,
     private readonly send: Fetch = (url, init) => fetch(url, init),
     private readonly timeoutMs = 7000,
     private readonly loadAuth?: (environment: string) => Promise<PlatformAuth | null>,
-    configuredAtBoot?: boolean
+    private readonly isConfigured?: () => boolean
   ) {
     const origin = jtOrigin(config.JT_API_BASE_URL);
     if (!origin) throw new Error('Invalid JT_API_BASE_URL');
     this.origin = origin;
     this.environment = origin === JT_PRODUCTION ? 'production' : 'sandbox';
-    // Capability reflects credentials present at boot (env or platform setting); each send re-reads
-    // them, so a credential cleared later fails closed as unconfigured.
-    this.configured =
-      configuredAtBoot ?? !!(config.JT_API_ACCOUNT?.trim() && config.JT_PRIVATE_KEY?.trim());
+  }
+
+  get configured() {
+    return (
+      this.isConfigured?.() ??
+      !!(this.config.JT_API_ACCOUNT?.trim() && this.config.JT_PRIVATE_KEY?.trim())
+    );
   }
 
   async shop(target: AccountTarget, mutation: boolean, tracking = false) {
@@ -76,7 +78,7 @@ export class JtClient {
     const signal = parent ? AbortSignal.any([parent, timeout]) : timeout;
     const shop = await this.shop(target, isMutation(path), path === '/logistics/trace');
     if (shop === 'UNSUPPORTED') return unsupported;
-    if (signal.aborted) return unknown;
+    if (signal.aborted) return unavailable;
     return shop ? this.request(shop, path, body, signal) : unavailable;
   }
 
@@ -87,16 +89,21 @@ export class JtClient {
     parent: AbortSignal
   ): Promise<Answer> {
     const signal = AbortSignal.any([parent, AbortSignal.timeout(this.timeoutMs)]);
+    let chosen: PlatformAuth | null;
     try {
       const { JT_API_ACCOUNT, JT_PRIVATE_KEY } = this.config;
-      const chosen = this.loadAuth
+      chosen = this.loadAuth
         ? await this.loadAuth(this.environment)
         : JT_API_ACCOUNT && JT_PRIVATE_KEY
           ? { apiAccount: JT_API_ACCOUNT, key: JT_PRIVATE_KEY }
           : null;
-      if (!chosen) return unconfigured;
-      const { apiAccount, key } = chosen;
-      signal.throwIfAborted();
+    } catch {
+      return unavailable;
+    }
+    if (!chosen) return unconfigured;
+    if (signal.aborted) return unavailable;
+    const { apiAccount, key } = chosen;
+    try {
       const passwordHash = md5(shop.password + 'jadada236t2')
         .digest('hex')
         .toUpperCase();

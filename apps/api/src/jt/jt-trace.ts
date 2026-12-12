@@ -46,7 +46,7 @@ export function withJtTracking(
   jt: JtClient | null,
   vaultReady: boolean
 ): TrackingSource {
-  if (!jt?.configured || !vaultReady) return ghn;
+  if (!jt || !vaultReady) return ghn;
   const prepare = async (target: PollTarget) => {
     if (target.carrier_code !== 'JT') return prepareCall(ghn, target);
     if (!WAYBILL.test(target.tracking_code)) return null;
@@ -64,7 +64,9 @@ export function withJtTracking(
     };
   };
   return {
-    carriers: [...ghn.carriers, 'JT'],
+    get carriers(): TrackingSource['carriers'] {
+      return jt.configured ? [...ghn.carriers, 'JT'] : ghn.carriers;
+    },
     prepare,
     async track(target, signal) {
       const run = await prepare(target);

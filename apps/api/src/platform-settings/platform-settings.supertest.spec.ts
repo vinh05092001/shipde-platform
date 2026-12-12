@@ -4,10 +4,19 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import type { INestApplication } from '@nestjs/common';
 import { RoleEnum } from '@prisma/client';
+import { JT_PRODUCTION } from '@shipde/config';
 import request from 'supertest';
 import { createApiTestModule } from '../../test-support/test-module';
 import { resolveAccessTokenSecret, signAccessToken } from '../auth/token.util';
 import { CarrierVault } from '../carrier-accounts/carrier-vault';
+import { CARRIER_PROBE } from '../carrier-accounts/carrier-probe';
+import { APP_CONFIG } from '../config.token';
+import { GhnModule } from '../ghn/ghn.module';
+import { JtClient } from '../jt/jt-client';
+import { withJtTracking } from '../jt/jt-trace';
+import { CARRIER_CANCEL_GATEWAY } from '../shipment-cancel/cancel-gateway';
+import { CARRIER_CREATE_GATEWAY } from '../shipment-create/carrier-create-gateway';
+import { NoTrackingSource } from '../tracking-poll/tracking-source';
 import { PrismaService } from '../prisma/prisma.service';
 import { PlatformSettingsModule } from './platform-settings.module';
 import { PlatformSettingsProbe } from './platform-settings-probe';
@@ -31,7 +40,9 @@ before(async () => {
   process.env.GHN_SANDBOX_PARTNER_TOKEN = `${randomBytes(6).toString('hex')}6789`;
   process.env.GHN_SANDBOX_PARTNER_SHOP_ID = '44443333';
   process.env.GHN_OTP_LINKING = 'true';
-  const mod = await createApiTestModule({ imports: [PlatformSettingsModule] })
+  const mod = await createApiTestModule({ imports: [PlatformSettingsModule, GhnModule] })
+    .overrideProvider(APP_CONFIG)
+    .useValue({ CARRIER_MODE: 'live', JT_API_BASE_URL: JT_PRODUCTION })
     .overrideProvider(CarrierVault)
     .useValue(vault)
     .overrideProvider(PlatformSettingsProbe)
@@ -183,4 +194,71 @@ test('G3-02–05: seal, redact, reject stale writes, test exact saved pair, then
     !JSON.stringify(audit).includes(gh) && !JSON.stringify(audit).includes('maps-fixture-abcd')
   );
   assert.ok(!(await get().expect(200)).text.includes('maps-fixture-abcd'));
+});
+
+test('a running live instance enables, rotates and clears J&T credentials', async (t) => {
+  const { bearer } = await auth('PLATFORM_ADMIN', 'fresh');
+  const put = (revision: string | null, value: unknown) =>
+    request(app.getHttpServer())
+      .put(base + '/jt_production')
+      .set('Authorization', bearer)
+      .send({ revision, value })
+      .expect(200);
+  const jt = app.get(JtClient);
+  const probe = app.get(CARRIER_PROBE);
+  const create = app.get(CARRIER_CREATE_GATEWAY);
+  const cancel = app.get(CARRIER_CANCEL_GATEWAY);
+  const tracking = withJtTracking(new NoTrackingSource(), jt, true);
+  const sent: { account: string | null; digest: string | null; json: string | null }[] = [];
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    const headers = new Headers(init.headers);
+    sent.push({
+      account: headers.get('apiAccount'),
+      digest: headers.get('digest'),
+      json: new URLSearchParams(String(init.body)).get('bizContent'),
+    });
+    return Response.json({ code: 1, data: { price: 12000 } });
+  });
+  const check = () =>
+    jt.probe(
+      {
+        environment: 'production',
+        shopId: 'fixture-shop',
+        token: JSON.stringify({ customerCode: 'fixture-shop', password: 'fixture-password' }),
+      },
+      AbortSignal.timeout(2000)
+    );
+  function assertCapabilities(enabled: boolean) {
+    assert.equal(jt.configured, enabled);
+    assert.equal(probe.jtCertificationPending, !enabled);
+    assert.equal(probe.canProbe('production', 'JT'), enabled);
+    assert.equal(probe.canProbe('sandbox', 'JT'), false);
+    assert.equal(create.supportsCreate('JT'), enabled);
+    assert.equal(cancel.supportsCancel('JT'), enabled);
+    assert.equal(tracking.carriers.includes('JT'), enabled);
+  }
+  assertCapabilities(false);
+  const saved = await put(null, { primary: 'first-fixture', secondary: 'first-account' });
+  assertCapabilities(true);
+  assert.equal((await check()).kind, 'ACCOUNT_VERIFIED');
+  const rotated = await put(saved.body.data.revision, {
+    primary: 'rotated-fixture',
+    secondary: 'rotated-account',
+  });
+  assertCapabilities(true);
+  assert.equal((await check()).kind, 'ACCOUNT_VERIFIED');
+  await put(rotated.body.data.revision, null);
+  assertCapabilities(false);
+  assert.equal((await check()).kind, 'UNAVAILABLE');
+  assert.deepEqual(
+    sent.map((call) => call.account),
+    ['first-account', 'rotated-account']
+  );
+  for (const [i, key] of ['first-fixture', 'rotated-fixture'].entries())
+    assert.equal(
+      sent[i].digest,
+      createHash('md5')
+        .update(sent[i].json + key)
+        .digest('base64')
+    );
 });
