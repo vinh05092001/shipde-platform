@@ -45,12 +45,17 @@ function unescapeJsonString(value: string): string {
 
 const MAX_DECODING_PASSES = 4;
 
+// A plus may be literal or a form-encoded space, and the two can mix in one value, so both sides
+// are compared with every plus and space folded to one character. This can only over-match.
+const foldPlusSpace = (text: string) => text.replace(/[+ ]/g, ' ');
+
 function containsPrivateValue(value: string, credentials: readonly unknown[]): boolean {
-  // A plus can be literal in a response or represent a space in a form value.
-  const form = value.replaceAll('+', ' ');
+  const folded = foldPlusSpace(value);
   return credentials.some(
     (secret) =>
-      typeof secret === 'string' && secret && (value.includes(secret) || form.includes(secret))
+      typeof secret === 'string' &&
+      secret &&
+      (value.includes(secret) || folded.includes(foldPlusSpace(secret)))
   );
 }
 

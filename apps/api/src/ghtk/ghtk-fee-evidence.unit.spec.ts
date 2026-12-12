@@ -10,6 +10,10 @@ const echoes = [
   'alpha+bravo%20delta',
   'alpha%2Bbravo%20delta',
   'alpha%252Bbravo%2520delta',
+  'alpha+bravo+delta',
+  'alpha%2Bbravo%2Bdelta',
+  'alpha\\u002bbravo+delta',
+  'alpha bravo delta',
 ];
 
 test('fee evidence that echoes a mixed plus/space credential is discarded', () => {
