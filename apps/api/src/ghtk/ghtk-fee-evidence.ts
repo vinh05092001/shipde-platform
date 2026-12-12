@@ -54,17 +54,32 @@ function containsPrivateValue(value: string, credentials: readonly unknown[]): b
   );
 }
 
+function percentDecode(value: string, plusIsSpace: boolean): string {
+  // Decode as one value so separators and malformed escapes cannot hide a credential.
+  const plus = plusIsSpace ? '+' : '%2B';
+  return new URLSearchParams('v=' + value.replaceAll('&', '%26').replaceAll('+', plus)).get('v')!;
+}
+
 function unsafeFeeText(value: string, credentials: readonly unknown[]): boolean {
+  // Every pass decodes each candidate both ways: a plus may be literal or a form-encoded space,
+  // and the two can mix within one value (for example `a%2Bb+c` for the credential `a+b c`).
+  let candidates = new Set([value]);
   for (let pass = 0; pass < MAX_DECODING_PASSES; pass++) {
-    const unescaped = unescapeJsonString(value);
-    if (containsPrivateValue(value, credentials) || containsPrivateValue(unescaped, credentials))
-      return true;
-    // Decode as one value so separators and malformed escapes cannot hide a credential.
-    const decoded = new URLSearchParams(
-      'v=' + unescaped.replaceAll('&', '%26').replaceAll('+', '%2B')
-    ).get('v')!;
-    if (decoded === value) return false;
-    value = decoded;
+    const next = new Set<string>();
+    for (const candidate of candidates) {
+      const unescaped = unescapeJsonString(candidate);
+      if (
+        containsPrivateValue(candidate, credentials) ||
+        containsPrivateValue(unescaped, credentials)
+      )
+        return true;
+      for (const plusIsSpace of [false, true]) {
+        const decoded = percentDecode(unescaped, plusIsSpace);
+        if (decoded !== candidate) next.add(decoded);
+      }
+    }
+    if (!next.size) return false;
+    candidates = next;
   }
   return true;
 }
