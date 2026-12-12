@@ -30,7 +30,8 @@ export function useGhnLink(props: {
 }) {
   const { token, draft } = props;
   const enabled = props.enabled ?? true;
-  const [environments, setEnvironments] = useState<Environment[]>([]);
+  const [fetchedEnvironments, setEnvironments] = useState<Environment[]>([]);
+  const environments = enabled ? fetchedEnvironments : [];
   const [method, setMethod] = useState<'token' | 'otp'>('token');
   const [phone, setPhone] = useState('');
   const [otp, setOtp] = useState('');
@@ -53,10 +54,7 @@ export function useGhnLink(props: {
     };
   }, []);
   useEffect(() => {
-    if (!enabled || draft.carrier_code !== 'GHN') {
-      setEnvironments([]);
-      return;
-    }
+    if (!enabled || draft.carrier_code !== 'GHN') return;
     const abort = new AbortController();
     void availableEnvironments(token, abort.signal).then((value) => {
       if (!abort.signal.aborted) setEnvironments(value);
