@@ -122,7 +122,9 @@ for (const width of [1440, 390])
     answer();
     await expect(page.getByText('Rẻ nhất', { exact: true }).first()).toBeVisible();
     await page.getByRole('button', { name: 'Hãng tới lấy', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Chọn', exact: true })).toHaveCount(0);
+    // Pickup is unverified by the carrier: the row stays visible and says so instead of vanishing.
+    await expect(page.getByRole('button', { name: 'Chọn', exact: true })).toHaveCount(1);
+    await expect(page.getByText(/Lấy tại kho · Chưa xác minh/).first()).toBeVisible();
     await page.getByRole('button', { name: 'Tự mang ra bưu cục', exact: true }).click();
     await page.getByRole('button', { name: 'Chọn', exact: true }).click();
     await expect(page.getByText('Danh sách bưu cục sẽ lấy từ API hãng')).toBeVisible();

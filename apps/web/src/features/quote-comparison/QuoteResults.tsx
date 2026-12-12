@@ -6,7 +6,15 @@ import { useCarrierAccountOptions } from '@/features/carriers/accounts/CarrierAc
 import { formatVnd } from '@/features/finding-cases/case-labels';
 import { OptionRow } from './QuoteOptionRow';
 import { quoteServiceLabel } from '@/features/live-quotes/quote-service-label';
-import { filterRows, mapRows, type Filter, filters, expired, selectedHandoff } from './route-model';
+import {
+  filterRows,
+  handoffRank,
+  mapRows,
+  type Filter,
+  filters,
+  expired,
+  selectedHandoff,
+} from './route-model';
 import type { QuoteComparisonData, QuoteBadge } from './quote-types';
 
 const badges = {
@@ -43,10 +51,12 @@ export function QuoteResults({
     return () => clearInterval(timer);
   }, []);
   const accounts = useCarrierAccountOptions(token);
-  const rows = filterRows(mapRows(data), filter).sort((a, b) =>
-    sort === 'fee'
-      ? a.total_fee_vnd - b.total_fee_vnd
-      : (a.sla_days?.max_days ?? Infinity) - (b.sla_days?.max_days ?? Infinity)
+  const rows = filterRows(mapRows(data), filter).sort(
+    (a, b) =>
+      handoffRank(a, filter) - handoffRank(b, filter) ||
+      (sort === 'fee'
+        ? a.total_fee_vnd - b.total_fee_vnd
+        : (a.sla_days?.max_days ?? Infinity) - (b.sla_days?.max_days ?? Infinity))
   );
   const current = rows.find((r) => r.key === selection);
   const failures = data.results.filter(
