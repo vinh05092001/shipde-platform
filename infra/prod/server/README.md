@@ -46,11 +46,11 @@ sudo ./install.sh
 
 Khi lệnh báo đã áp dụng SSH và tường lửa, **mở cửa sổ mới ngay**. Kết nối qua VPN bằng khóa rồi xác nhận trước khi hết 10 phút kể từ lúc bắt đầu áp dụng. Thực hiện bước này ngay cả khi cửa sổ cài đặt vẫn đang chạy.
 
-~~~bash
+```bash
 ssh -o ControlPath=none <tài-khoản>@<địa-chỉ-VPN>
 cd /opt/shipde-src/infra/prod/server
 sudo ./install.sh --confirm-access
-~~~
+```
 
 Đợi thông báo đã xác nhận trước khi đóng phiên cũ. Nếu kết nối mới thất bại hoặc hết giờ, máy tự khôi phục cấu hình SSH và tường lửa trước đó. Sau khi khôi phục, kiểm tra VPN hoặc dùng console cứu hộ rồi chạy lại bước `access`.
 
@@ -92,14 +92,14 @@ Trên Cloudflare, bật proxy cho cả hai tên miền, chọn **Full (strict)**
 
 ## Khi có lỗi
 
-| Thông báo hoặc tình huống | Việc cần làm |
-|---|---|
-| Không xác minh được SSH/VPN | Giữ console mở. Kiểm tra nhóm tài khoản, đường VPN, khóa SSH và cổng 22. Với WireGuard, kiểm tra cổng cố định trùng với cổng đang chạy. Nếu hết giờ xác nhận, đợi khôi phục rồi chạy lại `sudo ./install.sh --only access`. |
-| Sai SHA-256 hoặc lỗi tải gói | Kiểm tra mạng và dung lượng, chạy lại bước bị lỗi. Bản tải phải vượt qua kiểm tra trước khi cài. |
-| nginx hoặc Caddy lỗi | Kiểm tra tên miền, file chứng chỉ, CA riêng của vùng và quyền đọc. Xem `sudo journalctl -u nginx -u caddy -n 40`. |
-| Build hoặc migration lỗi | Bản đang phục vụ vẫn ở `current`. Nhờ người quản trị đối chiếu migration thiếu/thất bại và bản sao gần nhất trước khi thử lại. |
-| Không đạt readiness sau khi chuyển bản | systemd khôi phục bản trước. Lần đầu chưa có bản trước thì dừng ba ứng dụng. Kiểm tra `sudo journalctl -u shipde-release-activate -u shipde-release-recover -n 60`, rồi kiểm tra SMTP, PostgreSQL, Redis và MinIO. |
-| Muốn quay lại bản vừa thay | Chạy `sudo ./rollback.sh`, rồi `sudo ./check.sh`. Quay lại ứng dụng giữ nguyên dữ liệu và schema. Khôi phục dữ liệu theo checklist PITR khi người quản trị xác nhận cần thiết. |
-| Backup quá hạn hoặc thiếu bản ngoài máy | Kiểm tra ổ đĩa và kho ngoài máy. Theo checklist để lấy một bản mới và chứng minh khôi phục thành công. |
+| Thông báo hoặc tình huống               | Việc cần làm                                                                                                                                                                                                                |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Không xác minh được SSH/VPN             | Giữ console mở. Kiểm tra nhóm tài khoản, đường VPN, khóa SSH và cổng 22. Với WireGuard, kiểm tra cổng cố định trùng với cổng đang chạy. Nếu hết giờ xác nhận, đợi khôi phục rồi chạy lại `sudo ./install.sh --only access`. |
+| Sai SHA-256 hoặc lỗi tải gói            | Kiểm tra mạng và dung lượng, chạy lại bước bị lỗi. Bản tải phải vượt qua kiểm tra trước khi cài.                                                                                                                            |
+| nginx hoặc Caddy lỗi                    | Kiểm tra tên miền, file chứng chỉ, CA riêng của vùng và quyền đọc. Xem `sudo journalctl -u nginx -u caddy -n 40`.                                                                                                           |
+| Build hoặc migration lỗi                | Bản đang phục vụ vẫn ở `current`. Nhờ người quản trị đối chiếu migration thiếu/thất bại và bản sao gần nhất trước khi thử lại.                                                                                              |
+| Không đạt readiness sau khi chuyển bản  | systemd khôi phục bản trước. Lần đầu chưa có bản trước thì dừng ba ứng dụng. Kiểm tra `sudo journalctl -u shipde-release-activate -u shipde-release-recover -n 60`, rồi kiểm tra SMTP, PostgreSQL, Redis và MinIO.          |
+| Muốn quay lại bản vừa thay              | Chạy `sudo ./rollback.sh`, rồi `sudo ./check.sh`. Quay lại ứng dụng giữ nguyên dữ liệu và schema. Khôi phục dữ liệu theo checklist PITR khi người quản trị xác nhận cần thiết.                                              |
+| Backup quá hạn hoặc thiếu bản ngoài máy | Kiểm tra ổ đĩa và kho ngoài máy. Theo checklist để lấy một bản mới và chứng minh khôi phục thành công.                                                                                                                      |
 
 Khi nhờ hỗ trợ, gửi tên bước, giờ và dòng lỗi đã che thông tin riêng. Giữ file môi trường, khóa TLS và webhook trong kho mật khẩu.
