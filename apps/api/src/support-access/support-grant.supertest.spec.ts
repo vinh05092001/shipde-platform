@@ -5,6 +5,7 @@ import { after, before, test } from 'node:test';
 import { Controller, Get, Module, Post, Req, Res, UseFilters, UseGuards } from '@nestjs/common';
 import { CarrierVault } from '../carrier-accounts/carrier-vault';
 import { CARRIER_PROBE, type CarrierProbes } from '../carrier-accounts/carrier-probe';
+import { ConnectQueueConsumer } from '../carrier-accounts/connect-consumer';
 import { exerciseCarrierGrant } from './carrier-grant-http.fixture';
 import { carrierGrantRaces } from './carrier-grant-races.fixture';
 import { Test } from '@nestjs/testing';
@@ -277,7 +278,7 @@ test('AC-SEC-02-13 the owner lists the requests; other roles and shops cannot', 
 });
 
 test('G2 scope, rotation, replay and owner attribution', async () => {
-  await exerciseCarrierGrant(request(server()), db, {
+  await exerciseCarrierGrant(request(server()), db, app.get(ConnectQueueConsumer), {
     shop,
     other,
     owner,
@@ -298,8 +299,10 @@ const races = () =>
 
 test('G2 connect rolls back all effects when its grant expires during writes', () =>
   races().connectExpires());
-test('G2 in-flight connect cannot commit after the owner withdraws consent', () =>
-  races().connectWithdrawn());
+for (const first of ['connect', 'withdrawal'] as const) {
+  test(`G2 concurrent connect and owner withdrawal serialize with ${first} first`, () =>
+    races().connectAndWithdraw(first));
+}
 for (const boundary of ['account lock', 'mutation'] as const) {
   for (const authority of ['grant', 'MFA'] as const) {
     test(`G2 rotation rolls back when ${authority} expires during ${boundary}`, (t) =>
@@ -309,4 +312,6 @@ for (const boundary of ['account lock', 'mutation'] as const) {
 test('G2 diagnostic skips dispatch when consent is withdrawn after decryption', (t) =>
   races().probeWithdrawnBeforeDispatch(t));
 test('G2 owner can withdraw consent during a carrier call and its result is suppressed', (t) =>
-  races().probeWithdrawnWhileDispatched(t));
+  races().probeWithdrawnWhileDispatched(t, false));
+test('G2 withdrawal during the first GHN page prevents the follow-up request', (t) =>
+  races().probeWithdrawnWhileDispatched(t, true));

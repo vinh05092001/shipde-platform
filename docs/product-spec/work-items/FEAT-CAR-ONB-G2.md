@@ -30,6 +30,11 @@ The operator assigned G2 on the G1 checkout. A shopless platform administrator c
 | G2-04 | The admin shop menu launches the G1 wizard. A 202 receipt prompts a scoped result read. Withdrawal removes account actions. | Chromium at 1440 and 390 pixels |
 | G2-05 | Rotation checks the live grant and operator MFA, erases the retired ciphertext and commits one version on replay. The audit includes the staff actor and represented shop. | PostgreSQL Supertest |
 
+## Decisions
+
+- G2-02. The support probe is a read-only diagnostic. The API rechecks the grant immediately before decryption, immediately before each outbound request including each GHN follow-up, and before returning the result. Each authorization transaction ends before carrier HTTP. A withdrawal in the sub-second gap between the request check and dispatch can allow at most one read-only request to reach the carrier. The API discards that result and denies the staff request.
+- G2-03. Owner-facing attribution uses a fixed ShipDe support label and a suffix from the verified platform staff ID. The connect audit snapshots the label and the authenticated actor ID. The owner view uses the audited actor ID for historical rows as well.
+
 ## WHERE
 
 - `apps/api/src/carrier-accounts/carrier-support-access.ts:9` checks consent within the data operation.
@@ -70,6 +75,12 @@ The interrupted checkout failed the web typecheck because the support page passe
 - With the pre-repair production code, the focused API run failed nine assertions across the support grant and connection test specs. The new Chromium case failed because the support page did not enter the denied state.
 - `bun run typecheck` and `bun run lint` passed in both apps, including the API spec typecheck. Running `bun test --env-file=../../.env.example <spec>` for each carrier-accounts, carrier-credentials and support-access spec passed 99 tests across 24 files with disposable PostgreSQL. `bun test src/tests/support-carrier` and `bun --bun ./node_modules/@playwright/test/cli.js test -c playwright.interactions.config.ts support-carrier-accounts.interactions.spec.ts --workers=1` in `apps/web` each passed all three tests.
 
+## Review repair round 2
+
+- The new regressions reproduced the owner-visible profile name and showed that GHN could send two requests with only a follow-up authorization check. The repaired probe checks both pages and the real withdrawal test confirms that only the first page is dispatched when consent is withdrawn during that request.
+- `bun test --env-file=../../.env.example <spec>` for each carrier-accounts, carrier-credentials and support-access spec passed 101 tests across 24 files on local PostgreSQL after `bun run db:migrate:status` confirmed all 172 migrations. The HTTP tests cover both withdrawal orderings, public response keys for all five routes, and absence of both vault version IDs.
+- `bun run typecheck` and `bun run lint` passed in both apps, including the API spec typecheck. `bun test src/tests/support-carrier` and `bun --bun ./node_modules/@playwright/test/cli.js test -c playwright.interactions.config.ts support-carrier-accounts.interactions.spec.ts --workers=1` in `apps/web` each passed three tests.
+
 ## Residual limitations
 
-Git staging requires permission to write the linked worktree index outside the workspace. The approval request failed, so the commit and commit hooks are pending. The application diff, including regression tests and moved code, exceeds the approximate 400-line target. The existing admin shop list and delivery register exceed 300 lines. All new source files fit the limit. Carrier transport is mocked. No production credentials were used.
+The application diff, including regression tests and moved code, exceeds the approximate 400-line target. The carrier grant race fixture, existing admin shop list and delivery register exceed 300 lines. Carrier transport is mocked. No production credentials were used.

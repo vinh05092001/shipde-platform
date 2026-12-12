@@ -82,6 +82,7 @@ test('AC-CAR-04-07 GHN probe sends the token only to the configured endpoint and
 
 test('GHN stops before requesting another page when support consent is withdrawn', async () => {
   let sent = 0;
+  let checks = 0;
   const shops = Array.from({ length: SHOP_PAGE_SIZE }, (_, index) => ({ _id: String(index + 1) }));
   const probe = new GhnProbe({ sandbox: 'https://ghn.test' }, async () => {
     sent++;
@@ -91,12 +92,13 @@ test('GHN stops before requesting another page when support consent is withdrawn
     {
       environment: 'sandbox',
       token: randomUUID(),
-      beforeNextRequest: async () => {
-        throw new Error('Grant withdrawn');
+      beforeRequest: async () => {
+        if (++checks === 2) throw new Error('Grant withdrawn');
       },
     },
     new AbortController().signal
   );
+  assert.equal(checks, 2);
   assert.equal(sent, 1);
   assert.deepEqual(outcome, { kind: 'UNAVAILABLE' });
 });

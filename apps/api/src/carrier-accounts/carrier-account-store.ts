@@ -5,6 +5,7 @@ import { CanonicalApiException } from '../auth/auth.service';
 import { assertWithinLimit } from '../auth/shop-limits';
 import type { CarrierVault } from './carrier-vault';
 import type { SealIntent, ConnectIntent } from './carrier-account-input';
+import { supportStaffLabel } from './carrier-connect-attribution';
 import { partnerRef } from '../ghn/ghn-partner';
 import type { VerificationQueue } from './verification-queue';
 import { auditCorrelationId } from '../audit/audit-correlation';
@@ -113,12 +114,6 @@ export async function createAccount(
     data: { id: version_id, merchant_id, account_id, version: 1, ciphertext },
   });
   const job = await deps.queue.enqueue(tx, { merchant_id, account_id, version: 1, ...receipt });
-  const staff =
-    caller.support &&
-    (await tx.user.findUniqueOrThrow({
-      where: { id: caller.userId },
-      select: { full_name: true },
-    }));
   await tx.auditLog.create({
     data: {
       merchant_id,
@@ -132,7 +127,7 @@ export async function createAccount(
         ...(caller.support && {
           on_behalf_shop_id: merchant_id,
           support_grant_id: caller.support.grantId,
-          support_staff_name: staff?.full_name ?? null,
+          support_staff_name: supportStaffLabel(caller.userId),
         }),
         command_id: job.id,
         carrier_code: intent.carrier_code,

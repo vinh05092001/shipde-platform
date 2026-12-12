@@ -15,8 +15,8 @@ export interface ProbeInput {
   token: string;
   /** Declared GHN shop; paging stops once it is found. */
   shopId?: string;
-  /** Support consent must still be live before a follow-up provider request. */
-  beforeNextRequest?: () => Promise<void>;
+  /** GHN checks support consent immediately before each shop-list request. */
+  beforeRequest?: () => Promise<void>;
 }
 
 export interface CarrierProbes extends CarrierProbe {
@@ -179,8 +179,8 @@ export class GhnProbe implements CarrierProbe {
     const shops: string[] = [];
     try {
       for (let page = 0; page < SHOP_MAX_PAGES; page++) {
-        if (page > 0 && input.beforeNextRequest) {
-          await input.beforeNextRequest();
+        if (input.beforeRequest) {
+          await input.beforeRequest();
           signal.throwIfAborted();
         }
         const outcome = await this.page(

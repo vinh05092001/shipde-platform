@@ -86,13 +86,13 @@ export class SupportCarrierProbe {
       this.db.$transaction(async (tx) => {
         await assertCarrierSupport(tx, actor, support, false);
       });
-    // Commit the short authorization transaction before calling the carrier.
-    await recheckGrant();
+    // GHN checks at every page boundary. The other probes issue a single request.
+    if (token !== null && account.carrier_code !== 'GHN') await recheckGrant();
     const input = {
       environment,
       carrierCode: account.carrier_code,
       shopId: ref || undefined,
-      beforeNextRequest: recheckGrant,
+      beforeRequest: recheckGrant,
     };
     const result =
       token === null

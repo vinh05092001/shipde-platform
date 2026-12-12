@@ -1,4 +1,10 @@
 import type { Prisma } from '@prisma/client';
+import { uuid } from './carrier-account-input';
+
+export function supportStaffLabel(staffId: string | null) {
+  const label = 'Nhân viên hỗ trợ ShipDe';
+  return staffId && uuid.test(staffId) ? `${label} · ${staffId.slice(-8)}` : label;
+}
 
 export async function carrierConnectAttributions(
   tx: Prisma.TransactionClient,
@@ -14,7 +20,7 @@ export async function carrierConnectAttributions(
       entity_type: 'carrier_account',
       entity_id: { in: ids },
     },
-    select: { entity_id: true, new_value: true, created_at: true },
+    select: { entity_id: true, actor: true, new_value: true, created_at: true },
     orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
   });
   for (const row of rows) {
@@ -28,9 +34,9 @@ export async function carrierConnectAttributions(
       result.has(row.entity_id)
     )
       continue;
-    const staff_name = typeof v.support_staff_name === 'string' ? v.support_staff_name.trim() : '';
+    // Earlier audit snapshots could contain a name from the staff member's personal profile.
     result.set(row.entity_id, {
-      staff_name: staff_name.slice(0, 255) || null,
+      staff_name: supportStaffLabel(row.actor),
       connected_at: row.created_at.toISOString(),
     });
   }

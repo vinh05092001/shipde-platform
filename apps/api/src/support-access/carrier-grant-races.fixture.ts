@@ -4,7 +4,7 @@ import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Prisma } from '@prisma/client';
 import type request from 'supertest';
-import type { CarrierProbes } from '../carrier-accounts/carrier-probe';
+import { type CarrierProbes, GhnProbe, SHOP_PAGE_SIZE } from '../carrier-accounts/carrier-probe';
 import type { CarrierVault } from '../carrier-accounts/carrier-vault';
 import type { PrismaService } from '../prisma/prisma.service';
 import { MFA_FRESH_WINDOW_MS } from '../rbac/rbac.service';
@@ -12,6 +12,26 @@ import { assertNoCredentialMaterial } from './carrier-grant-http.fixture';
 
 type Tx = Prisma.TransactionClient;
 const EXPIRE_IN_MS = 1800;
+
+async function waitForBlocked(tx: Tx, count: number, finished: () => boolean) {
+  const deadline = Date.now() + 3000;
+  do {
+    await tx.$executeRaw`SELECT pg_stat_clear_snapshot()`;
+    const [row] = await tx.$queryRaw<{ waiting: number }[]>`
+      WITH RECURSIVE blocked(pid) AS (
+        SELECT pg_backend_pid()
+        UNION
+        SELECT activity.pid FROM pg_stat_activity activity JOIN blocked
+          ON blocked.pid = ANY(pg_blocking_pids(activity.pid))
+        WHERE activity.datname = current_database()
+      )
+      SELECT count(*)::int - 1 AS waiting FROM blocked`;
+    if (row.waiting === count) return;
+    if (finished()) break;
+    await delay(10);
+  } while (Date.now() < deadline);
+  assert.fail(`expected ${count} HTTP requests to wait on the competing PostgreSQL lock`);
+}
 
 /** Release the competing lock only after PostgreSQL confirms the HTTP request is waiting. */
 async function whileBlocked(
@@ -29,17 +49,8 @@ async function whileBlocked(
         finished = true;
         return res;
       });
-      const deadline = Date.now() + 3000;
-      do {
-        await tx.$executeRaw`SELECT pg_stat_clear_snapshot()`;
-        const [row] = await tx.$queryRaw<{ waiting: boolean }[]>`
-          SELECT EXISTS (SELECT 1 FROM pg_stat_activity
-             WHERE datname = current_database() AND pg_backend_pid() = ANY(pg_blocking_pids(pid))) AS waiting`;
-        if (row.waiting) return beforeRelease(tx);
-        if (finished) break;
-        await delay(10);
-      } while (Date.now() < deadline);
-      assert.fail('support request did not reach the competing PostgreSQL lock');
+      await waitForBlocked(tx, 1, () => finished);
+      return beforeRelease(tx);
     });
   } finally {
     if (response) await response;
@@ -136,25 +147,87 @@ export function carrierGrantRaces(
       assert.deepEqual(await effects(), before);
     },
 
-    async connectWithdrawn() {
+    async connectAndWithdraw(first: 'connect' | 'withdrawal') {
       const id = await grant();
       const before = await effects();
-      const response = await whileBlocked(
-        db,
-        (tx) => tx.$queryRaw`SELECT id FROM merchants WHERE id = ${shop}::uuid FOR NO KEY UPDATE`,
-        connect,
-        // Commit the withdrawal while the admitted connect waits on the owner's merchant lock.
-        (tx) =>
-          tx.supportAccessGrant.update({
-            where: { id, merchant_id: shop, revoked_at: null },
-            data: { revoked_at: new Date(), revoked_by: ownerId },
-          })
-      );
+      const connectFirst = first === 'connect';
+      const [startFirst, startSecond] = connectFirst ? [connect, revoke] : [revoke, connect];
+      let second: Promise<request.Response> | undefined;
+      let firstResponse: request.Response;
+      try {
+        firstResponse = await whileBlocked(
+          db,
+          (tx) => tx.$queryRaw`SELECT id FROM merchants WHERE id = ${shop}::uuid FOR NO KEY UPDATE`,
+          startFirst,
+          async (tx) => {
+            let finished = false;
+            second = startSecond().then((res) => {
+              finished = true;
+              return res;
+            });
+            await waitForBlocked(tx, 2, () => finished);
+          }
+        );
+      } finally {
+        if (second) await second;
+      }
+      assert.ok(second);
+      const secondResponse = await second;
+      const [connected, withdrawn] = connectFirst
+        ? [firstResponse, secondResponse]
+        : [secondResponse, firstResponse];
+      assert.equal(withdrawn.status, 200);
+      assert.equal(withdrawn.body.data.id, id);
+      assert.equal(withdrawn.body.data.status, 'REVOKED');
+      assert.equal(withdrawn.body.data.revoked_by, ownerId);
+      const where = { merchant_id: shop };
+      const revocations = await db.auditLog.findMany({
+        where: { ...where, action: 'support_access.revoked', entity_id: id },
+      });
       assert.deepEqual(
-        [response.status, response.body.error?.code],
-        [403, 'SUPPORT_ACCESS_REQUIRED']
+        revocations.map((row) => row.actor),
+        [ownerId]
       );
-      assert.deepEqual(await effects(), before);
+      if (!connectFirst) {
+        assert.deepEqual(
+          [connected.status, connected.body.error?.code],
+          [403, 'SUPPORT_ACCESS_REQUIRED']
+        );
+        assert.deepEqual(await effects(), before);
+        return;
+      }
+      assert.equal(connected.status, 202);
+      assert.deepEqual(
+        await effects(),
+        before.map((count) => count + 1)
+      );
+      const { resource_id: account_id, command_id } = connected.body.data;
+      const account = await db.carrierAccount.findFirstOrThrow({
+        where: { ...where, id: account_id },
+      });
+      const credential = await db.carrierCredentialVersion.findFirstOrThrow({
+        where: { ...where, account_id },
+      });
+      const job = await db.carrierTestRequest.findFirstOrThrow({
+        where: { ...where, id: command_id },
+      });
+      const accepted = await db.auditLog.findFirstOrThrow({
+        where: { ...where, entity_id: account_id, action: 'carrier.connect.accepted' },
+      });
+      assert.equal(account.status, 'TESTING');
+      assert.equal(account.encrypted_credentials, credential.id);
+      assert.equal(credential.status, 'CURRENT');
+      assert.equal(credential.version, 1);
+      assert.ok(credential.ciphertext);
+      assert.deepEqual(
+        [job.account_id, job.version, job.operation, job.status],
+        [account_id, credential.version, 'CONNECT', 'PENDING']
+      );
+      assert.equal(accepted.actor, operatorId);
+      const audit = accepted.new_value as Record<string, unknown>;
+      assert.equal(audit.support_grant_id, id);
+      assert.equal(audit.on_behalf_shop_id, shop);
+      assert.equal(audit.command_id, command_id);
     },
 
     async rotationExpires(
@@ -226,7 +299,9 @@ export function carrierGrantRaces(
       });
       const openCredential = vault.open.bind(vault);
       const transaction = db.$transaction.bind(db);
-      const dispatched = t.mock.method(probes, 'probe');
+      const dispatched = t.mock.fn(async () => Response.json({}));
+      const ghn = new GhnProbe({ sandbox: 'https://ghn.test' }, dispatched);
+      t.mock.method(probes, 'probe', ghn.probe.bind(ghn));
       const authorization = t.mock.method(db, '$transaction');
       let opened = '';
       const open = t.mock.method(vault, 'open', (...args: Parameters<CarrierVault['open']>) => {
@@ -254,22 +329,25 @@ export function carrierGrantRaces(
       }
     },
 
-    async probeWithdrawnWhileDispatched(t: TestContext) {
+    async probeWithdrawnWhileDispatched(t: TestContext, hasFollowUp: boolean) {
       await grant();
       const connected = await connect().expect(202);
       const account_id: string = connected.body.data.resource_id;
       let revoked = false;
       let credential = '';
-      t.mock.method(
-        probes,
-        'probe',
-        async (...[input, signal]: Parameters<CarrierProbes['probe']>) => {
-          credential = input.token;
+      const shops = hasFollowUp
+        ? Array.from({ length: SHOP_PAGE_SIZE }, (_, index) => ({ _id: String(index + 1) }))
+        : [{ _id: '12345' }];
+      const dispatched = t.mock.fn(async (_url: string, init: RequestInit) => {
+        credential = new Headers(init.headers).get('Token') ?? '';
+        if (!revoked) {
           const res = await revoke().timeout({ deadline: 3000 });
-          revoked = res.status === 200 && !signal.aborted;
-          return { kind: 'ACCOUNT_VERIFIED' };
+          revoked = res.status === 200 && !init.signal?.aborted;
         }
-      );
+        return Response.json({ code: 200, data: { shops } });
+      });
+      const ghn = new GhnProbe({ sandbox: 'https://ghn.test' }, dispatched, 'GET');
+      t.mock.method(probes, 'probe', ghn.probe.bind(ghn));
       try {
         const response = await http
           .get(`${base}/${account_id}/test`)
@@ -279,6 +357,7 @@ export function carrierGrantRaces(
           credential && revoked,
           'owner must be able to commit withdrawal during the carrier call'
         );
+        assert.equal(dispatched.mock.callCount(), 1);
         assert.deepEqual(
           [response.status, response.body.error?.code],
           [403, 'SUPPORT_ACCESS_REQUIRED']
