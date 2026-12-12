@@ -4,7 +4,7 @@ import type { WarehouseOption } from '@/features/orders/source-order/api';
 import { isObject } from '@/features/cod-ledger/cod-ledger-api';
 import { stationResponse, type StationState } from './stations';
 
-export async function fetchStations(
+async function fetchStations(
   token: string,
   account: string,
   origin: WarehouseOption['canonical_address'],
@@ -71,14 +71,7 @@ export function decodeStationUiConfig(body: unknown) {
   };
 }
 
-export async function fetchStationPanel(
-  token: string,
-  account: string,
-  origin: WarehouseOption['canonical_address'],
-  signal: AbortSignal
-): Promise<{ state: StationState; mapsEmbedKey?: string }> {
-  // Allow list-only recovery on a mixed-version rollout or config outage. The station API
-  // always rechecks the toggle server-side; a failed config read can never enable lookup.
+export async function fetchStationUiConfig(token: string, signal: AbortSignal) {
   const response = await sessionFetch(`${BROWSER_API}/api/v1/ui-config`, {
     headers: { Authorization: 'Bearer ' + token },
     cache: 'no-store',
@@ -86,14 +79,26 @@ export async function fetchStationPanel(
   }).catch(() => null);
   if (response?.status === 401)
     return {
-      state: { kind: 'unauthorized', correlationId: response.headers.get('x-correlation-id') },
-    };
-  if (response?.status === 403) return { state: { kind: 'forbidden' } };
+      kind: 'unauthorized',
+      correlationId: response.headers.get('x-correlation-id'),
+    } as const;
+  if (response?.status === 403) return { kind: 'forbidden' } as const;
   const config = response?.ok
     ? decodeStationUiConfig(await response.json().catch(() => null))
     : null;
+  return config ? ({ kind: 'config', config } as const) : ({ kind: 'unmapped' } as const);
+}
+
+export async function fetchStationPanel(
+  token: string,
+  account: string,
+  origin: WarehouseOption['canonical_address'],
+  signal: AbortSignal
+): Promise<{ state: StationState; mapsAvailable?: boolean }> {
+  const result = await fetchStationUiConfig(token, signal);
   signal.throwIfAborted();
-  if (config?.station_lookup === false) return { state: { kind: 'disabled' } };
+  if (result.kind !== 'config') return { state: result };
+  if (!result.config.station_lookup) return { state: { kind: 'disabled' } };
   const state = await fetchStations(token, account, origin, signal);
-  return { state, mapsEmbedKey: config?.maps_embed_key ?? undefined };
+  return { state, mapsAvailable: Boolean(result.config.maps_embed_key) };
 }

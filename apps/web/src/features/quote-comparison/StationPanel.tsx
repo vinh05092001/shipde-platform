@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/Skeleton';
 import type { WarehouseOption } from '@/features/orders/source-order/api';
 import type { SessionInvalid } from '@/features/cod-ledger/SessionScreen';
 import { beginLedgerSession, isCurrentSession } from '@/features/cod-ledger/session-end';
-import { fetchStationPanel } from './station-api';
+import { fetchStationPanel, fetchStationUiConfig } from './station-api';
 import { pin, rankStations, type Point, type StationState } from './stations';
 
 const maps = 'https://www.google.com/maps/';
@@ -20,13 +20,27 @@ const km = new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 1, maximumFra
 export function StationList({
   data,
   origin,
-  mapsEmbedKey,
+  loadMapsEmbedKey,
 }: {
   data: Extract<StationState, { kind: 'list' }>['data'];
   origin: Point | null;
-  mapsEmbedKey?: string;
+  loadMapsEmbedKey?: (signal: AbortSignal) => Promise<string | null>;
 }) {
-  const [selected, setSelected] = useState<number | null>(null);
+  const [selected, setSelected] = useState<{ index: number; key: string } | null>(null);
+  const mapRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => mapRequest.current?.abort(), []);
+
+  async function toggleMap(index: number) {
+    mapRequest.current?.abort();
+    setSelected(null);
+    if (selected?.index === index || !loadMapsEmbedKey) return;
+
+    const controller = new AbortController();
+    mapRequest.current = controller;
+    const key = await loadMapsEmbedKey(controller.signal);
+    if (key && !controller.signal.aborted) setSelected({ index, key });
+  }
+
   const source = (
     <small className="text-xs text-(--text-secondary)" title={data.source}>
       Nguồn: {data.source.split(' ')[0]} · cập nhật{' '}
@@ -45,12 +59,11 @@ export function StationList({
       {rankStations(data.stations, origin).map((station, index) => {
         const { name, address, point, km: distance } = station;
         const coords = point && `${point.lat},${point.lng}`;
-        const expanded = selected === index;
+        const expanded = selected?.index === index;
         const embed =
-          mapsEmbedKey &&
           coords &&
           expanded &&
-          `${maps}embed/v1/place?key=${encodeURIComponent(mapsEmbedKey)}&q=${coords}&region=VN&language=vi&zoom=16`;
+          `${maps}embed/v1/place?key=${encodeURIComponent(selected.key)}&q=${coords}&region=VN&language=vi&zoom=16`;
         return (
           <li key={`${station.id}-${index}`} className="flex gap-3 py-3">
             <span
@@ -76,13 +89,13 @@ export function StationList({
                   >
                     Chỉ đường
                   </a>
-                  {mapsEmbedKey && (
+                  {loadMapsEmbedKey && (
                     <Button
                       type="button"
                       variant="outline"
                       className="min-h-11"
                       aria-expanded={expanded}
-                      onClick={() => setSelected(expanded ? null : index)}
+                      onClick={() => void toggleMap(index)}
                     >
                       {expanded ? 'Ẩn bản đồ' : 'Xem bản đồ'}
                     </Button>
@@ -117,10 +130,10 @@ export function StationPanel({
   warehouse: WarehouseOption;
   onSessionInvalid: SessionInvalid;
 }) {
-  const [result, setResult] = useState<{ state: StationState; mapsEmbedKey?: string }>({
+  const [result, setResult] = useState<{ state: StationState; mapsAvailable?: boolean }>({
     state: { kind: 'loading' },
   });
-  const { state, mapsEmbedKey } = result;
+  const { state, mapsAvailable } = result;
   const [attempt, retry] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
@@ -134,6 +147,16 @@ export function StationPanel({
       });
     return () => controller.abort();
   }, [token, account, warehouse, onSessionInvalid, attempt]);
+
+  async function loadMapsEmbedKey(signal: AbortSignal) {
+    const session = beginLedgerSession(token);
+    const next = await fetchStationUiConfig(token, signal);
+    if (signal.aborted || !isCurrentSession(session)) return null;
+    if (next.kind === 'unauthorized') onSessionInvalid(session, next.correlationId);
+    // The API only projects a key while maps_embed is enabled.
+    return next.kind === 'config' ? next.config.maps_embed_key : null;
+  }
+
   return (
     <div className="border-t border-(--border-subtle) pt-2 text-sm">
       {state.kind === 'loading' && (
@@ -147,7 +170,7 @@ export function StationPanel({
         <StationList
           data={state.data}
           origin={pin(warehouse.latitude, warehouse.longitude)}
-          mapsEmbedKey={mapsEmbedKey}
+          loadMapsEmbedKey={mapsAvailable ? loadMapsEmbedKey : undefined}
         />
       )}
       {(state.kind === 'permission' || state.kind === 'unmapped' || state.kind === 'disabled') && (

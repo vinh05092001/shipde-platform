@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { problems, serve } from './cod-ledger-harness';
+import { allow, problems, serve } from './cod-ledger-harness';
 import {
   options,
   option,
@@ -51,6 +51,15 @@ test('runtime embed key enables a map only on demand; a station flag change show
   await expect.poll(() => problems.get(page)!.list.includes('foreign: ' + embedURL)).toBe(true);
   const feedback = problems.get(page)!.list;
   feedback.splice(feedback.indexOf('foreign: ' + embedURL), 1);
+
+  await page.getByRole('button', { name: 'Ẩn bản đồ' }).click();
+  await expect(page.locator('iframe')).toHaveCount(0);
+  await mockStationConfig(page, true);
+  const refreshed = page.waitForResponse('**/api/v1/ui-config', { timeout: 5000 });
+  await page.getByRole('button', { name: 'Xem bản đồ' }).first().click();
+  expect((await (await refreshed).json()).data.maps_embed_key).toBeNull();
+  await expect(page.locator('iframe')).toHaveCount(0);
+
   // Config is still on, but the backend switched off after the config GET.
   await page.getByRole('button', { name: 'Tự mang ra bưu cục', exact: true }).click();
   await choose.click();
@@ -79,3 +88,28 @@ test('off in UI config skips both address mapping and stations', async ({ page }
   );
   expect(calls).toEqual([]);
 });
+
+for (const status of [404, 503, 200]) {
+  test(`UI config ${status === 200 ? 'without station_lookup' : status} skips address mapping and stations`, async ({
+    page,
+  }) => {
+    allow(page, status);
+    await page.route('**/api/v1/ui-config', (route) =>
+      route.fulfill({ status, json: { data: { maps_embed_key: null } } })
+    );
+    const calls: string[] = [];
+    page.on('request', (r) => {
+      if (/carrier-address-mappings\/resolve|\/stations\?/.test(r.url())) calls.push(r.url());
+    });
+    await serve(
+      page,
+      () => ({ json: { data: { ...base, results: [available], options: [option] } } }),
+      options
+    );
+    await page.getByRole('button', { name: 'So sánh', exact: true }).click();
+    await page.getByRole('button', { name: 'Chọn', exact: true }).click();
+    await expect(page.getByText(/Chưa xác minh mã quận/)).toBeVisible({ timeout: 5000 });
+    await expect(page.getByRole('link', { name: 'Tra cứu trên trang GHN' })).toBeVisible();
+    expect(calls).toEqual([]);
+  });
+}
