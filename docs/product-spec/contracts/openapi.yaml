@@ -5973,9 +5973,12 @@ paths:
         draft_id and version selects the saved inputs of that order's current draft. A stale or
         mismatched draft is 409 VERSION_CONFLICT. The server
         asks the carrier itself for that one account and service and stores the exact request and
-        response bodies with SHA-256 digests, the normalized price and who chose it when; no price
-        is taken from the body. The Idempotency-Key is the capture key: a stored snapshot under it
-        replays with 200 when its order, account and service match, otherwise 409
+        response bodies with SHA-256 digests, the normalized price and who chose it when. The body
+        carries the displayed total_fee_vnd. Any difference from the fresh carrier total returns
+        409 QUOTE_CHANGED with the new price, fee lines, source and receipt time, without recording
+        a snapshot. To confirm the new price, submit it with a new Idempotency-Key. The server
+        captures and checks the price again. A stored snapshot under the capture key
+        replays with 200 when its order, account, service and confirmed total match, otherwise 409
         IDEMPOTENCY_CONFLICT; a new snapshot is 201. A foreign, missing or out-of-scope order or
         account is 404 RESOURCE_NOT_FOUND naming id or carrier_account_id, and no carrier is asked.
         No adapter or no answer within 6 s is 503 CARRIER_UNAVAILABLE (retryable); a carrier that
@@ -6016,7 +6019,10 @@ paths:
         '404':
           $ref: '#/components/responses/Error'
         '409':
-          $ref: '#/components/responses/Error'
+          description: Carrier price changed, quote expired, draft version changed or capture key conflicted.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QuoteSnapshotConflict' }
         '413':
           $ref: '#/components/responses/Error'
         '422':
@@ -19508,20 +19514,22 @@ components:
     DraftQuoteSnapshotCaptureRequest:
       type: object
       additionalProperties: false
-      required: [draft_id, version, carrier_account_id, service_code]
+      required: [draft_id, version, carrier_account_id, service_code, total_fee_vnd]
       properties:
         draft_id: { type: string, format: uuid }
         version: { type: integer, minimum: 1, maximum: 2147483647 }
         carrier_account_id: { type: string, format: uuid }
         service_code: { type: string, pattern: '^[A-Za-z0-9_-]{1,32}$' }
+        total_fee_vnd: { type: integer, minimum: 0, maximum: 9007199254740991, description: Total shown to the shop in VND. }
     RouteQuoteSnapshotCaptureRequest:
       type: object
       additionalProperties: false
-      required: [carrier_account_id, service_code, origin, destination, parcel, cod_amount_vnd]
-      description: The live-quote route and parcel (LiveQuoteRequest without its filters) plus the chosen account and service.
+      required: [carrier_account_id, service_code, total_fee_vnd, origin, destination, parcel, cod_amount_vnd]
+      description: The live-quote route and parcel (LiveQuoteRequest without its filters) plus the chosen account, service and displayed total.
       properties:
         carrier_account_id: { type: string, format: uuid }
         service_code: { type: string, pattern: '^[A-Za-z0-9_-]{1,32}$' }
+        total_fee_vnd: { type: integer, minimum: 0, maximum: 9007199254740991, description: Total shown to the shop in VND. }
         origin: { $ref: '#/components/schemas/AdministrativeCodes' }
         destination: { $ref: '#/components/schemas/AdministrativeCodes' }
         parcel:
@@ -19540,6 +19548,50 @@ components:
             height_cm: { type: integer, minimum: 1, maximum: 1000 }
             declared_value_vnd: { type: integer, minimum: 0, maximum: 1000000000000 }
         cod_amount_vnd: { type: integer, minimum: 0, maximum: 1000000000000 }
+    QuoteSnapshotConflict:
+      oneOf:
+        - $ref: '#/components/schemas/QuoteChangedResponse'
+        - allOf:
+            - $ref: '#/components/schemas/ErrorResponse'
+            - type: object
+              properties:
+                error:
+                  type: object
+                  properties:
+                    code: { type: string, enum: [QUOTE_EXPIRED, VERSION_CONFLICT, IDEMPOTENCY_CONFLICT] }
+    QuoteChangedResponse:
+      type: object
+      required: [error, meta]
+      properties:
+        error:
+          type: object
+          required: [code, message, retryable, quote]
+          properties:
+            code: { type: string, enum: [QUOTE_CHANGED] }
+            message: { type: string }
+            retryable: { type: boolean, enum: [true] }
+            quote: { $ref: '#/components/schemas/ChangedCarrierQuote' }
+        meta: { $ref: '#/components/schemas/Meta' }
+    ChangedCarrierQuote:
+      type: object
+      additionalProperties: false
+      required: [total_fee_vnd, service_code, fees, source, fetched_at]
+      properties:
+        total_fee_vnd: { type: integer, minimum: 0, maximum: 9007199254740991 }
+        service_code: { type: string, pattern: '^[A-Za-z0-9_-]{1,32}$' }
+        fees:
+          type: array
+          minItems: 1
+          maxItems: 16
+          items:
+            type: object
+            additionalProperties: false
+            required: [code, amount_vnd]
+            properties:
+              code: { type: string, pattern: '^[A-Z][A-Z_]{0,39}$' }
+              amount_vnd: { type: integer, minimum: 0, maximum: 9007199254740991 }
+        source: { type: string, enum: [GHN, GHTK, VIETTEL_POST, JT] }
+        fetched_at: { type: string, format: date-time, description: When the server received the carrier fee response. }
     QuoteSnapshotBody:
       type: object
       additionalProperties: false

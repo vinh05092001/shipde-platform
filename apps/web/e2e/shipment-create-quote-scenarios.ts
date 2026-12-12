@@ -18,6 +18,7 @@ export function draftQuoteScenarios(
       await page.addInitScript(({ key }) => sessionStorage.setItem(key, '25000'), { key });
       const price = scenario === 'changed' ? 26000 : 25000;
       let calls = 0;
+      const captureKeys: string[] = [];
       const path = '/api/v1/orders/' + USER + '/quote-snapshots';
       await page.route('**' + path, (route) => {
         calls++;
@@ -26,8 +27,11 @@ export function draftQuoteScenarios(
           version: 3,
           carrier_account_id: ACCOUNT,
           service_code: 'GHN_23',
+          total_fee_vnd: calls === 1 ? 25000 : price,
         });
-        expect(route.request().headers()['idempotency-key']).toBeTruthy();
+        const captureKey = route.request().headers()['idempotency-key'];
+        expect(captureKey).toBeTruthy();
+        captureKeys.push(captureKey);
         const meta = { correlation_id: 'capture-test' };
         if (scenario === 'unsupported')
           return route.fulfill({
@@ -41,6 +45,25 @@ export function draftQuoteScenarios(
               meta,
             },
           });
+        if (scenario === 'changed' && calls === 1) {
+          const json = {
+            error: {
+              code: 'QUOTE_CHANGED',
+              message: 'Giá hãng vừa thay đổi',
+              retryable: true,
+              quote: {
+                total_fee_vnd: price,
+                service_code: 'GHN_23',
+                fees: [{ code: 'BASE_FREIGHT', amount_vnd: price }],
+                source: 'GHN',
+                fetched_at: at,
+              },
+            },
+            meta,
+          };
+          expect(contractErrors('captureQuoteSnapshot', 409, json)).toEqual([]);
+          return route.fulfill({ status: 409, json });
+        }
         const body = { body: null, sha256: 'a'.repeat(64) };
         const json = {
           data: {
@@ -93,16 +116,26 @@ export function draftQuoteScenarios(
         expect(sent.get(page)).toEqual([]);
         return;
       }
-      await expect(page.getByText(/Nguồn giá · GHN/)).toBeVisible();
       if (scenario === 'changed') {
-        await expect(page.getByText(/Giá đã đổi: 25\.000.*→ 26\.000/)).toBeVisible();
+        await expect(
+          page.getByRole('status').filter({ hasText: /Giá hãng vừa thay đổi · 25\.000.*→ 26\.000/ })
+        ).toBeVisible();
+        await expect(page.getByText(/Giá mới · GHN · \d{2}:\d{2}/)).toBeVisible();
         await expect(send).toBeDisabled();
+        expect(sent.get(page)).toEqual([]);
+        expect(calls).toBe(1);
         await addLocationStyles(page);
         const panel = page.getByTestId('create-section');
-        const accept = panel.getByRole('button', { name: 'Dùng giá mới' });
+        const accept = panel.getByRole('button', { name: 'Xác nhận giá mới' });
+        const chooseAgain = panel.getByRole('link', { name: 'Chọn lại' });
+        await expect(chooseAgain).toHaveAttribute(
+          'href',
+          '/shipping-options/compare?draft_id=' + ID
+        );
         for (const width of [1440, 390]) {
           await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
           expect((await accept.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+          expect((await chooseAgain.boundingBox())!.height).toBeGreaterThanOrEqual(44);
           expect(
             (
               await new AxeBuilder({ page })
@@ -118,9 +151,12 @@ export function draftQuoteScenarios(
         await accept.focus();
         await page.keyboard.press('Enter');
       }
+      await expect(send).toBeEnabled();
+      await expect(page.getByText(/Nguồn giá · GHN/)).toBeVisible();
       await send.click();
       await expect(page.getByTestId('create-created')).toBeVisible();
-      expect(calls).toBe(1);
+      expect(calls).toBe(scenario === 'changed' ? 2 : 1);
+      expect(new Set(captureKeys).size).toBe(calls);
       expect(sent.get(page)?.map((c) => c.body)).toEqual([
         { version: 3, carrier_account_id: ACCOUNT, quote_snapshot_id: snapshotId },
       ]);

@@ -215,8 +215,8 @@ Verification on the delivery checkout:
 
 As with GHN, a confirmation the server completes remains valid if the browser disconnects. GHTK fee evidence uses re-serialized JSON after checking for duplicate keys, credential echoes and fractional VND literals. The duplicate-key regression verifies that the selection stores no snapshot.
 
-Price-drift binding is open. GHN capture has no price-change outcome, and the existing selection tests pass neither an expected price nor a reference to the quote the shop saw. Resolving that finding requires tracing the quote issuance and selection callers.
-
 - `bun x --no-install tsgo --noEmit -p apps/api` and the API's `bun run lint` and `bun run typecheck:spec` passed.
 - From `apps/api`, `bun test --timeout 30000 src/quote-snapshots src/ghtk src/quotes` passed 114 tests in 25 files using local PostgreSQL 16.9.
 - `git diff --check` passed. `git diff HEAD^ | gitleaks stdin --redact --no-banner` found zero leaks.
+
+The operator resolved the price-drift finding on `feat/1212-fx-ghtk-capture` at `48deae3f0`. The comparison API issues no quote option ID, so the draft sends the `total_fee_vnd` shown to the shop with the selected account and service. After validating a fresh GHN or GHTK quote, the server requires an exact integer VND match before writing the snapshot. Any difference returns `409 QUOTE_CHANGED` with the carrier's total, fee lines, source and receipt time. The shop can choose again or confirm the new total. Confirmation uses a fresh capture key and checks a new carrier response, so another change requires another confirmation. Replaying a stored key requires the same confirmed total. If the draft cannot recover the displayed carrier price from its tab, the shop returns to comparison and chooses again.

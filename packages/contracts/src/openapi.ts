@@ -2871,7 +2871,7 @@ export interface paths {
     put?: never;
     /**
      * Choose a live carrier price for an order and keep it as immutable evidence (FEAT-QTE-03 Slice A2)
-     * @description Requires shipment:quote_carrier and order:view_create, the order inside the caller's branch and warehouse grants (tenant-wide search does not grant this write) and the account an ACTIVE connected account of the shop inside the caller's carrier-account scope. Supplying draft_id and version selects the saved inputs of that order's current draft. A stale or mismatched draft is 409 VERSION_CONFLICT. The server asks the carrier itself for that one account and service and stores the exact request and response bodies with SHA-256 digests, the normalized price and who chose it when; no price is taken from the body. The Idempotency-Key is the capture key: a stored snapshot under it replays with 200 when its order, account and service match, otherwise 409 IDEMPOTENCY_CONFLICT; a new snapshot is 201. A foreign, missing or out-of-scope order or account is 404 RESOURCE_NOT_FOUND naming id or carrier_account_id, and no carrier is asked. No adapter or no answer within 6 s is 503 CARRIER_UNAVAILABLE (retryable); a carrier that does not serve the request is 422 QUOTE_UNAVAILABLE; an adapter answer that fails the evidence checks is 502 CARRIER_RESPONSE_INVALID naming the field path only; an expired price is 409 QUOTE_EXPIRED (retryable). Request and response bodies are returned only to a caller holding pii:unmask, otherwise null. A malformed, duplicate-key, non-JSON or compressed body is 400 and one over 8 KiB is 413, both in the canonical envelope.
+     * @description Requires shipment:quote_carrier and order:view_create, the order inside the caller's branch and warehouse grants (tenant-wide search does not grant this write) and the account an ACTIVE connected account of the shop inside the caller's carrier-account scope. Supplying draft_id and version selects the saved inputs of that order's current draft. A stale or mismatched draft is 409 VERSION_CONFLICT. The server asks the carrier itself for that one account and service and stores the exact request and response bodies with SHA-256 digests, the normalized price and who chose it when. The body carries the displayed total_fee_vnd. Any difference from the fresh carrier total returns 409 QUOTE_CHANGED with the new price, fee lines, source and receipt time, without recording a snapshot. To confirm the new price, submit it with a new Idempotency-Key. The server captures and checks the price again. A stored snapshot under the capture key replays with 200 when its order, account, service and confirmed total match, otherwise 409 IDEMPOTENCY_CONFLICT; a new snapshot is 201. A foreign, missing or out-of-scope order or account is 404 RESOURCE_NOT_FOUND naming id or carrier_account_id, and no carrier is asked. No adapter or no answer within 6 s is 503 CARRIER_UNAVAILABLE (retryable); a carrier that does not serve the request is 422 QUOTE_UNAVAILABLE; an adapter answer that fails the evidence checks is 502 CARRIER_RESPONSE_INVALID naming the field path only; an expired price is 409 QUOTE_EXPIRED (retryable). Request and response bodies are returned only to a caller holding pii:unmask, otherwise null. A malformed, duplicate-key, non-JSON or compressed body is 400 and one over 8 KiB is 413, both in the canonical envelope.
      */
     post: operations['captureQuoteSnapshot'];
     delete?: never;
@@ -8740,12 +8740,16 @@ export interface components {
       /** Format: uuid */
       carrier_account_id: string;
       service_code: string;
+      /** @description Total shown to the shop in VND. */
+      total_fee_vnd: number;
     };
-    /** @description The live-quote route and parcel (LiveQuoteRequest without its filters) plus the chosen account and service. */
+    /** @description The live-quote route and parcel (LiveQuoteRequest without its filters) plus the chosen account, service and displayed total. */
     RouteQuoteSnapshotCaptureRequest: {
       /** Format: uuid */
       carrier_account_id: string;
       service_code: string;
+      /** @description Total shown to the shop in VND. */
+      total_fee_vnd: number;
       origin: components['schemas']['AdministrativeCodes'];
       destination: components['schemas']['AdministrativeCodes'];
       /** @description Dimensions are optional but must be given together. */
@@ -8757,6 +8761,40 @@ export interface components {
         declared_value_vnd: number;
       };
       cod_amount_vnd: number;
+    };
+    QuoteSnapshotConflict:
+      | components['schemas']['QuoteChangedResponse']
+      | (components['schemas']['ErrorResponse'] & {
+          error?: {
+            /** @enum {string} */
+            code?: 'QUOTE_EXPIRED' | 'VERSION_CONFLICT' | 'IDEMPOTENCY_CONFLICT';
+          };
+        });
+    QuoteChangedResponse: {
+      error: {
+        /** @enum {string} */
+        code: 'QUOTE_CHANGED';
+        message: string;
+        /** @enum {boolean} */
+        retryable: true;
+        quote: components['schemas']['ChangedCarrierQuote'];
+      };
+      meta: components['schemas']['Meta'];
+    };
+    ChangedCarrierQuote: {
+      total_fee_vnd: number;
+      service_code: string;
+      fees: {
+        code: string;
+        amount_vnd: number;
+      }[];
+      /** @enum {string} */
+      source: 'GHN' | 'GHTK' | 'VIETTEL_POST' | 'JT';
+      /**
+       * Format: date-time
+       * @description When the server received the carrier fee response.
+       */
+      fetched_at: string;
     };
     QuoteSnapshotBody: {
       /** @description The exact text exchanged with the carrier; null without pii:unmask. */
@@ -21905,7 +21943,15 @@ export interface operations {
       401: components['responses']['SessionInvalid'];
       403: components['responses']['Error'];
       404: components['responses']['Error'];
-      409: components['responses']['Error'];
+      /** @description Carrier price changed, quote expired, draft version changed or capture key conflicted. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['QuoteSnapshotConflict'];
+        };
+      };
       413: components['responses']['Error'];
       422: components['responses']['Error'];
       500: components['responses']['Error'];

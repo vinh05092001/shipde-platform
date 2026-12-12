@@ -23,6 +23,7 @@ export function body(overrides: Record<string, unknown> = {}): Record<string, un
   return {
     carrier_account_id: ids.account,
     service_code: 'GHN_STANDARD',
+    total_fee_vnd: 70400,
     origin: CODES,
     destination: { ...CODES, ward_code: '00002' },
     parcel: { weight_gram: 1200, declared_value_vnd: 250000 },

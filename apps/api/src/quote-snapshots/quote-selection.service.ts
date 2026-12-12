@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import type { ChangedCarrierQuote } from '@shipde/contracts';
 import { CanonicalApiException } from '../auth/auth.service';
 import {
   InvalidCarrierQuoteResponseError,
@@ -119,10 +120,30 @@ export class QuoteSelectionService {
       leadtime: outcome.leadtime,
       exchange: outcome.exchange,
       option: outcome.option,
+      expectedTotalVnd: input.total_fee_vnd,
     });
     if (result.ok)
       return { replayed: result.replayed, snapshot: answer(result.snapshot, grant.pii) };
     switch (result.reason_code) {
+      case 'QUOTE_CHANGED': {
+        const quote: ChangedCarrierQuote = {
+          total_fee_vnd: result.quote.total_payable_vnd,
+          service_code: result.quote.service_code,
+          fees: result.quote.components.map(({ code, amount_vnd }) => ({ code, amount_vnd })),
+          source: grant.account.carrier_code,
+          fetched_at: result.quote.received_at,
+        };
+        throw new CanonicalApiException(
+          409,
+          'QUOTE_CHANGED',
+          'Giá hãng vừa thay đổi',
+          true,
+          undefined,
+          undefined,
+          undefined,
+          { quote }
+        );
+      }
       case 'CAPTURE_KEY_CONFLICT':
         // A concurrent identical request won the key: answer from its row (D13).
         return (
@@ -152,7 +173,7 @@ export class QuoteSelectionService {
     return answer(view, grant.pii);
   }
 
-  /** D13: a stored snapshot under this key replays only for the same order, account and service. */
+  /** A stored key replays only for the same order, account, service and confirmed total. */
   private async held(
     merchantId: string,
     order: string,
@@ -168,7 +189,8 @@ export class QuoteSelectionService {
     const same =
       view.order_id === order &&
       view.carrier_account_id === input.carrier_account_id &&
-      view.service_code === input.service_code;
+      view.service_code === input.service_code &&
+      view.total_payable_vnd === input.total_fee_vnd;
     if (!same) throw conflict();
     return { replayed: true, snapshot: answer(view, pii) };
   }

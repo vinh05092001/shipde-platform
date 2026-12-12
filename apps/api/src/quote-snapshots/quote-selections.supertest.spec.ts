@@ -6,6 +6,7 @@ import type { INestApplication } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import { Prisma, type RoleEnum } from '@prisma/client';
+import { GHN_STAGING } from '@shipde/config';
 import request from 'supertest';
 import { assertDraftBooking } from './draft-booking.fixture.test';
 import {
@@ -16,7 +17,11 @@ import { CARRIER_ADDRESS_READER } from '../carrier-address-mapping/carrier-addre
 import { everyCodeMapped } from '../carrier-address-mapping/carrier-address-gate.unit-support';
 const bookings: CarrierCreateRequest[] = [];
 import { resolveAccessTokenSecret, signAccessToken } from '../auth/token.util';
+import { GhnClient } from '../ghn/ghn-client';
+import { GhtkClient } from '../ghtk/ghtk-client';
 import type { PrismaService } from '../prisma/prisma.service';
+import { GhnQuoteCapture } from './ghn-capture';
+import { GhtkQuoteCapture } from './ghtk-capture';
 import type { QuoteCaptureClient } from './quote-capture-client';
 import { REQUEST_BODY, RESPONSE_BODY, option } from './quote-snapshot.fixtures';
 
@@ -24,9 +29,12 @@ import { REQUEST_BODY, RESPONSE_BODY, option } from './quote-snapshot.fixtures';
 const PURGE = `SELECT set_config('shipde.quote_snapshot_purge', 'on', true)`;
 const tenants: string[] = [];
 const asked: string[] = [];
+const driftCaptures = new Map<string, QuoteCaptureClient>();
 const stub: QuoteCaptureClient = {
-  capture: async (account, _request, service) => {
+  capture: async (account, input, service, signal) => {
     asked.push(account.id);
+    const adapter = driftCaptures.get(account.id);
+    if (adapter) return adapter.capture(account, input, service, signal);
     return {
       kind: 'QUOTED',
       exchange: {
@@ -139,7 +147,7 @@ async function login(merchant_id: string, role: RoleEnum = 'OWNER', warehouses =
   return token;
 }
 
-async function shop() {
+async function shop(carrier_code: 'GHN' | 'GHTK' = 'GHN') {
   const id = randomUUID();
   tenants.push(id);
   await db.merchant.create({ data: { id, name: 'Quote selection test', code: id } });
@@ -159,7 +167,7 @@ async function shop() {
   const account = await db.carrierAccount.create({
     data: {
       merchant_id: id,
-      carrier_code: 'GHN',
+      carrier_code,
       label: randomUUID(),
       encrypted_credentials: randomUUID(),
       tier: 'L0_OBSERVE',
@@ -180,6 +188,7 @@ test('draft confirmation captures fresh evidence and create pins its exact accou
 const selection = (account: string) => ({
   carrier_account_id: account,
   service_code: 'GHN_STANDARD',
+  total_fee_vnd: 70400,
   origin: { province_code: '79', district_code: '760', ward_code: '26734' },
   destination: { province_code: '01', district_code: '001', ward_code: '00001' },
   parcel: { weight_gram: 1200, declared_value_vnd: 250000 },
@@ -196,6 +205,74 @@ function read(token: string, id: string) {
   return request(app.getHttpServer())
     .get(`/api/v1/quote-snapshots/${id}`)
     .set('Authorization', `Bearer ${token}`);
+}
+
+for (const source of ['GHN', 'GHTK'] as const) {
+  test(`${source} requires confirmation of any changed carrier total before recording`, async () => {
+    const s = await shop(source);
+    const credentials = async () => ({ token: randomUUID(), shopId: '123' });
+    const service_code = source === 'GHN' ? 'GHN_22' : 'GHTK_ROAD';
+    const codes =
+      source === 'GHN'
+        ? { province: '1', district: '2', ward: '03' }
+        : { province: 'Hà Nội', district: 'Ba Đình', ward: 'Kim Mã' };
+    const endpoint = { ...codes, mapping_version: 'fixture' };
+    const addresses = async () => ({ ids: { origin: endpoint, destination: endpoint } });
+    const total = 27200;
+    driftCaptures.set(
+      s.account,
+      source === 'GHN'
+        ? new GhnQuoteCapture(
+            new GhnClient(GHN_STAGING, credentials, async (url) =>
+              Response.json({
+                code: 200,
+                data: url.endsWith('/fee')
+                  ? { service_fee: total, total }
+                  : { leadtime: 1893456000 },
+              })
+            ),
+            addresses
+          )
+        : new GhtkQuoteCapture(
+            new GhtkClient(undefined, randomUUID(), credentials, async () =>
+              Response.json({
+                success: true,
+                fee: { delivery: true, fee: total - 1200, insurance_fee: 1200 },
+              })
+            ),
+            addresses
+          )
+    );
+    const fields = { ...selection(s.account), service_code };
+    const started = Date.now();
+    const changed = await choose(s.owner, s.order, {
+      ...fields,
+      total_fee_vnd: source === 'GHN' ? 24200 : total + 1,
+    }).expect(409);
+    assert.equal(changed.body.error.code, 'QUOTE_CHANGED');
+    const { fetched_at, ...quote } = changed.body.error.quote;
+    assert.ok(Date.parse(fetched_at) >= started && Date.parse(fetched_at) <= Date.now());
+    assert.deepEqual(quote, {
+      source,
+      service_code,
+      total_fee_vnd: total,
+      fees:
+        source === 'GHN'
+          ? [{ code: 'BASE_FREIGHT', amount_vnd: total }]
+          : [
+              { code: 'BASE_FREIGHT', amount_vnd: total - 1200 },
+              { code: 'INSURANCE_FEE', amount_vnd: 1200 },
+            ],
+    });
+    const where = { merchant_id: s.id };
+    assert.equal(await db.quoteSnapshot.count({ where }), 0);
+    const confirmed = await choose(s.owner, s.order, { ...fields, total_fee_vnd: total }).expect(
+      201
+    );
+    assert.equal(confirmed.body.data.total_payable_vnd, total);
+    assert.equal(await db.quoteSnapshot.count({ where }), 1);
+    assert.equal(asked.filter((account) => account === s.account).length, 2);
+  });
 }
 
 test('AC-QTE-03-13 session, transport and undecodable ids answer canonically', async () => {

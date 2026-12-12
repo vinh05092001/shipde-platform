@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  decodeChangedQuote,
   decodeSelectedQuote,
   decodeQuoteSnapshot,
 } from '../features/quote-snapshots/quote-snapshots-api';
@@ -54,7 +55,14 @@ describe('quote-snapshots-api', () => {
 
   it('confirms only the selected order, account and service with verified carrier evidence', () => {
     const read = (overrides: Record<string, unknown>) =>
-      decodeSelectedQuote(sampleSnapshot(overrides), ORDER_ID, ACCOUNT_ID, 'GHN', 'STANDARD');
+      decodeSelectedQuote(
+        sampleSnapshot(overrides),
+        ORDER_ID,
+        ACCOUNT_ID,
+        'GHN',
+        'STANDARD',
+        28000
+      );
     assert.equal(
       read({ leadtime_received_at: '2026-12-05T10:00:01Z' }).leadtime_received_at,
       '2026-12-05T10:00:01Z'
@@ -65,8 +73,38 @@ describe('quote-snapshots-api', () => {
       { service_code: 'GHN_23' },
       { integrity: 'MISMATCH' },
       { received_at: 'invalid' },
+      { total_payable_vnd: 28001 },
     ])
       assert.throws(() => read(mismatch));
+  });
+
+  it('accepts a changed total only with matching carrier evidence and valid fee lines', () => {
+    const quote = {
+      source: 'GHTK',
+      service_code: 'GHTK_ROAD',
+      fetched_at: '2026-12-05T10:00:00.000Z',
+      total_fee_vnd: 27200,
+      fees: [{ code: 'BASE_FREIGHT', amount_vnd: 27200 }],
+    };
+    const read = (overrides: Record<string, unknown>, code = 'QUOTE_CHANGED') =>
+      decodeChangedQuote(
+        { error: { code, quote: { ...quote, ...overrides } } },
+        'GHTK',
+        'GHTK_ROAD',
+        27199
+      );
+    assert.deepEqual(read({}), quote);
+    assert.equal(read({}, 'VERSION_CONFLICT'), null);
+    for (const bad of [
+      { source: 'GHN' },
+      { service_code: 'GHTK_FLY' },
+      { fetched_at: '2026-02-30T10:00:00Z' },
+      { total_fee_vnd: 27200.5 },
+      { total_fee_vnd: 27199, fees: [{ code: 'BASE_FREIGHT', amount_vnd: 27199 }] },
+      { fees: [{ code: 'BASE_FREIGHT', amount_vnd: 27000 }] },
+      { fees: [] },
+    ])
+      assert.equal(read(bad), null);
   });
   it('rejects bad SHA-256 digest, negative payable amount, invalid integrity, and extra keys', () => {
     assert.throws(() =>

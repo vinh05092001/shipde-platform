@@ -57,11 +57,15 @@ export async function assertDraftBooking(
     version: draft.version,
     carrier_account_id: s.account,
     service_code: 'GHN_23',
+    total_fee_vnd: 70400,
   };
   await post('orders/' + s.order + '/quote-snapshots', { ...fields, total_payable_vnd: 1 }).expect(
     400
   );
   const selectionPath = 'orders/' + s.order + '/quote-snapshots';
+  const changed = await post(selectionPath, { ...fields, total_fee_vnd: 70399 }).expect(409);
+  assert.equal(changed.body.error.code, 'QUOTE_CHANGED');
+  assert.equal(await db.quoteSnapshot.count({ where }), 0);
   const earlier = (await post(selectionPath, fields).expect(201)).body.data;
   const snapshot = (await post(selectionPath, fields).expect(201)).body.data;
   assert.notEqual(earlier.id, snapshot.id);

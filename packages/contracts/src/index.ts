@@ -1828,6 +1828,7 @@ export type LiveQuoteResponse = components['schemas']['LiveQuoteResponse'];
 
 // FEAT-QTE-03 A2: chosen-quote snapshot capture and read.
 export type QuoteSnapshotCaptureRequest = components['schemas']['QuoteSnapshotCaptureRequest'];
+export type ChangedCarrierQuote = components['schemas']['ChangedCarrierQuote'];
 export type QuoteSnapshotBody = components['schemas']['QuoteSnapshotBody'];
 export type QuoteSnapshot = components['schemas']['QuoteSnapshot'];
 export type QuoteSnapshotEnvelope = components['schemas']['QuoteSnapshotEnvelope'];

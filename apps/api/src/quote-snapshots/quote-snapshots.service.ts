@@ -61,6 +61,12 @@ export type QuoteSnapshotRecord =
   | { readonly ok: true; readonly replayed: boolean; readonly snapshot: QuoteSnapshotView }
   | {
       readonly ok: false;
+      readonly reason_code: 'QUOTE_CHANGED';
+      readonly field: 'option.total_fee_vnd';
+      readonly quote: QuoteSnapshotDraft['normalized'];
+    }
+  | {
+      readonly ok: false;
       readonly reason_code: SnapshotRejection | 'NOT_FOUND' | 'CAPTURE_KEY_CONFLICT';
       readonly field: string;
     };
@@ -114,10 +120,22 @@ export function toSnapshotView(row: QuoteSnapshotRow): QuoteSnapshotView {
 export class QuoteSnapshotsService {
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
 
-  async record(input: QuoteSnapshotInput, nowMs = Date.now()): Promise<QuoteSnapshotRecord> {
+  async record(
+    input: QuoteSnapshotInput & { expectedTotalVnd?: number },
+    nowMs = Date.now()
+  ): Promise<QuoteSnapshotRecord> {
     const built = buildQuoteSnapshot(input, nowMs);
     if (!built.ok) return built;
     const draft = built.draft;
+    const quote = draft.normalized;
+    if (
+      input.expectedTotalVnd !== undefined &&
+      quote.total_payable_vnd !== input.expectedTotalVnd
+    ) {
+      if (quoteState(quote, nowMs) === 'EXPIRED')
+        return { ok: false, reason_code: 'QUOTE_EXPIRED', field: 'option.expires_at' };
+      return { ok: false, reason_code: 'QUOTE_CHANGED', field: 'option.total_fee_vnd', quote };
+    }
     const held = await this.replay(draft);
     if (held) return held;
     // BR-QTE-03: an expired price cannot become the chosen evidence; the shop refreshes first.
