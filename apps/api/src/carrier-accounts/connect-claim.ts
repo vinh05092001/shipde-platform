@@ -29,16 +29,18 @@ export async function claimNext(
   db: PrismaService,
   targets: readonly { carrier: string; environment: string }[],
   token: string,
-  merchantId?: string
+  merchantId?: string,
+  accountId?: string
 ): Promise<ClaimedConnect | null> {
   const shop = merchantId ? Prisma.sql` AND r.merchant_id = ${merchantId}::uuid` : Prisma.empty;
+  const account = accountId ? Prisma.sql` AND r.account_id = ${accountId}::uuid` : Prisma.empty;
   const rows = await db.$queryRaw<ClaimedConnect[]>`
     WITH due AS (
       SELECT r.id, a.environment, a.carrier_code FROM carrier_test_requests r
       JOIN carrier_accounts a ON a.id = r.account_id AND a.merchant_id = r.merchant_id
       WHERE r.operation = 'CONNECT' AND r.status = 'PENDING'
         AND (r.lease_until IS NULL OR r.lease_until <= now())
-        AND (a.carrier_code::text,a.environment) IN (${Prisma.join(targets.map((t) => Prisma.sql`(${t.carrier},${t.environment})`))})${shop}
+        AND (a.carrier_code::text,a.environment) IN (${Prisma.join(targets.map((t) => Prisma.sql`(${t.carrier},${t.environment})`))})${shop}${account}
       ORDER BY r.created_at, r.id
       LIMIT 1
       FOR UPDATE OF r SKIP LOCKED

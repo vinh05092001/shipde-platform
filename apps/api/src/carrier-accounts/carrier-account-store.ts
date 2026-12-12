@@ -4,7 +4,8 @@ import { redactSensitiveData } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
 import { assertWithinLimit } from '../auth/shop-limits';
 import type { CarrierVault } from './carrier-vault';
-import type { SealIntent } from './carrier-account-input';
+import type { SealIntent, ConnectIntent } from './carrier-account-input';
+import { partnerRef } from '../ghn/ghn-partner';
 import type { VerificationQueue } from './verification-queue';
 import { auditCorrelationId } from '../audit/audit-correlation';
 
@@ -50,18 +51,15 @@ export function replay(
   return { command_id: prior.id, resource_id: prior.account_id, status: 'PENDING' };
 }
 
-/** Writes account, sealed version, verification request and audit on one transaction. */
-export async function createAccount(
+export async function assertAccountSlot(
   tx: Prisma.TransactionClient,
-  deps: { vault: CarrierVault; queue: VerificationQueue },
-  caller: Caller,
-  intent: SealIntent,
-  receipt: { key_hash: string; fingerprint: string }
-): Promise<Accepted> {
-  const merchant_id = caller.merchantId;
+  merchant_id: string,
+  carrier: ConnectIntent['carrier_code'],
+  alias: string
+) {
   // D21: the alias is unique per tenant and carrier, as the database key is.
   const taken = await tx.carrierAccount.findFirst({
-    where: { merchant_id, carrier_code: intent.carrier_code, label: intent.alias },
+    where: { merchant_id, carrier_code: carrier, label: alias },
     select: { id: true },
   });
   if (taken) {
@@ -75,9 +73,23 @@ export async function createAccount(
   }
   // FEAT-ADM-06 D5: every non-revoked account holds a carrier account slot.
   await assertWithinLimit(tx, merchant_id, 'max_carrier_accounts');
+}
+/** Writes account, sealed version, verification request and audit on one transaction. */
+export async function createAccount(
+  tx: Prisma.TransactionClient,
+  deps: { vault: CarrierVault; queue: VerificationQueue },
+  caller: Caller,
+  intent: SealIntent | (ConnectIntent & { partnerShopId: string }),
+  receipt: { key_hash: string; fingerprint: string }
+): Promise<Accepted> {
+  const merchant_id = caller.merchantId;
+  await assertAccountSlot(tx, merchant_id, intent.carrier_code, intent.alias);
   const account_id = randomUUID();
   const version_id = randomUUID();
-  const ciphertext = deps.vault.seal({ merchant_id, account_id, version_id }, intent.token);
+  const ciphertext =
+    'partnerShopId' in intent
+      ? partnerRef(intent.environment, intent.partnerShopId)
+      : deps.vault.seal({ merchant_id, account_id, version_id }, intent.token);
   await tx.carrierAccount.create({
     data: {
       id: account_id,
@@ -86,6 +98,7 @@ export async function createAccount(
       label: intent.alias,
       // Only the vault version id; the credential itself lives in carrier_credential_versions.
       encrypted_credentials: version_id,
+      credential_mode: 'partnerShopId' in intent ? 'PLATFORM_PARTNER' : 'SHOP_TOKEN',
       // A requested ACTION profile confers no capability: the tier stays observe-only (AC-06).
       tier: 'L0_OBSERVE',
       status: 'TESTING',

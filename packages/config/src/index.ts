@@ -9,7 +9,8 @@ import { viettelPostOrigin } from './viettel-post.js';
 export { viettelPostOrigin, VTP_PRODUCTION } from './viettel-post.js';
 import { jtOrigin } from './jt.js';
 export { jtOrigin, JT_PRODUCTION, JT_SANDBOX } from './jt.js';
-import { ghnOrigin } from './ghn.js';
+import { ghnOrigin, ghnPartnerSettings, type GhnPartnerSettings } from './ghn.js';
+export { ghnPartner, type GhnPartnerSettings } from './ghn.js';
 import { ghtkOrigin } from './ghtk.js';
 export { ghtkOrigin, GHTK_STAGING, GHTK_PRODUCTION } from './ghtk.js';
 export { ghnOrigin, GHN_STAGING, GHN_PRODUCTION } from './ghn.js';
@@ -58,7 +59,10 @@ export const DEFAULT_TRACKING_POLL = {
 };
 export type TrackingPollConfig = typeof DEFAULT_TRACKING_POLL;
 
-export interface AppConfig extends DeliverySettings, Partial<TrackingPollConfig> {
+export interface AppConfig
+  extends DeliverySettings,
+    GhnPartnerSettings,
+    Partial<TrackingPollConfig> {
   NODE_ENV: EnvironmentMode;
   PORT: number;
   /**
@@ -829,6 +833,7 @@ export function validateConfig(
     S3_BUCKET,
     S3_FORCE_PATH_STYLE,
     CARRIER_MODE,
+    ...ghnPartnerSettings(rawEnv),
     GHN_API_BASE_URL: GHN_API_BASE_URL ?? undefined,
     VTP_API_BASE_URL: VTP_API_BASE_URL ?? undefined,
     JT_API_BASE_URL: JT_API_BASE_URL ?? undefined,
