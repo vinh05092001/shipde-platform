@@ -49,6 +49,7 @@ export function useConnectWarehouse(
 }
 
 export function ConnectWarehouse({
+  support,
   state,
   locked,
   shopName,
@@ -57,6 +58,7 @@ export function ConnectWarehouse({
   onChange,
   onSignIn,
 }: {
+  support?: boolean;
   state: ReturnType<typeof useConnectWarehouse>;
   locked: boolean;
   shopName: string;
@@ -85,20 +87,25 @@ export function ConnectWarehouse({
         <dt className="text-xs font-semibold text-(--text-secondary)">Phạm vi</dt>
         <dd className="flex flex-wrap items-center gap-x-3">
           <span className="min-w-0 font-semibold wrap-anywhere">
-            {selected ? `Kho: ${selected.name}` : `Toàn cửa hàng: ${shopName}`}
+            {selected
+              ? `Kho: ${selected.name}`
+              : shopName
+                ? `Toàn cửa hàng: ${shopName}`
+                : 'Toàn cửa hàng'}
           </span>
-          {(view.kind === 'idle' || view.kind === 'loading' || view.kind === 'error') && (
-            <Button
-              ref={button}
-              type="button"
-              variant="link"
-              className="min-h-11 whitespace-normal px-0 sm:min-h-8 text-left underline-offset-4 hover:underline aria-disabled:opacity-60"
-              aria-disabled={locked || view.kind === 'loading'}
-              onClick={load}
-            >
-              {view.kind === 'error' ? 'Thử tải lại danh sách kho' : 'Chọn kho'}
-            </Button>
-          )}
+          {!support &&
+            (view.kind === 'idle' || view.kind === 'loading' || view.kind === 'error') && (
+              <Button
+                ref={button}
+                type="button"
+                variant="link"
+                className="min-h-11 whitespace-normal px-0 text-left underline-offset-4 hover:underline aria-disabled:opacity-60"
+                aria-disabled={locked || view.kind === 'loading'}
+                onClick={load}
+              >
+                {view.kind === 'error' ? 'Thử tải lại danh sách kho' : 'Chọn kho'}
+              </Button>
+            )}
         </dd>
       </dl>
       {view.kind === 'error' && (

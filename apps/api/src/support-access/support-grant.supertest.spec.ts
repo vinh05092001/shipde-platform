@@ -1,8 +1,13 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import { Controller, Get, Module, Post, Req, Res, UseFilters, UseGuards } from '@nestjs/common';
+import { CarrierVault } from '../carrier-accounts/carrier-vault';
+import { CARRIER_PROBE, type CarrierProbes } from '../carrier-accounts/carrier-probe';
+import { ConnectQueueConsumer } from '../carrier-accounts/connect-consumer';
+import { exerciseCarrierGrant } from './carrier-grant-http.fixture';
+import { carrierGrantRaces } from './carrier-grant-races.fixture';
 import { Test } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { RoleEnum } from '@prisma/client';
@@ -47,10 +52,16 @@ const users: string[] = [];
 let app: NestExpressApplication;
 let db: PrismaService;
 let owner: string;
+let ownerId: string;
 let ops: string;
 let otherOwner: string;
 let operator: string;
 let operatorId: string;
+const vault = new CarrierVault(randomBytes(32));
+const carrier: CarrierProbes = {
+  canProbe: () => true,
+  probe: async () => ({ kind: 'ACCOUNT_VERIFIED' }),
+};
 
 async function session(merchant: string | null, role: RoleEnum) {
   const user = await db.user.create({
@@ -134,7 +145,12 @@ before(async () => {
   const { AppModule } = await import('../app.module.js');
   const { PrismaService } = await import('../prisma/prisma.service.js');
   const { RbacService } = await import('../rbac/rbac.service.js');
-  const fixture = await Test.createTestingModule({ imports: [AppModule, ProbeModule] }).compile();
+  const fixture = await Test.createTestingModule({ imports: [AppModule, ProbeModule] })
+    .overrideProvider(CarrierVault)
+    .useValue(vault)
+    .overrideProvider(CARRIER_PROBE)
+    .useValue(carrier)
+    .compile();
   app = fixture.createNestApplication<NestExpressApplication>();
   const { applyBodyParsers } = await import('../body-parsers.js');
   applyBodyParsers(app, 5 * 1024 * 1024);
@@ -144,7 +160,9 @@ before(async () => {
   await db.merchant.createMany({
     data: [shop, other].map((id) => ({ id, code: id, name: 'Support grant shop' })),
   });
-  owner = (await session(shop, 'OWNER')).token;
+  const shopOwner = await session(shop, 'OWNER');
+  owner = shopOwner.token;
+  ownerId = shopOwner.id;
   ops = (await session(shop, 'OPS_CSKH')).token;
   otherOwner = (await session(other, 'OWNER')).token;
   const op = await session(null, 'PLATFORM_ADMIN');
@@ -258,3 +276,42 @@ test('AC-SEC-02-13 the owner lists the requests; other roles and shops cannot', 
   assert.equal(hint.body.error.code, 'VALIDATION_ERROR');
   assert.equal((await ownList(owner, { page: '0' })).status, 400);
 });
+
+test('G2 scope, rotation, replay and owner attribution', async () => {
+  await exerciseCarrierGrant(request(server()), db, app.get(ConnectQueueConsumer), {
+    shop,
+    other,
+    owner,
+    otherOwner,
+    operator,
+    operatorId,
+  });
+});
+
+const races = () =>
+  carrierGrantRaces(request(server()), db, vault, carrier, {
+    shop,
+    owner,
+    ownerId,
+    operator,
+    operatorId,
+  });
+
+test('G2 connect rolls back all effects when its grant expires during writes', () =>
+  races().connectExpires());
+for (const first of ['connect', 'withdrawal'] as const) {
+  test(`G2 concurrent connect and owner withdrawal serialize with ${first} first`, () =>
+    races().connectAndWithdraw(first));
+}
+for (const boundary of ['account lock', 'mutation'] as const) {
+  for (const authority of ['grant', 'MFA'] as const) {
+    test(`G2 rotation rolls back when ${authority} expires during ${boundary}`, (t) =>
+      races().rotationExpires(t, authority, boundary));
+  }
+}
+test('G2 diagnostic skips dispatch when consent is withdrawn after decryption', (t) =>
+  races().probeWithdrawnBeforeDispatch(t));
+test('G2 owner can withdraw consent during a carrier call and its result is suppressed', (t) =>
+  races().probeWithdrawnWhileDispatched(t, false));
+test('G2 withdrawal during the first GHN page prevents the follow-up request', (t) =>
+  races().probeWithdrawnWhileDispatched(t, true));

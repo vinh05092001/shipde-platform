@@ -3,9 +3,13 @@ import { Prisma } from '@prisma/client';
 import { APP_CONFIG } from '../config.token';
 import { type AppConfig, redactSensitiveData } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
-import { accountStatuses } from '../carrier-health/call-stats';
+import { listCarrierAccounts } from './list-carrier-accounts';
 import { PrismaService } from '../prisma/prisma.service';
-import { isMfaAssuranceFresh, RbacService } from '../rbac/rbac.service';
+import {
+  isDeadlockOrSerializationError,
+  isMfaAssuranceFresh,
+  RbacService,
+} from '../rbac/rbac.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { isDatabaseConnectivityError } from '../rbac/db-connectivity';
 import {
@@ -13,7 +17,7 @@ import {
   connectRequest,
   credentialToken,
   type ConnectRequest,
-  type SealIntent,
+  legacyFingerprint,
 } from './carrier-account-input';
 import {
   ACCOUNT_OPTION_PERMISSIONS,
@@ -27,6 +31,7 @@ import { logFailure as log } from './carrier-accounts-exception.filter';
 import { profileScope } from './carrier-profile-authority';
 import { CarrierVault } from './carrier-vault';
 import { VerificationQueue } from './verification-queue';
+import { assertCarrierSupport, type CarrierSupport } from './carrier-support-access';
 import { auditCorrelationId } from '../audit/audit-correlation';
 
 const RETRY = 'Thử lại sau với cùng Idempotency-Key';
@@ -37,9 +42,11 @@ const UNAVAILABLE = 'Chưa thể kết nối tài khoản vận chuyển lúc n�
 const NOT_SAVED = 'Không thể xử lý yêu cầu kết nối; chưa có gì được lưu';
 type Page = { page: number; page_size: number };
 /** A unique-key race or a serialization failure: the retry's fresh snapshot sees the winner. */
-const RACE = new Set(['P2002', 'P2034']);
 const isRace = (err: unknown) =>
-  err instanceof Prisma.PrismaClientKnownRequestError && RACE.has(err.code);
+  err instanceof Prisma.PrismaClientKnownRequestError &&
+  (err.code === 'P2002' ||
+    err.code === 'P2034' ||
+    (err.code === 'P2010' && isDeadlockOrSerializationError(err)));
 
 /** Connect and list carrier accounts within the caller's live grants (FEAT-CAR-02). */
 @Injectable()
@@ -54,10 +61,33 @@ export class CarrierAccountsService {
   ) {}
 
   async list(actor: ActorContext, page: Page, correlationId: string) {
+    return this.readList(correlationId, async (tx) => {
+      const grants = await this.ownerScope(tx, actor);
+      return listCarrierAccounts(tx, actor.merchantId as string, grants, page);
+    });
+  }
+
+  async listSupport(
+    actor: ActorContext,
+    page: Page,
+    correlationId: string,
+    support: CarrierSupport
+  ) {
+    return this.readList(correlationId, async (tx) => {
+      const { grants, ...meta } = await assertCarrierSupport(tx, actor, support, false);
+      const data = await listCarrierAccounts(tx, actor.merchantId as string, grants, page);
+      return { data, meta };
+    });
+  }
+
+  private async readList<T>(
+    correlationId: string,
+    read: (tx: Prisma.TransactionClient) => Promise<T>
+  ) {
     try {
       // One snapshot for permissions, grants and rows, so a concurrent role and grant change
       // cannot be combined half-old, half-new.
-      return await this.db.$transaction((tx) => this.listInScope(tx, actor, page), {
+      return await this.db.$transaction(read, {
         isolationLevel: 'RepeatableRead',
       });
     } catch (err) {
@@ -67,58 +97,9 @@ export class CarrierAccountsService {
     }
   }
 
-  private async listInScope(tx: Prisma.TransactionClient, actor: ActorContext, page: Page) {
-    // Ordinary reads, no locks: a session that lapsed after the guard is caught on this snapshot.
+  private async ownerScope(tx: Prisma.TransactionClient, actor: ActorContext) {
     await assertLiveSession(tx, actor);
-    const permissions = new Set(await this.rbac.getActorPermissions(actor, tx));
-    const grants = await loadGrants(tx, actor, permissions);
-    const rows = await tx.carrierAccount.findMany({
-      // Legacy rows have no environment and stay outside this projection until migrated (A2).
-      where: {
-        AND: [{ merchant_id: actor.merchantId, environment: { not: null } }, accountScope(grants)],
-      },
-      select: {
-        id: true,
-        carrier_code: true,
-        label: true,
-        environment: true,
-        permission_profile: true,
-        merchant_id: true,
-        warehouse_id: true,
-        status: true,
-        credential_versions: {
-          where: { merchant_id: actor.merchantId, status: 'CURRENT' },
-          select: { expires_at: true },
-          // Detect ambiguous historical state without reading the full version history.
-          take: 2,
-        },
-        created_at: true,
-      },
-      orderBy: [{ created_at: 'asc' }, { id: 'asc' }],
-      skip: (page.page - 1) * page.page_size,
-      take: page.page_size,
-    });
-    // FEAT-CAR-07 AC-06: the health view's status, evaluated in this same snapshot.
-    const health = await accountStatuses(
-      tx,
-      actor.merchantId as string,
-      rows.map((r) => r.id)
-    );
-    return rows.map((r) => ({
-      id: r.id,
-      carrier_code: r.carrier_code,
-      alias: r.label,
-      environment: r.environment,
-      permission_profile: r.permission_profile,
-      scope: { shop_id: r.merchant_id, warehouse_id: r.warehouse_id },
-      status: r.status,
-      health: health.get(r.id) ?? 'UNKNOWN',
-      credential_expires_at:
-        r.status !== 'REVOKED' && r.credential_versions.length === 1
-          ? (r.credential_versions[0]?.expires_at?.toISOString() ?? null)
-          : null,
-      created_at: r.created_at.toISOString(),
-    }));
+    return loadGrants(tx, actor, new Set(await this.rbac.getActorPermissions(actor, tx)));
   }
 
   /**
@@ -175,7 +156,13 @@ export class CarrierAccountsService {
     }
   }
 
-  async connect(actor: ActorContext, body: unknown, key: unknown, correlationId: string) {
+  async connect(
+    actor: ActorContext,
+    body: unknown,
+    key: unknown,
+    correlationId: string,
+    support?: CarrierSupport
+  ) {
     const merchantId = actor.merchantId;
     const userId = actor.userId;
     if (!merchantId || !userId || !actor.sessionId) {
@@ -187,15 +174,15 @@ export class CarrierAccountsService {
     const progress = { commandStarted: false };
     try {
       try {
-        return await this.connectOnce(actor, caller, request, progress);
+        return await this.connectOnce(actor, caller, request, progress, support);
       } catch (err) {
         // Retried once: a second race or serialization failure is not a lost race but a fault.
         if (!isRace(err)) throw err;
-        return await this.connectOnce(actor, caller, request, progress);
+        return await this.connectOnce(actor, caller, request, progress, support);
       }
     } catch (err) {
       if (err instanceof CanonicalApiException) {
-        if (err.getStatus() === 403) await this.auditDenied(caller, err.code);
+        if (err.getStatus() === 403 && !support) await this.auditDenied(caller, err.code);
         throw err;
       }
       // Never log the error itself: driver messages can echo query arguments.
@@ -216,29 +203,19 @@ export class CarrierAccountsService {
     actor: ActorContext,
     caller: Caller,
     request: ConnectRequest,
-    progress: { commandStarted: boolean }
+    progress: { commandStarted: boolean },
+    support?: CarrierSupport
   ) {
     const { merchantId } = caller;
     return this.db.$transaction(
       async (tx) => {
         await tx.$queryRaw`SELECT id FROM merchants WHERE id = ${merchantId}::uuid FOR NO KEY UPDATE`;
-        const { actorSnapshot, permSet } = await this.rbac.lockAndAuthorizeActor(tx, actor, []);
-        // lockAndAuthorizeActor checks only the absolute expiry; apply the inactivity rule too.
-        await assertLiveSession(tx, actorSnapshot);
-        const grants = await loadGrants(tx, actorSnapshot, permSet);
+        const grants = support
+          ? (await assertCarrierSupport(tx, actor, support, true)).grants
+          : await this.connectScope(tx, actor, request);
         if ('partner' in request) partnerRequired();
         const { intent } = request;
-        if (intent.permission_profile === 'ACTION') {
-          // Operator decision 2026-12-05 (D23): reuse FEAT-CAR-03 authorizer and fresh MFA check.
-          await profileScope(tx, actorSnapshot, permSet);
-          if (!isMfaAssuranceFresh(actorSnapshot.authAssurance, actorSnapshot.mfaVerifiedAt)) {
-            throw new CanonicalApiException(
-              403,
-              'MFA_FRESH_AUTH_REQUIRED',
-              'Vui lòng xác thực lại hai yếu tố'
-            );
-          }
-        }
+        if (support && intent.permission_profile !== 'OBSERVE') supportProfileRefused();
         await authorizeTarget(tx, grants, merchantId, intent.shop_id, intent.warehouse_id);
         // Authorized first: a denied caller is answered 403 (and audited) whatever its token.
         const sealed = { ...intent, token: credentialToken(request.credential) };
@@ -248,7 +225,9 @@ export class CarrierAccountsService {
         if (prior) {
           const legacy = legacyFingerprint(request, sealed);
           const legacyPrint = legacy && this.fingerprint(merchantId, legacy);
-          return replay(prior, this.fingerprint(merchantId, sealed), legacyPrint);
+          const accepted = replay(prior, this.fingerprint(merchantId, sealed), legacyPrint);
+          if (support) await assertCarrierSupport(tx, actor, support, true);
+          return accepted;
         }
         if (request.replay_only) aliasTooLong();
         if (!this.queue.canService(intent.carrier_code, intent.environment)) {
@@ -263,10 +242,36 @@ export class CarrierAccountsService {
         const deps = { vault: this.vault, queue: this.queue };
         const fingerprint = this.fingerprint(merchantId, sealed);
         progress.commandStarted = true;
-        return createAccount(tx, deps, caller, sealed, { key_hash, fingerprint });
+        const accepted = await createAccount(tx, deps, { ...caller, support }, sealed, {
+          key_hash,
+          fingerprint,
+        });
+        if (support) await assertCarrierSupport(tx, actor, support, true);
+        return accepted;
       },
       { isolationLevel: 'RepeatableRead' }
     );
+  }
+
+  private async connectScope(
+    tx: Prisma.TransactionClient,
+    actor: ActorContext,
+    request: ConnectRequest
+  ) {
+    const { actorSnapshot, permSet } = await this.rbac.lockAndAuthorizeActor(tx, actor, []);
+    await assertLiveSession(tx, actorSnapshot);
+    const grants = await loadGrants(tx, actorSnapshot, permSet);
+    if (!('partner' in request) && request.intent.permission_profile === 'ACTION') {
+      await profileScope(tx, actorSnapshot, permSet);
+      if (!isMfaAssuranceFresh(actorSnapshot.authAssurance, actorSnapshot.mfaVerifiedAt)) {
+        throw new CanonicalApiException(
+          403,
+          'MFA_FRESH_AUTH_REQUIRED',
+          'Vui lòng xác thực lại hai yếu tố'
+        );
+      }
+    }
+    return grants;
   }
 
   private fingerprint(merchantId: string, intent: object) {
@@ -296,24 +301,12 @@ export class CarrierAccountsService {
   }
 }
 
-/**
- * D19: A1 (main before this slice) accepted only GHN OBSERVE and fingerprinted this body, without
- * carrier_code and permission_profile and with the alias only trimmed. An identical retry of such
- * a command must replay it; any other shape has no legacy form.
- */
-function legacyFingerprint(
-  request: { legacy_alias: string },
-  sealed: SealIntent
-): object | undefined {
-  if (sealed.carrier_code !== 'GHN' || sealed.permission_profile !== 'OBSERVE') return undefined;
-  return {
-    alias: request.legacy_alias,
-    environment: sealed.environment,
-    external_account_ref: sealed.external_account_ref,
-    shop_id: sealed.shop_id,
-    warehouse_id: sealed.warehouse_id,
-    token: sealed.token,
-  };
+function supportProfileRefused(): never {
+  throw new CanonicalApiException(
+    403,
+    'FORBIDDEN',
+    'Chỉ kết nối quyền theo dõi khi hỗ trợ cửa hàng'
+  );
 }
 
 /** Manual fallback for carrier connections without a live adapter. */

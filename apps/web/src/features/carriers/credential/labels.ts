@@ -22,8 +22,10 @@ export interface CredentialAccount {
 const statusOf = (a: CredentialAccount) => (typeof a.status === 'string' ? a.status : '');
 
 /** Rotation stores a GHN token (the only carrier A1 seals) on a connected, unrevoked account. */
-export function canRotate(account: CredentialAccount) {
-  return account.carrier_code === 'GHN' && ROTATABLE_STATUSES.includes(statusOf(account));
+export function canRotate(account: CredentialAccount, support = false) {
+  return (
+    (support || account.carrier_code === 'GHN') && ROTATABLE_STATUSES.includes(statusOf(account))
+  );
 }
 
 /** D6: revocation applies to every account that still holds a credential. */

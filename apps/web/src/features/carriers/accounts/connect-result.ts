@@ -1,7 +1,7 @@
 import { sessionFetch } from '@/lib/session-transport';
 import { decodeAccepted, type TestOutcome } from '../connection-test/api';
 import { ERROR_LABEL } from '../connection-test/labels';
-import { API_BASE, headers, isObject } from './api';
+import { API_BASE, headers, isObject, supportAccountsUrl } from './api';
 import type { ConnectCarrier, Environment } from './form';
 
 export type ConnectReceipt = {
@@ -15,17 +15,22 @@ export type ConnectReceipt = {
 export async function readConnectResult(
   token: string | null,
   receipt: ConnectReceipt,
-  signal: AbortSignal
-): Promise<TestOutcome | 'expired' | 'forbidden' | 'unreadable'> {
+  signal: AbortSignal,
+  supportShopId?: string
+): Promise<TestOutcome | 'expired' | 'forbidden' | 'not-found' | 'unreadable'> {
   try {
-    const path = `${API_BASE}/api/v1/carrier-accounts/${receipt.resource_id}/connect-result/${receipt.command_id}`;
+    const base = supportShopId
+      ? supportAccountsUrl(supportShopId)
+      : `${API_BASE}/api/v1/carrier-accounts`;
+    const path = `${base}/${receipt.resource_id}/connect-result/${receipt.command_id}`;
     const res = await sessionFetch(path, {
       headers: headers(token),
       cache: 'no-store',
       signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
     });
     if (res.status === 401) return 'expired';
-    if (res.status === 403 || res.status === 404) return 'forbidden';
+    if (res.status === 403) return 'forbidden';
+    if (res.status === 404) return 'not-found';
     if (res.status !== 200) return 'unreadable';
     const body: unknown = await res.json();
     if (!isObject(body) || !isObject(body.data) || body.data.command_id !== receipt.command_id)

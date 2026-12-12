@@ -5,6 +5,7 @@ import { CanonicalApiException } from '../auth/auth.service';
 import { assertWithinLimit } from '../auth/shop-limits';
 import type { CarrierVault } from './carrier-vault';
 import type { SealIntent, ConnectIntent } from './carrier-account-input';
+import { supportStaffLabel } from './carrier-connect-attribution';
 import { partnerRef } from '../ghn/ghn-partner';
 import type { VerificationQueue } from './verification-queue';
 import { auditCorrelationId } from '../audit/audit-correlation';
@@ -13,6 +14,7 @@ export interface Caller {
   merchantId: string;
   userId: string;
   correlationId: string;
+  support?: { grantId: string };
 }
 export interface Accepted {
   command_id: string;
@@ -122,6 +124,11 @@ export async function createAccount(
       entity_id: account_id,
       new_value: redactSensitiveData({
         correlation_id: auditCorrelationId(caller.correlationId),
+        ...(caller.support && {
+          on_behalf_shop_id: merchant_id,
+          support_grant_id: caller.support.grantId,
+          support_staff_name: supportStaffLabel(caller.userId),
+        }),
         command_id: job.id,
         carrier_code: intent.carrier_code,
         environment: intent.environment,

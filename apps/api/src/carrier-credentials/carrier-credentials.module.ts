@@ -10,6 +10,7 @@ import { CredentialLifecycleService } from './credential-lifecycle.service';
 @Module({
   imports: [PrismaModule, RbacModule, SessionModule],
   controllers: [CredentialLifecycleController],
+  exports: [CredentialLifecycleService],
   providers: [
     CredentialLifecycleService,
     CredentialExpiryMaintenance,

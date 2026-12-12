@@ -4289,6 +4289,110 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
+  /admin/shops/{merchant_id}/carrier-accounts:
+    parameters:
+      - { name: merchant_id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [Carriers]
+      operationId: listSupportCarrierAccounts
+      description: Lists one shop under its live CARRIER_CONNECTION grant.
+      parameters:
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/PageSize' }
+      responses:
+        '200':
+          description: Shop accounts and grant scope
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SupportCarrierAccountListResponse' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+    post:
+      tags: [Carriers]
+      operationId: connectSupportCarrierAccount
+      description: Accepts an OBSERVE connection with READ_WRITE consent.
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CarrierAccountInput' }
+      responses:
+        '202': { $ref: '#/components/responses/CommandAccepted' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /admin/shops/{merchant_id}/carrier-accounts/{id}/test:
+    parameters:
+      - { name: merchant_id, in: path, required: true, schema: { type: string, format: uuid } }
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      tags: [Carriers]
+      operationId: diagnoseSupportCarrierAccount
+      description: Runs a read-only carrier diagnostic without changing connection or credential state.
+      responses:
+        '200':
+          description: Diagnostic result
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SupportCarrierDiagnosticResponse' }
+        '409': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /admin/shops/{merchant_id}/carrier-accounts/{id}/credential/rotate:
+    parameters:
+      - { name: merchant_id, in: path, required: true, schema: { type: string, format: uuid } }
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      tags: [Carriers]
+      operationId: rotateSupportCarrierCredential
+      description: Rotates through the credential vault with READ_WRITE consent and fresh operator MFA.
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CarrierCredentialRotateInput' }
+      responses:
+        '200':
+          description: Committed rotation
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CarrierCredentialLifecycleResponse' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /admin/shops/{merchant_id}/carrier-accounts/{id}/connect-result/{commandId}:
+    parameters:
+      - { name: merchant_id, in: path, required: true, schema: { type: string, format: uuid } }
+      - { $ref: '#/components/parameters/Id' }
+      - { name: commandId, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [Carriers]
+      operationId: getSupportCarrierConnectResult
+      description: Reads the exact queued CONNECT command under live consent.
+      responses:
+        '200':
+          description: Queued or completed CONNECT command
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CarrierConnectionTestResponse' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
   /carrier-accounts:
     get:
       tags: [Carriers]
@@ -19148,6 +19252,36 @@ components:
         created_at:
           type: string
           format: date-time
+        connected_by_support:
+          description: Owner-visible attribution for a staff-assisted connection.
+          type: object
+          required: [staff_name, connected_at]
+          properties:
+            staff_name: { type: [string, 'null'] }
+            connected_at: { type: string, format: date-time }
+    SupportCarrierAccountListResponse:
+      allOf:
+        - { $ref: '#/components/schemas/CarrierAccountListResponse' }
+        - type: object
+          properties:
+            meta:
+              type: object
+              required: [can_write, shop_name, grant_expires_at]
+              properties:
+                can_write: { type: boolean }
+                shop_name: { type: string }
+                grant_expires_at: { type: string, format: date-time }
+    SupportCarrierDiagnosticResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        meta: { $ref: '#/components/schemas/Meta' }
+        data:
+          type: object
+          required: [status, error_code]
+          properties:
+            status: { type: string, enum: [SUCCEEDED, FAILED] }
+            error_code: { type: [string, 'null'] }
     CarrierAccountListResponse:
       type: object
       required: [data, meta]

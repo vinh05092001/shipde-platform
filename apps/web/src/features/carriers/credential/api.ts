@@ -83,7 +83,8 @@ export async function sendCredentialCommand(
   token: string | null,
   accountId: string,
   command: { operation: 'rotate'; key: string; credential: string } | { operation: 'revoke' },
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  supportShopId?: string
 ): Promise<CredentialOutcome> {
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (token) headers.Authorization = `Bearer ${token}`;
@@ -94,10 +95,11 @@ export async function sendCredentialCommand(
     body = JSON.stringify({ credential: { token: command.credential } });
   }
   const timeout = AbortSignal.timeout(CLIENT_TIMEOUT_MS);
+  const prefix = supportShopId ? `admin/shops/${encodeURIComponent(supportShopId)}/` : '';
   const path = `${encodeURIComponent(accountId)}/credential/${command.operation}`;
   let res: Response;
   try {
-    res = await fetch(`${API_BASE}/api/v1/carrier-accounts/${path}`, {
+    res = await fetch(`${API_BASE}/api/v1/${prefix}carrier-accounts/${path}`, {
       method: 'POST',
       headers,
       body,

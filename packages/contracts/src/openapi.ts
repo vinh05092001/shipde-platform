@@ -2243,6 +2243,87 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/admin/shops/{merchant_id}/carrier-accounts': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        merchant_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description Lists one shop under its live CARRIER_CONNECTION grant. */
+    get: operations['listSupportCarrierAccounts'];
+    put?: never;
+    /** @description Accepts an OBSERVE connection with READ_WRITE consent. */
+    post: operations['connectSupportCarrierAccount'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/admin/shops/{merchant_id}/carrier-accounts/{id}/test': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        merchant_id: string;
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    /** @description Runs a read-only carrier diagnostic without changing connection or credential state. */
+    get: operations['diagnoseSupportCarrierAccount'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/admin/shops/{merchant_id}/carrier-accounts/{id}/credential/rotate': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        merchant_id: string;
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Rotates through the credential vault with READ_WRITE consent and fresh operator MFA. */
+    post: operations['rotateSupportCarrierCredential'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/admin/shops/{merchant_id}/carrier-accounts/{id}/connect-result/{commandId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        merchant_id: string;
+        id: components['parameters']['Id'];
+        commandId: string;
+      };
+      cookie?: never;
+    };
+    /** @description Reads the exact queued CONNECT command under live consent. */
+    get: operations['getSupportCarrierConnectResult'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/carrier-accounts': {
     parameters: {
       query?: never;
@@ -8508,6 +8589,28 @@ export interface components {
       credential_expires_at: string | null;
       /** Format: date-time */
       created_at: string;
+      /** @description Owner-visible attribution for a staff-assisted connection. */
+      connected_by_support?: {
+        staff_name: string | null;
+        /** Format: date-time */
+        connected_at: string;
+      };
+    };
+    SupportCarrierAccountListResponse: components['schemas']['CarrierAccountListResponse'] & {
+      meta?: {
+        can_write: boolean;
+        shop_name: string;
+        /** Format: date-time */
+        grant_expires_at: string;
+      };
+    };
+    SupportCarrierDiagnosticResponse: {
+      meta: components['schemas']['Meta'];
+      data: {
+        /** @enum {string} */
+        status: 'SUCCEEDED' | 'FAILED';
+        error_code: string | null;
+      };
     };
     CarrierAccountListResponse: {
       data: components['schemas']['CarrierAccountSummary'][];
@@ -20449,6 +20552,152 @@ export interface operations {
           'application/json': components['schemas']['ErrorResponse'];
         };
       };
+    };
+  };
+  listSupportCarrierAccounts: {
+    parameters: {
+      query?: {
+        page?: components['parameters']['Page'];
+        page_size?: components['parameters']['PageSize'];
+      };
+      header?: never;
+      path: {
+        merchant_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Shop accounts and grant scope */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SupportCarrierAccountListResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  connectSupportCarrierAccount: {
+    parameters: {
+      query?: never;
+      header: {
+        'Idempotency-Key': components['parameters']['IdempotencyKey'];
+      };
+      path: {
+        merchant_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CarrierAccountInput'];
+      };
+    };
+    responses: {
+      202: components['responses']['CommandAccepted'];
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  diagnoseSupportCarrierAccount: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        merchant_id: string;
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Diagnostic result */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SupportCarrierDiagnosticResponse'];
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      409: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  rotateSupportCarrierCredential: {
+    parameters: {
+      query?: never;
+      header: {
+        'Idempotency-Key': components['parameters']['IdempotencyKey'];
+      };
+      path: {
+        merchant_id: string;
+        id: components['parameters']['Id'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CarrierCredentialRotateInput'];
+      };
+    };
+    responses: {
+      /** @description Committed rotation */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierCredentialLifecycleResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      409: components['responses']['Error'];
+      413: components['responses']['Error'];
+      503: components['responses']['Error'];
+    };
+  };
+  getSupportCarrierConnectResult: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        merchant_id: string;
+        id: components['parameters']['Id'];
+        commandId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Queued or completed CONNECT command */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CarrierConnectionTestResponse'];
+        };
+      };
+      400: components['responses']['Error'];
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      404: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   listCarrierAccounts: {
