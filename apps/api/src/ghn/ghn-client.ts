@@ -1,4 +1,5 @@
 import { GHN_PRODUCTION, ghnOrigin } from '@shipde/config';
+import { authRefusalDetails, refusalDetails } from '../quotes/quote-refusal';
 import { GhnProbe } from '../carrier-accounts/carrier-probe';
 import { boundedText } from '../tracking-poll/ghn-tracking-answer';
 import type { AccountTarget, OpenCredentials, GhnCredentials } from './ghn-credentials';
@@ -30,11 +31,9 @@ const auth = { kind: 'REJECTED', failure_code: 'CARRIER_AUTH_REQUIRED' } as cons
  */
 const DEFINITIVE: ReadonlySet<string> = new Set(['VALIDATION_ERROR']);
 type Answer =
-  | typeof unknown
+  | ((typeof unknown | typeof rejected | typeof auth) & { refusal_message?: string })
   | typeof unsupported
   | typeof unavailable
-  | typeof rejected
-  | typeof auth
   | { kind: 'ABSENT' }
   | { kind: 'OK'; data: unknown };
 type Fetch = (url: string, init: RequestInit) => Promise<Response>;
@@ -99,7 +98,7 @@ export class GhnClient extends GhnProbe {
         if (service.kind !== 'OK') return service;
         body = { ...body, service_type_id: undefined, service_id: service.data };
       }
-      return await this.request(account, path, body, signal);
+      return await this.request(account, path, body, signal, capabilityFor(path) === 'QUOTE');
     } catch {
       return unknown;
     } finally {
@@ -179,9 +178,18 @@ export class GhnClient extends GhnProbe {
     account: GhnCredentials,
     path: string,
     body: Record<string, unknown> | undefined,
-    signal: AbortSignal
+    signal: AbortSignal,
+    quoteRead = false
   ): Promise<Answer> {
     const res = await this.transport(account, path, body, signal);
+    const privateValues = [
+      account.token,
+      account.shopId,
+      body?.from_address_v2,
+      body?.to_address_v2,
+    ];
+    if (quoteRead && (res.status === 401 || res.status === 403))
+      return { ...auth, ...(await authRefusalDetails(res, 'message', privateValues)) };
     if (![200, 400, 404, 422].includes(res.status)) {
       await res.body?.cancel();
       return res.status === 401 || res.status === 403 ? auth : unknown;
@@ -195,19 +203,21 @@ export class GhnClient extends GhnProbe {
         return unknown;
       return { kind: 'OK', data: envelope.data };
     }
-    if (envelope.code === 401 || envelope.code === 403) return auth;
+    const details = quoteRead ? refusalDetails(envelope.message, privateValues) : {};
+    if (envelope.code === 401 || envelope.code === 403) return { ...auth, ...details };
     if (typeof envelope.code === 'number' && [400, 404, 422].includes(envelope.code)) {
       if (
         envelope.code_message === 'CLIENT_NOT_OWNER_OF_SHOP' ||
         (path === GHN_QUOTE_PATH.services && envelope.code_message === 'CLIENT_NOT_BELONG_OF_SHOP')
       ) {
-        return auth;
+        return { ...auth, ...details };
       }
       if (envelope.code_message === 'ORDER_NOT_FOUND') return { kind: 'ABSENT' };
       // D7: only a listed business rejection is final. GHN can report a timeout in `message` under
       // a 400 envelope, so any other code may still have applied and goes to reconciliation.
       if (typeof envelope.code_message === 'string' && DEFINITIVE.has(envelope.code_message))
-        return rejected;
+        return { ...rejected, ...details };
+      return { ...unknown, ...details };
     }
     return unknown;
   }

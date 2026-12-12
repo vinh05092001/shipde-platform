@@ -16,6 +16,8 @@ import {
   type QuoteAccount,
 } from './carrier-quote-client';
 import { dispatchCarrierQuotes } from './dispatch-carrier-quotes';
+import { compareRouteQuotes } from './quote-handoff';
+import { fanOutQuotes, type QuoteReceipt } from './quote-fanout';
 import { GhtkQuoteClient } from './ghtk-quote-client';
 import { type QuoteAddressIds, quoteAddresses } from './quote-address';
 import { liveQuoteInput } from './quote-input';
@@ -118,10 +120,28 @@ test('fee uses the resolved names, skips two-tier districts and uses the account
     .compile();
   try {
     const dispatch = module.get<CarrierQuoteClient>(CARRIER_QUOTE_CLIENT);
-    assert.deepEqual(await dispatch.quote(account, input, signal, address.ids), {
-      kind: 'QUOTED',
-      options: [{ service_code: 'GHTK_STANDARD', total_fee_vnd: 21000, expires_at: null }],
-    });
+    const receipts = new Map<string, QuoteReceipt>();
+    const results = await fanOutQuotes(
+      dispatch,
+      [account],
+      input,
+      { budgetMs: 1000, accountTimeoutMs: 500 },
+      Date.now(),
+      resolved,
+      receipts
+    );
+    const compared = compareRouteQuotes(results, Date.now(), receipts).options[0];
+    assert.deepEqual(compared.fees, [
+      { code: 'BASE_FREIGHT', amount_vnd: 20000 },
+      { code: 'INSURANCE_FEE', amount_vnd: 1000 },
+    ]);
+    assert.equal(compared.service_code, 'GHTK_STANDARD');
+    assert.equal(compared.total_fee_vnd, 21000);
+    assert.equal(compared.expires_at, null);
+    assert.equal(compared.handoff.pickup.status, 'UNVERIFIED');
+    assert.equal(compared.handoff.delivery.status, 'CONFIRMED');
+    assert.equal(compared.vat_included, null);
+    assert.equal(results[0].options[0].normalized, undefined);
   } finally {
     await module.close();
   }
@@ -167,10 +187,25 @@ test('explicit auth, failed envelopes and malformed or ambiguous prices are sepa
     kind: 'ACCOUNT_ACTION_REQUIRED',
     reason_code: 'CARRIER_AUTH_REQUIRED',
   });
-  await assert.rejects(
-    quote(() => Response.json({ success: false, message: 'provider detail' })),
-    { message: 'PROVIDER_ERROR' }
+  const message = 'Khối lượng vượt giới hạn';
+  assert.deepEqual(await quote(() => Response.json({ success: false, message })), {
+    kind: 'UNKNOWN_ERROR',
+    reason_code: 'PROVIDER_ERROR',
+    refusal_message: message,
+  });
+  assert.deepEqual(
+    await quote(() => Response.json({ success: true, fee: { delivery: false, reason: message } })),
+    {
+      kind: 'UNSUPPORTED',
+      reason_code: 'ROUTE_NOT_SERVED',
+      refusal_message: message,
+    }
   );
+  assert.deepEqual(await quote(() => Response.json({ message }, { status: 403 })), {
+    kind: 'ACCOUNT_ACTION_REQUIRED',
+    reason_code: 'CARRIER_AUTH_REQUIRED',
+    refusal_message: message,
+  });
   for (const bad of [
     { fee: '20000', insurance_fee: 0 },
     { fee: 20000 },

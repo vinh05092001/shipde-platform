@@ -19182,6 +19182,14 @@ components:
       properties:
         min_days: { type: integer, minimum: 0, maximum: 60 }
         max_days: { type: integer, minimum: 0, maximum: 60 }
+    QuoteHandoffVerdict:
+      type: object
+      additionalProperties: false
+      required: [status, reason, source]
+      properties:
+        status: { type: string, enum: [CONFIRMED, NOT_SUPPORTED, UNVERIFIED] }
+        reason: { type: [string, 'null'] }
+        source: { type: string }
     LiveQuoteResult:
       type: object
       additionalProperties: false
@@ -19202,6 +19210,10 @@ components:
             UNKNOWN_ERROR; for UNSUPPORTED, ORIGIN_ or DESTINATION_ followed by PROVINCE_NOT_MAPPED,
             DISTRICT_NOT_MAPPED or WARD_NOT_MAPPED when that level has no carrier identifier
             (FEAT-ADR-02 D10; the account was not asked), NO_MATCHING_SERVICE or the carrier reason.
+        refusal_message:
+          type: string
+          maxLength: 256
+          description: Verbatim carrier refusal when safe for display in the comparison.
         latency_ms: { type: integer, minimum: 0 }
         options:
           type: array
@@ -19301,9 +19313,30 @@ components:
                 allOf:
                   - $ref: '#/components/schemas/ComparedQuoteFields'
                   - type: object
-                    required: [reliability]
+                    required: [reliability, fetched_at, handoff, vat_included, fees]
                     properties:
                       reliability: { $ref: '#/components/schemas/QuoteReliability' }
+                      fetched_at: { type: string, format: date-time, description: Receipt of this account's quote. }
+                      handoff:
+                        type: object
+                        additionalProperties: false
+                        required: [delivery, pickup, dropoff]
+                        properties:
+                          delivery: { $ref: '#/components/schemas/QuoteHandoffVerdict' }
+                          pickup: { $ref: '#/components/schemas/QuoteHandoffVerdict' }
+                          dropoff: { $ref: '#/components/schemas/QuoteHandoffVerdict' }
+                      vat_included:
+                        type: [boolean, 'null']
+                        description: Explicit carrier inclusion flag. Null when unstated, including when VAT is a separate fee line.
+                      fees:
+                        type: array
+                        items:
+                          type: object
+                          additionalProperties: false
+                          required: [code, amount_vnd]
+                          properties:
+                            code: { type: string }
+                            amount_vnd: { type: integer, minimum: 0 }
             history:
               type: object
               additionalProperties: false
