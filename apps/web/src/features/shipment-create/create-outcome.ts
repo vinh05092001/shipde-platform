@@ -66,6 +66,9 @@ export const FAILURE_TEXT: Record<NonNullable<CreateCommand['failure_code']>, st
   CARRIER_UNSUPPORTED: 'Hãng chưa hỗ trợ tạo vận đơn cho tài khoản này.',
   CARRIER_UNAVAILABLE: 'Hãng tạm thời không phục vụ.',
   CONFIRMED_NOT_CREATED: 'Đã xác nhận hãng không tạo vận đơn.',
+  QUOTE_ROUTE_UNSUPPORTED:
+    'Không thể tạo vận đơn đúng tuyến đã báo giá. Hãy kiểm tra địa chỉ lấy và giao hàng. Chưa gửi yêu cầu tạo vận đơn.',
+  QUOTE_EXPIRED: 'Báo giá đã hết hạn. Chưa gửi yêu cầu tạo vận đơn. Hãy xác nhận báo giá mới.',
 };
 
 /** What a failed request says; `kept` when the key stays frozen (the outcome may be recorded). */

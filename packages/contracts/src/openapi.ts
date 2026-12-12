@@ -9862,6 +9862,8 @@ export interface components {
         | 'CARRIER_UNSUPPORTED'
         | 'CARRIER_UNAVAILABLE'
         | 'CONFIRMED_NOT_CREATED'
+        | 'QUOTE_EXPIRED'
+        | 'QUOTE_ROUTE_UNSUPPORTED'
         | null;
       /**
        * @description WAIT_FOR_RESULT while an attempt runs; REMOTE_RECONCILIATION when the outcome is unknown and repeating the request (same key and body) reconciles it; MANUAL_RECONCILIATION when only a person can settle it; CREATE_NEW_DRAFT after a failure; null when created.

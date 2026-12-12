@@ -2,7 +2,7 @@ import { GHN_QUOTE_PATH, type GhnClient } from '../ghn/ghn-client';
 import type { QuoteAccount } from '../quotes/carrier-quote-client';
 import { readFee, readLeadtime } from '../quotes/ghn-quote-answer';
 import { routeEnd } from '../quotes/ghn-quote-client';
-import type { QuoteAddress } from '../quotes/quote-address';
+import type { QuoteAddress, QuotePickupSource } from '../quotes/quote-address';
 import type { LiveQuoteRequest } from '../quotes/quote-input';
 import type { QuoteCaptureClient, QuoteCaptureOutcome } from './quote-capture-client';
 
@@ -13,7 +13,8 @@ export class GhnQuoteCapture implements QuoteCaptureClient {
     private readonly client: GhnClient,
     private readonly addresses: (
       a: QuoteAccount,
-      r: LiveQuoteRequest
+      r: LiveQuoteRequest,
+      pickupSource?: QuotePickupSource
     ) => Promise<QuoteAddress | undefined>
   ) {}
 
@@ -21,20 +22,21 @@ export class GhnQuoteCapture implements QuoteCaptureClient {
     account: QuoteAccount,
     request: LiveQuoteRequest,
     service_code: string,
-    signal: AbortSignal
+    signal: AbortSignal,
+    pickupSource?: QuotePickupSource
   ): Promise<QuoteCaptureOutcome> {
     signal.throwIfAborted();
     if (account.carrier_code !== 'GHN') return unsupported('CAPTURE_NOT_IMPLEMENTED');
     if (account.environment !== this.client.environment) return unsupported('CARRIER_UNSUPPORTED');
     const id = /^GHN_([1-9]\d*)$/.exec(service_code)?.[1];
     if (!id || !Number.isSafeInteger(Number(id))) return unsupported('SERVICE_UNSUPPORTED');
-    const address = await this.addresses(account, request);
+    const address = await this.addresses(account, request, pickupSource);
     signal.throwIfAborted();
     if (!address || ('refusal' in address && address.refusal.availability !== 'UNSUPPORTED'))
       throw new Error('MAPPING_UNAVAILABLE');
     if ('refusal' in address)
       return unsupported(address.refusal.reason_code ?? 'ADDRESS_FORMAT_UNSUPPORTED');
-    const { origin, destination, ghnAddressV2 } = address.ids;
+    const { origin, destination, ghnAddressV2, ghnPickup } = address.ids;
     const from = routeEnd('from', origin, ghnAddressV2?.origin);
     const to = routeEnd('to', destination, ghnAddressV2?.destination);
     if (!from || !to) return unsupported('ADDRESS_FORMAT_UNSUPPORTED');
@@ -91,6 +93,7 @@ export class GhnQuoteCapture implements QuoteCaptureClient {
       kind: 'QUOTED',
       exchange: { ...fee.exchange, adapter_version: 'ghn-fee-v1' },
       option: { service_code, ...price, estimated_delivery_at: eta },
+      pickup_address: ghnPickup,
       ...(lead?.kind === 'OK' &&
         lead.exchange && { leadtime: { ...lead.exchange, adapter_version: 'ghn-leadtime-v1' } }),
     };

@@ -4,6 +4,7 @@ import { permitsCarrierAction } from '../carrier-accounts/carrier-action-ceiling
 import type { CarrierAddressIds } from '../carrier-address-mapping/carrier-address-gate';
 import type { CapabilityRegistry } from '../carrier-capabilities/capability-registry';
 import { selectedQuoteValid } from '../quote-snapshots/draft-quote-input';
+import { quotedRoute } from '../ghn/ghn-quoted-pickup';
 import { orderOrigin } from '../orders/order-scope';
 import { versionContent } from '../shipment-drafts/shipment-draft-access';
 import type {
@@ -215,7 +216,7 @@ export async function createRequest(
         merchant_id: command.merchant_id,
         carrier_account_id: account.id,
       },
-      select: { service_code: true },
+      select: { service_code: true, request_body: true, pickup_address: true, expires_at: true },
     }));
   const recipient = row.draft.order;
   return Object.freeze({
@@ -225,7 +226,16 @@ export async function createRequest(
     environment: account.environment,
     client_reference: clientReference(command.id),
     ...versionContent(row),
-    ...(snapshot && { service_code: snapshot.service_code }),
+    ...(snapshot && {
+      service_code: snapshot.service_code,
+      selected_quote: {
+        expires_at_ms: snapshot.expires_at.getTime(),
+        route:
+          account.carrier_code === 'GHN'
+            ? quotedRoute(snapshot.request_body, snapshot.pickup_address, recipient_address)
+            : null,
+      },
+    }),
     ...(account.carrier_code === 'JT' && { sender }),
     ...(pickup !== undefined && { pickup }),
     recipient,
@@ -268,7 +278,8 @@ export async function retryAccount(
       draft.order_id,
       command.draft_id,
       { version: command.draft_version, quote_snapshot_id: command.quote_snapshot_id },
-      account.id
+      account.id,
+      account.carrier_code !== 'GHN' // GHN checks expiry at dispatch, including on a verified retry.
     ))
   )
     return null;
