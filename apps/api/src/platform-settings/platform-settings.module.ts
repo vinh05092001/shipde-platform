@@ -7,9 +7,11 @@ import { PlatformSettingsProbe } from './platform-settings-probe';
 import { PlatformSettingsRuntime } from './platform-settings-runtime';
 import { PlatformSettingsService } from './platform-settings.service';
 
+import { UiConfigController } from './ui-config.controller';
+
 @Module({
   imports: [PrismaModule, SessionModule],
-  controllers: [PlatformSettingsController],
+  controllers: [PlatformSettingsController, UiConfigController],
   providers: [
     { provide: CarrierVault, useFactory: () => CarrierVault.fromEnvironment() },
     PlatformSettingsRuntime,

@@ -1124,6 +1124,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/ui-config': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description Requires an active session. Returns the station lookup toggle and only the dedicated browser-safe Maps Embed API key when embed is enabled. Does not expose provider tokens, server keys or platform setting metadata. This is not an account permission grant. */
+    get: operations['readUiConfig'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/me': {
     parameters: {
       query?: never;
@@ -2322,7 +2339,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description Requires iam:carrier_catalog:read and live account scope. Returns the first 50 GHN results for the district and optional ward. Successful lookups are cached for 24 hours. Other carriers return 409 CARRIER_STATIONS_UNSUPPORTED. A GHN station permission refusal returns 422 CARRIER_STATION_PERMISSION_REQUIRED. */
+    /** @description Requires iam:carrier_catalog:read and live account scope. Returns the first 50 GHN results for the district and optional ward. Successful lookups are cached for 24 hours. Other carriers return 409 CARRIER_STATIONS_UNSUPPORTED. A GHN station permission refusal returns 422 CARRIER_STATION_PERMISSION_REQUIRED. When the platform station lookup flag is off, an otherwise authorized and valid request returns 503 STATION_LOOKUP_DISABLED without reading cached results or calling GHN. */
     get: operations['listCarrierAccountStations'];
     put?: never;
     post?: never;
@@ -18242,6 +18259,36 @@ export interface operations {
       400: components['responses']['Error'];
       /** @description Token not found or cancelled */
       404: components['responses']['Error'];
+    };
+  };
+  readUiConfig: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Runtime presentation settings */
+      200: {
+        headers: {
+          'Cache-Control'?: 'private, no-store';
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            data: {
+              maps_embed_key: string | null;
+              station_lookup: boolean;
+            };
+            meta: components['schemas']['Meta'];
+          };
+        };
+      };
+      401: components['responses']['SessionInvalid'];
+      403: components['responses']['Error'];
+      503: components['responses']['Error'];
     };
   };
   getMe: {

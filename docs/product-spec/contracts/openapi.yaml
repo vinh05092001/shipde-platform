@@ -1958,6 +1958,36 @@ paths:
         '404':
           description: Token not found or cancelled
           $ref: '#/components/responses/Error'
+  /ui-config:
+    get:
+      tags: [Carriers]
+      operationId: readUiConfig
+      description: >-
+        Requires an active session. Returns the station lookup toggle and only the dedicated
+        browser-safe Maps Embed API key when embed is enabled. Does not expose provider tokens,
+        server keys or platform setting metadata. This is not an account permission grant.
+      responses:
+        '200':
+          description: Runtime presentation settings
+          headers:
+            Cache-Control: { schema: { type: string, const: 'private, no-store' } }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required: [maps_embed_key, station_lookup]
+                    properties:
+                      maps_embed_key: { type: [string, 'null'] }
+                      station_lookup: { type: boolean }
+                  meta: { $ref: '#/components/schemas/Meta' }
+        '401': { $ref: '#/components/responses/SessionInvalid' }
+        '403': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
   /me:
     get:
       tags: [Auth, Profile]
@@ -4495,7 +4525,9 @@ paths:
         Requires iam:carrier_catalog:read and live account scope. Returns the first 50 GHN
         results for the district and optional ward. Successful lookups are cached for 24 hours.
         Other carriers return 409 CARRIER_STATIONS_UNSUPPORTED. A GHN station permission refusal
-        returns 422 CARRIER_STATION_PERMISSION_REQUIRED.
+        returns 422 CARRIER_STATION_PERMISSION_REQUIRED. When the platform station lookup flag
+        is off, an otherwise authorized and valid request returns 503 STATION_LOOKUP_DISABLED
+        without reading cached results or calling GHN.
       parameters:
         - $ref: '#/components/parameters/Id'
         - { name: district_id, in: query, required: true, schema: { type: integer, minimum: 1, maximum: 2147483647 } }
