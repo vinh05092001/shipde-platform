@@ -3,6 +3,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { formatStructuredLog, redactSensitiveData } from '@shipde/config';
 import type { components } from '@shipde/contracts';
+import { auditCorrelationReason } from '../audit/audit-correlation';
 import { CanonicalApiException } from '../auth/auth.service';
 import { authorizeCredentialChange } from './credential-authority';
 import { keyHash } from '../carrier-accounts/carrier-account-store';
@@ -183,12 +184,16 @@ export class CredentialLifecycleService {
         async (tx) => {
           await authorizeCredentialChange(tx, this.rbac, actor, support);
           const account = await this.lock(tx, merchant_id, id);
+          if (support) await authorizeCredentialChange(tx, this.rbac, actor, support);
           if (!account) {
             // The probe is audited in the caller's tenant without the requested ID (D4).
             await this.audit(tx, caller, 'carrier_account', 'carrier.credential.denied', {});
             return null;
           }
-          return step(tx, caller, account);
+          const outcome = await step(tx, caller, account);
+          // The row locks serialize changes to consent and the session, but time keeps moving.
+          if (support) await authorizeCredentialChange(tx, this.rbac, actor, support);
+          return outcome;
         },
         { isolationLevel: 'ReadCommitted' }
       );
@@ -275,7 +280,7 @@ export class CredentialLifecycleService {
         action,
         entity_type: denied ? 'security' : 'carrier_account',
         entity_id: entity,
-        reason: `correlation_id:${caller.correlation}`,
+        reason: auditCorrelationReason(caller.correlation),
         ...(values.old_value && { old_value: masked(values.old_value) }),
         ...(values.new_value && {
           new_value: masked({

@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { isAccount } from '@/features/carriers/accounts/api';
+import {
+  readConnectResult,
+  type ConnectReceipt,
+} from '@/features/carriers/accounts/connect-result';
 import { supportConnectionLabel } from '@/features/carriers/accounts/SupportConnectionLabel';
 import { canRotate } from '@/features/carriers/credential/labels';
 
@@ -35,4 +39,20 @@ test('support rotation accepts an eligible GHTK account and excludes revoked acc
   assert.ok(canRotate(row, true));
   assert.equal(canRotate({ ...row, status: 'REVOKED' }, true), false);
   assert.equal(canRotate(row), false);
+});
+
+test('support result polling distinguishes lost authorization from a missing receipt', async (t) => {
+  const receipt: ConnectReceipt = {
+    resource_id: id,
+    command_id: id,
+    alias: row.alias,
+    carrier: 'GHTK',
+    environment: 'production',
+  };
+  let status = 403;
+  t.mock.method(globalThis, 'fetch', async () => new Response(null, { status }));
+  const poll = () => readConnectResult(null, receipt, new AbortController().signal, id);
+  assert.equal(await poll(), 'forbidden');
+  status = 404;
+  assert.equal(await poll(), 'not-found');
 });

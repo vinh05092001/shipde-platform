@@ -5,7 +5,11 @@ import { type AppConfig, redactSensitiveData } from '@shipde/config';
 import { CanonicalApiException } from '../auth/auth.service';
 import { listCarrierAccounts } from './list-carrier-accounts';
 import { PrismaService } from '../prisma/prisma.service';
-import { isMfaAssuranceFresh, RbacService } from '../rbac/rbac.service';
+import {
+  isDeadlockOrSerializationError,
+  isMfaAssuranceFresh,
+  RbacService,
+} from '../rbac/rbac.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { isDatabaseConnectivityError } from '../rbac/db-connectivity';
 import {
@@ -38,9 +42,11 @@ const UNAVAILABLE = 'Chưa thể kết nối tài khoản vận chuyển lúc n�
 const NOT_SAVED = 'Không thể xử lý yêu cầu kết nối; chưa có gì được lưu';
 type Page = { page: number; page_size: number };
 /** A unique-key race or a serialization failure: the retry's fresh snapshot sees the winner. */
-const RACE = new Set(['P2002', 'P2034']);
 const isRace = (err: unknown) =>
-  err instanceof Prisma.PrismaClientKnownRequestError && RACE.has(err.code);
+  err instanceof Prisma.PrismaClientKnownRequestError &&
+  (err.code === 'P2002' ||
+    err.code === 'P2034' ||
+    (err.code === 'P2010' && isDeadlockOrSerializationError(err)));
 
 /** Connect and list carrier accounts within the caller's live grants (FEAT-CAR-02). */
 @Injectable()
@@ -219,7 +225,9 @@ export class CarrierAccountsService {
         if (prior) {
           const legacy = legacyFingerprint(request, sealed);
           const legacyPrint = legacy && this.fingerprint(merchantId, legacy);
-          return replay(prior, this.fingerprint(merchantId, sealed), legacyPrint);
+          const accepted = replay(prior, this.fingerprint(merchantId, sealed), legacyPrint);
+          if (support) await assertCarrierSupport(tx, actor, support, true);
+          return accepted;
         }
         if (request.replay_only) aliasTooLong();
         if (!this.queue.canService(intent.carrier_code, intent.environment)) {
@@ -234,7 +242,12 @@ export class CarrierAccountsService {
         const deps = { vault: this.vault, queue: this.queue };
         const fingerprint = this.fingerprint(merchantId, sealed);
         progress.commandStarted = true;
-        return createAccount(tx, deps, { ...caller, support }, sealed, { key_hash, fingerprint });
+        const accepted = await createAccount(tx, deps, { ...caller, support }, sealed, {
+          key_hash,
+          fingerprint,
+        });
+        if (support) await assertCarrierSupport(tx, actor, support, true);
+        return accepted;
       },
       { isolationLevel: 'RepeatableRead' }
     );

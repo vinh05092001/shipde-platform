@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
-import { allow, failure, registerLedgerHarness, serve } from './cod-ledger-harness';
+import { allow, failure, problems, registerLedgerHarness, serve } from './cod-ledger-harness';
 import { carrierFixtureCss, SHOP } from './carrier-accounts-fixtures';
 
 const account = 'b25b2e03-aa0c-4430-862e-18bf8e160483';
@@ -10,6 +10,17 @@ const meta = { correlation_id: command };
 const shopName = 'Cửa hàng kiểm thử';
 const expiresAt = '2026-12-12T02:05:00.000Z';
 const supportContext = `Bạn đang kết nối thay cho cửa hàng ${shopName}`;
+const connectedAccount = {
+  id: account,
+  alias: 'Kho A',
+  carrier_code: 'GHTK',
+  environment: 'production',
+  permission_profile: 'OBSERVE',
+  status: 'TESTING',
+  health: 'UNKNOWN',
+  scope: { shop_id: SHOP, warehouse_id: null },
+  created_at: '2026-12-10T00:00:00Z',
+};
 registerLedgerHarness(`
   import React from 'react';
   import { createRoot } from 'react-dom/client';
@@ -30,16 +41,16 @@ registerLedgerHarness(`
     }
   }, true);`);
 
+test.beforeEach(async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-12-12T01:00:00Z') });
+  await page.evaluate(() =>
+    localStorage.setItem('shipde_user', JSON.stringify({ id: 'operator', role: 'PLATFORM_ADMIN' }))
+  );
+});
+
 for (const width of [1440, 390])
   test('Admin carrier grant flow at ' + width, async ({ page }, info) => {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
-    await page.clock.install({ time: new Date('2026-12-12T01:00:00Z') });
-    await page.evaluate(() =>
-      localStorage.setItem(
-        'shipde_user',
-        JSON.stringify({ id: 'operator', role: 'PLATFORM_ADMIN' })
-      )
-    );
     await page.addStyleTag({ content: await carrierFixtureCss() });
     let connected = false,
       grant = 'READ_WRITE',
@@ -106,20 +117,9 @@ for (const width of [1440, 390])
             json: { data: { resource_id: account, command_id: command, status: 'PENDING' }, meta },
           };
         }
-        const row = {
-          id: account,
-          alias: 'Kho A',
-          carrier_code: 'GHTK',
-          environment: 'production',
-          permission_profile: 'OBSERVE',
-          status: 'TESTING',
-          health: 'UNKNOWN',
-          scope: { shop_id: SHOP, warehouse_id: null },
-          created_at: '2026-12-10T00:00:00Z',
-        };
         return {
           json: {
-            data: connected ? [row] : [],
+            data: connected ? [connectedAccount] : [],
             meta: {
               ...meta,
               can_write: grant === 'READ_WRITE',
@@ -197,3 +197,57 @@ for (const width of [1440, 390])
     await expect(page.getByRole('alert')).toContainText('quyền đã hết hạn');
     await expect(page.getByRole('button', { name: /Kiểm tra kết nối Kho A/ })).toHaveCount(0);
   });
+
+test('a forbidden connect-result poll clears the support page and closes the wizard', async ({
+  page,
+}) => {
+  let polls = 0;
+  let withdrawn = false;
+  await serve(
+    page,
+    (url, route) => {
+      if (url.pathname.includes('/connect-result/')) {
+        polls++;
+        if (withdrawn) return failure(403, 'SUPPORT_ACCESS_REQUIRED');
+        return {
+          json: { data: { resource_id: account, command_id: command, status: 'PENDING' }, meta },
+        };
+      }
+      if (route.request().method() === 'POST') {
+        return {
+          status: 202,
+          json: { data: { resource_id: account, command_id: command, status: 'PENDING' }, meta },
+        };
+      }
+      return {
+        json: {
+          data: [connectedAccount],
+          meta: { ...meta, can_write: true, shop_name: shopName, grant_expires_at: expiresAt },
+        },
+      };
+    },
+    { at: path, match: /\/api\/(?:v1\/)?admin\/shops/, me: { role: 'PLATFORM_ADMIN' } }
+  );
+  const open = page.getByRole('button', { name: 'Kết nối tài khoản hãng' });
+  const wizard = page.getByRole('dialog');
+  await open.click();
+  await wizard.getByRole('radio', { name: 'GHTK', exact: true }).check();
+  await wizard.getByLabel('Tên gợi nhớ').fill('Kho B');
+  await wizard.getByLabel('API token GHTK').fill('fixture-observe');
+  await wizard.getByRole('button', { name: 'Kết nối', exact: true }).click();
+  await expect(page.getByTestId('connect-result')).toContainText('Kho B');
+  await expect.poll(() => polls).toBeGreaterThan(0);
+  await expect(page.getByRole('button', { name: /Kiểm tra kết nối Kho A/ })).toBeVisible();
+  await open.click();
+  await expect(wizard).toBeVisible();
+
+  allow(page, 403);
+  problems.get(page)!.aborts = true;
+  withdrawn = true;
+  await page.clock.fastForward(3000);
+  await expect(page.getByRole('alert')).toContainText('quyền đã hết hạn');
+  await expect(page.getByTestId('connect-result')).toHaveCount(0);
+  await expect(wizard).toHaveCount(0);
+  await expect(open).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Kiểm tra kết nối Kho A/ })).toHaveCount(0);
+});

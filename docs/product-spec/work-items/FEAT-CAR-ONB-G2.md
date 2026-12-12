@@ -62,6 +62,14 @@ The interrupted checkout failed the web typecheck because the support page passe
 - `bun run test` in `apps/web` passed all 271 test files. Chromium passed all 31 interactions across the two onboarding specs and the two existing carrier account specs. The staff cases passed the WCAG AA-tagged axe checks on the page and dialog at 1440 and 390 pixels, including read-only and expiration behavior in the interaction flow. [Desktop](../evidence/FEAT-CAR-ONB-G2/support-wizard-1440.png) and [mobile](../evidence/FEAT-CAR-ONB-G2/support-wizard-390.png).
 - `bun test src/support-access/support-grant.supertest.spec.ts src/support-access/support-grant.unit.spec.ts` in `apps/api` passed 10 tests with disposable migrated PostgreSQL. API and web typechecks, targeted lint and OpenAPI drift checks passed.
 
+## Review repair round 1
+
+- G2-01 and G2-03. PostgreSQL regressions cover grant expiry during connect writes, owner withdrawal while connect waits on the merchant lock, and foreign and revoked connect-result reads. The tests check account, credential, job and audit rollback and inspect support success and error responses for credential material.
+- G2-02 and G2-05. PostgreSQL regressions cover grant and MFA expiry at the rotation account lock and during mutation. The diagnostic tests cover withdrawal between decryption and dispatch and withdrawal during the carrier call. GHN paging checks consent before its next request. Rotation audit reasons retain only UUID correlation IDs.
+- G2-04. Chromium verifies that a result poll returning 403 clears the receipt and account actions and closes the wizard. The web unit suite checks that a missing command retains its receipt-level notice.
+- With the pre-repair production code, the focused API run failed nine assertions across the support grant and connection test specs. The new Chromium case failed because the support page did not enter the denied state.
+- `bun run typecheck` and `bun run lint` passed in both apps, including the API spec typecheck. Running `bun test --env-file=../../.env.example <spec>` for each carrier-accounts, carrier-credentials and support-access spec passed 99 tests across 24 files with disposable PostgreSQL. `bun test src/tests/support-carrier` and `bun --bun ./node_modules/@playwright/test/cli.js test -c playwright.interactions.config.ts support-carrier-accounts.interactions.spec.ts --workers=1` in `apps/web` each passed all three tests.
+
 ## Residual limitations
 
 Git staging requires permission to write the linked worktree index outside the workspace. The approval request failed, so the commit and commit hooks are pending. The application diff, including regression tests and moved code, exceeds the approximate 400-line target. The existing admin shop list and delivery register exceed 300 lines. All new source files fit the limit. Carrier transport is mocked. No production credentials were used.

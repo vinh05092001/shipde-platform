@@ -5,7 +5,13 @@ import type { ActorContext } from '../rbac/rbac.dto';
 import { supportAccessRequired } from '../support-access/support-grant.guard';
 import { readConnectResult } from './connect-result';
 import { uuid } from './carrier-account-input';
-import { accountProbe, CARRIER_PROBE, type CarrierProbes, probeOnce } from './carrier-probe';
+import {
+  accountProbe,
+  CARRIER_PROBE,
+  type CarrierProbes,
+  classify,
+  probeOnce,
+} from './carrier-probe';
 import { assertCarrierSupport, type CarrierSupport } from './carrier-support-access';
 import { CarrierVault } from './carrier-vault';
 import { PROBE_TIMEOUT_MS } from './connection-test.service';
@@ -64,19 +70,35 @@ export class SupportCarrierProbe {
     const probe = accountProbe(this.probes, account.carrier_code);
     if (!probe?.canProbe(environment, account.carrier_code)) throw unavailable();
     const ref = account.external_account_ref ?? '';
-    const { result } = await probeOnce(
-      probe,
-      () =>
-        this.vault.open(
+    const token = await this.db.$transaction(async (tx) => {
+      await assertCarrierSupport(tx, actor, support, false);
+      try {
+        return this.vault.open(
           { merchant_id, account_id: id, version_id: version.id },
           version.ciphertext
-        ),
-      { environment, carrierCode: account.carrier_code, shopId: ref || undefined },
-      ref,
-      PROBE_TIMEOUT_MS
-    );
+        );
+      } catch {
+        // Vault errors can contain credential material. Preserve the diagnostic's closed outcome.
+        return null;
+      }
+    });
+    const recheckGrant = () =>
+      this.db.$transaction(async (tx) => {
+        await assertCarrierSupport(tx, actor, support, false);
+      });
+    // Commit the short authorization transaction before calling the carrier.
+    await recheckGrant();
+    const input = {
+      environment,
+      carrierCode: account.carrier_code,
+      shopId: ref || undefined,
+      beforeNextRequest: recheckGrant,
+    };
+    const result =
+      token === null
+        ? classify({ kind: 'UNAVAILABLE' }, ref)
+        : (await probeOnce(probe, () => token, input, ref, PROBE_TIMEOUT_MS)).result;
     await this.db.$transaction(async (tx) => {
-      await assertCarrierSupport(tx, actor, support, false);
       const current = await tx.carrierAccount.findFirst({
         where: {
           id,
@@ -87,6 +109,7 @@ export class SupportCarrierProbe {
         },
         select: { id: true },
       });
+      await assertCarrierSupport(tx, actor, support, false);
       if (!current) throw unavailable();
     });
     return { status: result.status, error_code: result.error_code };

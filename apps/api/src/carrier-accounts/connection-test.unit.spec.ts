@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import type { CapabilityRegistry } from '../carrier-capabilities/capability-registry';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { RbacService } from '../rbac/rbac.service';
-import { classify, GhnProbe, type ProbeOutcome } from './carrier-probe';
+import { classify, GhnProbe, SHOP_PAGE_SIZE, type ProbeOutcome } from './carrier-probe';
 import { CarrierVault } from './carrier-vault';
 import type { Prepared } from './connection-test-input';
 import { ConnectionTestService } from './connection-test.service';
@@ -78,6 +78,27 @@ test('AC-CAR-04-07 GHN probe sends the token only to the configured endpoint and
     kind: 'UNAVAILABLE',
   });
   assert.equal(sent.length, before);
+});
+
+test('GHN stops before requesting another page when support consent is withdrawn', async () => {
+  let sent = 0;
+  const shops = Array.from({ length: SHOP_PAGE_SIZE }, (_, index) => ({ _id: String(index + 1) }));
+  const probe = new GhnProbe({ sandbox: 'https://ghn.test' }, async () => {
+    sent++;
+    return Response.json({ code: 200, data: { shops } });
+  });
+  const outcome = await probe.probe(
+    {
+      environment: 'sandbox',
+      token: randomUUID(),
+      beforeNextRequest: async () => {
+        throw new Error('Grant withdrawn');
+      },
+    },
+    new AbortController().signal
+  );
+  assert.equal(sent, 1);
+  assert.deepEqual(outcome, { kind: 'UNAVAILABLE' });
 });
 
 /** Runs the A1 probe-and-record step against in-memory writes. */

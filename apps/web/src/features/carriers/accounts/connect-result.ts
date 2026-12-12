@@ -17,7 +17,7 @@ export async function readConnectResult(
   receipt: ConnectReceipt,
   signal: AbortSignal,
   supportShopId?: string
-): Promise<TestOutcome | 'expired' | 'forbidden' | 'unreadable'> {
+): Promise<TestOutcome | 'expired' | 'forbidden' | 'not-found' | 'unreadable'> {
   try {
     const base = supportShopId
       ? supportAccountsUrl(supportShopId)
@@ -29,7 +29,8 @@ export async function readConnectResult(
       signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
     });
     if (res.status === 401) return 'expired';
-    if (res.status === 403 || res.status === 404) return 'forbidden';
+    if (res.status === 403) return 'forbidden';
+    if (res.status === 404) return 'not-found';
     if (res.status !== 200) return 'unreadable';
     const body: unknown = await res.json();
     if (!isObject(body) || !isObject(body.data) || body.data.command_id !== receipt.command_id)

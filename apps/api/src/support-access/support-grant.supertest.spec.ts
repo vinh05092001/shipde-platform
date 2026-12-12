@@ -4,8 +4,9 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import { Controller, Get, Module, Post, Req, Res, UseFilters, UseGuards } from '@nestjs/common';
 import { CarrierVault } from '../carrier-accounts/carrier-vault';
-import { CARRIER_PROBE } from '../carrier-accounts/carrier-probe';
+import { CARRIER_PROBE, type CarrierProbes } from '../carrier-accounts/carrier-probe';
 import { exerciseCarrierGrant } from './carrier-grant-http.fixture';
+import { carrierGrantRaces } from './carrier-grant-races.fixture';
 import { Test } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { RoleEnum } from '@prisma/client';
@@ -50,10 +51,16 @@ const users: string[] = [];
 let app: NestExpressApplication;
 let db: PrismaService;
 let owner: string;
+let ownerId: string;
 let ops: string;
 let otherOwner: string;
 let operator: string;
 let operatorId: string;
+const vault = new CarrierVault(randomBytes(32));
+const carrier: CarrierProbes = {
+  canProbe: () => true,
+  probe: async () => ({ kind: 'ACCOUNT_VERIFIED' }),
+};
 
 async function session(merchant: string | null, role: RoleEnum) {
   const user = await db.user.create({
@@ -139,9 +146,9 @@ before(async () => {
   const { RbacService } = await import('../rbac/rbac.service.js');
   const fixture = await Test.createTestingModule({ imports: [AppModule, ProbeModule] })
     .overrideProvider(CarrierVault)
-    .useValue(new CarrierVault(randomBytes(32)))
+    .useValue(vault)
     .overrideProvider(CARRIER_PROBE)
-    .useValue({ canProbe: () => true, probe: async () => ({ kind: 'ACCOUNT_VERIFIED' }) })
+    .useValue(carrier)
     .compile();
   app = fixture.createNestApplication<NestExpressApplication>();
   const { applyBodyParsers } = await import('../body-parsers.js');
@@ -152,7 +159,9 @@ before(async () => {
   await db.merchant.createMany({
     data: [shop, other].map((id) => ({ id, code: id, name: 'Support grant shop' })),
   });
-  owner = (await session(shop, 'OWNER')).token;
+  const shopOwner = await session(shop, 'OWNER');
+  owner = shopOwner.token;
+  ownerId = shopOwner.id;
   ops = (await session(shop, 'OPS_CSKH')).token;
   otherOwner = (await session(other, 'OWNER')).token;
   const op = await session(null, 'PLATFORM_ADMIN');
@@ -277,3 +286,27 @@ test('G2 scope, rotation, replay and owner attribution', async () => {
     operatorId,
   });
 });
+
+const races = () =>
+  carrierGrantRaces(request(server()), db, vault, carrier, {
+    shop,
+    owner,
+    ownerId,
+    operator,
+    operatorId,
+  });
+
+test('G2 connect rolls back all effects when its grant expires during writes', () =>
+  races().connectExpires());
+test('G2 in-flight connect cannot commit after the owner withdraws consent', () =>
+  races().connectWithdrawn());
+for (const boundary of ['account lock', 'mutation'] as const) {
+  for (const authority of ['grant', 'MFA'] as const) {
+    test(`G2 rotation rolls back when ${authority} expires during ${boundary}`, (t) =>
+      races().rotationExpires(t, authority, boundary));
+  }
+}
+test('G2 diagnostic skips dispatch when consent is withdrawn after decryption', (t) =>
+  races().probeWithdrawnBeforeDispatch(t));
+test('G2 owner can withdraw consent during a carrier call and its result is suppressed', (t) =>
+  races().probeWithdrawnWhileDispatched(t));

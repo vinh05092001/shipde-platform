@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { sessionFetch } from '@/lib/session-transport';
 import {
   type CarrierAccountSummary,
@@ -43,7 +43,18 @@ export function SupportCarrierAccounts({
   const [notice, setNotice] = useState('');
   const base = supportAccountsUrl(id);
   const [receipt, setReceipt] = useState<ConnectReceipt | null>(null);
+  const listRequest = useRef<AbortController | null>(null);
   const refresh = useCallback(() => reload((r) => r + 1), []);
+  const deny = useCallback(() => {
+    setOpen(false);
+    setReceipt(null);
+    setNotice('');
+    setState({ kind: 'denied' });
+  }, []);
+  const denyResult = useCallback(() => {
+    listRequest.current?.abort();
+    deny();
+  }, [deny]);
 
   useEffect(() => {
     if (!expiresAt) return;
@@ -56,12 +67,7 @@ export function SupportCarrierAccounts({
 
   useEffect(() => {
     const controller = new AbortController();
-    const deny = () => {
-      setOpen(false);
-      setReceipt(null);
-      setNotice('');
-      setState({ kind: 'denied' });
-    };
+    listRequest.current = controller;
     async function load() {
       setState({ kind: 'loading' });
       try {
@@ -104,11 +110,13 @@ export function SupportCarrierAccounts({
         });
       } catch {
         if (!controller.signal.aborted) setState({ kind: 'failed' });
+      } finally {
+        if (listRequest.current === controller) listRequest.current = null;
       }
     }
     void load();
     return () => controller.abort();
-  }, [base, id, page, revision, token]);
+  }, [base, deny, id, page, revision, token]);
 
   async function check(account: CarrierAccountSummary) {
     if (busy) return;
@@ -163,6 +171,7 @@ export function SupportCarrierAccounts({
           supportShopId={id}
           token={token}
           onSettled={refresh}
+          onForbidden={denyResult}
           onSignIn={logout}
         />
       )}
@@ -175,9 +184,11 @@ export function SupportCarrierAccounts({
         }
       >
         <div className="space-y-4">
-          <p aria-live="polite" className={notice ? undefined : 'sr-only'}>
-            {notice}
-          </p>
+          {state.kind !== 'denied' && (
+            <p aria-live="polite" className={notice ? undefined : 'sr-only'}>
+              {notice}
+            </p>
+          )}
           {state.kind === 'loading' && <p role="status">Đang tải tài khoản…</p>}
           {state.kind === 'denied' && (
             <p role="alert">Cửa hàng chưa cấp quyền hỗ trợ hoặc quyền đã hết hạn.</p>
