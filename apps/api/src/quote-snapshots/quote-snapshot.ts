@@ -1,4 +1,5 @@
 import type { CarrierCodeEnum } from '@prisma/client';
+import type { GhnPickupAddress } from '../ghn/ghn-quoted-pickup';
 import { isUuid } from '../orders/order-input';
 import {
   type NormalizedQuote,
@@ -19,6 +20,7 @@ export interface QuoteSnapshotInput {
   carrier_account_id: string;
   capture_key: string;
   draft_input_sha256?: string;
+  pickup_address?: GhnPickupAddress;
   leadtime?: unknown;
   /** Server-generated request id; kept only when it is a UUID (D7). */
   correlation_id?: string;

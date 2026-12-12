@@ -1,4 +1,5 @@
 import type { CarrierAddressIds } from '../carrier-address-mapping/carrier-address-gate';
+import type { quotedRoute } from '../ghn/ghn-quoted-pickup';
 
 /**
  * FEAT-SHP-02 carrier port for the create command (CARRIER-ADAPTER `createShipment` and
@@ -12,6 +13,7 @@ export interface CarrierCreateRequest {
   carrier_account_id: string;
   carrier_code: string;
   service_code?: string;
+  selected_quote?: Readonly<{ expires_at_ms: number; route: ReturnType<typeof quotedRoute> }>;
   environment: string;
   /** Stable for the whole attempt lineage, so the carrier can find or deduplicate the order. */
   client_reference: string;
@@ -61,7 +63,9 @@ export type FailureCode =
   | 'CARRIER_REJECTED'
   | 'CARRIER_AUTH_REQUIRED'
   | 'CARRIER_UNSUPPORTED'
-  | 'CARRIER_UNAVAILABLE';
+  | 'CARRIER_UNAVAILABLE'
+  | 'QUOTE_ROUTE_UNSUPPORTED'
+  | 'QUOTE_EXPIRED';
 
 /** SUCCEEDED, explicit REJECTED, NOT_SENT (unsupported or circuit open: no request left) or UNKNOWN. */
 export type CreateOutcome =
@@ -138,6 +142,8 @@ export function normalizeCreate(raw: unknown): CreateOutcome {
   const failure = field(raw, 'failure_code');
   if (kind === 'SUCCEEDED' && typeof waybill === 'string' && WAYBILL.test(waybill))
     return Object.freeze({ kind, waybill_code: waybill });
+  if (kind === 'NOT_SENT' && (failure === 'QUOTE_ROUTE_UNSUPPORTED' || failure === 'QUOTE_EXPIRED'))
+    return Object.freeze({ kind, failure_code: failure });
   if (kind === 'NOT_SENT' && typeof failure === 'string' && FAILURES.includes(failure))
     return Object.freeze({ kind, failure_code: failure as FailureCode });
   // A rejection is an explicit carrier answer; an unrecognised code is still a rejection.

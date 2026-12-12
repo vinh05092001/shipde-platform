@@ -73,6 +73,16 @@ WHERE c.relnamespace = current_schema()::regnamespace
 ORDER BY c.relname;
 ```
 
+## Coordinated cutover for quote confirmation and booking
+
+The FEAT-QTE-03 route and expiry release changes the draft hash and the pickup evidence used to book. Use a coordinated cutover for this release.
+
+1. Pause traffic to `POST /api/v1/orders/{id}/quote-snapshots` and `POST /api/v1/shipment-drafts/{id}/create`. Drain in-flight requests and stop all old API instances before running the migrations.
+2. Apply the migrations. The nullable pickup column is added separately. The shipment create failure check is replaced with `NOT VALID` under a five-second lock timeout and validated in a separate transaction. Leave historical quote snapshots untouched.
+3. Start the new API instances and reopen both routes after the new fleet is ready.
+
+The single-server `deploy.sh` flow already stops the old processes before starting the new ones. For this release, ensure the drain is complete before migration starts on any deployment.
+
 ## Private API metrics
 
 Set `METRICS_PORT` to a free port distinct from `PORT` to enable Prometheus scraping. Leaving it blank disables the listener in every environment. Scrape from the API network namespace over loopback, for example:

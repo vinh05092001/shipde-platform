@@ -135,6 +135,7 @@ export class QuoteSnapshotsService {
         data: {
           ...draft,
           draft_input_sha256: input.draft_input_sha256,
+          pickup_address: input.pickup_address && { ...input.pickup_address },
           normalized: draft.normalized as unknown as Prisma.InputJsonObject,
           carrier_code: account.carrier_code,
           service_code: draft.normalized.service_code,

@@ -171,12 +171,17 @@ export class GhnProbe implements CarrierProbe {
     return this.endpoint(environment) !== null;
   }
 
-  async probe(input: ProbeInput, signal: AbortSignal): Promise<ProbeOutcome> {
+  async probe(
+    input: ProbeInput,
+    signal: AbortSignal,
+    canSend?: () => boolean
+  ): Promise<ProbeOutcome> {
     const url = this.endpoint(input.environment);
     if (!url) return { kind: 'UNAVAILABLE' };
     const shops: string[] = [];
     try {
       for (let page = 0; page < SHOP_MAX_PAGES; page++) {
+        if (canSend && !canSend()) return { kind: 'UNAVAILABLE' };
         const outcome = await this.page(
           url,
           input.token,

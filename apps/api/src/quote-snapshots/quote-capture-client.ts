@@ -1,4 +1,6 @@
 import { AdapterUnavailableError, type QuoteAccount } from '../quotes/carrier-quote-client';
+import type { GhnPickupAddress } from '../ghn/ghn-quoted-pickup';
+import type { QuotePickupSource } from '../quotes/quote-address';
 import type { LiveQuoteRequest } from '../quotes/quote-input';
 
 /** The exact carrier exchange an adapter observed for one quote call (A1 D4). */
@@ -19,6 +21,7 @@ export type QuoteCaptureOutcome =
       exchange: QuoteCaptureExchange;
       option: unknown;
       leadtime?: QuoteCaptureExchange;
+      pickup_address?: GhnPickupAddress;
     }
   | { kind: 'UNSUPPORTED' | 'ACCOUNT_ACTION_REQUIRED'; reason_code: string; message?: string };
 
@@ -31,7 +34,8 @@ export interface QuoteCaptureClient {
     account: QuoteAccount,
     request: LiveQuoteRequest,
     serviceCode: string,
-    signal: AbortSignal
+    signal: AbortSignal,
+    pickupSource?: QuotePickupSource
   ): Promise<QuoteCaptureOutcome>;
 }
 
