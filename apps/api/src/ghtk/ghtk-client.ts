@@ -11,11 +11,13 @@ import {
 } from '../shipment-create/carrier-create-gateway';
 import { boundedBytes, boundedText } from '../tracking-poll/ghn-tracking-answer';
 import { authRefusalDetails, quoteRefusalMessage } from '../quotes/quote-refusal';
+import { feeExchange, isFeeTokenRefusal } from './ghtk-fee-evidence';
 import { ghtkOrder } from './ghtk-order';
 
 const unavailable = { kind: 'NOT_SENT', failure_code: 'CARRIER_UNAVAILABLE' } as const;
 const rejected = { kind: 'REJECTED', failure_code: 'CARRIER_REJECTED' } as const;
 const auth = { kind: 'REJECTED', failure_code: 'CARRIER_AUTH_REQUIRED' } as const;
+
 const unresolved = { kind: 'UNKNOWN' } as const;
 const lookupUnsupported = { kind: 'UNSUPPORTED' } as const;
 /**
@@ -27,7 +29,12 @@ const DEFINITIVE: ReadonlySet<string> = new Set<string>();
 const validLabel = (label: unknown): label is string =>
   typeof label === 'string' && WAYBILL.test(label);
 type Fetch = (url: string, init: RequestInit) => Promise<Response>;
-type JsonReply = { kind: 'JSON'; status: number; envelope: Record<string, unknown> };
+type JsonReply = {
+  kind: 'JSON';
+  status: number;
+  envelope: Record<string, unknown>;
+  exchange?: { request_body: string; response_body: string; received_at_ms: number };
+};
 type PdfReply = { kind: 'PDF'; bytes: Buffer };
 
 export class GhtkClient implements CarrierProbe {
@@ -96,6 +103,7 @@ export class GhtkClient implements CarrierProbe {
       body?: unknown;
       signal?: AbortSignal;
       pdf?: boolean;
+      quoteQueryEvidence?: string;
       capability?: 'LOOKUP_BY_CLIENT_REF' | 'TRACKING_POLL' | 'QUOTE';
     } = {}
   ) {
@@ -115,6 +123,7 @@ export class GhtkClient implements CarrierProbe {
         signal,
         options.body
       );
+      signal.throwIfAborted();
       if (res.status === 401 || res.status === 403) {
         if (options.capability === 'QUOTE')
           return {
@@ -140,22 +149,45 @@ export class GhtkClient implements CarrierProbe {
       }
       const text = await boundedText(res);
       if (!text) return unknown;
+      signal.throwIfAborted();
+      const received_at_ms = Date.now();
       const envelope = record(JSON.parse(text));
-      if (JSON.stringify(envelope).includes(account.token)) return unknown;
+      const serialized = JSON.stringify(envelope);
+      if (serialized.includes(account.token)) return unknown;
+      const capture = options.quoteQueryEvidence;
+      const exchange =
+        capture &&
+        feeExchange(capture, text, serialized, received_at_ms, [account.token, this.source]);
       if (options.capability === 'QUOTE') {
         const privateValues = [account.token, this.source];
         const fee = record(envelope.fee);
-        envelope.message = quoteRefusalMessage(envelope.message, privateValues);
+        const message = quoteRefusalMessage(envelope.message, privateValues);
+        // Recognize only definite refusal text before sanitization; never emit the raw text.
+        if (
+          options.quoteQueryEvidence &&
+          envelope.success === false &&
+          isFeeTokenRefusal(envelope.message)
+        )
+          return { ...auth, ...(message && { refusal_message: message }) };
+        envelope.message = message;
         fee.reason = quoteRefusalMessage(fee.reason, privateValues);
       }
-      return { kind: 'JSON', status: res.status, envelope } as JsonReply;
+      return {
+        kind: 'JSON',
+        status: res.status,
+        envelope,
+        ...(exchange && { exchange }),
+      } as JsonReply;
     } catch {
       return unknown;
     }
   }
 
-  quoteFee(target: AccountTarget, query: URLSearchParams, signal: AbortSignal) {
-    return this.request(target, '/services/shipment/fee?' + query.toString(), {
+  quoteFee(target: AccountTarget, query: URLSearchParams, signal: AbortSignal, capture = false) {
+    const encoded = query.toString();
+    return this.request(target, '/services/shipment/fee?' + encoded, {
+      // The fee API is GET. Preserve the exact wire query inside a JSON evidence object, not headers.
+      ...(capture && { quoteQueryEvidence: JSON.stringify({ query: encoded }) }),
       capability: 'QUOTE',
       signal,
     });
