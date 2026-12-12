@@ -10,7 +10,7 @@ export { viettelPostOrigin, VTP_PRODUCTION } from './viettel-post.js';
 import { jtOrigin } from './jt.js';
 export { jtOrigin, JT_PRODUCTION, JT_SANDBOX } from './jt.js';
 import { ghnOrigin, ghnPartnerSettings, type GhnPartnerSettings } from './ghn.js';
-export { ghnPartner, type GhnPartnerSettings } from './ghn.js';
+export { ghnPartner, ghnPartnerSettings, type GhnPartnerSettings } from './ghn.js';
 import { ghtkOrigin } from './ghtk.js';
 export { ghtkOrigin, GHTK_STAGING, GHTK_PRODUCTION } from './ghtk.js';
 export { ghnOrigin, GHN_STAGING, GHN_PRODUCTION } from './ghn.js';

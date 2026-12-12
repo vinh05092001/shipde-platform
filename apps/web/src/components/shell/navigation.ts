@@ -595,6 +595,15 @@ const targets: NavTarget[] = [
     audience: 'PLATFORM_ADMIN',
   },
   {
+    id: 'admin-platform-settings',
+    label: 'Cài đặt nền tảng',
+    href: '/admin/settings',
+    group: 'Quản trị Ship Dễ',
+    icon: Settings,
+    permissions: [],
+    audience: 'PLATFORM_ADMIN',
+  },
+  {
     id: 'admin-jobs',
     label: 'Hàng đợi xử lý nền',
     href: '/admin/jobs',
