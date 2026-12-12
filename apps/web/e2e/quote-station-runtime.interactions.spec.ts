@@ -59,6 +59,9 @@ test('runtime embed key enables a map only on demand; a station flag change show
   await page.getByRole('button', { name: 'Xem bản đồ' }).first().click();
   expect((await (await refreshed).json()).data.maps_embed_key).toBeNull();
   await expect(page.locator('iframe')).toHaveCount(0);
+  // The button disappears and the shop is told why, with directions still available.
+  await expect(page.getByRole('button', { name: 'Xem bản đồ' })).toHaveCount(0);
+  await expect(page.getByText('Bản đồ chưa bật hoặc chưa sẵn sàng')).toBeVisible();
 
   // Config is still on, but the backend switched off after the config GET.
   await page.getByRole('button', { name: 'Tự mang ra bưu cục', exact: true }).click();

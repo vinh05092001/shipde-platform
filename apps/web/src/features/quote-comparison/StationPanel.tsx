@@ -27,6 +27,8 @@ export function StationList({
   loadMapsEmbedKey?: (signal: AbortSignal) => Promise<string | null>;
 }) {
   const [selected, setSelected] = useState<{ index: number; key: string } | null>(null);
+  // Set once a fresh config answered without a usable key: hide the button and say why.
+  const [mapOff, setMapOff] = useState<number | null>(null);
   const mapRequest = useRef<AbortController | null>(null);
   useEffect(() => () => mapRequest.current?.abort(), []);
 
@@ -38,7 +40,9 @@ export function StationList({
     const controller = new AbortController();
     mapRequest.current = controller;
     const key = await loadMapsEmbedKey(controller.signal);
-    if (key && !controller.signal.aborted) setSelected({ index, key });
+    if (controller.signal.aborted) return;
+    if (key) setSelected({ index, key });
+    else setMapOff(index);
   }
 
   const source = (
@@ -89,7 +93,7 @@ export function StationList({
                   >
                     Chỉ đường
                   </a>
-                  {loadMapsEmbedKey && (
+                  {loadMapsEmbedKey && mapOff === null && (
                     <Button
                       type="button"
                       variant="outline"
@@ -101,6 +105,11 @@ export function StationList({
                     </Button>
                   )}
                 </div>
+              )}
+              {mapOff === index && (
+                <p role="status" className="text-sm text-(--text-secondary)">
+                  Bản đồ chưa bật hoặc chưa sẵn sàng. Dùng “Chỉ đường” để mở Google Maps.
+                </p>
               )}
               {embed && (
                 <iframe
