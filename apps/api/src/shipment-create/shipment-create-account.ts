@@ -234,6 +234,7 @@ export async function createRequest(
           account.carrier_code === 'GHN'
             ? quotedRoute(snapshot.request_body, snapshot.pickup_address, recipient_address)
             : null,
+        ...(account.carrier_code === 'GHTK' && { ghtk_fee_request_body: snapshot.request_body }),
       },
     }),
     ...(account.carrier_code === 'JT' && { sender }),

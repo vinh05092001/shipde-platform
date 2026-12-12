@@ -125,17 +125,14 @@ type Scenario =
   | 'expired'
   | 'districtless';
 
-export async function assertDraftBooking(
+async function prepareDraft(
   app: INestApplication,
   db: PrismaService,
   s: { id: string; order: string; account: string; owner: string },
-  calls: ReturnType<typeof bookingCarrier>['calls'],
   releases: string[],
-  scenario: Scenario
+  districtless = false
 ) {
   const where = { merchant_id: s.id };
-  const districtless = scenario === 'districtless';
-  const reclaim = scenario !== 'first' && !districtless;
   const release = await pickupRelease(db, releases, districtless);
   if (districtless) await pickupRelease(db, releases, true, true);
   const warehouse = await db.warehouse.create({
@@ -179,16 +176,35 @@ export async function assertDraftBooking(
       .set('Idempotency-Key', key)
       .send(body);
   const draft = (await post('shipment-drafts', { source_order_id: s.order }).expect(201)).body.data;
+  return { where, warehouse, post, draft };
+}
+
+export async function assertDraftBooking(
+  app: INestApplication,
+  db: PrismaService,
+  s: { id: string; order: string; account: string; owner: string },
+  calls: ReturnType<typeof bookingCarrier>['calls'],
+  releases: string[],
+  scenario: Scenario
+) {
+  const districtless = scenario === 'districtless';
+  const reclaim = scenario !== 'first' && !districtless;
+  const { where, warehouse, post, draft } = await prepareDraft(app, db, s, releases, districtless);
   const fields = {
     draft_id: draft.id,
     version: draft.version,
     carrier_account_id: s.account,
     service_code: 'GHN_23',
+    total_fee_vnd: 27000,
   };
   await post('orders/' + s.order + '/quote-snapshots', { ...fields, total_payable_vnd: 1 }).expect(
     400
   );
   const selectionPath = 'orders/' + s.order + '/quote-snapshots';
+  const changed = await post(selectionPath, { ...fields, total_fee_vnd: 26999 }).expect(409);
+  assert.equal(changed.body.error.code, 'QUOTE_CHANGED');
+  assert.equal(changed.body.error.quote.total_fee_vnd, fields.total_fee_vnd);
+  assert.equal(await db.quoteSnapshot.count({ where }), 0);
   const earlier = (await post(selectionPath, fields).expect(201)).body.data;
   const snapshot = (await post(selectionPath, fields).expect(201)).body.data;
   assert.notEqual(earlier.id, snapshot.id);
@@ -305,4 +321,51 @@ export async function assertDraftBooking(
   assert.equal(sent.from_address, warehouse.address_line);
   assert.equal(sent.from_ward_name, 'Xã Fixture');
   assert.equal(sent.from_district_name, 'Huyện Fixture');
+}
+
+export async function prepareGhtkDraftBooking(
+  app: INestApplication,
+  db: PrismaService,
+  s: { id: string; order: string; account: string; owner: string },
+  releases: string[],
+  service_code: string,
+  total_fee_vnd: number
+) {
+  await db.orderItem.create({
+    data: { merchant_id: s.id, order_id: s.order, line_no: 1, name: 'Fixture', quantity: 1 },
+  });
+  await db.carrierCapabilityEvidence.create({
+    data: {
+      id: randomUUID(),
+      merchant_id: s.id,
+      account_id: s.account,
+      environment: 'sandbox',
+      capability: 'CREATE',
+      support: 'SUPPORTED',
+      evidence_level: 'VERIFIED_OFFICIAL',
+      source: 'CARRIER_CALL',
+      observed_at: new Date(),
+    },
+  });
+  const { where, post, draft } = await prepareDraft(app, db, s, releases);
+  const fields = { version: draft.version, carrier_account_id: s.account };
+  const snapshot = (
+    await post('orders/' + s.order + '/quote-snapshots', {
+      ...fields,
+      draft_id: draft.id,
+      service_code,
+      total_fee_vnd,
+    }).expect(201)
+  ).body.data;
+  const evidence = await db.quoteSnapshot.findFirstOrThrow({
+    where: { ...where, id: snapshot.id },
+  });
+  return {
+    evidence,
+    book: () =>
+      post('shipment-drafts/' + draft.id + '/create', {
+        ...fields,
+        quote_snapshot_id: snapshot.id,
+      }),
+  };
 }

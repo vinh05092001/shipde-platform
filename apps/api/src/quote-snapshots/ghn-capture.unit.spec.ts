@@ -1,14 +1,20 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import { test } from 'node:test';
 import { Test } from '@nestjs/testing';
 import { GHN_STAGING } from '@shipde/config';
 import { CarrierVault } from '../carrier-accounts/carrier-vault';
 import { APP_CONFIG } from '../config.token';
 import { GhnClient } from '../ghn/ghn-client';
+import { GhtkClient } from '../ghtk/ghtk-client';
 import { quoteSelectionInput } from './quote-selection-input';
 import { GhnQuoteCapture } from './ghn-capture';
-import { QUOTE_CAPTURE_CLIENT, UnconfiguredQuoteCaptureClient } from './quote-capture-client';
+import {
+  QUOTE_CAPTURE_CLIENT,
+  UnconfiguredQuoteCaptureClient,
+  type QuoteCaptureClient,
+} from './quote-capture-client';
 import { QuoteSnapshotsModule } from './quote-snapshots.module';
 import { body } from './quote-selection.unit-support';
 
@@ -24,7 +30,7 @@ const raw = '{ "code":200, "data":{"service_fee":27000,"total":27000} }';
 function setup(send: (url: string, init: RequestInit) => Promise<Response>) {
   const transport = new GhnClient(
     GHN_STAGING,
-    async () => ({ token: 'fixture-only-secret', shopId: '123' }),
+    async () => ({ token: randomBytes(18).toString('hex'), shopId: '123' }),
     send
   );
   return new GhnQuoteCapture(transport, async () => ({
@@ -99,11 +105,12 @@ test('a missing carrier leadtime keeps the quoted price and leaves ETA unknown',
   assert.equal(result.leadtime, undefined);
   assert.equal((result.option as { estimated_delivery_at: unknown }).estimated_delivery_at, null);
 });
-test('module chooses the live transport or the unconfigured fallback', async () => {
-  for (const [transport, ready] of [
-    [null, true],
-    [{}, false],
-    [{}, true],
+test('module routes independently to GHN and GHTK and preserves missing carrier behavior', async () => {
+  for (const [ghn, ghtk, ready] of [
+    [null, null, true],
+    [{}, {}, false],
+    [{ environment: 'sandbox' }, { canProbe: () => true }, true],
+    [null, { canProbe: () => true }, true],
   ] as const) {
     const module = await Test.createTestingModule({ imports: [QuoteSnapshotsModule] })
       .overrideProvider(CarrierVault)
@@ -111,12 +118,33 @@ test('module chooses the live transport or the unconfigured fallback', async () 
       .overrideProvider(APP_CONFIG)
       .useValue({})
       .overrideProvider(GhnClient)
-      .useValue(transport)
+      .useValue(ghn)
+      .overrideProvider(GhtkClient)
+      .useValue(ghtk)
       .compile();
-    assert.ok(
-      module.get(QUOTE_CAPTURE_CLIENT) instanceof
-        (transport && ready ? GhnQuoteCapture : UnconfiguredQuoteCaptureClient)
-    );
-    await module.close();
+    try {
+      const capture = module.get<QuoteCaptureClient>(QUOTE_CAPTURE_CLIENT);
+      const signal = new AbortController().signal;
+      if (!ready || (!ghn && !ghtk)) {
+        assert.ok(capture instanceof UnconfiguredQuoteCaptureClient);
+        continue;
+      }
+      const unsupported = { kind: 'UNSUPPORTED', reason_code: 'SERVICE_UNSUPPORTED' };
+      if (ghn) {
+        assert.deepEqual(await capture.capture(a, request, 'invalid', signal), unsupported);
+      } else {
+        await assert.rejects(capture.capture(a, request, 'invalid', signal));
+      }
+      assert.deepEqual(
+        await capture.capture({ ...a, carrier_code: 'GHTK' }, request, 'invalid', signal),
+        unsupported
+      );
+      assert.deepEqual(await capture.capture({ ...a, carrier_code: 'JT' }, request, 'X', signal), {
+        kind: 'UNSUPPORTED',
+        reason_code: 'CAPTURE_NOT_IMPLEMENTED',
+      });
+    } finally {
+      await module.close();
+    }
   }
 });

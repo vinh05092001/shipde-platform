@@ -1,6 +1,6 @@
 import { isDateTime } from '../shipment-drafts/date-time';
 import { sessionFetch as fetch } from '@/lib/session-transport';
-import type { QuoteSnapshot, QuoteSnapshotBody } from '@shipde/contracts';
+import type { ChangedCarrierQuote, QuoteSnapshot, QuoteSnapshotBody } from '@shipde/contracts';
 import { storedSessionToken } from '@/features/branch-activity/api';
 import {
   clientRequestId,
@@ -157,7 +157,8 @@ export function decodeSelectedQuote(
   order: string,
   account: string,
   carrier: string,
-  service: string
+  service: string,
+  total: number
 ) {
   const quote = decodeQuoteSnapshot(raw);
   if (
@@ -165,12 +166,57 @@ export function decodeSelectedQuote(
     quote.carrier_account_id !== account ||
     quote.carrier_code !== carrier ||
     quote.service_code !== service ||
+    quote.total_payable_vnd !== total ||
     quote.integrity !== 'VERIFIED' ||
     !isDateTime(quote.received_at) ||
     !isDateTime(quote.expires_at)
   )
     throw new Error('INVALID_SNAPSHOT');
   return quote;
+}
+
+export function decodeChangedQuote(
+  raw: unknown,
+  carrier: string,
+  service: string,
+  previousTotal: number
+): ChangedCarrierQuote | null {
+  if (!isObject(raw) || !isObject(raw.error) || raw.error.code !== 'QUOTE_CHANGED') return null;
+  const quote = raw.error.quote;
+  if (
+    !isObject(quote) ||
+    typeof quote.source !== 'string' ||
+    !CARRIER_CODES.has(quote.source) ||
+    quote.source !== carrier ||
+    quote.service_code !== service ||
+    !isDateTime(quote.fetched_at) ||
+    !isVnd(quote.total_fee_vnd, 0) ||
+    quote.total_fee_vnd === previousTotal ||
+    !Array.isArray(quote.fees) ||
+    quote.fees.length < 1 ||
+    quote.fees.length > 16
+  )
+    return null;
+
+  const fees: ChangedCarrierQuote['fees'] = [];
+  for (const fee of quote.fees) {
+    if (
+      !isObject(fee) ||
+      typeof fee.code !== 'string' ||
+      !/^[A-Z][A-Z_]{0,39}$/.test(fee.code) ||
+      !isVnd(fee.amount_vnd, 0)
+    )
+      return null;
+    fees.push({ code: fee.code, amount_vnd: fee.amount_vnd });
+  }
+  if (fees.reduce((sum, fee) => sum + fee.amount_vnd, 0) !== quote.total_fee_vnd) return null;
+  return {
+    source: quote.source as ChangedCarrierQuote['source'],
+    service_code: service,
+    fetched_at: quote.fetched_at,
+    total_fee_vnd: quote.total_fee_vnd,
+    fees,
+  };
 }
 
 function readEnvelopeMeta(body: unknown): { correlationId: string | null; code: string | null } {

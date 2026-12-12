@@ -13,6 +13,10 @@ test('AC-QTE-03-08 refuses a malformed selection naming the field only', async (
     [body({ carrier_account_id: 'call 0912345678' }), 'k-1', 'carrier_account_id'],
     [body({ carrier_account_id: undefined }), 'k-1', 'carrier_account_id'],
     [body({ service_code: 'GHN STANDARD' }), 'k-1', 'service_code'],
+    [body({ total_fee_vnd: undefined }), 'k-1', 'total_fee_vnd'],
+    [body({ total_fee_vnd: -1 }), 'k-1', 'total_fee_vnd'],
+    [body({ total_fee_vnd: 70400.5 }), 'k-1', 'total_fee_vnd'],
+    [body({ total_fee_vnd: '70400' }), 'k-1', 'total_fee_vnd'],
     [body({ parcel: { weight_gram: 0, declared_value_vnd: 1 } }), 'k-1', 'parcel.weight_gram'],
     [body(), undefined, 'Idempotency-Key'],
     [body(), 'x'.repeat(129), 'Idempotency-Key'],
@@ -59,6 +63,9 @@ test('AC-QTE-03-09 records the carrier exchange once, replays without asking, co
   assert.equal(h.calls.length, 1, 'a replay never asks the carrier');
   const other = await failure(h.select('pick-0001', body({ service_code: 'GHN_FAST' })));
   assert.deepEqual([other.status, other.code], [409, 'IDEMPOTENCY_CONFLICT']);
+  const changedTotal = await failure(h.select('pick-0001', body({ total_fee_vnd: 70401 })));
+  assert.deepEqual([changedTotal.status, changedTotal.code], [409, 'IDEMPOTENCY_CONFLICT']);
+  assert.equal(h.calls.length, 1);
   assert.equal(h.rows.length, 1);
 });
 

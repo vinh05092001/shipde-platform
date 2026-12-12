@@ -1,7 +1,7 @@
 import { ghtkOrigin, GHTK_PRODUCTION } from '@shipde/config';
 import type { CarrierProbe, ProbeInput, ProbeOutcome } from '../carrier-accounts/carrier-probe';
 import type { AccountTarget, OpenCredentials } from '../ghn/ghn-credentials';
-import { record, unknown, unsupported } from '../ghn/ghn-client';
+import { expired, record, unknown, unsupported } from '../ghn/ghn-client';
 import { MAX_LABEL_BYTES, type CarrierLabelRequest } from '../labels/label-carrier-gateway';
 import type { CarrierCancelRequest } from '../shipment-cancel/cancel-gateway';
 import {
@@ -10,14 +10,22 @@ import {
   type CarrierLookupRequest,
 } from '../shipment-create/carrier-create-gateway';
 import { boundedBytes, boundedText } from '../tracking-poll/ghn-tracking-answer';
-import { authRefusalDetails, quoteRefusalMessage } from '../quotes/quote-refusal';
-import { ghtkOrder } from './ghtk-order';
+import { authRefusalDetails } from '../quotes/quote-refusal';
+import {
+  feeExchange,
+  feeRefusalMessage,
+  isFeeTokenRefusal,
+  validFeeJson,
+} from './ghtk-fee-evidence';
+import { ghtkOrder, matchesGhtkFeeRoute } from './ghtk-order';
 
 const unavailable = { kind: 'NOT_SENT', failure_code: 'CARRIER_UNAVAILABLE' } as const;
 const rejected = { kind: 'REJECTED', failure_code: 'CARRIER_REJECTED' } as const;
 const auth = { kind: 'REJECTED', failure_code: 'CARRIER_AUTH_REQUIRED' } as const;
+
 const unresolved = { kind: 'UNKNOWN' } as const;
 const lookupUnsupported = { kind: 'UNSUPPORTED' } as const;
+const quoteExpired = (expiresAt?: number) => expiresAt !== undefined && Date.now() >= expiresAt;
 /**
  * FEAT-CAR-10 D7 applied to GHTK: structured `error.code` values that prove the request was refused
  * without effect. The list is an allowlist on purpose and starts empty: GHTK's free-text `message`
@@ -27,7 +35,12 @@ const DEFINITIVE: ReadonlySet<string> = new Set<string>();
 const validLabel = (label: unknown): label is string =>
   typeof label === 'string' && WAYBILL.test(label);
 type Fetch = (url: string, init: RequestInit) => Promise<Response>;
-type JsonReply = { kind: 'JSON'; status: number; envelope: Record<string, unknown> };
+type JsonReply = {
+  kind: 'JSON';
+  status: number;
+  envelope: Record<string, unknown>;
+  exchange?: { request_body: string; response_body: string; received_at_ms: number };
+};
 type PdfReply = { kind: 'PDF'; bytes: Buffer };
 
 export class GhtkClient implements CarrierProbe {
@@ -54,17 +67,24 @@ export class GhtkClient implements CarrierProbe {
     return !this.configurationError && environment === this.environment;
   }
 
-  private fetch(path: string, token: string, method: string, signal: AbortSignal, body?: unknown) {
+  private headers(token: string) {
+    return new Headers({ Token: token, 'X-Client-Source': this.source! });
+  }
+
+  private fetch(
+    path: string,
+    headers: Headers,
+    method: string,
+    signal: AbortSignal,
+    body?: unknown
+  ) {
     signal.throwIfAborted();
+    if (body !== undefined) headers.set('Content-Type', 'application/json');
     return this.send(this.origin + path, {
       method,
       signal,
       redirect: 'error',
-      headers: {
-        Token: token,
-        'X-Client-Source': this.source!,
-        ...(body !== undefined && { 'Content-Type': 'application/json' }),
-      },
+      headers,
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   }
@@ -73,7 +93,12 @@ export class GhtkClient implements CarrierProbe {
     if (!this.canProbe(input.environment)) return { kind: 'UNAVAILABLE' };
     const signal = AbortSignal.any([parent, AbortSignal.timeout(this.timeoutMs)]);
     try {
-      const res = await this.fetch('/services/authenticated', input.token, 'GET', signal);
+      const res = await this.fetch(
+        '/services/authenticated',
+        this.headers(input.token),
+        'GET',
+        signal
+      );
       if (res.status !== 200) {
         await res.body?.cancel();
         if (res.status === 401 || res.status === 403) return { kind: 'REJECTED' };
@@ -96,6 +121,8 @@ export class GhtkClient implements CarrierProbe {
       body?: unknown;
       signal?: AbortSignal;
       pdf?: boolean;
+      quoteQueryEvidence?: string;
+      quoteExpiresAt?: number;
       capability?: 'LOOKUP_BY_CLIENT_REF' | 'TRACKING_POLL' | 'QUOTE';
     } = {}
   ) {
@@ -108,18 +135,28 @@ export class GhtkClient implements CarrierProbe {
       const account = await this.credentials(target, !!options.mutation, options.capability);
       if (!account) return unavailable;
       if ('kind' in account) return account;
+      if (quoteExpired(options.quoteExpiresAt)) return expired;
+      const headers = this.headers(account.token);
+      const privateValues = [
+        ...new Set(
+          [account.token, this.source, headers.get('Token'), headers.get('X-Client-Source')].filter(
+            (value): value is string => !!value
+          )
+        ),
+      ];
       const res = await this.fetch(
         path,
-        account.token,
+        headers,
         options.mutation ? 'POST' : 'GET',
         signal,
         options.body
       );
+      signal.throwIfAborted();
       if (res.status === 401 || res.status === 403) {
         if (options.capability === 'QUOTE')
           return {
             ...auth,
-            ...(await authRefusalDetails(res, 'message', [account.token, this.source])),
+            ...(await authRefusalDetails(res, 'message', privateValues, feeRefusalMessage)),
           };
         await res.body?.cancel();
         // Review 2f46: once a create or cancel is sent, a bare 401/403 proves nothing about its
@@ -140,32 +177,63 @@ export class GhtkClient implements CarrierProbe {
       }
       const text = await boundedText(res);
       if (!text) return unknown;
+      signal.throwIfAborted();
+      const received_at_ms = Date.now();
+      if (options.capability === 'QUOTE' && !validFeeJson(text)) return unknown;
       const envelope = record(JSON.parse(text));
-      if (JSON.stringify(envelope).includes(account.token)) return unknown;
+      const capture = options.quoteQueryEvidence;
+      const exchange =
+        capture !== undefined &&
+        feeExchange(capture, text, envelope, received_at_ms, privateValues);
       if (options.capability === 'QUOTE') {
-        const privateValues = [account.token, this.source];
         const fee = record(envelope.fee);
-        envelope.message = quoteRefusalMessage(envelope.message, privateValues);
-        fee.reason = quoteRefusalMessage(fee.reason, privateValues);
-      }
-      return { kind: 'JSON', status: res.status, envelope } as JsonReply;
+        const message = feeRefusalMessage(envelope.message, privateValues);
+        // Recognize only definite refusal text before sanitization; never emit the raw text.
+        if (
+          capture !== undefined &&
+          envelope.success === false &&
+          isFeeTokenRefusal(envelope.message)
+        )
+          return { ...auth, ...(message && { refusal_message: message }) };
+        envelope.message = message;
+        fee.reason = feeRefusalMessage(fee.reason, privateValues);
+      } else if (JSON.stringify(envelope).includes(account.token)) return unknown;
+      return {
+        kind: 'JSON',
+        status: res.status,
+        envelope,
+        ...(exchange && { exchange }),
+      } as JsonReply;
     } catch {
       return unknown;
     }
   }
 
-  quoteFee(target: AccountTarget, query: URLSearchParams, signal: AbortSignal) {
-    return this.request(target, '/services/shipment/fee?' + query.toString(), {
+  quoteFee(target: AccountTarget, query: URLSearchParams, signal: AbortSignal, capture = false) {
+    const encoded = query.toString();
+    return this.request(target, '/services/shipment/fee?' + encoded, {
+      ...(capture && { quoteQueryEvidence: encoded }),
       capability: 'QUOTE',
       signal,
     });
   }
 
   async create(request: CarrierCreateRequest) {
+    const quoteExpiresAt = request.selected_quote?.expires_at_ms;
+    if (quoteExpired(quoteExpiresAt)) return expired;
     if (this.configurationError) return { ...unavailable, reason: this.configurationError };
     const body = ghtkOrder(request);
     if (!body) return unsupported;
-    const reply = await this.request(request, '/services/shipment/order', { mutation: true, body });
+    if (
+      request.selected_quote &&
+      !matchesGhtkFeeRoute(request.selected_quote.ghtk_fee_request_body, body.order)
+    )
+      return { kind: 'NOT_SENT', failure_code: 'QUOTE_ROUTE_UNSUPPORTED' } as const;
+    const reply = await this.request(request, '/services/shipment/order', {
+      mutation: true,
+      body,
+      quoteExpiresAt,
+    });
     if (reply.kind !== 'JSON') return reply;
     const { envelope, status } = reply;
     const error = record(envelope.error);
