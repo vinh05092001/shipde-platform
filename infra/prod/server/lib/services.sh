@@ -38,11 +38,14 @@ PY
 }
 units() {
   local svc
+  install_control release-control.sh releases.sh
+  install -m 0644 "$KIT/units/shipde-release-recover.service" "$UNITS/"
   for svc in api worker web; do
     install -m 0644 "$HARD/systemd/shipde-$svc.service" "$UNITS/"
     install -Dm 0644 "$HARD/systemd/shipde-sandbox.conf" "$UNITS/shipde-$svc.service.d/10-sandbox.conf"
   done
   systemctl daemon-reload
+  systemctl enable --now shipde-release-recover.service
 }
 backup() {
   local lib=/usr/local/lib/shipde-backup conf=/etc/shipde-backup

@@ -7,6 +7,7 @@ REC="$PROD/recovery"
 ETC="${ROOT_PREFIX:-}/etc/shipde"
 BASE="${ROOT_PREFIX:-}/opt/shipde"
 UNITS=/etc/systemd/system
+CONTROL=/usr/local/lib/shipde-server
 die() { printf 'Lỗi: %s\n' "$*" >&2; exit 1; }
 host() {
   [[ $EUID == 0 ]] || die 'Hãy chạy bằng sudo.'
@@ -18,6 +19,16 @@ host() {
 lock_host() {
   exec 9>/run/lock/shipde-server.lock
   flock -n 9 || die 'Đang có lệnh cài đặt/triển khai khác.'
+}
+install_control() {
+  local entry=$1
+  shift
+  install -d -m 0755 "$CONTROL/lib"
+  install -m 0644 "$KIT/$entry" "$CONTROL/"
+  install -m 0644 "$KIT/lib/runtime.sh" "$CONTROL/lib/"
+  for entry in "$@"; do
+    install -m 0644 "$KIT/lib/$entry" "$CONTROL/lib/"
+  done
 }
 http_ok() {
   local status

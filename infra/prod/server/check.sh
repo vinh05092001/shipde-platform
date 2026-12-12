@@ -11,11 +11,12 @@ check() {
   if "$@"; then printf 'OK    %s\n' "$label"; else printf 'LỖI   %s\n' "$label"; failed=1; fi
 }
 for svc in ssh fail2ban nftables postgresql@16-main pgbouncer redis-server minio nginx caddy \
-  shipde-worker shipde-api shipde-web minio-offsite-mirror shipde-cloudflare-ips.timer \
+  shipde-release-recover shipde-worker shipde-api shipde-web minio-offsite-mirror shipde-cloudflare-ips.timer \
   pgbackrest-full.timer pgbackrest-diff.timer pgbackrest-check.timer pg-restore-drill.timer \
   minio-offsite-verify.timer backup-alert.timer; do
   check "$svc" systemctl is-active --quiet "$svc"
 done
+check 'Đã xác nhận kết nối SSH mới' test ! -e "$ETC/.access-pending"
 check 'Luật nftables và danh sách Cloudflare đang hoạt động' /usr/local/sbin/update-cloudflare-ips.sh --verify
 listeners() {
   local sockets wg_port= proto addr peer proc port ip

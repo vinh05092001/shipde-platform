@@ -4,9 +4,9 @@ Cài máy lần đầu bằng `sudo ./install.sh`. Mỗi lần phát hành dùng
 
 ## 1. Thuê máy và thử đường quản trị
 
-Chọn Ubuntu Server 24.04 LTS, kiến trúc amd64 hoặc arm64, có console cứu hộ của nhà cung cấp. Dùng một máy dành riêng cho Ship Dễ. Chừa dung lượng cho năm bản đã build, bộ nhớ đệm khi build Bun/MinIO, dữ liệu và một ổ riêng cho bản sao PostgreSQL. Chuẩn bị thêm nơi lưu bản sao ngoài máy.
+Chọn Ubuntu Server 24.04 LTS, kiến trúc amd64 hoặc arm64, có console cứu hộ của nhà cung cấp. Dùng một máy dành riêng cho Ship Dễ. Chừa dung lượng cho năm bản đã build, thư mục build tạm, dữ liệu và một ổ riêng cho bản sao PostgreSQL. Chuẩn bị thêm nơi lưu bản sao ngoài máy.
 
-Nhờ người quản trị thiết lập WireGuard hoặc Tailscale tự chạy khi bật máy. Người quản trị cần một tài khoản riêng có quyền `sudo`, khóa SSH và thuộc nhóm `shipde-admins`. Mở console cứu hộ. Từ cửa sổ thứ hai, đăng nhập bằng **khóa SSH tới địa chỉ VPN, cổng 22** và thử `sudo -v`. Thử lại sau khi khởi động lại máy. Giữ một phiên VPN và console mở suốt lúc cài. [Hướng dẫn quản trị máy](../hardening/admin-access.md)
+Nhờ người quản trị thiết lập WireGuard hoặc Tailscale tự chạy khi bật máy. Với WireGuard, đặt `ListenPort` cố định trong phần `[Interface]` của `/etc/wireguard/<tên-giao-diện>.conf` và áp dụng cho giao diện đang chạy. Ví dụ `ListenPort = 51820`. Người quản trị cần một tài khoản riêng có quyền `sudo`, khóa SSH và thuộc nhóm `shipde-admins`. Mở console cứu hộ, đăng nhập bằng **khóa SSH tới địa chỉ VPN, cổng 22** rồi thử `sudo -v`. Giữ phiên này và console mở suốt lúc cài. [Hướng dẫn quản trị máy](../hardening/admin-access.md)
 
 Chuẩn bị hai tên miền khác nhau cho trang web và API, thông tin SMTP gửi email đã xác minh, chứng chỉ Cloudflare Origin CA cho cả hai tên miền, khóa riêng của nó và CA cho chứng chỉ Authenticated Origin Pulls của riêng vùng Cloudflare. Đặt ba file chứng chỉ ở vị trí chỉ quản trị viên sửa được. [Hướng dẫn TLS](../phase-4-tls-cdn.md)
 
@@ -27,16 +27,16 @@ Nếu cách chép file làm mất quyền chạy, dùng `sudo chmod 0755 install
 Tạo bản riêng ngoài kho Git. Chỉ thực hiện lệnh chép lần đầu.
 
 ```bash
-sudo install -d -m 0750 /etc/shipde
+sudo install -d -m 0700 /etc/shipde
 sudo test -e /etc/shipde/config.env || sudo install -m 0600 config.env.example /etc/shipde/config.env
 sudoedit /etc/shipde/config.env
 ```
 
-Điền tên miền, đường dẫn tuyệt đối của ba file TLS và các ô `SMTP_*`. Mỗi dòng là `TÊN=giá trị`, giữ nguyên ký tự của mật khẩu. Điền đúng tên giao diện VPN. Chỉ đặt `VPN_SSH_CONFIRMED=yes` sau khi hoàn tất bước 1. Có thể thêm URL nhận cảnh báo. Giữ `CARRIER_MODE=disabled` và để trống thông tin hãng khi chưa có tài khoản thật.
+Điền tên miền, đường dẫn tuyệt đối của ba file TLS và các ô `SMTP_*`. Mỗi dòng là `TÊN=giá trị`, giữ nguyên ký tự của mật khẩu. Điền đúng tên giao diện VPN. Có thể thêm URL nhận cảnh báo. Giữ `CARRIER_MODE=disabled` và để trống thông tin hãng khi chưa có tài khoản thật.
 
 Mật khẩu của ba tài khoản DB, Redis, hai tài khoản MinIO và bốn khóa ứng dụng có thể để trống. Trình cài sinh giá trị ngẫu nhiên một lần và giữ lại khi chạy lại. Thông tin được lưu trong `/etc/shipde/secrets.json` (chỉ root) và các file môi trường riêng của từng dịch vụ. Sao lưu cả thư mục vào kho mật khẩu được mã hóa và lập đủ ba bản theo hướng dẫn giữ khóa. Để đổi một khóa đang sử dụng, làm theo quy trình luân chuyển khóa. [Quy trình giữ khóa](../recovery/KEY-CUSTODY.md)
 
-Các tên biến ứng dụng lấy từ `packages/config/src`, mã API/web và hợp đồng môi trường sản xuất. Các tên `DB_*_PASSWORD`, `ADMIN_IFACE`, `VPN_SSH_CONFIRMED` và đường dẫn chứng chỉ là đầu vào cho trình cài. Trình cài tạo `DATABASE_URL` khác nhau cho API, worker và migration. Mật khẩu hãng GHN/GHTK theo từng shop được nhập trong ứng dụng. [Hợp đồng biến môi trường](../README.md#environment-and-secret-contract-name-only)
+API, worker, web và migration chạy dưới bốn tài khoản hệ thống riêng. systemd đọc file môi trường của từng tài khoản dưới quyền root. Các file này thuộc `root:root` với quyền `0600`. Trình cài tạo `DATABASE_URL` khác nhau cho API, worker và migration. Mật khẩu hãng GHN/GHTK theo từng shop được nhập trong ứng dụng. [Hợp đồng biến môi trường](../README.md#environment-and-secret-contract-name-only)
 
 ## 4. Cài máy
 
@@ -44,9 +44,19 @@ Các tên biến ứng dụng lấy từ `packages/config/src`, mã API/web và 
 sudo ./install.sh
 ```
 
-Lệnh chuẩn bị gói hệ thống, tài khoản, file môi trường, bảo vệ SSH và tường lửa theo thứ tự trong bộ hardening. Sau đó lệnh cài Bun, PostgreSQL 16, PgBouncer, Redis, MinIO, ba dịch vụ ứng dụng, Caddy, nginx và các lịch sao lưu. Dữ liệu và ứng dụng nghe trên loopback. nginx nhận HTTPS qua Cloudflare. Dịch vụ ứng dụng bắt đầu khi phát hành bản đầu tiên. Lần đầu cài MinIO cần tải và biên dịch mã nguồn. [Thứ tự cài máy](../hardening/README.md#order-of-work-on-a-fresh-server)
+Khi lệnh báo đã áp dụng SSH và tường lửa, **mở cửa sổ mới ngay**. Kết nối qua VPN bằng khóa rồi xác nhận trong vòng 10 phút. Thực hiện bước này ngay cả khi cửa sổ cài đặt vẫn đang chạy.
 
-Để xem trước, chạy `./install.sh --dry-run`. Mỗi dòng có tên bước trong ngoặc vuông. Sau khi sửa lỗi, chạy lại toàn bộ lệnh hoặc dùng `sudo ./install.sh --only firewall` để chạy lại một bước đã đủ điều kiện. Sau khi chỉnh thông tin trong config.env, chạy lại trình cài để tạo các file dịch vụ.
+~~~bash
+ssh -o ControlPath=none <tài-khoản>@<địa-chỉ-VPN>
+cd /opt/shipde-src/infra/prod/server
+sudo ./install.sh --confirm-access
+~~~
+
+Đợi thông báo đã xác nhận trước khi đóng phiên cũ. Nếu kết nối mới thất bại hoặc hết giờ, máy tự khôi phục cấu hình SSH và tường lửa trước đó. Sau khi khôi phục, kiểm tra VPN hoặc dùng console cứu hộ rồi chạy lại bước `access`.
+
+Trình cài tiếp tục với Bun, PostgreSQL 16, PgBouncer, Redis, MinIO, Caddy, nginx và lịch sao lưu. Dữ liệu và ứng dụng nghe trên loopback. nginx nhận HTTPS qua Cloudflare. Dịch vụ ứng dụng bắt đầu khi phát hành bản đầu tiên. Lần đầu cài MinIO cần tải và biên dịch máy chủ MinIO rồi kiểm tra SHA-256 của bản `mc` mà MinIO phát hành. [Thứ tự cài máy](../hardening/README.md#order-of-work-on-a-fresh-server) · [Bản phát hành mc](https://github.com/minio/mc/releases/expanded_assets/RELEASE.2025-08-13T08-35-41Z)
+
+Để xem trước, chạy `./install.sh --dry-run`. Mỗi dòng có tên bước trong ngoặc vuông. `sudo ./install.sh --only access` áp dụng lại cả SSH và tường lửa, kèm bước xác nhận từ kết nối mới. Sau khi chỉnh thông tin ứng dụng trong `config.env`, chạy `sudo ./install.sh --only environment` để tạo lại file dịch vụ.
 
 Lịch sao lưu cần ổ đĩa, kho ngoài máy và thông tin truy cập thật. Hoàn thành checklist để tạo stanza, lưu WAL, thiết lập hai kho, lấy bản full đầu tiên, cấu hình mirror và diễn tập khôi phục. Các unit và chương trình đã được cài ở bước này. Sau khi có các file môi trường tương ứng, chạy `sudo ./install.sh --only backup`. [Checklist sao lưu và khôi phục](../recovery/SERVER-SETUP-CHECKLIST.md)
 
@@ -56,9 +66,13 @@ Lịch sao lưu cần ổ đĩa, kho ngoài máy và thông tin truy cập thậ
 sudo ./deploy.sh main
 ```
 
-Lệnh lấy đúng commit từ `origin`, cài theo lockfile và build API, web, worker bằng tài khoản build riêng. Lệnh chạy migration một lần qua cổng PostgreSQL 5432, chuyển liên kết `current` bằng phép đổi tên nguyên tử, rồi khởi động lại ba dịch vụ. Trong vòng 90 giây, API và worker phải báo sẵn sàng, trang web phải trả HTTP 200. Máy giữ năm bản, gồm bản đang dùng và bản để quay lại.
+Lệnh lấy đúng commit từ `origin`, build API, web, worker bằng Bun dưới tài khoản riêng và giao bản đã build cho root. Các kiểm tra cấu hình chạy dưới tài khoản của từng dịch vụ. Nếu đã cấu hình pgBackRest, máy chờ sao lưu PostgreSQL thành công rồi mới chạy migration bằng `shipde-migrate`. Sau đó máy chuyển `current`, khởi động lại ba dịch vụ và chờ API, worker và web sẵn sàng. systemd khôi phục bản trước nếu kích hoạt thất bại hoặc vượt quá 150 giây. Nếu máy khởi động lại giữa lúc chuyển bản, dịch vụ khôi phục xử lý lần chuyển dang dở trước khi ứng dụng khởi động. Sau lần phát hành thành công, máy giữ tối đa năm bản.
 
-Lần sau dùng lại lệnh trên, hoặc thay `main` bằng tag/SHA đã duyệt. Chỉ triển khai mã tin cậy. Trước khi nâng cấp máy đang phục vụ khách, xác nhận có bản sao gần nhất và migration tương thích với cả bản ứng dụng trước. Với bảng đã có nhiều dữ liệu, xây trước và đối chiếu các chỉ mục được nêu trong hướng dẫn triển khai. [Chỉ mục trên bảng lớn](../README.md#prebuild-list-and-search-indexes-on-large-postgresql-tables)
+Lần sau dùng lại lệnh trên, hoặc thay `main` bằng tag/SHA đã duyệt. Chỉ triển khai mã tin cậy. Trước khi nâng cấp máy đang phục vụ khách, xác nhận có bản sao gần nhất. Với bảng đã có nhiều dữ liệu, xây trước và đối chiếu các chỉ mục được nêu trong hướng dẫn triển khai. [Chỉ mục trên bảng lớn](../README.md#prebuild-list-and-search-indexes-on-large-postgresql-tables)
+
+Nhờ nhóm kỹ thuật áp dụng quy tắc **mở rộng rồi thu gọn (expand/contract)**. Bản có migration phải giữ tương thích với ứng dụng đang chạy, kể cả khi migration hoặc kích hoạt dừng giữa chừng. Thêm cột, bảng hoặc định dạng mới trước, rồi phát hành ứng dụng có thể dùng cả hai. Chỉ bỏ phần cũ trong lần phát hành sau khi cả bản đang chạy và bản dự kiến dùng để khôi phục đã thôi dùng phần đó.
+
+Mỗi bản ghi dấu vết các migration PostgreSQL đã áp dụng. Sau khi schema thay đổi, bộ cài chỉ giữ bản đang phục vụ lúc đổi schema làm ngoại lệ quay lại. Ví dụ B đang chạy, C đổi schema rồi lỗi readiness. Máy trở về B và `rollback.sh` sẽ từ chối A nếu A được chuẩn bị cho schema cũ hơn. Lệnh cũng dừng nếu lịch sử migration chưa được xác minh. Nhờ quản trị viên dùng checklist khôi phục dữ liệu khi cần quay xa hơn.
 
 ## 6. Kiểm tra rồi mới mở DNS
 
@@ -74,11 +88,11 @@ Trên Cloudflare, bật proxy cho cả hai tên miền, chọn **Full (strict)**
 
 | Thông báo hoặc tình huống | Việc cần làm |
 |---|---|
-| Không xác minh được SSH/VPN | Giữ console mở. Kiểm tra nhóm tài khoản, đường VPN, đăng nhập khóa và cổng 22 rồi chạy lại từ phiên SSH qua VPN. |
+| Không xác minh được SSH/VPN | Giữ console mở. Kiểm tra nhóm tài khoản, đường VPN, khóa SSH và cổng 22. Với WireGuard, kiểm tra cổng cố định trùng với cổng đang chạy. Nếu hết giờ xác nhận, đợi khôi phục rồi chạy lại `sudo ./install.sh --only access`. |
 | Sai SHA-256 hoặc lỗi tải gói | Kiểm tra mạng và dung lượng, chạy lại bước bị lỗi. Bản tải phải vượt qua kiểm tra trước khi cài. |
 | nginx hoặc Caddy lỗi | Kiểm tra tên miền, file chứng chỉ, CA riêng của vùng và quyền đọc. Xem `sudo journalctl -u nginx -u caddy -n 40`. |
 | Build hoặc migration lỗi | Bản đang phục vụ vẫn ở `current`. Nhờ người quản trị đối chiếu migration thiếu/thất bại và bản sao gần nhất trước khi thử lại. |
-| Không đạt readiness sau khi chuyển bản | Trình triển khai quay lại bản đang chạy trước đó. Lần đầu chưa có bản trước thì dừng ba ứng dụng. Xem `sudo journalctl -u shipde-api -u shipde-web -u shipde-worker -n 60`, kiểm tra SMTP, PostgreSQL, Redis và MinIO. |
+| Không đạt readiness sau khi chuyển bản | systemd khôi phục bản trước. Lần đầu chưa có bản trước thì dừng ba ứng dụng. Kiểm tra `sudo journalctl -u shipde-release-activate -u shipde-release-recover -n 60`, rồi kiểm tra SMTP, PostgreSQL, Redis và MinIO. |
 | Muốn quay lại bản vừa thay | Chạy `sudo ./rollback.sh`, rồi `sudo ./check.sh`. Quay lại ứng dụng giữ nguyên dữ liệu và schema. Khôi phục dữ liệu theo checklist PITR khi người quản trị xác nhận cần thiết. |
 | Backup quá hạn hoặc thiếu bản ngoài máy | Kiểm tra ổ đĩa và kho ngoài máy. Theo checklist để lấy một bản mới và chứng minh khôi phục thành công. |
 

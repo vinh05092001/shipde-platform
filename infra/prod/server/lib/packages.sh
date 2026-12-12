@@ -2,7 +2,7 @@
 packages() {
   apt-get update
   DEBIAN_FRONTEND=noninteractive apt-get install --no-install-recommends -y ca-certificates curl git unzip openssl \
-    unattended-upgrades iproute2 openssh-server wireguard-tools python3 jq acl
+    unattended-upgrades iproute2 openssh-server wireguard-tools python3 jq acl procps nftables fail2ban
 }
 account() {
   if ! id "$1" >/dev/null 2>&1; then
@@ -11,11 +11,15 @@ account() {
 }
 users() {
   account shipde "$BASE"
+  local svc
+  for svc in api worker web migrate; do
+    account "shipde-$svc" /nonexistent
+    usermod -aG shipde "shipde-$svc"
+  done
   account shipde-edge /nonexistent
-  account shipde-build /var/cache/shipde-build
+  account shipde-build /nonexistent
   install -d -m 0755 "$BASE" "$BASE/releases"
-  install -d -o shipde-build -g shipde-build -m 0700 /var/cache/shipde-build
-  install -d -m 0750 -g shipde "$ETC"
+  install -d -m 0700 -o root -g root "$ETC"
 }
 environment() {
   python3 -B "$KIT/lib/environment.py" "$ETC"
@@ -24,8 +28,8 @@ environment() {
 }
 download() {
   curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
-    --retry 3 -o "$TMP/archive" "$1"
-  printf '%s  %s\n' "$2" "$TMP/archive" | sha256sum --check --status || die 'Sai SHA-256 của gói tải về.'
+    --retry 3 -o "$TMP/archive" "$1" || die "Không tải được gói đã ghim: ${1##*/}."
+  printf '%s  %s\n' "$2" "$TMP/archive" | sha256sum --check --status || die "Sai SHA-256 của gói tải về: ${1##*/}."
 }
 bun_runtime() {
   local asset digest
@@ -41,8 +45,9 @@ bun_runtime() {
 }
 install_binary() {
   local target=/usr/local/bin/$2
-  if ! cmp -s "$1" "$target"; then
-    install -m 0755 "$1" "$target.new"
+  if [[ ! -f $target || -L $target || $(stat -c %u:%g:%a "$target") != 0:0:755 ]] ||
+    ! cmp -s "$1" "$target"; then
+    install -o root -g root -m 0755 "$1" "$target.new"
     mv -fT "$target.new" "$target"
   fi
 }

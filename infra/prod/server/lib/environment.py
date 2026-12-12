@@ -70,7 +70,8 @@ def publish(path, data, gid, mode):
     os.replace(out.name, path)
 
 
-def render(etc, gid):
+def render(etc):
+    gid = 0 if os.name == "posix" and os.geteuid() == 0 else os.getgid()
     config = read_values(etc / "config.env", literal=True)
     domains = [config.get(k, "") for k in ("WEB_HOST", "API_HOST")]
     dns = r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?"
@@ -78,6 +79,9 @@ def render(etc, gid):
         fail("Điền hai tên miền khác nhau cho WEB_HOST và API_HOST.")
     old = {name: read_values(etc / (name + ".env"))
            for name in ("common", "api", "worker", "web", "migrate", "minio", "edge", "host")}
+    legacy = etc / "common.env"
+    if legacy.exists():
+        publish(legacy, legacy.read_text(), gid, 0o600)
     state_path = etc / "secrets.json"
     state = json.loads(state_path.read_text()) if state_path.exists() else {}
     for name, key in DB.items():
@@ -106,17 +110,14 @@ def render(etc, gid):
     if config.get("CARRIER_MODE", "disabled") not in ("disabled", "live"):
         fail("CARRIER_MODE phải là disabled hoặc live.")
 
-    def emit(name, settings, private=False):
-        merged = old[name] | settings
-        for installer_key in DB.values():
-            merged.pop(installer_key, None)
-        data = "".join(f"{k}={encoded(v)}\n" for k, v in merged.items())
-        publish(etc / (name + ".env"), data, os.getgid() if private else gid, 0o600 if private else 0o640)
+    def emit(name, settings):
+        data = "".join(f"{k}={encoded(v)}\n" for k, v in settings.items())
+        publish(etc / (name + ".env"), data, gid, 0o600)
 
     # Persist all generated values before publishing any dependent file.
-    publish(state_path, json.dumps(state, sort_keys=True) + "\n", os.getgid(), 0o600)
+    publish(state_path, json.dumps(state, sort_keys=True) + "\n", gid, 0o600)
     public = f"https://{domains[1]}"
-    emit("common", {
+    shared = {
         **{k: config[k] for k in APP_KEYS + SMTP + CARRIER if config.get(k)},
         **{k: config[k] for k in ("REDIS_PASSWORD", "S3_ACCESS_KEY", "S3_SECRET_KEY")},
         "NODE_ENV": "production", "LISTEN_HOST": "127.0.0.1",
@@ -124,44 +125,50 @@ def render(etc, gid):
         "S3_REGION": "us-east-1", "S3_BUCKET": "shipde", "S3_FORCE_PATH_STYLE": "true",
         "CARRIER_MODE": config.get("CARRIER_MODE") or "disabled", "DB_STATEMENT_TIMEOUT_MS": "0",
         "DB_IDLE_IN_TRANSACTION_TIMEOUT_MS": "0", "NOTIFICATION_EMAIL_PROVIDER_MODE": "smtp",
-    })
+    }
     for name, key in DB.items():
         direct = name == "migrate"
         suffix = "5432/shipde" if direct else "6432/shipde?pgbouncer=true&connection_limit=10&pool_timeout=10"
-        env = {"DATABASE_URL": f"postgresql://shipde_{name}:{quote(state[key], safe='')}@127.0.0.1:{suffix}"}
+        env = {} if direct else {
+            **old["common"], **old[name], **shared,
+        }
+        for installer_key in DB.values():
+            env.pop(installer_key, None)
+        env["DATABASE_URL"] = f"postgresql://shipde_{name}:{quote(state[key], safe='')}@127.0.0.1:{suffix}"
         if name == "api":
             env.update(FRONTEND_URL=f"https://{domains[0]}", TRUST_PROXY_HOPS="1", VERIFICATION_DELIVERY_PROVIDER="smtp")
-        emit(name, env, direct)
+        emit(name, env)
     emit("web", {"NEXT_PUBLIC_API_URL": public, "API_BASE_URL": "http://127.0.0.1:3001",
                  "AUTH_TOKEN_SECRET": state["AUTH_TOKEN_SECRET"]})
     emit("edge", {"WEB_HOST": domains[0], "API_HOST": domains[1], "EDGE_PORT": "8080",
                   "API_UPSTREAM": "127.0.0.1:3001", "WEB_UPSTREAM": "127.0.0.1:3000",
                   "STATIC_ROOT": "/opt/shipde/current/edge-assets"})
-    emit("minio", {k: state[k] for k in ("MINIO_ROOT_USER", "MINIO_ROOT_PASSWORD")}, True)
+    emit("minio", {k: state[k] for k in ("MINIO_ROOT_USER", "MINIO_ROOT_PASSWORD")})
     emit("host", {k: config.get(k, "") for k in (
-        "ADMIN_IFACE", "VPN_SSH_CONFIRMED", "ORIGIN_CERT_PATH", "ORIGIN_KEY_PATH", "AOP_CA_PATH",
-        "ALERT_WEBHOOK_URL", "GIT_REMOTE")}, True)
+        "ADMIN_IFACE", "ORIGIN_CERT_PATH", "ORIGIN_KEY_PATH", "AOP_CA_PATH",
+        "ALERT_WEBHOOK_URL", "GIT_REMOTE")})
+    legacy.unlink(missing_ok=True)
 
 
 def public_build_url(etc):
-    common = read_values(etc / "common.env")
-    api = common | read_values(etc / "api.env")
-    web = read_values(etc / "web.env")
-    key = web.get("AUTH_TOKEN_SECRET", "")
-    if len(key) < 32 or key != api.get("AUTH_TOKEN_SECRET"):
-        fail("Kiểm tra khóa ký dùng chung của API và web.")
-    url = web.get("NEXT_PUBLIC_API_URL", "")
-    if (not re.fullmatch(r"https://[a-z0-9.-]+", url)
-            or url != "https://" + read_values(etc / "edge.env").get("API_HOST", "")
-            or web.get("API_BASE_URL") != "http://127.0.0.1:3001"):
-        fail("Kiểm tra địa chỉ API trong web.env và edge.env.")
+    url = "https://" + read_values(etc / "edge.env").get("API_HOST", "")
+    if not re.fullmatch(r"https://[a-z0-9.-]+", url):
+        fail("Kiểm tra địa chỉ API trong edge.env.")
     return url
+
+
+def check_signing_keys(etc):
+    keys = {read_values(etc / f"{name}.env").get("AUTH_TOKEN_SECRET", "")
+            for name in ("web", "api", "worker")}
+    if len(keys) != 1 or len(next(iter(keys))) < 32:
+        fail("Kiểm tra khóa ký dùng chung của API, worker và web.")
 
 
 if __name__ == "__main__":
     etc_dir = Path(sys.argv[1])
     if sys.argv[2:] == ["--public-build-url"]:
         print(public_build_url(etc_dir))
+    elif sys.argv[2:] == ["--check-signing-keys"]:
+        check_signing_keys(etc_dir)
     else:
-        import grp
-        render(etc_dir, grp.getgrnam("shipde").gr_gid)
+        render(etc_dir)

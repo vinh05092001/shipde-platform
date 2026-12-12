@@ -1,5 +1,5 @@
-"""Exercise the actual renderer with a disposable service group and a pre-existing runtime key."""
-from contextlib import redirect_stderr, redirect_stdout
+"""Exercise the renderer and the three systemd identities without root."""
+from contextlib import ExitStack, redirect_stderr, redirect_stdout
 import io
 import json
 import os
@@ -23,28 +23,49 @@ with tempfile.TemporaryDirectory() as tmp:
                   SMTP_TIMEOUT_MS="10000")
     (etc / "config.env").write_text("".join(f"{k}={v}\n" for k, v in config.items()))
     (etc / "web.env").write_text("AUTH_TOKEN_SECRET=" + supplied + "\n")
-    gid = os.getgid() if os.name == "posix" else 0
+    (etc / "common.env").write_text("AUTH_TOKEN_SECRET=" + supplied + "\n")
     output = io.StringIO()
     with redirect_stdout(output), redirect_stderr(output):
-        # Windows has no POSIX chown. Only ownership syscalls are substituted on that host.
-        from contextlib import ExitStack
         with ExitStack() as stack:
             if os.name != "posix":
                 stack.enter_context(patch.object(os, "chown", create=True))
-                stack.enter_context(patch.object(os, "getgid", return_value=gid, create=True))
-            env.render(etc, gid)
+                stack.enter_context(patch.object(os, "getgid", return_value=0, create=True))
+            publish = stack.enter_context(patch.object(env, "publish", wraps=env.publish))
+            env.render(etc)
             state = json.loads((etc / "secrets.json").read_text())
             assert state["AUTH_TOKEN_SECRET"] == supplied
             assert len({state[k] for k in env.GENERATED}) == len(env.GENERATED)
-            for file in ("common", "web"):
-                assert env.read_values(etc / (file + ".env"))["AUTH_TOKEN_SECRET"] == supplied
-            assert env.read_values(etc / "common.env")["SMTP_PASS"] == password
+            files = {name: env.read_values(etc / f"{name}.env") for name in ("api", "worker", "web", "migrate")}
+            for name in ("api", "worker", "web"):
+                assert files[name]["AUTH_TOKEN_SECRET"] == supplied
+            for name in ("api", "worker"):
+                assert files[name]["SMTP_PASS"] == password
+                assert f"shipde_{name}:" in files[name]["DATABASE_URL"]
+            assert set(files["web"]) == {"AUTH_TOKEN_SECRET", "NEXT_PUBLIC_API_URL", "API_BASE_URL"}
+            assert set(files["migrate"]) == {"DATABASE_URL"} and "shipde_migrate:" in files["migrate"]["DATABASE_URL"]
+            assert len({files[name]["DATABASE_URL"] for name in ("api", "worker", "migrate")}) == 3
+            assert all(state["DB_MIGRATE_PASSWORD"] not in (etc / f"{name}.env").read_text() for name in ("api", "worker", "web"))
+            assert not (etc / "common.env").exists()
             assert env.public_build_url(etc) == "https://api.example.invalid"
+            env.check_signing_keys(etc)
+            assert all(call.args[3] == 0o600 for call in publish.call_args_list)
             before = {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in etc.iterdir()}
-            env.render(etc, gid)
+            env.render(etc)
             assert before == {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in etc.iterdir()}
             if os.name == "posix":
-                assert (etc / "common.env").stat().st_mode & 0o777 == 0o640
-                assert (etc / "secrets.json").stat().st_mode & 0o777 == 0o600
+                for path in [*(etc.glob("*.env")), etc / "secrets.json"]:
+                    if path.name != "config.env":
+                        assert path.stat().st_mode & 0o777 == 0o600
     assert all(value not in output.getvalue() for value in state.values())
-print("PASS: generated secrets, existing keys, unchanged bytes and timestamps, silent rerun.")
+
+systemd = kit.parent / "hardening" / "systemd"
+for name in ("api", "worker", "web"):
+    unit = (systemd / f"shipde-{name}.service").read_text().splitlines()
+    assert f"User=shipde-{name}" in unit and f"Group=shipde-{name}" in unit
+    assert [line for line in unit if line.startswith("EnvironmentFile=")] == [f"EnvironmentFile=/etc/shipde/{name}.env"]
+    assert any(line.startswith("Requires=") and "shipde-release-recover.service" in line for line in unit)
+    assert any(line.startswith("After=") and "shipde-release-recover.service" in line for line in unit)
+    assert "ConditionPathIsDirectory=/opt/shipde/current" in unit
+sandbox = (systemd / "shipde-sandbox.conf").read_text().splitlines()
+assert not any(line.startswith(("User=", "Group=")) for line in sandbox)
+print("PASS: private per-service files, distinct UIDs, preserved credentials and a silent, idempotent rerun.")

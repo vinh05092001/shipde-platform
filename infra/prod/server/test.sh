@@ -20,13 +20,4 @@ done
 phase=$(bash "$kit/install.sh" --only firewall --dry-run)
 [[ $phase == *nftables* && $phase != *PgBouncer* ]]
 if bash "$kit/install.sh" --dry-run --only typo >/dev/null 2>&1; then exit 1; fi
-if (
-  # shellcheck disable=SC1091
-  source "$kit/lib/runtime.sh"
-  # shellcheck disable=SC1091
-  source "$kit/lib/access.sh"
-  VPN_SSH_CONFIRMED=no
-  firewall
-) >"$tmp/access" 2>&1; then exit 1; fi
-grep -Fq 'SSH qua VPN' "$tmp/access"
 echo 'PASS: previews repeat without writing files or displaying secrets.'

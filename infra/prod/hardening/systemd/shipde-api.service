@@ -3,17 +3,18 @@
 Description=Ship De API (Nest on 127.0.0.1:3001 behind Caddy)
 Wants=network-online.target
 # Never start while the host firewall is down or failed to load (defence in depth with LISTEN_HOST).
-Requires=nftables.service
-After=network-online.target nftables.service postgresql.service redis-server.service
+Requires=nftables.service shipde-release-recover.service
+After=network-online.target nftables.service postgresql.service redis-server.service shipde-release-recover.service
+ConditionPathIsDirectory=/opt/shipde/current
 
 [Service]
 Type=simple
+User=shipde-api
+Group=shipde-api
 WorkingDirectory=/opt/shipde/current/apps/api
-# Non-secret settings and secrets come from root-owned 0640 files readable by group shipde.
-EnvironmentFile=/etc/shipde/common.env
 EnvironmentFile=/etc/shipde/api.env
 Environment=NODE_ENV=production PORT=3001 LISTEN_HOST=127.0.0.1 DB_RLS_MODE=off
-ExecStart=/usr/local/bin/bun dist/main.js
+ExecStart=/usr/local/bin/bun --no-env-file dist/main.js
 Restart=on-failure
 RestartSec=5
 # Drain: Nest shutdown hooks run on SIGTERM; Caddy's readiness probe withdraws the upstream.
