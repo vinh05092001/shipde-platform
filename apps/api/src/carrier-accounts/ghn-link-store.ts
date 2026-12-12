@@ -44,6 +44,23 @@ export async function reserveChallenge(
   partnerShopId: string,
   { phone, ...intent }: ReturnType<typeof startInput>
 ) {
+  const linkedElsewhere = await tx.carrierAccount.findFirst({
+    where: {
+      merchant_id: { not: s.merchant_id },
+      carrier_code: 'GHN',
+      credential_mode: 'PLATFORM_PARTNER',
+      status: 'ACTIVE',
+      environment: intent.environment,
+      external_account_ref: intent.shop_id,
+    },
+    select: { status: true },
+  });
+  if (linkedElsewhere)
+    return linkError(
+      409,
+      'CARRIER_STORE_ALREADY_LINKED',
+      'Cửa hàng GHN này đã được liên kết với một nhà bán hàng khác.'
+    );
   const unresolved = await tx.ghnPendingLink.findFirst({
     where: {
       merchant_id: s.merchant_id,

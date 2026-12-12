@@ -2287,7 +2287,10 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Request an owner OTP for an existing GHN shop */
+    /**
+     * Request an owner OTP for an existing GHN shop
+     * @description Returns 409 CARRIER_STORE_ALREADY_LINKED before sending an OTP if another merchant has an active GHN platform-partner account for this environment and ShopId.
+     */
     post: operations['sendGhnLinkOtp'];
     delete?: never;
     options?: never;

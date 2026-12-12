@@ -19,12 +19,12 @@ import { CAN_SERVICE_TEST, VerificationQueue } from './verification-queue';
 
 @Module({
   imports: [
+    PlatformSettingsModule,
     GhnModule,
     PrismaModule,
     RbacModule,
     SessionModule,
     CarrierCapabilitiesModule,
-    PlatformSettingsModule,
   ],
   controllers: [GhnLinkController, CarrierAccountsController, ConnectionTestController],
   providers: [

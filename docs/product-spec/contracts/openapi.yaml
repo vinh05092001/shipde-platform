@@ -4390,6 +4390,7 @@ paths:
       tags: [Carriers]
       operationId: sendGhnLinkOtp
       summary: Request an owner OTP for an existing GHN shop
+      description: Returns 409 CARRIER_STORE_ALREADY_LINKED before sending an OTP if another merchant has an active GHN platform-partner account for this environment and ShopId.
       requestBody:
         required: true
         content:

@@ -1,8 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { type AppConfig, ghnPartner, GHN_PRODUCTION, GHN_STAGING } from '@shipde/config';
+import { GHN_PRODUCTION, GHN_STAGING } from '@shipde/config';
 import type { Prisma, GhnPendingLink } from '@prisma/client';
-import { APP_CONFIG } from '../config.token';
+import { PlatformSettingsRuntime } from '../platform-settings/platform-settings-runtime';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ActorContext } from '../rbac/rbac.dto';
 import { RbacService } from '../rbac/rbac.service';
@@ -47,7 +47,7 @@ export class GhnLinkService {
   constructor(
     @Inject(PrismaService) private db: PrismaService,
     @Inject(RbacService) private rbac: RbacService,
-    @Inject(APP_CONFIG) private config: AppConfig,
+    @Inject(PlatformSettingsRuntime) private settings: PlatformSettingsRuntime,
     @Inject(CarrierVault) private vault: CarrierVault,
     @Inject(CARRIER_PROBE) private probe: CarrierProbe,
     @Inject(VerificationQueue) private queue: VerificationQueue,
@@ -56,18 +56,20 @@ export class GhnLinkService {
     @Inject(GHN_AFFILIATE_CLIENT) private client: (base: string) => GhnAffiliate
   ) {}
 
-  available(environment: string) {
-    return Boolean(
-      this.config.GHN_OTP_LINKING &&
-        this.vault.ready &&
-        ghnPartner(this.config, environment) &&
-        this.probe.canProbe(environment, 'GHN')
-    );
+  async environments() {
+    return [...(await this.partners(this.db)).keys()];
   }
-  private partner(environment: string) {
-    const partner = ghnPartner(this.config, environment);
-    if (!partner || !this.available(environment)) return unavailable();
-    return partner;
+
+  private async partners(db: Tx) {
+    const partners = new Map<string, { token: string; shopId: string }>();
+    if (this.vault.ready && (await this.settings.flag('ghn_otp_linking', db))) {
+      for (const env of ['sandbox', 'production']) {
+        if (!this.probe.canProbe(env, 'GHN')) continue;
+        const partner = await this.settings.ghnPartner(env, db);
+        if (partner) partners.set(env, partner);
+      }
+    }
+    return partners;
   }
   private transaction<T>(actor: ActorContext, run: (tx: Tx, s: Scope, g: Grants) => Promise<T>) {
     const s = scoped(actor);
@@ -90,10 +92,11 @@ export class GhnLinkService {
 
   async start(actor: ActorContext, body: unknown) {
     const { link, phone, partner } = await this.transaction(actor, async (tx, s, g) => {
-      if (!this.config.GHN_OTP_LINKING) return unavailable();
+      const partners = await this.partners(tx);
+      if (!partners.size) return unavailable();
       const { phone, ...intent } = startInput(body);
       await authorizeTarget(tx, g, s.merchant_id, s.merchant_id, intent.warehouse_id);
-      const partner = this.partner(intent.environment);
+      const partner = partners.get(intent.environment) ?? unavailable();
       const link = await reserveChallenge(tx, s, this.vault, partner.shopId, { phone, ...intent });
       return { link, phone, partner };
     });
@@ -126,16 +129,13 @@ export class GhnLinkService {
   async verify(actor: ActorContext, body: unknown, correlationId: string) {
     const s = scoped(actor);
     const prepared = await this.transaction(actor, async (tx, s, g) => {
-      if (
-        !this.config.GHN_OTP_LINKING ||
-        !['sandbox', 'production'].some((env) => this.available(env))
-      )
-        return unavailable();
+      const partners = await this.partners(tx);
+      if (!partners.size) return unavailable();
       const input = verifyInput(body);
       const link = await tx.ghnPendingLink.findFirst({ where: { ...s, id: input.id } });
       if (!link) return linkError(404, 'LINK_NOT_FOUND', 'Không tìm thấy yêu cầu kết nối.');
       await authorizeTarget(tx, g, s.merchant_id, s.merchant_id, link.warehouse_id);
-      const partner = this.partner(link.environment);
+      const partner = partners.get(link.environment) ?? unavailable();
       if (partner.shopId !== link.partner_shop_id) return unavailable();
       if (['VERIFIED', 'GRANTED', 'RECONCILE', 'SUBMITTING'].includes(link.state))
         return { link, partner };
