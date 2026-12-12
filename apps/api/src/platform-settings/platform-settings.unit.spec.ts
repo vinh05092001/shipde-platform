@@ -1,10 +1,40 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { GHN_PRODUCTION, GHN_STAGING, JT_PRODUCTION, JT_SANDBOX } from '@shipde/config';
 import { JtClient } from '../jt/jt-client';
+import { GhnModule } from '../ghn/ghn.module';
 import { command, settingKey, suffix } from './platform-setting-values';
 import { checkPlatformCarrier } from './platform-settings-probe';
-import { fallback } from './platform-settings-runtime';
+import { fallback, PlatformSettingsRuntime } from './platform-settings-runtime';
+
+test('J&T provider starts unavailable while the initial credential read hangs', async () => {
+  let reads = 0;
+  const settings = new PlatformSettingsRuntime(
+    {
+      platformSetting: {
+        findUnique: () => {
+          reads++;
+          return new Promise(() => {});
+        },
+      },
+    } as never,
+    {} as never
+  );
+  try {
+    const providers = Reflect.getMetadata('providers', GhnModule);
+    const factory = providers.find((p: { provide?: unknown }) => p.provide === JtClient).useFactory;
+    const client = await Promise.race([
+      factory({ CARRIER_MODE: 'live', JT_API_BASE_URL: JT_SANDBOX }, {}, {}, {}, settings),
+      delay(500, null, { ref: false }),
+    ]);
+    assert.ok(client instanceof JtClient, 'bootstrap waited for the credential query');
+    assert.equal(client.configured, false);
+    assert.equal(reads, 1);
+  } finally {
+    settings.onModuleDestroy();
+  }
+});
 
 test('rejects unknown properties, short credentials and string flags', () => {
   assert.throws(() => settingKey('__proto__'));
@@ -133,4 +163,41 @@ test('GHN checks only the chosen environment and exact partner shop with the sav
     ),
     'UNAVAILABLE'
   );
+});
+
+test('GHN partner fallback reads both configured env name styles and legacy staging aliases per environment', () => {
+  const sandbox = { primary: 'sandbox-token', secondary: '101' };
+  assert.deepEqual(
+    fallback('ghn_sandbox', {
+      GHN_PARTNER_TOKEN_SANDBOX: 'sandbox-token',
+      GHN_PARTNER_SHOP_ID_SANDBOX: '101',
+    }),
+    sandbox
+  );
+  assert.deepEqual(
+    fallback('ghn_sandbox', {
+      GHN_PARTNER_TOKEN_STAGING: 'sandbox-token',
+      GHN_PARTNER_SHOP_ID_STAGING: '101',
+    }),
+    sandbox
+  );
+  assert.deepEqual(
+    fallback('ghn_production', {
+      GHN_PARTNER_TOKEN_PRODUCTION: 'prod-token',
+      GHN_PARTNER_SHOP_ID_PRODUCTION: '202',
+    }),
+    { primary: 'prod-token', secondary: '202' }
+  );
+  assert.equal(
+    fallback('ghn_production', {
+      GHN_PARTNER_TOKEN_SANDBOX: 'sandbox-token',
+      GHN_PARTNER_SHOP_ID_SANDBOX: '101',
+    }),
+    null
+  );
+  assert.deepEqual(
+    fallback('ghn_sandbox', { GHN_SANDBOX_PARTNER_TOKEN: 'x', GHN_SANDBOX_PARTNER_SHOP_ID: '1' }),
+    { primary: 'x', secondary: '1' }
+  );
+  assert.equal(fallback('ghn_sandbox', {}), null);
 });

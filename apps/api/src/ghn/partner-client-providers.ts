@@ -30,7 +30,7 @@ export const partnerClientProviders = [
   {
     provide: JtClient,
     inject: [APP_CONFIG, PrismaService, CarrierVault, CapabilityRegistry, PlatformSettingsRuntime],
-    useFactory: async (
+    useFactory: (
       config: AppConfig,
       db: PrismaService,
       vault: CarrierVault,
@@ -55,7 +55,7 @@ export const partnerClientProviders = [
         load,
         () => settings.jtConfigured
       );
-      await settings.watchJtCapability(async () => (await load(jt.environment)) !== null);
+      void settings.watchJtCapability(async () => (await load(jt.environment)) !== null);
       return jt;
     },
   },

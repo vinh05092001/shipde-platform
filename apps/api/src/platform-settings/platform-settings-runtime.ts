@@ -55,11 +55,11 @@ export class PlatformSettingsRuntime implements OnModuleDestroy {
     return this.jtAvailable;
   }
 
-  async watchJtCapability(check: () => Promise<boolean>) {
+  watchJtCapability(check: () => Promise<boolean>) {
     this.checkJt = check;
-    await this.refreshJtCapability();
     this.jtTimer = setInterval(() => void this.refreshJtCapability(), 60_000);
     this.jtTimer.unref();
+    return this.refreshJtCapability();
   }
 
   refreshJtCapability() {
@@ -67,7 +67,20 @@ export class PlatformSettingsRuntime implements OnModuleDestroy {
     if (check) {
       // Serialize polls and post-commit reads so an older result cannot undo a newer save.
       this.jtRefresh = this.jtRefresh.then(async () => {
-        this.jtAvailable = await check().catch(() => false);
+        let timer: NodeJS.Timeout | undefined;
+        try {
+          this.jtAvailable = await Promise.race([
+            check(),
+            new Promise<boolean>((resolve) => {
+              timer = setTimeout(() => resolve(false), 7000);
+              timer.unref();
+            }),
+          ]);
+        } catch {
+          this.jtAvailable = false;
+        } finally {
+          clearTimeout(timer);
+        }
       });
     }
     return this.jtRefresh;
