@@ -22,6 +22,7 @@ const FAILURE_CODES: readonly string[] =
 /** ShipmentCreateInput: the draft version being booked and the carrier account. */
 export interface CreateBody {
   version: number;
+  quote_snapshot_id?: string;
   carrier_account_id: string;
 }
 /** One command as the screen sends it, every time: the same key with the same body (D17). */
@@ -57,6 +58,7 @@ export type CreateFailure =
   | 'account_not_usable'
   | 'stale'
   | 'exists'
+  | 'quote_expired'
   | 'key_conflict'
   | 'unsupported'
   | 'address_recipient'
@@ -153,6 +155,7 @@ export function failureOf(status: number, body: unknown, cid: string | null): Cr
     const unusable = fields.some((f) => isRecord(f) && f.code === 'ACCOUNT_NOT_USABLE');
     return new CreateError(unusable ? 'account_not_usable' : 'rejected', cid);
   }
+  if (status === 409 && code === 'QUOTE_EXPIRED') return new CreateError('quote_expired', cid);
   if (status === 409 && code === 'VERSION_CONFLICT') {
     const current = error?.current_version;
     const version = Number.isSafeInteger(current) && (current as number) >= 1 ? current : null;

@@ -26,7 +26,11 @@ function mappedId(value: string | null) {
   return positiveInteger(id) ? id : null;
 }
 
-function routeEnd(prefix: 'from' | 'to', address: QuoteAddressIds['origin'], addressV2?: string) {
+export function routeEnd(
+  prefix: 'from' | 'to',
+  address: QuoteAddressIds['origin'],
+  addressV2?: string
+) {
   if (address.district === null) {
     const ward = mappedId(address.ward);
     if (ward === null || mappedId(address.province) === null || !addressV2) return null;

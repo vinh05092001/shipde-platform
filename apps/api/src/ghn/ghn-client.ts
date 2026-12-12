@@ -35,7 +35,11 @@ type Answer =
   | typeof unsupported
   | typeof unavailable
   | { kind: 'ABSENT' }
-  | { kind: 'OK'; data: unknown };
+  | {
+      kind: 'OK';
+      data: unknown;
+      exchange?: { request_body: string; response_body: string; received_at_ms: number };
+    };
 type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 
 export function record(value: unknown): Record<string, unknown> {
@@ -154,7 +158,11 @@ export class GhnClient extends GhnProbe {
       )
     )
       return unknown;
-    const service = services.find((s) => s.service_type_id === body.service_type_id);
+    const service = services.find((s) =>
+      body.service_id !== undefined
+        ? s.service_id === body.service_id
+        : s.service_type_id === body.service_type_id
+    );
     return service ? { kind: 'OK', data: service.service_id } : unsupported;
   }
 
@@ -181,6 +189,8 @@ export class GhnClient extends GhnProbe {
     signal: AbortSignal,
     quoteRead = false
   ): Promise<Answer> {
+    // Same serialization as transport(): the recorded request body is exactly what GHN received.
+    const requestBody = body && JSON.stringify(body);
     const res = await this.transport(account, path, body, signal);
     const privateValues = [
       account.token,
@@ -201,17 +211,32 @@ export class GhnClient extends GhnProbe {
       const shop = record(envelope.data).shop_id;
       if ((shop !== undefined && String(shop) !== account.shopId) || text.includes(account.token))
         return unknown;
-      return { kind: 'OK', data: envelope.data };
+      return {
+        kind: 'OK',
+        data: envelope.data,
+        ...(requestBody &&
+          (path === GHN_QUOTE_PATH.fee || path === GHN_QUOTE_PATH.leadtime) && {
+            exchange: {
+              request_body: requestBody,
+              response_body: text,
+              received_at_ms: Date.now(),
+            },
+          }),
+      };
     }
+    const fee = path === GHN_QUOTE_PATH.fee;
     const details = quoteRead ? refusalDetails(envelope.message, privateValues) : {};
     if (envelope.code === 401 || envelope.code === 403) return { ...auth, ...details };
     if (typeof envelope.code === 'number' && [400, 404, 422].includes(envelope.code)) {
       if (
         envelope.code_message === 'CLIENT_NOT_OWNER_OF_SHOP' ||
-        (path === GHN_QUOTE_PATH.services && envelope.code_message === 'CLIENT_NOT_BELONG_OF_SHOP')
+        ((fee || path === GHN_QUOTE_PATH.services) &&
+          envelope.code_message === 'CLIENT_NOT_BELONG_OF_SHOP')
       ) {
         return { ...auth, ...details };
       }
+      if (fee && (envelope.code === 422 || envelope.code_message === 'WARD_IS_INVALID'))
+        return { ...rejected, ...details };
       if (envelope.code_message === 'ORDER_NOT_FOUND') return { kind: 'ABSENT' };
       // D7: only a listed business rejection is final. GHN can report a timeout in `message` under
       // a 400 envelope, so any other code may still have applied and goes to reconciliation.

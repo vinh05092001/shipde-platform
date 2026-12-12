@@ -1,5 +1,6 @@
 'use client';
 
+import { comparisonSearch } from '@/features/shipment-create/comparison-choice';
 import { readBrowserSession } from '@/lib/session-transport';
 import React, { useContext, useRef, useState } from 'react';
 import { PackagePlus } from 'lucide-react';
@@ -81,7 +82,9 @@ export function OrderDraftEntry({ orderId }: { orderId: string }) {
     try {
       const result = await createDraftForOrder(liveToken(), orderId, key.current);
       setState({ step: 'opening', existing: result.kind === 'existing' });
-      window.location.assign(`/shipment-drafts/${encodeURIComponent(result.draftId)}`);
+      window.location.assign(
+        `/shipment-drafts/${encodeURIComponent(result.draftId)}${comparisonSearch(window.location.search)}`
+      );
     } catch (caught) {
       inFlight.current = false;
       const error =

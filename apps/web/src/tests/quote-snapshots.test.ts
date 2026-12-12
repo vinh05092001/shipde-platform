@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { decodeQuoteSnapshot } from '../features/quote-snapshots/quote-snapshots-api';
+import {
+  decodeSelectedQuote,
+  decodeQuoteSnapshot,
+} from '../features/quote-snapshots/quote-snapshots-api';
 
 const SNAPSHOT_ID = '11111111-1111-4111-8111-111111111111';
 const ORDER_ID = '22222222-2222-4222-8222-222222222222';
@@ -49,6 +52,22 @@ describe('quote-snapshots-api', () => {
     assert.equal(mismatch.request.body, '{"weight":1000}');
   });
 
+  it('confirms only the selected order, account and service with verified carrier evidence', () => {
+    const read = (overrides: Record<string, unknown>) =>
+      decodeSelectedQuote(sampleSnapshot(overrides), ORDER_ID, ACCOUNT_ID, 'GHN', 'STANDARD');
+    assert.equal(
+      read({ leadtime_received_at: '2026-12-05T10:00:01Z' }).leadtime_received_at,
+      '2026-12-05T10:00:01Z'
+    );
+    for (const mismatch of [
+      { order_id: ACTOR_ID },
+      { carrier_account_id: ACTOR_ID },
+      { service_code: 'GHN_23' },
+      { integrity: 'MISMATCH' },
+      { received_at: 'invalid' },
+    ])
+      assert.throws(() => read(mismatch));
+  });
   it('rejects bad SHA-256 digest, negative payable amount, invalid integrity, and extra keys', () => {
     assert.throws(() =>
       decodeQuoteSnapshot(sampleSnapshot({ request: { body: null, sha256: 'bad' } }))

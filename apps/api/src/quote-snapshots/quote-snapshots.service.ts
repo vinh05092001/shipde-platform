@@ -1,3 +1,4 @@
+import { CanonicalApiException } from '../auth/auth.service';
 import { Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { isUuid } from '../orders/order-input';
@@ -31,6 +32,7 @@ const VIEW = {
   expiry_source: true,
   captured_by: true,
   captured_at: true,
+  leadtime_received_at: true,
 } as const;
 
 export interface QuoteSnapshotView {
@@ -46,6 +48,7 @@ export interface QuoteSnapshotView {
   readonly fee_catalog_revision: string;
   readonly adapter_version: string;
   readonly received_at: string;
+  readonly leadtime_received_at?: string;
   readonly expires_at: string;
   readonly expiry_source: string;
   readonly captured_by: string;
@@ -90,6 +93,9 @@ export function toSnapshotView(row: QuoteSnapshotRow): QuoteSnapshotView {
     total_payable_vnd: vnd(row.total_payable_vnd),
     fee_catalog_revision: row.fee_catalog_revision,
     adapter_version: row.adapter_version,
+    ...(row.leadtime_received_at && {
+      leadtime_received_at: row.leadtime_received_at.toISOString(),
+    }),
     received_at: row.received_at.toISOString(),
     expires_at: row.expires_at.toISOString(),
     expiry_source: row.expiry_source,
@@ -128,6 +134,7 @@ export class QuoteSnapshotsService {
       const row = await this.prisma.quoteSnapshot.create({
         data: {
           ...draft,
+          draft_input_sha256: input.draft_input_sha256,
           normalized: draft.normalized as unknown as Prisma.InputJsonObject,
           carrier_code: account.carrier_code,
           service_code: draft.normalized.service_code,
@@ -167,15 +174,22 @@ export class QuoteSnapshotsService {
   /** One shop's snapshot by capture key (A2 D13), or null when none is held under it. */
   async findByCaptureKey(
     merchantId: string,
-    captureKey: string
+    captureKey: string,
+    draftHash?: string
   ): Promise<QuoteSnapshotView | null> {
     if (!isUuid(merchantId)) return null;
     const row = await this.prisma.quoteSnapshot.findUnique({
       where: {
         merchant_id_capture_key: { merchant_id: merchantId.toLowerCase(), capture_key: captureKey },
       },
-      select: VIEW,
+      select: { ...VIEW, draft_input_sha256: true },
     });
+    if (row && (row.draft_input_sha256 ?? undefined) !== draftHash)
+      throw new CanonicalApiException(
+        409,
+        'IDEMPOTENCY_CONFLICT',
+        'Khóa chọn giá đã dùng cho lựa chọn khác'
+      );
     return row ? toSnapshotView(row) : null;
   }
 

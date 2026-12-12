@@ -7,6 +7,7 @@ import { useAuth } from '@/context/AuthContext';
 import { dropOtherBulkSessions } from '../shipment-bulk-create/bulk-store';
 import { SelectForBulk } from '../shipment-bulk-create/SelectForBulk';
 import { CreateSection } from '../shipment-create/CreateSection';
+import type { ComparisonChoice } from '../shipment-create/comparison-choice';
 import { dropOtherCommandSessions } from '../shipment-create/create-store';
 import { UpdateSection } from '../shipment-update/UpdateSection';
 import { DraftSection } from './DraftSection';
@@ -22,7 +23,13 @@ function liveToken(): string | null {
 }
 
 /** `/shipment-drafts/{id}` (SCR-SHIP-01 draft section, create and update actions). */
-export function ShipmentDraftPage({ id }: { id: string }) {
+export function ShipmentDraftPage({
+  id,
+  choice,
+}: {
+  id: string;
+  choice?: ComparisonChoice | null;
+}) {
   const { token, isHydrating, logout } = useAuth();
   // A 401 signs out only if it answered the session still stored; a stale tab's 401 must not
   // end a newer sign-in.
@@ -53,6 +60,7 @@ export function ShipmentDraftPage({ id }: { id: string }) {
                 <CreateSection
                   key={context.draft.id}
                   token={token}
+                  choice={choice}
                   onExpired={onExpired}
                   {...context}
                 />

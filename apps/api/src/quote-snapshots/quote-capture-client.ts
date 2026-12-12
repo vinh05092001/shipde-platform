@@ -14,8 +14,13 @@ export interface QuoteCaptureExchange {
  * FEAT-QTE-02 D2 shape and stays untrusted: the snapshot store re-checks and normalizes it.
  */
 export type QuoteCaptureOutcome =
-  | { kind: 'QUOTED'; exchange: QuoteCaptureExchange; option: unknown }
-  | { kind: 'UNSUPPORTED' | 'ACCOUNT_ACTION_REQUIRED'; reason_code: string };
+  | {
+      kind: 'QUOTED';
+      exchange: QuoteCaptureExchange;
+      option: unknown;
+      leadtime?: QuoteCaptureExchange;
+    }
+  | { kind: 'UNSUPPORTED' | 'ACCOUNT_ACTION_REQUIRED'; reason_code: string; message?: string };
 
 /**
  * One getQuotes call for the chosen account and service, keeping the exchange (CARRIER-ADAPTER.md).
@@ -33,7 +38,7 @@ export interface QuoteCaptureClient {
 export const QUOTE_CAPTURE_CLIENT = Symbol('QUOTE_CAPTURE_CLIENT');
 export const CAPTURE_TIMEOUT_MS = Symbol('CAPTURE_TIMEOUT_MS');
 
-/** D12: until real adapters land (CAR-04) the binding answers unavailable, never a price. */
+/** Used when live carrier transport or its credential vault is unavailable. */
 export class UnconfiguredQuoteCaptureClient implements QuoteCaptureClient {
   capture(): Promise<QuoteCaptureOutcome> {
     return Promise.reject(new AdapterUnavailableError());

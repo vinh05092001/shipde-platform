@@ -1,3 +1,4 @@
+import { priceKey } from '../shipment-create/comparison-choice';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { CarrierChip, carrierInfo } from '@/components/ui/carrier-chip';
@@ -116,7 +117,17 @@ export function OptionRow({
             className="btn-primary inline-flex min-h-11 items-center"
             href={draftLink(row, filter, draftId)}
             onClick={(e) => {
-              if (expired(row, Date.now())) e.preventDefault();
+              if (expired(row, Date.now())) return e.preventDefault();
+              if (fetchedAt) {
+                try {
+                  sessionStorage.setItem(
+                    priceKey(row.carrier_account_id, row.service_code, fetchedAt),
+                    String(row.total_fee_vnd)
+                  );
+                } catch {
+                  /* Capture is still available if browser storage is disabled. */
+                }
+              }
             }}
           >
             Dùng
