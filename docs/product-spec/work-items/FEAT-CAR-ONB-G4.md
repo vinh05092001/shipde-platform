@@ -15,7 +15,8 @@
 | Reuse Decision | IN_REPO |
 | Branch | feat/1211-car-onb-g4 |
 | Base | f1d321cf961d8ef55a664ad8c4146ec17e2d6b75 |
-| Allowed paths | apps/api/src/{carrier-accounts,carrier-credentials,ghn}, apps/api/src/body-parsers.ts, apps/api/test-manifest, apps/web/src/features/carriers/accounts, apps/web/src/tests, apps/web/e2e, packages/config, prisma, OpenAPI, packages/contracts, this Work Item and delivery register |
+| G4b checkout / base | `feat/1212-car-onb-g4b` / `9d18c57a1b36ff6c65c3b0c49adb0f23fb274c0e` |
+| Allowed paths | apps/api/src/{carrier-accounts,carrier-credentials,ghn,platform-settings}, apps/api/src/body-parsers.ts, apps/api/test-manifest, apps/web/src/features/carriers/accounts, apps/web/src/tests, apps/web/e2e, packages/config, prisma, OpenAPI, packages/contracts, this Work Item and delivery register |
 | Reviewer | Independent cross-family reviewer |
 
 ## Business outcome
@@ -62,10 +63,17 @@ A signed-in shop operator with connect permission can ask GHN to send the owner'
 
 A confirmed grant creates an observe-only account and uses the durable connection-test queue. An ambiguous grant runs the exact-shop lookup. Automatic recovery requires independent SHOP_ACCESS evidence for the same tenant, warehouse and store on a current shop-owned credential, predating the attempt, plus a fresh successful probe with that same credential. A first-time grant with ambiguous evidence stays in reconciliation for carrier confirmation. Rechecking never submits a second staff-add request. The feature defaults off.
 
-The staged slice adds 2,189 lines excluding OpenAPI and the generated contract. The requested budget is approximately 400. The commit is blocked pending an operator size decision. Every new source file is at most 300 lines. The repository formatting wrapper also reports a file-count mismatch when the generated TypeScript contract crosses the default 1 MiB Biome limit. A direct Biome format check with a 2 MiB limit checked all 29 changed TypeScript files successfully.
+Before the API/UI split, the staged slice added 2,189 lines excluding OpenAPI and the generated contract. The combined commit was held for the split below. A direct Biome format check with a 2 MiB limit checked all 29 changed TypeScript files successfully.
 
 ## Split and enablement gates (Claude, 2026-12-11)
 
 - This PR is the API slice only. The web OTP form (GhnOtpForm, GhnLinkMethods, ConnectScopeSummary, dialog wiring, interaction spec) is held as a patch and lands with the FEAT-CAR-ONB-G1 connect wizard to avoid two rewrites of `ConnectAccountDialog.tsx`.
-- **Must fix before turning `GHN_OTP_LINKING` on:** reject `ghn-link/otp` when an active `PLATFORM_PARTNER` GHN account with the same environment and `external_account_ref` already belongs to another merchant (defense in depth on top of the owner OTP), with a supertest.
+- **G4b enablement gate satisfied.** Before reserving an OTP or calling GHN, the API returns 409 `CARRIER_STORE_ALREADY_LINKED` for another merchant’s active GHN partner binding with the same environment and customer ShopId. The owning merchant can re-link within the existing alias, account-limit and SMS cooldown rules.
+- Availability, send and verify read `ghn_otp_linking` and the environment’s partner pair through G3. Saved false and cleared credentials take precedence. With no saved setting, the canonical `GHN_{SANDBOX,PRODUCTION}_PARTNER_{TOKEN,SHOP_ID}` pairs take precedence over legacy suffix names, including sandbox’s `STAGING` alias. Connection tests, quotes, stations and shipment creation resolve the current token for the stored partner reference and use the customer ShopId.
 - GHN affiliate approval, the partner token and live SMS are not exercised; all carrier calls are fixtures.
+
+## G4b verification
+
+- Before the guard, the PostgreSQL Supertest received 200 for another merchant’s active binding. It now verifies the Vietnamese 409, zero SMS calls, zero pending challenges and an accepted OTP request for the owner. Separate requests cover a different environment, revoked accounts and shop-owned credentials.
+- Focused `bun test` runs passed 61 API tests, including the five GHN link Supertests on an isolated PostgreSQL 16 database. The partner unit test exercises token rotation and refuses a changed partner ShopId.
+- API and web typechecks and lint, OpenAPI regeneration and drift checks, two web carrier-account unit suites, three mocked Chromium platform-settings interactions, formatting and the secret scan passed.
