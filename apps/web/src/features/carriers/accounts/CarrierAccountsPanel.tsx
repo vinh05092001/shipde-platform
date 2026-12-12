@@ -161,7 +161,9 @@ export function CarrierAccountsPanel(props: Props) {
       {canConnect && <LimitNotice limitKey="max_carrier_accounts" message={limitMsg} />}
       {receipt && receipt.token === token && receipt.shopId === shopId ? (
         <ConnectResultNotice
-          key={receipt.data.command_id}
+          key={
+            receipt.data.method === 'ghn-otp' ? receipt.data.resource_id : receipt.data.command_id
+          }
           receipt={receipt.data}
           token={token}
           onSettled={refreshSilently}

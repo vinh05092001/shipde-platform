@@ -76,7 +76,7 @@ export function ConnectWarehouse({
           <p ref={feedback} tabIndex={-1} role="alert" className={ERROR}>
             Phiên đăng nhập đã hết hạn.
           </p>
-          <Link href="/" className="btn-secondary" onClick={onSignIn}>
+          <Link href="/" className="btn-secondary min-h-11" onClick={onSignIn}>
             Đăng nhập lại
           </Link>
         </div>
@@ -92,7 +92,7 @@ export function ConnectWarehouse({
               ref={button}
               type="button"
               variant="link"
-              className="min-h-11 whitespace-normal px-0 sm:min-h-8 text-left underline-offset-4 hover:underline aria-disabled:opacity-60"
+              className="min-h-11 whitespace-normal px-0 text-left underline-offset-4 hover:underline aria-disabled:opacity-60"
               aria-disabled={locked || view.kind === 'loading'}
               onClick={load}
             >
@@ -125,7 +125,7 @@ export function ConnectWarehouse({
           <select
             ref={select}
             id="car-acc-warehouse_id"
-            className="modern-input"
+            className="modern-input min-h-11"
             value={warehouseId}
             disabled={locked}
             aria-invalid={Boolean(error)}

@@ -13,12 +13,14 @@ export function CarrierConnectGuide({
   locked,
   onChange,
   onCatalog,
+  showTokenHelp = true,
 }: {
   carrier: ConnectCarrier;
   environment: Environment;
   locked: boolean;
   onChange: (carrier: ConnectCarrier) => void;
   onCatalog: () => void;
+  showTokenHelp?: boolean;
 }) {
   return (
     <>
@@ -48,6 +50,7 @@ export function CarrierConnectGuide({
         </div>
       </fieldset>
       <section
+        hidden={!showTokenHelp}
         className="space-y-1 rounded-lg bg-(--bg-stripe) p-3 text-sm"
         aria-label="Lấy token ở đâu"
       >
