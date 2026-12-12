@@ -7,6 +7,9 @@ const account = 'b25b2e03-aa0c-4430-862e-18bf8e160483';
 const command = '70af9652-1f58-4354-a216-21b4153b74e2';
 const path = '/admin/shops/' + SHOP + '/carrier-accounts';
 const meta = { correlation_id: command };
+const shopName = 'Cửa hàng kiểm thử';
+const expiresAt = '2026-12-12T02:05:00.000Z';
+const supportContext = `Bạn đang kết nối thay cho cửa hàng ${shopName}`;
 registerLedgerHarness(`
   import React from 'react';
   import { createRoot } from 'react-dom/client';
@@ -30,6 +33,7 @@ registerLedgerHarness(`
 for (const width of [1440, 390])
   test('Admin carrier grant flow at ' + width, async ({ page }, info) => {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    await page.clock.install({ time: new Date('2026-12-12T01:00:00Z') });
     await page.evaluate(() =>
       localStorage.setItem(
         'shipde_user',
@@ -51,7 +55,7 @@ for (const width of [1440, 390])
                 shops: [
                   {
                     id: SHOP,
-                    name: 'Cửa hàng kiểm thử',
+                    name: shopName,
                     code: 'QA',
                     status: 'active',
                     created_at: '2026-12-10T00:00:00Z',
@@ -116,7 +120,12 @@ for (const width of [1440, 390])
         return {
           json: {
             data: connected ? [row] : [],
-            meta: { ...meta, can_write: grant === 'READ_WRITE' },
+            meta: {
+              ...meta,
+              can_write: grant === 'READ_WRITE',
+              shop_name: shopName,
+              grant_expires_at: expiresAt,
+            },
           },
         };
       },
@@ -127,8 +136,23 @@ for (const width of [1440, 390])
     await expect(item).toHaveAttribute('href', path);
     await item.click();
     const open = page.getByRole('button', { name: 'Kết nối tài khoản hãng' });
+    const writeContext = `${supportContext} · Quyền hỗ trợ: Được thao tác · hết hạn lúc 09:05`;
+    await expect(page.getByText(writeContext)).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Chưa có tài khoản hãng' })).toBeVisible();
+    await expect(page.locator('main')).not.toContainText(SHOP);
+    expect(
+      (
+        await new AxeBuilder({ page })
+          .include('main')
+          .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])
+          .analyze()
+      ).violations.map((v) => v.id)
+    ).toEqual([]);
     await open.click();
     const wizard = page.getByRole('dialog');
+    await expect(wizard.getByText(writeContext)).toBeVisible();
+    await expect(wizard).toContainText(`Toàn cửa hàng: ${shopName}`);
+    await expect(wizard).not.toContainText(SHOP);
     await wizard.getByRole('radio', { name: 'GHTK', exact: true }).check();
     await expect(wizard.getByRole('radio', { name: /Cho phép thao tác/ })).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
@@ -154,13 +178,22 @@ for (const width of [1440, 390])
     await expect.poll(() => rotations).toBe(1);
     grant = 'READ_ONLY';
     await page.getByRole('button', { name: 'Tải lại', exact: true }).click();
+    await expect(
+      page.getByText(`${supportContext} · Quyền hỗ trợ: Chỉ xem · hết hạn lúc 09:05`)
+    ).toBeVisible();
     await expect(open).toHaveCount(0);
     await expect(page.getByRole('button', { name: /Đổi token/ })).toHaveCount(0);
     await page.getByRole('button', { name: /Kiểm tra kết nối Kho A/ }).click();
     await expect(page.getByText('Kiểm tra kết nối thành công.')).toBeVisible();
+    grant = 'READ_WRITE';
+    await page.getByRole('button', { name: 'Tải lại', exact: true }).click();
+    await open.click();
+    await expect(wizard.getByText(writeContext)).toBeVisible();
     grant = 'expired';
     allow(page, 403);
-    await page.getByRole('button', { name: 'Tải lại', exact: true }).click();
+    await page.clock.fastForward('01:06:00');
+    await expect(wizard).toHaveCount(0);
+    await expect(page.getByText(writeContext)).toHaveCount(0);
     await expect(page.getByRole('alert')).toContainText('quyền đã hết hạn');
     await expect(page.getByRole('button', { name: /Kiểm tra kết nối Kho A/ })).toHaveCount(0);
   });

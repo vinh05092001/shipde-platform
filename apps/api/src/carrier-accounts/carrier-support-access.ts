@@ -11,7 +11,7 @@ export async function assertCarrierSupport(
   actor: ActorContext,
   support: CarrierSupport,
   write: boolean
-): Promise<Grants> {
+): Promise<{ grants: Grants; shop_name: string; grant_expires_at: string; can_write: boolean }> {
   if (!actor.userId || !actor.sessionId) throw sessionInvalid();
   if (!actor.merchantId) throw supportAccessRequired();
   if (write) {
@@ -19,8 +19,8 @@ export async function assertCarrierSupport(
       WHERE s.id = ${actor.sessionId}::uuid AND u.id = ${actor.userId}::uuid FOR SHARE OF s, u`;
   }
   await authorizePlatformAdmin(tx, { userId: actor.userId, sessionId: actor.sessionId });
-  const [grant] = await tx.$queryRaw<{ scope: string }[]>`
-    SELECT g.scope FROM support_access_grants g
+  const [grant] = await tx.$queryRaw<{ scope: string; expires_at: Date }[]>`
+    SELECT g.scope, g.expires_at FROM support_access_grants g
     JOIN users u ON u.id = g.granted_by AND u.merchant_id = g.merchant_id
     WHERE g.merchant_id = ${actor.merchantId}::uuid AND g.id = ${support.grantId}::uuid
       AND u.role = 'OWNER' AND u.custom_role_id IS NULL
@@ -31,14 +31,19 @@ export async function assertCarrierSupport(
   if (write && grant.scope !== 'READ_WRITE') throw supportReadOnly();
   const shop = await tx.merchant.findUnique({
     where: { id: actor.merchantId },
-    select: { lifecycle_state: true },
+    select: { lifecycle_state: true, name: true },
   });
   if (!shop || shop.lifecycle_state === 'CLOSED' || (write && shop.lifecycle_state !== 'ACTIVE'))
     throw supportAccessRequired();
   return {
-    owner: false,
-    store_scopes: ['*'],
-    warehouse_scopes: ['*'],
-    carrier_account_scopes: ['*'],
+    grants: {
+      owner: false,
+      store_scopes: ['*'],
+      warehouse_scopes: ['*'],
+      carrier_account_scopes: ['*'],
+    },
+    shop_name: shop.name,
+    grant_expires_at: grant.expires_at.toISOString(),
+    can_write: grant.scope === 'READ_WRITE',
   };
 }

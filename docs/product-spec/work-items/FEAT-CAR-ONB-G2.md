@@ -54,6 +54,14 @@ The interrupted checkout failed the web typecheck because the support page passe
 - The four web unit files passed. Chromium passed five owner and staff interactions, including the wizard WCAG AA scan at 1440 and 390 pixels. [Desktop](../evidence/FEAT-CAR-ONB-G2/support-wizard-1440.png) and [mobile](../evidence/FEAT-CAR-ONB-G2/support-wizard-390.png).
 - OpenAPI generation and drift verification, the strict Work Item validator, the working-tree secret scan and `git diff --check` passed.
 
+## UI polish verification
+
+- The scoped staff account list returns the shop display name, write permission and grant expiry from the same authorized read. The page and wizard use that context and the wizard closes when the grant expires. Times are displayed in Vietnam local time.
+- The owner and staff wizard share the shop scope treatment, full-width credential inputs and compact advanced disclosure. The staff account list uses the standard empty state with a primary connection action when the grant allows writes.
+- Before the fix, the new Chromium assertions reproduced the missing staff context at both widths, a 305 px token field beside a 622 px alias field on desktop, and a 62 px collapsed disclosure on mobile.
+- `bun run test` in `apps/web` passed all 271 test files. Chromium passed all 31 interactions across the two onboarding specs and the two existing carrier account specs. The staff cases passed the WCAG AA-tagged axe checks on the page and dialog at 1440 and 390 pixels, including read-only and expiration behavior in the interaction flow. [Desktop](../evidence/FEAT-CAR-ONB-G2/support-wizard-1440.png) and [mobile](../evidence/FEAT-CAR-ONB-G2/support-wizard-390.png).
+- `bun test src/support-access/support-grant.supertest.spec.ts src/support-access/support-grant.unit.spec.ts` in `apps/api` passed 10 tests with disposable migrated PostgreSQL. API and web typechecks, targeted lint and OpenAPI drift checks passed.
+
 ## Residual limitations
 
 Git staging requires permission to write the linked worktree index outside the workspace. The approval request failed, so the commit and commit hooks are pending. The application diff, including regression tests and moved code, exceeds the approximate 400-line target. The existing admin shop list and delivery register exceed 300 lines. All new source files fit the limit. Carrier transport is mocked. No production credentials were used.

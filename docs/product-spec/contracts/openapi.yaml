@@ -19115,9 +19115,11 @@ components:
           properties:
             meta:
               type: object
-              required: [can_write]
+              required: [can_write, shop_name, grant_expires_at]
               properties:
                 can_write: { type: boolean }
+                shop_name: { type: string }
+                grant_expires_at: { type: string, format: date-time }
     SupportCarrierDiagnosticResponse:
       type: object
       required: [data, meta]

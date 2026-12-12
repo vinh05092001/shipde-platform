@@ -67,7 +67,7 @@ export class SupportCarrierAccountsController {
   ) {
     const { actor, support, correlation_id } = context(req, shop);
     const paging = pageInput(page, size);
-    const data = await this.accounts.list(actor, paging, correlation_id, support);
+    const { data, meta } = await this.accounts.listSupport(actor, paging, correlation_id, support);
     res
       .status(200)
       .setHeader('Cache-Control', 'private, no-store')
@@ -75,7 +75,7 @@ export class SupportCarrierAccountsController {
       .end(
         JSON.stringify({
           data,
-          meta: { correlation_id, ...paging, can_write: req.supportGrant?.scope === 'READ_WRITE' },
+          meta: { correlation_id, ...paging, ...meta },
         })
       );
   }

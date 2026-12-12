@@ -1,8 +1,21 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { meta, installApi, SHOP, submit, expectSecretAbsent } from './carrier-accounts-fixtures';
 
 const routePattern = /\/api\/v1\/carrier-accounts\/([^/]+)\/connect-result\/([^/]+)$/;
 const FIXTURE = 'fixture-g1-token';
+
+async function expectWizardLayout(page: Page, carrier: string) {
+  const wizard = page.getByTestId('connect-account-dialog');
+  const alias = await wizard.getByLabel('Tên gợi nhớ').boundingBox();
+  const token = await wizard.getByLabel(`API token ${carrier}`).boundingBox();
+  const summary = wizard.locator('summary', { hasText: 'Nâng cao' });
+  const collapsed = await summary.locator('..').boundingBox();
+  const row = await summary.boundingBox();
+  expect(token?.width).toBe(alias?.width);
+  expect(token?.height).toBeGreaterThanOrEqual(44);
+  expect(row?.height).toBeGreaterThanOrEqual(44);
+  expect(collapsed?.height).toBeLessThanOrEqual(48);
+}
 
 test('G1-01/02/03: picker, GHTK payload and confirmation from the queued probe only', async ({
   page,
@@ -53,6 +66,9 @@ test('G1-01/02/03: picker, GHTK payload and confirmation from the queued probe o
     'https://khachhang.giaohangtietkiem.vn/web/thong-tin-shop/cau-hinh-api'
   );
   await expect(wizard.getByRole('radio', { name: 'Thử nghiệm' })).toBeHidden();
+  await expect(wizard).toContainText('Toàn cửa hàng: Cửa hàng Hoa Mai');
+  await expect(wizard).not.toContainText(SHOP);
+  await expectWizardLayout(page, 'GHTK');
   await wizard.getByLabel('Tên gợi nhớ').fill('GHTK Kho A');
   await wizard.getByLabel('API token GHTK').fill(FIXTURE);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
@@ -102,6 +118,7 @@ test('G1-04: GHN sandbox is explicit and shop denial is distinct from token deni
     });
   });
   await page.getByRole('button', { name: 'Kết nối tài khoản hãng' }).click();
+  await expectWizardLayout(page, 'GHN');
   await page.getByText('Nâng cao', { exact: true }).click();
   await page.getByRole('radio', { name: 'Thử nghiệm' }).check();
   await page.getByLabel('Tên gợi nhớ').fill('GHN thử');

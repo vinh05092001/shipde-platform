@@ -30,7 +30,7 @@ export async function readConnectResult(
       const support = 'grantId' in authority;
       if (!support) await assertLiveSession(tx, actor);
       const grants = support
-        ? await assertCarrierSupport(tx, actor, authority, false)
+        ? (await assertCarrierSupport(tx, actor, authority, false)).grants
         : await loadGrants(tx, actor, new Set(await authority.getActorPermissions(actor, tx)));
       const account = await tx.carrierAccount.findFirst({
         where: {

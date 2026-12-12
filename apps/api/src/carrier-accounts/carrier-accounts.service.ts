@@ -54,11 +54,34 @@ export class CarrierAccountsService {
     private readonly config: Pick<AppConfig, 'CARRIER_MODE'> = { CARRIER_MODE: 'disabled' }
   ) {}
 
-  async list(actor: ActorContext, page: Page, correlationId: string, support?: CarrierSupport) {
+  async list(actor: ActorContext, page: Page, correlationId: string) {
+    return this.readList(correlationId, async (tx) => {
+      const grants = await this.ownerScope(tx, actor);
+      return listCarrierAccounts(tx, actor.merchantId as string, grants, page);
+    });
+  }
+
+  async listSupport(
+    actor: ActorContext,
+    page: Page,
+    correlationId: string,
+    support: CarrierSupport
+  ) {
+    return this.readList(correlationId, async (tx) => {
+      const { grants, ...meta } = await assertCarrierSupport(tx, actor, support, false);
+      const data = await listCarrierAccounts(tx, actor.merchantId as string, grants, page);
+      return { data, meta };
+    });
+  }
+
+  private async readList<T>(
+    correlationId: string,
+    read: (tx: Prisma.TransactionClient) => Promise<T>
+  ) {
     try {
       // One snapshot for permissions, grants and rows, so a concurrent role and grant change
       // cannot be combined half-old, half-new.
-      return await this.db.$transaction((tx) => this.listInScope(tx, actor, page, support), {
+      return await this.db.$transaction(read, {
         isolationLevel: 'RepeatableRead',
       });
     } catch (err) {
@@ -66,18 +89,6 @@ export class CarrierAccountsService {
       log('carrier account list failed', correlationId, err);
       throw new CanonicalApiException(503, 'SERVICE_UNAVAILABLE', 'Chưa tải được tài khoản', true);
     }
-  }
-
-  private async listInScope(
-    tx: Prisma.TransactionClient,
-    actor: ActorContext,
-    page: Page,
-    support?: CarrierSupport
-  ) {
-    const grants = support
-      ? await assertCarrierSupport(tx, actor, support, false)
-      : await this.ownerScope(tx, actor);
-    return listCarrierAccounts(tx, actor.merchantId as string, grants, page);
   }
 
   private async ownerScope(tx: Prisma.TransactionClient, actor: ActorContext) {
@@ -194,7 +205,7 @@ export class CarrierAccountsService {
       async (tx) => {
         await tx.$queryRaw`SELECT id FROM merchants WHERE id = ${merchantId}::uuid FOR NO KEY UPDATE`;
         const grants = support
-          ? await assertCarrierSupport(tx, actor, support, true)
+          ? (await assertCarrierSupport(tx, actor, support, true)).grants
           : await this.connectScope(tx, actor, request);
         if ('partner' in request) partnerRequired();
         const { intent } = request;

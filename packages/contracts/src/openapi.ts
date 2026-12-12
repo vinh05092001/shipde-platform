@@ -8505,6 +8505,9 @@ export interface components {
     SupportCarrierAccountListResponse: components['schemas']['CarrierAccountListResponse'] & {
       meta?: {
         can_write: boolean;
+        shop_name: string;
+        /** Format: date-time */
+        grant_expires_at: string;
       };
     };
     SupportCarrierDiagnosticResponse: {

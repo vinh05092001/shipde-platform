@@ -59,7 +59,10 @@ export async function exerciseCarrierGrant(
   const writable = await grant('READ_WRITE');
   await denied(other);
   await http.get(base()).set(auth(owner)).expect(403);
-  assert.equal((await list().expect(200)).body.meta.can_write, true);
+  const writableMeta = (await list().expect(200)).body.meta;
+  assert.equal(writableMeta.can_write, true);
+  assert.equal(writableMeta.shop_name, 'Support grant shop');
+  assert.equal(writableMeta.grant_expires_at, writable.body.data.expires_at);
   const connected = (await connect().expect(202)).body.data;
   account = connected.resource_id;
   assert.deepEqual((await connect().expect(202)).body.data, connected);
@@ -134,7 +137,9 @@ export async function exerciseCarrierGrant(
   await revoke();
   await denied();
   const readonly = await grant('READ_ONLY');
-  assert.equal((await list().expect(200)).body.meta.can_write, false);
+  const readonlyMeta = (await list().expect(200)).body.meta;
+  assert.equal(readonlyMeta.can_write, false);
+  assert.equal(readonlyMeta.grant_expires_at, readonly.body.data.expires_at);
   await check(shop, randomUUID()).expect(403);
   const evidence = () => db.carrierCapabilityEvidence.count({ where: { merchant_id: shop } });
   const before = await evidence();

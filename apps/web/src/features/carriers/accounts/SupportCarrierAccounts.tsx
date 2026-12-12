@@ -10,6 +10,7 @@ import {
   supportAccountsUrl,
 } from './api';
 import { Button } from '@/components/ui/button';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { ConnectResultNotice } from './ConnectResultNotice';
 import type { ConnectReceipt } from './connect-result';
@@ -17,10 +18,12 @@ import { resultText } from '../credential/labels';
 import { CredentialAction } from '../credential/CredentialAction';
 import { ConnectAccountDialog } from './ConnectAccountDialog';
 import { statusLabel } from './form';
+import { isDateTime } from '../connection-test/api';
+import { SupportGrantNotice, type SupportGrantContext } from './SupportGrantNotice';
 
 type Load =
   | { kind: 'loading' | 'denied' | 'failed' }
-  | { kind: 'ready'; accounts: CarrierAccountSummary[]; canWrite: boolean };
+  | { kind: 'ready'; accounts: CarrierAccountSummary[]; grant: SupportGrantContext };
 
 export function SupportCarrierAccounts({
   id,
@@ -32,6 +35,7 @@ export function SupportCarrierAccounts({
   logout: () => void;
 }) {
   const [state, setState] = useState<Load>({ kind: 'loading' });
+  const expiresAt = state.kind === 'ready' ? state.grant.expiresAt : null;
   const [revision, reload] = useState(0);
   const [page, setPage] = useState(1);
   const [open, setOpen] = useState(false);
@@ -42,7 +46,22 @@ export function SupportCarrierAccounts({
   const refresh = useCallback(() => reload((r) => r + 1), []);
 
   useEffect(() => {
+    if (!expiresAt) return;
+    const timer = window.setTimeout(() => {
+      setOpen(false);
+      refresh();
+    }, Date.parse(expiresAt) - Date.now());
+    return () => window.clearTimeout(timer);
+  }, [expiresAt, refresh]);
+
+  useEffect(() => {
     const controller = new AbortController();
+    const deny = () => {
+      setOpen(false);
+      setReceipt(null);
+      setNotice('');
+      setState({ kind: 'denied' });
+    };
     async function load() {
       setState({ kind: 'loading' });
       try {
@@ -52,13 +71,7 @@ export function SupportCarrierAccounts({
           cache: 'no-store',
         });
         if (controller.signal.aborted) return;
-        if ([401, 403].includes(res.status)) {
-          setOpen(false);
-          setReceipt(null);
-          setNotice('');
-          setState({ kind: 'denied' });
-          return;
-        }
+        if ([401, 403].includes(res.status)) return deny();
         const body: unknown = await res.json();
         if (controller.signal.aborted) return;
         if (
@@ -67,19 +80,35 @@ export function SupportCarrierAccounts({
           !isObject(body.meta) ||
           !Array.isArray(body.data) ||
           !body.data.every(isAccount) ||
-          typeof body.meta.can_write !== 'boolean'
+          typeof body.meta.can_write !== 'boolean' ||
+          typeof body.meta.shop_name !== 'string' ||
+          !isDateTime(body.meta.grant_expires_at)
         ) {
           setState({ kind: 'failed' });
           return;
         }
-        setState({ kind: 'ready', accounts: body.data, canWrite: body.meta.can_write });
+        const { shop_name, grant_expires_at, can_write } = body.meta;
+        if (Date.parse(grant_expires_at) <= Date.now()) return deny();
+        const shopName = shop_name.trim();
+        setState({
+          kind: 'ready',
+          accounts: body.data,
+          grant: {
+            shopName:
+              shopName && !shopName.toLowerCase().includes(id.toLowerCase())
+                ? shopName
+                : 'được hỗ trợ',
+            canWrite: can_write,
+            expiresAt: grant_expires_at,
+          },
+        });
       } catch {
         if (!controller.signal.aborted) setState({ kind: 'failed' });
       }
     }
     void load();
     return () => controller.abort();
-  }, [base, page, revision, token]);
+  }, [base, id, page, revision, token]);
 
   async function check(account: CarrierAccountSummary) {
     if (busy) return;
@@ -115,9 +144,16 @@ export function SupportCarrierAccounts({
     }
   }
 
+  const connectAction = state.kind === 'ready' && state.grant.canWrite && (
+    <Button type="button" className="min-h-11" onClick={() => setOpen(true)}>
+      Kết nối tài khoản hãng
+    </Button>
+  );
+
   return (
     <main className="console-page console-stack mx-auto w-full max-w-4xl px-4 py-6">
       <h1 className="text-xl font-semibold">Kết nối hãng thay shop</h1>
+      {state.kind === 'ready' && <SupportGrantNotice grant={state.grant} />}
       <p className="text-sm text-(--text-secondary)">
         Chủ cửa hàng cấp quyền Kết nối hãng vận chuyển trong Cài đặt → Quyền truy cập hỗ trợ.
       </p>
@@ -130,77 +166,103 @@ export function SupportCarrierAccounts({
           onSignIn={logout}
         />
       )}
-      <SectionCard title="Tài khoản hãng của cửa hàng">
+      <SectionCard
+        title="Tài khoản hãng của cửa hàng"
+        actions={
+          <Button type="button" variant="ghost" className="min-h-11" onClick={refresh}>
+            Tải lại
+          </Button>
+        }
+      >
         <div className="space-y-4">
-          <p aria-live="polite">{notice}</p>
+          <p aria-live="polite" className={notice ? undefined : 'sr-only'}>
+            {notice}
+          </p>
           {state.kind === 'loading' && <p role="status">Đang tải tài khoản…</p>}
           {state.kind === 'denied' && (
             <p role="alert">Cửa hàng chưa cấp quyền hỗ trợ hoặc quyền đã hết hạn.</p>
           )}
           {state.kind === 'failed' && <p role="alert">Chưa tải được tài khoản hãng.</p>}
-          <Button type="button" variant="secondary" className="min-h-11" onClick={refresh}>
-            Tải lại
-          </Button>
           {state.kind === 'ready' && (
             <>
-              {state.canWrite ? (
-                <Button type="button" className="min-h-11" onClick={() => setOpen(true)}>
-                  Kết nối tài khoản hãng
-                </Button>
+              {state.accounts.length ? (
+                <>
+                  {connectAction}
+                  <ul className="space-y-2">
+                    {state.accounts.map((account) => (
+                      <li
+                        key={account.id}
+                        className="flex flex-wrap items-center gap-3 rounded-lg border border-border p-3"
+                      >
+                        <span>
+                          {account.alias} · {statusLabel(account.status)}
+                        </span>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          className="min-h-11"
+                          disabled={busy}
+                          onClick={() => void check(account)}
+                          aria-label={`Kiểm tra kết nối ${account.alias}`}
+                        >
+                          Kiểm tra kết nối
+                        </Button>
+                        {state.grant.canWrite && (
+                          <CredentialAction
+                            account={account}
+                            token={token}
+                            supportShopId={id}
+                            locked={false}
+                            onForbidden={refresh}
+                            onCommitted={(result) => setNotice(resultText(result))}
+                            onSettled={refresh}
+                            onSignIn={logout}
+                          />
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </>
               ) : (
-                <p>Quyền hiện tại chỉ cho phép xem và kiểm tra kết nối.</p>
+                <EmptyState
+                  variant="plain"
+                  title={page === 1 ? 'Chưa có tài khoản hãng' : 'Trang này chưa có tài khoản hãng'}
+                  description={
+                    page > 1
+                      ? 'Quay lại trang trước để xem các tài khoản đã kết nối.'
+                      : state.grant.canWrite
+                        ? 'Kết nối tài khoản hãng để ShipDe kiểm tra và theo dõi vận đơn của cửa hàng.'
+                        : 'Khi có tài khoản, bạn có thể xem và kiểm tra kết nối.'
+                  }
+                  action={page === 1 ? connectAction : undefined}
+                />
               )}
-              <ul className="space-y-2">
-                {state.accounts.map((account) => (
-                  <li
-                    key={account.id}
-                    className="flex flex-wrap items-center gap-3 rounded-lg border border-border p-3"
-                  >
-                    <span>
-                      {account.alias} · {statusLabel(account.status)}
-                    </span>
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      className="min-h-11"
-                      disabled={busy}
-                      onClick={() => void check(account)}
-                      aria-label={`Kiểm tra kết nối ${account.alias}`}
-                    >
-                      Kiểm tra kết nối
-                    </Button>
-                    {state.canWrite && (
-                      <CredentialAction
-                        account={account}
-                        token={token}
-                        supportShopId={id}
-                        locked={false}
-                        onForbidden={refresh}
-                        onCommitted={(result) => setNotice(resultText(result))}
-                        onSettled={refresh}
-                        onSignIn={logout}
-                      />
-                    )}
-                  </li>
-                ))}
-              </ul>
-              {!state.accounts.length && <p>Không có tài khoản hãng trên trang này.</p>}
               {page > 1 && (
-                <Button type="button" className="min-h-11" onClick={() => setPage(page - 1)}>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="min-h-11"
+                  onClick={() => setPage(page - 1)}
+                >
                   Trang trước
                 </Button>
               )}
               {state.accounts.length === 50 && (
-                <Button type="button" className="min-h-11" onClick={() => setPage(page + 1)}>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="min-h-11"
+                  onClick={() => setPage(page + 1)}
+                >
                   Trang sau
                 </Button>
               )}
-              {open && state.canWrite && (
+              {open && state.grant.canWrite && (
                 <ConnectAccountDialog
                   shopId={id}
-                  shopName={id}
+                  shopName={state.grant.shopName}
                   token={token}
-                  support
+                  support={state.grant}
                   onAccepted={(result) => {
                     setOpen(false);
                     setReceipt(result);

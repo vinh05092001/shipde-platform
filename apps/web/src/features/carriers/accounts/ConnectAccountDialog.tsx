@@ -22,10 +22,11 @@ import { TechnicalReference } from './TechnicalReference';
 import { CarrierConnectGuide } from './CarrierConnectGuide';
 import { type ConnectReceipt } from './connect-result';
 import { ConnectWarehouse, useConnectWarehouse } from './ConnectWarehouse';
+import { SupportGrantNotice, type SupportGrantContext } from './SupportGrantNotice';
 
 interface Props {
   shopId: string;
-  support?: boolean;
+  support?: SupportGrantContext;
   shopName: string;
   token: string | null;
   onAccepted: (receipt: ConnectReceipt) => void;
@@ -165,7 +166,7 @@ export function ConnectAccountDialog(props: Props) {
     onChange: (e: React.ChangeEvent<HTMLInputElement>) => set(name, e.target.value),
     'aria-invalid': Boolean(errors[name]),
     'aria-describedby': errors[name] ? `car-acc-${name}-error` : undefined,
-    className: 'modern-input',
+    className: 'modern-input min-h-11',
   });
 
   return (
@@ -175,7 +176,11 @@ export function ConnectAccountDialog(props: Props) {
       role="dialog"
       aria-modal="true"
       aria-labelledby="connect-account-title"
-      aria-describedby="connect-account-description"
+      aria-describedby={
+        props.support
+          ? 'connect-account-description connect-support-notice'
+          : 'connect-account-description'
+      }
       className="fixed inset-0 z-50 flex items-center justify-center bg-(--text-primary)/70 p-3 sm:p-4"
       data-testid="connect-account-dialog"
     >
@@ -203,6 +208,11 @@ export function ConnectAccountDialog(props: Props) {
             <X aria-hidden="true" />
           </Button>
         </DialogHeader>
+        {props.support && (
+          <div className="shrink-0 px-4 pt-3 sm:px-6">
+            <SupportGrantNotice id="connect-support-notice" grant={props.support} />
+          </div>
+        )}
         <DialogBody ref={bodyRef} className="space-y-3 overscroll-contain px-4 sm:px-6">
           {failure && (
             <div
@@ -237,7 +247,7 @@ export function ConnectAccountDialog(props: Props) {
             }
           />
           <ConnectWarehouse
-            support={props.support}
+            support={Boolean(props.support)}
             state={warehouse}
             locked={locked}
             shopName={shopName}
@@ -248,30 +258,23 @@ export function ConnectAccountDialog(props: Props) {
           />
           {field('alias', 'Tên gợi nhớ', <input {...inputProps('alias')} maxLength={128} />)}
           <ConnectAccountChoices
-            observeOnly={props.support}
+            observeOnly={Boolean(props.support)}
             draft={draft}
             errors={errors}
             locked={locked}
             onChange={set}
           />
-          <div className="grid gap-3 sm:grid-cols-2">
-            {draft.carrier_code === 'GHN' &&
-              field(
-                'external_account_ref',
-                'Mã cửa hàng GHN',
-                <input {...inputProps('external_account_ref')} inputMode="numeric" />
-              )}
-            {field(
-              'token',
-              `API token ${draft.carrier_code}`,
-              <input
-                {...inputProps('token')}
-                type="password"
-                autoComplete="off"
-                spellCheck={false}
-              />
+          {draft.carrier_code === 'GHN' &&
+            field(
+              'external_account_ref',
+              'Mã cửa hàng GHN',
+              <input {...inputProps('external_account_ref')} inputMode="numeric" />
             )}
-          </div>
+          {field(
+            'token',
+            `API token ${draft.carrier_code}`,
+            <input {...inputProps('token')} type="password" autoComplete="off" spellCheck={false} />
+          )}
           <p className="text-sm text-(--text-muted)">
             Token được mã hoá trên máy chủ, không lưu trên trình duyệt. ShipDe tự kiểm tra sau khi
             ghi nhận yêu cầu.
