@@ -1,6 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { CanonicalApiException } from '../auth/auth.service';
-import type { QuoteAccount } from '../quotes/carrier-quote-client';
+import {
+  InvalidCarrierQuoteResponseError,
+  type QuoteAccount,
+} from '../quotes/carrier-quote-client';
 import type { ActorContext } from '../rbac/rbac.dto';
 import {
   CAPTURE_TIMEOUT_MS,
@@ -9,7 +12,7 @@ import {
   type QuoteCaptureOutcome,
 } from './quote-capture-client';
 import { QuoteSelectionAccess, notFound } from './quote-selection-access';
-import type { QuoteSelection } from './quote-selection-input';
+import type { selectionCommand, QuoteSelection } from './quote-selection-input';
 import { type QuoteSnapshotView, QuoteSnapshotsService } from './quote-snapshots.service';
 
 /** D15: the snapshot as answered; the exact bodies only to a reader holding pii:unmask. */
@@ -67,17 +70,41 @@ export class QuoteSelectionService {
   async select(
     actor: ActorContext,
     orderId: string,
-    input: QuoteSelection,
+    command: ReturnType<typeof selectionCommand>,
     correlationId?: string
   ): Promise<SelectionResult> {
-    const grant = await this.access.selection(actor, orderId, input.carrier_account_id);
+    const grant = await this.access.selection(
+      actor,
+      orderId,
+      command.carrier_account_id,
+      'ref' in command ? command.ref : undefined
+    );
+    const request = 'request' in command ? command.request : grant.draft!.request;
+    const input = {
+      ...command,
+      request: {
+        ...request,
+        service_codes: [command.service_code],
+        account_ids: [command.carrier_account_id],
+      },
+      draftHash: grant.draft?.hash,
+    };
     const order = orderId.toLowerCase();
     const held = await this.held(actor.merchantId, order, input, grant.pii);
     if (held) return held;
     const outcome = await this.ask(grant.account, input);
     if (outcome.kind !== 'QUOTED') {
       const field = outcome.kind === 'UNSUPPORTED' ? 'service_code' : 'carrier_account_id';
-      throw fail(422, 'QUOTE_UNAVAILABLE', 'Hãng không báo giá dịch vụ này', false, field);
+      const message =
+        outcome.message ??
+        (outcome.reason_code === 'CAPTURE_NOT_IMPLEMENTED'
+          ? 'Chưa hỗ trợ lưu báo giá của hãng này.'
+          : outcome.kind === 'ACCOUNT_ACTION_REQUIRED'
+            ? 'Hãy kiểm tra kết nối tài khoản hãng.'
+            : 'Hãng không báo giá dịch vụ này');
+      throw new CanonicalApiException(422, 'QUOTE_UNAVAILABLE', message, false, undefined, [
+        { field, code: outcome.reason_code, message },
+      ]);
     }
     const chosen = (outcome.option as { service_code?: unknown } | null)?.service_code;
     if (chosen !== input.service_code) throw invalidResponse('option.service_code');
@@ -88,6 +115,8 @@ export class QuoteSelectionService {
       carrier_account_id: grant.account.id,
       capture_key: input.capture_key,
       correlation_id: correlationId,
+      draft_input_sha256: input.draftHash,
+      leadtime: outcome.leadtime,
       exchange: outcome.exchange,
       option: outcome.option,
     });
@@ -124,8 +153,17 @@ export class QuoteSelectionService {
   }
 
   /** D13: a stored snapshot under this key replays only for the same order, account and service. */
-  private async held(merchantId: string, order: string, input: QuoteSelection, pii: boolean) {
-    const view = await this.snapshots.findByCaptureKey(merchantId, input.capture_key);
+  private async held(
+    merchantId: string,
+    order: string,
+    input: QuoteSelection & { draftHash?: string },
+    pii: boolean
+  ) {
+    const view = await this.snapshots.findByCaptureKey(
+      merchantId,
+      input.capture_key,
+      input.draftHash
+    );
     if (!view) return null;
     const same =
       view.order_id === order &&
@@ -150,7 +188,8 @@ export class QuoteSelectionService {
         this.client.capture(account, input.request, input.service_code, abort.signal),
         ceiling,
       ]);
-    } catch {
+    } catch (error) {
+      if (error instanceof InvalidCarrierQuoteResponseError) throw invalidResponse('option');
       throw unavailable();
     } finally {
       clearTimeout(timer);

@@ -1710,6 +1710,10 @@ model QuoteSnapshot {
   carrier_account_id   String          @db.Uuid
   carrier_code         CarrierCodeEnum
   service_code         String          @db.VarChar(64)
+  draft_input_sha256   String?         @db.Char(64)
+  leadtime_evidence    Json?
+  leadtime_received_at DateTime?       @db.Timestamptz
+  create_commands      ShipmentCreateCommand[]
   capture_key          String          @db.VarChar(128)
   content_sha256       String          @db.Char(64)
   request_body         String          @db.Text
@@ -1744,6 +1748,8 @@ model ShipmentCreateCommand {
   merchant_id           String    @db.Uuid
   draft_id              String    @db.Uuid
   draft_version         Int
+  quote_snapshot_id     String?   @db.Uuid
+  quote_snapshot        QuoteSnapshot? @relation(fields: [quote_snapshot_id, merchant_id], references: [id, merchant_id], onDelete: NoAction)
   carrier_account_id    String    @db.Uuid
   idempotency_key       String    @db.VarChar(128)
   request_hash          String    @db.Char(64)

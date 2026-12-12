@@ -32,10 +32,14 @@ type Answer =
   | typeof unknown
   | typeof unsupported
   | typeof unavailable
-  | typeof rejected
-  | typeof auth
+  | (typeof rejected & { message?: string })
+  | (typeof auth & { message?: string })
   | { kind: 'ABSENT' }
-  | { kind: 'OK'; data: unknown };
+  | {
+      kind: 'OK';
+      data: unknown;
+      exchange?: { request_body: string; response_body: string; received_at_ms: number };
+    };
 type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 
 export function record(value: unknown): Record<string, unknown> {
@@ -162,13 +166,27 @@ export class GhnClient extends GhnProbe {
     signal: AbortSignal
   ): Promise<Answer> {
     signal.throwIfAborted();
+    const requestBody = body && JSON.stringify(body);
     const res = await this.send(this.origin + PREFIX + '/v2/' + path, {
       method: body ? 'POST' : 'GET',
-      body: body && JSON.stringify(body),
+      body: requestBody,
       headers: { 'Content-Type': 'application/json', Token: account.token, ShopId: account.shopId },
       signal,
       redirect: 'error',
     });
+    const fee = path === GHN_QUOTE_PATH.fee;
+    const authStatus = res.status === 401 || res.status === 403;
+    if (fee && authStatus) {
+      const text = await boundedText(res);
+      try {
+        const message = text && record(JSON.parse(text)).message;
+        if (typeof message === 'string' && message.trim() && !message.includes(account.token))
+          return { ...auth, message };
+      } catch {
+        /* A non-JSON 401/403 is still an authentication refusal. */
+      }
+      return auth;
+    }
     if (![200, 400, 404, 422].includes(res.status)) {
       await res.body?.cancel();
       return res.status === 401 || res.status === 403 ? auth : unknown;
@@ -180,21 +198,42 @@ export class GhnClient extends GhnProbe {
       const shop = record(envelope.data).shop_id;
       if ((shop !== undefined && String(shop) !== account.shopId) || text.includes(account.token))
         return unknown;
-      return { kind: 'OK', data: envelope.data };
+      return {
+        kind: 'OK',
+        data: envelope.data,
+        ...(requestBody &&
+          (path === GHN_QUOTE_PATH.fee || path === GHN_QUOTE_PATH.leadtime) && {
+            exchange: {
+              request_body: requestBody,
+              response_body: text,
+              received_at_ms: Date.now(),
+            },
+          }),
+      };
     }
-    if (envelope.code === 401 || envelope.code === 403) return auth;
+    const reason =
+      fee &&
+      typeof envelope.message === 'string' &&
+      envelope.message.trim() &&
+      !envelope.message.includes(account.token)
+        ? { message: envelope.message }
+        : {};
+    if (envelope.code === 401 || envelope.code === 403) return { ...auth, ...reason };
     if (typeof envelope.code === 'number' && [400, 404, 422].includes(envelope.code)) {
       if (
         envelope.code_message === 'CLIENT_NOT_OWNER_OF_SHOP' ||
-        (path === GHN_QUOTE_PATH.services && envelope.code_message === 'CLIENT_NOT_BELONG_OF_SHOP')
+        ((fee || path === GHN_QUOTE_PATH.services) &&
+          envelope.code_message === 'CLIENT_NOT_BELONG_OF_SHOP')
       ) {
-        return auth;
+        return { ...auth, ...reason };
       }
+      if (fee && (envelope.code === 422 || envelope.code_message === 'WARD_IS_INVALID'))
+        return { ...rejected, ...reason };
       if (envelope.code_message === 'ORDER_NOT_FOUND') return { kind: 'ABSENT' };
       // D7: only a listed business rejection is final. GHN can report a timeout in `message` under
       // a 400 envelope, so any other code may still have applied and goes to reconciliation.
       if (typeof envelope.code_message === 'string' && DEFINITIVE.has(envelope.code_message))
-        return rejected;
+        return { ...rejected, ...reason };
     }
     return unknown;
   }

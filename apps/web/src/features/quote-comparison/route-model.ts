@@ -132,6 +132,7 @@ export function draftLink(row: QuoteRow, filter: Filter, draftId: string) {
     service_code: row.service_code,
     handoff: handoff === 'UNKNOWN' ? 'any' : handoff.toLowerCase(),
   });
+  if (row.fetchedAt) params.set('compared_at', row.fetchedAt);
   const path = draftId && isUuid(draftId) ? '/shipment-drafts/' + draftId : '/orders/new';
   return path + '?' + params;
 }

@@ -18,6 +18,8 @@ export interface QuoteSnapshotInput {
   order_id: string;
   carrier_account_id: string;
   capture_key: string;
+  draft_input_sha256?: string;
+  leadtime?: unknown;
   /** Server-generated request id; kept only when it is a UUID (D7). */
   correlation_id?: string;
   /** The exact carrier exchange the adapter observed (D4). */
@@ -44,6 +46,8 @@ export interface QuoteSnapshotDraft {
   readonly response_body: string;
   readonly response_sha256: string;
   readonly normalized: NormalizedQuote;
+  readonly leadtime_evidence?: ReturnType<typeof readExchange>;
+  readonly leadtime_received_at?: Date;
   readonly adapter_version: string;
   readonly captured_by: string;
   readonly correlation_id: string | null;
@@ -95,6 +99,7 @@ function build(input: QuoteSnapshotInput, nowMs: number): QuoteSnapshotBuild {
     throw new InputError('capture_key');
   }
   const exchange = readExchange(input.exchange, nowMs);
+  const leadtime = input.leadtime === undefined ? undefined : readExchange(input.leadtime, nowMs);
   const normalization = normalizeCarrierQuote(input.option, {
     receivedAtMs: exchange.receivedAtMs,
   });
@@ -107,6 +112,8 @@ function build(input: QuoteSnapshotInput, nowMs: number): QuoteSnapshotBuild {
     response_sha256: exchange.response.sha256,
     adapter_version: exchange.adapterVersion,
     normalized: quote,
+    ...(leadtime && { leadtime }),
+    ...(input.draft_input_sha256 && { draft_input_sha256: input.draft_input_sha256 }),
   };
   return Object.freeze({
     ok: true,
@@ -121,6 +128,10 @@ function build(input: QuoteSnapshotInput, nowMs: number): QuoteSnapshotBuild {
       response_body: exchange.response.body,
       response_sha256: exchange.response.sha256,
       normalized: quote,
+      ...(leadtime && {
+        leadtime_evidence: leadtime,
+        leadtime_received_at: new Date(leadtime.receivedAtMs),
+      }),
       adapter_version: exchange.adapterVersion,
       captured_by: actor,
       correlation_id: isUuid(input.correlation_id) ? input.correlation_id.toLowerCase() : null,
@@ -168,4 +179,5 @@ export interface QuoteSnapshotRow {
   expiry_source: string;
   captured_by: string;
   captured_at: Date;
+  leadtime_received_at?: Date | null;
 }

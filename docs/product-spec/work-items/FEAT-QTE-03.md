@@ -193,6 +193,20 @@ Operator-assigned checkout `.worktrees/1211-qtemap-d`, branch `feat/1211-qtemap-
 |---|---|
 | Open a draft with the selected account, service and handoff. Restrict the account to eligible ACTION accounts. Block booking when the chosen price cannot be verified. | Web unit `shipment-comparison-choice.test.ts` and Chromium `shipment-create.interactions.spec.ts`. Before the change the account remained empty. |
 | GHN offers two service IDs of the same type. Book the chosen ID, or stop before create if the ID is unavailable. | `ghn-selected-service.unit.spec.ts`. Before the change the adapter booked ID 22 when the request selected 23, and booked 22 when the requested ID was unavailable. Existing account-only create is covered by `ghn-client.unit.spec.ts`. |
-| Verify and display the original price, refresh expired or changed inputs, confirm old and new prices, and freeze the verified selection in the create command. | Blocked. The link supplies account, service and handoff. D9 permits multiple snapshots for the same order, account and service under different capture keys. D12 still binds production selection to `UnconfiguredQuoteCaptureClient`. No exact original snapshot or production refresh is available from this handoff. |
+| Confirm a fresh price for the draft's order and exact service, acknowledge a change and book against the immutable snapshot. | `ghn-capture.unit.spec.ts`, `quote-selections.supertest.spec.ts`, `shipment-comparison-choice.test.ts`, `quote-snapshots.test.ts` and `shipment-create.interactions.spec.ts`. |
 
-Verification of the independent changes: API and web typechecks and lint passed, including API spec typecheck. Focused Bun tests passed (25 API, 5 web), and all 9 shipment-create Chromium interactions passed. End-to-end snapshot refresh and create-command passthrough remain pending.
+### D2 continuation (2026-12-12)
+
+The operator assigned local implementation on `feat/1211-qtemap-d` at `62571f543` (base `f1d321cf961d8ef55a664ad8c4146ec17e2d6b75`). Scope includes the existing GHN transport, quote selection and snapshot store, draft and shipment creation, comparison handoff, Prisma migration, OpenAPI and generated contracts, focused tests and this Work Item.
+
+- GHN capture uses the bound client, vault, capability gates and origin restrictions. The immutable row keeps the exact fee exchange and any successful leadtime exchange with separate receipt times. GHTK, Viettel Post and J&T expose parsed quote results and return `CAPTURE_NOT_IMPLEMENTED` in the live capture binding. Missing live configuration uses the unavailable fallback.
+- The draft form of the existing selection endpoint derives route and parcel from the order and current draft version. Booking checks the merchant, order, account, draft inputs and expiry in the claim transaction. The command retains the snapshot ID for reconciliation and service selection. Existing route-based selection and account-only booking remain supported.
+- The comparison price stays in the browser tab with its account, service, session and receipt time. “Dùng giá mới” acknowledges a changed price. If that tab evidence is missing, a timestamped comparison link also requires acknowledgment of the fresh price. Neither API request contains a price.
+- Evidence uses fixture carrier exchanges, PostgreSQL migrations and HTTP requests, and mocked Chromium interactions. No production carrier credential or booking was used.
+
+Verification on the delivery checkout:
+
+- `bunx tsgo --noEmit -p apps/api`, `bunx tsgo --noEmit -p apps/web`, API `bun run typecheck:spec` and both apps' `bun run lint` passed.
+- Focused Bun suites passed with 69 API unit tests, six PostgreSQL supertests and 18 web unit tests. The two comparison/create Playwright interaction specs passed all 19 scenarios, including keyboard acceptance and axe checks at 390 and 1440 px.
+- `bun run db:generate`, `bun run db:migrate` on a fresh local PostgreSQL 16 database, Prisma validation, contract generation and `bun run contract:check` passed. The secret scan found zero issues.
+- The full `format:check` stops at the generated `packages/contracts/src/openapi.ts` size limit. A separate check of the remaining formatter-supported changes passed. The D2 diff exceeds the approximate 400-line target across capture, booking, both UI entry points and their tests.

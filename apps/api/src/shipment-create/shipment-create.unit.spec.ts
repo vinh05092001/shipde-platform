@@ -36,6 +36,7 @@ function command(over: Partial<ShipmentCreateCommand>): ShipmentCreateCommand {
     merchant_id: ACCOUNT,
     draft_id: ACCOUNT,
     draft_version: 1,
+    quote_snapshot_id: null,
     carrier_account_id: ACCOUNT,
     idempotency_key: 'k'.repeat(16),
     request_hash: '0'.repeat(64),

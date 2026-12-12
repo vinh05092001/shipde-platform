@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
+import { draftQuoteScenarios } from './shipment-create-quote-scenarios';
 import { contractErrors } from './openapi-response';
 import { ACCOUNT, accounts, command, isAccountOptions } from './shipment-create-fixtures';
 import { ID, ORIGIN, draft, failure, versions, type Stub } from './shipment-draft-fixtures';
@@ -112,16 +113,7 @@ async function open(
 }
 const sendButton = (page: Page) => page.getByTestId('create-send');
 
-test('preselects the exact comparison option and blocks booking without price evidence', async ({
-  page,
-}) => {
-  await open(page, {}, `?carrier_account_id=${ACCOUNT}&service_code=GHN_23&handoff=dropoff`);
-  await expect(page.getByLabel('Tài khoản hãng vận chuyển')).toHaveValue(ACCOUNT);
-  await expect(page.getByText('Đã chọn: GHN GHN_23 · Chưa có dữ liệu')).toBeVisible();
-  await expect(page.getByText('Tự mang ra bưu cục')).toBeVisible();
-  await expect(sendButton(page)).toBeDisabled();
-  expect(sent.get(page)).toHaveLength(0);
-});
+draftQuoteScenarios(open, sent);
 
 test('one press books the version on screen with an ACTION account and shows the waybill', async ({
   page,

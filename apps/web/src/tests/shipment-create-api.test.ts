@@ -80,7 +80,8 @@ test('a send carries the frozen key and body; a lost connection or a foreign 200
     return answer();
   }) as typeof fetch;
   try {
-    const frozen = { key: newCreateKey(), body };
+    const selected = { ...body, quote_snapshot_id: '11111111-1111-4111-8111-111111111111' };
+    const frozen = { key: newCreateKey(), body: selected };
     assert.match(frozen.key, /^[A-Za-z0-9_-]{16,128}$/);
     const ok = await sendCreate('tok', ID, frozen, new AbortController().signal, () => {});
     assert.equal(ok.status, 'CREATED');
@@ -99,7 +100,7 @@ test('a send carries the frozen key and body; a lost connection or a foreign 200
     assert.equal(seen.length, 3);
     for (const s of seen) {
       assert.equal(s.url.endsWith(`/api/v1/shipment-drafts/${ID}/create`), true);
-      assert.deepEqual({ key: s.key, body: s.body }, { key: frozen.key, body });
+      assert.deepEqual({ key: s.key, body: s.body }, { key: frozen.key, body: selected });
     }
   } finally {
     globalThis.fetch = original;

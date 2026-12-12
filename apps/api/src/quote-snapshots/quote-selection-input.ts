@@ -38,7 +38,7 @@ export function captureKey(header: unknown): string {
  * D10: POST /orders/{id}/quote-snapshots body. The route part is the FEAT-QTE-01 live-quote body
  * (same checks, same field names) without its list filters; the chosen account and service are added.
  */
-export function quoteSelectionInput(body: unknown, header: unknown): QuoteSelection {
+function selectionFields(body: unknown, header: unknown) {
   const key = captureKey(header);
   if (!body || typeof body !== 'object' || Array.isArray(body)) invalid('body', 'REQUIRED');
   const { carrier_account_id, service_code, ...route } = body as Record<string, unknown>;
@@ -49,6 +49,39 @@ export function quoteSelectionInput(body: unknown, header: unknown): QuoteSelect
   if (service_code === undefined) invalid(OWN[1], 'REQUIRED');
   if (typeof service_code !== 'string' || !SERVICE_CODE.test(service_code)) invalid(OWN[1]);
   const account = carrier_account_id.toLowerCase();
+  return { route, account, service_code, key };
+}
+
+export function selectionCommand(body: unknown, header: unknown) {
+  const fields = selectionFields(body, header);
+  const { route, account, service_code, key } = fields;
+  if (!('draft_id' in route)) return routeSelection(fields);
+  if (Object.keys(route).some((k) => k !== 'draft_id' && k !== 'version')) invalid('body');
+  if (typeof route.draft_id !== 'string' || !uuid.test(route.draft_id)) invalid('draft_id');
+  if (
+    typeof route.version !== 'number' ||
+    !Number.isSafeInteger(route.version) ||
+    route.version < 1 ||
+    route.version > 2147483647
+  )
+    invalid('version');
+  return {
+    carrier_account_id: account,
+    service_code,
+    capture_key: key,
+    ref: { draft_id: route.draft_id.toLowerCase(), version: route.version },
+  };
+}
+
+export function quoteSelectionInput(body: unknown, header: unknown): QuoteSelection {
+  return routeSelection(selectionFields(body, header));
+}
+function routeSelection({
+  route,
+  account,
+  service_code,
+  key,
+}: ReturnType<typeof selectionFields>): QuoteSelection {
   const request = liveQuoteInput(route);
   return {
     capture_key: key,

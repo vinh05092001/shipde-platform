@@ -7,7 +7,7 @@ import { OK, RISK, WARN } from '../shipment-drafts/DraftOutcome';
 import { FAILURE_TEXT, failureText, panelOf, resumesOnOpen } from './create-outcome';
 import { SettleForm } from './SettleForm';
 import type { ComparisonChoice } from './comparison-choice';
-import { quoteServiceLabel } from '../live-quotes/quote-service-label';
+import { DraftQuote } from './DraftQuote';
 import { useCreateCommand } from './useCreateCommand';
 
 export interface CreateSectionProps {
@@ -156,28 +156,19 @@ export function CreateSection({
             </div>
           )}
           {choice && accounts.kind === 'ok' && (
-            <div role="status" className={WARN}>
+            <div className="space-y-2">
               {choice.kind === 'selected' && account ? (
-                <>
-                  <p>
-                    Đã chọn: {account.carrier_code} {quoteServiceLabel(choice.service)} · Chưa có dữ
-                    liệu
-                  </p>
-                  <p>
-                    {
-                      {
-                        any: 'Tất cả cách bàn giao',
-                        pickup: 'Hãng tới lấy',
-                        dropoff: 'Tự mang ra bưu cục',
-                      }[choice.handoff]
-                    }
-                  </p>
-                  {account.carrier_code !== 'GHN' && <p>Hãng tự chọn dịch vụ</p>}
-                  <p>Chưa xác minh được báo giá đã chọn. Hãy quay lại trang so sánh để kiểm tra.</p>
-                </>
+                <DraftQuote
+                  key={JSON.stringify([token, draft.id, draft.version, choice])}
+                  {...{ token, draft, choice, ready, onExpired }}
+                  carrier={account.carrier_code}
+                  sending={sending}
+                  book={(id) => send(draft.version, account.id, id)}
+                />
               ) : (
                 <p>
                   Phương án từ trang so sánh không hợp lệ hoặc tài khoản hãng không còn khả dụng.
+                  Hãy chọn lại phương án.
                 </p>
               )}
             </div>
@@ -193,14 +184,16 @@ export function CreateSection({
             </p>
           )}
           {errorBox}
-          <button
-            type="submit"
-            className="btn-primary min-h-11"
-            data-testid="create-send"
-            disabled={!ready || !chosen || sending || !!choice}
-          >
-            {sending ? 'Đang gửi…' : `Gửi tạo vận đơn (phiên bản ${draft.version})`}
-          </button>
+          {!choice && (
+            <button
+              type="submit"
+              className="btn-primary min-h-11"
+              data-testid="create-send"
+              disabled={!ready || !chosen || sending || !!choice}
+            >
+              {sending ? 'Đang gửi…' : `Gửi tạo vận đơn (phiên bản ${draft.version})`}
+            </button>
+          )}
         </form>
       )}
       {panel === 'created' && command && (

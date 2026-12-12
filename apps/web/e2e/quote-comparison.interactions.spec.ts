@@ -276,6 +276,14 @@ test('confirm a destination, edit dimensions and use the selected draft link; Ba
   );
   await page.getByRole('link', { name: 'Dùng', exact: true }).click();
   await expect(page).toHaveURL(/carrier_account_id=.*service_code=ECO&handoff=dropoff/);
+  expect(new URL(page.url()).searchParams.get('compared_at')).toBe(at);
+  expect(
+    await page.evaluate(() =>
+      Object.entries(sessionStorage)
+        .filter(([key]) => key.startsWith('["quote-comparison"'))
+        .map(([, value]) => value)
+    )
+  ).toEqual([String(quote.total_fee_vnd)]);
   await page.goBack();
   await expect(page).toHaveURL(location);
   await page.addScriptTag({ content: bundle! });
