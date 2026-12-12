@@ -1,6 +1,6 @@
 import { Inject, Injectable, type OnModuleDestroy } from '@nestjs/common';
 import type { PlatformSetting } from '@prisma/client';
-import { jtOrigin, JT_PRODUCTION } from '@shipde/config';
+import { ghnPartner, ghnPartnerSettings, jtOrigin, JT_PRODUCTION } from '@shipde/config';
 import { CarrierVault } from '../carrier-accounts/carrier-vault';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -17,9 +17,9 @@ export function fallback(key: Key, env = process.env): Value | null {
   const production = key.endsWith('_production');
   const tag = production ? 'PRODUCTION' : 'SANDBOX';
   if (key.startsWith('ghn_')) {
-    const primary = env[`GHN_${tag}_PARTNER_TOKEN`];
-    const secondary = env[`GHN_${tag}_PARTNER_SHOP_ID`];
-    return primary && secondary ? { primary, secondary } : null;
+    // Same names and legacy STAGING aliases as the API config (packages/config ghn.ts).
+    const partner = ghnPartner(ghnPartnerSettings(env), production ? 'production' : 'sandbox');
+    return partner ? { primary: partner.token, secondary: partner.shopId } : null;
   }
   if (key.startsWith('jt_')) {
     const origin = jtOrigin(env.JT_API_BASE_URL);

@@ -141,3 +141,40 @@ test('GHN checks only the chosen environment and exact partner shop with the sav
     'UNAVAILABLE'
   );
 });
+
+test('GHN partner fallback reads the configured env names, legacy staging aliases and nothing else', () => {
+  const sandbox = { primary: 'sandbox-token', secondary: '101' };
+  assert.deepEqual(
+    fallback('ghn_sandbox', {
+      GHN_PARTNER_TOKEN_SANDBOX: 'sandbox-token',
+      GHN_PARTNER_SHOP_ID_SANDBOX: '101',
+    }),
+    sandbox
+  );
+  assert.deepEqual(
+    fallback('ghn_sandbox', {
+      GHN_PARTNER_TOKEN_STAGING: 'sandbox-token',
+      GHN_PARTNER_SHOP_ID_STAGING: '101',
+    }),
+    sandbox
+  );
+  assert.deepEqual(
+    fallback('ghn_production', {
+      GHN_PARTNER_TOKEN_PRODUCTION: 'prod-token',
+      GHN_PARTNER_SHOP_ID_PRODUCTION: '202',
+    }),
+    { primary: 'prod-token', secondary: '202' }
+  );
+  assert.equal(
+    fallback('ghn_production', {
+      GHN_PARTNER_TOKEN_SANDBOX: 'sandbox-token',
+      GHN_PARTNER_SHOP_ID_SANDBOX: '101',
+    }),
+    null
+  );
+  assert.equal(
+    fallback('ghn_sandbox', { GHN_SANDBOX_PARTNER_TOKEN: 'x', GHN_SANDBOX_PARTNER_SHOP_ID: '1' }),
+    null
+  );
+  assert.equal(fallback('ghn_sandbox', {}), null);
+});

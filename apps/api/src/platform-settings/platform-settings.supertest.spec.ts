@@ -26,8 +26,8 @@ const base = '/api/v1/admin/platform-settings';
 let app: INestApplication;
 let db: PrismaService;
 let calls = 0;
-const oldToken = process.env.GHN_SANDBOX_PARTNER_TOKEN;
-const oldShop = process.env.GHN_SANDBOX_PARTNER_SHOP_ID;
+const oldToken = process.env.GHN_PARTNER_TOKEN_SANDBOX;
+const oldShop = process.env.GHN_PARTNER_SHOP_ID_SANDBOX;
 const oldFlag = process.env.GHN_OTP_LINKING;
 const oldDatabaseMode = process.env.TEST_DB;
 const gh = 'fixture-not-real-1234';
@@ -37,8 +37,8 @@ const vault = new CarrierVault(Buffer.alloc(32, 42));
 before(async () => {
   process.env.TEST_DB = 'local'; // Global setting keys must never touch a shared test database.
   // Generated per run like other test secrets; only the last four characters are asserted.
-  process.env.GHN_SANDBOX_PARTNER_TOKEN = `${randomBytes(6).toString('hex')}6789`;
-  process.env.GHN_SANDBOX_PARTNER_SHOP_ID = '44443333';
+  process.env.GHN_PARTNER_TOKEN_SANDBOX = `${randomBytes(6).toString('hex')}6789`;
+  process.env.GHN_PARTNER_SHOP_ID_SANDBOX = '44443333';
   process.env.GHN_OTP_LINKING = 'true';
   const mod = await createApiTestModule({ imports: [PlatformSettingsModule, GhnModule] })
     .overrideProvider(APP_CONFIG)
@@ -63,8 +63,8 @@ before(async () => {
 
 after(async () => {
   for (const [key, value] of [
-    ['GHN_SANDBOX_PARTNER_TOKEN', oldToken],
-    ['GHN_SANDBOX_PARTNER_SHOP_ID', oldShop],
+    ['GHN_PARTNER_TOKEN_SANDBOX', oldToken],
+    ['GHN_PARTNER_SHOP_ID_SANDBOX', oldShop],
     ['GHN_OTP_LINKING', oldFlag],
     ['TEST_DB', oldDatabaseMode],
   ] as const) {
