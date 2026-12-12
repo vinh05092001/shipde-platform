@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
 import { validateConfig, type AppConfig } from '@shipde/config';
+import { PlatformSettingsModule } from '../platform-settings/platform-settings.module';
+import { PlatformSettingsRuntime } from '../platform-settings/platform-settings-runtime';
 import { APP_CONFIG } from '../config.token';
 import { CarrierCapabilitiesModule } from '../carrier-capabilities/carrier-capabilities.module';
 import { CapabilityRegistry } from '../carrier-capabilities/capability-registry';
@@ -69,7 +71,7 @@ function binding<T>(
 }
 
 @Module({
-  imports: [PrismaModule, CarrierCapabilitiesModule],
+  imports: [PrismaModule, CarrierCapabilitiesModule, PlatformSettingsModule],
   providers: [
     { provide: APP_CONFIG, useFactory: () => validateConfig() },
     { provide: CarrierVault, useFactory: () => CarrierVault.fromEnvironment() },
@@ -91,16 +93,41 @@ function binding<T>(
     },
     {
       provide: JtClient,
-      inject: [APP_CONFIG, PrismaService, CarrierVault, CapabilityRegistry],
+      inject: [
+        APP_CONFIG,
+        PrismaService,
+        CarrierVault,
+        CapabilityRegistry,
+        PlatformSettingsRuntime,
+      ],
       useFactory: (
         config: AppConfig,
         db: PrismaService,
         vault: CarrierVault,
-        registry: CapabilityRegistry
-      ) =>
-        config.CARRIER_MODE === 'live'
-          ? new JtClient(config, openJtShop(db, vault, registry))
-          : null,
+        registry: CapabilityRegistry,
+        settings: PlatformSettingsRuntime
+      ) => {
+        if (config.CARRIER_MODE !== 'live') return null;
+        const { JT_PRIVATE_KEY: primary, JT_API_ACCOUNT: secondary } = config;
+        const envAuth = primary?.trim() && secondary?.trim() ? { primary, secondary } : null;
+        const load = async (environment: string) => {
+          const value = await settings.carrier(
+            environment === 'production' ? 'jt_production' : 'jt_sandbox',
+            envAuth
+          );
+          return value?.secondary ? { key: value.primary, apiAccount: value.secondary } : null;
+        };
+        const jt = new JtClient(
+          config,
+          openJtShop(db, vault, registry),
+          undefined,
+          undefined,
+          load,
+          () => settings.jtConfigured
+        );
+        void settings.watchJtCapability(async () => (await load(jt.environment)) !== null);
+        return jt;
+      },
     },
     {
       provide: GhtkClient,
@@ -159,7 +186,9 @@ function binding<T>(
               // GHTK has its own probe (accountProbe); GHN, J&T and Viettel Post route here.
               ghtk,
               supportsJt: true,
-              jtCertificationPending: !jt.configured,
+              get jtCertificationPending() {
+                return !jt.configured;
+              },
               canProbe: (environment, code) =>
                 code === 'JT'
                   ? jt.configured && jt.environment === environment

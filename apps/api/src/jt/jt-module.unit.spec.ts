@@ -58,7 +58,7 @@ test('D11: create eligibility uses the configured environment of the selected li
       JT_PRIVATE_KEY: 'fixture',
     })
     .overrideProvider(PrismaService)
-    .useValue({})
+    .useValue({ platformSetting: { findUnique: async () => null } })
     .compile();
   try {
     const gateway = module.get(CARRIER_CREATE_GATEWAY);
@@ -91,13 +91,40 @@ test('D11: create eligibility uses the configured environment of the selected li
   }
 });
 
+test('J&T polls other instances’ changes and only a missing row permits env fallback', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  let row: { ciphertext: string | null } | null = { ciphertext: null };
+  const module = await Test.createTestingModule({ imports: [GhnModule] })
+    .overrideProvider(APP_CONFIG)
+    .useValue({ CARRIER_MODE: 'live', JT_API_ACCOUNT: 'fixture', JT_PRIVATE_KEY: 'fixture' })
+    .overrideProvider(PrismaService)
+    .useValue({ platformSetting: { findUnique: async () => row } })
+    .compile();
+  const poll = async () => {
+    t.mock.timers.tick(60_000);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  };
+  try {
+    const jt = module.get(JtClient);
+    assert.equal(jt.configured, false);
+    row = null;
+    await poll();
+    assert.equal(jt.configured, true);
+    row = { ciphertext: 'unreadable' };
+    await poll();
+    assert.equal(jt.configured, false);
+  } finally {
+    await module.close();
+  }
+});
+
 for (const mode of ['live', 'disabled']) {
   test(`${mode} carrier dispatch with platform credentials`, async () => {
     const module = await Test.createTestingModule({ imports: [GhnModule] })
       .overrideProvider(APP_CONFIG)
       .useValue({ CARRIER_MODE: mode, JT_API_ACCOUNT: 'fixture', JT_PRIVATE_KEY: 'fixture' })
       .overrideProvider(PrismaService)
-      .useValue({})
+      .useValue({ platformSetting: { findUnique: async () => null } })
       .compile();
     try {
       for (const [token, method] of [
