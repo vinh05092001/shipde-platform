@@ -1,0 +1,21 @@
+[Unit]
+Description=Ship De private HTTP edge
+After=network.target nftables.service
+Requires=nftables.service
+
+[Service]
+User=shipde-edge
+Group=shipde-edge
+Environment=HOME=/var/lib/shipde-edge
+StateDirectory=shipde-edge
+EnvironmentFile=/etc/shipde/edge.env
+ExecStartPre=/usr/local/bin/caddy validate --config /etc/caddy/Caddyfile
+ExecStart=/usr/local/bin/caddy run --config /etc/caddy/Caddyfile
+Restart=on-failure
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

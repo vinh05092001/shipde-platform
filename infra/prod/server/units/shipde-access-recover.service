@@ -1,0 +1,13 @@
+[Unit]
+Description=Restore unconfirmed Ship De admin access after reboot
+DefaultDependencies=no
+After=local-fs.target
+Before=ssh.service ssh.socket nftables.service network-pre.target
+ConditionPathIsDirectory=/etc/shipde/.access-pending
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /usr/local/lib/shipde-server/access-recover.sh boot
+
+[Install]
+WantedBy=sysinit.target
